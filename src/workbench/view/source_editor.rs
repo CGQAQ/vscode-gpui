@@ -198,6 +198,9 @@ impl Workbench {
         let marks = (fit.is_none())
             .then(|| self.test_marks_layer(state, &letters, lines, icons, cx))
             .flatten();
+        let points = (fit.is_none())
+            .then(|| self.point_marks_layer(state, &letters, lines, icons, cx))
+            .flatten();
         let note_lines = self.test_notes_lines(state, &letters, cx);
         let notes = self.test_notes_layer(state, &letters, cx);
         let content = pointer::keys(&self.pointer, state, div());
@@ -292,6 +295,8 @@ impl Workbench {
             )
             .children(self.change_marks(state, cx))
             .children(review)
+            .children(points)
+            .children(fold_tips::layer(state, lines))
             .children(marks)
             .children(self.lightbulb_layer(state, cx))
             .children(self.choices_layer(state, cx))

@@ -120,9 +120,11 @@ impl Workbench {
         self.insert_suggestion(text, None, stops, w, cx);
     }
 
-    /// What floats over keybindings.json: the recorder or the button for it.
+    /// What floats over each editor of keybindings.json: the recorder or the
+    /// button for it.
     pub(in crate::workbench) fn define_overlay(
         &self,
+        editor: &Entity<EditorState>,
         doc: &Document,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
@@ -132,7 +134,7 @@ impl Workbench {
         let p = theme::palette(cx);
         let os = cx.platform_info().os;
         let layer = div().absolute().flex();
-        let Some(define) = (self.contributions.define.as_ref()).filter(|d| d.editor == doc.editor)
+        let Some(define) = (self.contributions.define.as_ref()).filter(|d| d.editor == *editor)
         else {
             let keys = self.palette_shortcut(DEFINE, KEYS, cx);
             let title = if keys.is_empty() {
@@ -140,8 +142,10 @@ impl Workbench {
             } else {
                 format!("Define Keybinding ({keys})")
             };
-            let press = cx.listener(|app, _: &gpui::ClickEvent, w, cx| {
+            let id = editor.entity_id();
+            let press = cx.listener(move |app, _: &gpui::ClickEvent, w, cx| {
                 cx.stop_propagation();
+                app.enter_editor(id, w, cx);
                 app.define_shortcut(w, cx);
             });
             return Some(floating_button("define-keybinding", title, press, cx));

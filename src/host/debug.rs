@@ -376,6 +376,15 @@ pub struct Session {
     pub name: String,
     pub status: Status,
     pub reason: Option<String>,
+    pub unverified: Option<Unverified>,
+}
+
+/// What a debugger always says about breakpoints that it could not set, in
+/// files of its languages.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Unverified {
+    pub languages: Vec<String>,
+    pub text: String,
 }
 
 #[derive(Default, Debug, Deserialize)]

@@ -1,6 +1,6 @@
 //! The breakpoints in Run and Debug.
 use super::*;
-use crate::workbench::debug::{Words, glyph, list, list::Row, memory_range, tree};
+use crate::workbench::debug::{glyph, list, list::Row, memory_range, tree};
 use gpui::ClickEvent;
 use view_locations::Builtin;
 
@@ -244,13 +244,7 @@ impl Workbench {
                     (name(&point.path), folder.display().to_string())
                 }
             };
-            let other = point.triggered_by.as_deref();
-            let other = other.and_then(|id| self.debug.point(id));
-            let words = Words {
-                after: other
-                    .map(|other| format!("{}: {}", relative(&other.path).display(), other.line)),
-                ..point.words()
-            };
+            let words = self.point_words(point);
             let summary = words.summary();
             let tip = words.tip(self.debug.is_inactive, &point.path.display().to_string());
             let mode = self.debug.mode_label(point.mode.as_deref());

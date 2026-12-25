@@ -38,6 +38,16 @@ test('the languages with a debugger come after the start', async t => {
   await h.stop();
 });
 
+test('a debugger says something about breakpoints that it could not set', async t => {
+  const { h, until, start } = await setup(t);
+  await start();
+  const { sessions } = await until('sessions', u => u.sessions.length);
+  assert.deepEqual(sessions[0].unverified, {
+    languages: ['counter'], text: "The program can't stop there. Look at the session.",
+  });
+  await h.stop();
+});
+
 test('a breakpoint waits until another one was hit', async t => {
   const { h, path, action, until, start } = await setup(t);
   const enabled = true;

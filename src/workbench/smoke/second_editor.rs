@@ -1,8 +1,13 @@
 //! A file in two groups, in two halves of a tab and in another window. Each of
-//! its editors has the colors, hints, links and folds that extensions provide.
+//! its editors has the colors, hints, links, folds and lenses that extensions
+//! provide.
 use super::*;
 use crate::workbench::halves::SPLIT;
-use gpui::{AnyWindowHandle, AsyncApp};
+use gpui::{
+    AnyWindowHandle, AsyncApp, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
+    point,
+};
+use gpui_kit::component::input::RopeExt;
 use std::ops::Range;
 
 const TEXT: &str = "let \"hello\" #3366cc\nbody a\nbody b\nend\nuse one\n";
@@ -14,6 +19,11 @@ exports.activate = ({ subscriptions }) => {
     .map(found => [doc.positionAt(found.index), doc.positionAt(found.index + word.length)]);
   const { languages, Uri } = v;
   subscriptions.push(
+    v.commands.registerCommand('pair.count', () => { v.window.showInformationMessage('Counted'); }),
+    languages.registerCodeLensProvider('quartz', {
+      provideCodeLenses: doc => places(doc, 'use')
+        .map(([start, end]) => new v.CodeLens(new v.Range(start, end), { title: 'Count uses', command: 'pair.count' })),
+    }),
     languages.registerFoldingRangeProvider('quartz', {
       provideFoldingRanges: doc => places(doc, 'let').map(([at]) => new v.FoldingRange(at.line, at.line + 2)),
     }),
@@ -74,9 +84,14 @@ fn missing(
     let mut missing = vec![];
     for (name, is_there) in [
         ("hints", hints.count() == names),
+        (
+            "places of hints",
+            app.decorations.hint_places(id).len() == names,
+        ),
         ("links", app.has_link(id, link + 1)),
         ("color boxes", boxes == 1),
         ("folds", folds.iter().any(|fold| fold.start_line == 0)),
+        ("lenses", app.spacer_rows(editor) == 1),
     ] {
         if !is_there {
             missing.push(name);
@@ -186,6 +201,51 @@ pub(super) async fn exercise(
     wait_for_all!(pair, 1, "Two groups");
     draw(cx, "second-editor");
 
+    // A lens also works in the editor that only follows, which then is the
+    // active one.
+    let counted = |app: &Workbench, _: &App| {
+        let mut all = app.notices.list.items().iter();
+        all.any(|notice| notice.text.shown.contains("Counted"))
+    };
+    let (follower, group) = view.read_with(cx, |app, _| {
+        let [_, view] = both(app);
+        (view, app.groups.focused())
+    });
+    let place = follower.read_with(cx, |state, _| {
+        let row = state.row_bounds(4).unwrap();
+        let start = state.text().line_start_offset(4);
+        let text = state.range_to_bounds(&(start..start)).unwrap();
+        let above = state.line_height().unwrap() / 2.;
+        point(text.left() + gpui::px(8.), row.top() - above)
+    });
+    let button = MouseButton::Left;
+    handle
+        .update(cx, |_, w, cx| {
+            let position = place;
+            let (modifiers, click_count) = (Modifiers::default(), 1);
+            let down = MouseDownEvent {
+                button,
+                position,
+                modifiers,
+                click_count,
+                first_mouse: false,
+            };
+            let up = MouseUpEvent {
+                button,
+                position,
+                modifiers,
+                click_count,
+            };
+            w.dispatch_event(PlatformInput::MouseDown(down), cx);
+            w.dispatch_event(PlatformInput::MouseUp(up), cx);
+        })
+        .unwrap();
+    draw(cx, "second-editor-lens");
+    wait_for!(counted);
+    assert_ne!(view.read_with(cx, |app, _| app.groups.focused()), group);
+    run(cx, "group.second");
+    run(cx, "notifications.clearAll");
+
     // An edit in one of them changes both.
     caret(cx, 4, 7);
     for letter in ["space", "o", "n", "e"] {
@@ -252,6 +312,6 @@ pub(super) async fn exercise(
     }
     wait_for!(window);
     println!(
-        "Verified colors, hints, links, color boxes and folds of extensions in both editors of a file: in two groups, after an edit, with another focus, in halves of a tab and in another window."
+        "Verified colors, hints, links, color boxes, folds and lenses of extensions in both editors of a file: in two groups, after an edit, with another focus, in halves of a tab and in another window."
     );
 }

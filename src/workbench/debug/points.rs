@@ -249,7 +249,11 @@ pub(super) enum Target {
 
 impl Target {
     pub(super) fn current(app: &Workbench) -> Option<Self> {
-        match app.tabs.get(app.active)? {
+        Self::of(app.tabs.get(app.active)?, app)
+    }
+
+    pub(super) fn of(tab: &Tab, app: &Workbench) -> Option<Self> {
+        match tab {
             Tab::Virtual(doc) => {
                 let session = doc.debug_session.as_ref()?;
                 (app.debug.session_id.as_ref() == Some(session)).then(|| Self::Generated {

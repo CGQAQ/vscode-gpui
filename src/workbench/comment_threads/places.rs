@@ -61,7 +61,7 @@ impl Workbench {
     }
 
     /// Go to an editor by its number. Another one can have its place then.
-    pub(super) fn enter_reviewed(
+    pub(in crate::workbench) fn enter_editor(
         &mut self,
         editor: EntityId,
         w: &mut Window,
@@ -93,7 +93,7 @@ impl Workbench {
             return;
         };
         let was = self.active;
-        if self.enter_reviewed(editor, w, cx)
+        if self.enter_editor(editor, w, cx)
             && (was != self.active || self.comments.focused_input(w, cx).is_none())
             && let Some(input) = self.comments.forms.get(&form)
         {

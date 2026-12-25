@@ -331,7 +331,7 @@ pub(in crate::workbench) fn over(
                     0xc5c5c5ff,
                     0x424242ff,
                 );
-                for (bounds, folded) in folds {
+                for (_, bounds, folded) in folds {
                     let (name, data) = if folded {
                         ("editor-fold-closed", icons::CHEVRON_RIGHT)
                     } else {
@@ -478,7 +478,11 @@ fn labels(
 }
 
 /// Where the controls to fold are, as far as they are visible.
-fn folds(editor: &EditorState, lines: &Lines, w: &Window) -> Vec<(Bounds<Pixels>, bool)> {
+pub(super) fn folds(
+    editor: &EditorState,
+    lines: &Lines,
+    w: &Window,
+) -> Vec<(usize, Bounds<Pixels>, bool)> {
     let (Some(rows), Some(height), Some(offset)) = (
         editor.visible_row_range(),
         editor.line_height(),
@@ -504,10 +508,8 @@ fn folds(editor: &EditorState, lines: &Lines, w: &Window) -> Vec<(Bounds<Pixels>
             let folded = editor.display_map().is_folded_at(row);
             let bounds = editor.row_bounds(row).filter(|_| all || folded)?;
             let top = bounds.top() + (height - px(ICON)) / 2.;
-            Some((
-                Bounds::new(point(left, top), size(px(ICON), px(ICON))),
-                folded,
-            ))
+            let bounds = Bounds::new(point(left, top), size(px(ICON), px(ICON)));
+            Some((row, bounds, folded))
         })
         .collect()
 }

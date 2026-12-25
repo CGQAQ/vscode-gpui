@@ -1144,6 +1144,7 @@ pub(crate) fn run(cx: &mut App) {
         return open_probe(project, root, file, launch, cx);
     }
     if std::env::var_os("CODE_GPUI_BREAKPOINTS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_POINT_MARKS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_DEBUG_VALUES_PROBE").is_some()
     {
         let launch = breakpoints_probe::launch(&root);
@@ -2790,6 +2791,8 @@ mod player_diffs_probe;
 mod players_probe;
 #[path = "smoke/playground.rs"]
 mod playground_probe;
+#[path = "smoke/point_marks.rs"]
+mod point_marks_probe;
 #[path = "smoke/ports.rs"]
 mod ports_probe;
 #[path = "smoke/problem_views.rs"]
@@ -4399,6 +4402,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_MACHINE_PROBE").is_some() {
         machine_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_POINT_MARKS_PROBE").is_some() {
+        point_marks_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_BREAKPOINTS_PROBE").is_some() {

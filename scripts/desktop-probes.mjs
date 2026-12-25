@@ -300,6 +300,8 @@ export const probes = [
   // debug
   ['debug', 'BREAKPOINTS', 'smoke/breakpoints.rs',
     'Verified breakpoints beside and inside of lines, in commands and in their list, one that waits for another, and all of them off.'],
+  ['debug', 'POINT_MARKS', 'smoke/point_marks.rs',
+    'Verified tips and the faint icon for breakpoints beside lines, and clicks in each editor of a file.'],
   ['debug', 'MACHINE', 'smoke/machine.rs',
     'Verified a box for an exception, filters after the program, modes, breakpoints as a tree, and breakpoints for values and memory.'],
   ['debug', 'DISASSEMBLY', 'smoke/disassembly.rs',
@@ -535,7 +537,7 @@ export const probes = [
   ['editor', 'CONFORM', 'smoke/conform.rs',
     'Verified the commands of the editor with the unit tests of VS Code.'],
   ['editor', 'SECOND_EDITOR', 'smoke/second_editor.rs',
-    'Verified colors, hints, links, color boxes and folds of extensions in both editors of a file: in two groups, after an edit, with another focus, in halves of a tab and in another window.'],
+    'Verified colors, hints, links, color boxes, folds and lenses of extensions in both editors of a file: in two groups, after an edit, with another focus, in halves of a tab and in another window.'],
   ['editor', 'WINDOW_TEXTS', 'smoke/window_texts.rs',
     'Verified language features in separate windows: hints, links, changed lines, hovers with problems, suggestions, parameters, new names, quick fixes, references, and places in the same and in other files.'],
   ['editor', 'CONTROL_LETTERS', 'smoke/control_letters.rs',

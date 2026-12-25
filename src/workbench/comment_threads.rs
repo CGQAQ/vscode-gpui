@@ -523,7 +523,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.enter_reviewed(editor, window, cx) {
+        if !self.enter_editor(editor, window, cx) {
             return;
         }
         if let Some(t) = self

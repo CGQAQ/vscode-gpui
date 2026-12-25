@@ -306,7 +306,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
           attached, detaches, suspends, menu: sessions.has(id) ? rowMenus.session(session) : undefined,
           group: group.id, groupName: group.name, stopAll: group.stopAll,
           parent: sessions.has(group.parent) ? group.parent : undefined, managed: group.managed,
-          ...group.presentation, noDebug: session.dto.configuration.noDebug === true };
+          ...group.presentation, noDebug: session.dto.configuration.noDebug === true,
+          unverified: files.unverified(session.dto.configuration.type) };
       }),
     });
   }

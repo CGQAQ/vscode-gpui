@@ -12,6 +12,7 @@
       "runtime": "node",
       "program": "./adapter.cjs",
       "languages": ["counter"],
+      "strings": { "unverifiedBreakpoints": "The program can't stop there. [Look at the session](command:counter.inspect)." },
       "initialConfigurations": [
         { "name": "Debug Counter File", "type": "counter", "request": "launch", "program": "${file}", "stopOnEntry": true }
       ]

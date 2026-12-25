@@ -793,6 +793,16 @@ impl Workbench {
         }
     }
 
+    /// An editor of an open text, also one that only follows another.
+    fn editor_of_text(&self, id: EntityId) -> Option<&Entity<EditorState>> {
+        let own = self.text_in(id).map(|doc| &doc.editor);
+        own.or_else(|| {
+            let views = self.linked_views().map(|view| &view.editor);
+            let mut others = views.chain(self.twin_texts().map(|(_, doc)| &doc.editor));
+            others.find(|editor| editor.entity_id() == id)
+        })
+    }
+
     /// What takes room between the letters of an editor for its decorations,
     /// next to the hints that it has already.
     pub(super) fn decoration_hints(
@@ -812,10 +822,6 @@ impl Workbench {
             hints::Style::new(get, letters.size.into())
         });
         let style = style.unwrap_or_default();
-        // Second editors of a file have only the texts of hints.
-        if self.source_behind(editor).is_some() {
-            return hints.iter_mut().for_each(|hint| style.plain(hint));
-        }
         let mut own = vec![];
         hints.retain(|hint| {
             let Some(parts) = style.parts(hint) else {
@@ -827,7 +833,7 @@ impl Workbench {
             false
         });
         if !own.is_empty()
-            && let Some(state) = self.text_in(editor).map(|doc| doc.editor.clone())
+            && let Some(state) = self.editor_of_text(editor).cloned()
         {
             let owner = self.decorations.editors.entry(state.downgrade());
             owner.or_default().listen(&state, cx);

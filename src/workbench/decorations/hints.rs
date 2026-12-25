@@ -47,15 +47,6 @@ impl Style {
         }
     }
 
-    /// For editors where a hint is only a text.
-    pub fn plain(&self, hint: &mut InlayHint) {
-        if let (true, Some(_), InlayHintLabel::String(label)) =
-            (self.padding, &hint.data, &mut hint.label)
-        {
-            *label = format!("\u{200a}{label}\u{200a}");
-        }
-    }
-
     /// The parts of a hint, or none if it is not from an extension.
     pub fn parts(&self, hint: &InlayHint) -> Option<Vec<Arc<Content>>> {
         let source = Source::deserialize(hint.data.as_ref()?).ok()?;
@@ -343,10 +334,14 @@ impl Workbench {
         }
         self.layers.shows_other_hints = now;
         let key = "editor.inlayHints.enabled";
-        for doc in self.tabs.iter().flat_map(Tab::texts) {
-            let value = self.settings.at(doc.path.as_deref(), key, doc.language());
+        let docs = self.tabs.iter().flat_map(Tab::texts);
+        let docs = docs.map(|doc| (doc.path.as_deref(), doc.language(), &doc.editor));
+        let views = self.linked_views();
+        let views = views.map(|view| (view.path.as_deref(), &*view.language, &view.editor));
+        for (path, language, editor) in docs.chain(views) {
+            let value = self.settings.at(path, key, language);
             if value == "onUnlessPressed" || value == "offUnlessPressed" {
-                doc.editor.update(cx, |state, cx| state.refresh(cx));
+                editor.update(cx, |state, cx| state.refresh(cx));
             }
         }
     }

@@ -129,8 +129,16 @@ export function windowPoints({ breakpoints, contributions, debuggers = [], menus
     publish(next);
   }
 
+  /** What a debugger always says about breakpoints that it could not set. The window shows it without its links. */
+  function unverified(type) {
+    const entry = debuggers.find(entry => entry?.type === type && typeof entry.strings?.unverifiedBreakpoints === 'string');
+    const languages = (entry?.languages ?? []).filter(language => typeof language === 'string');
+    const text = entry?.strings.unverifiedBreakpoints.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim().slice(0, 1024);
+    return text && languages.length ? { languages, text } : undefined;
+  }
+
   return {
-    apply, restore, move, saved, locations, refreshLanguages, waits, hit,
+    apply, restore, move, saved, locations, refreshLanguages, unverified, waits, hit,
     get activated() { return activated; },
     async activate(value) {
       setActivated(value);

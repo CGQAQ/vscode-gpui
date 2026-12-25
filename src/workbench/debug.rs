@@ -1,3 +1,4 @@
+pub(super) mod beside;
 mod change;
 mod commands;
 mod cursor;
@@ -39,16 +40,14 @@ use edit::generated_menu;
 pub(super) use frames::Part as FramePart;
 pub(super) use functions::{FunctionEdit, FunctionField, function_menu};
 use gpui::{App, AssetSource, MouseButton, MouseDownEvent, rgb};
-use gpui_kit::component::input::{
-    GutterColumn, InputHitArea, LineDecoration, LineDecorationProvider, RopeExt,
-};
+use gpui_kit::component::input::{LineDecoration, LineDecorationProvider, RopeExt};
 use host::debug::{
     Breakpoint, DataBreakpoint, Frame, FunctionBreakpoint, GeneratedBreakpoint, SourceBinding,
     Status, Update, Variable,
 };
 pub(super) use launcher::INSTALL as INSTALL_DEBUGGERS;
 pub(super) use list::step;
-pub(super) use points::{Tone, Words, glyph};
+pub(super) use points::{Tone, glyph};
 pub(super) use session::session_menu;
 use std::{
     borrow::Cow,
@@ -79,6 +78,9 @@ impl AssetSource for EditorAssets {
 
 #[derive(Default)]
 pub(super) struct Debugger {
+    /// The line with the faint icon for a new breakpoint.
+    #[cfg(feature = "smoke")]
+    pub hint: Option<(gpui::EntityId, usize)>,
     pub status: Status,
     pub sessions: Vec<host::debug::Session>,
     pub last_launch: Option<String>,
@@ -841,20 +843,22 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(
-            event.button,
-            MouseButton::Left | MouseButton::Right | MouseButton::Middle
-        ) && let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor)
-            && let Some(hit) = editor.read(cx).hit_test(event.position)
-            && let InputHitArea::Gutter {
-                column: Some(column),
-                ..
-            } = hit.area
-            // The menu is the same over the numbers.
-            && let is_number = column == GutterColumn::LineNumbers
-            && (column == GutterColumn::Icons || is_number && event.button == MouseButton::Right)
-            && let Some(row) = hit.row
+        if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor)
+            && let Some(line) = beside::pressed(editor.read(cx), event)
         {
+            self.press_line(line, event, window, cx);
+        }
+    }
+
+    /// A press beside a line of the active editor.
+    fn press_line(
+        &mut self,
+        (row, is_number): (usize, bool),
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) {
             let tests = match event.button {
                 MouseButton::Right => None,
                 _ => self.tests_take(editor, row, cx),

@@ -3,7 +3,9 @@
 use super::*;
 use crate::workbench::locale::Tooltip;
 use crate::workbench::view::roles::Spoken;
-use gpui::{AnyElement, App, AvailableSpace, MouseButton, Role, canvas, div, point, px, rgb, size};
+use gpui::{
+    AnyElement, App, AvailableSpace, EntityId, MouseButton, Role, canvas, div, point, px, rgb, size,
+};
 use gpui_kit::component::input::{RopeExt, Spacer, SpacerProvider};
 use std::{
     collections::{HashMap, HashSet},
@@ -172,6 +174,10 @@ impl Workbench {
             return;
         }
         let own = (self.shown_texts()).filter(|doc| self.fit_of(&doc.editor).is_none());
+        // Other editors of a text have the same lenses, also if its own one is
+        // behind another tab.
+        let views = self.shown_views().map(|(doc, _)| doc);
+        let own = own.chain(views).chain(self.shown_twin_texts());
         let compared = self.compared_with_lenses().map(|doc| (doc, true));
         let texts = compared.chain(own.map(|doc| (doc, false)));
         // An editor and a comparison can show the same text.
@@ -268,6 +274,12 @@ impl Workbench {
     pub(super) fn sync_editor_spacers(&mut self, cx: &mut Context<Self>) {
         self.prune_insets(cx);
         let mut previous = std::mem::take(&mut self.lenses.spacers);
+        // The editors with the texts that others show.
+        let views = self.linked_views().map(|view| (&view.editor, &view.owner));
+        let twins = self.twin_texts().map(|(owner, doc)| (&doc.editor, owner));
+        let sources = views.chain(twins);
+        let sources = sources.map(|(editor, owner)| (editor.entity_id(), owner.entity_id()));
+        let sources = HashMap::<_, _>::from_iter(sources);
         for group in 0..self.groups.len() {
             if self.groups.hides(group) {
                 continue;
@@ -291,7 +303,8 @@ impl Workbench {
                 _ => continue,
             };
             for editor in editors.into_iter().chain(other) {
-                self.sync_spacers_of(editor, &mut previous, cx);
+                let source = sources.get(&editor.entity_id()).copied();
+                self.sync_spacers_of(editor, source, &mut previous, cx);
             }
         }
         // Editors hidden by a tab/group switch or left without any rows.
@@ -304,11 +317,13 @@ impl Workbench {
     fn sync_spacers_of(
         &mut self,
         editor: Entity<EditorState>,
+        source: Option<EntityId>,
         previous: &mut HashMap<Entity<EditorState>, Rc<EditorSpacers>>,
         cx: &mut Context<Self>,
     ) {
+        let source = source.unwrap_or(editor.entity_id());
         let session = (self.lenses.visible.iter())
-            .find(|s| s.editor == editor)
+            .find(|s| s.editor.entity_id() == source)
             .filter(|session| self.shows_lenses(session));
         let above = session.and_then(|s| s.lines.clone());
         let height = session.map_or(1, |s| self.lens_height(Some(&s.path), &s.language, cx));
@@ -401,8 +416,6 @@ impl Workbench {
                 1.
             }
             Some(_) => return None,
-            // A second view of a text has none.
-            None if *editor != doc.editor => return None,
             None if !self.shows_lenses(self.lens_session(doc)?) => return None,
             None => self.lens_height(path, language, cx) as f32,
         };

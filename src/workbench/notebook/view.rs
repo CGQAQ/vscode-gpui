@@ -611,7 +611,11 @@ impl Notebook {
                     app.brackets.of(cell.editor.entity_id()).cloned(),
                     None,
                 ))
-                .children(app.lens_layer(&cell.doc.editor, &cell.doc, cx))
+                .children({
+                    // A twin has the lenses of the text that it shows.
+                    let own = app.text_behind(cell.editor.entity_id());
+                    app.lens_layer(&cell.editor, own.unwrap_or(&cell.doc), cx)
+                })
                 .children(follows.then(|| cursor_layer::elsewhere(&cell.editor, cursor, &letters)))
                 .children(cursor_layer::layer(
                     &cell.editor,

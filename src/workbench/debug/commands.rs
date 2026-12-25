@@ -232,9 +232,11 @@ impl Workbench {
 
     /// Whether the active editor can have breakpoints.
     fn can_break(&self) -> bool {
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
-            return false;
-        };
+        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        doc.is_some_and(|doc| self.can_break_in(doc))
+    }
+
+    pub(super) fn can_break_in(&self, doc: &Document) -> bool {
         let (path, language) = (doc.path.as_deref(), doc.language());
         let everywhere = self
             .settings

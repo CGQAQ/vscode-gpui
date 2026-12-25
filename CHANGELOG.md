@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.694.0
+
+**Each editor of a file shows its breakpoints**, side by side, in both halves of a split tab and in other windows: beside the lines, inside of them and beside the scroll bar. A click works in the editor under the mouse.
+
+- Tips beside the line numbers say what a breakpoint does: its condition, its message, how often it must be hit, or why the debugger can't stop there. The arrows that fold lines have tips, too.
+- A faint icon shows where a click adds a breakpoint. It is only in files that a debugger knows.
+- Code lenses and hints of extensions work in each editor of a file.
+- The button for shortcuts in `keybindings.json` and the hint in empty files are in each editor of the file.
+
 ## 0.693.0
 
 **Marks of files are the same in every list.** The colors, letters and tips for changes, problems and what extensions say stand in Explorer, in **Open Editors**, on tabs, in breadcrumbs, in the results of a search, in Source Control, in **Refactor Preview**, in the Timeline and in the views of extensions.

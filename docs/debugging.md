@@ -15,7 +15,9 @@ Install an extension with a debugger for your language first. The [README](../RE
 
 ### Set a breakpoint
 
-Click to the left of a line number, or press **F9** for the line of the cursor. The same again removes the breakpoint.
+Click to the left of a line number, or press **F9** for the line of the cursor. The same again removes the breakpoint. When the mouse is beside a line or over its number, a faint icon shows where the breakpoint would be.
+
+Rest the mouse on the icon of a breakpoint to see its condition, its message, or why the debugger can't stop there. If a file is open in more than one editor, each of them shows its breakpoints, and a click beside a line works in all of them.
 
 | Click beside a line | Without a breakpoint | With a breakpoint |
 | --- | --- | --- |

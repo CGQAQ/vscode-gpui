@@ -52,16 +52,20 @@ impl Workbench {
                     app.file_drop(target, drag.paths(), window, cx);
                 }),
             )
-            .when(!linked, |el| {
-                el.capture_any_mouse_down(cx.listener(Self::editor_mouse_down))
+            .map(|el| match linked {
+                true => {
+                    let editor = editor.clone();
+                    el.capture_any_mouse_down(cx.listener(move |app, event, w, cx| {
+                        app.press_beside(&editor, event, w, cx);
+                    }))
+                }
+                false => el.capture_any_mouse_down(cx.listener(Self::editor_mouse_down)),
             })
             .overflow_hidden()
             .child(text)
             .children(self.lens_layer(editor, doc, cx))
-            .when(!linked, |el| {
-                el.children(self.define_overlay(doc, cx))
-                    .children(self.line_hint_layer(editor))
-            })
+            .children(self.define_overlay(editor, doc, cx))
+            .children(self.line_hint_layer(editor))
     }
 
     /// The modified text of a comparison in its editor.

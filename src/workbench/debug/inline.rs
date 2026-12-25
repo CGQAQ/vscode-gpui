@@ -30,6 +30,11 @@ pub(in crate::workbench) struct Places {
 }
 
 impl Places {
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn has_ruler(&self, editor: EntityId) -> bool {
+        self.rulers.contains_key(&editor)
+    }
+
     pub(super) fn forget(&mut self) {
         self.session = None;
         self.files.clear();
@@ -182,7 +187,11 @@ impl Workbench {
         let ruler = theme::ink(cx, "debugIcon.breakpointForeground", 0xe51400ff, 0xe51400ff);
         let mut open = HashSet::new();
         let mut asks = vec![];
+        let mut views = HashMap::<_, Vec<_>>::new();
         for view in self.linked_views() {
+            let others = views.entry(view.owner.entity_id()).or_default();
+            others.push(view.editor.clone());
+            open.insert(view.editor.entity_id());
             let path = view.path.as_deref();
             let icons = self.settings.has_icon_column(path, &view.language);
             let points = self.debug.markers(path, icons, cx);
@@ -216,19 +225,25 @@ impl Workbench {
             } else {
                 continue;
             };
-            let id = editor.entity_id();
-            open.insert(id);
+            // Every editor of a file has the same marks.
+            let mut editors = views.remove(&editor.entity_id()).unwrap_or_default();
+            editors.push(editor.clone());
+            open.extend(editors.iter().map(Entity::entity_id));
             let with_ruler =
                 self.settings
                     .at(path, "debug.showBreakpointsInOverviewRuler", language)
                     == true;
             let rows = if with_ruler { rows } else { vec![] };
             let rulers = &mut self.debug.places.rulers;
-            if !rows.is_empty() || rulers.contains_key(&id) {
+            for editor in &editors {
+                let id = editor.entity_id();
+                if rows.is_empty() && !rulers.contains_key(&id) {
+                    continue;
+                }
                 let text = editor.read(cx).text().clone();
                 let marks = rows
-                    .into_iter()
-                    .filter(|line| (1..=text.lines_len()).contains(line))
+                    .iter()
+                    .filter(|line| (1..=text.lines_len()).contains(*line))
                     .map(|line| {
                         let range =
                             text.line_start_offset(line - 1)..text.line_end_offset(line - 1);
@@ -252,24 +267,37 @@ impl Workbench {
                 }
             }
             let marks = self.marks_of(doc, cx);
-            let shown = self.debug.places.shown.entry(id).or_default();
             let place = |marks: &[Mark]| -> Vec<_> {
                 marks.iter().map(|mark| (mark.line, mark.column)).collect()
             };
-            let is_moved = place(shown) != place(&marks);
-            *shown = marks;
-            if is_moved {
-                editor.update(cx, |state, cx| state.refresh(cx));
+            for editor in &editors {
+                let shown = self.debug.places.shown.entry(editor.entity_id());
+                let last = std::mem::replace(shown.or_default(), marks.clone());
+                if place(&last) != place(&marks) {
+                    editor.update(cx, |state, cx| state.refresh(cx));
+                }
             }
         }
-        self.debug.places.shown.retain(|id, _| open.contains(id));
         self.debug.places.rulers.retain(|id, _| open.contains(id));
+        self.debug.places.shown.retain(|id, _| open.contains(id));
+        for id in open {
+            self.debug.places.shown.entry(id).or_default();
+        }
         self.sync_test_rulers(cx);
         for (path, lines) in asks {
             self.send(
                 json!({"type":"debug","action":"locations","path":path,"lines":lines,
                 "sessionId":self.debug.session_id}),
             );
+        }
+    }
+
+    /// A new second editor of a file has the marks when it is drawn first.
+    pub(in crate::workbench) fn sync_new_points(&mut self, cx: &mut Context<Self>) {
+        let known = &self.debug.places.shown;
+        let is_new = |view: &linked::View| !known.contains_key(&view.editor.entity_id());
+        if self.linked_views().any(is_new) {
+            self.sync_debug_markers(cx);
         }
     }
 
@@ -295,10 +323,7 @@ impl Workbench {
     }
 
     fn marked(&self, editor: EntityId) -> Option<&Document> {
-        self.tabs
-            .iter()
-            .filter_map(Tab::doc)
-            .find(|doc| doc.editor.entity_id() == editor)
+        self.tab_behind(editor)?.doc()
     }
 
     /// Where the text has room for icons, and how many characters wide it is.

@@ -42,6 +42,7 @@ impl Workbench {
             }
         };
         let outside = release.clone();
+        let beside = editor.clone();
         let content = self.source_editor(editor, path, language, local, true, cx);
         let other = div()
             .flex_1()
@@ -55,7 +56,8 @@ impl Workbench {
                     app.copy_from_editor(target, false, window, cx);
                 },
             ))
-            .capture_any_mouse_down(cx.listener(move |_, event: &MouseDownEvent, w, cx| {
+            .capture_any_mouse_down(cx.listener(move |app, event: &MouseDownEvent, w, cx| {
+                app.press_beside(&beside, event, w, cx);
                 if event.button == MouseButton::Right {
                     cx.defer_here(w, move |app, w, cx| {
                         if !app.is_current_half(tab, target) {
@@ -69,7 +71,9 @@ impl Workbench {
                 MouseButton::Left,
                 cx.listener(move |app, _, w, cx| outside(app, w, cx)),
             )
-            .child(content);
+            .child(content)
+            .children(local.and_then(|doc| self.lens_layer(editor, doc, cx)))
+            .children(local.and_then(|doc| self.define_overlay(editor, doc, cx)));
         let room = width - self.half_width(ix, width);
         let room = if self.stacks_halves() { width } else { room };
         let aside = self.minimap_room(path, language, local, room);
