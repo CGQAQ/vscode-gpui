@@ -2,6 +2,7 @@
 // output and metadata on this side of the pipe, including formats GPUI cannot draw.
 import { targetColumn } from './tabs.mjs';
 import { cellChanges, noRun } from './notebook-cells.mjs';
+import { createMetadata } from './notebook-metadata.mjs';
 import { createComparisons } from './notebook-compare.mjs';
 import { editsTo, notebookEdits } from './notebook-edits.mjs';
 import { createDrafts, digest } from './notebook-drafts.mjs';
@@ -449,6 +450,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       const rawEvents = [{ kind: Change.ModelChange, changes: [[0, 0, models]] }];
       await documents.$acceptModelChanged(uri, new Envelope({ rawEvents, versionId: ++book.versionId }), true, metadata);
     }
+    if (!dirty && !restored) metadataSteps.keep(book);
     if (restored) {
       book.dirty = book.lasting = true;
       await documents.$acceptDirtyStateChanged(uri, true);
@@ -640,6 +642,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   function cleaned(book) {
     book.dirty = book.lasting = false;
+    metadataSteps.keep(book);
     return documents.$acceptDirtyStateChanged(book.uri, false);
   }
 
@@ -664,20 +667,6 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       if (isHidden()) dispatch(show(book.uri, book.viewType, { background: true, preserveFocus: true }));
     }, 100);
     book.surfacing.unref();
-  }
-
-  function putMetadata(book, metadata) {
-    book.metadata = metadata;
-    return changeModel(book, [{ kind: Change.ChangeDocumentMetadata, metadata }], true, false, metadata);
-  }
-
-  /** Give a notebook other metadata. The workbench takes that back by the
-   * number of the step. */
-  async function changeMetadata(book, metadata) {
-    book.metadataSteps ??= [];
-    const step = book.metadataSteps.push([book.metadata, metadata]) - 1;
-    notify(book, 'metadata', { step });
-    await putMetadata(book, metadata);
   }
 
   async function edit(book, event) {
@@ -942,9 +931,10 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     status.sync(book);
   }
 
+  const metadataSteps = createMetadata({ changeModel, notify, status, clean });
   const cells = cellChanges({ batch, cancel, changeModel, toModel, renderers, showOutputs, menusChanged });
   const texts = createTextChanges({ ...features, byUri, cellDocument, request, edit });
-  const editCells = notebookEdits({ status, byUri, notify, request, cancel, surface, selection, single, acceptSelections, documents, clean, toModel, describe, renderers, richBudget });
+  const editCells = notebookEdits({ status, metadataSteps, byUri, send, request, cancel, surface, selection, single, acceptSelections, documents, clean, toModel, describe, renderers, richBudget });
   const settled = () => Promise.all([...books.values()].map(book => book.moving));
   const applyEdits = edits => settled().then(() => editCells(edits)).finally(async () => {
     for (const book of new Set(edits.map(({ resource }) => resource && byUri(resource)))) if (book) comparisons.touched(book);
@@ -955,7 +945,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     }
     menusChanged();
   });
-  const comparisons = createComparisons({ api, serializerFor, typesOf, byUri, read, document, show, outputs, applyEdits, changeMetadata, clean, send });
+  const comparisons = createComparisons({ api, serializerFor, typesOf, byUri, read, document, show, outputs, applyEdits, changeMetadata: (book, next) => metadataSteps.change(book, next), clean, send });
   const formatting = createNotebookFormatting({ features, configuration, activate, send, texts });
   const symbols = createNotebookSymbols({ symbols: features.symbols, about: formatting.about, notify });
   const indent = createNotebookIndentation({ configuration, request, saveSetting, texts, about: formatting.about });
@@ -1100,7 +1090,9 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
           return editors.opened(book, event);
         case 'editorGone': return editors.left(book, event.view);
         case 'text': return (event.handle === book.input?.handle ? interactive.edit : edit)(book, event);
-        case 'clean': return !book.lasting && !book.saving && book.revision === event.revision && cleaned(book);
+        case 'clean':
+          if (book.lasting || book.saving || book.revision !== event.revision) return;
+          return metadataSteps.isKept(book) ? cleaned(book) : notify(book, 'dirty');
         case 'selectKernel': return dispatch(runtime.select(book));
         case 'variables': return dispatch(runtime.variables(book));
         case 'clearValues': return values.clear(book);
@@ -1116,7 +1108,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         case 'language':
           await cells.language(book, event);
           return syncCells(book);
-        case 'metadata': return putMetadata(book, book.metadataSteps[event.step][event.undo ? 0 : 1]);
+        case 'metadata': return metadataSteps.replay(book, event);
         case 'clearOutputs':
           values.clear(book, batch(book, event).map(({ cell }) => cell));
           return cells.clearOutputs(book, event);

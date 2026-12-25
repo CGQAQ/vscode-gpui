@@ -62,6 +62,16 @@ impl Workbench {
                 return Some(true);
             }
             "undo" | "redo" => {
+                if matches!(self.tabs.get(self.active), Some(Tab::Notebook(_))) {
+                    let in_text = (self.focused_cell())
+                        .is_some_and(|cell| cell.focus_handle(cx).is_focused(w));
+                    match menus::user::input_action(id).filter(|_| in_text) {
+                        Some(action) => w.dispatch_action(action, cx),
+                        None if id == "undo" => self.notebook_command("undo", w, cx),
+                        None => self.notebook_command("redo", w, cx),
+                    }
+                    return Some(true);
+                }
                 let found = self
                     .tabs
                     .get(self.active)

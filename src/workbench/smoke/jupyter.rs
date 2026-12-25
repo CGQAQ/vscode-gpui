@@ -296,6 +296,52 @@ pub(super) async fn exercise(
     }
     assert_eq!(saved.len(), wanted.len());
 
+    // Each new cell gets an ID, which is a part of the step that made it.
+    assert_eq!(view.read_with(cx, |app, _| book(app).steps()), [0, 0]);
+    let wait = |cx: &mut AsyncApp| cx.background_executor().timer(Duration::from_millis(800));
+    let count = |app: &Workbench| book(app).code().count();
+    for _ in 0..2 {
+        run(cx, "notebook.cell.insertCodeCellBelow");
+        run(cx, "notebook.cell.quitEdit");
+    }
+    wait(cx).await;
+    run(cx, "save");
+    wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
+    let ids = |cells: Vec<Value>| -> Vec<usize> {
+        let id = |cell: &Value| cell["id"].as_str().unwrap().len();
+        cells[7..].iter().map(id).collect()
+    };
+    assert_eq!(ids(cells(&fs::read_to_string(&path).unwrap())), [8, 8]);
+    assert_eq!(view.read_with(cx, |app, _| book(app).steps()), [2, 0]);
+    let all = view.read_with(cx, |app, _| count(app));
+    // As an extension runs it.
+    let replay = |cx: &mut AsyncApp, id: &'static str| {
+        let done = view
+            .downgrade()
+            .update_in(cx, |app, w, cx| app.native_command(id, &Value::Null, w, cx));
+        assert!(done.unwrap(), "{id}");
+        draw(cx, "");
+    };
+    for (step, left) in [(1, 1), (2, 0)] {
+        replay(cx, "undo");
+        wait(cx).await;
+        view.read_with(cx, |app, _| {
+            assert_eq!(book(app).steps(), [left, step]);
+            assert_eq!(count(app), all - step);
+            assert!(app.tabs[app.active].dirty());
+        });
+    }
+    for step in [1, 2] {
+        replay(cx, "redo");
+        wait(cx).await;
+        assert_eq!(
+            view.read_with(cx, |app, _| book(app).steps()),
+            [step, 2 - step]
+        );
+    }
+    wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
+    draw(cx, "");
+
     // A file that is no notebook tells so, and its text can still be read.
     let broken = base.join("broken.ipynb");
     open(cx, &broken);
@@ -315,6 +361,6 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| text(app).as_deref() == Some("{\"cells\": ["));
     view.read_with(cx, |app, _| assert!(app.unopened_index(&broken).is_none()));
     println!(
-        "Verified Jupyter notebooks: opening, numbers of runs, colors, long outputs, errors, pictures, HTML, copies, other presentations, saving and broken files."
+        "Verified Jupyter notebooks: opening, numbers of runs, colors, long outputs, errors, pictures, HTML, copies, other presentations, saving, Undo of new cells and broken files."
     );
 }

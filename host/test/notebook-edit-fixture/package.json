@@ -8,6 +8,7 @@
     { "command": "test.notebookSelections", "title": "Inspect Notebook Selections" },
     { "command": "test.notebookRuns", "title": "Run Cells and Change Them" },
     { "command": "test.notebookEdits", "title": "Apply Notebook Edits" },
+    { "command": "test.notebookMetadata", "title": "Change Notebook Metadata" },
     { "command": "test.notebookColumns", "title": "Inspect Notebook Editor Groups" }
   ] }
 }

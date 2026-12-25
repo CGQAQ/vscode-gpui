@@ -18,7 +18,10 @@ pub(super) fn launch(root: &Path) -> Launch {
         project: workspace::Project::open(vec![base]).unwrap(),
         disable_extensions: false,
         files: vec![],
-        extensions: vec![here.join("examples/notebook-extension")],
+        extensions: vec![
+            here.join("examples/notebook-extension"),
+            here.join("host/test/notebook-edit-fixture"),
+        ],
     }
 }
 
@@ -102,6 +105,45 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| app.notebook_index(&path) == Some(app.active));
     assert_eq!(all(cx), CELLS);
 
+    // What an extension notes in cells is a step, and the file gets it back.
+    wait_for!(|app: &Workbench, _: &App| app.is_loaded("code-gpui.notebook-edits"));
+    let steps = |cx: &mut AsyncApp| view.read_with(cx, |app, _| book(app).steps());
+    let tag = |cx: &mut AsyncApp, tag: Value| {
+        view.update(cx, |app, _| {
+            let args = json!([{"0": tag, "2": tag}]);
+            app.send(json!({"type":"command","id":"test.notebookMetadata","args":args}));
+        });
+    };
+    let saved = |cx: &mut AsyncApp| {
+        run(cx, "save");
+    };
+    let tags = || -> Vec<Value> {
+        let book: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let cells = book["cells"].as_array().unwrap();
+        cells
+            .iter()
+            .map(|cell| cell["metadata"]["tag"].clone())
+            .collect()
+    };
+    run(cx, "notebook.focusTop");
+    tag(cx, json!({"tag": 1}));
+    wait_for!(|app: &Workbench, _: &App| book(app).steps() == [1, 0]);
+    assert!(is_dirty(cx));
+    saved(cx);
+    wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
+    assert_eq!(tags(), [json!(1), Value::Null, json!(1)]);
+    tag(cx, json!({"tag": 2}));
+    wait_for!(|app: &Workbench, _: &App| book(app).steps() == [2, 0]);
+    press(cx, "cmd-z");
+    assert_eq!(steps(cx), [1, 1]);
+    assert!(!is_dirty(cx), "The file has this");
+    press(cx, "cmd-z");
+    assert_eq!(steps(cx), [0, 2]);
+    assert!(is_dirty(cx));
+    saved(cx);
+    wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
+    assert_eq!(tags(), [Value::Null, Value::Null, Value::Null]);
+
     // Each cell has its own steps.
     enter(cx, 0);
     press(cx, "x");
@@ -175,6 +217,6 @@ pub(super) async fn exercise(
     press(cx, "cmd-shift-z");
     assert_eq!(all(cx), ["qa = 1", CELLS[1], CELLS[2]]);
     println!(
-        "Verified undo in notebooks: steps for each cell, one list for all of them, from a text and from the list of cells, and in formatted text."
+        "Verified undo in notebooks: steps for each cell, one list for all of them, from a text and from the list of cells, in formatted text, and metadata from extensions."
     );
 }

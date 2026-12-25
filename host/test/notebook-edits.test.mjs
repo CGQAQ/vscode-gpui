@@ -115,3 +115,71 @@ test('an obsolete native acknowledgement cannot replace newly edited cells', asy
   assert.deepEqual(message.cells, ['keep my change', 'two', 'three']);
   await h.stop();
 });
+
+test('the workbench can take back metadata by the number of its step', async t => {
+  const { h, id, path } = await setup(t);
+  const note = async (cells, document) => {
+    h.send({ type: 'command', id: 'test.notebookMetadata', args: [cells, document] });
+    const { event } = await h.next('notebook');
+    return { event, state: await h.message() };
+  };
+  const look = async () => { h.send({ type: 'command', id: 'test.notebookMetadata' }); return h.message(); };
+  const send = (op, fields) => h.send({ type: 'notebook', op, id, ...fields });
+  const old = { old: true };
+
+  let { event, state } = await note({ 1: { tag: 1 } }, { title: 'new' });
+  assert.deepEqual(event, { id, op: 'metadata', step: 0 });
+  assert.deepEqual([state.cells, state.document, state.dirty], [[old, { tag: 1 }, old], { title: 'new' }, true]);
+  ({ event } = await note({ 1: { tag: 2 }, 2: old }));
+  assert.equal(event.step, 1);
+  send('metadata', { step: 1, undo: true });
+  state = await look();
+  assert.deepEqual(state.cells, [old, { tag: 1 }, old]);
+  assert.deepEqual(state.notes, [{ cells: [[1, { tag: 1 }]] }]);
+
+  // The file isn't back before everything is.
+  send('clean', { revision: 0 });
+  assert.equal((await h.next('notebook')).event.op, 'dirty');
+  assert.equal((await look()).dirty, true);
+  send('metadata', { step: 0, undo: true });
+  state = await look();
+  assert.deepEqual([state.cells, state.document], [[old, old, old], old]);
+  assert.deepEqual(state.notes, [{ cells: [[1, old]], document: old }]);
+  send('clean', { revision: 0 });
+  assert.equal((await look()).dirty, false);
+
+  // A step still finds a cell that left the notebook and came back.
+  send('metadata', { step: 0, undo: false });
+  send('arrange', { order: [0, 2], cells: [] });
+  send('metadata', { step: 0, undo: true });
+  assert.deepEqual((await look()).cells, [old, old]);
+  send('arrange', { order: [0, 1, 2], cells: [{ handle: 1, from: 1, markup: false, language: 'plaintext', text: 'two' }] });
+  assert.deepEqual((await look()).cells, [old, old, old]);
+  send('save');
+  assert.equal((await h.next('notebook')).event.op, 'saved');
+  assert.deepEqual(JSON.parse(readFileSync(path)).cells.map(cell => cell.metadata), [old, old, old]);
+  await h.stop();
+});
+
+test('notes about new cells and the numbers of runs are no steps of their own', async t => {
+  const { h, id } = await setup(t);
+  const note = async cells => {
+    h.send({ type: 'command', id: 'test.notebookMetadata', args: [cells] });
+    const { event } = await h.next('notebook');
+    assert.equal((await h.message()).applied, true);
+    return event;
+  };
+  const send = (op, fields) => h.send({ type: 'notebook', op, id, ...fields });
+  const fresh = handle => ({ handle, markup: false, language: 'plaintext', text: 'new' });
+  send('arrange', { order: [3, 0, 1, 2], cells: [fresh(3)] });
+  assert.deepEqual(await note({ 0: { id: 'a' } }), { id, op: 'metadata' });
+  assert.deepEqual(await note({ 0: { id: 'a', execution_count: 4 } }), { id, op: 'metadata' });
+  // An old cell among them needs a step.
+  assert.equal((await note({ 0: { id: 'b' }, 1: { id: 'c' } })).step, 0);
+  assert.deepEqual(await note({ 1: { id: 'c', execution_count: 5 } }), { id, op: 'metadata' });
+  assert.equal((await note({ 1: { id: 'd', execution_count: 6 } })).step, 1);
+  send('language', { handle: 1, language: 'python' });
+  assert.deepEqual(await note({ 2: { language: 'python' } }), { id, op: 'metadata' });
+  assert.equal((await note({ 3: { tag: 1 } })).step, 2);
+  await h.stop();
+});

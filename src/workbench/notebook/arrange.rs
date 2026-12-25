@@ -42,7 +42,8 @@ pub(super) struct Step {
     typed: Vec<Typed>,
     /// The change in several files that this is a part of, or 0.
     link: u64,
-    /// The number that the host gave to other metadata of the notebook.
+    /// The number that the host gave to other metadata of the notebook and
+    /// its cells.
     metadata: Option<usize>,
     /// What this step is about if it isn't about the list of cells.
     pub run: Option<runs::Run>,
@@ -178,11 +179,16 @@ impl Notebook {
         });
     }
 
-    /// The notebook got other metadata, which has a number at the host.
-    pub(super) fn record_metadata(&mut self, step: usize) {
+    /// The notebook or its cells got other metadata, which has a number at
+    /// the host. It can be a part of the last step.
+    pub(super) fn record_metadata(&mut self, step: usize, joins: bool) {
         self.soil(true);
-        self.history.undone.clear();
         self.history.metadata.push(step);
+        if joins && let Some(last) = self.history.done.last_mut() {
+            last.metadata = Some(step);
+            return;
+        }
+        self.history.undone.clear();
         self.history.done.push(Step {
             metadata: Some(step),
             ..Step::new(self.shape(), self.shape())

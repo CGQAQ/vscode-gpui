@@ -176,8 +176,9 @@ pub struct Edit {
     pub revision: u64,
     pub before: Vec<u64>,
     pub dirty: bool,
-    /// Metadata changed, which undo does not bring back.
-    pub lasting: bool,
+    /// The number of other metadata that comes with it. The host knows the
+    /// way back.
+    pub metadata: Option<usize>,
     pub splices: Vec<Splice>,
 }
 
@@ -364,10 +365,10 @@ pub enum Action {
     },
     /// Something changed that no cell shows.
     Dirty,
-    /// The notebook has other metadata. The host knows the way back by a
-    /// number.
+    /// The notebook or its cells have other metadata. The host knows the way
+    /// back by a number. Without one it belongs to the last step.
     Metadata {
-        step: usize,
+        step: Option<usize>,
     },
     Saved {
         revision: u64,

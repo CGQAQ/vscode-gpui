@@ -741,9 +741,6 @@ impl Workbench {
                 }
             }
             book.revision += 1;
-            if edit.lasting {
-                book.changed_for_good();
-            }
             book.soil(edit.dirty);
             if structural {
                 book.clear_moved_status();
@@ -764,9 +761,14 @@ impl Workbench {
                     }
                 }
             }
+            if let Some(step) = edit.metadata {
+                book.record_metadata(step, structural);
+            }
             selections.push(book.selection.ranges.clone());
-            if structural {
+            if structural || edit.metadata.is_some() {
                 arranged.push(ix);
+            }
+            if structural {
                 self.cells_added(ix, &edit.before, window, cx);
             }
         }
@@ -1128,7 +1130,11 @@ impl Workbench {
                 return;
             }
             Action::Dirty => book.changed_for_good(),
-            Action::Metadata { step } => book.record_metadata(step),
+            Action::Metadata { step: None } => book.soil(true),
+            Action::Metadata { step: Some(step) } => {
+                book.record_metadata(step, false);
+                self.link_books(&[ix]);
+            }
             Action::Saved { clean, revision } => {
                 let id = book.id.clone();
                 if book.saved(revision, clean) {
@@ -1182,6 +1188,11 @@ impl Workbench {
 
 #[cfg(feature = "smoke")]
 impl Notebook {
+    /// How many steps Undo and Redo have, apart from those in single cells.
+    pub(super) fn steps(&self) -> [usize; 2] {
+        [self.history.done.len(), self.history.undone.len()]
+    }
+
     pub(super) fn has_renderer(&self) -> bool {
         let mut parts = self.cells.iter().flat_map(|cell| &cell.rendered);
         parts.any(|part| matches!(part.output, preview::Output::Page(_)))

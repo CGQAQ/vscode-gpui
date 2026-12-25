@@ -3,6 +3,7 @@
 // metadata and outputs follow a cell here, also while it is out of the notebook.
 import { randomUUID } from 'node:crypto';
 import { moves, splices } from './cell-order.mjs';
+import { touch } from './notebook-metadata.mjs';
 import { CellKind, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 
 /** What a cell remembers of its last run, before there is one. */
@@ -59,6 +60,7 @@ export function cellChanges({ batch, cancel, changeModel, toModel, renderers, sh
         book.nextHandle = Math.max(book.nextHandle, handle + 1);
       }
       book.cells = after;
+      touch(book, [...added.keys()]);
       book.cellRevision++;
       book.revision++;
       await changeModel(book, events);
@@ -85,6 +87,7 @@ export function cellChanges({ batch, cancel, changeModel, toModel, renderers, sh
       const index = book.cells.findIndex(cell => cell.handle === handle);
       if (index === -1) throw new Error('Unknown notebook cell');
       book.cells[index].language = language;
+      touch(book, [handle]);
       book.cellRevision++;
       book.revision++;
       await changeModel(book, [{ kind: Change.ChangeCellLanguage, index, language }]);

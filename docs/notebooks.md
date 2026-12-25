@@ -440,7 +440,9 @@ Extensions can apply `NotebookEdit` operations to one or more open notebooks in 
 
 The host accepts up to 2,048 operations, 2,048 inserted cells and 16 MiB per batch. Save the notebook to write the edited cells, metadata and outputs to disk.
 
-One edit can also change cells, texts and files, in the order that the extension gives them. If a part fails, the parts before it stay. **Undo** in one of the places takes back all of them, and asks first if texts in other files changed. New cells in several notebooks are one step without a question. Undo does not bring back metadata yet.
+One edit can also change cells, texts and files, in the order that the extension gives them. If a part fails, the parts before it stay. **Undo** in one of the places takes back all of them, and asks first if texts in other files changed. New cells in several notebooks are one step without a question.
+
+**Undo** also takes back metadata that an extension changed, as a step of its own. What an extension notes in a cell right after you made it or changed its language belongs to that change, such as the ID that a Jupyter notebook gives to each cell. The number of the last run stays, like the outputs.
 
 An edit can rename the file of an open notebook, replace or delete it. A notebook with unsaved changes is not replaced or deleted.
 

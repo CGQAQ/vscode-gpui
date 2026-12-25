@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.741.0
+
+**Undo** in a notebook takes back metadata that an extension changed, as a step of its own. What an extension notes in a cell right after you made it or changed its language belongs to that change, such as the ID that a Jupyter notebook gives to each cell. So one **Undo** takes back a new cell, and the notebook has no unsaved changes any more.
+
+Extensions can also run `undo` and `redo` in a notebook.
+
 ## 0.740.0
 
 A new text without a name has boxes for its colors, and a click on one opens the color picker.

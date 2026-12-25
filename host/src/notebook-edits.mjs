@@ -3,7 +3,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { CellEditType as Edit, CellKind, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
+import { changeOf, touch } from './notebook-metadata.mjs';
 import { cellsAbove } from './repl.mjs';
+import { asOneStep, sendPart } from './whole-edits.mjs';
 
 function requireValid(condition) {
   if (!condition) throw new Error('Invalid notebook edit');
@@ -17,7 +19,7 @@ const editable = book => !book.closed && !book.saving && !book.pendingEdit;
 const isNote = ({ cellEdit, metadata }) => !metadata?.needsConfirmation
   && (cellEdit?.editType === Edit.Metadata || cellEdit?.editType === Edit.DocumentMetadata);
 
-function prepare(book, edits, { clean, toModel, describe, renderers, budget, notes, cancel, surface }) {
+function prepare(book, edits, { clean, toModel, describe, renderers, budget, notes, cancel, surface, status }) {
   const metadata = new Map();
   const ranges = [];
   let documentMetadata;
@@ -59,32 +61,26 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
       return { ...cell, handle: next++, version: 1 };
     });
   }
-  const { options } = book.serializer;
-  let lasting = false;
+  const { change, dirty: noted, own } = changeOf(book, { document: documentMetadata, cells: [...metadata].map(([index, value]) => [book.cells[index], value]) }, clean);
+  // New cells are a step in any case, and what comes with them belongs to it.
+  const isStep = own || ranges.length > 0 && change.cells.length > 0;
   const events = [];
-  if (documentMetadata) {
-    const transient = options.transientDocumentMetadata;
-    lasting ||= !isDeepStrictEqual(clean(book.metadata, transient), clean(documentMetadata, transient));
-    events.push({ kind: Change.ChangeDocumentMetadata, metadata: documentMetadata });
-  }
-  for (const [index, value] of metadata) {
-    const transient = options.transientCellMetadata;
-    lasting ||= !isDeepStrictEqual(clean(book.cells[index].metadata, transient), clean(value, transient));
-    events.push({ kind: Change.ChangeCellMetadata, index, metadata: value });
-  }
+  if (documentMetadata) events.push({ kind: Change.ChangeDocumentMetadata, metadata: documentMetadata });
+  for (const [index, value] of metadata) events.push({ kind: Change.ChangeCellMetadata, index, metadata: value });
   if (ranges.length) events.push({ kind: Change.ModelChange, changes: ranges.map(({ index, count, cells }) =>
     [index, count, cells.map(cell => toModel(book, cell))]) });
   const splices = ranges.map(({ index, count, cells }) => ({
     index, count, cells: cells.map(cell => describe(staged, cell, budget)),
   }));
   const version = book.versionId;
-  const dirty = lasting || ranges.length > 0;
-  const wire = { id: book.id, revision: book.revision, before: cellsAbove(book).map(cell => cell.handle), dirty, lasting, splices };
+  const dirty = noted || ranges.length > 0;
+  const wire = { id: book.id, revision: book.revision, before: cellsAbove(book).map(cell => cell.handle), dirty, splices };
   return {
-    book, wire,
+    book, wire, change: isStep ? change : undefined,
     current: () => editable(book) && book.versionId === version && book.revision === wire.revision,
     commit(documents) {
       cancel(book, ranges.flatMap(({ index, count }) => book.cells.slice(index, index + count)));
+      const changed = [...metadata.keys()].map(index => book.cells[index]);
       for (const [index, value] of metadata) book.cells[index].metadata = value;
       if (documentMetadata) book.metadata = documentMetadata;
       for (const { index, count, cells } of ranges.reverse()) {
@@ -100,7 +96,8 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
       if (ranges.length) book.cellRevision++;
       if (!notes) book.revision++;
       book.dirty ||= dirty;
-      book.lasting ||= lasting;
+      if (ranges.length || isStep) touch(book, ranges.flatMap(({ cells }) => cells.map(cell => cell.handle)));
+      for (const cell of changed) status.update(book, cell);
       surface(book);
       return documents.$acceptModelChanged(book.uri,
         new Envelope({ rawEvents: events, versionId: ++book.versionId }), book.dirty, documentMetadata);
@@ -131,7 +128,7 @@ export function editsTo(book, { cells, metadata }, clean) {
 }
 
 export function notebookEdits(context) {
-  const { byUri, request, documents, selection, single, acceptSelections, notify } = context;
+  const { byUri, request, documents, selection, single, acceptSelections, send, metadataSteps } = context;
   return async edits => {
     let plans;
     try {
@@ -156,8 +153,15 @@ export function notebookEdits(context) {
       const shared = { ...context, notes, budget: { bytes: context.richBudget } };
       plans = [...grouped].map(([book, group]) => prepare(book, group, shared));
       if (notes) {
+        const tell = () => {
+          for (const { book, wire, change } of plans) {
+            if (!wire.dirty || !book.attached) continue;
+            const step = change && metadataSteps.step(book, change);
+            sendPart(send, { type: 'notebook', event: { id: book.id, op: 'metadata', step } });
+          }
+        };
         await Promise.all(plans.map(plan => plan.commit(documents)));
-        for (const { book, wire } of plans) if (wire.dirty && book.attached) notify(book, 'dirty');
+        if (plans.length > 1) await asOneStep(tell, send); else tell();
         return true;
       }
       if (edits.some(e => e.metadata?.needsConfirmation)) {
@@ -169,7 +173,10 @@ export function notebookEdits(context) {
     } catch { return false; }
     if (!plans.every(plan => plan.current())) return false;
     const { promise, resolve } = Promise.withResolvers();
-    for (const { book } of plans) book.pendingEdit = promise;
+    for (const { book, wire, change } of plans) {
+      book.pendingEdit = promise;
+      if (change) wire.metadata = metadataSteps.step(book, change);
+    }
     try {
       const visible = plans.filter(({ book }) => book.attached);
       const result = visible.length ? await request({ type: 'notebookEdits', edits: visible.map(plan => plan.wire) })

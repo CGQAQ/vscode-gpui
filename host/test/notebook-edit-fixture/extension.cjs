@@ -124,6 +124,23 @@ exports.activate = context => {
     return report(await modes[mode]());
   }));
 
+  // Gives cells other metadata, or tells what they and the notebook have.
+  const notes = [];
+  context.subscriptions.push(
+    v.workspace.onDidChangeNotebookDocument(event => {
+      const cells = event.cellChanges.filter(change => change.metadata).map(({ cell, metadata }) => [cell.index, metadata]);
+      if (cells.length || event.metadata) notes.push({ cells, ...event.metadata && { document: event.metadata } });
+    }),
+    v.commands.registerCommand('test.notebookMetadata', async (cells, document) => {
+      const book = v.window.activeNotebookEditor.notebook;
+      const edit = new v.WorkspaceEdit();
+      const all = Object.entries(cells ?? {}).map(([index, metadata]) => N.updateCellMetadata(+index, metadata));
+      if (document) all.push(N.updateNotebookMetadata(document));
+      if (all.length) edit.set(book.uri, all);
+      const applied = !all.length || await v.workspace.applyEdit(edit);
+      await v.window.showInformationMessage(JSON.stringify({ applied, dirty: book.isDirty, document: book.metadata,
+        cells: book.getCells().map(cell => cell.metadata), notes: notes.splice(0) }));
+    }));
   context.subscriptions.push(v.commands.registerCommand('test.notebookEdits', async mode => {
     const book = v.window.activeNotebookEditor.notebook;
     const original = book.cellAt(1);
