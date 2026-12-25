@@ -66,7 +66,7 @@ Set `problems.showCurrentInStatus` to `true` to see the problem at the cursor in
 
 Choose a problem and click the light bulb or press **Ctrl+.** to see its fixes. If you have changed the text since the problem was reported, wait for the new report first.
 
-Right-click a problem to copy it. **Copy** takes all details as JSON and **Copy Message** only the text. On a file they take all of its problems, on a related place **Copy Message** takes its text.
+Right-click a problem for its fixes or to copy it. **Copy** takes all details as JSON and **Copy Message** only the text. On a file **Copy** takes all of its problems, and on a related place **Copy Message** takes its text.
 
 ## Settings
 

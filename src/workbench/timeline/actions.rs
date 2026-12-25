@@ -2,6 +2,7 @@
 //! TimelineItem handles can be reused by a provider on the next refresh.
 use super::*;
 use host::{MenuEntry, TimelineMenus};
+use menus::items::Items;
 use std::collections::BTreeSet;
 
 #[derive(Default)]
@@ -101,16 +102,11 @@ impl Actions<'_> {
             id: id.to_owned(),
         }
     }
-    pub fn menu(&self) -> NativeMenu {
-        self.menu_after(NativeMenu::new())
-    }
-
-    /// The same below what the menu has already.
-    pub fn menu_after(&self, menu: NativeMenu) -> NativeMenu {
-        let entries = self.context.iter().copied();
-        menus::Contributions::add_to_menu(menu, entries, 1, &|item, id| {
+    /// Puts them between the entries of the app.
+    pub fn add_to(&self, items: &mut Items) {
+        items.contribute(self.context.iter().copied(), 1, &|item, id| {
             (item.title.clone(), Box::new(self.command(id)))
-        })
+        });
     }
 }
 

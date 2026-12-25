@@ -725,6 +725,8 @@ export const probes = [
     'Verified suggestions of commands, files and folders in shells, their keys, details, buttons and settings.'],
   ['terminals', 'TERMINAL_TABS', 'smoke/terminal_tabs.rs',
     'Verified the list of terminals, its width, mouse and keys, names from templates, and icons and colors of terminals.'],
+  ['layout', 'VIEW_MENUS', 'smoke/view_menus.rs',
+    'Verified the menus and buttons of rows in Search, Problems, Testing, Comments, Timeline and Ports, with what extensions add.'],
   ['terminals', 'TERMINAL_MENUS', 'smoke/terminal_menus.rs',
     'Verified the menus of terminals, their rows, their tabs and their buttons, new ones with profiles, a task that its row runs again, buttons that wait behind the dots, and new ones in another window.'],
   ['terminals', 'TERMINAL_DRAG', 'smoke/terminal_drag.rs',

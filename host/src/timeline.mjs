@@ -36,7 +36,7 @@ export function createTimeline({ ext, send, activate, execute, read, dispatch, l
       }
       items.sort((a, b) => b.timestamp - a.timestamp);
       const sources = [...current.registry.values()].map(({ id, label }) => [id, clean(label, 256) || id]);
-      send({ type: 'timeline', id: current.id, loading, more, until, items, sources, menus: current.menu?.snapshot(true) });
+      send({ type: 'timeline', id: current.id, loading, more, until, items, sources, workspace: !!workspace.size || undefined, menus: current.menu?.snapshot(true) });
     }, 0);
   }
 
@@ -133,11 +133,14 @@ export function createTimeline({ ext, send, activate, execute, read, dispatch, l
 
   function register(registry, provider) {
     registry.set(provider.id, provider);
-    if (current?.registry === registry) add(provider);
-    else refreshMenus();
+    if (current?.registry === registry) return add(provider);
+    // The title can offer the timeline of the workspace now.
+    if (registry === workspace) publish();
+    refreshMenus();
   }
   function unregister(registry, id) {
     registry.delete(id);
+    if (registry === workspace) publish();
     if (current?.registry !== registry) return refreshMenus();
     const state = current.sources.get(id);
     if (!state) return;

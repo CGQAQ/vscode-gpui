@@ -1,6 +1,7 @@
 //! The menu beside the button for new terminals: another place, or another
 //! profile, for the next one.
 use super::*;
+use crate::workbench::menus::rows::RowMenu;
 
 #[cfg(feature = "smoke")]
 #[path = "../smoke/terminal_menus.rs"]
@@ -36,7 +37,12 @@ fn title(name: &str, usual: bool) -> String {
 
 impl Workbench {
     /// `editor` tells whether the button is above an editor.
-    pub(in crate::workbench) fn new_terminal_menu(&self, editor: bool) -> NativeMenu {
+    pub(in crate::workbench) fn new_terminal_menu(
+        &self,
+        editor: bool,
+        w: &Window,
+        cx: &gpui::App,
+    ) -> NativeMenu {
         let run = |id| Box::new(Cmd(id));
         let split = match editor {
             true => "workbench.action.terminal.split",
@@ -70,16 +76,9 @@ impl Workbench {
         if self.offers_extension_shells() {
             menu = menu.menu(profiles::EXTENSIONS, Box::new(NewShell::FromExtension));
         }
-        menu.submenu("Split Terminal with Profile", splits)
-            .separator()
-            .menu(
-                "Configure Terminal Settings",
-                run("workbench.action.terminal.openSettings"),
-            )
-            .menu("Select Default Profile", run(profiles::SELECT))
-            .separator()
-            .menu("Run Task...", run("runTask"))
-            .menu("Configure Tasks...", run(tasks::CONFIGURE))
+        let menu = menu.submenu("Split Terminal with Profile", splits);
+        let more = RowMenu::new("TerminalNewDropdownContext");
+        self.row_items(more, w, cx).after(menu)
     }
 
     pub(in crate::workbench) fn start_offered(

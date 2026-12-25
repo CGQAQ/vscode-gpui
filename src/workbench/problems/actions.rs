@@ -1,10 +1,15 @@
 //! What rows, keys and F8 do: open, choose, fix and copy.
 use super::*;
-use crate::workbench::search::list::Opening;
+use crate::workbench::{
+    menus::{items::flag, rows::RowMenu},
+    search::list::Opening,
+};
 use gpui_kit::component::{
     highlighter::{Diagnostic, DiagnosticEntry, DiagnosticSeverity},
     input::{Rope, RopeExt},
 };
+
+const VIEW: &str = "workbench.panel.markers.view";
 
 struct Target {
     path: PathBuf,
@@ -281,24 +286,22 @@ impl Workbench {
         }
         w.focus(&panel.focus, cx);
         cx.notify();
-        let menu = NativeMenu::new();
-        let menu = match panel.tree.rows[row] {
-            Row::Related { .. } => menu.menu("Copy Message", Box::new(Cmd(COPY_RELATED))),
-            row => {
-                let fixes = !matches!(row, Row::File { .. }) && self.host.is_some();
-                let menu = match fixes {
-                    true => menu.menu("Quick Fix…", Box::new(Cmd(FIX))).separator(),
-                    false => menu,
-                };
-                menu.menu("Copy", Box::new(Cmd(COPY)))
-                    .menu("Copy Message", Box::new(Cmd(COPY_MESSAGE)))
-            }
+        let (marker, related) = match panel.tree.rows[row] {
+            Row::Related { .. } => (false, true),
+            row => (!matches!(row, Row::File { .. }), false),
         };
-        #[cfg(feature = "smoke")]
-        if smoke::keeps_menu("problem", position) {
-            return;
+        let menu = RowMenu::new("ProblemsPanelContext").with([
+            ("problemsVisibility", flag(true)),
+            ("focusedView", VIEW.into()),
+            ("problemFocus", flag(marker)),
+            ("relatedInformationFocus", flag(related)),
+        ]);
+        let mut fixes = NativeMenu::new();
+        if marker && self.host.is_some() {
+            fixes = fixes.menu("Quick Fix…", Box::new(Cmd(FIX)));
         }
-        menu.show(position, w, cx);
+        let menu = self.row_items(menu, w, cx).after(fixes);
+        menu_key::show("problem", menu, position, w, cx);
     }
 
     /// Go to the next problem from the cursor, in this file or everywhere.

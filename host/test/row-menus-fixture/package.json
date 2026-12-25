@@ -3,7 +3,7 @@
   "publisher": "test",
   "version": "1.0.0",
   "engines": { "vscode": "^1.150.0" },
-  "enabledApiProposals": ["scmProviderOptions"],
+  "enabledApiProposals": ["scmProviderOptions", "contribCommentsViewThreadMenus"],
   "activationEvents": ["*"],
   "main": "./extension.cjs",
   "contributes": {
@@ -27,7 +27,7 @@
       "debug/watch/context": [{ "command": "rows.tell", "when": "watchItemType == expression" }],
       "testing/item/context": [
         { "command": "rows.tell", "group": "inline", "when": "testId == adds && testing.testItemHasUri" },
-        { "command": "rows.tell", "when": "testResultState == failed" },
+        { "command": "rows.tell", "group": "builtin@1@12.5", "when": "testResultState == failed" },
         { "command": "rows.other", "when": "controllerId == rows && !testId" }
       ],
       "testing/profiles/context": [{ "command": "rows.tell", "when": "testing.profile.context.group == debug" }],
@@ -47,7 +47,10 @@
       "terminal/context": [{ "command": "rows.tell", "when": "terminalCount == 2" }],
       "terminal/title/context": [{ "command": "rows.tell", "when": "terminalProcessSupported" }],
       "extension/context": [{ "command": "rows.tell", "when": "extensionStatus == installed && extensionHasCommands" }],
-      "scm/change/title": [{ "command": "rows.tell", "when": "originalResourceScheme == rows" }]
+      "scm/change/title": [{ "command": "rows.tell", "when": "originalResourceScheme == rows" }],
+      "commentsView/commentThread/context": [
+        { "command": "rows.tell", "group": "inline", "when": "commentController == rows && commentThread == talk && canReply" }
+      ]
     }
   }
 }

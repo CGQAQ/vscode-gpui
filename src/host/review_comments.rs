@@ -70,6 +70,8 @@ pub struct Reveal {
 pub struct Thread {
     pub controller: u64,
     pub handle: u64,
+    /// The number of its menu in `commentsView/commentThread/context`.
+    pub menu: Option<usize>,
     pub revision: u64,
     pub owner: String,
     pub uri: String,

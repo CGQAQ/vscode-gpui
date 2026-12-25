@@ -1,7 +1,7 @@
 //! What is staged or changed but in no commit yet, and what the menu of a
 //! row of Git does.
 use super::{compare::Version, *};
-use crate::workbench::locale::NativeMenu;
+use crate::workbench::{locale::say, menus::items::Row as Entry};
 use gpui::ClipboardItem;
 use source_control::Change;
 
@@ -73,38 +73,39 @@ impl Timeline {
         chosen.is_some_and(|(path, _)| self.path() == Some(path))
     }
 
-    /// The menu of a commit, or of changes that are in none yet. All files of
-    /// the commit can only show if its repository is open.
-    pub(in crate::workbench) fn git_menu(&self, index: usize, opens: bool) -> Option<NativeMenu> {
-        if self.selection.many() && self.selection.contains(index) {
-            return None;
-        }
-        let is_commit = match self.rows.get(index)? {
-            Row::Commit(_) => true,
-            Row::Open(_) => false,
-            _ => return None,
+    /// What the menu of a commit has, or of changes that are in none yet, in
+    /// the groups of the Git extension. All files of the commit can only show
+    /// if its repository is open.
+    pub(in crate::workbench) fn git_rows(&self, index: usize, opens: bool) -> Vec<Entry> {
+        let is_commit = match self.rows.get(index) {
+            Some(Row::Commit(_)) => true,
+            Some(Row::Open(_)) => false,
+            _ => return vec![],
         };
-        let mut menu = NativeMenu::new();
-        let mut last = "";
-        for (id, title) in COMMANDS {
-            let (group, fits) = match id {
-                "git.timeline.openDiff" => ("open", true),
-                "git.timeline.viewCommit" => ("open", is_commit && opens),
-                "git.timeline.compareWithSelected" => ("compare", self.compares_with_chosen()),
-                "git.timeline.selectForCompare" => ("compare", true),
-                _ => ("copy", is_commit),
-            };
-            if !fits {
-                continue;
-            }
-            if !last.is_empty() && last != group {
-                menu = menu.separator();
-            }
-            last = group;
-            let version = self.version;
-            menu = menu.menu(title, Box::new(GitRow { id, version, index }));
+        if self.selection.many() && self.selection.contains(index) {
+            return vec![];
         }
-        Some(menu)
+        let entries = COMMANDS.into_iter().filter_map(|(id, title)| {
+            let (place, fits) = match id {
+                "git.timeline.openDiff" => (("1_actions", 1.), true),
+                "git.timeline.viewCommit" => (("1_actions", 2.), is_commit && opens),
+                "git.timeline.compareWithSelected" => {
+                    (("3_compare", 1.), self.compares_with_chosen())
+                }
+                "git.timeline.selectForCompare" => (("3_compare", 2.), true),
+                "git.timeline.copyCommitId" => (("5_copy", 1.), is_commit),
+                _ => (("5_copy", 2.), is_commit),
+            };
+            let version = self.version;
+            fits.then(|| Entry {
+                place,
+                title: say(title).into(),
+                action: Box::new(GitRow { id, version, index }),
+                enabled: true,
+                checked: false,
+            })
+        });
+        entries.collect()
     }
 }
 

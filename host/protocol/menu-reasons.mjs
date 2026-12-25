@@ -13,6 +13,8 @@ export const menuReasons = [
   { why: 'The toolbar shows the list of programs without a command.', names: ['DebugToolBar workbench.action.debug.focusProcess'] },
   { why: 'A cell has a menu of its own, also with a click on its text.', names: ['>NotebookCellTitle'] },
   { why: 'It shows while the window is on another computer. In other windows of VS Code it only closes the folder.', names: ['workbench.action.remote.close'] },
+  { why: 'All ports of the app are on this computer, so none can be public.', names: ['>TunnelPrivacy'] },
+  { why: 'A button of its own opens the list of sources.', names: ['>TimelineFilterSubMenu'] },
   { why: 'It belongs to the web page that a window of VS Code is.', names: ['workbench.action.toggleDevTools'] },
   { why: 'It opens the chat.', names: ['workbench.action.askVScode'] },
   { why: 'Only the releases of VS Code know the addresses, so the comparison does not see them.', names: [

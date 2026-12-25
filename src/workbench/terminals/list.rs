@@ -1,9 +1,17 @@
 //! The list of terminals beside them, and the active terminal in the header
 //! of the panel while there is no list or no room for names in it.
-use super::{chosen::Chosen, *};
+use super::{
+    chosen::{self, Chosen},
+    *,
+};
 use crate::{
     theme::{self, Palette},
     workbench::{
+        locale::say,
+        menus::{
+            items::{Row, flag},
+            rows::RowMenu,
+        },
         type_ahead::TypeAhead,
         view::{
             self,
@@ -326,53 +334,45 @@ impl Workbench {
     }
 
     /// The menu of a terminal in the list or in the header.
-    pub(super) fn terminal_tab_menu(&self, id: Id, cx: &gpui::App) -> NativeMenu {
-        let run = |name| Box::new(ListAction(id, name));
+    pub(in crate::workbench) fn terminal_tab_menu(&self, id: Id) -> RowMenu {
         let alone = self.terminals.layout.alone().any(|other| other == id);
-        let fixed = self
-            .terminals
-            .panes
-            .get(&id)
-            .is_none_or(|pane| pane.panel_only);
         let pane = self.terminals.panes.get(&id);
+        let fixed = pane.is_none_or(|pane| pane.panel_only);
         let stale = pane.is_some_and(|pane| pane.added.stale.is_some());
-        let several = self.terminals_with(id).len() > 1;
-        let menu = NativeMenu::new()
-            .menu("Split Terminal", run("split"))
-            .menu_with_disabled("Move Terminal into Editor Area", fixed, run("editor"))
-            .menu_with_disabled("Move Terminal into New Window", fixed, run("window"))
-            .separator()
-            .menu("Change Color...", run("changeColor"))
-            .menu("Change Icon...", run("changeIcon"))
-            .menu_with_disabled("Rename...", several, run("rename"))
-            .menu_with_check(
-                "Toggle Size to Content Width",
-                self.fits_content(id, cx),
-                run("sizeToContentWidth"),
-            )
-            .separator();
-        let menu = match (several, alone) {
-            (true, _) => menu.menu("Join Terminals", run("join")).separator(),
-            (_, false) => menu.menu("Unsplit Terminal", run("unsplit")).separator(),
-            _ => menu,
-        };
-        let menu = match stale {
-            true => menu.menu("Relaunch Terminal", run("relaunch")),
-            false => menu,
-        };
-        menu.menu("Kill Terminal", run("kill"))
+        let run = move |name| Box::new(ListAction(id, name));
+        let relaunch = stale.then(|| Row {
+            place: ("7_kill", -1.),
+            title: say("Relaunch Terminal").into(),
+            action: run("relaunch"),
+            enabled: true,
+            checked: false,
+        });
+        RowMenu::new("TerminalTabContext")
+            .with([
+                (
+                    "terminalTabsSingularSelection",
+                    flag(self.terminals_with(id).len() < 2),
+                ),
+                ("terminalSplitTerminal", flag(!alone)),
+            ])
+            .more(relaunch)
+            .act(move |id| {
+                let name = id.strip_prefix("workbench.action.terminal.")?;
+                Some(match name {
+                    // Some terminals only work in the panel.
+                    "moveToEditor" | "moveIntoNewWindow" if fixed => return None,
+                    "moveToEditor" => run("editor"),
+                    "moveIntoNewWindow" => run("window"),
+                    name => run(chosen::tab_action(name).unwrap_or(name)),
+                })
+            })
     }
 
     /// The menu of the space below the rows.
-    fn terminal_list_menu(&self) -> NativeMenu {
+    fn terminal_list_menu(&self, w: &Window, cx: &gpui::App) -> NativeMenu {
         let set = |key, value: Value| Box::new(ListSetting(key, value));
-        let menu = NativeMenu::new()
-            .menu("New Terminal", Box::new(Cmd("terminalNew")))
-            .menu(
-                "New Terminal With Profile...",
-                Box::new(Cmd("terminalProfile")),
-            )
-            .separator();
+        let menu = self.menu_of(RowMenu::new("TerminalTabEmptyAreaContext"), None, w, cx);
+        let menu = menu.separator();
         let menu = match self.tab_setting("location") == "left" {
             true => menu.menu("Move Tabs Right", set("location", json!("right"))),
             false => menu.menu("Move Tabs Left", set("location", json!("left"))),
@@ -570,7 +570,7 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(|app, event: &MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    let menu = app.terminal_list_menu();
+                    let menu = app.terminal_list_menu(w, cx);
                     app.open_menu_at("terminal-list", menu, event.position, w, cx);
                 }),
             )
@@ -843,7 +843,7 @@ impl Workbench {
                 if event.modifiers().alt {
                     return app.terminal_tab_action(&ListAction(id, "split"), w, cx);
                 }
-                let menu = app.terminal_tab_menu(id, cx);
+                let menu = app.menu_of(app.terminal_tab_menu(id), None, w, cx);
                 app.open_menu("terminal-active", menu, w, cx);
             }))
             .on_mouse_down(

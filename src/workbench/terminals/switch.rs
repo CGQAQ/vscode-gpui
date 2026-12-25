@@ -80,7 +80,8 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(move |app, event: &MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    app.terminal_tab_menu(id, cx).show(event.position, w, cx);
+                    let menu = app.menu_of(app.terminal_tab_menu(id), None, w, cx);
+                    menu.show(event.position, w, cx);
                 }),
             );
         area.child(self.in_header(field, cx))

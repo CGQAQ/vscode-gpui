@@ -288,7 +288,7 @@ pub(super) async fn exercise(
         let time = app.timeline.rows.last().unwrap().timestamp();
         assert_eq!(time, 981_173_106_000);
         for row in [0, 1, second] {
-            assert!(app.timeline.git_menu(row, false).is_some());
+            assert!(!app.timeline.git_rows(row, false).is_empty());
         }
     });
     let commit = tip(&own, "tree");

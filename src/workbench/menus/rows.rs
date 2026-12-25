@@ -106,13 +106,8 @@ impl Workbench {
         self.menu_and(menu, added, w, cx)
     }
 
-    pub(super) fn menu_and(
-        &self,
-        menu: RowMenu,
-        added: Option<(&MenuSpot, &[MenuEntry])>,
-        w: &Window,
-        cx: &App,
-    ) -> NativeMenu {
+    /// The entries of the app alone, for a menu that has more.
+    pub(in crate::workbench) fn row_items(&self, menu: RowMenu, w: &Window, cx: &App) -> Items {
         let mut facts = self.facts(3, w, cx).with(menu.facts);
         facts.list(menu.name, menu.more);
         let mut items = Items::of(menu.name, &facts, &*menu.act);
@@ -120,6 +115,17 @@ impl Workbench {
         if let Some((title, other)) = menu.title {
             items.rename(title, other);
         }
+        items
+    }
+
+    pub(super) fn menu_and(
+        &self,
+        menu: RowMenu,
+        added: Option<(&MenuSpot, &[MenuEntry])>,
+        w: &Window,
+        cx: &App,
+    ) -> NativeMenu {
+        let mut items = self.row_items(menu, w, cx);
         if let Some((spot, entries)) = added {
             let (_, entries) = split(spot.place, entries);
             items.contribute(entries, 1, &|item, id| {
@@ -167,5 +173,29 @@ mod tests {
         );
         assert_eq!(shown("session", true, true).len(), 6);
         assert!(shown("stackFrame", true, false).is_empty());
+    }
+
+    #[test]
+    fn rows_of_views_only_have_what_fits_them() {
+        let ids = |menu, names: &[&'static str]| {
+            let facts = names.iter().map(|name| (*name, flag(true)));
+            let tools = tools(menu, &Facts::default().with(facts)).into_iter();
+            tools.map(|tool| tool.id).collect::<Vec<_>>()
+        };
+        let found = |names: &[&'static str]| ids("SearchActionContext", names);
+        assert_eq!(found(&["matchFocus"]), ["search.action.remove"]);
+        assert_eq!(
+            found(&["fileMatchFocus", "isEditableItem", "replaceActive"]),
+            ["search.action.replaceAllInFile", "search.action.remove"]
+        );
+        let test = |names: &[&'static str]| ids("TestItem", names);
+        assert_eq!(
+            test(&["testing.hasDebuggableTests", "testing.hasRunnableTests"]),
+            ["testing.run", "testing.debug"]
+        );
+        let refresh = test(&["testing.canRefresh"]);
+        let cancel = test(&["testing.canRefresh", "testing.isRefreshing"]);
+        assert_eq!(refresh, ["testing.refreshTests"]);
+        assert_eq!(cancel, ["testing.cancelTestRefresh"]);
     }
 }

@@ -4,6 +4,10 @@ use super::{
     results::{Item, Row},
     *,
 };
+use crate::workbench::menus::{
+    items::{Fact, flag},
+    rows::RowMenu,
+};
 use gpui::App;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -273,7 +277,7 @@ impl Workbench {
             ("folderMatchFocus", folder),
             ("fileMatchFocus", file),
             ("matchFocus", hit),
-            ("fileMatchOrMatchFocus", file || hit),
+            ("fileMatchOrMatchFocus", row.is_some()),
             ("fileMatchOrFolderMatchFocus", file || folder),
             ("isInSearchTreeView", self.search_as_tree()),
         ]
@@ -808,58 +812,32 @@ impl Workbench {
         let Some(row) = self.row_at_cursor() else {
             return;
         };
-        let inside = row.path(&self.search.matches);
-        let inside = inside.is_some_and(|path| self.workspace.project.folder(path).is_some());
-        let mut menu = NativeMenu::new();
-        let mut add = |entries: &[(bool, &'static str, &'static str)]| {
-            let shown = entries.iter().filter(|(shown, ..)| *shown);
-            let shown: Vec<_> = shown.collect();
-            if shown.is_empty() {
-                return;
-            }
-            let mut next = std::mem::take(&mut menu);
-            if !next.is_empty() {
-                next = next.separator();
-            }
-            for (_, title, id) in shown {
-                next = next.menu(*title, Box::new(Cmd(id)));
-            }
-            menu = next;
-        };
-        let hit = row.item == Item::Hit;
+        let menu = RowMenu::new("SearchContext").with(self.result_facts(row));
+        let menu = self.menu_of(menu, None, w, cx);
+        menu_key::show("search", menu, position, w, cx);
+    }
+
+    /// What the menu and the buttons of a row ask for.
+    pub(in crate::workbench) fn result_facts(&self, row: &Row) -> [Fact; 9] {
+        let path = row.path(&self.search.matches);
+        let inside = path.is_some_and(|path| self.workspace.project.folder(path).is_some());
         let folder = matches!(row.item, Item::Folder { .. });
-        let replacing = self.search.replacing;
-        add(&[
-            (replacing && hit, "Replace", REPLACE),
-            (replacing && !hit, "Replace All", REPLACE),
-            (true, "Dismiss", REMOVE),
-        ]);
-        add(&[
-            (folder && inside, "Restrict Search to Folder", RESTRICT),
-            (folder && inside, "Exclude Folder from Search", EXCLUDE),
-            (folder, "Expand Recursively", EXPAND_ALL),
+        let file = row.item == Item::File;
+        [
+            ("matchFocus", flag(row.item == Item::Hit)),
+            ("fileMatchFocus", flag(file)),
+            ("folderMatchFocus", flag(folder)),
+            // In spite of its name, this is about every row.
+            ("fileMatchOrMatchFocus", flag(true)),
+            ("folderMatchWithResourceFocus", flag(folder && inside)),
             (
-                row.item == Item::File,
-                "Search Only This File Type",
-                INCLUDE_TYPE,
+                "fileMatchOrFolderMatchWithResourceFocus",
+                flag(file || (folder && inside)),
             ),
-            (
-                row.item == Item::File,
-                "Exclude File Type from Search",
-                EXCLUDE_TYPE,
-            ),
-        ]);
-        add(&[
-            (true, "Copy", COPY),
-            (!hit, "Copy Path", COPY_PATH),
-            (true, "Copy All", COPY_ALL),
-        ]);
-        add(&[(!hit && inside, "Reveal in Explorer View", REVEAL)]);
-        #[cfg(feature = "smoke")]
-        if smoke::keeps_menu("search", position) {
-            return;
-        }
-        menu.show(position, w, cx);
+            ("isEditableItem", flag(true)),
+            ("replaceActive", flag(self.search.replacing)),
+            ("hasSearchResult", flag(true)),
+        ]
     }
 
     /// Open the match of a row from its button.

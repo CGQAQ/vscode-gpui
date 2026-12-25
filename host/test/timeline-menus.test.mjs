@@ -82,7 +82,8 @@ test('selection contexts depend on membership and arguments stay within the clic
 test('a workspace timeline has no URI and cannot reuse file actions', async t => {
   const { h, send, next, act, first } = await open(t);
   send('observe', { id: 2, forWorkspace: true });
-  const { items, menus } = await next(1);
+  const { items, menus, workspace } = await next(1);
+  assert.equal(workspace, true);
   assert.deepEqual(ids(menus), ['clock.workspace', 'clock.pinned']);
   act(first.menus, 'clock.title', undefined, 2);
   act(menus, 'clock.workspace', undefined, 2);

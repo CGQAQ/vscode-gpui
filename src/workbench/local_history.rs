@@ -8,9 +8,7 @@ mod settings;
 mod store;
 use super::*;
 use anyhow::{Result, ensure};
-#[cfg(feature = "smoke")]
-pub(super) use menu::HistoryCommand;
-pub(super) use menu::{Menu, context_menu, handles};
+pub(super) use menu::{HistoryCommand, Menu, handles};
 pub(super) use open::{Shown, With, bar, is_entry, plain, uri};
 pub(super) use settings::preferences;
 use std::{cell::Cell, rc::Rc};

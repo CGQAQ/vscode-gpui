@@ -1,11 +1,8 @@
 use super::*;
+use menus::{items::flag, rows::RowMenu};
 use timeline::{Row, actions::Actions};
 
 const OPEN_COMMIT: &str = "Open Commit";
-
-fn compare(menu: NativeMenu) -> NativeMenu {
-    menu.menu("Compare Selected", Box::new(Cmd(timeline::COMPARE)))
-}
 
 impl Workbench {
     pub(super) fn timeline_row_actions(
@@ -16,29 +13,10 @@ impl Workbench {
         selected: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        row = self.timeline_row_menu(row, index, cx);
         let Some(actions) = self.timeline.actions(Some(key), self.timeline_width()) else {
-            return self.timeline_row_menu(row, index, cx);
+            return row;
         };
-        if actions.context.is_empty() {
-            row = self.timeline_row_menu(row, index, cx);
-        } else {
-            let token = actions.token.to_owned();
-            row = row.on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
-                    cx.stop_propagation();
-                    if let Some(actions) = app.timeline.actions(Some(key), app.timeline_width())
-                        && actions.token == token
-                    {
-                        let mut menu = actions.menu();
-                        if app.timeline.comparable_at(index) {
-                            menu = compare(menu.separator());
-                        }
-                        menu.show(event.position, w, cx);
-                    }
-                }),
-            );
-        }
         if actions.primary.is_empty() {
             return row;
         }
@@ -50,44 +28,72 @@ impl Workbench {
         )
     }
 
-    /// The menu of rows that do not come from extensions.
     pub(super) fn timeline_row_menu(
         &self,
         row: Stateful<Div>,
         index: usize,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let version = self.timeline.version;
         row.on_mouse_down(
             MouseButton::Right,
             cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                 cx.stop_propagation();
-                let state = &app.timeline;
-                let comparable = state.comparable_at(index);
-                let own = state.git_menu(index, app.timeline_commit(index).is_some());
-                let is_git = own.is_some();
-                let mut menu = own.unwrap_or_else(NativeMenu::new);
-                if is_git && comparable {
-                    menu = menu.separator();
-                }
-                if let Some(Row::Local(entry)) = state.rows.get(index) {
-                    let mut entries = state.selected_entries();
-                    if !state.selection.contains(index) {
-                        entries = vec![entry.clone()];
-                    }
-                    let compared = app.local_history.compared.is_some();
-                    menu = local_history::context_menu(entries, compared);
-                    if comparable {
-                        menu = menu.separator();
-                    }
-                } else if !comparable && !is_git {
+                if app.timeline.version != version {
                     return;
                 }
-                if comparable {
-                    menu = compare(menu);
+                if let Some(menu) = app.timeline_item_menu(index, w, cx) {
+                    menu_key::show("timeline", menu, event.position, w, cx);
                 }
-                menu.show(event.position, w, cx);
             }),
         )
+    }
+
+    /// The menu of a row. What extensions add only stands in the menus of
+    /// their own rows: nothing about a repository or a file goes to them.
+    pub(in crate::workbench) fn timeline_item_menu(
+        &self,
+        index: usize,
+        w: &Window,
+        cx: &gpui::App,
+    ) -> Option<NativeMenu> {
+        let state = &self.timeline;
+        let row = state.rows.get(index)?;
+        let chosen = state.selection.contains(index);
+        let several = chosen && state.selection.many();
+        let (kind, entries) = match row {
+            Row::Local(_) if chosen => ("localHistory:item", state.selected_entries()),
+            Row::Local(entry) => ("localHistory:item", vec![entry.clone()]),
+            _ => ("", vec![]),
+        };
+        let compared = self.local_history.compared.is_some();
+        let menu = RowMenu::new("TimelineItemContext")
+            .with([
+                ("timelineItem", kind.into()),
+                ("resourceScheme", "file".into()),
+                ("listMultiSelection", flag(several)),
+                ("localHistoryItemSelectedForCompare", flag(compared)),
+                (
+                    "timelineCanCompareSelection",
+                    flag(state.comparable_at(index)),
+                ),
+            ])
+            .more(state.git_rows(index, self.timeline_commit(index).is_some()))
+            .act(move |id| {
+                let own = local_history::HistoryCommand::of(id, &entries);
+                Some(match own {
+                    Some(command) => Box::new(command),
+                    None => Box::new(Cmd(id)),
+                })
+            });
+        let mut items = self.row_items(menu, w, cx);
+        if let Row::Provider(item) = row
+            && let Some(actions) = state.actions(Some(item.key), self.timeline_width())
+        {
+            actions.add_to(&mut items);
+        }
+        let menu = items.build();
+        (!menu.is_empty()).then_some(menu)
     }
 
     /// The button that comes with the mouse, above the end of the row.
@@ -117,23 +123,25 @@ impl Workbench {
     }
 
     /// The actions of the title that have no button.
-    fn timeline_menu(&self, bar: &Bar) -> Option<NativeMenu> {
-        let mut menu = self.hidden_rest(bar);
-        if let Some(actions) = self.timeline.actions(None, self.timeline_width())
-            && !actions.context.is_empty()
-        {
-            menu = Some(actions.menu_after(bar.above()));
+    pub(in crate::workbench) fn timeline_menu(
+        &self,
+        above: NativeMenu,
+        w: &Window,
+        cx: &gpui::App,
+    ) -> NativeMenu {
+        let menu = RowMenu::new("TimelineTitle").with([
+            (
+                "timelineHasWorkspaceProvider",
+                flag(self.timeline.has_workspace),
+            ),
+            ("timelineForWorkspace", flag(self.timeline.of_workspace())),
+        ]);
+        let mut items = self.row_items(menu, w, cx);
+        items.leave_out("navigation");
+        if let Some(actions) = self.timeline.actions(None, self.timeline_width()) {
+            actions.add_to(&mut items);
         }
-        if self.history_available(local_history::FIND) {
-            menu = Some(
-                menu.map_or_else(NativeMenu::new, NativeMenu::separator)
-                    .menu(
-                        "Local History: Find Entry to Restore...",
-                        Box::new(Cmd(local_history::FIND)),
-                    ),
-            );
-        }
-        menu
+        items.after(above)
     }
 
     /// Which sources have rows, with a button of its own.
@@ -161,16 +169,23 @@ impl Workbench {
         bar: &Bar,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        self.timeline_menu(bar)?;
+        let state = &self.timeline;
+        let actions = state.actions(None, self.timeline_width());
+        let more = actions.is_some_and(|actions| !actions.context.is_empty())
+            || self.hidden_rest(bar).is_some()
+            || self.history_available(local_history::FIND)
+            || (state.has_workspace && !state.of_workspace());
+        if !more {
+            return None;
+        }
         let bar = bar.clone();
         let glyph = self.product_icons.get("ellipsis", icons::ELLIPSIS);
         let more = tool_button("timeline-overflow", "More Timeline Actions", cx)
             .child(icon(glyph, 16., theme::palette(cx).sidebar_text))
             .on_click(cx.listener(move |app, _, w, cx| {
                 cx.stop_propagation();
-                if let Some(menu) = app.timeline_menu(&bar) {
-                    app.open_menu("timeline", menu, w, cx);
-                }
+                let menu = app.timeline_menu(bar.above(), w, cx);
+                app.open_menu("timeline", menu, w, cx);
             }));
         Some(self.in_header(more, cx))
     }

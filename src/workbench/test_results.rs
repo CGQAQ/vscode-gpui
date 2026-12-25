@@ -393,10 +393,6 @@ impl Runs {
             .collect()
     }
 
-    pub fn several_messages(&self) -> bool {
-        self.messages().len() > 1
-    }
-
     /// The message after or before the shown one. It goes around at the end.
     fn step(&self, from: Option<&Subject>, back: bool) -> Option<Subject> {
         let all = self.messages();

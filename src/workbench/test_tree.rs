@@ -1,7 +1,13 @@
 //! The selected test in the Testing view, the keys of the tree, and the menu
 //! of a test.
 use super::*;
-use crate::workbench::locale::{NativeMenu, phrase, say};
+use crate::workbench::{
+    locale::{phrase, say},
+    menus::{
+        items::{Fact, Facts, flag},
+        rows::{RowMenu, Tool, tools},
+    },
+};
 use gpui::{App, ClickEvent, FocusHandle, KeyDownEvent, Pixels, Point};
 use host::testing::{Item, Watch};
 
@@ -21,6 +27,9 @@ pub(super) struct Choice {
 
 const GO: &str = "go";
 pub(super) const GO_TO: &str = "testing.editFocusedTest";
+const WATCH: &str = "testing.toggleContinuousRunForTest";
+const TURN_ON: &str = "Turn on Continuous Run";
+const TURN_OFF: &str = "Turn off Continuous Run";
 
 /// What extensions add to a test.
 pub(super) fn spot_of(item: &Item) -> menus::MenuSpot {
@@ -57,34 +66,60 @@ pub(super) fn told(test: &Item) -> String {
     text
 }
 
-/// What the menu of a test has, with a line between the two groups.
-fn choices(test: &Item, running: bool) -> Vec<(&'static str, &'static str)> {
-    let can_watch = test.watch == Some(Watch::Available);
-    let watched = test.watch == Some(Watch::Active);
-    let list = [
-        ("Run Test", "run", test.runnable && !running),
-        ("Debug Test", "debug", test.debugs && !running),
+const MENU: &str = "TestItem";
+
+/// What the menu and the buttons of a test ask for.
+pub(super) fn facts(test: &Item, refreshing: bool) -> [Fact; 11] {
+    let watch = |is: Watch| flag(test.watch == Some(is));
+    [
+        ("testing.hasRunnableTests", flag(test.runnable)),
+        ("testing.hasDebuggableTests", flag(test.debugs)),
+        ("testing.hasCoverableTests", flag(test.covers)),
+        ("testing.hasNonDefaultProfile", flag(test.other)),
+        ("testing.testItemHasUri", flag(test.path.is_some())),
+        ("testing.testItemIsHidden", flag(test.hidden)),
+        ("testing.canRefresh", flag(test.refreshes)),
+        ("testing.isRefreshing", flag(refreshing)),
+        ("testing.supportsContinuousRun", flag(test.watch.is_some())),
+        ("testing.isContinuousModeOn", watch(Watch::Active)),
         (
-            "Run Test with Coverage",
-            "coverage",
-            test.covers && !running,
+            "testing.isParentRunningContinuously",
+            watch(Watch::Inherited),
         ),
-        ("Go to Test", GO, test.path.is_some()),
-        ("Turn on Continuous Run", "watch", can_watch),
-        ("Turn off Continuous Run", "unwatch", watched),
-        ("", "", true),
-        ("Hide Test", "hide", !test.hidden),
-        ("Start Continuous Run Using...", "watchUsing", can_watch),
-        (
-            "Execute Using Profile...",
-            "runUsing",
-            test.other && !running,
-        ),
-        ("", "", test.hidden),
-        ("Unhide Test", "unhide", test.hidden),
-    ];
-    let shown = list.into_iter().filter(|(_, _, shown)| *shown);
-    shown.map(|(title, act, _)| (title, act)).collect()
+    ]
+}
+
+/// What a command does to one test.
+fn act(id: &str, watch: Option<Watch>) -> Option<&'static str> {
+    Some(match id {
+        "testing.run" => "run",
+        "testing.debug" => "debug",
+        "testing.coverage" => "coverage",
+        GO_TO => GO,
+        "testing.refreshTests" => "refresh",
+        test_view::CANCEL_REFRESH => "cancelRefresh",
+        WATCH if watch == Some(Watch::Active) => "unwatch",
+        WATCH => "watch",
+        "testing.continuousRunUsingForTest" => "watchUsing",
+        "testing.runUsing" => "runUsing",
+        "testing.hideTest" => "hide",
+        "testing.unhideTest" => "unhide",
+        _ => return None,
+    })
+}
+
+/// The buttons of a test: what they do, their titles and their places.
+pub(super) fn buttons(test: &Item, refreshing: bool) -> Vec<(&'static str, Tool)> {
+    let facts = Facts::default().with(facts(test, refreshing));
+    let tools = tools(MENU, &facts).into_iter();
+    let known = tools.filter_map(|mut tool| {
+        let act = act(tool.id, test.watch)?;
+        if act == "unwatch" {
+            tool.title = TURN_OFF;
+        }
+        Some((act, tool))
+    });
+    known.collect()
 }
 
 impl Tree {
@@ -293,16 +328,18 @@ impl Workbench {
         let Some(item) = self.testing.items.get(row) else {
             return;
         };
-        let entries = choices(item, self.testing.running);
-        let menu = entries.into_iter().fold(NativeMenu::new(), |menu, entry| {
-            let (title, act) = entry;
-            let test = item.id.clone();
-            match title {
-                "" => menu.separator(),
-                _ => menu.menu(title, Box::new(Choice { act, test })),
-            }
-        });
-        let menu = self.spot_menu(menu, &spot_of(item));
+        let (test, watch) = (item.id.clone(), item.watch);
+        let menu = RowMenu::new(MENU)
+            .with(facts(item, self.testing.refreshing))
+            .act(move |id| {
+                let (act, test) = (act(id, watch)?, test.clone());
+                Some(Box::new(Choice { act, test }))
+            });
+        let menu = match watch {
+            Some(Watch::Active) => menu.rename(TURN_ON, TURN_OFF),
+            _ => menu,
+        };
+        let menu = self.menu_of(menu, Some(&spot_of(item)), w, cx);
         if !menu.is_empty() {
             menu_key::show("test", menu, at, w, cx);
         }
@@ -344,35 +381,31 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_has_what_a_test_can_do() {
+    fn a_test_has_the_buttons_for_what_it_can_do() {
         let mut test: Item = serde_json::from_value(json!({
             "id":"a", "label":"adds", "depth":1, "expandable":false, "expanded":false,
             "runnable":true, "debugs":true, "error":"", "path":"a.js", "line":3, "column":0,
             "state":"unset", "watch":"available",
         }))
         .unwrap();
-        let acts = |test: &Item, running| -> Vec<_> {
-            choices(test, running)
-                .into_iter()
-                .map(|(_, act)| act)
-                .collect()
+        let shown = |test: &Item, refreshing| -> Vec<_> {
+            let buttons = buttons(test, refreshing).into_iter();
+            buttons.map(|(act, tool)| (act, tool.enabled)).collect()
         };
+        let on =
+            |acts: &[&'static str]| -> Vec<_> { acts.iter().map(|act| (*act, true)).collect() };
+        assert_eq!(shown(&test, false), on(&["run", "debug", "watch"]));
+        (test.watch, test.covers) = (Some(Watch::Active), true);
         assert_eq!(
-            acts(&test, false),
-            ["run", "debug", GO, "watch", "", "hide", "watchUsing"]
+            shown(&test, false),
+            on(&["run", "debug", "coverage", "unwatch"])
         );
-        assert_eq!(acts(&test, true), [GO, "watch", "", "hide", "watchUsing"]);
-        test.watch = Some(Watch::Active);
-        (test.covers, test.other) = (true, true);
-        assert_eq!(
-            acts(&test, false),
-            [
-                "run", "debug", "coverage", GO, "unwatch", "", "hide", "runUsing"
-            ]
-        );
-        (test.watch, test.path, test.runnable) = (None, None, false);
-        (test.debugs, test.covers, test.other) = (false, false, false);
-        test.hidden = true;
-        assert_eq!(acts(&test, false), ["", "", "unhide"]);
+        assert_eq!(buttons(&test, false)[3].1.title, TURN_OFF);
+        // A group that runs again and again does it for all its tests.
+        (test.watch, test.debugs, test.covers) = (Some(Watch::Inherited), false, false);
+        assert_eq!(shown(&test, false), [("run", true), ("watch", false)]);
+        (test.watch, test.runnable, test.refreshes) = (None, false, true);
+        assert_eq!(shown(&test, false), on(&["refresh"]));
+        assert_eq!(shown(&test, true), on(&["cancelRefresh"]));
     }
 }

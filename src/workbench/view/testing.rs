@@ -1,7 +1,6 @@
 use super::*;
 use crate::workbench::{list_commands::List, menus::MenuSpot, test_tree};
 use host::testing::Watch;
-use test_tree::spot_of;
 
 pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M8 2h8m-6 0v7l-7 11q-1 2 2 2h14q3 0 2-2L14 9V2M7 14h10"/></svg>"#;
 pub(super) const RUN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 2v12l10-6z"/></svg>"#;
@@ -9,10 +8,10 @@ pub(super) const STOP: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewB
 
 pub(super) const FILTER: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.2" stroke-linejoin="round" d="M1.5 2h13L10 8v4l-4 2V8z"/></svg>"#;
 
-const WATCH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><path d="M6 5v6l5-3z"/></svg>"#;
-const WATCHING: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><rect x="6" y="6" width="4" height="4"/></svg>"#;
+pub(super) const WATCH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><path d="M6 5v6l5-3z"/></svg>"#;
+pub(super) const WATCHING: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><rect x="6" y="6" width="4" height="4"/></svg>"#;
 
-fn run_color(cx: &gpui::App) -> u32 {
+pub(super) fn run_color(cx: &gpui::App) -> u32 {
     theme::named(cx, "testing.runAction", theme::palette(cx).sidebar)
 }
 
@@ -314,6 +313,7 @@ impl Workbench {
             .says(spoken)
             .branch(item.depth, toggle.then_some(item.expanded))
             .group("test-row")
+            .relative()
             .w_full()
             .h(px(24.))
             .pl(px(4. + self.indent_of(item.depth)))
@@ -383,61 +383,14 @@ impl Workbench {
                         .child(icon(eye, 15., colors.dim)),
                 )
             })
-            .when_some(item.watch, |s, watch| {
-                let id = item.id.clone();
-                let (tip, glyph, tint) = match watch {
-                    Watch::Active => ("Stop Continuous Run", WATCHING, colors.link),
-                    Watch::Inherited => ("Continuous Run enabled by parent", WATCH, colors.dim),
-                    Watch::Available => (
-                        "Start Continuous Run (Shift-click to choose profiles)",
-                        WATCH,
-                        colors.text,
-                    ),
-                };
-                let button = tool_button(("watch-test", ix), tip, cx)
-                    .size(px(20.))
-                    .child(icon(glyph, 15., tint))
-                    .when(watch != Watch::Active && !selected, |s| {
-                        s.invisible().group_hover("test-row", |s| s.visible())
-                    })
-                    .when(watch != Watch::Inherited, |s| {
-                        s.on_click(cx.listener(move |app, event: &gpui::ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            let op = if watch == Watch::Active {
-                                "unwatch"
-                            } else if event.modifiers().shift {
-                                "watchUsing"
-                            } else {
-                                "watch"
-                            };
-                            app.test_action(op, Some(&id), cx);
-                        }))
-                    });
-                s.child(match watch {
-                    Watch::Inherited => button,
-                    _ => self.in_row("watch", button, cx),
-                })
+            .when(item.watch == Some(Watch::Active), |s| {
+                s.child(
+                    row()
+                        .flex_shrink_0()
+                        .child(icon(WATCHING, 15., colors.link)),
+                )
             })
-            .children(self.spot_buttons(&spot_of(item), "test-row", selected, cx))
-            .when(item.runnable && !self.testing.running, |s| {
-                let id = item.id.clone();
-                let button = row()
-                    .id(("run-test", ix))
-                    .named(Role::Button, "Run Test")
-                    .size(px(20.))
-                    .flex_shrink_0()
-                    .justify_center()
-                    .rounded(px(3.))
-                    .hover(|s| s.chosen(colors))
-                    .tooltip(|w, cx| Tooltip::new("Run Test").build(w, cx))
-                    .tooltip_show_delay(tip_delay::delay())
-                    .child(icon(RUN, 15., run_color(cx)))
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        cx.stop_propagation();
-                        app.test_action("run", Some(&id), cx);
-                    }));
-                s.child(self.in_row("run", button, cx))
-            });
+            .children(self.buttons_of_test(item, selected, cx));
         bar.close(line, cx)
     }
 }

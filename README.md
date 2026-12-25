@@ -568,7 +568,7 @@ In a trusted workspace, **Timeline** below the Explorer tree shows the history o
 
 Right-click a file and choose **Open Timeline** to pin its history without switching editors. The pin button toggles whether Timeline follows the active editor. **Timeline: Show Workspace** pins the history supplied by workspace providers. Use **Timeline: Show Active File** to return. **View: Focus on Timeline** lets you select rows with the arrow keys and press Enter to open a change.
 
-Use **Refresh Timeline** to fetch recent changes. Scroll to the end or click **Load More** for older entries. The default page size is 50 per source. Set `timeline.pageSize` to a positive number or `timeline.pageOnScroll` to `false` to load older entries manually. History is limited to 2,000 entries per source.
+Use **Refresh** in the header to fetch recent changes. Scroll to the end or click **Load More** for older entries. The default page size is 50 per source. Set `timeline.pageSize` to a positive number or `timeline.pageOnScroll` to `false` to load older entries manually. History is limited to 2,000 entries per source.
 
 ## Search with an extension
 

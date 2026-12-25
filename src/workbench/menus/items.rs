@@ -28,6 +28,9 @@ pub(in crate::workbench) fn runs(id: &str) -> bool {
                 | "editor.emmet.action.expandAbbreviation"
                 | "_workbench.action.openFolderSettings"
                 | notebook::variables::COPY
+                | "testing.run"
+                | "testing.debug"
+                | "testing.coverage"
         )
 }
 
@@ -76,7 +79,8 @@ impl Entry {
     /// `group@order | command or >menu | title | when | can … | on …`
     fn read(line: &'static str) -> Option<Self> {
         let mut parts = line.split(" | ").map(str::trim);
-        let (group, order) = parts.next()?.split_once('@')?;
+        // A group can have the sign in its name.
+        let (group, order) = parts.next()?.rsplit_once('@')?;
         let runs = parts.next()?;
         let runs = match runs.strip_prefix('>') {
             Some(menu) => Runs::Menu(menu),

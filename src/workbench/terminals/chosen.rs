@@ -1,6 +1,6 @@
 //! Several terminals of the list at once, and the commands for them.
 use super::{list::ListAction, *};
-use gpui::{App, ClickEvent, KeyDownEvent};
+use gpui::{ClickEvent, KeyDownEvent};
 
 /// Rows that are chosen together. Empty as long as only one is.
 #[derive(Default)]
@@ -49,6 +49,20 @@ impl Chosen {
     fn all(&self, all: impl Iterator<Item = Id>) -> Vec<Id> {
         all.filter(|id| self.contains(*id)).collect()
     }
+}
+
+/// What a command for the chosen rows does with one of them.
+pub(super) fn tab_action(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "splitActiveTab" => "split",
+        "killActiveTab" => "kill",
+        "renameActiveTab" => "rename",
+        "changeIconActiveTab" => "changeIcon",
+        "changeColorActiveTab" => "changeColor",
+        "sizeToContentWidthActiveTab" => "sizeToContentWidth",
+        "joinActiveTab" => "join",
+        _ => return None,
+    })
 }
 
 impl Workbench {
@@ -128,15 +142,8 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let name = match name {
-            "splitActiveTab" => "split",
-            "killActiveTab" => "kill",
-            "renameActiveTab" => "rename",
-            "changeIconActiveTab" => "changeIcon",
-            "changeColorActiveTab" => "changeColor",
-            "sizeToContentWidthActiveTab" => "sizeToContentWidth",
-            "joinActiveTab" => "join",
-            _ => return false,
+        let Some(name) = tab_action(name) else {
+            return false;
         };
         let list = &self.terminals.list;
         let row = list.at.filter(|id| self.terminals.layout.contains(*id));
@@ -166,11 +173,6 @@ impl Workbench {
         self.terminals.layout.selected = Some(*first);
         self.terminals.list.chosen.only(*first);
         self.show_bottom(Bottom::Terminal, w, cx);
-    }
-
-    pub(super) fn fits_content(&self, id: Id, cx: &App) -> bool {
-        let pane = self.terminals.panes.get(&id);
-        pane.is_some_and(|pane| pane.terminal.read(cx).fixed_size().0.is_some())
     }
 }
 

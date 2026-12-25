@@ -90,7 +90,7 @@ impl Workbench {
         let bar = self.toolbar(toolbars::TIMELINE, cx);
         let own = actions.map(|own| self.timeline_buttons(&own, None, Some(&bar), cx));
         let pin = self.head_tool(&bar, follow, icons.get(pin, glyph), tip, cx);
-        let refresh = self.head_tool(&bar, refresh, redo, "Refresh Timeline", cx);
+        let refresh = self.head_tool(&bar, refresh, redo, "Refresh", cx);
         let filter = self.timeline_filter_button(&bar, cx);
         let more = self.timeline_overflow(&bar, cx);
         (own.into_iter().map(IntoElement::into_any_element))

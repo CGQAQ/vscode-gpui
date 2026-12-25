@@ -4,7 +4,7 @@ use super::*;
 use crate::host::Port;
 use debug::list::{List, step};
 use gpui::{App, KeyDownEvent, OperatingSystem, UniformListScrollHandle};
-use menus::MenuSpot;
+use menus::{MenuSpot, items::flag, rows::RowMenu};
 
 pub(super) const ADD: &str = "remote.tunnel.forwardInline";
 pub(super) const LABEL: &str = "remote.tunnel.label";
@@ -385,35 +385,15 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.choose_port(row, w, cx);
-        let entry = |menu: NativeMenu, id: &'static str| menu.menu(title(id), Box::new(Cmd(id)));
-        let mut menu = NativeMenu::new();
-        if let Some(port) = self.ports.chosen() {
-            let protocol = NativeMenu::new()
-                .menu_with_check("HTTP", port.protocol == "http", Box::new(Cmd(HTTP)))
-                .menu_with_check("HTTPS", port.protocol == "https", Box::new(Cmd(HTTPS)));
-            menu = entry(entry(menu, OPEN), PREVIEW).separator();
-            menu = entry(menu, LABEL).separator();
-            menu = entry(entry(menu, COPY), MOVE);
-            menu = menu.submenu("Change Port Protocol", protocol).separator();
-            menu = entry(menu, STOP);
-        }
+        let menu = RowMenu::new("TunnelContext").with([
+            ("tunnelViewMultiSelection", "undefined".into()),
+            ("portChangable", flag(self.ports.chosen().is_some())),
+            ("protocolChangable", flag(true)),
+        ]);
         let port = self.ports.chosen();
         let target = json!({"key":port.map(|port| &port.key)});
         let spot = MenuSpot::new("ports/item/context", Some(0), target);
-        self.ask_and_show("port", entry(menu, ADD), spot, at, w, cx);
-    }
-}
-
-/// The name of a command in the menu and on its button.
-pub(super) fn title(id: &str) -> &'static str {
-    match id {
-        LABEL => "Set Port Label",
-        STOP => "Stop Forwarding Port",
-        COPY => "Copy Local Address",
-        OPEN => "Open in Browser",
-        PREVIEW => "Preview in Editor",
-        MOVE => "Change Local Address Port",
-        _ => "Forward a Port",
+        self.ask_and_show("port", menu, spot, at, w, cx);
     }
 }
 

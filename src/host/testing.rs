@@ -235,6 +235,9 @@ pub struct Item {
     pub debugs: bool,
     #[serde(default)]
     pub covers: bool,
+    /// The extension can look for its tests again.
+    #[serde(default)]
+    pub refreshes: bool,
     /// Whether there is a choice of profiles.
     #[serde(default)]
     pub other: bool,

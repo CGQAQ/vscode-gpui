@@ -69,7 +69,7 @@ export function reviewActions(scope, build) {
   }
   return {
     actions: actions(build, 'comments/commentThread/title', 'comments/commentThread/title/context',
-      'comments/commentThread/additionalActions', 'commentsView/commentThread/context'),
+      'comments/commentThread/additionalActions'),
     replyActions: scope.values.canReply
       ? actions(build, 'comments/commentThread/context', 'comments/comment/editorActions') : [],
   };

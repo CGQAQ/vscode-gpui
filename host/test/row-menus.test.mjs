@@ -116,7 +116,7 @@ test('extensions have menus in the call stack, in Variables, in Watch and in the
 test('extensions have menus for tests, their results and their messages', async t => {
   const p = project(t);
   const h = await launch(t, p, fixture);
-  const { until, run, menu } = follow(h);
+  const { until, shows, run, menu } = follow(h);
   const testing = (op, id) => h.send({ type: 'testing', op, id });
   const tree = fits => until('testing', ({ snapshot }) => fits(snapshot.items));
   testing('open');
@@ -140,6 +140,8 @@ test('extensions have menus for tests, their results and their messages', async 
   testing('run');
   const { runs: [result] } = await until('testResults', ({ runs }) => runs[0]?.running === false);
   const failed = result.tests.find(test => test.label === 'adds');
+  // The groups of VS Code have the sign of the order in their names.
+  await shows(place, menus => menus.some(items => titles(items).join() === 'Tell,builtin@1,1,Tell,inline,1'));
   const list = 'testing/item/result';
   assert.deepEqual([result.menu, result.tasks[0].menu, failed.menu].map(number => menu(list, number).length), [1, 1, 1]);
   run(list, { run: result.id });
@@ -158,6 +160,23 @@ test('extensions have menus for tests, their results and their messages', async 
   run('testing/message/content', { run: result.id, message: plain.handle });
   run('testing/message/content', { run: result.id, message: message.handle });
   assert.equal((await h.message()).length, 1);
+  await h.stop();
+});
+
+test('extensions have a menu for conversations in the Comments view', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const { until, run, menu } = follow(h);
+  const { threads } = await until('reviewComments', event => event.threads.length === 2 && event.threads[1].canReply === false);
+  const place = 'commentsView/commentThread/context';
+  assert.deepEqual(threads.map(thread => menu(place, thread.menu)), [[['Tell', 'inline', 1]], []]);
+  // The conversation in the editor has menus of its own.
+  assert.deepEqual(threads.map(thread => thread.actions), [[], []]);
+  const target = ({ controller, handle }) => ({ controller, handle });
+  run(place, target(threads[1]));
+  run(place, { controller: 99, handle: 0 });
+  run(place, target(threads[0]));
+  assert.deepEqual(await h.message(), [{ talk: 'Open' }]);
   await h.stop();
 });
 

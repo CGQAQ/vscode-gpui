@@ -3,13 +3,19 @@ use super::*;
 use crate::workbench::list_commands::List;
 use comment_threads::{BY_PLACE, BY_TIME, COLLAPSE, EXPAND, Pick, RESOLVED, Row, UNRESOLVED};
 use gpui::StyledText;
-use host::review_comments::Thread;
+use host::review_comments::{Key, Thread};
+use menus::{MenuSpot, items::flag, rows::RowMenu};
 use std::sync::LazyLock;
 
 static OPEN: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ec0a}').unwrap());
 static DONE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea6b}').unwrap());
-static REPLY: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea7d}').unwrap());
 static INDENT: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ebf9}').unwrap());
+
+/// What extensions add to a conversation.
+fn spot_of(thread: &Thread) -> MenuSpot {
+    let target = json!({"controller": thread.controller, "handle": thread.handle});
+    MenuSpot::new("commentsView/commentThread/context", thread.menu, target)
+}
 
 fn dim(text: impl Into<SharedString>, colors: theme::Palette) -> Div {
     div()
@@ -178,6 +184,16 @@ impl Workbench {
                     .children(time.map(|time| dim(format!("· {time}"), colors).flex_shrink_0()))
             }
         };
+        let row = match pick {
+            Pick::Thread(key) => row.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    app.show_comment_menu(key, event.position, w, cx);
+                }),
+            ),
+            Pick::File(_) => row,
+        };
         Some(row.on_click(cx.listener(move |app, event, w, cx| {
             if !app.takes_pinned(List::Comments, ix, event, w, cx) {
                 app.open_comment_row(pick.clone(), w, cx);
@@ -271,20 +287,8 @@ impl Workbench {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("\n");
-        let pick = thread.key();
-        let reply = thread.can_reply.then(|| {
-            tool_button("reply-to-comment", "Reply", cx)
-                .flex_shrink_0()
-                .when(
-                    self.comments.list.selected != Some(Pick::Thread(pick)),
-                    |s| s.invisible().group_hover("comment-thread", |s| s.visible()),
-                )
-                .child(icon(&REPLY, 16., colors.icon))
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    cx.stop_propagation();
-                    app.reply_to(pick);
-                }))
-        });
+        let chosen = self.comments.list.selected == Some(Pick::Thread(thread.key()));
+        let buttons = self.spot_buttons(&spot_of(thread), "comment-thread", chosen, cx);
         let row = row
             .group("comment-thread")
             .pl(px(20. + self.indent_of(1)))
@@ -311,7 +315,27 @@ impl Workbench {
             })
             .child(div().flex_1().min_w_0().truncate().child(preview))
             .children(lines.map(|lines| dim(lines, colors).flex_shrink_0()))
-            .children(reply);
+            .children(buttons);
         self.tip(row, (List::Comments, ix), tip, cx)
+    }
+
+    /// The menu of a conversation in the list.
+    fn show_comment_menu(
+        &mut self,
+        key: Key,
+        at: gpui::Point<gpui::Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.comments.list.selected = Some(Pick::Thread(key));
+        w.focus(&self.comments.focus, cx);
+        cx.notify();
+        let Some(thread) = self.comments.thread(key) else {
+            return;
+        };
+        let menu =
+            RowMenu::new("CommentsViewThreadActions").with([("canReply", flag(thread.can_reply))]);
+        let menu = self.menu_of(menu, Some(&spot_of(thread)), w, cx);
+        menu_key::show("comment", menu, at, w, cx);
     }
 }

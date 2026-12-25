@@ -146,6 +146,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
         items.push({ id, menu: rowMenus.item(id, item, state, outdated), outdated, busy, watch: past ? undefined : continuous.state(id), label, icons, description: view.isList ? names.get(id) : item.description, depth, expandable, hidden: view.hidden.has(id), other: !past && marks.abilities(item).other,
           expanded: open.has(id), runnable: !past && defaultProfiles(id).length > 0,
           debugs: !past && defaultProfiles(id, Group.Debug).length > 0, covers: !past && defaultProfiles(id, Group.Coverage).length > 0, error: text(item.error),
+          refreshes: !past && TestId.isRoot(id) && !!(controllers.get(id)?.capabilities & Can.Refresh),
           path: uri?.scheme === 'file' ? uri.fsPath : undefined,
           line: (item.range?.startLineNumber ?? 1) - 1, column: (item.range?.startColumn ?? 1) - 1,
           state, duration: times.get(id) });
@@ -426,7 +427,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       if (!found.length) return report(`No tests found ${place}`);
       history.live();
       await run({ targets: targetsOf(found, group, profilesOf), group });
-    } else if (groups.has(op) && !runs.size) {
+    } else if (groups.has(op) && (id || !runs.size)) {
       history.live();
       const targets = [];
       const { visible } = args?.[0] ?? {};

@@ -668,3 +668,152 @@ navigation@0 | workbench.action.debug.disconnectAndSuspend | Disconnect and Susp
 
 ## NotebookVariablesContext
 navigation@20 | workbench.debug.viewlet.action.copyWorkspaceVariableValue | Copy Value | variableValue
+
+## ProblemsPanelContext
+navigation@0 | problems.action.copy | Copy | problemsVisibility && !relatedInformationFocus && focusedView == 'workbench.panel.markers.view'
+navigation@0 | problems.action.copyMessage | Copy Message | problemFocus
+navigation@0 | problems.action.copyRelatedInformationMessage | Copy Message | relatedInformationFocus
+
+## SearchContext
+search_2@1 | search.action.copyMatch | Copy | fileMatchOrMatchFocus
+search_2@2 | search.action.copyPath | Copy Path | fileMatchOrFolderMatchWithResourceFocus
+search_2@3 | search.action.copyAll | Copy All | hasSearchResult
+search@3 | search.action.restrictSearchToFolder | Restrict Search to Folder | folderMatchWithResourceFocus
+search@4 | search.action.expandRecursively | Expand Recursively | folderMatchFocus && hasSearchResult
+search@4 | search.action.excludeFromSearch | Exclude Folder from Search | folderMatchWithResourceFocus
+search@5 | search.action.excludeFileTypeFromSearch | Exclude File Type from Search | fileMatchFocus
+search@6 | search.action.includeFileTypeInSearch | Include File Type from Search | fileMatchFocus
+search_3@1 | search.action.revealInSideBar | Reveal in Explorer View | fileMatchFocus && hasSearchResult
+search@2 | search.action.remove | Dismiss
+search@1 | search.action.replace | Replace | isEditableItem && matchFocus && replaceActive
+search@1 | search.action.replaceAllInFile | Replace All | fileMatchFocus && isEditableItem && replaceActive
+search@1 | search.action.replaceAllInFolder | Replace All | folderMatchFocus && isEditableItem && replaceActive
+
+## SearchActionContext
+inline@2 | search.action.remove | Dismiss | fileMatchFocus || folderMatchFocus || matchFocus
+inline@1 | search.action.replace | Replace | isEditableItem && matchFocus && replaceActive
+inline@1 | search.action.replaceAllInFile | Replace All | fileMatchFocus && isEditableItem && replaceActive
+inline@1 | search.action.replaceAllInFolder | Replace All | folderMatchFocus && isEditableItem && replaceActive
+
+## TestItem
+inline@10 | testing.cancelTestRefresh | Cancel Test Refresh | testing.canRefresh && testing.isRefreshing
+inline@2147483647 | testing.toggleContinuousRunForTest | Turn on Continuous Run | testing.supportsContinuousRun | can testing.isContinuousModeOn || !testing.isParentRunningContinuously | on testing.isContinuousModeOn
+builtin@1@2147483647 | testing.toggleContinuousRunForTest | Turn on Continuous Run | testing.supportsContinuousRun | can testing.isContinuousModeOn || !testing.isParentRunningContinuously | on testing.isContinuousModeOn
+builtin@2@14 | testing.continuousRunUsingForTest | Start Continuous Run Using… | testing.supportsContinuousRun && !testing.isContinuousModeOn
+inline@13 | testing.coverage | Run Test with Coverage | testing.hasCoverableTests
+builtin@1@13 | testing.coverage | Run Test with Coverage | testing.hasCoverableTests
+inline@12 | testing.debug | Debug Test | testing.hasDebuggableTests
+builtin@1@12 | testing.debug | Debug Test | testing.hasDebuggableTests
+builtin@1@20 | testing.editFocusedTest | Go to Test | testing.testItemHasUri
+builtin@2@0 | testing.hideTest | Hide Test | !testing.testItemIsHidden
+inline@10 | testing.refreshTests | Refresh Tests | testing.canRefresh && !testing.isRefreshing
+inline@11 | testing.run | Run Test | testing.hasRunnableTests
+builtin@1@11 | testing.run | Run Test | testing.hasRunnableTests
+builtin@2@15 | testing.runUsing | Execute Using Profile… | testing.hasNonDefaultProfile
+@21 | testing.unhideTest | Unhide Test | testing.testItemIsHidden
+
+## TestPeekTitle
+@0 | testing.clearTestResults | Clear All Results
+@0 | testing.openMessageInEditor | Open in Editor
+navigation@1 | testing.goToPreviousMessage | Go to Previous Test Failure
+navigation@2 | testing.goToNextMessage | Go to Next Test Failure
+navigation@3 | testing.toggleTestingPeekHistory | Toggle Test History in Peek
+navigation@4 | testing.collapsePeekStack | Collapse Stack Frames | testing.peekHasStack
+
+## TestCallStack
+navigation@0 | testing.callStack.run | Rerun Test | testing.hasRunnableTests
+navigation@0 | testing.callStack.debug | Debug Test | testing.hasDebuggableTests
+
+## CommentsViewThreadActions
+@100 | comments.reply | Reply | can canReply
+
+## TimelineItemContext
+1_compare@1 | workbench.action.localHistory.compareWithFile | Compare with File | !listMultiSelection && timelineItem == 'localHistory:item'
+1_compare@2 | workbench.action.localHistory.compareWithPrevious | Compare with Previous | !listMultiSelection && timelineItem == 'localHistory:item'
+2_compare_with@2 | workbench.action.localHistory.selectForCompare | Select for Compare | !listMultiSelection && timelineItem == 'localHistory:item'
+2_compare_with@1 | workbench.action.localHistory.compareWithSelected | Compare with Selected | localHistoryItemSelectedForCompare && !listMultiSelection && timelineItem == 'localHistory:item'
+3_contents@1 | workbench.action.localHistory.open | Show Contents | !listMultiSelection && timelineItem == 'localHistory:item'
+3_contents@2 | workbench.action.localHistory.restore | Restore Contents | !listMultiSelection && timelineItem == 'localHistory:item'
+5_edit@1 | workbench.action.localHistory.rename | Rename | !listMultiSelection && timelineItem == 'localHistory:item'
+5_edit@2 | workbench.action.localHistory.delete | Delete | timelineItem == 'localHistory:item'
+4_reveal@1 | workbench.action.localHistory.revealInOS | Reveal in File Explorer | isWindows && !listMultiSelection && resourceScheme == 'file' && timelineItem == 'localHistory:item'
+3_compare@0 | timeline.compareSelected | Compare Selected | timelineCanCompareSelection
+4_reveal@1 | workbench.action.localHistory.revealInOS | Reveal in Finder | isMac && !listMultiSelection && resourceScheme == 'file' && timelineItem == 'localHistory:item'
+4_reveal@1 | workbench.action.localHistory.revealInOS | Open Containing Folder | isLinux && !listMultiSelection && resourceScheme == 'file' && timelineItem == 'localHistory:item'
+
+## TimelineTitle
+submenu@1 | workbench.action.localHistory.restoreViaPicker | Local History: Find Entry to Restore… | config.workbench.localHistory.enabled
+navigation@99 | timeline.refresh | Refresh
+1_workspace@0 | timeline.showWorkspaceTimeline | Pin Workspace Timeline | timelineHasWorkspaceProvider && !timelineForWorkspace
+navigation@98 | timeline.toggleFollowActiveEditor | Pin Current Timeline | timelineFollowActiveEditor
+navigation@98 | timeline.toggleFollowActiveEditor | Unpin Current Timeline | !timelineFollowActiveEditor
+
+## TunnelContext
+._open@0 | remote.tunnel.open | Open in Browser | tunnelViewMultiSelection == 'undefined' && (tunnelType == 'Detected' || tunnelType == 'Forwarded')
+._open@1 | remote.tunnel.openPreview | Preview in Editor | tunnelViewMultiSelection == 'undefined' && (tunnelType == 'Detected' || tunnelType == 'Forwarded')
+0_manage@1 | remote.tunnel.label | Set Port Label | tunnelType == 'Forwarded' && tunnelViewMultiSelection == 'undefined'
+2_localaddress@0 | remote.tunnel.copyAddressInline | Copy Local Address | tunnelViewMultiSelection == 'undefined' && (tunnelType == 'Detected' || tunnelType == 'Forwarded')
+2_localaddress@1 | remote.tunnel.changeLocalPort | Change Local Address Port | portChangable && tunnelType == 'Forwarded' && tunnelViewMultiSelection == 'undefined'
+2_localaddress@3 | >TunnelProtocol | Change Port Protocol | protocolChangable && tunnelType == 'Forwarded' && tunnelViewMultiSelection == 'undefined'
+3_forward@0 | remote.tunnel.closeInline | Stop Forwarding Port | tunnelCloseable
+3_forward@1 | remote.tunnel.forwardInline | Forward a Port
+
+## TunnelProtocol
+@0 | remote.tunnel.setProtocolHttp | HTTP | on tunnelProtocol == 'http'
+@1 | remote.tunnel.setProtocolHttps | HTTPS | on tunnelProtocol == 'https'
+
+## TunnelInline
+0_manage@0 | remote.tunnel.forwardInline | Forward Port | tunnelType == 'Candidate'
+0_manage@4 | remote.tunnel.label | Set Port Label | tunnelType == 'Forwarded'
+0_manage@5 | remote.tunnel.closeInline | Stop Forwarding Port | tunnelCloseable
+
+## TunnelLocalAddressInline
+@-1 | remote.tunnel.copyAddressInline | Copy Local Address | tunnelType == 'Detected' || tunnelType == 'Forwarded'
+@0 | remote.tunnel.open | Open in Browser | tunnelType == 'Detected' || tunnelType == 'Forwarded'
+@1 | remote.tunnel.openPreview | Preview in Editor | tunnelType == 'Detected' || tunnelType == 'Forwarded'
+
+## TerminalInstanceContext
+7_kill@0 | workbench.action.terminal.killViewOrEditor | Kill Terminal
+3_edit@1 | workbench.action.terminal.copySelection | Copy
+3_edit@2 | workbench.action.terminal.copySelectionAsHtml | Copy as HTML
+3_edit@3 | workbench.action.terminal.paste | Paste
+5_clear@0 | workbench.action.terminal.clear | Clear
+9_config@0 | workbench.action.terminal.sizeToContentWidth | Toggle Size to Content Width
+3_edit@3 | workbench.action.terminal.selectAll | Select All
+@0 | workbench.action.tasks.rerunForActiveTerminal | Rerun Task | taskTerminalActive
+
+## TerminalEditorInstanceContext
+1_create@0 | workbench.action.terminal.split | Split Terminal
+1_create@0 | workbench.action.terminal.new | New Terminal
+7_kill@0 | workbench.action.terminal.killEditor | Kill Terminal
+3_edit@1 | workbench.action.terminal.copySelection | Copy
+3_edit@2 | workbench.action.terminal.copySelectionAsHtml | Copy as HTML
+3_edit@3 | workbench.action.terminal.paste | Paste
+5_clear@0 | workbench.action.terminal.clear | Clear
+3_edit@3 | workbench.action.terminal.selectAll | Select All
+9_config@0 | workbench.action.terminal.sizeToContentWidth | Toggle Size to Content Width
+
+## TerminalTabContext
+1_create@1 | workbench.action.terminal.splitActiveTab | Split Terminal
+1_create@2 | workbench.action.terminal.moveToEditor | Move Terminal into Editor Area
+1_create@2 | workbench.action.terminal.moveIntoNewWindow | Move Terminal into New Window
+3_edit@0 | workbench.action.terminal.renameActiveTab | Rename…
+3_edit@0 | workbench.action.terminal.changeIconActiveTab | Change Icon…
+3_edit@0 | workbench.action.terminal.changeColorActiveTab | Change Color…
+3_edit@0 | workbench.action.terminal.sizeToContentWidth | Toggle Size to Content Width
+9_config@0 | workbench.action.terminal.joinActiveTab | Join Terminals | !terminalTabsSingularSelection
+9_config@0 | workbench.action.terminal.unsplit | Unsplit Terminal | terminalSplitTerminal && terminalTabsSingularSelection
+7_kill@0 | workbench.action.terminal.killActiveTab | Kill Terminal
+
+## TerminalTabEmptyAreaContext
+1_create@0 | workbench.action.terminal.newWithProfile | New Terminal With Profile…
+1_create@0 | workbench.action.terminal.new | New Terminal
+
+## TerminalNewDropdownContext
+3_configure@0 | workbench.action.terminal.selectDefaultShell | Select Default Profile
+3_configure@0 | workbench.action.terminal.openSettings | Configure Terminal Settings
+4_tasks@1 | workbench.action.tasks.runTask | Run Task…
+4_tasks@2 | workbench.action.tasks.configureTaskRunner | Configure Tasks…
+
+## TerminalStickyScrollContext
+@0 | workbench.action.terminal.toggleStickyScroll | Toggle Sticky Scroll | on config.terminal.integrated.stickyScroll.enabled

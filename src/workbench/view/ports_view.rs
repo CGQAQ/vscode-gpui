@@ -2,7 +2,12 @@
 use super::*;
 use crate::host::Port;
 use gpui::StatefulInteractiveElement as _;
-use ports::{ADD, COPY, Kind, LABEL, OPEN, PREVIEW, Row as Line, STOP, title};
+use menus::{
+    MenuSpot, between,
+    items::{Facts, flag},
+    rows::tools_in,
+};
+use ports::{ADD, COPY, Kind, LABEL, OPEN, Row as Line, STOP};
 use std::sync::LazyLock;
 
 const ROW: f32 = 24.;
@@ -47,7 +52,7 @@ impl Workbench {
                     .gap(px(12.))
                     .items_start()
                     .child(say(text))
-                    .child(button(ADD, title(ADD), cx)),
+                    .child(button(ADD, "Forward a Port", cx)),
             );
         }
         let head = |text| {
@@ -147,12 +152,12 @@ impl Workbench {
             }
             .into_any_element();
         };
-        let tool = |id, glyph: &LazyLock<Vec<u8>>, cx: &mut Context<Self>| {
-            self.port_tool(id, glyph, port, colors, cx)
-        };
-        let [beside_name, beside_origin] = port
-            .spots()
-            .map(|spot| self.spot_buttons(&spot, "port", chosen, cx));
+        let [name_spot, origin_spot] = port.spots();
+        let beside_name = ("TunnelInline", "0_manage", Some(&name_spot));
+        let beside_link = ("TunnelLocalAddressInline", "", None);
+        let [beside_name, beside_link] =
+            [beside_name, beside_link].map(|menu| self.port_tools(menu, port, chosen, cx));
+        let beside_origin = self.spot_buttons(&origin_spot, "port", chosen, cx);
         let name = div().min_w_0().truncate().child(port.title());
         let key = port.key.clone();
         let link = div()
@@ -178,21 +183,11 @@ impl Workbench {
             )
             .child(match kind {
                 Some(Kind::Label) => cell().child(self.port_input(Kind::Label, cx)),
-                _ => cell()
-                    .child(name)
-                    .child(div().flex_1())
-                    .child(tool(LABEL, &TAG, cx))
-                    .child(tool(STOP, &CLOSE, cx))
-                    .children(beside_name),
+                _ => cell().child(name).child(div().flex_1()).child(beside_name),
             })
             .child(match kind {
                 Some(Kind::LocalPort) => cell().child(self.port_input(Kind::LocalPort, cx)),
-                _ => cell()
-                    .child(link)
-                    .child(div().flex_1())
-                    .child(tool(COPY, &CLIPPY, cx))
-                    .child(tool(OPEN, &GLOBE, cx))
-                    .child(tool(PREVIEW, &OPEN_PREVIEW, cx)),
+                _ => cell().child(link).child(div().flex_1()).child(beside_link),
             })
             .child(
                 cell()
@@ -208,28 +203,48 @@ impl Workbench {
             .into_any_element()
     }
 
-    /// A button in a row, there while the mouse is over it or it is chosen.
-    fn port_tool(
+    /// The buttons of a column, there while the mouse is over the row or it is
+    /// chosen.
+    fn port_tools(
         &self,
-        id: &'static str,
-        glyph: &[u8],
+        (menu, group, spot): (&str, &str, Option<&MenuSpot>),
         port: &Port,
-        colors: theme::Palette,
+        chosen: bool,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let line = Line::Port(port.key.clone());
-        let chosen = self.ports.list.chosen.as_ref() == Some(&line);
-        tool_button(id, title(id), cx)
-            .size(px(20.))
+    ) -> Div {
+        let facts = Facts::default().with([
+            ("tunnelType", "Forwarded".into()),
+            ("tunnelCloseable", flag(true)),
+        ]);
+        let color = theme::palette(cx).icon;
+        let own = tools_in(menu, group, &facts).into_iter().map(|tool| {
+            let glyph: &[u8] = match tool.id {
+                LABEL => &TAG,
+                STOP => &CLOSE,
+                COPY => &CLIPPY,
+                OPEN => &GLOBE,
+                _ => &OPEN_PREVIEW,
+            };
+            let line = Line::Port(port.key.clone());
+            let button = tool_button(tool.id, tool.title, cx)
+                .size(px(20.))
+                .child(icon(glyph, 16., color))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.choose_port(line.clone(), w, cx);
+                    app.ports_command(tool.id, w, cx);
+                }));
+            (tool.order, button)
+        });
+        let own = own.collect();
+        let added = spot.map(|spot| self.spot_tools(spot, "port", cx));
+        row()
+            .flex_shrink_0()
+            .gap(px(4.))
             .when(!chosen, |s| {
                 s.invisible().group_hover("port", |s| s.visible())
             })
-            .child(icon(glyph, 16., colors.icon))
-            .on_click(cx.listener(move |app, _, w, cx| {
-                cx.stop_propagation();
-                app.choose_port(line.clone(), w, cx);
-                app.ports_command(id, w, cx);
-            }))
+            .children(between(own, added.into_iter().flatten()))
     }
 
     fn port_input(&self, kind: Kind, cx: &mut Context<Self>) -> Div {

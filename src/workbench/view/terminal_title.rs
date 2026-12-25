@@ -104,7 +104,7 @@ impl Workbench {
             .child(icon(glyph, 12., color))
             .on_click(cx.listener(move |app, _, w, cx| {
                 cx.stop_propagation();
-                app.open_menu(ARROW, app.new_terminal_menu(above), w, cx);
+                app.open_menu(ARROW, app.new_terminal_menu(above, w, cx), w, cx);
             }));
         let name = bar.id_of(&mut arrow);
         let arrow = self.in_header_as(name, arrow, cx);

@@ -43,6 +43,8 @@ Click a test in the tree, or go to it with the arrow keys:
 
 The menu, also with a right click, can run and debug a test, run it with coverage or another profile, turn continuous runs on or off, hide it, and go to its source.
 
+The selected row and the one under the mouse have buttons for the most important of these. You can run one test while others are still running. If tests of several extensions are open, the row of an extension has **Refresh Tests**, which looks only for its tests.
+
 The buttons above the tests run, debug or cover all tests that you see, so a filter also limits what they run. **Refresh Tests** looks for tests again, and the same button stops the search.
 
 Files with changes are saved before tests run. Turn off `testing.saveBeforeTest` to prevent this.

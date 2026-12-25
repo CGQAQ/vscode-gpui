@@ -426,6 +426,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = row_buttons_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_VIEW_MENUS_PROBE").is_some() {
+        let launch = view_menus_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DEBUG_MENUS_PROBE").is_some() {
         let launch = debug_menus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3027,6 +3031,8 @@ mod versions_probe;
 mod view_containers_probe;
 #[path = "smoke/view_keys.rs"]
 mod view_keys_probe;
+#[path = "smoke/view_menus.rs"]
+mod view_menus_probe;
 #[path = "smoke/views_welcome.rs"]
 mod views_welcome_probe;
 #[path = "smoke/walkthroughs.rs"]
@@ -3733,6 +3739,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_ROW_BUTTONS_PROBE").is_some() {
         row_buttons_probe::exercise(handle, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_VIEW_MENUS_PROBE").is_some() {
+        view_menus_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DEBUG_MENUS_PROBE").is_some() {
@@ -5675,7 +5685,7 @@ async fn exercise(
             .any(|s| s.contains(r#"["inspect","one",true,true,"clock","file","single","#)));
         let single = view.read_with(cx, |app, _| {
             let actions = app.timeline.actions(Some(one), app.sidebar_width).unwrap();
-            assert!(!actions.menu().is_empty());
+            assert!(!actions.context.is_empty());
             actions.command("clock.single")
         });
         // Dispatch the same action as the native popup without blocking

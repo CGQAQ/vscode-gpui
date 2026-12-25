@@ -52,7 +52,7 @@ function commandArguments(thread, comment, form, input) {
   return [{ ...node, $mid: MarshalledId.CommentNode }, ref];
 }
 
-export function createReviewComments({ ext, docs, menus, send, activate, log }) {
+export function createReviewComments({ ext, docs, menus, places: menuPlaces, send, activate, log }) {
   const api = ext.ExtHostComments;
   const editors = docs.services.MainThreadTextEditors;
   const controllers = new Map();
@@ -63,6 +63,15 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
   let places = new Map(), front;
   let active;
   const pictures = new Map();
+  // What extensions add to a row in the list of all conversations.
+  const listKeys = thread => ({
+    view: 'workbench.panel.comments', commentController: thread.owner.id, resourceScheme: thread.uri.scheme,
+    commentThread: thread.contextValue, canReply: thread.canReply !== false,
+  });
+  const listMenus = menuPlaces.add('commentsView/commentThread/context', ({ controller, handle }) => {
+    const thread = get(controller, handle);
+    return thread && { values: listKeys(thread), args: commandArguments(thread) };
+  });
 
   /** A picture on this computer by its path. Others get a number until they are here. */
   function pictureOf(value) {
@@ -90,7 +99,7 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
     // Nothing is loaded for a discussion that nobody can see.
     const face = thread.collapseState === 1 && places.has(uri.toString()) ? pictureOf : () => {};
     return {
-      ...key(thread), revision: thread.revision, owner: owner.label, uri: uri.toString(), path: localPath(uri),
+      ...key(thread), menu: listMenus.number(listKeys(thread)), revision: thread.revision, owner: owner.label, uri: uri.toString(), path: localPath(uri),
       range: tuple(thread.range), label: text(thread.label), resolved: thread.state === 1, unresolved: thread.state === 0, outdated: thread.applicability === 1,
       expanded: thread.collapseState === 1, draft: thread.draft, canReply: thread.canReply !== false,
       face: face(thread.canReply?.iconPath),
@@ -121,12 +130,14 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
       const { ranges = [], fileComments = false } = place?.permits.get(owner) ?? {};
       return { handle: owner.handle, label: owner.label, ranges: ranges.map(tuple), fileComments };
     });
+    listMenus.begin();
     const about = place => ({ resource: place?.uri.toString(), path: place?.path, controllers: allowed(place) });
     const snapshot = {
       type: 'reviewComments', ...about(places.get(front)),
       others: [...places].filter(([address]) => address !== front).map(([, place]) => about(place)),
       threads: [...controllers.values()].flatMap(owner => [...owner.threads.values()].map(row)),
     };
+    listMenus.flush();
     const serialized = JSON.stringify(snapshot);
     if (extra || serialized !== last) send({ ...snapshot, ...extra });
     last = controllers.size ? serialized : undefined;

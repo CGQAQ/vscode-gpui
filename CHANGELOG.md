@@ -1,5 +1,20 @@
 # Milestones
 
+## 0.704.0
+
+**Tests have the buttons of VS Code in their rows.** Run, debug or cover the test under the mouse, or let it run again after each change. **Refresh Tests** in the row of an extension looks only for its tests.
+
+**One test can run while others are still running**, from its row, its menu or the call stack of a message.
+
+**The list of comments has a menu.** Right-click a discussion, or press **Shift+F10**, for **Reply** and for what extensions add.
+
+**The menus of Search, Problems, Testing, Timeline, Ports and of terminals** have the entries, order and names of VS Code, with those of extensions between them. A terminal in the editor area has **New Terminal** and **Split Terminal** in its menu.
+
+**Timeline can show the history of the whole workspace** if an extension has one: choose **Pin Workspace Timeline** in the menu **…** of its title.
+
+- The window with a test message has a button for **Clear All Results**.
+- Right-click a problem for **Quick Fix…**. On a file, **Copy** takes all of its problems.
+
 ## 0.703.0
 
 **Interactive windows and REPLs can be split.** All editors show the same cells and the same text in the box, and each has its own cursor, selection and place in the list.

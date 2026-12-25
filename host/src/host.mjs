@@ -383,7 +383,7 @@ const typedUrl = createOpenUrl({ ui, send, file: join(dataDir, 'state', init.wor
 } });
 builtinCommands.push(...typedUrl.contributions);
 const editorInsets = createEditorInsets({ docs, ext, request, send, workspace: init.workspace, extensions: init.extensions.allExtensions });
-const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
+const reviews = createReviewComments({ ext, docs, menus, places: rowPlaces, send, activate, log });
 const pageMenus = createPageMenus({ panels: ui.panels, menus, send, dispatch, execute });
 const timeline = createTimeline({ ext, send, activate, execute, read: diff.read, dispatch, log, menus });
 /** A line moves at the top of a view until this ends. */

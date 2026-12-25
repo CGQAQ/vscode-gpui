@@ -1815,6 +1815,9 @@ pub struct TimelinePage {
     /// Their names and titles.
     #[serde(default)]
     pub sources: Vec<(String, String)>,
+    /// Whether there are sources for the whole workspace.
+    #[serde(default)]
+    pub workspace: bool,
     pub menus: Option<Box<TimelineMenus>>,
 }
 

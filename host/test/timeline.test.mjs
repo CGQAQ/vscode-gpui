@@ -209,7 +209,7 @@ test('refresh invalidates old actions immediately and a provider-free refresh en
   cmd('dispose');
   assert.deepEqual((await next()).items, []);
   send('refresh');
-  assert.deepEqual(await h.next('timeline'), { type: 'timeline', id: 1, loading: false, more: false, items: [], sources: [['ignored', 'Ignored']] });
+  assert.deepEqual(await h.next('timeline'), { type: 'timeline', id: 1, loading: false, more: false, items: [], sources: [['ignored', 'Ignored']], workspace: true });
   await h.stop();
 });
 

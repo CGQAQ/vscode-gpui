@@ -1,6 +1,7 @@
 use super::*;
 use crate::workbench::list_commands::List;
-use crate::workbench::search::results::{Item, Key};
+use crate::workbench::menus::{items::Facts, rows::tools};
+use crate::workbench::search::results::{Item, Key, Row};
 use find_view as command;
 use gpui::{App, HighlightStyle, InteractiveText, StyledText, rgba};
 
@@ -521,7 +522,7 @@ impl Workbench {
             false => chevron,
         };
         let at = cursor.then_some(&key);
-        let actions = self.search_actions(ix, &found.item, at, cx);
+        let actions = self.search_actions(ix, found, at, cx);
         let actions = actions.when(!selected && !cursor, |s| {
             s.invisible().group_hover(group, |s| s.visible())
         });
@@ -634,7 +635,7 @@ impl Workbench {
     fn search_actions(
         &self,
         ix: usize,
-        item: &Item,
+        found: &Row,
         at: Option<&Key>,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -657,19 +658,20 @@ impl Workbench {
                 let run = Some(Box::new(Cmd(id)) as Box<dyn gpui::Action>);
                 self.on_row(&bar, id, (id, title), run, button, cx)
             };
-        let replace = self.search.replacing.then(|| {
-            let all = ("Replace All", "replace-all", icons::drawn('\u{eb3c}'));
-            let one = ("Replace", "replace", icons::drawn('\u{eb3d}'));
-            let (id, (title, name, glyph)) = match item {
-                Item::Hit => (command::REPLACE, one),
-                Item::File => (command::REPLACE_FILE, all),
-                _ => (command::REPLACE_FOLDER, all),
+        let facts = Facts::default().with(self.result_facts(found));
+        let buttons = tools("SearchActionContext", &facts).into_iter();
+        let buttons = buttons.filter_map(|tool| {
+            let (name, glyph) = match tool.id {
+                command::REPLACE => ("replace", icons::drawn('\u{eb3d}')),
+                command::REMOVE => ("close", icons::CLOSE),
+                _ => ("replace-all", icons::drawn('\u{eb3c}')),
             };
-            button(id, title, name, glyph, cx)
+            button(tool.id, tool.title, name, glyph, cx)
         });
-        let dismiss = button(command::REMOVE, "Dismiss", "close", icons::CLOSE, cx);
-        let buttons = row().flex_shrink_0().gap(px(1.));
-        let buttons = buttons.children(replace.flatten()).children(dismiss);
+        let buttons = row()
+            .flex_shrink_0()
+            .gap(px(1.))
+            .children(buttons.collect::<Vec<_>>());
         drawing.close(buttons, cx)
     }
 

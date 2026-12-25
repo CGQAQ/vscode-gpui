@@ -6,7 +6,11 @@ use crate::workbench::test_results::{
 };
 use gpui::{AnyElement, AvailableSpace, ScrollHandle, canvas, point, size};
 use host::testing::State;
-use menus::MenuSpot;
+use menus::{
+    MenuSpot,
+    items::{Facts, flag},
+    rows::tools_in,
+};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -286,7 +290,17 @@ impl Workbench {
         let colors = theme::palette(cx);
         let test = (viewer.subject.as_ref()).and_then(|subject| self.results.runs.test(subject));
         let label = test.map(|test| test.label.clone()).unwrap_or_default();
-        let (run, debug) = test.map_or((false, false), |test| (test.can_run, test.can_debug));
+        let facts = Facts::default().with([
+            (
+                "testing.hasRunnableTests",
+                flag(test.is_some_and(|test| test.can_run)),
+            ),
+            (
+                "testing.hasDebuggableTests",
+                flag(test.is_some_and(|test| test.can_debug)),
+            ),
+        ]);
+        let tools = tools_in("TestCallStack", "navigation", &facts);
         row()
             .h(px(FRAME))
             .flex_shrink_0()
@@ -301,12 +315,13 @@ impl Workbench {
                 ),
             )
             .child(div().flex_1().min_w_0().truncate().child(label))
-            .when(run && !self.testing.running, |s| {
-                s.child(self.stack_button("testing.callStack.run", RERUN, "Rerun Test", spot, cx))
-            })
-            .when(debug && !self.testing.running, |s| {
-                s.child(self.stack_button("testing.callStack.debug", DEBUG, "Debug Test", spot, cx))
-            })
+            .children(tools.into_iter().map(|tool| {
+                let glyph = match tool.id {
+                    "testing.callStack.debug" => DEBUG,
+                    _ => RERUN,
+                };
+                self.stack_button(tool.id, glyph, tool.title, spot, cx)
+            }))
     }
 
     fn stack_button(
@@ -755,8 +770,12 @@ impl Workbench {
         let edge = theme::named_color(cx, "testing.peekBorder", colors.editor)
             .or_else(|| theme::named_color(cx, "editorError.foreground", colors.editor))
             .unwrap_or(0xf14c4c);
-        let several = self.results.runs.several_messages();
-        let stack = !peek.viewer.frames.is_empty();
+        let stack = flag(!peek.viewer.frames.is_empty());
+        let facts = Facts::default().with([("testing.peekHasStack", stack)]);
+        let groups = ["navigation", ""].into_iter();
+        let tools: Vec<_> = groups
+            .flat_map(|group| tools_in("TestPeekTitle", group, &facts))
+            .collect();
         let header = row()
             .h(px(HEADER))
             .flex_shrink_0()
@@ -784,40 +803,17 @@ impl Workbench {
                 row()
                     .flex_shrink_0()
                     .gap(px(2.))
-                    .when(several, |s| {
-                        s.child(self.fixed_tool(
-                            "testing.goToPreviousMessage",
-                            mark(UP),
-                            "Go to Previous Test Failure",
-                            cx,
-                        ))
-                        .child(self.fixed_tool(
-                            "testing.goToNextMessage",
-                            mark(DOWN),
-                            "Go to Next Test Failure",
-                            cx,
-                        ))
-                    })
-                    .child(self.fixed_tool(
-                        "testing.toggleTestingPeekHistory",
-                        mark(QUEUED),
-                        "Toggle Test History in Peek",
-                        cx,
-                    ))
-                    .when(stack, |s| {
-                        s.child(self.fixed_tool(
-                            "testing.collapsePeekStack",
-                            mark(COLLAPSE),
-                            "Collapse Stack Frames",
-                            cx,
-                        ))
-                    })
-                    .child(self.fixed_tool(
-                        "testing.openMessageInEditor",
-                        mark(GO_TO),
-                        "Open in Editor",
-                        cx,
-                    ))
+                    .children(tools.into_iter().map(|tool| {
+                        let glyph = match tool.id {
+                            "testing.goToPreviousMessage" => UP,
+                            "testing.goToNextMessage" => DOWN,
+                            "testing.toggleTestingPeekHistory" => QUEUED,
+                            "testing.collapsePeekStack" => COLLAPSE,
+                            "testing.clearTestResults" => CLEAR,
+                            _ => GO_TO,
+                        };
+                        self.fixed_tool(tool.id, mark(glyph), tool.title, cx)
+                    }))
                     .child(self.fixed_tool(
                         "editor.closeTestPeek",
                         self.product_icons.get("close", icons::CLOSE),

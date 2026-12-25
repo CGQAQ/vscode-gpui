@@ -17,15 +17,6 @@ pub(in crate::workbench) enum Action {
     Delete,
 }
 
-/// The menu of a row, in groups.
-const MENU: &[&[Action]] = &[
-    &[Action::CompareFile, Action::ComparePrevious],
-    &[Action::CompareSelected, Action::Select],
-    &[Action::Open, Action::Restore],
-    &[Action::Reveal],
-    &[Action::Rename, Action::Delete],
-];
-
 impl Action {
     fn find(id: &str) -> Option<Self> {
         Some(match id.strip_prefix(PREFIX)? {
@@ -40,20 +31,6 @@ impl Action {
             "delete" => Self::Delete,
             _ => return None,
         })
-    }
-
-    fn title(self) -> &'static str {
-        match self {
-            Self::CompareFile => "Compare with File",
-            Self::ComparePrevious => "Compare with Previous",
-            Self::CompareSelected => "Compare with Selected",
-            Self::Select => "Select for Compare",
-            Self::Open => "Show Contents",
-            Self::Restore => "Restore Contents",
-            Self::Reveal => file_commands::REVEAL_TITLE,
-            Self::Rename => "Rename",
-            Self::Delete => "Delete",
-        }
     }
 
     fn prompt(self) -> &'static str {
@@ -81,36 +58,19 @@ pub(in crate::workbench) struct HistoryCommand {
     entries: Vec<Entry>,
 }
 
-#[cfg(feature = "smoke")]
 impl HistoryCommand {
-    /// What a click in the native menu sends.
-    pub fn probe(id: &str, entry: Entry) -> Self {
-        Self {
-            action: Action::find(&format!("{PREFIX}{id}")).unwrap(),
-            entries: vec![entry],
-        }
+    pub fn of(id: &str, entries: &[Entry]) -> Option<Self> {
+        Some(Self {
+            action: Action::find(id)?,
+            entries: entries.to_vec(),
+        })
     }
-}
 
-pub(in crate::workbench) fn context_menu(entries: Vec<Entry>, compared: bool) -> NativeMenu {
-    let mut menu = NativeMenu::new();
-    let several = entries.len() > 1;
-    let mut first = true;
-    for group in MENU {
-        let shown = group.iter().filter(|action| match action {
-            Action::Delete => true,
-            Action::CompareSelected => compared && !several,
-            _ => !several,
-        });
-        for (index, &action) in shown.enumerate() {
-            if index == 0 && !std::mem::take(&mut first) {
-                menu = menu.separator();
-            }
-            let entries = entries.clone();
-            menu = menu.menu(action.title(), Box::new(HistoryCommand { action, entries }));
-        }
+    /// What a click in the native menu sends.
+    #[cfg(feature = "smoke")]
+    pub fn probe(id: &str, entry: Entry) -> Self {
+        Self::of(&format!("{PREFIX}{id}"), &[entry]).unwrap()
     }
-    menu
 }
 
 /// The lists and boxes of these commands.
@@ -627,14 +587,14 @@ mod tests {
 
     #[test]
     fn every_action_has_a_command() {
-        for action in MENU.iter().copied().flatten() {
-            let command = COMMANDS
-                .iter()
-                .find(|(id, _, _)| Action::find(id) == Some(*action));
-            let (id, title, _) = command.unwrap();
+        let all = COMMANDS
+            .iter()
+            .filter(|(id, ..)| Action::find(id).is_some());
+        for (id, title, _) in all.clone() {
             assert!(handles(id));
             assert!(title.starts_with("Local History: "), "{title}");
         }
+        assert_eq!(all.count(), 9);
         assert!(handles(FIND) && handles(CREATE) && handles(CLEAR) && handles(RESTORE_SHOWN));
         assert!(!handles("workbench.action.localHistory.other"));
     }

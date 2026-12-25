@@ -8,13 +8,14 @@ Comments come from extensions, for example for pull requests. The [README](../RE
 
 **View: Show Comments** opens the list in the panel. It groups the discussions by file. Each one shows its author, age, first line and place, and below that the number of replies. A filled dot on the icon means that it is not resolved.
 
-Click a discussion to open it in its file. Click a file to close or open its group. **Reply**, the arrow that appears beside a discussion, opens it and goes to the field for your answer.
+Click a discussion to open it in its file. Click a file to close or open its group. **Reply** in the menu of a right click opens a discussion and goes to the field for your answer. Extensions can add more to this menu, and buttons to the row.
 
 | Key | Action |
 | --- | --- |
 | ↑, ↓, Home, End | Select a file or a discussion |
 | ←, → | Close or open a file |
 | Enter, Space | Open the selected discussion |
+| Menu key or Shift+F10 | Open its menu |
 | Ctrl+F | Go to the filter |
 | Escape | Clear the filter, then go back to the list, then to the editor |
 

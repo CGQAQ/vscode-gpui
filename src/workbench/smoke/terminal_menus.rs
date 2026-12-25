@@ -143,7 +143,7 @@ pub(in crate::workbench) async fn exercise(
     let plus = button(cx, VIEW, NEW).expect("the header has a plus");
     let name = point(plus.left() - px(24.), plus.center().y);
     click(cx, name, left, plain);
-    let tab_menu = "Split Terminal|Move Terminal into Editor Area|Move Terminal into New Window|-|Change Color...|Change Icon...|Rename...|Toggle Size to Content Width|-|Kill Terminal";
+    let tab_menu = "Split Terminal|Move Terminal into Editor Area|Move Terminal into New Window|-|Change Color…|Change Icon…|Rename…|Toggle Size to Content Width|-|Kill Terminal";
     assert_eq!(lines(cx, "terminal-menus-name"), tab_menu);
 
     // The arrow beside the plus.
@@ -153,7 +153,7 @@ pub(in crate::workbench) async fn exercise(
     let expected = [
         "New Terminal|New Terminal Window|Split Terminal|-|Ask Claude|-|",
         "|Plain (Default)|",
-        "|Split Terminal with Profile|-|Configure Terminal Settings|Select Default Profile|-|Run Task...|Configure Tasks...",
+        "|Split Terminal with Profile|-|Configure Terminal Settings|Select Default Profile|-|Run Task…|Configure Tasks…",
     ];
     assert!(
         expected.iter().all(|part| offers.contains(part)),
@@ -176,18 +176,18 @@ pub(in crate::workbench) async fn exercise(
     let row = |ix: usize| area.origin + point(px(24.), px(22. * (ix as f32 + 0.5)));
     click(cx, row(0), left, plain);
     click(cx, row(0), right, plain);
-    let split_menu = tab_menu.replace("Width|-|", "Width|-|Unsplit Terminal|-|");
+    let split_menu = format!("{tab_menu}|-|Unsplit Terminal");
     assert_eq!(lines(cx, "terminal-menus-row"), split_menu);
     let ctrl = cx.update(|cx| Modifiers::secondary_key(cx));
     click(cx, row(2), left, ctrl);
     click(cx, row(2), right, plain);
-    let several = tab_menu.replace("Width|-|", "Width|-|Join Terminals|-|");
+    let several = format!("{tab_menu}|-|Join Terminals");
     assert_eq!(lines(cx, "terminal-menus-rows"), several);
     let below = point(area.center().x, area.bottom() - px(12.));
     click(cx, below, right, plain);
     assert_eq!(
         lines(cx, "terminal-menus-list"),
-        "New Terminal|New Terminal With Profile...|-|Move Tabs Left|Hide Tabs"
+        "New Terminal|New Terminal With Profile…|-|Move Tabs Left|Hide Tabs"
     );
     click(cx, row(0), left, plain);
 
@@ -199,7 +199,7 @@ pub(in crate::workbench) async fn exercise(
         "Copy|Copy as HTML|Paste|Select All|-|Clear|-|Kill Terminal|-|Toggle Size to Content Width";
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            let menu = app.terminal_menu(selected, cx);
+            let menu = app.menu_of(app.terminal_menu(selected), None, w, cx);
             menu.show(text, w, cx);
         })
         .unwrap();
@@ -306,6 +306,16 @@ pub(in crate::workbench) async fn exercise(
     assert_eq!(places(cx), (vec![2, 2], 2));
     draw(cx, "terminal-menus-editors");
     let term = view.read_with(cx, |app, _| app.tab_terminal(app.active).unwrap());
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let menu = app.menu_of(app.terminal_menu(term), None, w, cx);
+            menu.show(text, w, cx);
+        })
+        .unwrap();
+    assert_eq!(
+        lines(cx, "terminal-menus-editor-text"),
+        format!("New Terminal|Split Terminal|-|{text_menu}")
+    );
     let tab = view.read_with(cx, |app, _| {
         let group = app.groups.focused();
         app.groups
@@ -383,11 +393,12 @@ pub(in crate::workbench) async fn exercise(
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             let task = app.terminals.layout.selected.unwrap();
-            app.terminal_menu(task, cx).show(text, w, cx);
+            let menu = app.menu_of(app.terminal_menu(task), None, w, cx);
+            menu.show(text, w, cx);
         })
         .unwrap();
     assert!(lines(cx, "terminal-menus-task").ends_with("|-|Rerun Task"));
-    let again = point(area.right() - px(30.), middle);
+    let again = point(area.right() - px(42.), middle);
     let hover = MouseMoveEvent {
         position: again,
         ..Default::default()

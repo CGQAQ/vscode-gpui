@@ -1,4 +1,4 @@
-const { commands, debug, scm, tests, window, workspace, EventEmitter, TestMessage, TestRunProfileKind, Uri } = require('vscode');
+const { comments, commands, debug, scm, tests, window, workspace, EventEmitter, Range, TestMessage, TestRunProfileKind, Uri } = require('vscode');
 
 const folder = workspace.workspaceFolders[0].uri;
 const file = Uri.joinPath(folder, 'test.js');
@@ -10,6 +10,7 @@ function plain(value) {
   if (value?.uri && value.children) return { test: value.id, parent: value.parent?.id };
   if (value?.resourceUri) return { resource: plain(value.resourceUri) };
   if (value?.createResourceGroup) return { provider: value.id };
+  if (value?.comments) return { talk: value.comments[0].body };
   if (value?.contextValue && value.message) return { message: value.message };
   if (Array.isArray(value)) return value.map(plain);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, plain(v)]));
@@ -35,7 +36,12 @@ exports.activate = context => {
   const changed = provider.createResourceGroup('changed', 'Changed');
   changed.resourceStates = ['a.js', 'b.js', 'c.js'].map(name => ({ resourceUri: Uri.joinPath(folder, 'src', name) }));
   provider.quickDiffProvider = { provideOriginalResource: uri => uri.with({ scheme: 'rows' }) };
-  context.subscriptions.push(controller, provider,
+  const review = comments.createCommentController('rows', 'Rows');
+  for (const body of ['Open', 'Closed']) {
+    const thread = review.createCommentThread(file, new Range(0, 0, 0, 1), [{ author: { name: 'Ada' }, body, mode: 0 }]);
+    Object.assign(thread, { contextValue: 'talk', canReply: body === 'Open' });
+  }
+  context.subscriptions.push(controller, provider, review,
     workspace.registerTextDocumentContentProvider('rows', { onDidChange: new EventEmitter().event, provideTextDocumentContent: () => 'before\n' }),
     commands.registerCommand('rows.tell', (...args) => window.showInformationMessage(JSON.stringify(plain(args)))),
     commands.registerCommand('rows.other', () => {}),

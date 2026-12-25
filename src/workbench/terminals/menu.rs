@@ -1,7 +1,10 @@
 //! What a terminal cannot do without the workbench: its menu, a setting that
 //! a question changes, and the bell beside its name.
 use super::*;
-use crate::{terminal::Wish, workbench::menus::MenuSpot};
+use crate::{
+    terminal::Wish,
+    workbench::menus::{MenuSpot, items::flag, rows::RowMenu},
+};
 use gpui::{Pixels, Point};
 
 impl Workbench {
@@ -31,7 +34,7 @@ impl Workbench {
             Wish::Command(at, more) => app.sign_menu(id, *more, cx).show(*at, w, cx),
             Wish::Fixable => app.signal(signals::Signal::TerminalQuickFix, cx),
             Wish::Fixes(at) => app.fix_menu(id, cx).show(*at, w, cx),
-            Wish::Sticky(at) => app.sticky_menu().show(*at, w, cx),
+            Wish::Sticky(at) => app.sticky_menu(w, cx).show(*at, w, cx),
             Wish::Open(target) => app.open_link_target(id, target.clone(), w, cx),
             Wish::Note(note) => app.terminal_note(id, note, w, cx),
         })
@@ -49,13 +52,13 @@ impl Workbench {
         let (about, menu, place, mut all) = match tab {
             true => (
                 "terminal-tab",
-                self.terminal_tab_menu(id, cx),
+                self.terminal_tab_menu(id),
                 "terminal/title/context",
                 self.terminals_with(id),
             ),
             false => (
                 "terminal",
-                self.terminal_menu(id, cx),
+                self.terminal_menu(id),
                 "terminal/context",
                 vec![id],
             ),
@@ -102,38 +105,11 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(in crate::workbench) fn terminal_menu(&self, id: Id, cx: &gpui::App) -> NativeMenu {
-        let Some(pane) = self.terminals.panes.get(&id) else {
-            return NativeMenu::new();
+    pub(in crate::workbench) fn terminal_menu(&self, id: Id) -> RowMenu {
+        let name = match self.terminals.layout.contains(id) {
+            true => "TerminalInstanceContext",
+            false => "TerminalEditorInstanceContext",
         };
-        let run = |id| Box::new(Cmd(id));
-        let selected = pane.terminal.read(cx).has_selection();
-        let menu = NativeMenu::new()
-            .menu_with_disabled(
-                "Copy",
-                !selected,
-                run("workbench.action.terminal.copySelection"),
-            )
-            .menu_with_disabled(
-                "Copy as HTML",
-                !selected,
-                run("workbench.action.terminal.copySelectionAsHtml"),
-            )
-            .menu("Paste", run("workbench.action.terminal.paste"))
-            .menu("Select All", run("workbench.action.terminal.selectAll"))
-            .separator()
-            .menu("Clear", run("workbench.action.terminal.clear"))
-            .separator()
-            .menu("Kill Terminal", run("workbench.action.terminal.kill"))
-            .separator()
-            .menu_with_check(
-                "Toggle Size to Content Width",
-                self.fits_content(id, cx),
-                run("workbench.action.terminal.sizeToContentWidth"),
-            );
-        match self.task_of(id).is_some() {
-            true => menu.separator().menu("Rerun Task", run(tasks::RERUN)),
-            false => menu,
-        }
+        RowMenu::new(name).with([("taskTerminalActive", flag(self.task_of(id).is_some()))])
     }
 }

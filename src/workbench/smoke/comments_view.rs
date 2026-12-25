@@ -233,7 +233,7 @@ pub(super) async fn exercise(
     view.update(cx, |app, _| {
         app.comments.list.selected = Some(Pick::Thread(rename));
     });
-    draw(cx, "comments-reply-button");
+    draw(cx, "comments-chosen");
     command(cx, threads::REPLY);
     wait_for!(|app: &Workbench, _: &App| {
         thread(app, rename).expanded && app.comments.focused == Some(rename)

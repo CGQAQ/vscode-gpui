@@ -8,6 +8,8 @@ Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual rows withou
 
 **Filter Timeline** in the header lists the sources of the file: **Git History**, **Local History** and those of extensions. Choose one to hide its rows, and choose it again to bring them back. All windows of the profile share the choice.
 
+Some extensions have a history of the whole workspace. Choose **Pin Workspace Timeline** in the **…** menu of the header to see it. The pin in the header goes back to the active file.
+
 Each source loads some rows at a time. A row waits until every source has loaded back to its time, so new rows never appear between the ones that you see. The next rows come when you scroll to the end, or with **Load more** if `timeline.pageOnScroll` is off.
 
 ## See a whole commit

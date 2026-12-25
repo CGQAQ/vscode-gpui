@@ -28,8 +28,10 @@ export function compare(a, b) {
 }
 
 function parseGroup(value) {
-  const [group, order] = typeof value === 'string' ? value.split('@') : [];
-  return { group: group || '', order: Number(order) || 0 };
+  if (typeof value !== 'string') return { group: '', order: 0 };
+  // The name of a group can have the sign too, for example `builtin@1`.
+  const at = value.lastIndexOf('@');
+  return at > 0 ? { group: value.slice(0, at), order: Number(value.slice(at + 1)) || 0 } : { group: value, order: 0 };
 }
 
 // VS Code scopes the editor title context menu to the clicked tab. In its

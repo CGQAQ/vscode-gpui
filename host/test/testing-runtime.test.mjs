@@ -49,6 +49,22 @@ test('results stay for the next time, and are out of date then', async t => {
   await empty.h.stop();
 });
 
+test('one test runs while others do', async t => {
+  const { send, until, h } = await setup(t);
+  const id = name => ['fixture-tests', 'suite', name].join('\0');
+  send('run', id('wait'));
+  await until(s => s.running && find(s, 'Cancellable').state === 'running');
+  send('run', id('ok'));
+  const both = await until(s => find(s, 'Passing').state === 'passed');
+  assert.deepEqual([both.running, find(both, 'Cancellable').state], [true, 'running']);
+  // Without a test the command is about all of them, and waits its turn.
+  send('run');
+  send('cancel');
+  const done = await until(s => !s.running && s.historySize === 2);
+  assert.equal(find(done, 'Failing').state, 'unset');
+  await h.stop();
+});
+
 test('observer sees existing items, edits, removals, fresh state after resubscription and controller disposal', async t => {
   const { h, send, until } = await setup(t);
   h.command('fixture.observeTests');

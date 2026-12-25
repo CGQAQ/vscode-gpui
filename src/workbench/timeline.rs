@@ -95,6 +95,8 @@ pub(super) struct Timeline {
     excluded: sources::Excluded,
     /// The sources of extensions, with their titles.
     providers: Vec<(String, String)>,
+    /// Whether an extension has a timeline of the workspace.
+    pub has_workspace: bool,
     loading: bool,
     pinned: Option<Target>,
     page: usize,
@@ -138,6 +140,7 @@ impl Timeline {
             provider_until: None,
             excluded: Default::default(),
             providers: Vec::new(),
+            has_workspace: false,
             loading: false,
             pinned: None,
             page: PAGE,
@@ -216,6 +219,10 @@ impl Timeline {
         }
     }
 
+    pub fn of_workspace(&self) -> bool {
+        self.target == Some(Target::Workspace)
+    }
+
     pub fn receive(&mut self, page: host::TimelinePage) {
         if self.id != page.id || self.target.is_none() || !self.host {
             return;
@@ -225,6 +232,7 @@ impl Timeline {
         self.provider_more = page.more;
         self.provider_until = page.until;
         self.providers = page.sources;
+        self.has_workspace = page.workspace;
         self.change(|rows| {
             rows.retain(|row| !matches!(row, Row::Provider(_)));
             rows.extend(page.items.into_iter().map(Row::Provider));

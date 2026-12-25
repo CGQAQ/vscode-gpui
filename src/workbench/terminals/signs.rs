@@ -4,6 +4,7 @@ use super::*;
 use crate::terminal::{Command, Fix};
 use crate::workbench::{
     locale::{NativeMenu, phrase},
+    menus::rows::RowMenu,
     notices::{
         model::{Act, Button, Level, Notice},
         text::Text,
@@ -131,10 +132,9 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(super) fn sticky_menu(&self) -> NativeMenu {
-        let on = *self.settings.get(STICKY, "") != false;
-        let toggle = Box::new(Cmd("workbench.action.terminal.toggleStickyScroll"));
-        NativeMenu::new().menu_with_check("Toggle Sticky Scroll", on, toggle)
+    pub(super) fn sticky_menu(&self, w: &Window, cx: &gpui::App) -> NativeMenu {
+        let menu = RowMenu::new("TerminalStickyScrollContext");
+        self.menu_of(menu, None, w, cx)
     }
 
     pub(super) fn toggle_terminal_sticky(&mut self, cx: &mut Context<Self>) {
