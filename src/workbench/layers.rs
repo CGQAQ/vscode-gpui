@@ -50,6 +50,8 @@ pub(super) struct Layers {
     pub(super) shows_other_hints: bool,
     pub(super) colors: Queries<Vec<Found>>,
     pub(super) tokens: Queries<(Vec<String>, Vec<u32>)>,
+    /// Where brackets don't count, or none if no grammar knows.
+    pub(super) brackets: Queries<Option<Vec<u32>>>,
 }
 
 #[cfg(feature = "smoke")]
@@ -71,6 +73,7 @@ impl Default for Layers {
             shows_other_hints: false,
             colors: Queries::new("documentColors", "dismissDocumentColors"),
             tokens: Queries::new("semanticTokens", "dismissSemanticTokens"),
+            brackets: Queries::new("unpairedBrackets", "dismissUnpairedBrackets"),
         }
     }
 }
@@ -80,6 +83,7 @@ impl Layers {
         self.inlays.cancel(path, host);
         self.colors.cancel(path, host);
         self.tokens.cancel(path, host);
+        self.brackets.cancel(path, host);
     }
 }
 
@@ -99,6 +103,14 @@ impl<T> Queries<T> {
     fn cancel(&mut self, path: &Path, host: Option<&Host>) {
         self.known.retain(|asker, _| asker.0 != path);
         self.dismiss(|asker| asker.0 == path, host);
+    }
+
+    /// Everything has to be asked again.
+    pub(super) fn restart(&mut self, enabled: bool, host: Option<&Host>) {
+        self.enabled = enabled;
+        self.round += 1;
+        self.known.clear();
+        self.dismiss(|_| true, host);
     }
 
     fn dismiss(&mut self, which: impl Fn(&Asker) -> bool, host: Option<&Host>) {

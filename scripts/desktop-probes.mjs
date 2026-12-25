@@ -532,6 +532,8 @@ export const probes = [
     'Verified the title bar of the app with one of the system, its commands and its menu, menus of a right click and questions that the app draws, and the title\'s names from extensions.'],
   ['editor', 'TRUST_PAGE', 'smoke/trust_page.rs',
     'Verified the page about trust, folders that are trusted because of others, and the questions before strange files and computers.'],
+  ['editor', 'SMALL_REST', 'smoke/small_rest.rs',
+    'Verified brackets with a grammar, editors of extensions for new texts, words in a comparison, a terminal that goes into another window, and a large video there.'],
   ['editor', 'TAB_KEYS', 'smoke/tab_keys.rs',
     'Verified tabs without a mouse: their stop, keys from tab to tab, menus, buttons, pinned and far tabs, empty groups, locks of single groups in two windows, and other editors for several files.'],
   ['editor', 'CHOSEN_TABS', 'smoke/chosen_tabs.rs',

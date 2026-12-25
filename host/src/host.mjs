@@ -1340,6 +1340,8 @@ const events = {
   hostProfile(event) { dispatch(profiler.action(event)); },
   pulse({ id }) { send({ type: 'pulse', id }); },
   dismissSemanticTokens: docs.semanticTokens.dismiss,
+  unpairedBrackets(event) { dispatch(docs.unpairedBrackets.request(event)); },
+  dismissUnpairedBrackets: docs.unpairedBrackets.dismiss,
   foldingRanges(event) { dispatch(docs.folding.request(event)); },
   dismissFolding: docs.folding.dismiss,
   codeLenses(event) { dispatch(docs.codeLenses.request(event)); },

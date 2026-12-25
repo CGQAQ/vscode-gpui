@@ -39,7 +39,7 @@ While the box has the keyboard, shortcuts for the window behind it do nothing, f
 
 ## Videos
 
-The button for the full screen in the player of a [video](sound-and-video.md) shows it in the box. It goes on playing. The same button or <kbd>Escape</kbd> brings it back to its tab. With `off` the player does not have this button.
+The button for the full screen in the player of a [video](sound-and-video.md) shows it in the box. It goes on playing. The same button or <kbd>Escape</kbd> brings it back to its tab. This does not depend on the setting. In a [window of its own](editor-windows.md) the video fills the window instead.
 
 ## Extensions
 

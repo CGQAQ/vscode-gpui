@@ -1,7 +1,7 @@
 //! Terminals can be dragged from their list and the header of the panel. A
 //! pane and a row take terminals, and files too, which type their path.
 use super::file_drop::{self, FileDrag};
-use super::tab_drag::TabDrag;
+use super::tab_drag::{TabDrag, is_inside};
 use super::*;
 use crate::workbench::terminals::{Id, moves::Spot};
 use editor_layout::Direction;
@@ -232,6 +232,37 @@ impl Workbench {
             .bottom_0()
             .top(px(top));
         Some(self.takes_terminals(place, Spot::End, back, cx))
+    }
+
+    /// See terminals of the list leave the window, and where they are dropped
+    /// then. Only another window takes them.
+    pub(super) fn watch_dragged_terminal(
+        &self,
+        root: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        root.on_drag_move(
+            cx.listener(|app, event: &DragMoveEvent<TerminalDrag>, w, cx| {
+                let mouse = &event.event;
+                let drag = event.drag(cx);
+                let leaves = drag.owner == cx.entity_id() && !is_inside(mouse.position, w);
+                app.terminals.outside = if leaves { drag.ids.clone() } else { vec![] };
+                if leaves {
+                    app.drag_over_windows(mouse.position, mouse.modifiers, w, cx);
+                } else if app.marks_elsewhere(w) {
+                    app.mark_drop(None, cx);
+                }
+            }),
+        )
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|app, event: &gpui::MouseUpEvent, w, cx| {
+                let ids = std::mem::take(&mut app.terminals.outside);
+                if !ids.is_empty() && cx.has_active_drag() && !is_inside(event.position, w) {
+                    app.terminals_between_windows(&ids, w, cx);
+                }
+            }),
+        )
     }
 
     /// Terminals of the panel that fall on editors or their tabs.

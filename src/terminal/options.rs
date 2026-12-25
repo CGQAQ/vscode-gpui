@@ -121,10 +121,10 @@ impl Options {
     /// The keys that make a click open a link, and their name.
     pub(super) fn link_key(&self, cx: &App) -> (Modifiers, &'static str) {
         match (self.alt_opens, cfg!(target_os = "macos")) {
-            (true, true) => (Modifiers::alt(), "Option"),
-            (true, false) => (Modifiers::alt(), "Alt"),
-            (false, true) => (Modifiers::secondary_key(cx), "Cmd"),
-            (false, false) => (Modifiers::secondary_key(cx), "Ctrl"),
+            (true, true) => (Modifiers::alt(), "option + click"),
+            (true, false) => (Modifiers::alt(), "alt + click"),
+            (false, true) => (Modifiers::secondary_key(cx), "cmd + click"),
+            (false, false) => (Modifiers::secondary_key(cx), "ctrl + click"),
         }
     }
 }

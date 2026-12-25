@@ -428,7 +428,8 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
         if (readError) send({ type: 'noEditor', path });
         throw new Error('No custom editor registered for ' + viewType);
       }
-      if (!local && !provider.binary) throw new Error('This editor can only show files');
+      // The window keeps the text, also a new one without a name.
+      if (!local && !provider.binary && !docs.owns(uri)) throw new Error('This editor can only show files');
       if (restored && (!provider.binary || provider.owner !== restored.extension || viewType !== restored.viewType)) {
         throw new Error('A different custom editor owns this recovered draft');
       }

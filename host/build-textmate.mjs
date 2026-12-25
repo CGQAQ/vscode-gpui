@@ -26,7 +26,8 @@ export function buildTextMate() {
   for (const name of packages) {
     const dir = join(source, 'extensions', name);
     const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-    for (const { scopeName, language, path, injectTo = [] } of manifest.contributes.grammars) {
+    for (const { scopeName, language, path, injectTo = [], tokenTypes, balancedBracketScopes, unbalancedBracketScopes } of
+      manifest.contributes.grammars) {
       if (!/^(?:\.\/)?syntaxes\/[^/\\]+$/.test(path) || !scopeName) {
         throw new Error(`Review the bundled grammar in ${name}: ${path}`);
       }
@@ -34,7 +35,7 @@ export function buildTextMate() {
       if (raw.length > 8 * 1024 * 1024) throw new Error('Unexpected grammar size for ' + scopeName);
       // Keep the original JSON or plist, including upstream attribution.
       const gzip = gzipSync(raw, { level: 9 }).toString('base64');
-      entries.set(scopeName, { scopeName, injectTo, gzip });
+      entries.set(scopeName, { scopeName, injectTo, gzip, tokenTypes, balancedBracketScopes, unbalancedBracketScopes });
       if (language) languages.set(language, scopeName);
     }
   }

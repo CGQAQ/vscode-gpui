@@ -8,6 +8,29 @@ use crate::workbench::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use gpui::AsyncApp;
 
+// A hidden window doesn't always get the whole screen. Then the page
+// only hears that it has it.
+#[cfg(windows)]
+pub(super) const GROW: &str = r#"(async () => {
+    const media = document.querySelector("video");
+    if (!media || media.readyState < 1) return false;
+    try {
+        await media.requestFullscreen();
+    } catch {
+        const own = value => Object.defineProperty(document, "fullscreenElement",
+            { value, configurable: true });
+        own(media);
+        document.exitFullscreen = async () => own(null);
+        document.dispatchEvent(new Event("fullscreenchange"));
+    }
+    return true;
+})()"#;
+#[cfg(windows)]
+pub(super) const LEAVE: &str = r#"(() => {
+    dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    return true;
+})()"#;
+
 pub(super) fn launch(root: &Path) -> Launch {
     let base = root.with_file_name("above");
     fs::create_dir_all(&base).unwrap();
@@ -441,26 +464,6 @@ pub(super) async fn exercise(
             Some(Tab::Image(_))
         ));
         assert_eq!(names(cx), none);
-        // A hidden window doesn't always get the whole screen. Then the page
-        // only hears that it has it.
-        const GROW: &str = r#"(async () => {
-            const media = document.querySelector("video");
-            if (!media || media.readyState < 1) return false;
-            try {
-                await media.requestFullscreen();
-            } catch {
-                const own = value => Object.defineProperty(document, "fullscreenElement",
-                    { value, configurable: true });
-                own(media);
-                document.exitFullscreen = async () => own(null);
-                document.dispatchEvent(new Event("fullscreenchange"));
-            }
-            return true;
-        })()"#;
-        const LEAVE: &str = r#"(() => {
-            dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-            return true;
-        })()"#;
         let ask = async |cx: &mut AsyncApp, js: &str| -> Value {
             let (tell, told) = async_channel::bounded(1);
             view.read_with(cx, |app, cx| {

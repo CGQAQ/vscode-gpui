@@ -1,0 +1,36 @@
+{
+  "name": "bracket-probe",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "nut",
+        "extensions": [
+          ".nut"
+        ],
+        "aliases": [
+          "Nut"
+        ],
+        "configuration": "./language.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nut",
+        "scopeName": "source.nut",
+        "path": "./nut.json",
+        "tokenTypes": {
+          "string.quoted.code.nut": "other",
+          "meta.note.nut": "comment"
+        },
+        "unbalancedBracketScopes": [
+          "keyword.operator.nut"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "scopeName": "source.nut",
+  "patterns": [
+    {
+      "name": "comment.line.nut",
+      "match": "#.*"
+    },
+    {
+      "name": "string.quoted.heavy.nut",
+      "begin": "<<",
+      "end": ">>"
+    },
+    {
+      "name": "string.quoted.code.nut",
+      "begin": "'",
+      "end": "'"
+    },
+    {
+      "name": "meta.note.nut",
+      "match": "note:.*"
+    },
+    {
+      "name": "keyword.operator.nut",
+      "match": "\\[>"
+    }
+  ]
+}

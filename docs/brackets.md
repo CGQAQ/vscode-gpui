@@ -1,6 +1,6 @@
 # Brackets
 
-Each pair of brackets has the color of its depth, so both ends are easy to find. A bracket without a partner is red. Brackets in strings and comments are left out.
+Each pair of brackets has the color of its depth, so both ends are easy to find. A bracket without a partner is red. Brackets in strings and comments are left out. If an extension brings the language, its grammar says where these are.
 
 Put the cursor next to a bracket to mark it and its partner. Inside a pair, the brackets around the cursor are marked. A pair next to the cursor also shows in the scrollbar.
 

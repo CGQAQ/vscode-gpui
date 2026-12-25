@@ -1200,6 +1200,7 @@ impl Workbench {
         if let Err(err) = history {
             self.log(format!("Could not add local history entry. {err}"));
         }
+        let mut pages = vec![];
         if renamed {
             if let Some(doc) = self.tabs[ix].doc() {
                 self.git_merges.remove(&doc.editor.entity_id().as_u64());
@@ -1207,8 +1208,12 @@ impl Workbench {
             self.record_recent(recent::Entry::File(path.clone()), cx);
             self.cancel_inline(false, cx);
             // The pages know the file by its old name.
-            for other in 0..self.tabs.len() {
-                if other != ix && self.model_index(other) == Some(ix) {
+            pages = (0..self.tabs.len())
+                .filter(|&other| self.model_index(other) == Some(ix))
+                .filter(|&other| matches!(self.tabs[other], Tab::Custom(_)))
+                .collect();
+            for &other in &pages {
+                if other != ix {
                     self.page_to_text(other, window, cx);
                 }
             }
@@ -1254,6 +1259,10 @@ impl Workbench {
                 host.send(doc.snapshot(ix == self.active))
             }
             host.send(json!({"type":"save","path":path}))
+        }
+        // A page comes back if it is the usual editor for the new name.
+        for page in pages {
+            self.ask_for_editor(&path, false, Some(page));
         }
         // Title and host startup both publish tab snapshots synchronously.
         // Every view must already show the saved URI and clean state.

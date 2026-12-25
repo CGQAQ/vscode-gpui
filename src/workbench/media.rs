@@ -314,8 +314,7 @@ impl Workbench {
         }
         self.media.last += 1;
         let id = self.media.last;
-        let grows = self.modal_mode() != modal::Mode::Off;
-        let options = self.player_options(&path, kind, grows);
+        let options = self.player_options(&path, kind, true);
         let player = cx.new(|cx| Player::new(path.clone(), options, cx));
         let follow = [
             cx.observe(&player, |app, _, cx| {
@@ -361,12 +360,7 @@ impl Workbench {
         match event {
             player::Event::Active => self.note_activity(cx),
             player::Event::OpenAsText => self.image_as_text(ix, w, cx),
-            player::Event::Large => {
-                // The box above the editors is only in the main window.
-                if self.window_of_tab(ix) == groups::MAIN {
-                    self.toggle_video(ix, w, cx);
-                }
-            }
+            player::Event::Large => self.video_button(ix, w, cx),
             player::Event::OpenOutside => {
                 let player = self.tabs[ix].player(cx);
                 let path = player.map(|player| player.read(cx).path().to_owned());

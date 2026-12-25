@@ -65,13 +65,24 @@ impl Workbench {
         }
         let view = self.seen_from(id, |app| {
             app.name_window(id, w, cx);
-            let editors = app.editor_view(w, layout, cx);
-            let editors = app.drawn_from(id, editors, cx);
+            let video = app.large_video(id, cx);
+            let status = status && video.is_none();
+            let editors = match video.map(|ix| &app.tabs[ix]) {
+                Some(Tab::Image(page)) => col()
+                    .flex_1()
+                    .min_w_0()
+                    .bg(rgb(theme::palette(cx).editor))
+                    .child(page.element()),
+                _ => {
+                    let editors = app.editor_view(w, layout, cx);
+                    app.drawn_from(id, editors, cx)
+                }
+            };
             let title = titled.then(|| app.window_title_bar(id, w, cx));
             let status = (app.auxiliary.peer(id))
                 .filter(|_| status)
                 .map(|peer| app.window_status_bar(&peer.bar, w, cx));
-            let tools = (app.groups.is_compact(id) && !titled).then(|| {
+            let tools = (app.groups.is_compact(id) && !titled && video.is_none()).then(|| {
                 app.tool_row(format!("window-{id}"), "Window", cx, |cx| {
                     row()
                         .absolute()

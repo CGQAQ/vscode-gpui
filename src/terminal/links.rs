@@ -6,9 +6,11 @@ use super::{
     targets::{Above, Ask, Target},
     *,
 };
-use crate::host::terminals::Link;
+use crate::{
+    host::terminals::Link,
+    workbench::locale::{Tooltip, translated},
+};
 use gpui::{Task, anchored, deferred, point};
-use gpui_kit::component::tooltip::Tooltip;
 use std::time::Duration;
 
 /// A line of output, which can go on in several rows.
@@ -374,7 +376,7 @@ impl Terminal {
         }
         let inside = |path: &Path| self.links.folders.iter().any(|dir| path.starts_with(dir));
         let key = self.options.link_key(cx).1;
-        let hint = || format!("{} ({key}+click)", goal.label(inside));
+        let hint = || format!("{} ({})", translated(goal.label(inside)), translated(key));
         Some(Shown {
             cells: in_view(range, buffer.view())?,
             hint: (goal.sure() && self.options.link_hints).then(hint),

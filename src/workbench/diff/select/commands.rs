@@ -1,9 +1,12 @@
 //! The keys and commands of an editor that work in the texts of a comparison:
 //! they move its cursor, select, copy and scroll.
 use super::*;
-use crate::workbench::cursor_motion::column_select::{self, Step};
+use crate::workbench::cursor_motion::{
+    column_select::{self, Step},
+    locale_words::Rules,
+};
 use crate::workbench::{
-    clipboard, cursor_motion, editor_commands, finder, menus, multi_cursor, selecting,
+    Document, clipboard, cursor_motion, editor_commands, finder, menus, multi_cursor, selecting,
 };
 use gpui::{Focusable, KeyDownEvent, OperatingSystem, Window};
 use serde_json::Value;
@@ -74,11 +77,11 @@ impl DiffEditor {
     }
 
     /// Where a command puts the cursors, if it moves them.
-    fn moved(&self, id: &str, args: &Value, separators: &str, cx: &App) -> Option<Ranges> {
+    fn moved(&self, id: &str, args: &Value, words: Rules, cx: &App) -> Option<Ranges> {
         let side = self.state.side.get();
         let state = self.text(side)?.editor.read(cx);
         let mut reader = self.state.select.reader.borrow_mut();
-        let mut next = reader.go(state, (id, args), self.page(), separators, 4)?;
+        let mut next = reader.go(state, (id, args), self.page(), words, 4)?;
         // Up and Down go past the lines that are not in the list.
         let down = id.starts_with("cursorDown");
         if down || id.starts_with("cursorUp") {
@@ -98,6 +101,24 @@ impl DiffEditor {
 }
 
 impl Workbench {
+    /// Whether commands for cursors go to a text of the comparison in front. An
+    /// editor inside of it has cursors of its own.
+    pub(in crate::workbench) fn commands_compare(&self) -> bool {
+        let types = self.groups.is_inner(self.active) && self.diff_viewer_focus().is_none();
+        self.compares_in_front() && !types
+    }
+
+    /// The text there with the cursor, and its address.
+    pub(in crate::workbench) fn compared_text(&self) -> Option<(&Document, &str)> {
+        let diff = self.front_comparison()?;
+        let side = diff.state.side.get();
+        let uri = match side {
+            Side::Old => &diff.original,
+            Side::New => &diff.modified,
+        };
+        Some((diff.text(side)?, uri))
+    }
+
     /// Run a command in the text of the comparison in front that has or had
     /// the cursor. Returns whether it means something there.
     pub(in crate::workbench) fn read_comparison(
@@ -174,10 +195,16 @@ impl Workbench {
                 }
                 next
             }
-            _ => match diff.moved(id, args, &self.compared_separators(diff), cx) {
-                Some(next) => next,
-                None => return false,
-            },
+            _ => {
+                let words = Rules {
+                    separators: &self.compared_separators(diff),
+                    segments: self.word_segments(),
+                };
+                match diff.moved(id, args, words, cx) {
+                    Some(next) => next,
+                    None => return false,
+                }
+            }
         };
         diff.select(side, next, cx);
         if id == SELECT_ALL {

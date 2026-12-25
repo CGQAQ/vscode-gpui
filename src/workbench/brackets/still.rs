@@ -103,6 +103,7 @@ mod tests {
             main: "x".into(),
             known: HashMap::from([("x".to_owned(), language)]),
             tab_size: 4,
+            grammars: None,
         };
         let still = |colored| Still {
             setup: Setup {

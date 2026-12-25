@@ -8,10 +8,13 @@ use super::{
 };
 use crate::{
     theme,
-    workbench::{ages, icons::codicon, locale::translated},
+    workbench::{
+        ages,
+        icons::codicon,
+        locale::{Tooltip, phrase, translated},
+    },
 };
 use gpui::{ClickEvent, Div, SharedString, Stateful, rgba};
-use gpui_kit::component::tooltip::Tooltip;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The space at the left of the text.
@@ -110,25 +113,25 @@ fn about(command: &Command, now: SystemTime) -> String {
         let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
         since.as_secs() as i64
     };
-    let mut parts = vec![];
-    if let Some(began) = command.began {
-        let ago = ages::from_now(seconds(now), seconds(began), true, false);
-        parts.push(format!(" {ago}"));
+    let ago = (command.began)
+        .map(|began| ages::from_now(seconds(now), seconds(began), true, false))
+        .unwrap_or_default();
+    let took = command.took.map(span);
+    // Whole sentences, as language packs have them.
+    let text = match (took, command.code) {
+        (Some(took), None | Some(0)) => format!("Command executed {ago} and took {took}"),
+        (Some(took), Some(-1)) => format!("Command executed {ago}, took {took} and failed"),
+        (Some(took), Some(code)) => {
+            format!("Command executed {ago}, took {took} and failed (Exit Code {code})")
+        }
+        (None, None | Some(0)) => format!("Command executed {ago}"),
+        (None, Some(-1)) => format!("Command executed {ago} and failed"),
+        (None, Some(code)) => format!("Command executed {ago} and failed (Exit Code {code})"),
+    };
+    match ago.is_empty() {
+        true => text.replacen("executed ", "executed", 1),
+        false => phrase(&text).into_owned(),
     }
-    let took = command.took.map(|took| format!("took {}", span(took)));
-    let failed = command
-        .code
-        .filter(|code| *code != 0)
-        .map(|code| match code {
-            -1 => "failed".to_owned(),
-            code => format!("failed (Exit Code {code})"),
-        });
-    match (took, failed) {
-        (Some(took), Some(failed)) => parts.push(format!(", {took} and {failed}")),
-        (Some(last), None) | (None, Some(last)) => parts.push(format!(" and {last}")),
-        (None, None) => {}
-    }
-    format!("Command executed{}", parts.concat())
 }
 
 /// The commands with a sign in these rows, each with its row.
@@ -241,7 +244,7 @@ impl Terminal {
         let sign = sign.role(gpui::Role::Button).aria_label(name);
         sign.tooltip(move |w, cx| {
             let text = about(&command, SystemTime::now());
-            let lines = ["Show Command Actions".into(), SharedString::from(text)];
+            let lines = [translated("Show Command Actions"), SharedString::from(text)];
             Tooltip::element(move |_, _| {
                 div().children(lines.clone().map(|line| div().child(line)))
             })

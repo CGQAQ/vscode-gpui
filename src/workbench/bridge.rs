@@ -462,6 +462,7 @@ impl Workbench {
         self.refresh_layer(|l| &mut l.inlays, false, cx);
         self.refresh_colors(false, cx);
         self.refresh_layer(|l| &mut l.tokens, false, cx);
+        self.read_with_grammars(false, cx);
         self.refresh_folding(false, cx);
         self.refresh_lenses(false, cx);
         self.refresh_document_links(cx);
@@ -1558,6 +1559,13 @@ impl Workbench {
                 legend,
                 data,
             } => self.receive_layer(|l| &mut l.tokens, session, &path, version, (legend, data)),
+            Event::RefreshUnpairedBrackets => self.read_with_grammars(true, cx),
+            Event::UnpairedBrackets {
+                session,
+                path,
+                version,
+                items,
+            } => self.receive_layer(|l| &mut l.brackets, session, &path, version, items),
             Event::RefreshDocumentColors { enabled } => self.refresh_colors(enabled, cx),
             Event::ColorPresentations { id, items, found } => {
                 self.color_formats(id, items, found, window, cx)

@@ -246,9 +246,10 @@ impl Workbench {
             return;
         }
         let video = self.modal_video();
-        if self.modal.video.is_some() && video != Some(self.active) {
-            self.modal.video = None;
-            self.tell_video(false, cx);
+        if video != Some(self.active)
+            && let Some(id) = self.modal.video.take()
+        {
+            self.tell_video(&id, false, cx);
         }
         let above = self.groups.above();
         if above.is_none() && self.modal.video.is_none() {
@@ -280,8 +281,8 @@ impl Workbench {
     }
 
     fn close_modal(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.modal.video.take().is_some() {
-            self.tell_video(false, cx);
+        if let Some(id) = self.modal.video.take() {
+            self.tell_video(&id, false, cx);
             self.settle_modal(w, cx);
             self.focus_editor(w, cx);
             cx.notify();
@@ -509,20 +510,22 @@ impl Workbench {
         {
             return self.close(ix, w, cx);
         }
-        if self.modal_mode() == Mode::Off {
-            return;
-        }
         self.activate(ix, w, cx);
         self.open_modal(w, cx);
         self.modal.video = self.tabs.get(self.active).map(Tab::tab_id);
-        self.tell_video(true, cx);
+        if let Some(id) = &self.modal.video {
+            self.tell_video(id, true, cx);
+        }
         self.focus_editor(w, cx);
         cx.notify();
     }
 
-    fn tell_video(&self, _large: bool, _cx: &mut Context<Self>) {
+    /// Tell the page of a video whether Escape makes it small again.
+    pub(super) fn tell_video(&self, _id: &str, _large: bool, _cx: &mut Context<Self>) {
         #[cfg(any(target_os = "macos", windows))]
-        for player in self.tabs.iter().filter_map(|tab| tab.player(_cx)) {
+        if let Some(tab) = self.tabs.iter().find(|tab| tab.tab_id() == _id)
+            && let Some(player) = tab.player(_cx)
+        {
             player.read(_cx).tell_size(_large);
         }
     }

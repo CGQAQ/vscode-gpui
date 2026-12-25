@@ -33,6 +33,7 @@ import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
 import { createGrammars } from './textmate.mjs';
 import { createSemanticTokens } from './semantic-tokens.mjs';
+import { createUnpairedBrackets } from './unpaired-brackets.mjs';
 import { createTokenInspector } from './inspect.mjs';
 import { createSyntaxTokens } from './syntax-tokens.mjs';
 import { createFolding } from './folding.mjs';
@@ -370,6 +371,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     },
   });
   const inspectTokens = createTokenInspector({ docs: texts, grammars, semanticTokens, send });
+  const unpairedBrackets = createUnpairedBrackets({ ...context, configuration, grammars });
   const folding = createFolding(context);
   const codeLenses = createCodeLenses({ ...context, configuration, execute });
   const inlayHints = createInlayHints({ ...context, configuration, execute, edit });
@@ -390,7 +392,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     documentColors,
     completion: completions, signature: signatures, documentSymbols, selectionRanges, inlayHints, documentHighlights, documentLinks,
   };
-  const queries = [...Object.values(background), inline];
+  const queries = [...Object.values(background), inline, unpairedBrackets];
   function invalidateQueries() {
     diffDocuments.refresh();
     invalidateLookup();
@@ -1285,7 +1287,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     },
     save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,
-    semanticTokens, inspectTokens, logGrammars: grammars.log,
+    semanticTokens, unpairedBrackets, inspectTokens, logGrammars: grammars.log,
     folding, codeLenses, syntaxScopes,
     selectionRanges, inlayHints, documentHighlights, documentLinks, snippetCommands, language, cancelLookup, stopLookup, hovers, codeActions, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     cancelQueries() {

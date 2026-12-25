@@ -86,7 +86,7 @@ impl Reader {
         state: &EditorState,
         (id, args): (&str, &Value),
         page: usize,
-        separators: &str,
+        words: Rules,
         tab_size: usize,
     ) -> Option<Vec<Selection>> {
         let motion = Motion::parse(id, args, page)?;
@@ -96,11 +96,6 @@ impl Reader {
         if self.selections != selections {
             self.goals.clear();
         }
-        // The host does not look for the words of these texts.
-        let words = locale_words::Rules {
-            separators,
-            segments: None,
-        };
         let goals = self.goals.iter().copied().map(Some);
         let goals = goals.chain(std::iter::repeat(None));
         let (next, goals) = (selections.iter().zip(goals))
@@ -374,14 +369,17 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        // An editor inside of a comparison has cursors of its own.
-        let types = self.groups.is_inner(self.active) && self.diff_viewer_focus().is_none();
-        if self.compares_in_front() && !types {
-            return self.read_comparison(id, args, window, cx);
+        let compares = self.commands_compare();
+        if words::Word::parse(id).is_some() {
+            if compares && let Some(diff) = self.front_comparison() {
+                self.make_compared_texts(diff.version, window, cx);
+            }
+            if self.waits_for_words(id, args, from_host, window, cx) {
+                return true;
+            }
         }
-        if words::Word::parse(id).is_some() && self.waits_for_words(id, args, from_host, window, cx)
-        {
-            return true;
+        if compares {
+            return self.read_comparison(id, args, window, cx);
         }
         let page = self
             .tabs

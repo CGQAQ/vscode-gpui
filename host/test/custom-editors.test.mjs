@@ -95,6 +95,25 @@ test('priority option contributes to Reopen Editor With and vscode.openWith', as
   await h.stop();
 });
 
+test('a new text without a name has a page that follows it', async t => {
+  const { h, doc } = await setup(t, 'other.checklist');
+  const path = 'untitled:Untitled-1';
+  h.send({ ...doc, path, dirty: true });
+  h.send({ type: 'openEditor', path, viewType: 'sample.tasks' });
+  const { data, post } = await panelFor(h, path, false);
+  assert.equal(data.items[0].label, '🍎');
+  post({ type: 'edit', index: 0, version: 1 });
+  const edit = await h.next('edit');
+  assert.equal(edit.path, path);
+  h.send({ ...doc, path, text: edit.text, active: false, dirty: true, version: 2 });
+  h.result(edit);
+  assert.equal((await h.next('postMessage')).message.items[0].checked, true);
+  // Nobody has this one, so the window cannot show it.
+  h.send({ type: 'openEditor', path: 'untitled:Untitled-2', viewType: 'sample.tasks' });
+  assert.match((await h.next('error')).text, /only show files/);
+  await h.stop(/Error: This editor can only show files/);
+});
+
 test('several files are asked about one after another, and open after the last one', async t => {
   const { h, path, doc } = await setup(t, 'sample.md');
   const other = join(path, '..', 'other.md');

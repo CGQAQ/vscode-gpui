@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.727.0
+
+Terminals can be dragged from the list of the panel into the editors of another window. Near an edge they get a group of their own there. On the desktop, a terminal stays where it was.
+
+The button for the full screen of a video works in every window. In a window of its own, the video fills the window. It no longer depends on `workbench.editor.useModal`.
+
+Brackets in strings and comments are left out for every language that has a grammar, also for languages of extensions. Extensions can say more about their languages with `tokenTypes`, `balancedBracketScopes` and `unbalancedBracketScopes`.
+
+Editors of extensions for texts can show a new text that has no name yet. After **Save As**, the usual editor for the new name opens.
+
+In comparisons, commands that move by words know the languages in `editor.wordSegmenterLocales`, such as Japanese and Thai.
+
+Extensions and profiles are also found when the data folder of the app lies behind a link.
+
+The tips, names and ages in the terminal are in the language of the app.
+
 ## 0.726.0
 
 **Terminals on another computer come back.** Your shells and their programs go on while the window reloads, and what they print meanwhile is there afterwards. When you close the last window or quit the app, they end, and the next start shows their text again with new shells below it.

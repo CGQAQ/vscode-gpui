@@ -158,11 +158,10 @@ fn open_asset(root: &Path, relative: &str) -> Result<File> {
 fn open_asset(root: &Path, relative: &str) -> Result<File> {
     // The Windows reader pins ancestors and rejects reparse points, including
     // junctions that would not be detected by an is_symlink check.
-    let root = std::path::absolute(root)?;
     for part in relative.split('/') {
         crate::workspace::operations::validate_name(part)?;
     }
-    crate::workspace::operations::open_config(&root, &root.join(relative))
+    super::behind_links::open_in(root, relative)
 }
 
 fn png(reader: impl Read, size: u64, remaining: &mut u64) -> Result<Vec<u8>> {
@@ -210,9 +209,7 @@ fn package_archive(path: &Path) -> Result<Option<ZipArchive<File>>> {
         return Ok(None);
     }
     ensure!(meta.is_file(), "Expected a regular VSIX");
-    let path = std::path::absolute(path)?;
-    let parent = path.parent().context("Missing VSIX parent")?;
-    let file = crate::workspace::operations::open_config(parent, &path)?;
+    let file = super::behind_links::open(&std::path::absolute(path)?)?;
     ensure!(
         file.metadata()?.len() <= crate::vsix::MAX_ARCHIVE,
         "Invalid VSIX"

@@ -326,6 +326,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // These can wait for the words of a language without spaces.
+        if cursor_motion::words::Word::parse(id).is_some() && self.commands_compare() {
+            return self.move_cursor(id, args, from_host, w, cx);
+        }
         if self.suggest_command(id, args, w, cx)
             || self.find_in_editor(id, args, w, cx)
             || self.hover_command(id, args, w, cx)

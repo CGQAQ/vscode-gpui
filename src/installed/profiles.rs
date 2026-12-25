@@ -3,8 +3,9 @@
 //! Each workspace approves an exact snapshot, not future profile edits.
 //! Profiles with their own settings can have a set too. The user chooses such
 //! a profile for a folder, so its set needs no further approval, as in VS Code.
+use super::behind_links::{open, open_in};
 use super::*;
-use crate::{profile_lock::ProfileLock, workspace::operations::open_config};
+use crate::profile_lock::ProfileLock;
 use anyhow::bail;
 use enablement::Disabled;
 use serde::Serialize;
@@ -120,9 +121,7 @@ fn catalog(workspace: &Path) -> Result<PathBuf> {
 fn check_name(path: &Path, name: &str) -> Result<()> {
     ensure!(folder(path)?, "Missing extension profile {name}");
     let mut label = String::new();
-    open_config(path, &path.join("name"))?
-        .take(97)
-        .read_to_string(&mut label)?;
+    open_in(path, "name")?.take(97).read_to_string(&mut label)?;
     ensure!(label == name, "Extension profile name changed");
     Ok(())
 }
@@ -148,9 +147,7 @@ pub fn names(workspace: &Path) -> Result<Vec<String>> {
                 continue;
             }
             let mut name = String::new();
-            open_config(&path, &path.join("name"))?
-                .take(97)
-                .read_to_string(&mut name)?;
+            open_in(&path, "name")?.take(97).read_to_string(&mut name)?;
             ensure!(
                 filename == std::ffi::OsStr::new(&key(&name)?),
                 "Invalid extension profile label"
@@ -165,7 +162,7 @@ pub fn names(workspace: &Path) -> Result<Vec<String>> {
 // Hash the same stream we copy. The host extracts only these private copies,
 // so replacing a shared archive after verification cannot affect startup.
 pub(super) fn digest(path: &Path, mut out: impl Write) -> Result<String> {
-    let mut input = open_config(parent(path)?, path)?.take(vsix::MAX_ARCHIVE + 1);
+    let mut input = open(path)?.take(vsix::MAX_ARCHIVE + 1);
     let mut hash = Sha256::new();
     let mut len = 0;
     let mut chunk = [0u8; 65536];
@@ -311,8 +308,7 @@ impl Selection {
             meta.is_file() && meta.len() <= LIMIT,
             "Invalid extension profile selection"
         );
-        let approval: Approval =
-            crate::small_file::read(open_config(parent(workspace)?, &path)?.take(LIMIT + 1))?;
+        let approval: Approval = crate::small_file::read(open(&path)?.take(LIMIT + 1))?;
         key(&approval.name)?;
         Ok(Self(Set::Named(approval)))
     }

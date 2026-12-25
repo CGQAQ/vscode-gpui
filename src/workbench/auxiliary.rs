@@ -12,6 +12,7 @@ mod commands;
 mod dragging;
 mod drops;
 mod events;
+mod large_video;
 mod pages;
 mod routes;
 pub(super) mod webs;
@@ -47,6 +48,8 @@ pub(super) struct Peer {
     title: String,
     /// The items of its status bar.
     pub bar: parts::Bar,
+    /// The tab of a video that fills it.
+    video: Option<String>,
 }
 
 /// What was active before another window was looked at.
@@ -328,6 +331,7 @@ impl Workbench {
             size: [width, height],
             title: String::new(),
             bar: parts::Bar::new(cx),
+            video: None,
         });
         let owner = cx.weak_entity();
         let open = gpui_kit::open_window(options, cx, move |w, cx| {

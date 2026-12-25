@@ -72,6 +72,26 @@ function createRegistry(entries) {
 }
 
 const registry = createRegistry([...workerData.builtins, ...workerData.entries]);
+
+// What the packages of the grammars say about their tokens. The last one of a
+// scope wins, as in the registry.
+const kinds = { other: 0, comment: 1, string: 2, regex: 3 };
+const strings = (list, usual) => Array.isArray(list) && list.every(item => typeof item === 'string') ? list : usual;
+const configurations = new Map([...workerData.builtins, ...workerData.entries].map(item => {
+  const own = item.tokenTypes && typeof item.tokenTypes === 'object' ? Object.entries(item.tokenTypes) : [];
+  const types = own.filter(([, type]) => Object.hasOwn(kinds, type)).map(([scope, type]) => [scope, kinds[type]]);
+  return [item.scopeName, {
+    tokenTypes: Object.fromEntries(types),
+    balancedBracketSelectors: strings(item.balancedBracketScopes, ['*']),
+    unbalancedBracketSelectors: strings(item.unbalancedBracketScopes, []),
+  }];
+}));
+const hasTypes = scope => Object.keys(configurations.get(scope)?.tokenTypes ?? {}).length > 0;
+/** A registry keeps the first form of a grammar, so all of them come from here. */
+async function load(registry, scope) {
+  const configuration = configurations.get(scope);
+  return configuration && registry.loadGrammarWithConfiguration(scope, 1, configuration);
+}
 let baseline, whole;
 
 // Let the pinned TextMate engine resolve nested scopes, inherited rules
@@ -142,7 +162,7 @@ function alive() {
 }
 
 async function scopeRows({ scope, text }) {
-  const grammar = await registry.loadGrammar(scope);
+  const grammar = await load(registry, scope);
   if (!grammar) return;
   const rows = [], lines = text.split(/\r\n?|\n/);
   if (lines.length > 50_000) return;
@@ -158,13 +178,45 @@ async function scopeRows({ scope, text }) {
   return rows;
 }
 
+// The type of a token and whether brackets count there, in its metadata.
+const typeBits = 0x300, bracketBit = 0x400;
+
+async function unpaired({ scope, text, longest }) {
+  const grammar = await load(registry, scope);
+  if (!grammar) return;
+  const found = [], lines = text.split(/\r\n?|\n/);
+  if (lines.length > 50_000) return;
+  let state = tm.INITIAL, count = 0;
+  for (const [row, line] of lines.entries()) {
+    if (line.length >= longest) continue;
+    alive();
+    const result = twice(() => grammar.tokenizeLine2(line, state, lineLimit));
+    if (result.stoppedEarly) continue;
+    state = result.ruleStack;
+    const { tokens } = result;
+    if ((count += tokens.length / 2) > 100_000) return;
+    let from;
+    for (let i = 0; i <= tokens.length; i += 2) {
+      const counts = i === tokens.length || (tokens[i + 1] & (typeBits | bracketBit)) === bracketBit;
+      if (!counts) from ??= tokens[i];
+      else if (from !== undefined) {
+        const end = Math.min(line.length, tokens[i] ?? line.length);
+        if (end > from) found.push(row, from, end);
+        from = undefined;
+      }
+    }
+  }
+  return found;
+}
+
 // `covers` says that the window has colored the text with a parser of its own.
 async function tokenize({ scope, text, overlay, builtin, covers, longest }) {
   if (builtin && !changes) return;
   const all = !overlay && !builtin;
   const { registry: source, palette } = all ? wholeTheme() : { registry, palette: changes };
-  const grammar = await source.loadGrammar(scope);
+  const grammar = await load(source, scope);
   if (!grammar) return;
+  const ownTypes = hasTypes(scope);
   const base = overlay && await (baseline ??= createRegistry(workerData.builtins)).loadGrammar(scope);
   if (overlay && !base) return;
   const rows = [];
@@ -211,6 +263,7 @@ async function tokenize({ scope, text, overlay, builtin, covers, longest }) {
         while (data[styleIndex + 2] <= start) styleIndex += 2;
         if (data[styleIndex] > start || data[styleIndex + 2] < end) return;
         const metadata = data[styleIndex + 1];
+        if (ownTypes) type = (metadata & typeBits) >>> 8;
         const foreground = palette[(metadata >>> 15) & 511];
         const fontStyle = (metadata >>> 11) & 15;
         // Text without a rule has the usual color of the editor.
@@ -235,7 +288,7 @@ async function tokenize({ scope, text, overlay, builtin, covers, longest }) {
 }
 
 async function inspect({ scope, text, line, character }) {
-  const grammar = await registry.loadGrammar(scope);
+  const grammar = await load(registry, scope);
   const rows = text.split(/\r\n?|\n/);
   if (!grammar || line >= rows.length) return;
   let state = tm.INITIAL;
@@ -252,7 +305,7 @@ async function inspect({ scope, text, line, character }) {
 }
 
 parentPort.on('message', async message => {
-  const work = message.line !== undefined ? inspect : message.scopes ? scopeRows : tokenize;
+  const work = message.line !== undefined ? inspect : message.unpaired ? unpaired : message.scopes ? scopeRows : tokenize;
   try { parentPort.postMessage(await work(message)); }
   catch { parentPort.postMessage(undefined); }
   try { writeNotes(); } catch { room = 0; }

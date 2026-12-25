@@ -132,11 +132,11 @@ pub(super) async fn exercise(
     let held = cx.update(|cx| Modifiers::secondary_key(cx));
     let hint = |text: &str| {
         let key = if cfg!(target_os = "macos") {
-            "Cmd"
+            "cmd"
         } else {
-            "Ctrl"
+            "ctrl"
         };
-        Some(Some(format!("{text} ({key}+click)")))
+        Some(Some(format!("{text} ({key} + click)")))
     };
     let link = |cx: &App| term.read(cx).link_hint(cx);
     let shown = |cx: &App| term.read(cx).shows_link_hint(cx);

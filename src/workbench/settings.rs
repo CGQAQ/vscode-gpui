@@ -408,6 +408,25 @@ mod tests {
     }
 
     #[test]
+    fn a_new_window_knows_which_extensions_the_user_trusts() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let own = tmp.path().join("settings.json");
+        let key = crate::host::restricted::SUPPORT;
+        let wish = json!({"x.y": {"supported": true}});
+        // With a mistake above it and one below.
+        fs::write(&own, format!("{{\"a\" 1, \"{key}\": {wish}, \"b\": "))?;
+        let files = Files {
+            own,
+            ..Files::default()
+        };
+        let folder = workspace::Project::single(tmp.path().join("one"));
+        let found = Settings::read(&files, &folder, false);
+        assert_eq!(found.faults.len(), 1);
+        assert_eq!(found.settings.user[key], wish);
+        Ok(())
+    }
+
+    #[test]
     fn a_mistake_only_touches_its_own_file() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let base = workspace::canonicalize(tmp.path())?;

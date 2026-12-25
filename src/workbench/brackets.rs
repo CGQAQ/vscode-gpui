@@ -2,6 +2,7 @@
 //! of a pair.
 mod colors;
 pub(super) mod find;
+mod grammars;
 pub(super) mod still;
 pub(super) mod text_kinds;
 use super::*;
@@ -178,7 +179,7 @@ impl Brackets {
     }
 
     /// Bring everything up to date before the editor draws.
-    pub fn sync(&mut self, has_focus: bool, cx: &mut Context<Self>) {
+    pub fn sync(&mut self, has_focus: bool, owner: WeakEntity<Workbench>, cx: &mut Context<Self>) {
         let Some(editor) = self.editor.upgrade() else {
             return;
         };
@@ -195,7 +196,7 @@ impl Brackets {
             self.is_unpainted = true;
         }
         if self.is_old && self.setup.needs_pairs() {
-            self.read(cx);
+            self.read(owner, cx);
         }
         let colors = Colors::read(cx);
         if self.colors != colors {
@@ -217,7 +218,7 @@ impl Brackets {
         }
     }
 
-    fn read(&mut self, cx: &mut Context<Self>) {
+    fn read(&mut self, owner: WeakEntity<Workbench>, cx: &mut Context<Self>) {
         if self.reading.is_some() {
             return;
         }
@@ -226,6 +227,10 @@ impl Brackets {
         if self.text.len() > find::MOST_BYTES {
             self.is_unpainted |= !self.found.brackets.is_empty();
             self.found = Found::default();
+            return;
+        }
+        if self.languages.grammars.is_some() {
+            self.reading = Some(self.read_with(owner, cx));
             return;
         }
         let (text, languages) = (self.text.clone(), self.languages.clone());
@@ -462,8 +467,11 @@ impl Workbench {
                 },
             );
         }
+        let layer = &self.layers.brackets;
+        let asks = layer.enabled && text_kinds::needs_grammar(&setup.language);
         Languages {
             main: setup.language.clone(),
+            grammars: asks.then_some(layer.round),
             known,
             tab_size: setup.tab_size,
         }
@@ -523,7 +531,8 @@ impl Workbench {
         for (editor, setup) in shown {
             let has_focus = editor.focus_handle(cx).is_focused(window);
             let item = self.configure_brackets(&editor, setup, cx);
-            item.update(cx, |item, cx| item.sync(has_focus, cx));
+            let owner = cx.weak_entity();
+            item.update(cx, |item, cx| item.sync(has_focus, owner, cx));
         }
     }
 

@@ -259,6 +259,9 @@ impl Player {
         }
         let entered = self.panel.as_mut().map(|panel| panel.enter(w, cx));
         self.window = Some(here);
+        // It was large only in the other window.
+        #[cfg(any(target_os = "macos", windows))]
+        self.tell_size(false);
         if let Some(Err(error)) = entered {
             self.trouble = Some(error.to_string().into());
             self.close();

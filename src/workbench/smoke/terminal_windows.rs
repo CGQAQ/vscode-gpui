@@ -36,7 +36,12 @@ fn drag_to(position: Point<Pixels>, modifiers: Modifiers) -> PlatformInput {
 }
 
 /// Take a tab and hold it at another point, which can be outside.
-fn drag(cx: &mut AsyncApp, window: AnyWindowHandle, from: Point<Pixels>, to: Point<Pixels>) {
+pub(super) fn drag(
+    cx: &mut AsyncApp,
+    window: AnyWindowHandle,
+    from: Point<Pixels>,
+    to: Point<Pixels>,
+) {
     picture(cx, window, "");
     let down = MouseDownEvent {
         button: MouseButton::Left,
@@ -50,7 +55,7 @@ fn drag(cx: &mut AsyncApp, window: AnyWindowHandle, from: Point<Pixels>, to: Poi
     }
 }
 
-fn drop_at(cx: &mut AsyncApp, window: AnyWindowHandle, position: Point<Pixels>) {
+pub(super) fn drop_at(cx: &mut AsyncApp, window: AnyWindowHandle, position: Point<Pixels>) {
     let up = MouseUpEvent {
         button: MouseButton::Left,
         position,
@@ -61,7 +66,10 @@ fn drop_at(cx: &mut AsyncApp, window: AnyWindowHandle, position: Point<Pixels>) 
 }
 
 /// Where the contents of a window are on the screen, and their size.
-fn place(cx: &mut AsyncApp, window: AnyWindowHandle) -> (Point<Pixels>, gpui::Size<Pixels>) {
+pub(super) fn place(
+    cx: &mut AsyncApp,
+    window: AnyWindowHandle,
+) -> (Point<Pixels>, gpui::Size<Pixels>) {
     let place = window.update(cx, |_, w, _| {
         let bounds = w.bounds();
         let title = bounds.size.height - w.viewport_size().height;
@@ -72,7 +80,7 @@ fn place(cx: &mut AsyncApp, window: AnyWindowHandle) -> (Point<Pixels>, gpui::Si
 
 /// A point of the screen where only this window is. The search begins at its
 /// left or right side.
-fn free(
+pub(super) fn free(
     cx: &mut AsyncApp,
     window: AnyWindowHandle,
     others: &[AnyWindowHandle],

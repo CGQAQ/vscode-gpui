@@ -1,12 +1,12 @@
 //! Per-pane terminal search. Keep the input outside the PTY's input handlers:
 //! pasting into Find or typing a query must never send bytes to a shell.
 use super::*;
-use crate::{theme::Marks as _, workbench::locale::Input};
-use gpui::{Div, Modifiers, Task};
-use gpui_kit::component::{
-    input::{InputEvent, InputState},
-    tooltip::Tooltip,
+use crate::{
+    theme::Marks as _,
+    workbench::locale::{Input, Tooltip, translated},
 };
+use gpui::{Div, Modifiers, Task};
+use gpui_kit::component::input::{InputEvent, InputState};
 use std::time::Duration;
 
 mod search;
@@ -25,7 +25,7 @@ pub(super) struct Find {
 
 impl Find {
     fn new(window: &mut Window, cx: &mut Context<Terminal>) -> Self {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Find"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(translated("Find")));
         cx.subscribe(&query, |terminal, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 terminal.refresh_find(true, cx);
@@ -53,6 +53,10 @@ impl Find {
     }
 
     fn status(&self, cx: &App) -> String {
+        translated(self.count(cx)).into()
+    }
+
+    fn count(&self, cx: &App) -> String {
         if self.invalid {
             "Invalid regex".into()
         } else if self.query.read(cx).value().is_empty() {
@@ -289,7 +293,7 @@ impl Terminal {
             ),
             ("findPrevious", "Previous Match", "↑", false),
             ("findNext", "Next Match", "↓", false),
-            ("hideFind", "Close Find", "×", false),
+            ("hideFind", "Close", "×", false),
         ] {
             if action == "findPrevious" && !narrow {
                 controls = controls.child(
@@ -302,7 +306,7 @@ impl Terminal {
             let button = div()
                 .id(action)
                 .role(gpui::Role::Button)
-                .aria_label(title)
+                .aria_label(translated(title))
                 .size(px(22.))
                 .flex_shrink_0()
                 .flex()

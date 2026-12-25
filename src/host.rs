@@ -2965,6 +2965,13 @@ pub enum Event {
         legend: Vec<String>,
         data: Vec<u32>,
     },
+    RefreshUnpairedBrackets,
+    UnpairedBrackets {
+        session: u64,
+        path: PathBuf,
+        version: u64,
+        items: Option<Vec<u32>>,
+    },
     RefreshDocumentColors {
         enabled: bool,
     },

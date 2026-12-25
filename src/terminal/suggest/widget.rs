@@ -6,7 +6,9 @@ use crate::{
     theme::{self, Marks as _},
     workbench::{
         completions::layout::{self, Frame, List as Place, Panel, Placed},
-        icons, sites,
+        icons,
+        locale::{Tooltip, translated},
+        sites,
         suggestion_edges::{OUTER, cursor, strips},
     },
 };
@@ -18,7 +20,7 @@ use gpui_kit::{
     base::POPUP_PRIORITY,
     component::{
         text::{TextView, TextViewState},
-        tooltip::Tooltip,
+        tooltip,
     },
 };
 
@@ -354,13 +356,13 @@ impl Terminal {
                 div()
                     .id(name)
                     .role(Role::Button)
-                    .aria_label(help)
+                    .aria_label(translated(help))
                     .cursor_pointer()
                     .flex_shrink_0()
                     .hover(|s| s.underline())
                     .tooltip(move |w, cx| Tooltip::new(help).build(w, cx))
                     .map(|s| match face {
-                        Ok(text) => s.child(text),
+                        Ok(text) => s.child(translated(text)),
                         Err(ch) => s.children(glyph(ch, 16., look.status)),
                     })
                     .on_mouse_down(
@@ -396,7 +398,7 @@ impl Terminal {
             .flex_col()
             .id("terminal-suggestions")
             .role(Role::ListBox)
-            .aria_label("Suggestions")
+            .aria_label(translated("Suggest"))
             .occlude()
             .children(self.suggestion_cutout())
             .w(px(frame.w))
@@ -423,7 +425,7 @@ impl Terminal {
                 }
             }));
         let Some(list) = &self.suggest.list else {
-            let text = self.suggest.message.unwrap_or_default();
+            let text = translated(self.suggest.message.unwrap_or_default());
             return popup
                 .child(div().pl(px(22.)).child(gpui::text!(text)))
                 .into_any_element();
@@ -526,7 +528,7 @@ impl Terminal {
                         })
                     })
                     .link(move |link, _| https_link(&link.url).map(|url| link.clone().url(url)))
-                    .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
+                    .link_tooltip(|url, w, cx| tooltip::Tooltip::new(url.clone()).build(w, cx))
                     .on_link_click(|url, _, w, cx| {
                         if let Some(url) = https_link(url) {
                             sites::follow(&url, sites::From::Elsewhere, w, cx);
@@ -537,7 +539,7 @@ impl Terminal {
         let close = div()
             .id("terminal-suggestion-details-close")
             .role(Role::Button)
-            .aria_label("Close")
+            .aria_label(translated("Close"))
             .absolute()
             .top(px(6.))
             .right(px(2.))

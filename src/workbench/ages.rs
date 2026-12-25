@@ -1,33 +1,90 @@
 //! How long ago something was, in the words of VS Code. Its Git extension has
 //! words of its own, which count only what is complete.
+use super::locale::phrase;
+
+type Texts = [&'static str; 4];
+
+/// One and several of a unit, short and in whole words.
+fn texts(unit: i64) -> (Texts, Texts) {
+    match unit {
+        1 => (
+            ["{0} sec", "{0} secs", "{0} second", "{0} seconds"],
+            [
+                "{0} sec ago",
+                "{0} secs ago",
+                "{0} second ago",
+                "{0} seconds ago",
+            ],
+        ),
+        60 => (
+            ["{0} min", "{0} mins", "{0} minute", "{0} minutes"],
+            [
+                "{0} min ago",
+                "{0} mins ago",
+                "{0} minute ago",
+                "{0} minutes ago",
+            ],
+        ),
+        3600 => (
+            ["{0} hr", "{0} hrs", "{0} hour", "{0} hours"],
+            ["{0} hr ago", "{0} hrs ago", "{0} hour ago", "{0} hours ago"],
+        ),
+        86400 => (
+            ["{0} day", "{0} days", "{0} day", "{0} days"],
+            ["{0} day ago", "{0} days ago", "{0} day ago", "{0} days ago"],
+        ),
+        604800 => (
+            ["{0} wk", "{0} wks", "{0} week", "{0} weeks"],
+            ["{0} wk ago", "{0} wks ago", "{0} week ago", "{0} weeks ago"],
+        ),
+        2592000 => (
+            ["{0} mo", "{0} mos", "{0} month", "{0} months"],
+            [
+                "{0} mo ago",
+                "{0} mos ago",
+                "{0} month ago",
+                "{0} months ago",
+            ],
+        ),
+        _ => (
+            ["{0} yr", "{0} yrs", "{0} year", "{0} years"],
+            ["{0} yr ago", "{0} yrs ago", "{0} year ago", "{0} years ago"],
+        ),
+    }
+}
 
 fn words(seconds: i64, ago: bool, full: bool, git: bool) -> String {
     if (-30..30).contains(&seconds) {
         return "now".into();
     }
     if seconds < 0 {
-        return format!("in {}", words(-seconds, false, full && !git, git));
+        let time = words(-seconds, false, full && !git, git);
+        return "in {0}".replace("{0}", &time);
     }
-    let (unit, short, long) = match seconds {
-        0..60 => (1, "sec", "second"),
-        60..3600 => (60, "min", "minute"),
-        3600..86400 => (3600, "hr", "hour"),
-        86400..604800 => (86400, "day", "day"),
-        604800..2592000 => (604800, "wk", "week"),
-        2592000..31536000 => (2592000, "mo", "month"),
-        _ => (31536000, "yr", "year"),
+    let unit = match seconds {
+        0..60 => 1,
+        60..3600 => 60,
+        3600..86400 => 3600,
+        86400..604800 => 86400,
+        604800..2592000 => 604800,
+        2592000..31536000 => 2592000,
+        _ => 31536000,
     };
     let count = (seconds + if git { 0 } else { unit / 2 }) / unit;
-    let word = if full { long } else { short };
-    let plural = if count == 1 { "" } else { "s" };
-    let ago = if ago { " ago" } else { "" };
-    format!("{count} {word}{plural}{ago}")
+    let (still, over) = texts(unit);
+    let text = if ago { over } else { still };
+    let text = text[usize::from(count != 1) + 2 * usize::from(full)];
+    text.replace("{0}", &count.to_string())
 }
 
 /// Both times are in seconds. `ago` says that it is over, `full` uses whole
 /// words.
 pub(crate) fn from_now(now: i64, time: i64, ago: bool, full: bool) -> String {
-    words(now.saturating_sub(time), ago, full, false)
+    let text = words(now.saturating_sub(time), ago, full, false);
+    match text.strip_prefix("in ") {
+        Some(rest) => phrase(&format!("in {}", phrase(rest))).into_owned(),
+        None => phrase(&text).into_owned(),
+    }
 }
 
 /// The words of the Git extension. The long form is for places with more room.

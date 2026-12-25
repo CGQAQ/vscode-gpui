@@ -30,7 +30,9 @@ export function createGrammars(extensions) {
       if (!scopeName(item?.scopeName) || typeof item.path !== 'string' || item.path.length > 4096) continue;
       const { scopeName: scope, language, path } = item;
       const injectTo = Array.isArray(item.injectTo) ? item.injectTo.slice(0, 32).filter(scopeName) : [];
-      entries.push({ scopeName: scope, root: extension.extensionLocation.fsPath, path, injectTo });
+      const { tokenTypes, balancedBracketScopes, unbalancedBracketScopes } = item;
+      entries.push({ scopeName: scope, root: extension.extensionLocation.fsPath, path, injectTo,
+        tokenTypes, balancedBracketScopes, unbalancedBracketScopes });
       for (const target of injectTo) targets.add(target);
       if (scopeName(language)) languages.set(language, { scope, overlay: false });
     }
@@ -102,6 +104,15 @@ export function createGrammars(extensions) {
     return grammar && ask({ ...grammar, covers: covered.has(language), text, scopes, longest: longest > 0 ? longest : usualLine }, token);
   }
 
+  /**
+   * Where a bracket has no partner: in strings and comments, and where the
+   * grammar says so. A flat list with the line, start and end of each part.
+   */
+  async function unpaired(language, text, token = CancellationToken.None, longest = usualLine) {
+    const scope = languages.get(language)?.scope ?? builtins.get(language);
+    return scope && ask({ scope, text, unpaired: true, longest: longest > 0 ? longest : usualLine }, token);
+  }
+
   /** The scopes at one place, also where the native parser colors the text. */
   async function inspect(language, text, line, character) {
     const scope = languages.get(language)?.scope ?? builtins.get(language);
@@ -149,7 +160,7 @@ export function createGrammars(extensions) {
       }
     }).catch(() => undefined);
   }
-  return { get enabled() { return !!(languages.size || theme.length); }, setTheme, tokenize, inspect, log: logTo };
+  return { get enabled() { return !!(languages.size || theme.length); }, setTheme, tokenize, unpaired, inspect, log: logTo };
 }
 
 // Higher-priority semantic tokens win. Keep both uncovered ends of any

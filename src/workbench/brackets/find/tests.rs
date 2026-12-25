@@ -46,6 +46,7 @@ fn languages(main: &str) -> Languages {
             .map(|(id, l)| (id.to_owned(), l))
             .collect(),
         tab_size: 4,
+        grammars: None,
     }
 }
 

@@ -436,7 +436,7 @@ Drag a row of the list, or the name in the header of the panel if there is only 
 - on another row to take its place. Terminals that are beside each other move together, unless you drop one on a row of its own group.
 - below the rows to put them at the end.
 - on the left or right half of a terminal to put them beside it. In a panel at the side, these are its upper and lower half.
-- on the editor area to open them there. Near an edge they get a group of their own, and between tabs they stay where you drop them. The terminals of tasks and debugging can't leave the panel.
+- on the editor area to open them there, also on that of [another window](editor-windows.md). Near an edge they get a group of their own, and between tabs they stay where you drop them. The terminals of tasks and debugging can't leave the panel.
 
 The tab of a terminal in the editor area goes back in the same way: drop it on a row or on a terminal of the panel. Hold what you drag over a row for half a second to see its terminal.
 

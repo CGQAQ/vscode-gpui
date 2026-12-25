@@ -96,6 +96,25 @@ impl Workbench {
         marked.is_some_and(|group| self.groups.window_of(group) != here)
     }
 
+    /// The marked place in another window. The mark is gone after that.
+    fn take_mark(&mut self, w: &Window, cx: &mut Context<Self>) -> Option<Target> {
+        let marked = self.marks_elsewhere(w);
+        cx.notify();
+        self.drop_target.take().filter(|_| marked)
+    }
+
+    /// Drop terminals of the list outside of `w`. The desktop takes none.
+    pub(in crate::workbench) fn terminals_between_windows(
+        &mut self,
+        ids: &[terminals::Id],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(target) = self.take_mark(w, cx) {
+            self.terminals_to_group(ids, target.group(), target.side(), None, w, cx);
+        }
+    }
+
     /// Drop tabs outside of `w`: on another window, or on the desktop, which
     /// makes a new one.
     pub(in crate::workbench) fn drop_between_windows(
@@ -107,9 +126,7 @@ impl Workbench {
     ) {
         let (origin, zoom) = corner(w);
         let at = origin + at * zoom;
-        let marked = self.marks_elsewhere(w);
-        let target = self.drop_target.take().filter(|_| marked);
-        cx.notify();
+        let target = self.take_mark(w, cx);
         let can_copy = tabs.iter().any(|ix| self.can_duplicate(*ix));
         let copies = copies_tab(w.modifiers(), 0, 1, can_copy);
         if let Some(target) = target {

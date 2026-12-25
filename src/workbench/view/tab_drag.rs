@@ -129,6 +129,7 @@ impl Workbench {
                 }
             }),
         )
+        .map(|root| self.watch_dragged_terminal(root, cx))
     }
 
     /// `along` names the other tabs that go with this one, which it can be

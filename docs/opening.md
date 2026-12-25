@@ -59,7 +59,7 @@ Extensions can still read and change such a file.
 
 ## Change the kind of editor
 
-Some extensions bring their own editors, for example for images or tables. **Reopen Editor With…** lists all that can show the file.
+Some extensions bring their own editors, for example for images or tables. **Reopen Editor With…** lists all that can show the file. It also works for a new text without a name. After **Save As** in the editor of an extension, the usual editor for the new name opens.
 
 **Toggle Editor Type** changes to the next one without the list. **Reopen Editor with Text Editor** always goes to the text. Both appear in the Command Palette while a file is open. They don't change notebooks into text.
 

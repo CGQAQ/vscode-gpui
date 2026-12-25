@@ -51,6 +51,35 @@ test('grammar-only extensions supply native tokens with embedded scopes, injecti
   await removed.stop();
 });
 
+test('a grammar tells where brackets have no partner', async t => {
+  const p = project(t);
+  const h = await launch(t, p, resolve('test/bracket-fixture'));
+  await h.next('refreshUnpairedBrackets');
+  const ask = async (doc, view) => {
+    h.send({ type: 'unpairedBrackets', path: doc.path, version: doc.version, session: 1, view });
+    return (await h.next('unpairedBrackets')).items;
+  };
+  const text = "a (<< ) 😀\n( >>)\n'(' note: )\n[> ( # )";
+  const doc = document(p, 'nut', text);
+  h.send(doc);
+  // A string on two lines, a text that is code in spite of its scope, one that
+  // is a comment in spite of its own, an operator and a comment.
+  assert.deepEqual(await ask(doc, 1), [0, 3, 10, 1, 0, 4, 2, 4, 11, 3, 0, 2, 3, 5, 8]);
+  assert.equal(await ask({ ...doc, version: 7 }, 1), undefined);
+  // Packages of the editor say something, too.
+  const shell = document(p, 'csharp', 'f(a << 2, $"{b(1)} (");');
+  shell.path = resolve(p.root, 'a.cs');
+  h.send(shell);
+  const items = await ask(shell, 2);
+  const hidden = at => items.some((_, i) => i % 3 === 1 && items[i] <= at && at < items[i + 1]);
+  assert.deepEqual([1, 5, 14, 19].map(hidden), [false, true, false, true]);
+  const unknown = document(p, 'plaintext', '(');
+  unknown.path = resolve(p.root, 'a.txt');
+  h.send(unknown);
+  assert.equal(await ask(unknown, 3), undefined);
+  await h.stop();
+});
+
 test('text that no rule of the theme fits has the usual color', async t => {
   const p = project(t);
   const h = await launch(t, p, fixture);

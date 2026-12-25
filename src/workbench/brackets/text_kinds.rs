@@ -53,6 +53,12 @@ pub fn has_embedded(language: &str) -> bool {
     matches!(language, "html" | "markdown" | "vue" | "svelte" | "php")
 }
 
+/// Whether nothing here can read a language, but a grammar could.
+pub fn needs_grammar(language: &str) -> bool {
+    let known = LanguageRegistry::singleton().language(crate::document::grammar(language));
+    language != "plaintext" && known.is_none_or(|config| config.language.is_none())
+}
+
 /// None means that this takes too long.
 pub fn parts(language: &str, text: &str) -> Option<Vec<Part>> {
     let budget = Cell::new(BUDGET);

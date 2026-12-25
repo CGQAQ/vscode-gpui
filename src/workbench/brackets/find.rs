@@ -25,6 +25,8 @@ pub struct Language {
 pub struct Languages {
     pub main: String,
     pub known: HashMap<String, Language>,
+    /// The host can read the main language. Counts its starts.
+    pub grammars: Option<usize>,
     pub tab_size: usize,
 }
 
@@ -201,6 +203,15 @@ pub fn quoted(text: &str, languages: &Languages, at: usize) -> Option<Range<usiz
 
 /// None means that the text could not be read completely.
 pub fn find(text: &str, languages: &Languages) -> Option<Found> {
+    find_in(text, languages, None)
+}
+
+/// The same for a text whose strings and comments are known already.
+pub fn find_in(
+    text: &str,
+    languages: &Languages,
+    literals: Option<&[Range<usize>]>,
+) -> Option<Found> {
     if text.len() > MOST_BYTES {
         return None;
     }
@@ -210,7 +221,7 @@ pub fn find(text: &str, languages: &Languages) -> Option<Found> {
         pieces: Vec::new(),
         angles: Vec::new(),
     };
-    scan.read(languages)?;
+    scan.read(languages, literals)?;
     let mut found = scan.pairs();
     found.color(text);
     found.measure(text, languages.tab_size.max(1));
@@ -218,7 +229,7 @@ pub fn find(text: &str, languages: &Languages) -> Option<Found> {
 }
 
 impl Scan<'_> {
-    fn read(&mut self, languages: &Languages) -> Option<()> {
+    fn read(&mut self, languages: &Languages, literals: Option<&[Range<usize>]>) -> Option<()> {
         let mut parts = text_kinds::parts(&languages.main, self.text)?;
         // A language that nobody described has ordinary brackets.
         let none = Language {
@@ -245,10 +256,11 @@ impl Scan<'_> {
             if part.is_guess {
                 let comments = languages.known.get(&part.language);
                 let comments = comments.and_then(|known| known.comments.as_ref());
-                part.literals = text_kinds::guess(&self.text[part.range.clone()], comments)?;
-                for literal in &mut part.literals {
-                    *literal = literal.start + part.range.start..literal.end + part.range.start;
-                }
+                // Such a part is always the whole text.
+                part.literals = match literals {
+                    Some(literals) => literals.to_vec(),
+                    None => text_kinds::guess(self.text, comments)?,
+                };
                 // Nobody knows which ones compare values.
                 if self.tokens[language].kinds.contains_key("<") {
                     let hits = self.text[part.range.clone()].match_indices(['<', '>']);

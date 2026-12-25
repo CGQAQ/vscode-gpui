@@ -926,6 +926,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = tab_keys_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SMALL_REST_PROBE").is_some() {
+        let launch = small_rest_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_CHOSEN_TABS_PROBE").is_some() {
         let launch = chosen_tabs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3043,6 +3047,8 @@ mod signals_probe;
 pub(in crate::workbench) mod signed_registry;
 #[path = "smoke/slow_saves.rs"]
 mod slow_saves_probe;
+#[path = "smoke/small_rest.rs"]
+mod small_rest_probe;
 #[path = "smoke/snippet_files.rs"]
 mod snippet_files_probe;
 #[path = "smoke/snooze.rs"]
@@ -4395,6 +4401,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         tab_focus_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SMALL_REST_PROBE").is_some() {
+        small_rest_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_KEYS_PROBE").is_some() {

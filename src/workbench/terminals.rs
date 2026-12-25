@@ -89,6 +89,8 @@ pub(super) struct Terminals {
     list: list::List,
     naming: Option<naming::Naming>,
     rest: moves::Rest,
+    /// Those of the list that are dragged and have left the window.
+    pub outside: Vec<Id>,
     /// The terminal whose text a key brought up.
     pub(super) hover: Option<Id>,
     pub(super) panel_focused: bool,
@@ -121,6 +123,7 @@ impl Terminals {
             list: list::List::new(cx),
             naming: None,
             rest: Default::default(),
+            outside: vec![],
             hover: None,
             panel_focused: false,
             serial: 0,

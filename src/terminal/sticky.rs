@@ -6,9 +6,11 @@ use super::{
     rows::{Paint, Rows},
     *,
 };
-use crate::theme;
-use gpui::{ClickEvent, SharedString, Stateful, point, rgba};
-use gpui_kit::component::tooltip::Tooltip;
+use crate::{
+    theme,
+    workbench::locale::{Tooltip, translated},
+};
+use gpui::{ClickEvent, Stateful, point, rgba};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Sticky {
@@ -173,7 +175,7 @@ impl Terminal {
         div()
             .id("terminal-sticky-scroll")
             .role(gpui::Role::Button)
-            .aria_label(crate::workbench::locale::translated("Navigate to Command"))
+            .aria_label(translated("Navigate to Command"))
             .absolute()
             .left_0()
             .right(px(ruler::WIDTH))
@@ -195,7 +197,7 @@ impl Terminal {
             })
             .cursor_pointer()
             .hover(|el| el.bg(rgb(hover)))
-            .tooltip(|w, cx| Tooltip::new(SharedString::from("Navigate to Command")).build(w, cx))
+            .tooltip(|w, cx| Tooltip::new("Navigate to Command").build(w, cx))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(
                 MouseButton::Right,

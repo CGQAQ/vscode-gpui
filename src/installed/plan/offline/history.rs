@@ -2,7 +2,7 @@
 //! archives and small integrity receipts are eligible, never extension roots,
 //! settings, storage, development paths or free-form download descriptions.
 use super::*;
-use crate::workspace::operations::open_config;
+use crate::installed::behind_links::open_in;
 
 const CACHE: &str = ".offline-versions";
 const METADATA: u64 = 1024 * 1024;
@@ -62,7 +62,7 @@ impl Index {
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
             other => ensure!(other?.len() <= METADATA, "Extension cache index too large"),
         }
-        let file = open_config(&cache, &path)?;
+        let file = open_in(&cache, "index.json")?;
         let index: Self = crate::small_file::read(file.take(METADATA + 1))
             .context("Cannot read the offline extension index")?;
         for entry in index.active.iter().chain(&index.previous) {

@@ -72,7 +72,14 @@ fn words(offsets: &[usize], line: &str) -> std::rc::Rc<[Range<usize>]> {
 }
 
 impl Workbench {
+    /// The text whose cursors a command moves.
     fn worded_text(&self) -> Option<(&Entity<EditorState>, &str, u64, Vec<String>)> {
+        if self.commands_compare() {
+            let (doc, uri) = self.compared_text()?;
+            let (path, language) = self.comparison_language(uri);
+            let locales = self.settings.word_locales(path.as_deref(), language);
+            return Some((&doc.editor, doc.text.as_ref(), doc.version, locales));
+        }
         let tab = self.tabs.get(self.active)?;
         Some(match (tab, tab.placed_text()) {
             (Tab::Virtual(doc), _) => (
