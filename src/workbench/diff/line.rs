@@ -793,7 +793,7 @@ fn code(
     ink: Ink,
     (caret, tall): (Hsla, f32),
     chip: impl Fn(&Content) -> AnyElement,
-) -> (Vec<AnyElement>, Vec<(usize, TextLayout)>) {
+) -> Code {
     let strong = HighlightStyle {
         background_color: Some(rgba(ink.text).into()),
         underline: (ink.edge != 0).then(|| UnderlineStyle {
@@ -810,7 +810,10 @@ fn code(
     if let Some(color) = look.tail {
         over.push((text.len()..text.len() + 1, behind(color)));
     }
-    let styles = merge(&[look.styles, changes, both, struck, over]);
+    // The colors of a selection or of a hover let those below through.
+    let below = merge(&[look.styles, changes, both, struck]);
+    let tints = extras::over(&over, &below);
+    let styles = merge(&[below, over, tints]);
     // One at a note belongs before or after it.
     let thin = |bar: Bar| {
         let line = div().relative().flex_shrink_0().w(px(0.)).h(px(tall));
@@ -858,8 +861,12 @@ fn code(
     (elements, pieces)
 }
 
+/// The pieces of a line, and the layouts of those with letters.
+type Code = (Vec<AnyElement>, Vec<(usize, TextLayout)>);
+
 /// A line of a text that is in no comparison, with what extensions draw there.
 /// `at` says which of its letters the shown text has, and where that begins.
+/// The layouts of its pieces come with it.
 pub(in crate::workbench) fn listed(
     text: String,
     drawn: &Drawn,
@@ -868,7 +875,7 @@ pub(in crate::workbench) fn listed(
     at: (Range<usize>, usize),
     found: Vec<Colored>,
     cx: &App,
-) -> (Vec<Hsla>, Vec<AnyElement>) {
+) -> (Vec<Hsla>, Code) {
     let options = Options::FIXED;
     let letters = Letters {
         font: gpui::font(cx.theme().mono_font_family.clone()),
@@ -911,7 +918,7 @@ pub(in crate::workbench) fn listed(
         ..Default::default()
     };
     let chip = |content: &_| extras::chip(content, &letters, options.tall, cx);
-    let (elements, _) = code(
+    let code = code(
         text,
         vec![],
         vec![],
@@ -920,7 +927,7 @@ pub(in crate::workbench) fn listed(
         (Hsla::default(), options.tall),
         chip,
     );
-    (behind, elements)
+    (behind, code)
 }
 
 fn mark(ink: Ink) -> Hsla {

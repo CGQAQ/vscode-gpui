@@ -233,6 +233,9 @@ impl Workbench {
             Some(ix) => self.text_of(ix),
             None => self.text_in(editor.entity_id()),
         };
+        if let Some(text) = self.elsewhere(editor).filter(|_| doc.is_none()) {
+            return self.metrics(text.path.as_deref(), text.language);
+        }
         let language = doc.map_or("plaintext", Document::language);
         self.metrics(doc.and_then(|doc| doc.path.as_deref()), language)
     }
@@ -412,13 +415,13 @@ impl Workbench {
         let card = self.hovers.card.as_ref()?;
         let editor = card.editor.read(cx);
         let text = editor.text();
-        let pane = self.pane_of(&card.editor);
-        let (area, height) = match &pane {
-            Some(pane) => (pane.area(), pane.line_height()),
+        let surface = self.surface_of(&card.editor);
+        let (area, height) = match &surface {
+            Some(surface) => (surface.area(), surface.line_height()),
             None => (editor.input_bounds(), editor.line_height()?),
         };
-        let at = |offset: usize| match &pane {
-            Some(pane) => pane.place(text, offset),
+        let at = |offset: usize| match &surface {
+            Some(surface) => surface.place(text, offset),
             None => Some(editor.range_to_bounds(&(offset..offset))?.origin),
         };
         let row = text.offset_to_point(card.anchor.start).row;

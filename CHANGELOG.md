@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.668.0
+
+Marks of extensions have their hovers everywhere: in the output, in peeks, in lists of changed files and in Search Editors. The mouse and **Show or Focus Hover** open them.
+
+The text of a peek explains names with the hovers of its language, as the editor does.
+
+Selections and hovers in comparisons let the colors of extensions and of changes shine through.
+
 ## 0.667.0
 
 A window can show a folder of another computer if one of your extensions finds the computer: with `code-gpui --remote NAME /path`, with `--folder-uri vscode-remote://…`, or with a command of the extension. Such windows are in **Open Recent…** and come back at the next start. Code GPUI asks once whether you trust the folder.

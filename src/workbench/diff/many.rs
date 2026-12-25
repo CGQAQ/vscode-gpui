@@ -361,6 +361,12 @@ impl List {
         self.arrange(self.mode);
     }
 
+    /// The file at the upper edge, and how much of it is above.
+    pub(super) fn top(&self) -> (usize, f32) {
+        let top = self.track.place();
+        (top.file, top.down as f32)
+    }
+
     /// Put the files into the order that they have in a list or in a tree.
     fn arrange(&mut self, mode: Mode) {
         let entries = contents::arranged(&self.given, mode);

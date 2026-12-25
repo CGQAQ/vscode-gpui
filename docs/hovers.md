@@ -17,6 +17,8 @@ To use the keyboard, press **⌘K** then **⌘I** on macOS or **Ctrl+K** then **
 | **Home**, **End**, or **⌘** or **Ctrl** with **↑**, **↓** | Go to the top or the bottom |
 | **Esc** | Close it and go back to the text |
 
+Hovers also open in a peek, in the output and in lists of changed files. In a search editor, they only explain the marks of extensions.
+
 **Show Definition Preview Hover** in the Command Palette opens a hover that also shows the lines where the symbol is defined.
 
 ## Fix a problem

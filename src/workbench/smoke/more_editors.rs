@@ -2,8 +2,9 @@
 //! file of a peek, in both sides of comparisons with Git and in a list of
 //! files, and in the results of a Search Editor.
 use super::*;
-use gpui::AsyncApp;
+use gpui::{AsyncApp, Modifiers, MouseMoveEvent, Pixels, PlatformInput, Point, point};
 use gpui_kit::component::input::RopeExt;
+use hovers_probe::says;
 use source_control::git_fixture::run as git;
 
 const WORD: &str = "alpha";
@@ -114,22 +115,80 @@ pub(super) async fn exercise(
         draw(cx, &format!("more-editors-{name}"));
     };
     wait_for!(|app: &Workbench, _: &App| app.is_loaded("test.seen"));
+    let mouse = |cx: &mut AsyncApp, position: Point<Pixels>| {
+        let move_to = |_: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>| {
+            let event = MouseMoveEvent {
+                position,
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            };
+            w.defer(cx, move |w, cx| {
+                w.dispatch_event(PlatformInput::MouseMove(event), cx);
+            });
+        };
+        view.downgrade().update_in(cx, move_to).unwrap();
+        draw(cx, "");
+    };
+    // Rests over a letter of an editor until it says this, and leaves it.
+    macro_rules! hover {
+        ($id:expr, $at:expr, $said:expr, $name:expr) => {{
+            let find = |app: &Workbench, cx: &App| {
+                let editor = app.more_editor($id)?;
+                let state = editor.read(cx);
+                let offset = $at.byte(state.text());
+                let (place, height) = match app.surface_of(editor) {
+                    Some(surface) => (surface.place(state.text(), offset)?, surface.line_height()),
+                    None => {
+                        let bounds = state.range_to_bounds(&(offset..offset))?;
+                        (bounds.origin, state.line_height()?)
+                    }
+                };
+                Some(place + point(px(2.), height / 2.))
+            };
+            wait_for!(|app: &Workbench, cx: &App| find(app, cx).is_some());
+            let place = view.read_with(cx, |app, cx| find(app, cx).unwrap());
+            mouse(cx, place);
+            wait_for!(|app: &Workbench, _: &App| says(app) == $said);
+            picture(cx, $name).await;
+            assert_eq!(view.read_with(cx, |app, _| says(app)), $said, $name);
+            mouse(cx, point(px(2.), px(2.)));
+            wait_for!(|app: &Workbench, _: &App| app.hovers.card.is_none());
+        }};
+    }
 
     // A text that grows in the output.
-    ask!(json!(["mark", WORD]));
+    ask!(json!(["mark", WORD, "seen"]));
+    ask!(json!(["hovers"]));
     ask!(json!(["write", format!("{WORD} one\nbeta\n{WORD} two\n")]));
     ask!(json!(["show"]));
     wait_for!(|app: &Workbench, cx: &App| marks(app, "output", cx) == [2]);
     ask!(json!(["write", format!("and {WORD} three\n")]));
     wait_for!(|app: &Workbench, cx: &App| marks(app, "output", cx) == [3]);
     picture(cx, "output").await;
-    ask!(json!(["write", text(100, &[90])]));
-    wait_for!(|app: &Workbench, cx: &App| marks(app, "output", cx) == [4]);
     let name = view.read_with(cx, |app, _| {
         let id = app.channels.selected.as_deref().unwrap();
         format!("output:{}", id.rsplit('/').next().unwrap())
     });
+    let line = |line| Pos { line, character: 1 };
+    let said = format!("{name} {WORD}");
+    let said = ["**Log**", &said, "seen 1"];
+    hover!("output", line(0), said, "output-hover");
+    // The same with the keyboard, which goes into the hover and back.
     let output = view.read_with(cx, |app, _| app.channels.editor.clone().unwrap());
+    ask!(json!(["select", name, [0, 0, 0, 1]]));
+    wait_for!(|_: &Workbench, cx: &App| output.read(cx).selected_range() == (0..1));
+    with!(|_app, w, c| output.focus_handle(c).focus(w, c));
+    wait_for!(|app: &Workbench, cx: &App| app.front_elsewhere(cx).is_some());
+    let show = Cmd("editor.action.showHover");
+    with!(|app, w, c| app.command(&show, w, c));
+    wait_for!(|app: &Workbench, _: &App| says(app) == said);
+    with!(|app, w, c| app.command(&show, w, c));
+    assert!(!with!(|_app, w, c| output.focus_handle(c).is_focused(w)));
+    with!(|app, _w, c| app.hide_hover(c));
+    assert!(with!(|_app, w, c| output.focus_handle(c).is_focused(w)));
+    with!(|app, w, c| app.focus_editor(w, c));
+    ask!(json!(["write", text(100, &[90])]));
+    wait_for!(|app: &Workbench, cx: &App| marks(app, "output", cx) == [4]);
     ask!(json!(["select", name, [0, 0, 0, 5]]));
     wait_for!(|_: &Workbench, cx: &App| output.read(cx).selected_range() == (0..5));
     ask!(json!(["reveal", name, 0, 3]));
@@ -151,6 +210,8 @@ pub(super) async fn exercise(
     ask!(json!(["peek", other, 30, 0, 5]));
     wait_for!(|app: &Workbench, cx: &App| marks(app, "peek", cx) == [3]);
     picture(cx, "peek").await;
+    let said = ["**plaintext**", "other.txt alpha", "seen 31"];
+    hover!("peek", line(30), said, "peek-hover");
     ask!(json!(["reveal", "other.txt", 50, 3]));
     wait_for!(|app: &Workbench, cx: &App| {
         let preview = app.peek.as_ref().unwrap().preview.as_ref().unwrap();
@@ -187,6 +248,10 @@ pub(super) async fn exercise(
         marks(app, " old ", cx) == [1, 2] && marks(app, " new ", cx) == [2, 9]
     });
     picture(cx, "files").await;
+    // A file in the list has no editors before the mouse is there.
+    mouse(cx, point(px(600.), px(200.)));
+    let said = ["**plaintext**", "one.new alpha", "seen 2"];
+    hover!(" new ", line(1), said, "files-hover");
     ask!(json!(["select", "two.old", [4, 0, 4, 5]]));
     assert_eq!(ask!(json!(["selections", "two.old"])), "[[4,0,4,5]]");
     ask!(json!(["reveal", "two.new", 60, 1]));
@@ -216,6 +281,11 @@ pub(super) async fn exercise(
             .is_some_and(|count| *count > 10)
     });
     picture(cx, "results").await;
+    let first = Pos {
+        line: 4,
+        character: 6,
+    };
+    hover!("search", first, ["seen 5"], "results-hover");
     let active = ask!(json!(["active"]));
     let results = active.trim_matches('"').to_owned();
     assert!(results.starts_with("search-editor:"), "{results}");
@@ -244,6 +314,6 @@ pub(super) async fn exercise(
     });
     picture(cx, "results-end").await;
     println!(
-        "Verified marks of extensions in every editor on the screen: the output while it grows, a peek, the staged and the committed text in a comparison, both sides in a list of files, and the results in a Search Editor, with what is selected and in sight there."
+        "Verified marks of extensions in every editor on the screen: the output while it grows, a peek, the staged and the committed text in a comparison, both sides in a list of files, and the results in a Search Editor, with what is selected and in sight there, and hovers over the marks."
     );
 }

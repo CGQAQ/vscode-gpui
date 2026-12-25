@@ -50,7 +50,7 @@ const placeKeys = {
 
 export function createLanguage({
   ext, docs, activate, send, request, execute, readDocument, applyEdits, providers, background,
-  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk, snippetFiles, opens, readText, tokenKinds, offers,
+  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk, snippetFiles, opens, readText, tokenKinds, offers, elsewhere: seenElsewhere,
 }) {
   const api = new Map(providerCommands);
   for (const name of ['Hover', 'Definition', 'Declaration', 'TypeDefinition', 'Implementation', 'Reference']) {
@@ -269,13 +269,15 @@ export function createLanguage({
   async function language(event, debug) {
     const { feature, id, ask, compact, path, version, position, anchor = position, character, debugContext, hint } = event;
     if (feature === 'formatOnType') return editorProviders.typed(path, version, position, character);
-    const doc = docs.get(path);
+    // A hover can be in an editor that has no tab.
+    const find = () => feature === 'hover' && seenElsewhere(path) || docs.get(path);
+    const doc = find();
     // Capture the selection before activation. An extension may take time to
     // start, and the same document version can outlive many caret positions.
     const autoInsert = feature === 'htmlAutoInsert';
     const before = (feature === 'renameSymbol' || autoInsert) && doc ? selections(doc) : undefined;
     const current = () => {
-      const next = docs.get(path);
+      const next = find();
       // The mouse can be over an editor that is not the active one.
       return (active() === path || isSide(path) || feature === 'hover' && !debugContext) && next && doc && next.version === version &&
         next.model === doc.model && next.languageId === doc.languageId && next.text === doc.text &&
@@ -307,7 +309,7 @@ export function createLanguage({
         const selection = { before: [position, position], after: [after, after] };
         return edit(path, version, [{ range: Range.fromPositions(pos), text: result.text }], { selection });
       }
-      const uri = resourceOf(path);
+      const uri = feature === 'hover' && seenElsewhere(path)?.uri || resourceOf(path);
       const pos = asPosition(position);
       if (feature === 'watchExpression') {
         const found = await debugExpression(doc, pos, providers(registries.evaluatableExpression, doc), handle =>

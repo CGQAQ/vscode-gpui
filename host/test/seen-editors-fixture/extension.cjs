@@ -1,6 +1,6 @@
 // Works with every editor on the screen, whatever is in it: it marks a word,
 // and says which editors there are and what happens in them.
-const { commands, DecorationRangeBehavior, Location, Position, Range, Selection, SnippetString, TextEditorSelectionChangeKind, Uri, window, workspace } = require('vscode');
+const { commands, DecorationRangeBehavior, Hover, languages, Location, Position, Range, Selection, SnippetString, TextEditorSelectionChangeKind, Uri, window, workspace } = require('vscode');
 
 const last = path => path.split('/').at(-1);
 /** Versions from Git say which ones they are. */
@@ -15,13 +15,14 @@ exports.activate = context => {
   });
   const events = [];
   const channel = window.createOutputChannel('Seen');
-  let word;
+  let word, says;
   const mine = editor => editor.document.uri.scheme !== 'untitled';
   function show(editor) {
     if (!word || !mine(editor)) return;
     const { document } = editor, found = [];
     for (const { index } of document.getText().matchAll(new RegExp(word, 'g'))) {
-      found.push(new Range(document.positionAt(index), document.positionAt(index + word.length)));
+      const range = new Range(document.positionAt(index), document.positionAt(index + word.length));
+      found.push(says ? { range, hoverMessage: says + ' ' + (range.start.line + 1) } : range);
     }
     editor.setDecorations(mark, found);
   }
@@ -38,11 +39,13 @@ exports.activate = context => {
     text: text => editor(text).document.getText(),
     ranges: text => places(editor(text).visibleRanges),
     selections: text => editor(text).selections.map(spot),
-    mark: text => { word = text; window.visibleTextEditors.forEach(show); },
+    mark: (text, hover) => { word = text; says = hover; window.visibleTextEditors.forEach(show); },
     reveal: (text, line, kind) => editor(text).revealRange(new Range(line, 0, line, 1), kind),
     select: (text, ...all) => { editor(text).selections = all.map(([a, b, c, d]) => new Selection(a, b, c, d)); },
     insert: (text, value) => editor(text).edit(edit => edit.insert(new Position(0, 0), value)),
     snippet: (text, value) => editor(text).insertSnippet(new SnippetString(value), new Position(0, 0)),
+    hovers: () => { context.subscriptions.push(languages.registerHoverProvider('*', { provideHover: (document, at) =>
+      new Hover(['**' + document.languageId + '**', name(document.uri) + ' ' + document.getText(document.getWordRangeAtPosition(at))]) })); },
     write: value => channel.append(value),
     clear: () => channel.clear(),
     show: () => channel.show(true),

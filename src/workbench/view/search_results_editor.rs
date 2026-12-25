@@ -1,8 +1,6 @@
 use super::*;
-use crate::workbench::search_editor::{self as editor, Row};
+use crate::workbench::search_editor::{self as editor, LINE as LINE_HEIGHT, Row};
 use gpui_kit::component::ActiveTheme;
-
-const LINE_HEIGHT: f32 = 24.;
 
 impl Workbench {
     pub(super) fn search_editor_view(
@@ -204,7 +202,9 @@ impl Workbench {
                         })),
                 ),
         );
-        let section = col().flex_1().min_h_0().min_w_0().child(controls).child(
+        let list = div().relative().flex().flex_col().flex_1().min_h_0();
+        let list = list.children(self.listen_found(id, cx));
+        let list = list.child(
             uniform_list(
                 ("search-editor-results", generation),
                 page.rows.len(),
@@ -219,6 +219,7 @@ impl Workbench {
                     if page.search.generation != generation {
                         return Vec::new();
                     }
+                    app.forget_rows(id);
                     range
                         .filter_map(|i| app.search_editor_row(page, i, cx))
                         .collect()
@@ -228,6 +229,8 @@ impl Workbench {
             .flex_1()
             .min_h_0(),
         );
+        let section = col().flex_1().min_h_0().min_w_0();
+        let section = section.child(controls).child(list);
         #[cfg(feature = "smoke")]
         let section = section.on_children_prepainted(cx.processor(move |app, bounds, _, _| {
             if let Some(page) = app.search_editor_mut(id) {
@@ -257,11 +260,9 @@ impl Workbench {
             .gap(px(7.))
             .overflow_hidden();
         let marks = self.row_marks(page, i, cx);
+        let speaks = marks.as_ref().is_some_and(|marks| marks.speaks);
         // What an extension draws there, or the usual text without it.
-        let show = |text: &str, found: Option<_>| {
-            let (behind, code) = marks?.show(text.to_owned(), found, cx);
-            Some((behind, row().min_w_0().overflow_hidden().children(code)))
-        };
+        let show = |text: &str, found: Option<_>| Some(marks?.show(text.to_owned(), found, cx));
         let behind = |line: Div, colors: Vec<gpui::Hsla>| {
             let bands = colors.into_iter();
             let bands = bands.map(|color| div().absolute().inset_0().bg(color));
@@ -371,8 +372,11 @@ impl Workbench {
                                 .child(location),
                         )
                         .child(code)
-                        .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                        .tooltip_show_delay(tip_delay::delay())
+                        // It would cover what an extension says there.
+                        .when(!speaks, |s| {
+                            s.tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                                .tooltip_show_delay(tip_delay::delay())
+                        })
                         .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                             let action = if event.modifiers().secondary(cx) {
                                 editor::Select::Beside

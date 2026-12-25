@@ -27,6 +27,7 @@ impl Workbench {
                     (drawn.clone())
                         .map(|drawn| decoration_layer::under(editor, letters.clone(), drawn)),
                 )
+                .child(hover_card::listen(editor, cx.weak_entity()))
                 .child(text)
                 .children(drawn.map(|drawn| {
                     decoration_layer::over(editor, letters, lines, icons, vec![], drawn)

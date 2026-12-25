@@ -531,7 +531,7 @@ export const probes = [
   ['editor', 'EDITOR_MENUS', 'smoke/editor_menus.rs',
     'Verified menus around an editor: the button that runs a file with its list, its Alt command and a way to hide it, the menu beside a line, buttons over a text, over both sides of a comparison and in a list of files, and what is in the menu bar.'],
   ['editor', 'MORE_EDITORS', 'smoke/more_editors.rs',
-    'Verified marks of extensions in every editor on the screen: the output while it grows, a peek, the staged and the committed text in a comparison, both sides in a list of files, and the results in a Search Editor, with what is selected and in sight there.'],
+    'Verified marks of extensions in every editor on the screen: the output while it grows, a peek, the staged and the committed text in a comparison, both sides in a list of files, and the results in a Search Editor, with what is selected and in sight there, and hovers over the marks.'],
   ['editor', 'DECORATION_PLACES', 'smoke/decoration_places.rs',
     'Verified decorations of extensions in comparisons, also after they have changed, in all cells of a page, and with thousands of ranges.'],
   ['editor', 'HINT_PARTS', 'smoke/hint_parts.rs',

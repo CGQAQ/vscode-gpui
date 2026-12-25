@@ -76,6 +76,15 @@ struct Seen {
     ranges: Vec<Range<Pos>>,
 }
 
+/// What hovers have to know about one of these texts.
+pub(super) struct Elsewhere<'a> {
+    pub id: &'a str,
+    pub version: u64,
+    pub path: Option<PathBuf>,
+    pub language: &'a str,
+    pub doc: Option<&'a Document>,
+}
+
 #[derive(Clone, Debug)]
 struct More {
     seen: Seen,
@@ -428,6 +437,44 @@ impl Workbench {
             Place::Side { version, is_new } => self.comparison(version)?.editor_of(is_new),
             Place::Results(id) => Some(&self.more.results.get(&id)?.editor),
         }
+    }
+
+    /// The text of this editor, if it is one of these.
+    pub(super) fn elsewhere(&self, editor: &Entity<EditorState>) -> Option<Elsewhere<'_>> {
+        let mut told = self.more.told.iter();
+        let more = told.find(|more| self.editor_there(more.place) == Some(editor))?;
+        let Content::Text {
+            uri, language_id, ..
+        } = &more.seen.content
+        else {
+            return None;
+        };
+        let (path, doc) = match more.place {
+            Place::Output | Place::Results(_) => (None, None),
+            Place::Peek => {
+                let path = &self.peek.as_ref()?.preview.as_ref()?.path;
+                (Some(path.clone()), self.text_at(path))
+            }
+            Place::Side { version, is_new } => (
+                self.comparison_language(uri).0,
+                self.comparison(version)?.document_of(is_new),
+            ),
+        };
+        Some(Elsewhere {
+            id: &more.seen.id,
+            version: more.seen.version,
+            path,
+            language: language_id.as_deref().unwrap_or("plaintext"),
+            doc,
+        })
+    }
+
+    /// The one of these editors that has the keyboard, and its cursor.
+    pub(super) fn front_elsewhere(&self, cx: &App) -> Option<(Entity<EditorState>, usize)> {
+        let more = self.more.find(self.more.front.as_deref()?)?;
+        let editor = self.editor_there(more.place)?;
+        let (_, cursor) = more.seen.selections.first()?;
+        Some((editor.clone(), cursor.byte(editor.read(cx).text())))
     }
 
     fn text_there(&self, place: Place, cx: &App) -> Option<Rope> {

@@ -827,6 +827,7 @@ impl Workbench {
                     .line_height(px(tall))
                     .children(shown),
             )
+            .children(file.text().map(|diff| diff.listen(cx)))
             .children(live)
             .children(moved)
             .children(buttons)

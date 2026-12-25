@@ -13,7 +13,9 @@ use std::{cell::Cell, ops::Range, rc::Rc};
 pub(super) mod art;
 pub(super) mod keys;
 pub(super) mod rules;
+pub(super) mod surface;
 use rules::Way;
+use surface::Scrolled;
 
 /// The editor does not color longer lines.
 const LONG_LINE: usize = 10_000;
@@ -124,7 +126,7 @@ struct Ask {
     want: Want,
     debug: bool,
     version: u64,
-    scroll: Point<Pixels>,
+    scroll: Scrolled,
     /// It is too early to show anything.
     waits: bool,
     slow: bool,
@@ -173,7 +175,7 @@ pub(super) struct Card {
     debug: bool,
     way: Way,
     version: u64,
-    place: Point<Pixels>,
+    place: Scrolled,
     pub scroll: ScrollHandle,
     pub frame: Rc<Cell<Option<Frame>>>,
 }
@@ -235,6 +237,8 @@ pub(super) struct Hovers {
     kept: u64,
     /// The next frame gives the hover the keyboard.
     wants_focus: bool,
+    /// What had the keyboard before, if that is in no tab.
+    back: Option<FocusHandle>,
     fixing: u64,
     fix_timer: Option<Task<()>>,
 }
@@ -256,6 +260,7 @@ impl Hovers {
             pressed: false,
             kept: 0,
             wants_focus: false,
+            back: None,
             fixing: 0,
             fix_timer: None,
         }
@@ -386,16 +391,15 @@ impl Workbench {
     }
 
     /// Where the text is on the screen, to notice when it moves.
-    fn scrolled(&self, editor: &Entity<EditorState>, cx: &App) -> Point<Pixels> {
-        match self.pane_of(editor) {
-            Some(pane) => pane.scrolled(),
-            None => editor.read(cx).scroll_offset(),
+    fn scrolled(&self, editor: &Entity<EditorState>, cx: &App) -> Scrolled {
+        match self.surface_of(editor) {
+            Some(surface) => surface.scrolled(),
+            None => (0, editor.read(cx).scroll_offset()),
         }
     }
 
     pub(super) fn hover_options(&self, editor: &Entity<EditorState>) -> Option<Options> {
-        let (_, doc) = self.hovered(editor)?;
-        Some(self.settings.hovering(doc.path.as_deref(), doc.language()))
+        Some(self.subject(editor)?.options)
     }
 
     /// The mouse moved, over this editor or elsewhere.
@@ -519,9 +523,9 @@ impl Workbench {
             (false, None) => {
                 let editor = mouse.editor.entity_id();
                 let content = self.decorations.content_at(editor, mouse.at);
-                match (content, self.pane_of(&mouse.editor)) {
+                match (content, self.surface_of(&mouse.editor)) {
                     (Some(at), _) => Some(at..at),
-                    (None, Some(pane)) => pane.letter(mouse.editor.read(cx).text(), mouse.at),
+                    (None, Some(surface)) => surface.letter(mouse.editor.read(cx).text(), mouse.at),
                     (None, None) => letter_at(mouse.editor.read(cx), mouse.at),
                 }
             }
@@ -599,11 +603,10 @@ impl Workbench {
             return;
         }
         self.drop_ask();
-        let Some((_, doc)) = self.hovered(&editor) else {
+        let Some(subject) = self.subject(&editor) else {
             return;
         };
-        let version = doc.version;
-        let options = self.settings.hovering(doc.path.as_deref(), doc.language());
+        let (version, options) = (subject.version, subject.options);
         let id = self.language.next_id();
         let timer = matches!(want.source, Source::Mouse(_)).then(|| {
             cx.spawn(async move |this, cx| {
@@ -654,23 +657,26 @@ impl Workbench {
         let Some(ask) = self.hovers.asked.as_ref().filter(|ask| ask.id == id) else {
             return;
         };
-        let found = self.hovered(&ask.editor);
-        let Some((path, version)) = found.and_then(|(_, doc)| Some((doc.key()?, doc.version)))
-        else {
+        let Some(subject) = self.subject(&ask.editor) else {
             return self.hide_hover(cx);
         };
+        let (path, version) = (&subject.key, subject.version);
+        let silent = self.host.is_none() || !subject.speaks;
         let context = match self.active_path() == Some(path) {
             true => self.debug.local_frame_context(path),
             false => None,
         };
         let position = Pos::at(ask.editor.read(cx).text(), ask.anchor.start);
-        self.send(json!({
+        let question = json!({
             "type":"language", "feature":"hover", "id":id, "path":path, "version":version,
             "position":position, "debugContext":context, "definition":ask.want.definition,
             "hint":ask.want.hint,
-        }));
+        });
+        if !silent {
+            self.send(question);
+        }
         let about_text = ask.want.hint.is_none();
-        let (debug, done) = (context.is_some(), self.host.is_none());
+        let (debug, done) = (context.is_some(), silent);
         let (editor, anchor) = (ask.editor.clone(), ask.anchor.clone());
         let by_mouse = matches!(ask.want.source, Source::Mouse(_));
         let color = match done || !about_text {
@@ -745,7 +751,7 @@ impl Workbench {
         let Some((_, doc)) = self.hovered(&card.editor) else {
             return;
         };
-        let (version, scroll) = (doc.version, card.editor.read(cx).scroll_offset());
+        let (version, scroll) = (doc.version, self.scrolled(&card.editor, cx));
         let written = picker.read(cx).range.clone();
         let place = |range: &Range<usize>| {
             let start = edits.place(range.start, true);
@@ -802,14 +808,16 @@ impl Workbench {
         let done = ask.done && color.as_ref().is_none_or(is_known);
         let color = color.filter(is_known);
         let hovers = ask.hovers.clone();
-        let Some((_, doc)) = self.hovered(&editor).filter(|(_, d)| d.version == version) else {
+        let subject = self.subject(&editor);
+        let Some(subject) = subject.filter(|subject| subject.version == version) else {
             return self.hide_hover(cx);
         };
+        let doc = subject.doc;
         let text = editor.read(cx).text().clone();
         // A hint has its own hovers, and none of the text next to it.
-        let mut parts = match is_hint {
-            true => vec![],
-            false => self.problem_parts(doc, &text, &anchor),
+        let mut parts = match doc.filter(|_| !is_hint) {
+            Some(doc) => self.problem_parts(doc, &text, &anchor),
+            None => vec![],
         };
         if let Some(picker) = color {
             parts.push(Part {
@@ -824,7 +832,8 @@ impl Workbench {
                 says: texts_of(hover, cx),
             });
         }
-        if !is_hint && let Some(hover) = self.long_line(doc, &text, &anchor) {
+        let long = doc.and_then(|doc| self.long_line(doc, &text, &anchor));
+        if let Some(hover) = long.filter(|_| !is_hint) {
             parts.push(Part {
                 range: anchor.clone(),
                 says: texts_of(hover, cx),
@@ -1025,22 +1034,28 @@ impl Workbench {
         let card = (hovers.card.as_ref()).map(|card| (&card.editor, card.version, card.place));
         let ask = (hovers.asked.as_ref()).map(|ask| (&ask.editor, ask.version, ask.scroll));
         let stale = card.into_iter().chain(ask).any(|(editor, version, place)| {
-            self.hovered(editor).is_none_or(|(ix, doc)| {
-                doc.version != version
-                    || !self.groups.visible(ix)
-                    || self.scrolled(editor, cx) != place
+            self.subject(editor).is_none_or(|subject| {
+                subject.version != version || !subject.visible || self.scrolled(editor, cx) != place
             })
         });
         if stale {
             self.hide_hover(cx);
         }
         let wanted = std::mem::take(&mut self.hovers.wants_focus);
-        if self.hovers.card.is_some() {
+        let focused = self.hovers.focus.contains_focused(w, cx);
+        if let Some(card) = &self.hovers.card {
             if wanted {
+                if !focused {
+                    let elsewhere = self.hovered(&card.editor).is_none();
+                    self.hovers.back = w.focused(cx).filter(|_| elsewhere);
+                }
                 w.focus(&self.hovers.focus, cx);
             }
-        } else if self.hovers.focus.contains_focused(w, cx) {
-            self.focus_editor(w, cx);
+        } else if focused {
+            match self.hovers.back.take() {
+                Some(back) => w.focus(&back, cx),
+                None => self.focus_editor(w, cx),
+            }
         }
     }
 
@@ -1058,14 +1073,9 @@ impl Workbench {
             self.hovers.wants_focus = true;
             return cx.notify();
         }
-        let editor = match self.tabs.get(self.active) {
-            Some(tab @ Tab::Diff(..)) => tab.read_text().map(|doc| doc.editor.clone()),
-            tab => tab.and_then(Tab::text_editor).cloned(),
-        };
-        let Some(editor) = editor.filter(|editor| self.hovered(editor).is_some()) else {
+        let Some((editor, cursor)) = self.hover_target(cx) else {
             return self.message("info", "Open a saved document first.", cx);
         };
-        let cursor = editor.read(cx).cursor();
         self.hovers.mouse = None;
         self.hovers.hiding = None;
         let want = Want {

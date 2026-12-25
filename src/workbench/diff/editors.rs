@@ -46,6 +46,13 @@ impl DiffEditor {
         self.text(side(is_new)).map(|doc| &doc.editor)
     }
 
+    pub(in crate::workbench) fn document_of(
+        &self,
+        is_new: bool,
+    ) -> Option<&crate::workbench::Document> {
+        self.text(side(is_new))
+    }
+
     pub(in crate::workbench) fn text_of(&self, is_new: bool) -> Rope {
         self.state.text(side(is_new))
     }

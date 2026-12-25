@@ -433,6 +433,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return { path: id, compared: version, size };
   }
 
+  /** A text that is in no tab, with the version that the window knows. */
+  function seenText(id) {
+    const doc = more.has(id) ? more.document(id) : undefined;
+    if (!doc) return;
+    const { text, model, languageId, notebook } = doc;
+    return { path: id, uri: more.get(id).uri, version: more.target(id).version, text, model, languageId, notebook };
+  }
+
   function editorDocument(id) {
     if (more.has(id)) return more.document(id);
     if (!id.startsWith('diff:')) return virtualEditor(id) ?? docs.get(fileViews.get(id)?.path ?? id);
@@ -1196,7 +1204,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     language, cancelLookup, stopLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, cellValues, api, runApi,
     actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts, foundNames,
   } = createLanguage({
-    ...context, request, execute, readDocument, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read, tokenKinds, offers,
+    ...context, elsewhere: seenText, request, execute, readDocument, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read, tokenKinds, offers,
   });
   const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
   queries.push(apiQueries, transfers, renameSuggestions, codeActions, editorFeatures);

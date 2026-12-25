@@ -65,6 +65,31 @@ test('the output is an editor while it shows', async t => {
   await h.stop();
 });
 
+test('languages answer for editors without a tab', async t => {
+  const { h, run, path, tabs, more } = await open(t);
+  writeFileSync(path('a.txt'), 'one word\n');
+  tabs();
+  const peek = { id: 'more:peek', uri: fileUri(path('a.txt')), languageId: 'plaintext', version: 0 };
+  more([{ ...output, version: 4 }, peek], [{ id: output.id, version: 4, text: 'the end\n' }]);
+  while ((await run('list')).length < 2);
+  await run('hovers');
+  let id = 0;
+  const hover = async (path, version, character) => {
+    h.send({ type: 'language', feature: 'hover', id: ++id, path, version, position: at(0, character) });
+    const reply = await h.next('lookup');
+    assert.deepEqual([reply.id, reply.path, reply.version], [id, path, version]);
+    return reply.hovers?.map(({ contents, range }) => [contents.map(({ value }) => value), range?.start.character]);
+  };
+  assert.deepEqual(await hover(output.id, 4, 5), [[['**Log**', 'output:Seen end'], 4]]);
+  assert.deepEqual(await hover(peek.id, 0, 1), [[['**plaintext**', 'a.txt one'], 0]]);
+  // The window has another text by now, or the editor is gone.
+  assert.equal(await hover(output.id, 3, 5), undefined);
+  more([peek]);
+  await run('events');
+  assert.equal(await hover(output.id, 4, 5), undefined);
+  await h.stop();
+});
+
 test('both sides of a comparison are editors, also with versions from Git', async t => {
   const { h, run, path, tabs, more } = await open(t);
   const original = fileUri(path('a.txt')).replace('file:', 'code-gpui-head:');

@@ -1,5 +1,6 @@
 //! The results in a Search Editor as one text, as VS Code has them. The window
 //! shows a list, so this knows which rows the lines of the text have.
+mod rows;
 use super::*;
 use crate::{
     workbench::{
@@ -9,13 +10,15 @@ use crate::{
     },
     workspace::search::{Match, SourceLine},
 };
-use gpui::{AnyElement, Hsla, ScrollStrategy};
+use gpui::{Div, Hsla, ScrollStrategy, div};
+use rows::{Rows, Strip, Strips};
 
 pub(super) struct Results {
     pub editor: Entity<EditorState>,
     pub version: u64,
     of: Stamp,
     lines: Vec<Line>,
+    strips: Strips,
 }
 
 /// The search, its rows, and whether they are from a file.
@@ -102,6 +105,9 @@ pub(in crate::workbench) struct RowMarks {
     line: Range<usize>,
     /// The letters of that line in the row, and where they begin there.
     shown: (Range<usize>, usize),
+    /// Whether a mark in the line says something when the mouse is over it.
+    pub(in crate::workbench) speaks: bool,
+    strips: Strips,
 }
 
 impl RowMarks {
@@ -112,17 +118,34 @@ impl RowMarks {
         text: String,
         found: Option<Colored>,
         cx: &App,
-    ) -> (Vec<Hsla>, Vec<AnyElement>) {
+    ) -> (Vec<Hsla>, Div) {
         let found = Vec::from_iter(found);
-        diff::listed(
+        let (line, (letters, start)) = (&self.line, self.shown);
+        let shown = (line.start + letters.start..line.start + letters.end, start);
+        let (behind, (code, pieces)) = diff::listed(
             text,
             &self.drawn,
             &self.text,
-            &self.line,
-            self.shown,
+            line,
+            (letters, start),
             found,
             cx,
-        )
+        );
+        let (strips, pieces) = (self.strips, std::cell::Cell::new(pieces));
+        let row = div().flex().items_center().min_w_0().overflow_hidden();
+        let row = row
+            .children(code)
+            .on_children_prepainted(move |bounds, _, _| {
+                let Some(area) = bounds.into_iter().reduce(|all, one| all.union(&one)) else {
+                    return;
+                };
+                strips.borrow_mut().push(Strip {
+                    area,
+                    pieces: pieces.take(),
+                    shown: shown.clone(),
+                });
+            });
+        (behind, row)
     }
 }
 
@@ -167,6 +190,7 @@ impl Workbench {
                     version: 1,
                     of,
                     lines,
+                    strips: Default::default(),
                 };
                 self.more.results.insert(id, results);
                 continue;
@@ -296,6 +320,7 @@ impl Workbench {
         if !has_marks {
             return None;
         }
+        let speaks = self.decorations.speaks(results.editor.entity_id(), &line);
         let shown = match page.rows.get(row)? {
             Row::Hit(hit) => {
                 let place = results.place(page, row).byte(&text) - start;
@@ -308,7 +333,41 @@ impl Workbench {
             text,
             line,
             shown,
+            speaks,
+            strips: results.strips.clone(),
         })
+    }
+
+    /// The rows of a Search Editor whose text this is.
+    pub(in crate::workbench) fn rows_of(&self, editor: &Entity<EditorState>) -> Option<Rows<'_>> {
+        let mut all = self.more.results.iter();
+        let (id, results) = all.find(|(_, results)| results.editor == *editor)?;
+        let page = self.tabs.iter().find_map(|tab| match tab {
+            Tab::Search(page) if page.id() == *id => Some(page),
+            _ => None,
+        })?;
+        let list = page.scroll.0.borrow();
+        Some(Rows {
+            strips: &results.strips,
+            area: list.base_handle.bounds(),
+            scrolled: list.base_handle.offset().y,
+        })
+    }
+
+    /// Follows the mouse over the results. Their rows are about to be placed.
+    pub(in crate::workbench) fn listen_found(
+        &self,
+        id: u64,
+        cx: &Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let results = self.more.results.get(&id)?;
+        Some(view::hover_card::listen(&results.editor, cx.weak_entity()))
+    }
+
+    pub(in crate::workbench) fn forget_rows(&self, id: u64) {
+        if let Some(results) = self.more.results.get(&id) {
+            results.strips.borrow_mut().clear();
+        }
     }
 }
 

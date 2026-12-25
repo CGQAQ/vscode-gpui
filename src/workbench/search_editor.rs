@@ -13,6 +13,9 @@ pub(super) use format::{Part, body};
 pub(super) use opening::{Prior, opens};
 pub(super) use results::{CLEAN, REMOVE};
 
+/// How high a row of the results is.
+pub(super) const LINE: f32 = 24.;
+
 pub(super) const NEW: &str = "search.action.openNewEditor";
 pub(super) const OPEN: &str = "search.action.openEditor";
 pub(super) const SIDE: &str = "search.action.openNewEditorToSide";

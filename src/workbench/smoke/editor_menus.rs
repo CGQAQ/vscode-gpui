@@ -363,7 +363,7 @@ pub(super) async fn exercise(
     draw(cx, "editor-menus-sides");
     let old = view.read_with(cx, |app, _| {
         let doc = app.active_comparison()?.texts().next()?;
-        Some(app.pane_of(&doc.editor)?.area())
+        Some(app.surface_of(&doc.editor)?.area())
     });
     let corner = old.expect("the original is on the screen").bottom_right();
     let last = corner - point(px(14. + 4. + 12.), px(18. + 2. + 10.));

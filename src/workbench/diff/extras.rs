@@ -142,8 +142,8 @@ pub(super) fn line(
     extras
 }
 
-/// The backgrounds of extensions in front of those of changes. Both can be
-/// translucent, and both stay visible as in a file.
+/// The backgrounds of extensions in front of those of changes, or others in
+/// front of these. Both can be translucent, and both stay visible as in a file.
 pub(super) fn over(styles: &[Colored], changes: &[Colored]) -> Vec<Colored> {
     let color = |style: &HighlightStyle| style.background_color.map(Rgba::from);
     let mut both = vec![];

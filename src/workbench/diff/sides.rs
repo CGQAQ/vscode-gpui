@@ -7,7 +7,11 @@ use crate::{
     document::{Document, FileContents},
     host::{self, Problem},
     workbench::{
-        COMMANDS, Cmd, EditorState, Tab, brackets, decorations::Drawn, finder, layers::Spans,
+        COMMANDS, Cmd, EditorState, Tab, brackets,
+        decorations::Drawn,
+        finder,
+        hovers::surface::{Scrolled, Surface},
+        layers::Spans,
         menu_key,
     },
 };
@@ -61,15 +65,12 @@ pub(super) struct Marks {
 pub(in crate::workbench) struct Pane<'a> {
     diff: &'a DiffEditor,
     side: Side,
+    /// The list of files that it is in.
+    list: Option<&'a many::List>,
 }
 
-impl Pane<'_> {
-    /// The letter under the mouse.
-    pub(in crate::workbench) fn letter(
-        &self,
-        text: &Rope,
-        at: Point<Pixels>,
-    ) -> Option<Range<usize>> {
+impl Surface for Pane<'_> {
+    fn letter(&self, text: &Rope, at: Point<Pixels>) -> Option<Range<usize>> {
         let hit = self
             .diff
             .state
@@ -80,25 +81,31 @@ impl Pane<'_> {
         Some(start + letter.start..start + letter.end)
     }
 
-    /// The upper left corner of a letter, if it is on the screen.
-    pub(in crate::workbench) fn place(&self, text: &Rope, offset: usize) -> Option<Point<Pixels>> {
+    fn place(&self, text: &Rope, offset: usize) -> Option<Point<Pixels>> {
         let point = text.offset_to_point(offset);
         self.diff.state.place(self.side, point.row, point.column)
     }
 
-    pub(in crate::workbench) fn area(&self) -> Bounds<Pixels> {
-        self.diff.state.area(self.side)
+    fn area(&self) -> Bounds<Pixels> {
+        let mut area = self.diff.state.area(self.side);
+        if self.list.is_some() {
+            let view = self.diff.state.select.frame.get();
+            (area.origin.y, area.size.height) = (view.origin.y, view.size.height);
+        }
+        area
     }
 
-    pub(in crate::workbench) fn line_height(&self) -> Pixels {
+    fn line_height(&self) -> Pixels {
         px(self.diff.state.tall())
     }
 
-    /// Changes whenever the text moves on the screen.
-    pub(in crate::workbench) fn scrolled(&self) -> Point<Pixels> {
+    fn scrolled(&self) -> Scrolled {
         let state = &self.diff.state;
-        let y = state.scroll.0.borrow().base_handle.offset().y;
-        gpui::point(state.horizontal.get(), y)
+        let (file, y) = match self.list.map(many::List::top) {
+            Some((file, down)) => (file, px(down)),
+            None => (0, state.scroll.0.borrow().base_handle.offset().y),
+        };
+        (file, point(state.horizontal.get(), y))
     }
 }
 
@@ -274,12 +281,8 @@ impl DiffEditor {
     }
 
     /// Follows the mouse for hovers.
-    pub(super) fn listen(&self, cx: &mut Context<Workbench>) -> Option<impl IntoElement + use<>> {
-        let editors: Vec<_> = self.texts().map(|doc| doc.editor.clone()).collect();
-        if editors.is_empty() {
-            return None;
-        }
-        let state = self.state.clone();
+    pub(super) fn listen(&self, cx: &mut Context<Workbench>) -> impl IntoElement + use<> {
+        let (state, version) = (self.state.clone(), self.version);
         let owner = cx.weak_entity();
         let listen = gpui::canvas(
             |bounds, w, _| w.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
@@ -292,6 +295,12 @@ impl DiffEditor {
                     let hit = state.half(at).or_else(|| Some(state.hit(at)?.side));
                     let side = hit.filter(|_| hitbox.is_hovered(w));
                     let _ = owner.update(cx, |app, cx| {
+                        // A file in a list has no documents until now.
+                        if side.is_some() {
+                            app.make_compared_texts(version, w, cx);
+                        }
+                        let texts = app.comparison(version).into_iter().flat_map(Self::texts);
+                        let editors: Vec<_> = texts.map(|doc| doc.editor.clone()).collect();
                         // The side that the mouse left comes first.
                         let mut sides = Side::BOTH;
                         sides.sort_by_key(|own| side == Some(*own));
@@ -305,7 +314,7 @@ impl DiffEditor {
                 });
             },
         );
-        Some(listen.absolute().inset_0())
+        listen.absolute().inset_0()
     }
 
     /// Put the cursor at the start of the change that was gone to.
@@ -543,10 +552,25 @@ impl Workbench {
     /// The side of a comparison whose text is in this editor.
     pub(in crate::workbench) fn pane_of(&self, editor: &Entity<EditorState>) -> Option<Pane<'_>> {
         self.tabs.iter().find_map(|tab| {
-            let Tab::Diff(diff, _) = tab else { return None };
-            let index = diff.texts().position(|doc| doc.editor == *editor)?;
-            let side = Side::BOTH[index];
-            Some(Pane { diff, side })
+            let find = |diff: &DiffEditor| {
+                let index = diff.texts().position(|doc| doc.editor == *editor)?;
+                Some(Side::BOTH[index])
+            };
+            match tab {
+                Tab::Diff(diff, _) => Some(Pane {
+                    side: find(diff)?,
+                    diff,
+                    list: None,
+                }),
+                Tab::Changes(page) => page.shown_texts().find_map(|(_, diff, _)| {
+                    Some(Pane {
+                        side: find(diff)?,
+                        diff,
+                        list: Some(&page.list),
+                    })
+                }),
+                _ => None,
+            }
         })
     }
 

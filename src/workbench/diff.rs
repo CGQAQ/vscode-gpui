@@ -614,7 +614,7 @@ impl DiffEditor {
                         app.comparison_pressed(version, event, w, cx);
                     }
                 }))
-                .children(self.listen(cx))
+                .child(self.listen(cx))
                 .child(self.track_drag(cx))
             })
             .child(list)
