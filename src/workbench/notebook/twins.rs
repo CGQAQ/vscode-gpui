@@ -631,6 +631,7 @@ impl Workbench {
             cell.doc.snippet = None;
             self.decorations
                 .exchange_views(&cell.editor, &other.editor, cx);
+            self.hovers.exchange([&cell.editor, &other.editor], cx);
         }
         self.tabs.swap(own_ix, ix);
     }

@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.748.0
+
+Colors in cells of notebooks have a small box in front of them now, as in files. Rest the mouse on the box or click it, and pick another color. The picker at the cursor works in cells too.
+
+If a notebook or a file is open in two groups, the picker works in both of them, also right after a click in the other group.
+
 ## 0.747.0
 
 Cells of notebooks can have breakpoints now, if an extension brings a debugger for their language: click to the left of a line or press F9. Conditions, messages and breakpoints inside a line work as in files.

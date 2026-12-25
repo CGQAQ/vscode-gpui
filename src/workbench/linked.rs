@@ -407,6 +407,7 @@ impl Workbench {
         view.editor.update(cx, |state, cx| old.restore(state, cx));
         self.decorations
             .exchange_views(&doc.editor, &view.editor, cx);
+        self.hovers.exchange([&doc.editor, &view.editor], cx);
         std::mem::swap(&mut doc.view_id, &mut view.view_id);
         doc.snippet = None;
         doc.capture_selections(cx);

@@ -297,24 +297,36 @@ impl Workbench {
     ) -> bool {
         let line = beside::pressed(editor.read(cx), event);
         let line = line.filter(|_| self.cell_behind(editor.entity_id()).is_some());
-        let found = (self.tabs.iter().enumerate()).find_map(|(ix, tab)| {
-            let book = tab.book()?;
-            Some((ix, book.id.clone(), book.cell_with(editor)?))
-        });
-        let (Some(line), Some((ix, book, cell))) = (line, found) else {
+        let Some(line) = line else {
             return false;
         };
+        let is_cell = self.go_into_cell(editor, w, cx).is_some();
+        if is_cell {
+            self.press_line(line, event, w, cx);
+        }
+        is_cell
+    }
+
+    /// The keyboard goes to the text of a cell. Returns its editor, which can
+    /// be another one than before: the editors of a notebook change places when
+    /// another one becomes active.
+    pub(in crate::workbench) fn go_into_cell(
+        &mut self,
+        editor: &Entity<EditorState>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<EditorState>> {
+        let (ix, book, cell) = (self.tabs.iter().enumerate()).find_map(|(ix, tab)| {
+            let book = tab.book()?;
+            Some((ix, book.id.clone(), book.cell_with(editor)?))
+        })?;
         if ix != self.active {
             self.activate(ix, w, cx);
         }
         self.enter_cell(&book, cell, cx);
-        // The editors change places when another one becomes active.
-        let tab = self.tabs.get(self.active);
-        if let Some(editor) = tab.and_then(Tab::source_editor) {
-            w.focus(&editor.focus_handle(cx), cx);
-        }
-        self.press_line(line, event, w, cx);
-        true
+        let editor = self.tabs.get(self.active)?.source_editor()?.clone();
+        w.focus(&editor.focus_handle(cx), cx);
+        Some(editor)
     }
 }
 

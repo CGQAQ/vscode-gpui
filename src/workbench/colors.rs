@@ -7,6 +7,7 @@ use gpui::{App, Bounds, EntityId, FocusHandle, Keystroke, Pixels, Point};
 use gpui_kit::component::input::{Rope, RopeExt};
 use host::colors::{Edit, Format, Found};
 use lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position};
+use notebook::Notebook;
 use source_control::merge::MergeEditor;
 use std::{
     cell::{Cell, RefCell},
@@ -209,8 +210,19 @@ impl<'a> Colored<'a> {
             editor,
             key: doc.key(),
             version: doc.version,
-            path: doc.path.as_deref(),
+            path: doc.place(),
             language: doc.language(),
+        }
+    }
+}
+
+impl Picker {
+    /// Two editors of a text have changed places.
+    pub fn exchange(&mut self, [first, second]: [&Entity<EditorState>; 2]) {
+        if self.editor == *first {
+            self.editor = second.clone();
+        } else if self.editor == *second {
+            self.editor = first.clone();
         }
     }
 }
@@ -226,6 +238,12 @@ impl Workbench {
         if let Some(view) = views.find(|view| view.editor.entity_id() == id) {
             let doc = docs().find(|doc| doc.editor == view.owner)?;
             return Some(Colored::new(doc, &view.editor));
+        }
+        let mut cells = (self.tabs.iter())
+            .filter_map(Tab::book)
+            .flat_map(Notebook::texts);
+        if let Some(cell) = cells.find(|doc| doc.editor.entity_id() == id) {
+            return Some(Colored::new(self.text_behind(id)?, &cell.editor));
         }
         let merge = self.merge_with(id)?;
         let (key, version) = self.more.input(id)?;
@@ -396,6 +414,11 @@ impl Workbench {
             let merge = tab.and_then(Tab::doc).and_then(|doc| self.merge_for(doc));
             let inputs = merge.into_iter().flat_map(MergeEditor::inputs);
             let own = tab.and_then(Tab::editor).into_iter();
+            let cells = tab
+                .and_then(Tab::book)
+                .into_iter()
+                .flat_map(Notebook::texts);
+            let own = own.chain(cells.map(|doc| &doc.editor));
             let mut editors = own.chain(inputs.map(|(.., editor)| editor));
             editors.any(|editor| self.swatch_at(editor, at).is_some())
         })
@@ -585,11 +608,13 @@ impl Workbench {
         let Some(Format { label, edit, more }) = model.format().cloned() else {
             return;
         };
-        let (editor, range) = (editor.clone(), range.clone());
-        let Some(ix) = self.tabs.iter().position(|tab| match tab {
-            Tab::Virtual(doc) => doc.editor == editor,
-            tab => tab.own_text().is_some_and(|doc| doc.editor == editor),
-        }) else {
+        // A second editor follows the one that owns the text.
+        let own = self.text_behind(editor.entity_id());
+        let own = own.map(|doc| (doc.editor.clone(), range.clone()));
+        let Some((editor, range)) = own else {
+            return;
+        };
+        let Some(ix) = self.text_editor_index(&editor) else {
             return;
         };
         let state = editor.read(cx);
@@ -632,7 +657,7 @@ impl Workbench {
         self.edit_text(&editor, &edits, &text, ranges, keep, w, cx);
         match &mut self.tabs[ix] {
             Tab::Virtual(_) => self.virtual_changed(ix, None, w, cx),
-            _ => self.changed(ix, w, cx),
+            _ => self.in_text_of(&editor, |app| app.changed(ix, w, cx)),
         }
         if is_hover {
             let start = edits.place(own.start, true);
@@ -664,7 +689,7 @@ impl Workbench {
         let Some((editor, path, version)) = self.tabs.get(self.active).and_then(|tab| match tab {
             Tab::Virtual(doc) => Some((doc.editor.clone(), None, None)),
             tab => tab
-                .own_text()
+                .text()
                 .map(|doc| (doc.editor.clone(), doc.key(), Some(doc.version))),
         }) else {
             return;
@@ -774,7 +799,7 @@ impl Workbench {
     /// Hides the picker at the cursor when the cursor or the keyboard is
     /// elsewhere.
     pub(super) fn sync_color_picker(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let editor = self.tabs.get(self.active).and_then(Tab::editor);
+        let editor = self.tabs.get(self.active).and_then(Tab::text_editor);
         let Some(standalone) = &mut self.colors.standalone else {
             return;
         };

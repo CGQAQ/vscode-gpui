@@ -201,7 +201,7 @@ fn slider(
 
 impl Workbench {
     /// The boxes before the colors of an editor.
-    pub(super) fn swatch_layer(
+    pub(in crate::workbench) fn swatch_layer(
         &self,
         editor: &Entity<EditorState>,
         letters: Letters,
@@ -457,12 +457,17 @@ impl Workbench {
         Some(element.into_any_element())
     }
 
-    fn standalone_letters(&self, cx: &App) -> Letters {
+    /// The settings of this file and language count for the picker at the
+    /// cursor.
+    fn standalone_text(&self) -> (Option<&Path>, &str) {
         let tab = self.tabs.get(self.active);
-        match tab.and_then(Tab::doc) {
-            Some(doc) => self.letters(doc.path.as_deref(), doc.language(), cx),
-            None => self.letters(None, "plaintext", cx),
-        }
+        let text = tab.and_then(Tab::placed_text);
+        text.map_or((None, "plaintext"), |(doc, path)| (path, doc.language()))
+    }
+
+    fn standalone_letters(&self, cx: &App) -> Letters {
+        let (path, language) = self.standalone_text();
+        self.letters(path, language, cx)
     }
 
     /// Where the picker at the cursor goes, or none while the cursor is not on
@@ -478,10 +483,7 @@ impl Workbench {
         if middle < area.top() || middle > area.bottom() {
             return None;
         }
-        let doc = self.tabs.get(self.active).and_then(Tab::doc);
-        let (path, language) = doc.map_or((None, "plaintext"), |doc| {
-            (doc.path.as_deref(), doc.language())
-        });
+        let (path, language) = self.standalone_text();
         let window = w.viewport_size();
         Some(rules::Place {
             window: (window.width.into(), window.height.into()),

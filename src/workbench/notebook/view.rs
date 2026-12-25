@@ -665,6 +665,7 @@ impl Notebook {
         .children(fold_tips::layer(&cell.editor, look))
         .children(app.lightbulb_layer(&cell.editor, cx))
         .children(app.peek_layer(&cell.editor, cx))
+        .children(app.swatch_layer(&cell.editor, letters.clone(), cx))
         .children(app.point_layer(&cell.editor, cx))
         .children(
             (app.control_letters.is_shown(cell.editor.entity_id()))

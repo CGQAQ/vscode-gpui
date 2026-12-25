@@ -250,6 +250,26 @@ impl Hovers {
         card.or(self.asked.as_ref().map(|ask| &ask.editor))
     }
 
+    /// Two editors of a text have changed places. The hover stays where it is
+    /// on the screen, and so does the mouse.
+    pub fn exchange(&mut self, pair: [&Entity<EditorState>; 2], cx: &mut App) {
+        let [first, second] = pair;
+        let pickers = (self.asked.iter()).filter_map(|ask| ask.color.as_ref());
+        for picker in pickers.chain(self.card.iter().filter_map(Card::color)) {
+            picker.update(cx, |picker, _| picker.exchange(pair));
+        }
+        let mouse = self.mouse.as_mut().map(|mouse| &mut mouse.editor);
+        let asked = self.asked.as_mut().map(|ask| &mut ask.editor);
+        let card = self.card.as_mut().map(|card| &mut card.editor);
+        for editor in [mouse, asked, card].into_iter().flatten() {
+            if editor == first {
+                *editor = second.clone();
+            } else if editor == second {
+                *editor = first.clone();
+            }
+        }
+    }
+
     pub fn new(cx: &mut App) -> Self {
         Self {
             card: None,

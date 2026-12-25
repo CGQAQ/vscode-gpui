@@ -956,6 +956,8 @@ export const probes = [
     'Verified folding in cells: keys, arrows, the height of the cell, searching, chosen lines, a second editor, a restart, and cells that can\'t fold.'],
   ['extensions', 'NOTEBOOK_PEEK', 'smoke/notebook_peek.rs',
     'Verified peeking from a cell: its room, the page around it, keys, the preview, a walk through cells and a file, clicks, a second editor, and cells that go away.'],
+  ['extensions', 'NOTEBOOK_COLORS', 'smoke/notebook_colors.rs',
+    'Verified colors in cells: boxes, a hover, the picker at the cursor, and a second editor of a notebook and of a file.'],
   ['extensions', 'NOTEBOOK_DEBUG', 'smoke/notebook_debug.rs',
     'Verified breakpoints in cells: clicks, keys, a condition, moved lines, stops, an exception, a second editor, deleted cells, and a notebook that opens again.'],
   ['extensions', 'NOTEBOOK_UNDO', 'smoke/notebook_undo.rs',

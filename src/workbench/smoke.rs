@@ -715,6 +715,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_debug_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_COLORS_PROBE").is_some() {
+        let launch = notebook_colors_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_TALL_PROBE").is_some() {
         let launch = notebook_tall_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2900,6 +2904,8 @@ mod multi_highlight_probe;
 mod notebook_cases_probe;
 #[path = "smoke/notebook_cells.rs"]
 mod notebook_cells_probe;
+#[path = "smoke/notebook_colors.rs"]
+mod notebook_colors_probe;
 #[path = "smoke/notebook_compare.rs"]
 mod notebook_compare_probe;
 #[path = "smoke/notebook_cursors.rs"]
@@ -4207,6 +4213,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_DEBUG_PROBE").is_some() {
         notebook_debug_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_COLORS_PROBE").is_some() {
+        notebook_colors_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_TALL_PROBE").is_some() {
