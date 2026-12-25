@@ -285,7 +285,11 @@ impl Project {
         };
         let rel = path.strip_prefix(&folder.path).unwrap();
         if !self.multi() {
-            return rel.to_owned();
+            // Windows reads both separators, and people see the one from there.
+            return match crate::remote::is(path) {
+                true => crate::remote::below(&folder.path, path).map_or(rel.into(), PathBuf::from),
+                false => rel.to_owned(),
+            };
         }
         if rel.as_os_str().is_empty() {
             return folder.name.clone().into();
@@ -308,7 +312,7 @@ impl Project {
                     false => format!("./{}", short.to_string_lossy()),
                 }
             }
-            _ => path.to_string_lossy().into_owned(),
+            _ => crate::remote::label(path),
         };
         escape_glob(&match cfg!(windows) {
             true => text.replace('\\', "/"),

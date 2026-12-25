@@ -1,6 +1,7 @@
 //! What an extension or an own shortcut asks of a Search Editor. Texts can
 //! name the open file and other places, as `${relativeFileDirname}` does.
 use super::*;
+use crate::remote;
 
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Arguments {
@@ -83,6 +84,10 @@ pub(in crate::workbench) struct Place {
 }
 
 impl Place {
+    fn is_far(&self) -> bool {
+        self.folders.iter().any(|(_, path)| remote::is(path))
+    }
+
     /// Variables with other names stay in the text. Paths in a list of
     /// patterns stand for themselves.
     pub fn resolve(&self, text: &str, pattern: bool) -> Result<String, String> {
@@ -126,7 +131,7 @@ impl Place {
         let relative = |path: &Path| match root() {
             Err(why) if scope.is_some() => Err(why),
             Ok(root) if path == root => Ok(".".to_owned()),
-            Ok(root) => Ok(text(path.strip_prefix(root).unwrap_or(path))),
+            Ok(root) => Ok(remote::below(root, path).unwrap_or_else(|| text(path))),
             Err(_) => Ok(text(path)),
         };
         let owner = || {
@@ -153,15 +158,23 @@ impl Place {
                 Some(extension) => format!(".{}", extension.to_string_lossy()),
                 None => String::new(),
             },
+            // Only the other computer knows these.
+            "userHome" if self.is_far() => {
+                return Err("The home folder is on another computer.".into());
+            }
+            "env" if scope.is_some() && self.is_far() => {
+                return Err("The variables are those of another computer.".into());
+            }
             "userHome" => match std::env::home_dir() {
                 Some(home) => text(&home),
                 None => return Err("UserHome path is not defined".into()),
             },
             "pathSeparator" | "/" => {
-                let separator = if pattern {
-                    "/"
-                } else {
-                    std::path::MAIN_SEPARATOR_STR
+                let separator = match self.folders.iter().find(|(_, path)| remote::is(path)) {
+                    _ if pattern => "/",
+                    Some((_, path)) if remote::on_windows(path) => "\\",
+                    Some(_) => "/",
+                    None => std::path::MAIN_SEPARATOR_STR,
                 };
                 return Ok(Some(separator.into()));
             }
@@ -191,7 +204,7 @@ impl Place {
 }
 
 fn text(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
+    remote::label(path)
 }
 
 fn part(name: Option<&std::ffi::OsStr>) -> String {
@@ -229,6 +242,22 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn variables_of_another_computer_never_come_from_this_one() {
+        let far = |path| remote::path("test+box", path).unwrap();
+        let place = Place {
+            folders: vec![("work".into(), far("/work"))],
+            root: Some(far("/work")),
+            file: Some(far("/work/src/one.rs")),
+            ..Default::default()
+        };
+        let resolved = |text| place.resolve(text, false);
+        assert_eq!(resolved("${file}").unwrap(), "/work/src/one.rs");
+        assert_eq!(resolved("${relativeFile}").unwrap(), "src/one.rs");
+        assert_eq!(resolved("a${/}b").unwrap(), "a/b");
+        assert!(resolved("${userHome}").is_err() && resolved("${env:PATH}").is_err());
+    }
 
     fn place(base: &Path) -> Place {
         Place {

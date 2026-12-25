@@ -142,6 +142,13 @@ impl Workbench {
         if !matches!(self.picker, Some(Picker::Text)) || row != Some(&Row::Hit(hit.clone())) {
             return;
         }
+        if self.is_away(&hit.path) {
+            let (limit, hit) = (self.most_bytes(&hit.path), hit.clone());
+            self.loads_then(&hit.path.clone(), limit, w, cx, move |app, w, cx| {
+                app.preview_file_hit(&hit, w, cx);
+            });
+            return;
+        }
         self.begin_preview(cx);
         self.show_unkept(&hit.path, w, cx);
         self.point_in_editor(self.active, hit.start, hit.end, cx);

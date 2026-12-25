@@ -115,6 +115,7 @@ impl Scan<'_> {
                     highlight,
                     replacement: None,
                     replacement_lines: 0,
+                    there: None,
                     bytes: 0..0,
                     digest: UNREAD,
                     version: None,

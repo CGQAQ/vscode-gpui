@@ -1,7 +1,6 @@
 //! Independent query state for the Search sidebar and each Search Editor.
 use super::*;
 use crate::workspace::search::{self, Buffers, Match, Query};
-use std::sync::Arc;
 
 pub(super) mod commands;
 pub(super) mod history;
@@ -325,33 +324,11 @@ impl Workbench {
         if self.search.id() == id {
             self.search_started(cx);
         }
-        let root = self.workspace.project.clone();
-        let exclusions = self.workspace.excludes.clone();
         let task = cx.spawn(async move |this, cx| {
             if !delay.is_zero() {
                 cx.background_executor().timer(delay).await;
             }
-            let Ok((buffers, settings)) = this.read_with(cx, |this, _| {
-                (this.search_buffers(query.only_open), this.settings.clone())
-            }) else {
-                return;
-            };
-            // Dropping the task also asks an in-flight walk to stop.
-            let guard = Arc::new(());
-            let weak = Arc::downgrade(&guard);
-            let result = cx
-                .background_spawn(async move {
-                    search::find_all(
-                        &root,
-                        &exclusions,
-                        &query,
-                        &buffers,
-                        |path| settings.default_encoding(Some(path)).encoding,
-                        || weak.strong_count() == 0,
-                    )
-                })
-                .await;
-            drop(guard);
+            let result = Self::find_text(&this, query, cx).await;
             let _ = this.update(cx, |this, cx| {
                 let Some(state) = this.search_state(id) else {
                     return;
@@ -412,21 +389,23 @@ impl Workbench {
             return self.message("warn", "Wait for the Explorer operation to finish.", cx);
         }
         let all = hits.len() == self.search.matches.len();
-        let (fixed, hits): (Vec<_>, Vec<_>) = hits.into_iter().partition(Match::fixed);
-        let left_out = replacement::left_out(&fixed);
-        if hits.is_empty() {
+        if hits.iter().all(Match::fixed) {
+            let left_out = replacement::left_out(&hits);
             return self.message("warn", left_out.unwrap_or_default(), cx);
         }
         self.search.applying = true;
         cx.notify();
         let generation = self.search.generation;
-        let files = hits.chunk_by(|a, b| a.path == b.path).count();
         let text = self.search.replacement.read(cx).value();
-        let summary = replacement::summary(hits.len(), files, &text);
         let sources = replacement::Sources::capture(self, &hits);
         let pending = cx.background_spawn(async move {
             let stamps = sources.verify()?;
-            anyhow::Ok((search::changes(&hits, &sources.buffers)?, stamps))
+            let hits = sources.settle(hits)?.into_iter();
+            let (fixed, hits): (Vec<_>, Vec<_>) = hits.partition(Match::fixed);
+            let files = hits.chunk_by(|a, b| a.path == b.path).count();
+            let summary = (files > 0).then(|| replacement::summary(hits.len(), files, &text));
+            let changes = search::changes(&hits, &sources.buffers)?;
+            anyhow::Ok((changes, stamps, replacement::left_out(&fixed), summary))
         });
         cx.spawn_in(window, async move |this, cx| {
             let prepared = pending.await;
@@ -444,15 +423,19 @@ impl Workbench {
             if !matches!(current, Ok(true)) {
                 return;
             }
+            let (mut left_out, mut summary) = (None, None);
             let (paths, error) = match prepared {
-                Ok((changes, stamps)) => Self::replace_files(&this, changes, stamps, cx).await,
+                Ok((changes, stamps, others, done)) => {
+                    (left_out, summary) = (others, done);
+                    Self::replace_files(&this, changes, stamps, cx).await
+                }
                 Err(error) => (vec![], Some(error.to_string())),
             };
             let _ = this.update_here(cx, |this, window, cx| {
                 this.search.applying = false;
                 this.found.writing = false;
                 this.end_joined();
-                this.found.notice = (all && error.is_none()).then_some(summary);
+                this.found.notice = summary.filter(|_| all && error.is_none());
                 // Files changed, or more matches may follow now that some are gone.
                 let again = error.is_some() || this.search.truncated;
                 if let Some(text) = error.or(left_out) {
@@ -479,7 +462,13 @@ impl Workbench {
         const TOGETHER: usize = 20;
         let mut done = vec![];
         let count = changes.len();
-        let mut fresh = (stamps.iter()).all(|(path, stamp)| document::Stamp::read(path) == *stamp);
+        let mut fresh = true;
+        for (path, stamp) in stamps {
+            fresh &= match crate::remote::is(&path) {
+                true => crate::disk::newer(path, stamp).await.is_none(),
+                false => document::Stamp::read(&path) == stamp,
+            };
+        }
         let mut rest = changes.into_iter();
         while fresh {
             let some: Vec<_> = rest.by_ref().take(TOGETHER).collect();
@@ -487,13 +476,16 @@ impl Workbench {
                 return (done, None);
             }
             let paths: Vec<_> = some.iter().map(|change| change.path.clone()).collect();
+            let Ok(files) = distant::search::bring(this, &paths, cx).await else {
+                return (done, None);
+            };
             let saves = this.update_here(cx, |app, w, cx| {
                 if count > TOGETHER {
                     let text = format!("Replacing… {} of {count} files", done.len());
                     app.found.notice = Some(text);
                     cx.notify();
                 }
-                app.replace_edit(some, w, cx)
+                crate::disk::with_all(files, || app.replace_edit(some, w, cx))
             });
             let Ok(saves) = saves else {
                 return (done, None);

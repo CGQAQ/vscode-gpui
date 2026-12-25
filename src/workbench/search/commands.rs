@@ -221,7 +221,7 @@ fn copied_match(hit: &Match, lines: &[String], indent: usize) -> String {
 fn copied_files(hits: &[Match], lines: &[Vec<String>]) -> String {
     let mut lines = lines.iter();
     let file = |group: &[Match]| {
-        let mut text = group[0].path.to_string_lossy().into_owned();
+        let mut text = crate::remote::label(&group[0].path);
         for (hit, lines) in group.iter().zip(&mut lines) {
             text += LINE_END;
             text += &copied_match(hit, lines, 2);
@@ -586,11 +586,11 @@ impl Workbench {
         let matches = &self.search.matches;
         let mut paths: Vec<String> = vec![];
         for row in self.found.results.targets(matches) {
-            let path = row.path(matches).map(|path| path.to_string_lossy());
+            let path = row.path(matches).map(crate::remote::label);
             if let Some(path) = path.filter(|path| !path.is_empty())
-                && !paths.iter().any(|other| *other == path)
+                && !paths.contains(&path)
             {
-                paths.push(path.into_owned());
+                paths.push(path);
             }
         }
         if !paths.is_empty() {
@@ -612,6 +612,23 @@ impl Workbench {
             preview: Some(false),
             ..Default::default()
         };
+        self.select_hits(hits, placement, w, cx);
+    }
+
+    fn select_hits(
+        &mut self,
+        hits: Vec<Match>,
+        placement: host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = hits[0].path.clone();
+        if self.is_away(&path) {
+            self.loads_for(&path, &placement, w, cx, |app, placement, w, cx| {
+                app.select_hits(hits, placement, w, cx);
+            });
+            return;
+        }
         let Some(tab) = self.open_file_as(&path, None, false, placement, w, cx) else {
             return;
         };

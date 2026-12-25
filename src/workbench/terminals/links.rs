@@ -212,6 +212,18 @@ impl Workbench {
             }
         };
         let start = place.map(|place| pos(place.line, place.column));
+        if self.is_away(path) {
+            let file = path.to_owned();
+            let placement = host::Placement {
+                preview: Some(true),
+                preserve_focus: true,
+                ..Default::default()
+            };
+            self.loads_for(path, &placement, w, cx, move |app, _, w, cx| {
+                app.open_printed(&file, place, w, cx);
+            });
+            return;
+        }
         if !self.open_file(path, start, w, cx) {
             return;
         }
@@ -317,22 +329,27 @@ impl Workbench {
         });
         let (path, place) = Place::split(&text);
         let path = path.to_owned();
+        let word = path.clone();
         let project = self.workspace.project.clone();
+        let far = project.authority().is_some();
         let excludes = self.workspace.excludes.clone();
         let look = cx.background_spawn(async move {
             if path.is_empty() {
                 return None;
             }
             let here = folder.and_then(|folder| Target::of_path(&path, &folder));
-            // Nobody can look for names on another computer yet.
-            if here.is_some() || project.authority().is_some() {
+            if here.is_some() || far {
                 return here;
             }
             let files = workspace::list_files(&project, &excludes);
             only(files, inside(&path)).map(|path| Target::File(path, None))
         });
         cx.spawn_in(w, async move |this, cx| {
-            let found = look.await;
+            let mut found = look.await;
+            if far && found.is_none() && !word.is_empty() {
+                let files = Self::names_there(&this, cx).await.unwrap_or_default();
+                found = only(files, inside(&word)).map(|path| Target::File(path, None));
+            }
             let _ = this.update_here(cx, |app, w, cx| match found {
                 Some(Target::File(path, _)) => app.open_printed(&path, place, w, cx),
                 Some(target) => app.open_link_target(id, target, w, cx),

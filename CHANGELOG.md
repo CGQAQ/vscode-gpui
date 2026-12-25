@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.715.0
+
+**Search works in a folder on another computer**, in the Search view and in Search Editors. It runs over there, so only the lines with matches come to your computer. Replacing works too, with the preview and for all files. If a file has changed since the search, nothing is replaced.
+
+**Quick Open finds files of the other computer** by name, and text in them with `%`.
+
+- A name in a terminal that is no whole path leads to the file over there that has it.
+- The window writes the way to a file with the separator of the other computer, such as `docs/guide.md`.
+- Extensions on both sides can search the folder with `findFiles` and `findTextInFiles`.
+
 ## 0.714.0
 
 **Each file in a list of changed files shows its discussions**, on both sides, between the lines. Icons beside the lines open and close them, and a **+** begins a new one. You can type into the text field of a discussion right away.

@@ -151,6 +151,12 @@ impl Workbench {
         }
     }
 
+    /// Whether it is certain that no extension can run over there.
+    pub(super) fn runs_none_there(&self) -> bool {
+        let server = self.distant.extensions.server.as_ref();
+        server.is_some_and(|server| server.version.is_none())
+    }
+
     /// What the user has installed over there. The server brings more.
     fn far_items(&self) -> impl Iterator<Item = &Item> {
         let server = self.distant.extensions.server.iter();

@@ -232,7 +232,6 @@ pub(super) async fn exercise(
     // What would use this computer says so.
     for (id, words) in [
         (file_commands::CONSOLE, "A window with another terminal app"),
-        ("workbench.action.findInFiles", "Search"),
         (file_commands::REVEAL_ACTIVE, file_commands::REVEAL_TITLE),
     ] {
         forget(cx);
@@ -245,7 +244,7 @@ pub(super) async fn exercise(
     forget(cx);
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.show_side(Sidebar::Search, w, cx);
+            app.show_side(Sidebar::Git, w, cx);
             app.show_bottom(Bottom::Debug, w, cx);
         })
         .unwrap();

@@ -19,13 +19,12 @@ mod changes;
 pub(super) mod extensions;
 pub(super) mod menu;
 mod ports;
+pub(super) mod search;
 mod settings;
 pub(super) mod shells;
 pub(super) mod way;
 
 pub(super) const NOT_YET: &str = "This doesn't work in a folder of another computer yet.";
-pub(super) const NO_NAMES: &str =
-    "Files of another computer can't be found by name yet. The Explorer shows them.";
 
 #[derive(Default)]
 pub(super) struct State {
@@ -65,6 +64,7 @@ pub(super) struct State {
     pub dialogs: u64,
     extensions: extensions::Extensions,
     shells: shells::Known,
+    questions: search::Questions,
     /// Counts the connections. Each has its own process.
     links: u64,
 }
@@ -110,7 +110,6 @@ fn lacks(id: &str) -> Option<&'static str> {
             "Comparing files"
         }
         files::OPEN_WITH | "openWith" => "Another editor",
-        files::FIND => "Search",
         files::TERMINAL | files::CONSOLE => "A window with another terminal app",
         "workbench.action.terminal.attachToSession" | "workbench.action.terminal.detachSession" => {
             "A shell without a window"
@@ -122,14 +121,6 @@ fn lacks(id: &str) -> Option<&'static str> {
         tasks::MANAGE => "Tasks that run when a folder opens",
         tasks::DEFAULT_BUILD | tasks::DEFAULT_TEST => "A dialog for the default task",
         _ if starts(&["git."]) => "Git",
-        _ if starts(&[
-            "search.",
-            "workbench.action.findInFiles",
-            "workbench.action.replaceInFiles",
-        ]) =>
-        {
-            "Search"
-        }
         _ => return None,
     })
 }
@@ -230,6 +221,7 @@ impl Workbench {
                 return self.connect_again(w, cx);
             }
             self.drop_waiting_shells(w, cx);
+            self.lose_searches();
             // Nothing has run over there before.
             if self.distant.reached {
                 self.lose_extensions();
@@ -329,7 +321,23 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !remote::is(path) || disk::is_loaded(path) || self.key_index(path).is_some() {
+        let file = path.to_owned();
+        self.loads_for(path, placement, w, cx, move |app, placement, w, cx| {
+            app.open_file_as(&file, position, auto, placement, w, cx);
+        })
+    }
+
+    /// Whether the file has to come first. `act` opens it then, unless the user
+    /// has gone on to another one.
+    pub(super) fn loads_for(
+        &mut self,
+        path: &Path,
+        placement: &host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Self, host::Placement, &mut Window, &mut Context<Self>) + 'static,
+    ) -> bool {
+        if !self.is_away(path) {
             return false;
         }
         let state = &mut self.distant;
@@ -340,7 +348,7 @@ impl Workbench {
             Some(_) => 0,
             None => self.most_bytes(path),
         };
-        let (file, mut placement) = (path.to_owned(), placement.clone());
+        let mut placement = placement.clone();
         self.loads_then(path, limit, w, cx, move |app, w, cx| {
             if app.distant.turn != turn && !placement.background {
                 // The user has gone on to another file.
@@ -349,8 +357,13 @@ impl Workbench {
                 }
                 placement.background = true;
             }
-            app.open_file_as(&file, position, auto, placement, w, cx);
+            act(app, placement, w, cx);
         })
+    }
+
+    /// Whether a file of another computer has to come before an editor can open.
+    pub(super) fn is_away(&self, path: &Path) -> bool {
+        remote::is(path) && !disk::is_loaded(path) && self.key_index(path).is_none()
     }
 
     /// Whether something has to wait until a file is here. It can read the
@@ -417,7 +430,7 @@ mod tests {
             (file_commands::REVEAL, file_commands::REVEAL_TITLE),
             (file_commands::CONSOLE, "A window with another terminal app"),
             (tasks::DEFAULT_BUILD, "A dialog for the default task"),
-            ("workbench.action.findInFiles", "Search"),
+            ("git.commit", "Git"),
         ] {
             assert_eq!(lacks(id), Some(what), "{id}");
         }
@@ -433,6 +446,9 @@ mod tests {
             FORWARD_PORT,
             tasks::CONFIGURE,
             file_commands::SHELL,
+            file_commands::FIND,
+            "workbench.action.findInFiles",
+            "search.action.replaceAll",
         ] {
             assert_eq!(lacks(id), None, "{id}");
         }

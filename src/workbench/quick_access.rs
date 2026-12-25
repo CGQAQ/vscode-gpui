@@ -631,6 +631,25 @@ impl Workbench {
             preserve_focus: how.background,
             ..Default::default()
         };
+        self.open_with_range(path, range, placement, w, cx);
+    }
+
+    /// Open a file, and select a place in it once it is there.
+    pub(super) fn open_with_range(
+        &mut self,
+        path: &Path,
+        range: Option<(Pos, Pos)>,
+        placement: host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if range.is_some() && self.is_away(path) {
+            let file = path.to_owned();
+            self.loads_for(path, &placement, w, cx, move |app, placement, w, cx| {
+                app.open_with_range(&file, range, placement, w, cx);
+            });
+            return;
+        }
         let auto = range.is_none();
         let at = range.map(|range| range.0);
         let Some(ix) = self.open_file_as(path, at, auto, placement, w, cx) else {

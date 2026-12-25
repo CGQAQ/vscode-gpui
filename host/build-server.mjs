@@ -1,7 +1,7 @@
 // Bundle the server that VS Code runs on other computers, for tests of remote
 // folders. It comes from the same verified archive as the extension host, and
-// never into the package of the app: its terminals are pipes, it has no search
-// and no web page, and works only on this computer.
+// never into the package of the app: its terminals are pipes, it has another
+// ripgrep and no web page, and works only on this computer.
 //
 //   node build-server.mjs            builds it and prints its folder
 //   node build-server.mjs --start    also starts it, until Ctrl+C
@@ -22,6 +22,7 @@ const standIns = {
   cookie: 'cookie.mjs',
   '@parcel/watcher': 'parcel-watcher.mjs',
   '@vscode/deviceid': 'machine-id.mjs',
+  '@vscode/ripgrep-universal': 'ripgrep.mjs',
   '@vscode/spdlog': 'spdlog.mjs',
   '@vscode/windows-process-tree': 'process-tree.mjs',
   '@vscode/windows-registry': 'machine-id.mjs',
@@ -45,6 +46,8 @@ const leaveOut = { name: 'leave-out', setup(context) {
   context.onLoad({ filter: /./, namespace: 'left-out' }, () => ({ contents: 'module.exports = {};', loader: 'js' }));
 } };
 
+// Its ripgrep is a script.
+const asScript = args => [`cp.spawn(resolvedRgDiskPath, ${args}, { cwd })`, `cp.spawn(process.execPath, [resolvedRgDiskPath, ...${args}], { cwd })`];
 const changes = {
   'server-main.ts': [
     // Certificates for agents.
@@ -58,6 +61,8 @@ const changes = {
   'vs/server/node/remoteExtensionHostAgentServer.ts': [
     ['const hasWebClient = fs.existsSync(FileAccess.asFileUri(`vs/code/browser/workbench/workbench.html`).fsPath);', 'const hasWebClient = false;'],
   ],
+  'vs/workbench/services/search/node/ripgrepFileSearch.ts': [asScript('rgArgs.args')],
+  'vs/workbench/services/search/node/ripgrepTextSearchEngine.ts': [asScript('rgArgs')],
 };
 
 // The client would keep the program of a test alive with these.
@@ -74,7 +79,7 @@ const clientChanges = {
 function stamp() {
   const hash = createHash('sha256').update(sha256);
   for (const file of ['build-server.mjs', 'test/remote-client.mjs', ...['connection', 'handles', 'host', 'there', 'upgrade'].map(name => `src/remote/${name}.mjs`),
-    'src/apart/patience.mjs', 'src/apart/role.mjs', ...new Set(Object.values(standIns)).values().map(f => 'stand-ins/' + f)])
+    'src/apart/patience.mjs', 'src/apart/role.mjs', 'stand-ins/rg.mjs', ...new Set(Object.values(standIns)).values().map(f => 'stand-ins/' + f)])
     hash.update(readFileSync(join(here, file)));
   return hash.digest('hex').slice(0, 16);
 }
@@ -90,6 +95,7 @@ async function bundle(folder) {
   await Promise.all([
     build({ ...options, entryPoints: entries.map(name => join(sources, name + '.ts')), outbase: sources, plugins: [leaveOut, change(changes)] }),
     build({ ...options, entryPoints: { client: join(here, 'test/remote-client.mjs') }, plugins: [change(clientChanges)] }),
+    build({ ...options, entryPoints: { rg: join(here, 'stand-ins/rg.mjs') } }),
   ]);
   for (const script of scripts) cpSync(join(sources, script), join(folder, 'out', script));
   cpSync(join(sources, shells), join(folder, 'out', shells), { recursive: true });

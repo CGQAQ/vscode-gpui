@@ -1,7 +1,7 @@
 //! The lines that a Search Editor shows, copied in the worker from exactly
 //! the text that was searched.
 use super::{MAX_LINES, Match, Results};
-use std::ops::Range;
+use std::{collections::BTreeMap, ops::Range};
 
 /// A line keeps this many letters from the start of a match, and a fifth of
 /// them before it, as in VS Code.
@@ -26,6 +26,16 @@ impl SourceLine {
     pub fn matched(&self) -> bool {
         !self.marks.is_empty()
     }
+}
+
+/// Lines that are ready to be shown, by their numbers.
+pub(super) type Ready = BTreeMap<usize, Row>;
+
+#[derive(Debug, Default)]
+pub(super) struct Row {
+    pub text: String,
+    /// Which matches of the file are where in the text.
+    pub marks: Vec<(usize, Range<usize>)>,
 }
 
 /// A place in a line, in bytes and in UTF-16 units. The extension that finds
@@ -154,7 +164,47 @@ pub(super) fn collect<'t>(
             marks,
         });
     }
-    // A match with some of its lines is not a result.
+    complete(result, first, is_full);
+}
+
+/// Add lines that somebody else has chosen and shortened, for the matches from
+/// `first` on that are still there.
+pub(super) fn adopt(
+    result: &mut Results,
+    first: usize,
+    ready: &Ready,
+    context: usize,
+    budget: &mut usize,
+) {
+    let (Some(lines), Some(last)) = (&mut result.lines, result.hits.last()) else {
+        return;
+    };
+    let count = result.hits.len() - first;
+    let end = last.end.line.saturating_add(context);
+    let mut is_full = false;
+    for (number, row) in ready.range(..=end) {
+        let left = budget.checked_sub(row.text.len() + 24);
+        let Some(left) = left.filter(|_| lines.len() < MAX_LINES) else {
+            is_full = true;
+            break;
+        };
+        *budget = left;
+        let marks = row.marks.iter().filter(|(ix, _)| *ix < count);
+        lines.push(SourceLine {
+            file: first,
+            number: *number,
+            text: row.text.clone(),
+            marks: marks.map(|(_, mark)| mark.clone()).collect(),
+        });
+    }
+    complete(result, first, is_full);
+}
+
+/// A match with some of its lines is not a result.
+fn complete(result: &mut Results, first: usize, is_full: bool) {
+    let Some(lines) = &mut result.lines else {
+        return;
+    };
     let last = lines.last().filter(|line| line.file == first);
     let last = last.map(|line| line.number);
     let has_lines = |hit: &Match| last.is_some_and(|last| hit.end.line <= last);
@@ -228,6 +278,7 @@ mod tests {
             highlight: 0..0,
             replacement: None,
             replacement_lines: 0,
+            there: None,
             bytes: 0..0,
             digest: [0; 32],
             version: None,

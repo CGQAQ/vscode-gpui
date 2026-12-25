@@ -15,7 +15,7 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
@@ -27,8 +27,10 @@ mod lines;
 mod pieces;
 pub(super) mod places;
 pub(super) mod replace;
+pub mod there;
 pub use letter_case::preserve as preserve_case;
 pub use lines::{SKIP, SourceLine};
+pub use there::settle;
 
 /// A replacement must leave a text that the editor can open.
 const MAX_BYTES: u64 = crate::document::MOST as u64;
@@ -93,6 +95,11 @@ impl Query {
         letters.to_lowercase() != letters
     }
 
+    /// Whether the text can be searched for.
+    pub fn check(&self) -> Result<()> {
+        self.pattern().map(drop)
+    }
+
     fn pattern(&self) -> Result<Regex> {
         let mut pattern = if self.regex {
             self.term.clone()
@@ -148,6 +155,9 @@ pub struct Match {
     pub highlight: Range<usize>,
     pub replacement: Option<SharedString>,
     pub replacement_lines: usize,
+    /// Found on another computer, and the file was not read yet: this is what
+    /// came, and where the lines of the match are in it.
+    there: Option<(Arc<str>, Range<usize>)>,
     bytes: Range<usize>,
     digest: [u8; 32],
     version: Option<u64>,
@@ -160,11 +170,14 @@ const UNREAD: [u8; 32] = [0; 32];
 impl Match {
     /// The file can't be changed here, because an editor doesn't open it.
     pub fn fixed(&self) -> bool {
-        self.digest == UNREAD
+        self.digest == UNREAD && self.there.is_none()
     }
 
     /// The source may have changed since the results were captured.
     pub fn matches_text(&self, text: &str) -> bool {
+        if self.there.is_some() {
+            return self.is_shown_in(text);
+        }
         self.digest == <[u8; 32]>::from(Sha256::digest(text.as_bytes()))
     }
 }
@@ -176,6 +189,55 @@ pub struct Results {
     pub files: usize,
     pub lines: Option<Vec<SourceLine>>,
     pub modified: HashMap<PathBuf, SystemTime>,
+}
+
+impl Results {
+    fn new(query: &Query) -> Self {
+        Self {
+            lines: query.editor.as_ref().map(|_| Vec::new()),
+            ..Default::default()
+        }
+    }
+
+    /// Add what a file has. Once there is too much, the rest is left out.
+    fn add(
+        &mut self,
+        mut scanned: Scanned,
+        query: &Query,
+        budget: &mut usize,
+        cancelled: &impl Fn() -> bool,
+    ) {
+        let first = self.hits.len();
+        let limit = query.rules.limit;
+        if first + scanned.hits.len() > limit {
+            self.truncated = true;
+            scanned.hits.truncate(limit - first);
+            if scanned.hits.is_empty() {
+                return;
+            }
+        }
+        self.files += 1;
+        if let Some(modified) = scanned.modified {
+            let path = scanned.hits[0].path.clone();
+            self.modified.insert(path, modified);
+        }
+        self.hits.append(&mut scanned.hits);
+        let Some(options) = &query.editor else {
+            return;
+        };
+        let lines: Box<dyn Iterator<Item = (usize, &str)>> = match &scanned.source {
+            Source::Whole(text) => {
+                // A line break at the end starts no line.
+                let text = text.strip_suffix('\n').unwrap_or(text);
+                Box::new(text.split('\n').enumerate())
+            }
+            Source::Lines(lines) => Box::new(lines.iter().map(|(number, line)| (*number, &**line))),
+            Source::Ready(ready) => {
+                return lines::adopt(self, first, ready, options.context, budget);
+            }
+        };
+        lines::collect(self, first, lines, options.context, budget, cancelled);
+    }
 }
 
 // Split the filter field without breaking brace groups such as *.{ts,tsx}.
@@ -270,6 +332,7 @@ fn snippet(text: &str, bytes: Range<usize>) -> (String, Range<usize>) {
 enum Source {
     Whole(SharedString),
     Lines(pieces::Lines),
+    Ready(lines::Ready),
 }
 
 /// Matches of one file, found by one of the threads.
@@ -340,15 +403,26 @@ impl<'a> Scan<'a> {
         fallback: &impl Fn(&Path) -> Encoding,
         stopped: &impl Fn() -> bool,
     ) -> Result<Option<Scanned>> {
-        let (version, text, saved) = if let Some((v, text)) = self.buffers.get(&path) {
-            (Some(*v), text.clone(), None)
-        } else {
-            let fallback = fallback(&path);
-            let Ok(file) = document::read_as(&path, None, fallback) else {
-                return self.pieces(&path, fallback, stopped);
-            };
-            (None, file.text, Some((file.encoding, file.original)))
+        if let Some((version, text)) = self.buffers.get(&path) {
+            return self.text(&path, text.clone(), Some(*version), None, stopped);
+        }
+        let fallback = fallback(&path);
+        let Ok(file) = document::read_as(&path, None, fallback) else {
+            return self.pieces(&path, fallback, stopped);
         };
+        let saved = Some((file.encoding, file.original));
+        self.text(&path, file.text, None, saved, stopped)
+    }
+
+    /// The text of an editor has a version, and a file its bytes.
+    fn text(
+        &self,
+        path: &Path,
+        text: SharedString,
+        version: Option<u64>,
+        saved: Option<(Encoding, SharedString)>,
+        stopped: &impl Fn() -> bool,
+    ) -> Result<Option<Scanned>> {
         let mut hits = Vec::new();
         let mut digests = None;
         let mut pos = Pos::default();
@@ -384,13 +458,14 @@ impl<'a> Scan<'a> {
             });
             let replacement = replacement.transpose()?;
             hits.push(Match {
-                path: path.clone(),
+                path: path.to_owned(),
                 start,
                 end: pos,
                 text: snippet,
                 highlight,
                 replacement_lines: replacement.as_ref().map_or(0, |s| s.matches('\n').count()),
                 replacement: replacement.map(Into::into),
+                there: None,
                 bytes,
                 digest,
                 version,
@@ -401,7 +476,7 @@ impl<'a> Scan<'a> {
         if cancelled || hits.is_empty() {
             return Ok(None);
         }
-        let modified = self.modified(&path);
+        let modified = self.modified(path);
         Ok(Some(Scanned {
             hits,
             source: Source::Whole(text),
@@ -410,7 +485,7 @@ impl<'a> Scan<'a> {
     }
 
     fn modified(&self, path: &Path) -> Option<SystemTime> {
-        let time = || fs::metadata(path).ok()?.modified().ok();
+        let time = || crate::disk::metadata(path).ok()?.modified;
         self.query.rules.modified.then(time).flatten()
     }
 }
@@ -423,15 +498,13 @@ pub fn find_all(
     fallback: impl Fn(&Path) -> Encoding + Sync,
     cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Results> {
-    let mut result = Results::default();
+    let mut result = Results::new(query);
     if query.term.is_empty() {
         return Ok(result);
     }
     let options = query.editor.as_ref();
-    let limit = query.rules.limit;
     let scan = Scan::new(query, buffers)?;
     let mut snapshot_budget = MAX_SNAPSHOTS;
-    result.lines = options.map(|_| Vec::new());
     let scopes = places::scopes(project, &query.include, &query.exclude, buffers.keys())?;
     let walked = |path: &Path| {
         let mut walked = scopes.iter().filter(|scope| !scope.open);
@@ -511,46 +584,12 @@ pub fn find_all(
                 while let Some(scanned) = waiting.remove(&next) {
                     next += 1;
                     let scanned = scanned.inspect_err(|_| stop.store(true, Ordering::Relaxed))?;
-                    let Some(mut scanned) = scanned.filter(|_| !result.truncated) else {
+                    let Some(scanned) = scanned.filter(|_| !result.truncated) else {
                         continue;
                     };
-                    let first = result.hits.len();
-                    if first + scanned.hits.len() > limit {
-                        result.truncated = true;
+                    result.add(scanned, query, &mut snapshot_budget, &cancelled);
+                    if result.truncated {
                         stop.store(true, Ordering::Relaxed);
-                        scanned.hits.truncate(limit - first);
-                        if scanned.hits.is_empty() {
-                            continue;
-                        }
-                    }
-                    result.files += 1;
-                    if let Some(modified) = scanned.modified {
-                        let path = scanned.hits[0].path.clone();
-                        result.modified.insert(path, modified);
-                    }
-                    result.hits.append(&mut scanned.hits);
-                    if let Some(options) = options {
-                        let lines: Box<dyn Iterator<Item = (usize, &str)>> = match &scanned.source {
-                            Source::Whole(text) => {
-                                // A line break at the end starts no line.
-                                let text = text.strip_suffix('\n').unwrap_or(text);
-                                Box::new(text.split('\n').enumerate())
-                            }
-                            Source::Lines(lines) => {
-                                Box::new(lines.iter().map(|(number, line)| (*number, &**line)))
-                            }
-                        };
-                        lines::collect(
-                            &mut result,
-                            first,
-                            lines,
-                            options.context,
-                            &mut snapshot_budget,
-                            &cancelled,
-                        );
-                        if result.truncated {
-                            stop.store(true, Ordering::Relaxed);
-                        }
                     }
                 }
             }
@@ -596,6 +635,15 @@ pub fn full_lines(
     let mut result = Vec::with_capacity(hits.len());
     for group in hits.chunk_by(|a, b| a.path == b.path) {
         let path = &group[0].path;
+        let clip = |line: &str| line.chars().take(WIDTH).collect::<String>();
+        if group[0].there.is_some() {
+            let come = group.iter().filter_map(|hit| hit.there.as_ref());
+            result.extend(come.map(|(text, lines)| {
+                let lines = text[lines.clone()].split('\n');
+                lines.take(100).map(clip).collect()
+            }));
+            continue;
+        }
         let text = match buffers.get(path) {
             Some((_, text)) => Some(text.clone()),
             None => (document::read_as(path, None, fallback(path)).ok()).map(|file| file.text),
@@ -607,8 +655,7 @@ pub fn full_lines(
             if shown.is_empty() {
                 return vec![hit.text.clone()];
             }
-            let clip = |line: &&str| line.chars().take(WIDTH).collect();
-            shown.iter().take(100).map(clip).collect()
+            shown.iter().take(100).map(|line| clip(line)).collect()
         }));
     }
     result
@@ -637,7 +684,7 @@ pub fn preview(group: &[Match], buffers: &Buffers) -> Result<Preview> {
             file.encoding == codec
                 && <[u8; 32]>::from(Sha256::digest(file.original.as_bytes())) == digest,
             "{} changed on disk. Refresh Search before replacing.",
-            path.display()
+            crate::remote::label(path)
         );
         Some(file)
     } else {
@@ -652,7 +699,7 @@ pub fn preview(group: &[Match], buffers: &Buffers) -> Result<Preview> {
     ensure!(
         first.version.is_none_or(|v| version == Some(v)) && first.matches_text(&source),
         "{} changed. Refresh Search before replacing.",
-        path.display()
+        crate::remote::label(path)
     );
     let mut text = String::new();
     let mut previous = 0;

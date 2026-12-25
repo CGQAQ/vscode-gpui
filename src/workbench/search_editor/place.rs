@@ -34,6 +34,19 @@ fn file(line: &str) -> Option<&str> {
 }
 
 fn resolve(name: &str, project: &workspace::Project, own: Option<&Path>) -> Option<PathBuf> {
+    if let Some(authority) = project.authority() {
+        // A whole path is one of the other computer, too.
+        let name = name.replace('\\', "/");
+        if name.starts_with("~/") {
+            return None;
+        }
+        let drive = name.as_bytes().get(1) == Some(&b':');
+        let root = match name.starts_with('/') || drive {
+            true => String::new(),
+            false => crate::remote::there(&project.folders.first()?.path)?,
+        };
+        return crate::remote::path(authority, &format!("{root}/{name}"));
+    }
     if let Some(rest) = name.strip_prefix("~/") {
         return Some(std::env::home_dir()?.join(rest));
     }

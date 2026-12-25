@@ -141,6 +141,9 @@ impl Review {
 pub(super) struct Sources {
     pub buffers: Buffers,
     saved: BTreeMap<PathBuf, document::FileContents>,
+    /// What the matches answer.
+    query: search::Query,
+    settings: settings::Settings,
 }
 
 impl Sources {
@@ -154,7 +157,19 @@ impl Sources {
                 saved.insert(path.clone(), doc.saved.clone());
             }
         }
-        Self { buffers, saved }
+        Self {
+            buffers,
+            saved,
+            query: app.found.asked.clone().unwrap_or_default(),
+            settings: app.settings.clone(),
+        }
+    }
+
+    /// Read files of another computer, which a search only shows.
+    pub fn settle(&self, hits: Vec<Match>) -> Result<Vec<Match>> {
+        search::settle(&self.query, hits, &self.buffers, |path| {
+            self.settings.default_encoding(Some(path)).encoding
+        })
     }
 
     pub fn verify(&self) -> Result<Vec<(PathBuf, Option<document::Stamp>)>> {
@@ -169,7 +184,7 @@ impl Sources {
                 ensure!(
                     current.same_bytes(saved),
                     "{} changed on disk. Refresh Search before replacing.",
-                    path.display()
+                    crate::remote::label(path)
                 );
                 Ok((path.clone(), current.stamp))
             })
@@ -311,6 +326,7 @@ impl Workbench {
             let result = cx
                 .background_spawn(async move {
                     sources.verify()?;
+                    let hits = sources.settle(hits)?;
                     let file = search::preview(&hits, &sources.buffers)?;
                     anyhow::Ok(diff::Prepared::new(file.before.to_string(), file.after))
                 })

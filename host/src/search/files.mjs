@@ -9,9 +9,9 @@ import { containingFolder, isWithin } from '../workspace.mjs';
 import { fileEncodings } from '../file-encodings.mjs';
 import { decodeForSearch, openEncoding, signature } from '../text-encoding.mjs';
 
-const filesExclude = { '**/.git': true, '**/.svn': true, '**/.hg': true, '**/.jj': true,
+export const filesExclude = { '**/.git': true, '**/.svn': true, '**/.hg': true, '**/.jj': true,
   '**/.DS_Store': true, '**/Thumbs.db': true };
-const searchExclude = { '**/node_modules': true, '**/bower_components': true, '**/*.code-search': true };
+export const searchExclude = { '**/node_modules': true, '**/bower_components': true, '**/*.code-search': true };
 const slash = path => path.split(sep).join('/');
 const array = value => Array.isArray(value) ? value : [value];
 

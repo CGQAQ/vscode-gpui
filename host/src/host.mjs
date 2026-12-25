@@ -267,7 +267,10 @@ const tunnels = isThere ? createPortsThere({ ...forwarding, authority: mode.remo
 const pipes = createPipes({ sockets: () => ext.ExtHostManagedSockets, log });
 const authority = createAuthority({ authority: mode.remote, ext, labels, pipes, send });
 const there = mode.remote !== undefined ? createThere({ authority: mode.remote, place: authority.place, logger, hosts, docs, settings, folder: mode.granted ? mode.folder : undefined, report,
-  reached: server => { if (isThere) dispatch(tunnels.joined(server, authority.ports())); } }) : undefined;
+  reached(server) {
+    search.there.joined(server);
+    if (isThere) dispatch(tunnels.joined(server, authority.ports()));
+  } }) : undefined;
 const managed = createManagedSockets({ ext, pipes, request, send, ui, extensions: starters,
   trusted: () => trust.current() });
 builtinCommands.push(...managed.commands);
@@ -879,7 +882,7 @@ async function execute(id, args = [], current) {
 }
 
 const saves = workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report });
-const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic });
+const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic, send, place: mode.remote !== undefined ? { folder: mode.folder } : undefined });
 const workspaceReady = Promise.withResolvers();
 const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage, mode,
   ask: () => send({ type: 'requestTrust' }) });
@@ -1129,7 +1132,7 @@ const events = {
   workspaceChanged: folderChanges.accept,
   trusted,
   editorInset: editorInsets.event,
-  ...docs.events, ...ui.events, ...dataChannels.events,
+  ...docs.events, ...ui.events, ...dataChannels.events, ...search.there?.events,
   windowState(event) {
     ui.events.windowState(event);
     if (event.focused === false) docs.focusLost();

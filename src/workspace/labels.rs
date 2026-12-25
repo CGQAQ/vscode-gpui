@@ -27,8 +27,8 @@ impl Project {
         let Some(folder) = self.folder(path) else {
             return full_label(path);
         };
-        let inside = path.strip_prefix(&folder.path).unwrap_or(path);
-        let inside = inside.display().to_string();
+        let inside = crate::remote::below(&folder.path, path);
+        let inside = inside.unwrap_or_else(|| path.display().to_string());
         match (self.folders.len(), &*inside) {
             (..2, _) => inside,
             (_, "") => folder.name.clone(),
@@ -45,6 +45,11 @@ fn root<'a>(path: &'a str, separator: &'a str) -> (&'a str, &'a str, &'a str) {
         let (front, rest) = path.split_at(name.len() + 3);
         return (front, rest, "/");
     }
+    // A path of another computer has the separator from there.
+    let separator = match path.contains('/') && !path.contains(separator) {
+        true => "/",
+        false => separator,
+    };
     let front = [r"\\", separator, "~"].into_iter();
     let mut front = front.filter(|front| path.starts_with(front));
     let (front, rest) = path.split_at(front.next().map_or(0, str::len));
@@ -129,6 +134,17 @@ mod tests {
         assert_eq!(both.label(&roots[1]), "app");
         let outside = base.join("other");
         assert_eq!(both.label(&outside), full_label(&outside));
+    }
+
+    #[test]
+    fn a_folder_of_another_computer_keeps_its_separator() {
+        let at = |path| crate::remote::path("ssh+box", path).unwrap();
+        let project = Project::single(at("/work"));
+        let folders = ["/work/app/view/src", "/work/app/model/src"];
+        let labels = folders.map(|path| project.label(&at(path)));
+        assert_eq!(labels, ["app/view/src", "app/model/src"]);
+        let short = shorten(&labels, MAIN_SEPARATOR_STR);
+        assert_eq!(short, ["…/view/…", "…/model/…"]);
     }
 
     #[cfg(windows)]

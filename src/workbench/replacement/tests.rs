@@ -116,6 +116,8 @@ fn stale_open_buffer_backing_file_or_changed_bom_disables_review() -> Result<()>
     let sources = Sources {
         buffers: Buffers::from([(path.clone(), (3, saved.text.clone()))]),
         saved: BTreeMap::from([(path.clone(), saved.clone())]),
+        query: Default::default(),
+        settings: Default::default(),
     };
     sources.verify()?;
     assert!(search::preview(&hits[..3], &sources.buffers).is_ok());

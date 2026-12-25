@@ -1,7 +1,8 @@
 //! `%` searches the text of all files and lists the first matches.
 use super::*;
-use crate::workspace::search::{self, Match, Query};
-use std::sync::Arc;
+#[cfg(test)]
+use crate::workspace::search;
+use crate::workspace::search::{Match, Query};
 
 pub const SHOW: &str = "workbench.action.quickTextSearch";
 const MOST_FILES: usize = 30;
@@ -42,11 +43,6 @@ fn by_file<'a>(hits: &'a [Match], active: Option<&Path>) -> Vec<&'a [Match]> {
 
 impl Workbench {
     pub(super) fn list_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        if self.authority().is_some() {
-            let mut list = List::default();
-            list.add(Row::Note, distant::NOT_YET, "");
-            return self.show_rows(list, cx);
-        }
         let term = text.strip_prefix('%').unwrap_or(text);
         if self.quick.text.asked != term {
             self.ask_text(term.to_owned(), cx);
@@ -113,26 +109,7 @@ impl Workbench {
         let task = cx.spawn(async move |this, cx| {
             let delay = Duration::from_millis(75);
             cx.background_executor().timer(delay).await;
-            let Ok((root, excludes, buffers, settings)) = this.read_with(cx, |app, _| {
-                let workspace = &app.workspace;
-                (
-                    workspace.project.clone(),
-                    workspace.excludes.clone(),
-                    app.search_buffers(false),
-                    app.settings.clone(),
-                )
-            }) else {
-                return;
-            };
-            let guard = Arc::new(());
-            let weak = Arc::downgrade(&guard);
-            let result = cx.background_spawn(async move {
-                let encoding = |path: &Path| settings.default_encoding(Some(path)).encoding;
-                let stopped = || weak.strong_count() == 0;
-                search::find_all(&root, &excludes, &query, &buffers, encoding, stopped)
-            });
-            let result = result.await;
-            drop(guard);
+            let result = Self::find_text(&this, query, cx).await;
             let _ = this.update(cx, |app, cx| {
                 if app.quick.text.asked != term {
                     return;

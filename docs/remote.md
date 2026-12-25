@@ -63,6 +63,14 @@ Extensions of both sides open their terminals over there, too, once you trust th
 
 The programs end when you close the window or load it again.
 
+## Search
+
+The [Search view](search.md), Search Editors, and files and text in [Quick Open](quick-open.md) look through the folder on the other computer. The search itself runs there, so the files don't have to come here first. That needs a server that runs extensions. Trust isn't needed.
+
+Replacing loads the files, changes them and saves them over there. If a file has changed since the search, nothing is replaced and a message says so.
+
+Files that you have open count with the text of their editor.
+
 ## Tasks
 
 [Tasks](tasks.md) of such a folder run on the other computer, also your own ones and those of extensions. The review before a task names the computer. Values such as `${env:PATH}` and the parts for `linux`, `osx` or `windows` are those of that computer, and the errors in **Problems** open the files there. Tasks need a server that runs extensions, because it knows these values.
@@ -132,7 +140,6 @@ These parts say in the window that they don't work there yet:
 
 - Git
 - Suggestions in terminals, from extensions and from the history of a shell, and terminals that go on without their window
-- Search, and files by name in Quick Open
 - Sound, videos, PDF files and other files that are no text
 - Workspaces with several folders
 - Local history

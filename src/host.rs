@@ -1987,6 +1987,28 @@ pub enum Event {
     AuthorityName {
         name: String,
     },
+    /// Lines that a search has found on the other computer.
+    FoundThere {
+        id: u64,
+        path: PathBuf,
+        lines: Vec<crate::workspace::search::there::Line>,
+    },
+    /// Files that are there.
+    NamesThere {
+        id: u64,
+        paths: Vec<PathBuf>,
+    },
+    SearchedThere {
+        id: u64,
+        /// The open files that the search counts.
+        #[serde(default)]
+        paths: Vec<PathBuf>,
+        #[serde(default)]
+        limited: bool,
+        #[serde(default)]
+        notes: Vec<String>,
+        error: Option<String>,
+    },
     /// An extension has moved something on the other computer.
     MovedThere {
         path: PathBuf,

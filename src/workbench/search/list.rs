@@ -8,7 +8,7 @@ use super::{
 };
 use crate::workspace::search::{MAX_MATCHES, Rules, SourceLine};
 use gpui::{App, AsyncApp, WeakEntity};
-use std::{collections::HashMap, ops::Range};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 /// The tab that shows a file as it would be after all replacements.
 const PREVIEW: &str = "search-preview:";
@@ -79,9 +79,16 @@ struct Update {
     generation: u64,
 }
 
+fn uri(path: &Path) -> Option<url::Url> {
+    match crate::remote::uri(path) {
+        Some(uri) => url::Url::parse(&uri).ok(),
+        None => url::Url::from_file_path(path).ok(),
+    }
+}
+
 fn preview_uri(path: &Path) -> String {
-    let url = url::Url::from_file_path(path);
-    let path = url.as_ref().map_or_else(|_| "", |url| url.path());
+    let url = uri(path);
+    let path = url.as_ref().map_or("", |url| url.path());
     format!("{PREVIEW}{path}")
 }
 
@@ -485,6 +492,10 @@ impl Workbench {
         if search.searching || search.applying || search.review.is_some() {
             return None;
         }
+        // Without a connection every file would seem to be gone.
+        if self.authority().is_some() && self.distant.reach() != distant::Reach::Here {
+            return None;
+        }
         let changed = &self.found.changed;
         let paths: Vec<_> = (changed.iter())
             .map(|(path, change)| (path.clone(), *change))
@@ -554,15 +565,33 @@ impl Workbench {
             column: how.side.then_some(-2),
             ..Default::default()
         };
+        self.show_match(hit, placement, w, cx);
+    }
+
+    fn show_match(
+        &mut self,
+        hit: Match,
+        placement: host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = hit.path.clone();
+        if self.is_away(&path) {
+            self.loads_for(&path, &placement, w, cx, |app, placement, w, cx| {
+                app.show_match(hit, placement, w, cx);
+            });
+            return;
+        }
+        let focus = !placement.preserve_focus;
         let at = Some(hit.start);
-        let Some(tab) = self.open_file_as(&hit.path, at, false, placement, w, cx) else {
+        let Some(tab) = self.open_file_as(&path, at, false, placement, w, cx) else {
             return;
         };
         let doc = self.tabs.get(tab).and_then(Tab::doc);
         if doc.is_none_or(|doc| hit.matches_text(&doc.text)) {
             self.set_selection(tab, hit.start, hit.end, cx);
             if let Some(doc) = self.tabs.get(tab).and_then(Tab::doc)
-                && !how.focus
+                && !focus
             {
                 let lines = hit.start.line..hit.end.line + 1;
                 let editor = doc.editor.entity_id();
@@ -607,6 +636,7 @@ impl Workbench {
         self.found.opening = Some(cx.spawn_in(w, async move |this, cx| {
             let prepared = cx
                 .background_spawn(async move {
+                    let group = sources.settle(group)?;
                     let line = proposed_line(&group, current);
                     anyhow::Ok((Self::prepare_replacement(&group, &sources, rules)?, line))
                 })
@@ -649,7 +679,7 @@ impl Workbench {
     }
 
     fn replaced_file(path: &Path, prepared: diff::Prepared) -> diff::DiffEditor {
-        let original = url::Url::from_file_path(path).map_or_else(|_| String::new(), String::from);
+        let original = uri(path).map_or_else(String::new, String::from);
         diff::DiffEditor::new(
             format!("{0} ↔ {0} (Replace Preview)", name(path)),
             original,
@@ -685,6 +715,9 @@ impl Workbench {
                 .background_spawn(async move {
                     let mut ready = vec![];
                     for (group, sources, rules) in groups {
+                        let Ok(group) = sources.settle(group) else {
+                            continue;
+                        };
                         if let Ok(prepared) = Self::prepare_replacement(&group, &sources, rules) {
                             ready.push((group[0].path.clone(), prepared));
                         }

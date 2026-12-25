@@ -336,7 +336,11 @@ impl Results {
         if let ([only], []) = (&folder.folders[..], &folder.files[..])
             && !folder.root
         {
-            let name = format!("{name}{}{}", std::path::MAIN_SEPARATOR, only.name);
+            let separator = match crate::remote::is(&folder.path) {
+                true => "/",
+                false => std::path::MAIN_SEPARATOR_STR,
+            };
+            let name = format!("{name}{separator}{}", only.name);
             return self.folder_row(only, name, depth, matches, rows);
         }
         let open = self.opens(&folder.path, folder.count, false);

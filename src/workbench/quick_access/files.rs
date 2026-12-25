@@ -1,5 +1,6 @@
 //! Files by name. The ones that were open come first.
 use super::*;
+use crate::{remote, terminal::Target};
 use history::Visit;
 use std::{
     collections::HashSet,
@@ -58,6 +59,8 @@ pub struct State {
     stop: Option<Arc<AtomicBool>>,
     /// Symbols of the workspace that match the same text.
     pub symbols: Option<(u64, String, Vec<host::WorkspaceSymbol>)>,
+    /// Why the names of another computer are missing.
+    problem: Option<String>,
 }
 
 impl State {
@@ -104,6 +107,15 @@ fn place(text: &str) -> (&str, Option<(Pos, Pos)>) {
 /// Files that a typed path means, although the search may leave them out.
 fn typed_paths(text: &str, roots: &[PathBuf]) -> Vec<PathBuf> {
     let text = text.trim();
+    if roots.iter().any(|root| remote::is(root)) {
+        let files = roots
+            .iter()
+            .filter_map(|root| match Target::of_path(text, root) {
+                Some(Target::File(path, _)) => Some(path),
+                _ => None,
+            });
+        return files.collect();
+    }
     let home = (text.strip_prefix('~'))
         .filter(|rest| rest.starts_with(['/', '\\']))
         .and_then(|rest| Some(std::env::home_dir()?.join(&rest[1..])));
@@ -152,12 +164,24 @@ impl Workbench {
         let root = self.workspace.project.clone();
         let revision = self.folder_changes.revision;
         let exclusions = self.workspace.excludes.clone();
-        let index = cx.background_spawn(async move {
-            let files = workspace::list_files(&root, &exclusions);
-            let files = files.into_iter().map(|path| Known::new(&root, path));
-            (files.collect::<Vec<_>>(), exclusions)
-        });
         cx.spawn(async move |this, cx| {
+            let (mut names, mut problem) = (None, None);
+            if root.authority().is_some() {
+                match Self::names_there(&this, cx).await {
+                    Ok(found) => names = Some(found),
+                    Err(error) => problem = Some(format!("{error:#}")),
+                }
+            }
+            let fails = problem.is_some();
+            let index = cx.background_spawn(async move {
+                let files = match names {
+                    Some(files) => files,
+                    None if fails => vec![],
+                    None => workspace::list_files(&root, &exclusions),
+                };
+                let files = files.into_iter().map(|path| Known::new(&root, path));
+                (files.collect::<Vec<_>>(), exclusions)
+            });
             let (files, exclusions) = index.await;
             let _ = this.update(cx, |this, cx| {
                 if this.folder_changes.revision != revision
@@ -165,6 +189,7 @@ impl Workbench {
                 {
                     return;
                 }
+                this.quick.files.problem = problem;
                 this.quick_files = Arc::new(files);
                 this.quick.files.found = None;
                 if matches!(this.picker, Some(Picker::Files | Picker::CompareFile(_))) {
@@ -216,11 +241,9 @@ impl Workbench {
         let start = list.rows.len();
         self.list_recent(&query, &mut list);
         list.group(start, "recently opened");
-        if self.authority().is_some() {
+        if let Some(problem) = self.quick.files.problem.clone() {
             self.quick.files.cancel();
-            if !query.is_empty() {
-                list.add(Row::Note, distant::NO_NAMES, "");
-            }
+            list.add(Row::Note, problem, "");
             return self.show_rows(list, cx);
         }
         let start = list.rows.len();
@@ -409,13 +432,38 @@ impl Workbench {
         else {
             return false;
         };
-        if self.host.is_none() || !self.show_unkept(&path, w, cx) {
+        if self.host.is_none() {
+            return false;
+        }
+        if self.is_away(&path) {
+            let (limit, text) = (self.most_bytes(&path), text.to_owned());
+            self.loads_then(&path.clone(), limit, w, cx, move |app, w, cx| {
+                // The user can have typed something else meanwhile.
+                if app.quick_mode() == Some(Mode::Files)
+                    && app.quick.shown.as_deref() == Some(&*text)
+                {
+                    app.ask_symbols_in(&path, &text, w, cx);
+                }
+            });
+            return false;
+        }
+        self.ask_symbols_in(&path, text, w, cx)
+    }
+
+    fn ask_symbols_in(
+        &mut self,
+        path: &Path,
+        text: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.show_unkept(path, w, cx) {
             return false;
         }
         let place = self.quick.preview.take();
         self.document_symbols(text, w, cx);
         self.quick.preview.put_back(place);
-        self.quick.base = format!("{before}@");
+        self.quick.base = text.to_owned();
         true
     }
 

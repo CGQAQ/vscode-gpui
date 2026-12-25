@@ -11,6 +11,7 @@ const LOOKED_AT: &[(&str, usize)] = &[
     ("src/workbench/distant/begin.rs", 0),
     ("src/workbench/distant/changes.rs", 0),
     ("src/workbench/distant/ports.rs", 0),
+    ("src/workbench/distant/search.rs", 0),
     ("src/workbench/distant/settings.rs", 0),
     ("src/workbench/distant/shells.rs", 0),
     ("src/disk/kept.rs", 0),

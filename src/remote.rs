@@ -145,6 +145,15 @@ pub fn label(path: &Path) -> String {
     }
 }
 
+/// The way from a folder to something in it, written as that computer does.
+pub fn below(folder: &Path, path: &Path) -> Option<String> {
+    let short = path.strip_prefix(folder).ok()?.to_string_lossy();
+    Some(match is(folder) {
+        true => short.replace(MAIN_SEPARATOR, "/"),
+        false => short.into_owned(),
+    })
+}
+
 /// A message without the mark, whoever has written it.
 pub fn legible(text: &str) -> std::borrow::Cow<'_, str> {
     match text.contains(MARK) {
@@ -317,6 +326,18 @@ mod tests {
 
     fn at(text: &str) -> PathBuf {
         path("ssh+box", text).unwrap()
+    }
+
+    #[test]
+    fn the_way_to_a_file_is_written_as_it_is_there() {
+        let short = |folder, path| below(&at(folder), &at(path));
+        assert_eq!(short("/work", "/work/a/b.txt").unwrap(), "a/b.txt");
+        assert_eq!(short("/work", "/work").unwrap(), "");
+        assert_eq!(short("/work", "/works/a"), None);
+        let here = Path::new("work").join("a").join("b.txt");
+        let own = Path::new("a").join("b.txt");
+        let short = below(Path::new("work"), &here);
+        assert_eq!(short.as_deref(), own.to_str());
     }
 
     #[test]

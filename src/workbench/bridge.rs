@@ -434,6 +434,7 @@ impl Workbench {
         #[cfg(target_os = "macos")]
         self.proxy_tunnel.take();
         self.host = None;
+        self.end_searches();
         self.accounts.now = Default::default();
         self.git_api = Default::default();
         self.extension_paste = Default::default();
@@ -723,6 +724,27 @@ impl Workbench {
             Event::TimelineMenus { id, menus } => self.timeline.receive_menus(id, menus),
             Event::TimelineText(text) => self.compare_with_row(*text, window, cx),
             Event::Ports { ports } => self.ports.receive(ports),
+            Event::FoundThere { id, path, lines } => {
+                self.told_there(id, distant::search::Told::Lines(path, lines));
+            }
+            Event::NamesThere { id, paths } => {
+                self.told_there(id, distant::search::Told::Names(paths));
+            }
+            Event::SearchedThere {
+                id,
+                paths,
+                limited,
+                notes,
+                error,
+            } => {
+                notes.into_iter().for_each(|note| self.log(note));
+                let end = distant::search::End {
+                    open: paths,
+                    limited,
+                };
+                let end = error.map_or(Ok(end), |error| Err(anyhow::anyhow!(error)));
+                self.told_there(id, distant::search::Told::End(end));
+            }
             Event::PortInput {
                 request_id,
                 kind,

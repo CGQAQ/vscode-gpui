@@ -61,7 +61,6 @@ impl Workbench {
     pub(super) fn waits_there(&self, side: Sidebar) -> Option<&'static str> {
         self.authority()?;
         Some(match side {
-            Sidebar::Search => "SEARCH",
             Sidebar::Git => "SOURCE CONTROL",
             _ => return None,
         })
