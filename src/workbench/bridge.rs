@@ -470,7 +470,7 @@ impl Workbench {
         self.forget_actions(window, cx);
         self.language = Default::default();
         self.disconnect_notebooks();
-        self.end_edits();
+        self.end_all_edits();
         self.tasks.disconnected();
         self.drop_extension_terminals(window, cx);
         self.test_marks.forget();
@@ -927,9 +927,10 @@ impl Workbench {
                 let selections = self.apply_notebook_edits(edits, window, cx);
                 self.reply(request_id, selections.is_some(), json!(selections));
             }
-            Event::EditGroup { open } => match open {
-                true => self.begin_edits(),
-                false => self.end_edits(),
+            Event::EditGroup { group, op } => match op {
+                host::EditGroup::Open => self.begin_edits(group),
+                host::EditGroup::Part => self.go_on_with(group),
+                host::EditGroup::Close => self.end_edits(group),
             },
             Event::CellTexts { request_id, edits } => {
                 let ok = self.write_cells(edits, window, cx);

@@ -273,8 +273,8 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| !other.exists() && app.notebook_index(&other).is_none());
     settle(cx).await;
 
-    // Explorer has the steps of whole folders, and of all files that change
-    // along with them. The cells go back in their notebook.
+    // Explorer has the steps of whole folders, and of all files and cells that
+    // change along with them.
     view.update(cx, |app, cx| {
         app.write_preference(false, "files.enableTrash", json!(true), cx)
             .unwrap();
@@ -287,6 +287,7 @@ pub(super) async fn exercise(
     let made = steps(&[
         "Rename plan.cells to renamed.cells",
         "Create box",
+        "Workspace Edit",
         "Move user.txt",
     ]);
     let boxed = path("box/user.txt");
@@ -304,15 +305,20 @@ pub(super) async fn exercise(
     key(cx, "cmd-z");
     wait_for!(steps(&["Rename plan.cells to renamed.cells"]));
     assert_eq!(names(), plain);
+    wait_for!(has("renamed.cells", &["one", "two", "three"]));
     settle(cx).await;
     key(cx, "cmd-shift-z");
     wait_for!(made);
     assert!(boxed.exists());
+    wait_for!(has("renamed.cells", &["boxed", "one", "two", "three"]));
+    // The notebook has the same step.
     show(cx, "renamed.cells");
+    expect(cx, "Would you like to undo “Workspace Edit”?", "Yes");
     key(cx, "cmd-z");
+    wait_for!(steps(&["Rename plan.cells to renamed.cells"]));
+    assert_eq!(names(), plain);
     wait_for!(has("renamed.cells", &["one", "two", "three"]));
     settle(cx).await;
-    assert!(boxed.exists());
 
     // A notebook in the file system of an extension goes along with its file.
     let provided = |uri: &'static str, title: &'static str, dirty: bool| {

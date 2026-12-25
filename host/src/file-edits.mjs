@@ -127,7 +127,7 @@ export function createFileEdits({ ext, disk, documents, applyText, participate, 
         if (!done) return false;
       }
       return true;
-    });
+    }, send);
   }
 
   return { applyInOrder,

@@ -4,7 +4,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fsPath, launch, project } from './helpers.mjs';
 import { createMixedEdits, isMixed, partsOf } from '../src/mixed-edits.mjs';
-import { asOneStep, wholeEdit } from '../src/whole-edits.mjs';
+import { apart, asOneStep, sendPart, wholeEdit } from '../src/whole-edits.mjs';
 
 /* global v, args */
 
@@ -19,7 +19,7 @@ async function setup(t) {
   function handle(event) {
     switch (event.type) {
       case 'editGroup':
-        seen.push(event.open ? 'open' : 'close');
+        if (event.op !== 'part') seen.push(event.op);
         return true;
       case 'notebookEdits':
         seen.push('cells of ' + event.edits.length);
@@ -139,14 +139,31 @@ test('cells, texts and files of one edit come in their order and belong together
 test('files before and after the cells of an edit are one step', async () => {
   const [cell, file] = [{ cellEdit: {} }, { newResource: {} }], seen = [];
   const apply = createMixedEdits({
-    questions: async () => [], trusted: async () => true, send: ({ open }) => seen.push(open), applyCells: async () => true,
+    questions: async () => [], trusted: async () => true, send: ({ op }) => seen.push(op), applyCells: async () => true,
     applyOthers: () => asOneStep(async () => seen.push(wholeEdit())),
   });
   assert.equal(await apply([file, cell, file]), true);
   assert.equal(await apply([cell, file]), true);
   const first = seen[1];
-  assert.deepEqual(seen, [true, first, first, false, true, first + 1, false]);
+  assert.deepEqual(seen, ['open', first, first, 'close', 'open', first + 1, 'close']);
   assert.equal(wholeEdit(), undefined);
+});
+
+test('what others change during an edit is no part of it', async () => {
+  const seen = [], send = event => seen.push(event.type === 'editGroup' ? event.op + ' ' + (event.group && event.group - first) : event.type);
+  let first = 0;
+  await asOneStep(async () => {
+    first = wholeEdit();
+    seen.length = 0;
+    sendPart(send, { type: 'mine' });
+    await apart(async () => {
+      sendPart(send, { type: 'other' });
+      await asOneStep(async () => sendPart(send, { type: 'another' }), send);
+    });
+  }, send);
+  sendPart(send, { type: 'later' });
+  assert.deepEqual(seen, ['part 0', 'mine', 'part 0', 'other',
+    'open 1', 'part 1', 'another', 'part 0', 'close 1', 'close 0', 'later']);
 });
 
 test('neighbors of the same sort are one part of an edit', () => {

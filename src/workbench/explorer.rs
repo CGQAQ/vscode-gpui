@@ -700,7 +700,7 @@ impl Workbench {
             "Another file operation is in progress"
         );
         self.validate_operation(&operation)?;
-        if self.host.is_none() || operation.origin.link().is_some() {
+        if self.host.is_none() || operation.origin.is_quiet() {
             return self.commit_file_operation(operation, Vec::new(), w, cx);
         }
         if self.end_edit() {

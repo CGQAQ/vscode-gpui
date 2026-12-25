@@ -213,6 +213,63 @@ pub(super) async fn exercise(
     wait_until!(view, cx, steps(&[]));
     asked(cx);
 
+    // Its texts are steps between the files. Undo in one of them takes back
+    // everything, in order.
+    let three = root.join("other/three.txt");
+    update(cx, &mut |app, w, cx| {
+        assert!(app.open_file(&three, None, w, cx));
+        assert!(app.open_file(&four, None, w, cx));
+        app.focus_editor(w, cx);
+    });
+    let texts = |place: &'static str, four: &'static str, three: &'static str| {
+        let paths = [(root.join("four.txt"), four), (root.join(place), three)];
+        move |app: &Workbench, _: &App| {
+            !app.explorer.busy()
+                && paths.iter().all(|(path, text)| {
+                    let doc = app.index(path).and_then(|ix| app.tabs[ix].doc());
+                    doc.is_some_and(|doc| doc.text.as_str() == *text)
+                })
+        }
+    };
+    let before = texts("other/three.txt", "four.txt", "three.txt");
+    let changed = texts("third/three.txt", "3 four.txt", "2 1 three.txt");
+    wait_until!(view, cx, &before);
+    run(
+        cx,
+        "edit.insert(file(root + '/other/three.txt'), start, '1 ');
+         edit.renameFile(file(root + '/other'), file(root + '/third'));
+         edit.insert(file(root + '/third/three.txt'), start, '2 ');
+         edit.insert(file(root + '/four.txt'), start, '3 ');
+         edit.createFile(file(root + '/new'), { folder: true }); return apply();",
+    );
+    wait_until!(view, cx, said("true"));
+    let made = steps(&[
+        "Workspace Edit",
+        "Rename other to third",
+        "Workspace Edit",
+        "Create new",
+    ]);
+    wait_until!(view, cx, made);
+    wait_until!(view, cx, &changed);
+    ask(cx, "Would you like to undo “Workspace Edit”?", "Yes");
+    key(cx, "cmd-z");
+    wait_until!(view, cx, steps(&[]));
+    wait_until!(view, cx, &before);
+    assert_eq!(files(), [true, false, false, false, false]);
+    asked(cx);
+    key(cx, "cmd-shift-z");
+    wait_until!(view, cx, made);
+    wait_until!(view, cx, &changed);
+    assert!(root.join("new").exists() && !three.exists());
+    // Explorer does the same.
+    update(cx, &mut |app, w, cx| w.focus(&app.explorer.focus, cx));
+    ask(cx, "Would you like to undo “Workspace Edit”?", "Yes");
+    key(cx, "cmd-z");
+    wait_until!(view, cx, steps(&[]));
+    wait_until!(view, cx, &before);
+    assert_eq!(files(), [true, false, false, false, false]);
+    asked(cx);
+
     // Unsaved text, and a file that skips the Recycle Bin.
     let question = "“moved” with unsaved changes in 1 file?";
     let remove = "edit.deleteFile(file(outside + '/moved'), { recursive: true }); return apply();";

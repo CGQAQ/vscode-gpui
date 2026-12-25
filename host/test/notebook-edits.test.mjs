@@ -73,14 +73,22 @@ test('invalid ranges, declined native transactions and overlapping edits leave t
 test('cells come before a text in one of them, and both are one edit', async t => {
   const { h, run } = await setup(t);
   run('mixed');
-  assert.equal((await h.next('editGroup')).open, true);
+  const start = await h.next('editGroup');
+  assert.equal(start.op, 'open');
   const cells = await h.next('notebookEdits');
   h.result(cells, [0]);
   const change = await h.next('workspaceEdit', 'edit');
   assert.deepEqual((change.virtualChanges ?? [change]).map(item => item.text), ['with a texttwo']);
   h.result(change);
   assert.equal((await h.message()).applied, true);
-  assert.equal((await h.next('editGroup')).open, false);
+  // Each part says that it is one.
+  const steps = [];
+  while (steps.at(-1) !== 'close') {
+    const { op, group } = await h.next('editGroup');
+    steps.push(op === 'part' && !group ? 'rest' : op);
+    if (group) assert.equal(group, start.group);
+  }
+  assert.deepEqual(steps, ['part', 'rest', 'part', 'rest', 'close']);
   await h.stop();
 });
 

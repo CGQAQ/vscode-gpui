@@ -132,7 +132,7 @@ Press **Ctrl+Z** in Explorer to take back the last file you created, renamed, mo
 - If another file has taken the name of a deleted one, move that file away and undo again.
 - Undoing a move or copy does not bring back a file it replaced. That file is in the Recycle Bin.
 - If an extension changed texts along with the file, such as the imports of a renamed module, they go back with it. **Ctrl+Z** in such a text asks whether to take back both.
-- What an extension moves or deletes can be undone in the same way.
+- What an extension moves or deletes can be undone in the same way. If the same edit changed texts or notebooks, one Undo takes back all of it, in Explorer or in one of those files.
 - Closing the window or opening another folder in it forgets these steps.
 
 Code GPUI asks before it removes a file you created or copied. Set `explorer.confirmUndo` to `light` to ask only about created files, or to `verbose` to ask every time. Set `explorer.enableUndo` to `false` to turn off undo in Explorer.

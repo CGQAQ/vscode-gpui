@@ -49,8 +49,8 @@ pub(super) struct Linked {
     joined: Option<u64>,
     /// Others can edit in between.
     joining: bool,
-    /// They are the parts of one edit of an extension.
-    grouped: bool,
+    /// Edits of extensions that come in parts.
+    wholes: group::Wholes,
     /// Nothing else starts while a question or a replay is open.
     asking: bool,
     replaying: bool,
@@ -58,6 +58,19 @@ pub(super) struct Linked {
     after: Option<u64>,
     /// Only an editor in the window can undo a step. These are drawn beside it.
     drawn: Vec<Entity<EditorState>>,
+    /// The edit of an extension that goes on in Explorer once these texts are
+    /// done, and whether it is Redo.
+    rest: Option<(u64, bool)>,
+}
+
+impl Linked {
+    /// The change that the next one belongs to. It is 0 before the first.
+    fn place(&mut self) -> Option<&mut u64> {
+        match self.joining {
+            true => self.joined.as_mut(),
+            false => self.wholes.place(),
+        }
+    }
 }
 
 /// A text or a notebook with the same step on top.
@@ -205,10 +218,9 @@ impl Workbench {
         let title = linked.title.take();
         paths.append(&mut linked.others);
         let files = linked.files.take();
-        let joins = (linked.joining || linked.grouped) && linked.joined.is_some();
-        if joins
-            && let Some(change) =
-                (linked.changes.iter_mut()).find(|change| Some(change.id) == linked.joined)
+        let place = linked.place().copied();
+        if let Some(id) = place
+            && let Some(change) = linked.changes.iter_mut().find(|change| change.id == id)
         {
             paths.retain(|path| !change.paths.contains(path));
             change.paths.extend(paths);
@@ -219,14 +231,19 @@ impl Workbench {
             linked.current = change.id;
             return change.id;
         }
-        let least = if joins || linked.along { 1 } else { 2 };
+        let least = if place.is_some() || linked.along {
+            1
+        } else {
+            2
+        };
         if paths.len() + books < least && files.is_none() {
             linked.current = 0;
             return 0;
         }
         linked.last += 1;
-        if joins {
-            linked.joined = Some(linked.last);
+        let last = linked.last;
+        if let Some(place) = linked.place() {
+            *place = last;
         }
         if linked.changes.len() == MOST {
             linked.changes.pop_front();
@@ -276,7 +293,7 @@ impl Workbench {
         if id != 0
             && !self.mark_files(id, false, cx)
             && texts == Some(false)
-            && !self.linked_undo.grouped
+            && self.linked_undo.place().is_none()
         {
             self.forget_link(id);
         }
@@ -316,7 +333,7 @@ impl Workbench {
         let mut changes = self.linked_undo.changes.iter();
         !self.linked_undo.asking
             && changes.any(|change| change.id == id)
-            && self.linked_places(id, undo, cx).is_ok()
+            && self.linked_ready(id, undo, cx).is_ok()
     }
 
     /// The operation is done, and its texts follow.
@@ -327,10 +344,20 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.linked_places(id, undo, cx) {
+        match self.linked_ready(id, undo, cx) {
             Ok(places) => self.replay_linked(places, id, None, undo, w, cx),
             Err(blocked) => self.part_linked(id, &blocked, undo, cx),
         }
+    }
+
+    /// Go on with an edit in Explorer once these texts are done. `false` means
+    /// that there are none.
+    pub(super) fn after_texts(&mut self, group: u64, redo: bool) -> bool {
+        let waits = self.linked_undo.asking;
+        if waits {
+            self.linked_undo.rest = Some((group, redo));
+        }
+        waits
     }
 
     /// Edits until the end are one change, although they come one by one.
@@ -690,6 +717,16 @@ impl Workbench {
             self.files_failed(id, &error, true, cx);
         }
         cx.notify();
+        let Some((group, redo)) = self.linked_undo.rest.take() else {
+            return;
+        };
+        let app = cx.weak_entity();
+        w.defer(cx, move |w, cx| {
+            // The next texts ask which editors the window shows, and those
+            // that were drawn beside it don't count.
+            w.draw(cx).clear(cx);
+            let _ = app.update(cx, |app, cx| app.go_on_in_explorer(group, redo, w, cx));
+        });
     }
 
     /// Whether the action is one of a change in several files.

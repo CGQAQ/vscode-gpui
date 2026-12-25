@@ -21,21 +21,16 @@ export function partsOf(edits) {
 }
 
 export function createMixedEdits({ questions, confirm, trusted, applyCells, applyOthers, send }) {
-  // Listeners can make such an edit while another one goes on.
-  let open = 0;
   return async edits => {
     if (!await trusted()) return false;
     // Nothing has changed yet when the user says no.
     const labels = await questions(edits);
     if (labels.length && !await confirm(labels)) return false;
-    if (!open++) send({ type: 'editGroup', open: true });
-    try {
-      return await asOneStep(async () => {
-        for (const part of partsOf(edits.map(({ metadata, ...edit }) => edit))) {
-          if (!await (isCells(part[0]) ? applyCells(part) : applyOthers(part))) return false;
-        }
-        return true;
-      });
-    } finally { if (!--open) send({ type: 'editGroup', open: false }); }
+    return asOneStep(async () => {
+      for (const part of partsOf(edits.map(({ metadata, ...edit }) => edit))) {
+        if (!await (isCells(part[0]) ? applyCells(part) : applyOthers(part))) return false;
+      }
+      return true;
+    }, send);
   };
 }

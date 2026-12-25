@@ -32,6 +32,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.texts_to_explorer(group);
         self.did(Origin::User, step, w, cx);
         self.explorer.history.join(group);
     }

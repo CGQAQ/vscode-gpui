@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.656.0
+
+When an extension changes texts, cells of notebooks and whole folders in one edit, a single Undo takes back all of it, in Explorer and in every editor that it changed. Redo does it again. If a text has changed since then, Undo says so and leaves that text as it is.
+
 ## 0.655.0
 
 Names, patterns and replacements were compared with VS Code's own code, with hundreds of thousands of examples, and give the same results now.

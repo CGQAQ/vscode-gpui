@@ -11,6 +11,8 @@ pub(super) enum Change {
     Restore(Arc<Vec<Kept>>),
     Remove(Vec<PathBuf>),
     Move(Vec<(PathBuf, PathBuf)>),
+    /// Only the linked texts change.
+    Texts,
     /// Says why there is no way back.
     Lost(String),
 }
@@ -73,6 +75,12 @@ impl Origin {
         (entry.link != 0).then_some((entry.link, undo))
     }
 
+    /// Extensions don't hear in advance of what takes back or repeats their
+    /// own edits.
+    pub fn is_quiet(&self) -> bool {
+        self.link().is_some() || self.group().is_some()
+    }
+
     /// The group to go on with, and whether it is Redo.
     fn group(&self) -> Option<(u64, bool)> {
         let (entry, redo) = match self {
@@ -130,16 +138,13 @@ impl History {
 
     fn done(&mut self, origin: Origin, title: String, care: Care, change: Change) {
         match origin {
-            Origin::User => {
-                self.redo.clear();
-                self.undo.push(Entry {
-                    title,
-                    care,
-                    change,
-                    link: 0,
-                    group: 0,
-                });
-            }
+            Origin::User => self.add(Entry {
+                title,
+                care,
+                change,
+                link: 0,
+                group: 0,
+            }),
             Origin::Undo(entry) => self.redo.push(Entry { change, ..entry }),
             Origin::Redo(entry) => self.undo.push(Entry { change, ..entry }),
         }
@@ -156,6 +161,25 @@ impl History {
         }
     }
 
+    fn add_texts(&mut self, title: String, link: u64, group: u64) {
+        self.add(Entry {
+            title,
+            care: Care::Verbose,
+            change: Change::Texts,
+            link,
+            group,
+        });
+    }
+
+    fn has(&self, group: u64) -> bool {
+        self.undo.iter().any(|entry| entry.group == group)
+    }
+
+    fn add(&mut self, entry: Entry) {
+        self.redo.clear();
+        self.undo.push(entry);
+    }
+
     /// The last operation is a part of this edit.
     pub fn join(&mut self, group: u64) {
         if let Some(entry) = self.undo.last_mut() {
@@ -163,10 +187,31 @@ impl History {
         }
     }
 
-    /// The next step if it belongs to the group.
+    /// The next step of the group.
     fn next_of(&mut self, group: u64, redo: bool) -> Option<Entry> {
         let list = self.list(redo);
-        list.pop_if(|entry| entry.group == group)
+        let at = list.iter().rposition(|entry| entry.group == group)?;
+        Some(list.remove(at))
+    }
+
+    /// The step to start with, so that these texts go back or forth. Undo can
+    /// start in a text, and a group goes back in order.
+    fn start_of(&mut self, link: u64, redo: bool) -> Option<usize> {
+        let list = self.list(redo);
+        let at = list.iter().position(|entry| entry.link == link)?;
+        match list[at].group {
+            0 => Some(at),
+            group => list.iter().rposition(|entry| entry.group == group),
+        }
+    }
+
+    fn title(&self, at: usize) -> &str {
+        let entry = &self.undo[at];
+        let parts = self.undo.iter().filter(|one| one.group == entry.group);
+        match entry.group != 0 && parts.count() > 1 {
+            true => EDIT,
+            false => &entry.title,
+        }
     }
 
     /// What a question calls the last step, and how much it needs one.
@@ -243,8 +288,19 @@ pub(super) fn deleted(
     (title, Care::Verbose, change)
 }
 
+impl Explorer {
+    /// Texts that an edit of an extension changed between its operations.
+    pub(in crate::workbench) fn did_texts(&mut self, title: String, link: u64, group: u64) {
+        self.history.add_texts(title, link, group);
+    }
+
+    pub(in crate::workbench) fn has_steps(&self, group: u64) -> bool {
+        self.history.has(group)
+    }
+}
+
 impl Workbench {
-    pub(super) fn undoes_files(&self) -> bool {
+    pub(in crate::workbench) fn undoes_files(&self) -> bool {
         self.settings.get("explorer.enableUndo", "") != false
     }
 
@@ -270,15 +326,27 @@ impl Workbench {
             self.replay_operation(link, undo, w, cx);
         }
         // The rest of an edit follows as soon as this step is complete.
-        if let Some((group, redo)) = group {
-            cx.defer_here(w, move |app, w, cx| {
-                if !app.explorer.busy()
-                    && let Some(entry) = app.explorer.history.next_of(group, redo)
-                {
-                    app.go_back(Origin::new(entry, redo), w, cx);
-                }
-            });
+        if let Some((group, redo)) = group
+            && !self.after_texts(group, redo)
+        {
+            self.go_on_in_explorer(group, redo, w, cx);
         }
+    }
+
+    pub(in crate::workbench) fn go_on_in_explorer(
+        &mut self,
+        group: u64,
+        redo: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.defer_here(w, move |app, w, cx| {
+            if !app.explorer.busy()
+                && let Some(entry) = app.explorer.history.next_of(group, redo)
+            {
+                app.go_back(Origin::new(entry, redo), w, cx);
+            }
+        });
     }
 
     /// Edits of extensions belong to the last operation.
@@ -300,10 +368,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let place = move |app: &mut Self| {
-            let list = app.explorer.history.list(!undo);
-            list.iter().position(|entry| entry.link == link)
-        };
+        let place = move |app: &mut Self| app.explorer.history.start_of(link, !undo);
         let Some(at) = place(self).filter(|_| self.undoes_files()) else {
             return false;
         };
@@ -316,7 +381,7 @@ impl Workbench {
             self.go_back(Origin::Redo(entry), w, cx);
             return true;
         }
-        let question = question(&self.explorer.history.undo[at].title);
+        let question = question(self.explorer.history.title(at));
         let prompt = w.ask(PromptLevel::Info, &question, None, &["Yes", "No"], cx);
         cx.spawn_in(w, async move |this, cx| {
             let yes = matches!(prompt.await, Ok(0));
@@ -393,12 +458,18 @@ impl Workbench {
         let (Origin::Undo(entry) | Origin::Redo(entry)) = &mut origin else {
             return;
         };
-        // Extensions are asked again if their texts have changed since.
-        if !ready {
-            entry.link = 0;
-        }
         let change = entry.change.clone();
+        // Extensions are asked again if their texts have changed since.
+        let lost = if ready {
+            0
+        } else {
+            std::mem::take(&mut entry.link)
+        };
         let (failure, retry) = (origin.failure().unwrap(), origin.retry());
+        if lost != 0 && matches!(change, Change::Texts) {
+            // Says why, and the rest of the edit still goes back.
+            self.replay_operation(lost, matches!(origin, Origin::Undo(_)), w, cx);
+        }
         if let Err(error) = self.run_change(change, origin, w, cx) {
             self.explorer.history.put_back(retry);
             self.message("warn", format!("{failure}. {error:#}"), cx);
@@ -414,6 +485,10 @@ impl Workbench {
     ) -> Result<()> {
         let operation = match change {
             Change::Lost(why) => anyhow::bail!("{why}"),
+            Change::Texts => {
+                self.did(origin, (String::new(), Care::Verbose, change), w, cx);
+                return Ok(());
+            }
             Change::Remove(paths) => {
                 let trash = self.settings.get("files.enableTrash", "") != false;
                 let plan = self.plan_deletion(paths, trash, cx)?;
@@ -637,6 +712,30 @@ mod tests {
         history.done(origin, String::new(), Care::Usual, remove("x"));
         // Only one step of the edit is left there.
         assert_eq!(history.summary(), Some(("Create new", Care::Always)));
+    }
+
+    #[test]
+    fn undo_in_a_text_starts_with_the_end_of_the_edit() {
+        let mut history = History::default();
+        history.add_texts("Rename".into(), 5, 1);
+        let (title, care, change) = created(Path::new("a"));
+        history.done(Origin::User, title, care, change);
+        history.join(1);
+        history.add_texts("Rename".into(), 6, 1);
+        let (title, care, change) = created(Path::new("b"));
+        history.done(Origin::User, title, care, change);
+        history.add_texts("Sort".into(), 7, 2);
+        assert!(history.has(2) && !history.has(3));
+        let starts = [5, 6, 7, 8].map(|link| history.start_of(link, false));
+        assert_eq!(starts, [Some(2), Some(2), Some(4), None]);
+        assert_eq!(
+            [2, 3, 4].map(|at| history.title(at)),
+            [EDIT, "Create b", "Sort"]
+        );
+        // The other steps stay.
+        let links = [0; 3].map(|_| history.next_of(1, false).unwrap().link);
+        assert_eq!(links, [6, 0, 5]);
+        assert_eq!(titles(&history)[0], ["Create b", "Sort"]);
     }
 
     #[test]

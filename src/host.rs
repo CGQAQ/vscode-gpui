@@ -491,6 +491,15 @@ pub struct VirtualChange {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EditGroup {
+    Open,
+    /// What comes next is a part of the edit.
+    Part,
+    Close,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SequenceTarget {
     File {
@@ -3035,9 +3044,10 @@ pub enum Event {
         request_id: u64,
         edits: Vec<notebook::Edit>,
     },
-    /// The parts of one edit come between two of these.
+    /// The parts of one edit come one after the other.
     EditGroup {
-        open: bool,
+        group: u64,
+        op: EditGroup,
     },
     CellTexts {
         request_id: u64,

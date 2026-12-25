@@ -115,6 +115,7 @@ import { testingProfileCommands } from './testing-profiles.mjs';
 import { createDebug } from './debug/index.mjs';
 import { outputCommands, showsChannel } from './output.mjs';
 import { createUI } from './ui.mjs';
+import { sendPart } from './whole-edits.mjs';
 import { localProgressId } from './ui-native.mjs';
 import { openWelcomeLink } from './views-welcome.mjs';
 import { createWalkthroughs } from './walkthroughs.mjs';
@@ -174,7 +175,7 @@ function request(message, token) {
       finish();
     });
     requests.set(requestId, finish);
-    send({ ...message, requestId });
+    sendPart(send, { ...message, requestId });
   });
 }
 
