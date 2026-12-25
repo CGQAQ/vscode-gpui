@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.714.0
+
+**Each file in a list of changed files shows its discussions**, on both sides, between the lines. Icons beside the lines open and close them, and a **+** begins a new one. You can type into the text field of a discussion right away.
+
+- A click in the list of comments goes to the side with the discussion if its file has the cursor in the list of changed files.
+- The wheel scrolls a list of changed files also while the mouse is over a discussion.
+
 ## 0.713.0
 
 **Reopen Editor With… works in a comparison**: as text, as images, or as pages of an extension, in the same tab. **Configure default editor (diff only)** at the end of its list keeps the choice for comparisons, in `workbench.diffEditorAssociations`.

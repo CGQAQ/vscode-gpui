@@ -497,6 +497,11 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if let Some(diff) = self.comparison_mut(version) {
+            for (name, known) in diff.subjects.iter_mut().zip(&known) {
+                if let Some(known) = known {
+                    *name = Some(subject(&known.path).to_owned());
+                }
+            }
             diff.known = known;
             diff.name_texts();
             cx.notify();

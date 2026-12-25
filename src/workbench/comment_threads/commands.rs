@@ -77,10 +77,8 @@ impl Workbench {
         let Some(editor) = editor.filter(|editor| self.text_with_reviews(editor).is_some()) else {
             return vec![];
         };
-        let side = match &self.tabs[self.active] {
-            Tab::Diff(diff, _) => diff.lines_in_sight(editor),
-            _ => None,
-        };
+        let side = self.compared_review();
+        let side = side.and_then(|diff| diff.lines_in_sight(editor));
         let Some(lines) = side.or_else(|| editor.read(cx).visible_row_range()) else {
             return vec![];
         };

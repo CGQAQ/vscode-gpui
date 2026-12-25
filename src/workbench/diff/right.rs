@@ -548,6 +548,7 @@ impl DiffEditor {
             return;
         };
         next.known = std::mem::take(&mut self.known);
+        next.subjects = std::mem::take(&mut self.subjects);
         next.texts = self.texts.take();
         next.state.colors[0].swap(&self.state.colors[0]);
         next.state.brackets[0].swap(&self.state.brackets[0]);
@@ -955,7 +956,7 @@ impl Workbench {
     }
 
     /// Whether the user is not where the keyboard goes in the tab in front.
-    fn misses_editor(&self) -> bool {
+    pub(super) fn misses_editor(&self) -> bool {
         let front = self.front_index();
         let Some(inner) = self.groups.inner(front) else {
             return false;
@@ -1084,6 +1085,10 @@ impl Workbench {
         }
         if let Tab::Changes(page) = &self.tabs[ix] {
             page.list.live.set(None);
+        }
+        if self.has_side_reviews(version, false) || self.has_side_reviews(version, true) {
+            // Its discussions stay where they are.
+            self.make_compared_texts(version, w, cx);
         }
         if was_active {
             self.active = ix;

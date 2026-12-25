@@ -47,10 +47,9 @@ fn beside(ranges: &[Range], line: usize, back: bool) -> Option<Range> {
 impl Workbench {
     /// Select a part of the text that has the comments.
     fn select_reviewed(&self, from: Pos, to: Pos, cx: &mut Context<Self>) {
-        let editor = self.review_editor();
-        match (&self.tabs[self.active], editor) {
-            (Tab::Diff(diff, _), Some(editor)) => diff.select_in(editor, (from, to), cx),
-            _ => self.set_selection(self.active, from, to, cx),
+        match self.compared_review().zip(self.review_editor()) {
+            Some((diff, editor)) => diff.select_in(editor, (from, to), cx),
+            None => self.set_selection(self.active, from, to, cx),
         }
     }
 

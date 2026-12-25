@@ -238,14 +238,19 @@ impl Workbench {
         if !t.in_cell() {
             header = header.child(target.button("Collapse", Action::Hide, true, false, cx));
         }
+        // The wheel goes on to a list of files if there is nothing to scroll here.
+        let scroll = &self.comments.scroll[&t.key()];
+        let passes = self.is_side_in_list(editor);
+        let keeps = passes && scroll.max_offset().y > px(0.);
         let mut list = col()
+            .when(keeps, InteractiveElement::occlude)
             .id("comment-history")
             .named(Role::List, "Comments")
             .aria_size_of_set(t.comments.len())
             .min_h_0()
             .flex_1()
             .overflow_y_scroll()
-            .track_scroll(&self.comments.scroll[&t.key()]);
+            .track_scroll(scroll);
         for (ix, c) in t.comments.iter().enumerate() {
             let time = self.comment_time(c.timestamp.as_deref());
             let selected = active && self.comments.selected == Some(c.id);
@@ -306,7 +311,13 @@ impl Workbench {
                 t.controller, t.handle
             )))
             .named(Role::Group, thread_words(t))
-            .occlude()
+            .map(|s| {
+                if passes {
+                    s.block_mouse_except_scroll()
+                } else {
+                    s.occlude()
+                }
+            })
             .capture_any_mouse_down(cx.listener(move |_, _, w, cx| {
                 cx.defer_here(w, move |app, w, cx| app.write_in(editor, w, cx));
             }))

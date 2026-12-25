@@ -149,12 +149,10 @@ impl Workbench {
     }
 
     fn comment_at_cursor(&self, cx: &App) -> bool {
-        let Some(line) = (self.tabs.get(self.active))
-            .and_then(Tab::read_text)
-            .map(|doc| doc.current_selection(cx).1.line)
-        else {
+        let Some(editor) = self.review_editor() else {
             return false;
         };
+        let line = document::selections(editor.read(cx)).0.1.line;
         let mut threads = self.comments.data.threads.iter();
         threads.any(|thread| {
             self.current_thread(thread)

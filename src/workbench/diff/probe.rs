@@ -60,10 +60,16 @@ impl DiffEditor {
         notes.collect()
     }
 
+    /// The rows above the place of the comparison. A file in a list has none.
+    fn above(&self) -> f32 {
+        let is_listed = self.state.outer.borrow().is_some();
+        if is_listed { 0. } else { self.state.top() }
+    }
+
     /// The discussions between the rows, with their sides and places.
     pub fn review_areas(&self) -> Vec<(bool, Key, Bounds<Pixels>)> {
         let state = &self.state;
-        let (top, tall) = (state.top(), px(state.tall()));
+        let (top, tall) = (self.above(), px(state.tall()));
         let all = state.rows.borrow().reviews().into_iter();
         all.map(|(review, rows)| {
             let area = state.area(review.side);
@@ -84,7 +90,7 @@ impl DiffEditor {
             true => (Side::New, model.modified_row(line, layout)?),
             false => (Side::Old, model.original_row(line, layout)?),
         };
-        let row = state.rows.borrow().display(row) as f32 + 0.5 - state.top();
+        let row = state.rows.borrow().display(row) as f32 + 0.5 - self.above();
         let area = state.area(side);
         let (before, wide) = state.mark_lanes();
         let x = area.left() + before + wide / 2.;

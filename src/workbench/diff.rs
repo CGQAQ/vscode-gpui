@@ -142,6 +142,9 @@ pub(super) struct DiffEditor {
     pub as_text: bool,
     /// What the extension host knows the sides by, if it has the same texts.
     known: [Option<crate::host::ComparedText>; 2],
+    /// What discussions call the sides, once the host has told it. It stays
+    /// when the comparison gets another version.
+    subjects: [Option<std::path::PathBuf>; 2],
     texts: Option<Box<sides::Texts>>,
     /// The editor for the modified text, if it is an open file.
     right: Option<Rc<Right>>,
@@ -337,6 +340,7 @@ impl DiffEditor {
             cells: None,
             as_text: false,
             known: [None, None],
+            subjects: [None, None],
             texts: None,
             right: None,
             waiting: None,
@@ -592,10 +596,8 @@ impl DiffEditor {
         let said = place
             .as_ref()
             .and_then(|place| said::layer(place.workbench, self, cx));
-        let reviews =
-            (place.as_ref()).and_then(|place| self.review_layer(place.workbench, &rows, style, cx));
-        let review_marks =
-            (place.as_ref()).and_then(|place| self.review_marks(place.workbench, &rows, style, cx));
+        let reviews = (place.as_ref())
+            .map(|place| self.review_layers(place.workbench, &rows, (style, None), cx));
         let moved = moves::layer(state, &model, &rows, style, true);
         let widths = style.text_widths(state.width.get());
         let mut list = uniform_list(("diff-lines", key), count + after, {
@@ -669,8 +671,7 @@ impl DiffEditor {
             .children(tests)
             .children(said)
             .children(moved)
-            .children(review_marks)
-            .children(reviews)
+            .children(reviews.into_iter().flatten())
             .children(overlay)
             .children(place.as_ref().and_then(|place| {
                 let group = (place.group, false);

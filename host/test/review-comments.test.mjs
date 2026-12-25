@@ -411,13 +411,17 @@ test('both sides of a comparison have discussions, also those of a version from 
   h.send({ type: 'diffDocument', tabId: tab.id, original, modified: uri, version: 7, before: 'first\nolder\nlast\n', text: doc.text });
   h.send({ type: 'tabs', active: 0, tabs: [tab], groups: [{ id: 1, active: 0, indices: [0] }] });
   const left = { id: 'more:review old', uri: original, side: 'old', version: 7, selections: [[at(0, 0), at(0, 0)]], ranges: [{ start: at(0, 0), end: at(2, 0) }] };
-  // Files in lists and peeks have none.
+  // Files in lists have them, too, and peeks have none.
   const listed = { ...left, id: 'more:list old 0', uri: original + '.other', version: 8 };
-  h.send({ type: 'moreEditors', active: null, texts: [{ id: listed.id, version: 8, text: 'listed' }], editors: [left, listed] });
+  const peek = { ...left, id: 'more:peek', uri: 'peek:/a.js', side: undefined, version: 9 };
+  const texts = [listed, peek].map(({ id, version }) => ({ id, version, text: 'first\nolder\nlast' }));
+  h.send({ type: 'moreEditors', active: null, texts, editors: [left, listed, peek] });
   configure('wide', [[0, 0, 1, 3]]);
-  const seen = await next(s => [s, ...s.others].filter(place => place.controllers[0]?.ranges.length).length === 2);
-  assert.equal([seen, ...seen.others].filter(place => place.resource).length, 2);
-  const [{ resource }] = seen.others.filter(place => place.resource.startsWith('git:'));
+  const seen = await next(s => [s, ...s.others].filter(place => place.controllers[0]?.ranges.length).length === 3);
+  const resources = [seen, ...seen.others].map(place => place.resource).filter(Boolean);
+  assert.deepEqual([resources.length, resources.filter(name => name.startsWith('peek:'))], [3, []]);
+  const { resource } = seen.others.find(place => place.resource.startsWith('git:') && !place.resource.includes('.other'));
+  const { resource: other } = seen.others.find(place => place.resource.includes('.other'));
   assert.match(decodeURIComponent(resource), /"ref":"HEAD"/);
 
   run('seed', resource);
@@ -436,6 +440,18 @@ test('both sides of a comparison have discussions, also those of a version from 
   h.send({ type: 'reviewComment', op: 'create', controller: thread.controller, uri: resource, range: [0, 0, 0, 5] });
   const draft = await find(item => item.draft);
   assert.deepEqual([draft.uri, draft.range], [resource, [0, 0, 0, 5]]);
+
+  // The list with the file is in front, beside the comparison.
+  const tabs = [tab, { id: 'list', kind: 'changes', title: 'List' }];
+  h.send({ type: 'tabs', active: 1, tabs, groups: [{ id: 1, active: 0, indices: [0] }, { id: 2, active: 1, indices: [1] }] });
+  h.send({ type: 'moreEditors', active: listed.id, texts: [], editors: [left, listed] });
+  run('seed', other);
+  const inList = await find(item => item.uri === other && item.label === 'Check this line');
+  // Its other side can have the editor of a tab, so the file has a mark.
+  h.send({ type: 'moreEditors', active: null, chosen: listed.version, texts: [], editors: [left, listed] });
+  act(inList, 'reveal', { comment: inList.comments[0].id });
+  assert.equal((await h.next('moreSelect')).id, listed.id);
+
   // A text that nobody can see takes no discussion.
   h.send({ type: 'moreEditors', active: null, texts: [], editors: [] });
   const alone = await next(s => !s.others.some(place => place.resource === resource));

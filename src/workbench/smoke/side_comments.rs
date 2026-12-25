@@ -1,9 +1,10 @@
 //! Discussions in both sides of a comparison: rows for them, the icons beside
-//! the numbers, answers, and the way from the list. And those of a cell.
+//! the numbers, answers, and the way from the list. And those in a list of
+//! changed files and of a cell.
 use super::*;
 use crate::workbench::diff::DiffEditor;
 use comment_threads::Action;
-use gpui::{AsyncApp, Bounds, Pixels};
+use gpui::{AsyncApp, Bounds, Pixels, PlatformInput, ScrollDelta, ScrollEvent, point};
 use host::review_comments::{Key, Thread};
 
 const OLD: &str = "function add(x, y) {\n  let s = x + y;\n  return s;\n}\n\nadd(1, 2);\n";
@@ -33,6 +34,9 @@ exports.activate = context => {
   context.subscriptions.push(controller, workspace.registerNotebookSerializer('sides-book', cells),
     workspace.registerTextDocumentContentProvider('before', provided(OLD)),
     workspace.registerTextDocumentContentProvider('after', provided(NEW)));
+  const other = at('more.js'), last = Uri.parse('before:/more.js');
+  add('list', () => { begin('other old', last, 1, false); begin('other new', other, 1, false);
+    return commands.executeCommand('vscode.changes', 'Listed', [[file, before, file], [other, last, other]]); });
   add('begin', () => { begin('old name', before, 1); begin('new name', file, 1); begin('last', after, 5); });
   add('compare', () => commands.executeCommand('vscode.diff', before, file, 'Live'));
   add('read', () => commands.executeCommand('vscode.diff', before, after, 'Read'));
@@ -43,13 +47,14 @@ exports.activate = context => {
 
 pub(super) fn launch(root: &Path) -> Launch {
     fs::write(root.join("sum.js"), NEW).unwrap();
+    fs::write(root.join("more.js"), NEW).unwrap();
     fs::write(root.join("plan.sides"), "").unwrap();
     let extension = root.with_file_name("sides-extension");
     fs::create_dir(&extension).unwrap();
     // The first command waits until the extension runs.
     let mut commands =
         vec![json!({"command":"sides.reply","title":"Reply","enablement":"!commentIsEmpty"})];
-    for id in ["begin", "compare", "read", "cell"] {
+    for id in ["begin", "compare", "read", "list", "cell"] {
         commands.push(json!({"command":format!("sides.{id}"),"title":id}));
     }
     let manifest = json!({"name":"sides","publisher":"fixture","version":"1.0.0",
@@ -76,6 +81,12 @@ fn compared<'a>(app: &'a Workbench, title: &str) -> Option<&'a DiffEditor> {
     let ix = app.groups.outer(app.active);
     match app.tabs.get(ix)? {
         Tab::Diff(diff, _) if diff.title == title => Some(diff),
+        // A file of the list.
+        Tab::Changes(page) => {
+            let mut files = page.shown_texts();
+            let (_, diff, _) = files.find(|(uri, ..)| uri.ends_with(title))?;
+            Some(diff)
+        }
         _ => None,
     }
 }
@@ -280,6 +291,95 @@ pub(super) async fn exercise(
     with!(|app, w, c| app.command(&Cmd("workbench.action.collapseAllComments"), w, c));
     wait_for!(|app: &Workbench, _: &App| labels(app, "Read").is_empty());
 
+    // Each file of a list has them, too.
+    with!(|app, w, c| app.command(&Cmd("workbench.action.closePanel"), w, c));
+    run!("sides.list");
+    let has_icons = |app: &Workbench, name: &str| {
+        compared(app, name).is_some_and(|diff| diff.reviewed().count() == 2)
+    };
+    wait_for!(|app: &Workbench, _: &App| has_icons(app, "sum.js") && has_icons(app, "more.js"));
+    press(cx, "sum.js", false, 1);
+    wait_for!(|app: &Workbench, _: &App| labels(app, "sum.js") == [old("old name")]);
+    press(cx, "more.js", false, 1);
+    wait_for!(|app: &Workbench, _: &App| labels(app, "more.js") == [old("other old")]);
+    draw(cx, "side-comments-list");
+    // The side where somebody can type gets an editor with the first click.
+    press(cx, "more.js", true, 1);
+    let in_editor = |app: &Workbench, name: &str, cx: &App| {
+        let editor = compared(app, name).and_then(DiffEditor::right_editor);
+        editor.map(|editor| app.comment_blocks(editor, cx).len())
+    };
+    wait_for!(|app: &Workbench, cx: &App| in_editor(app, "more.js", cx) == Some(1));
+    draw(cx, "side-comments-list-editor");
+
+    // A click into a text field stays there, although the file of the field
+    // gets the editor then.
+    let write = |cx: &mut AsyncApp, label: &str, letter: &'static str| {
+        let form = view.read_with(cx, |app, _| {
+            let (controller, handle) = thread(app, label).unwrap().key();
+            (controller, handle, None)
+        });
+        let at = view.read_with(cx, |app, cx| {
+            app.comments.forms[&form].read(cx).input_bounds().center()
+        });
+        click(cx, at.x.into(), at.y.into());
+        for _ in 0..4 {
+            draw(cx, "");
+        }
+        key(cx, letter);
+        draw(cx, "");
+        view.read_with(cx, |app, cx| {
+            let typed = app.comments.forms[&form].read(cx).value();
+            assert_eq!(typed, letter, "{label}");
+        });
+    };
+    write(cx, "other old", "o");
+    with!(|app, w, c| app.command(&Cmd("workbench.action.expandAllComments"), w, c));
+    wait_for!(|app: &Workbench, _: &App| {
+        let mut all = labels(app, "sum.js");
+        all.sort();
+        all == [old("answer"), old("old name"), new("new name")]
+    });
+    // It is below the window. The wheel scrolls the list over a discussion, too.
+    let main = with!(|_app, w, _c| w.window_handle());
+    for _ in 0..20 {
+        let area = view.read_with(cx, |app, _| {
+            let mut all = placed(app, "sum.js").into_iter();
+            all.find(|(_, label, _)| label == "new name").unwrap().2
+        });
+        if area.bottom() < px(730.) {
+            break;
+        }
+        let event = PlatformInput::Scroll(ScrollEvent {
+            position: point(px(480.), px(200.)),
+            delta: ScrollDelta::Lines(point(0., -2.)),
+            ..Default::default()
+        });
+        main.update(cx, |_, w, cx| w.dispatch_event(event, cx))
+            .unwrap();
+        for _ in 0..6 {
+            let pause = Duration::from_millis(40);
+            cx.background_executor().timer(pause).await;
+            draw(cx, "");
+        }
+    }
+    write(cx, "new name", "n");
+    wait_for!(|app: &Workbench, cx: &App| in_editor(app, "sum.js", cx) == Some(1));
+    // The file that had the editor before keeps its discussions.
+    view.read_with(cx, |app, _| {
+        assert_eq!(labels(app, "more.js").len(), 2);
+    });
+    draw(cx, "side-comments-list-field");
+    reveal(cx, "old name");
+    wait_for!(|app: &Workbench, cx: &App| {
+        let Some(diff) = compared(app, "sum.js") else {
+            return false;
+        };
+        let editor = diff.editor_of(false).unwrap();
+        let line = document::selections(editor.read(cx)).0.1.line;
+        diff.shown().original_side && line == 1 && !app.groups.is_inner(app.active)
+    });
+
     // A cell has its discussion below, and it is always open.
     with!(|app, w, c| app.open_notebook(&root.join("plan.sides"), w, c));
     wait_for!(|app: &Workbench, _: &App| {
@@ -336,5 +436,7 @@ pub(super) async fn exercise(
         app.tabs[app.active].book().is_some() && app.comments.focused == key
     });
     draw(cx, "side-comments-back");
-    println!("Verified discussions in both sides of comparisons and below a cell of a notebook.");
+    println!(
+        "Verified discussions in both sides of comparisons, in a list of files and below a cell of a notebook."
+    );
 }

@@ -965,7 +965,7 @@ export const probes = [
   ['extensions', 'REVIEW_COMMENTS', 'smoke/review_comments.rs',
     'Verified review gutter, inline replies, editing, reactions, resolution, creation and disposal.'],
   ['extensions', 'SIDE_COMMENTS', 'smoke/side_comments.rs',
-    'Verified discussions in both sides of comparisons and below a cell of a notebook.'],
+    'Verified discussions in both sides of comparisons, in a list of files and below a cell of a notebook.'],
   ['extensions', 'SPEECH', 'smoke.rs',
     'Verified native speech approvals, reading, reviewed dictation and keyword cancellation.'],
   ['extensions', 'STATUS', 'smoke.rs',

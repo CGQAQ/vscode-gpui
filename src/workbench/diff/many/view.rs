@@ -201,7 +201,8 @@ impl Workbench {
         state.lenses.replace(lenses.clone());
         let right = diff.right.as_deref();
         let leads = right.is_some_and(Right::leads);
-        if let Some(next) = state.next_rows(Default::default(), right, &style, cx) {
+        let between = (vec![], diff.reviews(self, tall, cx));
+        if let Some(next) = state.next_rows(between, right, &style, cx) {
             let next = Rc::new(next);
             let last = state.rows.replace(next.clone());
             let place = list.track.place();
@@ -839,6 +840,12 @@ impl Workbench {
             let widget = diff.find_widget(self, cx)?;
             Some(widget.top(px(first - start)).h(px(height)))
         });
+        let reviews = file.text().filter(|_| height >= 1.).map(|diff| {
+            let down = Some(px(first - first_y));
+            let place = div().absolute().left_0().w_full();
+            let place = place.top(px(first - start)).h(px(height));
+            place.children(diff.review_layers(self, &lines.rows, (style, down), cx))
+        });
         let said = file.text().and_then(|diff| said::layer(self, diff, cx));
         let moved = moves::layer(state, &lines.model, &lines.rows, style, false);
         let moved = moved.map(|layer| layer.top(px(before)).h(px(count as f32 * tall)));
@@ -867,6 +874,7 @@ impl Workbench {
             .children(live)
             .children(said)
             .children(moved)
+            .children(reviews)
             .children(buttons)
             .children(sash)
             .children(tracks)

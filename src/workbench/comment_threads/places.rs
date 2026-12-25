@@ -4,7 +4,7 @@
 //! comparison count as editors, and cells of notebooks have a view of their
 //! own for theirs.
 use super::*;
-use crate::workbench::{diff::sides::subject, editor_switch::Order, halves::Other};
+use crate::workbench::{diff::DiffEditor, editor_switch::Order, halves::Other};
 
 /// An editor that can show discussions, and the name of its text.
 type Reviewed<'a> = (&'a Entity<EditorState>, &'a Path);
@@ -23,19 +23,40 @@ impl Workbench {
             };
             Some((tab.editor()?, key?))
         });
-        let sides = match tab {
-            Some(Tab::Diff(diff, _)) => Some(diff.reviewed()),
+        let single = match tab {
+            Some(Tab::Diff(diff, _)) => Some(&**diff),
             _ => None,
         };
-        let sides = sides.into_iter().flatten();
-        let sides = sides.filter_map(|doc| Some((&doc.editor, subject(doc.key()?))));
-        own.into_iter().chain(sides)
+        let list = match tab {
+            Some(Tab::Changes(page)) => Some(&page.list),
+            _ => None,
+        };
+        let listed = list.into_iter().flat_map(|list| {
+            // The chosen file is in here twice, and the first one counts.
+            list.chosen().into_iter().chain(list.on_screen())
+        });
+        let compared = single.into_iter().chain(listed);
+        own.into_iter()
+            .chain(compared.flat_map(DiffEditor::reviewed))
     }
 
     /// The editor of the active tab that commands for comments are about.
-    pub(super) fn review_editor(&self) -> Option<&Entity<EditorState>> {
+    pub(in crate::workbench) fn review_editor(&self) -> Option<&Entity<EditorState>> {
         let (editor, _) = self.reviewed_in(self.active).next()?;
         Some(editor)
+    }
+
+    /// The comparison that this editor is a side of.
+    pub(super) fn compared_review(&self) -> Option<&DiffEditor> {
+        match self.tabs.get(self.active)? {
+            Tab::Diff(diff, _) => Some(diff),
+            Tab::Changes(page) => page.list.chosen(),
+            _ => None,
+        }
+    }
+
+    pub(in crate::workbench) fn has_commenters(&self) -> bool {
+        !self.comments.data.controllers.is_empty() && self.commenting()
     }
 
     /// The text of a tab, if it can have comments.
@@ -66,7 +87,7 @@ impl Workbench {
 
     /// The text of an editor that shows comments.
     pub(super) fn text_with_reviews(&self, editor: &Entity<EditorState>) -> Option<&Path> {
-        if self.comments.data.controllers.is_empty() || !self.commenting() {
+        if !self.has_commenters() {
             return None;
         }
         let mut all = (0..self.tabs.len()).flat_map(|ix| self.reviewed_in(ix));
@@ -121,6 +142,8 @@ impl Workbench {
     ) -> bool {
         let is_ours = |tab: &Tab| match tab {
             Tab::Notebook(_) => tab.texts().any(|doc| doc.editor.entity_id() == editor),
+            // These have two sides, and one of them gets the cursor.
+            Tab::Diff(..) | Tab::Changes(_) => false,
             _ => tab.editor().is_some_and(|own| own.entity_id() == editor),
         };
         if self.tabs.get(self.active).is_some_and(is_ours) {
@@ -140,7 +163,7 @@ impl Workbench {
     /// cursor, if the comparison is in front.
     pub(super) fn enter_reviewed_side(&mut self, key: Key, w: &mut Window, cx: &mut Context<Self>) {
         let ix = self.groups.outer(self.active);
-        if !matches!(self.tabs.get(ix), Some(Tab::Diff(..))) {
+        if !matches!(self.tabs.get(ix), Some(Tab::Diff(..) | Tab::Changes(_))) {
             return;
         }
         let Some(text) = self.comments.thread(key).map(Thread::text) else {

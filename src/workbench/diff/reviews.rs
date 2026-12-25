@@ -39,8 +39,14 @@ impl Review {
 impl DiffEditor {
     /// The sides that show discussions here, the one with the cursor first.
     /// In one column the original has no place for them, as in Code OSS.
-    pub(in crate::workbench) fn reviewed(&self) -> impl Iterator<Item = &Document> {
-        self.reviewed_sides().map(|(_, doc)| doc)
+    pub(in crate::workbench) fn reviewed(
+        &self,
+    ) -> impl Iterator<Item = (&Entity<EditorState>, &Path)> {
+        let sides = self.reviewed_sides();
+        sides.filter_map(|(side, doc)| {
+            let name = self.subjects[side.index()].as_deref()?;
+            Some((&doc.editor, name))
+        })
     }
 
     fn reviewed_sides(&self) -> impl Iterator<Item = (Side, &Document)> {
@@ -58,12 +64,8 @@ impl DiffEditor {
         sides.chain(right.map(|right| (Side::New, &right.editor)))
     }
 
-    /// Whether there is something beside the numbers of these sides. Files of a
-    /// list have no icons there.
+    /// Whether there is something beside the numbers of these sides.
     pub(super) fn has_review_marks(&self, app: &Workbench, cx: &App) -> bool {
-        if app.listed(self.version).is_some() {
-            return false;
-        }
         let mut sides = self.marked_sides();
         sides.any(|(_, editor)| app.review_gutter_rows(editor, cx).is_some())
     }
@@ -82,12 +84,26 @@ impl DiffEditor {
         reviews
     }
 
-    /// The open discussions in their rows. Place this over the lines.
-    pub(super) fn review_layer(
+    /// The discussions and their icons. Place this over the lines. `down` is how
+    /// much of the lines is above it, if that is not what has been scrolled.
+    pub(super) fn review_layers(
+        &self,
+        app: &Workbench,
+        rows: &Rc<Rows>,
+        (style, down): (Style, Option<Pixels>),
+        cx: &mut Context<Workbench>,
+    ) -> Vec<AnyElement> {
+        let marks = self.review_marks(app, rows, (style, down), cx);
+        let widgets = self.review_layer(app, rows, (style, down), cx);
+        marks.into_iter().chain(widgets).collect()
+    }
+
+    /// The open discussions in their rows.
+    fn review_layer(
         &self,
         app: &Workbench,
         rows: &Rows,
-        style: Style,
+        (style, down): (Style, Option<Pixels>),
         cx: &mut Context<Workbench>,
     ) -> Option<AnyElement> {
         let state = self.state.clone();
@@ -106,7 +122,7 @@ impl DiffEditor {
         let layer = canvas(
             move |area, w, cx| {
                 let tall = px(style.tall);
-                let top = area.top() + state.scroll.0.borrow().base_handle.offset().y;
+                let top = area.top() - down.unwrap_or_else(|| px(state.down() as f32));
                 let mut layers = vec![];
                 let mut heights = vec![];
                 for (review, rows, (scroll, count), widget) in widgets {
@@ -148,11 +164,11 @@ impl DiffEditor {
     }
 
     /// The icons of discussions, and a plus where one can begin.
-    pub(super) fn review_marks(
+    fn review_marks(
         &self,
         app: &Workbench,
         rows: &Rc<Rows>,
-        style: Style,
+        (style, down): (Style, Option<Pixels>),
         cx: &mut Context<Workbench>,
     ) -> Option<AnyElement> {
         if style.gutter == px(0.) {
@@ -170,7 +186,7 @@ impl DiffEditor {
         let layer = canvas(
             move |area: Bounds<Pixels>, w: &mut Window, cx: &mut App| {
                 let tall = px(style.tall);
-                let top = state.top();
+                let top = down.map_or_else(|| state.top(), |down| down / tall);
                 let last = (top + area.size.height / tall).ceil() as usize;
                 let sight = top as usize..last.min(rows.len());
                 let mask = Some(ContentMask { bounds: area });
@@ -256,21 +272,31 @@ impl Rows {
 }
 
 impl Workbench {
-    /// Whether there are discussions about a side of a comparison in a tab, or
-    /// some can begin there.
+    /// Whether there are discussions about a side of a comparison, or some can
+    /// begin there.
     pub(in crate::workbench) fn has_side_reviews(&self, version: u64, is_new: bool) -> bool {
-        let found = self.tabs.iter().find_map(|tab| match tab {
-            Tab::Diff(diff, _) if diff.version == version => Some(diff),
-            _ => None,
-        });
-        let known = found.and_then(|diff| diff.known[usize::from(is_new)].as_ref());
+        let found = self.comparison(version);
+        let text = found.and_then(|diff| diff.subjects[usize::from(is_new)].as_deref());
         let data = &self.comments.data;
-        known.is_some_and(|known| {
-            let text = sides::subject(&known.path);
+        text.is_some_and(|text| {
             let place = data.place(text);
             place.is_some_and(|(_, all)| all.iter().any(|one| !one.ranges.is_empty()))
                 || data.threads.iter().any(|thread| thread.text() == text)
         })
+    }
+
+    /// Whether this is a side of a file in a list. There the wheel scrolls the
+    /// list, also over a discussion.
+    pub(in crate::workbench) fn is_side_in_list(&self, editor: EntityId) -> bool {
+        let mut lists = self.tabs.iter().filter_map(|tab| match tab {
+            Tab::Changes(page) => Some(&page.list),
+            _ => None,
+        });
+        let is_side = |diff: &DiffEditor| {
+            let mut sides = diff.marked_sides();
+            sides.any(|(_, own)| own.entity_id() == editor)
+        };
+        lists.any(|list| list.on_screen().any(is_side))
     }
 
     /// Go to the side of a comparison whose text is in this editor.
@@ -280,17 +306,27 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let found = self.tabs.iter().find_map(|tab| {
-            let Tab::Diff(diff, _) = tab else {
-                return None;
-            };
+        let enter = |diff: &DiffEditor| {
             let mut sides = diff.marked_sides();
             let (side, _) = sides.find(|(_, own)| own.entity_id() == editor)?;
             diff.state.side.set(side);
             Some(diff.version)
+        };
+        let found = self.tabs.iter().find_map(|tab| match tab {
+            Tab::Diff(diff, _) => enter(diff),
+            Tab::Changes(page) => {
+                let version = page.list.on_screen().find_map(enter)?;
+                page.list.enter(version);
+                Some(version)
+            }
+            _ => None,
         });
         if let Some(version) = found {
             self.focus_comparison(version, w, cx);
+            if self.misses_editor() {
+                // A file of a list got its editor with this visit.
+                self.activate(self.front_index(), w, cx);
+            }
             cx.notify();
         }
         found.is_some()

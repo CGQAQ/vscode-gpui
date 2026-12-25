@@ -93,6 +93,8 @@ pub(super) struct MoreEditors {
     /// What the host knows, with the one that has the keyboard.
     told: Vec<More>,
     front: Option<String>,
+    /// The version of the comparison with the cursor in a list of files.
+    chosen: Option<u64>,
     texts: HashMap<String, (u64, Rope)>,
     /// The output can grow all the time. It is told again after this.
     rest: Option<Instant>,
@@ -242,10 +244,13 @@ impl Workbench {
             .detach();
         }
         let front = self.front_more(&list, w, cx);
+        // One of its sides can be the editor of a tab.
+        let chosen = self.active_multi_diff().and_then(|page| page.list.chosen());
+        let chosen = chosen.map(|diff| diff.version);
         let same = |(a, b): (&More, &More)| a.seen == b.seen && a.known == b.known;
         let told = &self.more.told;
-        if told.len() == list.len() && told.iter().zip(&list).all(same) && self.more.front == front
-        {
+        let marks = (&self.more.front, self.more.chosen) == (&front, chosen);
+        if told.len() == list.len() && told.iter().zip(&list).all(same) && marks {
             return;
         }
         // They ask for colors as soon as the host can answer.
@@ -294,9 +299,10 @@ impl Workbench {
                 event
             })
             .collect();
-        self.send(json!({"type":"moreEditors", "active":front, "editors":editors, "texts":texts}));
+        self.send(json!({"type":"moreEditors", "active":front, "chosen":chosen, "editors":editors, "texts":texts}));
         self.more.told = list;
         self.more.front = front;
+        self.more.chosen = chosen;
         for editor in inputs {
             editor.update(cx, |state, cx| state.refresh(cx));
         }

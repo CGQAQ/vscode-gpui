@@ -128,6 +128,7 @@ impl DiffEditor {
             cells: None,
             as_text: false,
             known: [None, None],
+            subjects: [None, None],
             texts: None,
             right: None,
             waiting: None,

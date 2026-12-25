@@ -25,7 +25,7 @@ Type in the filter to find text, authors or file names. `*` stands for any text,
 
 Every file that you see has its discussions, also when several editors are open beside each other. A **+** beside a line starts a new one there, and the icon beside a discussion opens or closes it. A file that is open in two editors shows a discussion in the one you used last. Its icon in the other editor brings it there.
 
-In a comparison, the original has discussions too while both texts are beside each other. In one column, only the changed text has them. A click in the list goes to the side with the discussion if the comparison is in front.
+In a comparison, the original has discussions too while both texts are beside each other. In one column, only the changed text has them. The same goes for each file in a list of changed files. A click in the list of comments goes to the side with the discussion if the comparison is in front, or if its file has the cursor in a list of changed files.
 
 A discussion about a cell of a notebook is below the output of the cell. It is always open.
 

@@ -23,6 +23,8 @@ function cursorOf(selections) {
  */
 export function createMoreEditors({ find, quiet, compared, focus, moved, modifiedId }) {
   let editors = new Map(), front = null;
+  // The version of the comparison with the cursor in a list of files.
+  let chosen;
   // The modified texts of comparisons in tabs. Only their selections are here.
   let sides = new Map();
   let texts = new Map();
@@ -44,8 +46,9 @@ export function createMoreEditors({ find, quiet, compared, focus, moved, modifie
     quiet.open(key).then(() => focus(), () => {}).then(() => compared.refresh());
   }
 
-  async function accept({ editors: list, texts: sent = [], active = null }) {
+  async function accept({ editors: list, texts: sent = [], active = null, chosen: version }) {
     if (!Array.isArray(list)) return;
+    chosen = version ?? undefined;
     const next = new Map(), known = new Map(), changes = [], listed = {};
     sides = new Map();
     for (const { id, tabId, modified, uri: address, side, version, languageId, lineNumbers, selections, ranges, source } of list) {
@@ -85,6 +88,8 @@ export function createMoreEditors({ find, quiet, compared, focus, moved, modifie
     /** Whether an editor shows this file. */
     shows: path => [...editors.values()].some(({ key }) => key === path),
     ids: () => [...editors.keys()],
+    /** The sides of the file with the cursor in a list. One with an editor of a tab is not here. */
+    chosen: () => [...editors.values()].filter(({ side, version }) => side && version === chosen).map(({ id }) => id),
     /** The one with the keyboard. */
     front: () => front,
     cursor: id => (editors.get(id) ?? sides.get(id))?.cursor,

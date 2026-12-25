@@ -464,20 +464,20 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   const originalOf = view => `more:${view.id} old`;
 
-  /** The side with this text in the comparison in front. */
+  /** The side with this text in the comparison in front, or in the file of a list that has the cursor. */
   function comparedEditor(uri) {
     const view = comparisonOf(activeEditor), address = uri.toString();
     const has = doc => doc && (doc.uri ?? resourceOf(doc.path)).toString() === address;
-    return view && [activeEditor, originalOf(view)].find(id => visible.has(id) && has(editorDocument(id)));
+    const others = view ? [originalOf(view)] : more.chosen();
+    return (others.length ? [activeEditor, ...others] : others).find(id => visible.has(id) && has(editorDocument(id)));
   }
 
-  /** The texts that tabs show, the active one first. A comparison has two. */
+  /** The texts that tabs show, the active one first. A comparison has two, and a list of them more. */
   function shownDocuments() {
     const active = activeDocument();
     const shown = new Set(active ? [active] : []);
-    const originals = new Set([...diffViews.values()].map(originalOf));
     for (const id of visible.keys()) {
-      const doc = more.has(id) && !originals.has(id) ? undefined : editorDocument(id);
+      const doc = more.has(id) && !more.get(id).side ? undefined : editorDocument(id);
       if (doc && !isCell(doc.path)) shown.add(doc);
     }
     return [...shown];

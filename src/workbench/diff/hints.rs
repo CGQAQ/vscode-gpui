@@ -103,7 +103,7 @@ impl DiffEditor {
 impl Workbench {
     /// Whether extensions have something for the texts in lists.
     pub(in crate::workbench) fn asks_about_lists(&self) -> bool {
-        self.layers.inlays.enabled || self.offers_lenses()
+        self.layers.inlays.enabled || self.offers_lenses() || self.has_commenters()
     }
 
     fn hint_style(&self, doc: &Document, size: f32) -> Style {
