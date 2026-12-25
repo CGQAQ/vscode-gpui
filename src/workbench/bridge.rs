@@ -704,6 +704,7 @@ impl Workbench {
             Event::TimelineCommand { id, path } => self.timeline_command(&id, path, window, cx),
             Event::Timeline(page) => self.timeline.receive(*page),
             Event::TimelineMenus { id, menus } => self.timeline.receive_menus(id, menus),
+            Event::TimelineText(text) => self.compare_with_row(*text, window, cx),
             Event::Ports { ports } => self.ports.receive(ports),
             Event::PortInput {
                 request_id,

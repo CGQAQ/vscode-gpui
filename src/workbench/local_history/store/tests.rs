@@ -1,15 +1,14 @@
 use super::*;
 
 const PER_FILE: usize = 16;
-const MAX_ENTRIES: usize = 128;
 const LIMITS: Limits = Limits {
     file: PER_FILE,
-    total: MAX_ENTRIES,
     merge: 0,
 };
 
 fn fixture() -> Result<(tempfile::TempDir, Store, PathBuf)> {
-    let temp = tempfile::tempdir()?;
+    // The usual name of such a folder is a hidden one.
+    let temp = tempfile::Builder::new().prefix("history").tempdir()?;
     let root = workspace::canonicalize(temp.path())?;
     let folder = root.join("workspace");
     fs::create_dir(&folder)?;
@@ -25,6 +24,29 @@ fn fixture() -> Result<(tempfile::TempDir, Store, PathBuf)> {
     ))
 }
 
+/// How many files the entries of all files need.
+fn stored(store: &Store) -> Result<usize> {
+    let mut count = 0;
+    for dir in fs::read_dir(&store.dir)? {
+        let dir = dir?.path();
+        if dir.is_dir() {
+            count += fs::read_dir(dir)?.count();
+        }
+    }
+    Ok(count)
+}
+
+/// All entries, also in the same order if two of them have the same time.
+fn sorted(store: &Store) -> Result<Vec<Entry>> {
+    let mut rows = store.list()?;
+    rows.sort_by_key(|row| (std::cmp::Reverse(row.time), row.blob().to_owned()));
+    Ok(rows)
+}
+
+fn index(store: &Store, path: &Path) -> PathBuf {
+    store.file_folder(path).join("entries.json")
+}
+
 #[test]
 fn user_globs_and_sensitive_workspace_roots_exclude_capture() -> Result<()> {
     let (_temp, mut store, path) = fixture()?;
@@ -33,6 +55,14 @@ fn user_globs_and_sensitive_workspace_roots_exclude_capture() -> Result<()> {
     assert!(excluded(root, &root.join("src/notes.txt"), &rules));
     assert!(excluded(root, &root.join("excluded/a/b.md"), &rules));
     assert!(!excluded(root, &root.join("src/notes.md"), &rules));
+    // A pattern with a whole address, here in capital letters for its drive.
+    let whole = |pattern: String| serde_json::json!({ pattern: true });
+    let inside = root.join("inside").display().to_string();
+    let upper = inside[..1].to_uppercase() + &inside[1..];
+    for rules in [whole(inside), whole(upper + "/**/*.txt")] {
+        assert!(excluded(root, &root.join("inside/notes.txt"), &rules));
+        assert!(!excluded(root, &root.join("other/notes.txt"), &rules));
+    }
     for folder in [".config/gh", "secrets", ".hidden"] {
         let dir = root.join(folder);
         fs::create_dir_all(&dir)?;
@@ -48,41 +78,37 @@ fn failed_publication_does_not_leave_unindexed_text() -> Result<()> {
     let (_temp, store, path) = fixture()?;
     store.record(&path, &[(Event::Saved, "bad")])?;
     let entries = store.list()?;
-    fs::write(store.dir.join(&entries[0].digest), "tampered")?;
+    fs::write(store.file(&entries[0]), "tampered")?;
     assert!(
         store
             .record(&path, &[(Event::BeforeSave, "new"), (Event::Saved, "bad")])
             .is_err()
     );
-    assert!(!store.dir.join(digest(&path, "new")).exists());
+    assert!(!(store.file_folder(&path).join(digest(&path, "new"))).exists());
     assert_eq!(store.list()?, entries);
     Ok(())
 }
 
 #[test]
-fn clearing_only_removes_confirmed_snapshots_from_the_reviewed_workspace() -> Result<()> {
+fn clearing_removes_everything_that_was_confirmed() -> Result<()> {
     let (_temp, store, path) = fixture()?;
-    let (_other, different, other) = fixture()?;
     fs::write(&path, "live")?;
     store.record(&path, &[(Event::Saved, "old")])?;
-    different.record(&other, &[(Event::Saved, "other")])?;
     let versions = store.list()?;
-    let unrelated = store.dir.join("unrelated.txt");
+    let unrelated = store.file_folder(&path).join("unrelated.txt");
     fs::write(&unrelated, "untouched")?;
     store.record(&path, &[(Event::Saved, "new"), (Event::Saved, "old")])?;
-    assert!(store.clear(&store, &versions).is_err());
+    assert!(store.clear(&versions).is_err());
     let all = store.list()?;
     assert_eq!(all.len(), 3);
-    assert!(store.clear(&different, &all).is_err());
     let (preview, _, _) = store.review(all[0].clone())?;
     assert!(store.contains(&preview));
-    store.clear(&store, &all)?;
+    store.clear(&all)?;
     assert!(!store.contains(&preview));
     assert!(store.list()?.is_empty());
-    assert!(all.iter().all(|v| !store.dir.join(&v.digest).exists()));
+    assert!(all.iter().all(|entry| !store.file(entry).exists()));
     assert_eq!(fs::read_to_string(&path)?, "live");
     assert_eq!(fs::read_to_string(unrelated)?, "untouched");
-    assert_eq!(different.list()?.len(), 1);
     Ok(())
 }
 
@@ -95,7 +121,7 @@ fn restore_requires_a_working_backup_even_when_the_latest_digest_matches() -> Re
         &[(Event::BeforeSave, "prior"), (Event::Saved, "working copy")],
     )?;
     let entries = store.list()?;
-    let blob = store.dir.join(&entries[0].digest);
+    let blob = store.file(&entries[0]);
     let (preview, _, _) = store.review(entries[1].clone())?;
     fs::write(&blob, "corrupted")?;
     assert!(store.restore(&preview).is_err());
@@ -211,18 +237,23 @@ fn index_traversal_and_blob_tampering_cannot_modify_the_destination() -> Result<
     store.record(&path, &[(Event::Saved, "value")])?;
     let entry = store.list()?.remove(0);
     let (review, _, _) = store.review(entry.clone())?;
-    fs::write(store.dir.join(&entry.digest), "changed")?;
+    fs::write(store.file(&entry), "changed")?;
     assert!(store.restore(&review).is_err());
     assert!(!path.exists());
     let mut invalid = entry;
     invalid.path = path.parent().unwrap().join("../outside");
-    let index = store.dir.join("entries.json");
+    let index = index(&store, &path);
+    let other = path.with_file_name("other.txt");
     fs::write(&index, serde_json::to_vec(&[&invalid])?)?;
-    assert!(store.list().is_err());
-    invalid.path = path;
+    assert!(store.entries(&path).is_err());
+    invalid.path.clone_from(&path);
     invalid.digest = "../outside".into();
     fs::write(index, serde_json::to_vec(&[&invalid])?)?;
-    assert!(store.list().is_err());
+    assert!(store.entries(&path).is_err());
+    assert!(store.record(&path, &[(Event::Saved, "new")]).is_err());
+    // It does not hide the entries of others.
+    store.record(&other, &[(Event::Saved, "value")])?;
+    assert_eq!(store.list()?.len(), 1);
     Ok(())
 }
 
@@ -265,15 +296,17 @@ fn consecutive_equal_versions_are_collapsed_and_old_blobs_are_pruned() -> Result
         store.record(&path, &[(Event::Saved, &data), (Event::Saved, &data)])?;
     }
     assert_eq!(store.list()?.len(), PER_FILE);
-    assert_eq!(fs::read_dir(&store.dir)?.count(), PER_FILE + 1);
-    for n in 0..MAX_ENTRIES {
-        store.record(
-            &path.with_file_name(n.to_string()),
-            &[(Event::Saved, "data")],
-        )?;
+    assert_eq!(stored(&store)?, PER_FILE + 1);
+    // Many other files have the same index.
+    let entry = store.list()?.remove(0);
+    let mut others = vec![entry; MAX_ENTRIES];
+    for (n, entry) in others.iter_mut().enumerate() {
+        entry.path = path.with_file_name(n.to_string());
     }
-    assert_eq!(store.list()?.len(), MAX_ENTRIES);
-    assert_eq!(fs::read_dir(store.dir)?.count(), MAX_ENTRIES + 1);
+    fs::write(index(&store, &path), serde_json::to_vec(&others)?)?;
+    store.record(&path, &[(Event::Saved, "data")])?;
+    let rows = store.list()?;
+    assert_eq!((rows.len(), &rows[0].path), (MAX_ENTRIES, &path));
     Ok(())
 }
 
@@ -341,10 +374,10 @@ fn rename_and_folder_move_keep_private_blobs_original_names_and_exact_restore() 
     store.restore(&review)?;
     assert_eq!(fs::read_to_string(&target)?, original);
     assert_eq!(store.list()?.len(), 2);
-    assert_eq!(fs::read_dir(&store.dir)?.count(), 3);
+    assert_eq!(stored(&store)?, 3);
     assert!(!folder.exists() && !source.exists());
-    store.clear(&store, &entries)?;
-    assert_eq!(fs::read_dir(&store.dir)?.count(), 0);
+    store.clear(&store.all()?)?;
+    assert_eq!(stored(&store)?, 0);
     Ok(())
 }
 
@@ -419,7 +452,7 @@ fn stale_plans_unrelated_bytes_and_changed_exclusions_leave_original_entries() -
             .is_none()
     );
     let plan = prepare()?;
-    store.record(&source.with_file_name("other"), &[(Event::Saved, "other")])?;
+    store.record(&dest, &[(Event::Deleted, "other")])?;
     let entries = store.list()?;
     fs::rename(&source, &dest)?;
     assert!(store.finish_moves(plan, |_, _| true).is_err());
@@ -453,12 +486,12 @@ fn missing_versions_stay_put_and_retargeted_backups_must_be_valid() -> Result<()
         ],
     )?;
     let before = store.list()?;
-    fs::remove_file(store.dir.join(before[2].blob()))?;
+    fs::remove_file(store.file(&before[2]))?;
     assert_eq!(follow(&store, &source, &dest)?, 1);
     let rows = store.list()?;
     assert_eq!(rows[2], before[2]);
     let (review, _, _) = store.review(rows[1].clone())?;
-    let backup = store.dir.join(rows[0].blob());
+    let backup = store.file(&rows[0]);
     fs::write(&backup, "corrupted")?;
     assert!(store.restore(&review).is_err());
     assert_eq!(fs::read_to_string(&dest)?, "live");
@@ -477,21 +510,21 @@ fn origin_metadata_and_restore_target_are_independently_validated() -> Result<()
     store.record(&source, &[(Event::Saved, "old")])?;
     assert_eq!(follow(&store, &source, &dest)?, 0);
     let mut raw = serde_json::to_value(store.list()?)?;
-    let index = store.dir.join("entries.json");
+    let index = index(&store, &dest);
     raw[0]["path"] = serde_json::json!(source.with_file_name("other.txt"));
     fs::write(&index, serde_json::to_vec(&raw)?)?;
     assert!(store.review(store.list()?.remove(0)).is_err());
     raw[0]["path"] = serde_json::json!(dest);
     raw[0]["moved"]["paths"] = serde_json::json!([]);
     fs::write(&index, serde_json::to_vec(&raw)?)?;
-    assert!(store.list().is_err());
+    assert!(store.entries(&dest).is_err());
     raw[0]["moved"]["paths"] = serde_json::json!([source.with_file_name(".env")]);
     fs::write(&index, serde_json::to_vec(&raw)?)?;
-    assert!(store.list().is_err());
+    assert!(store.entries(&dest)?.is_empty() && store.list()?.is_empty());
     raw[0]["moved"]["paths"] = serde_json::json!([source]);
     raw[0]["moved"]["blob"] = serde_json::json!("../escape");
     fs::write(&index, serde_json::to_vec(&raw)?)?;
-    assert!(store.list().is_err());
+    assert!(store.entries(&dest).is_err());
     assert_eq!(fs::read_to_string(&dest)?, "old");
     Ok(())
 }
@@ -512,8 +545,8 @@ fn pruning_a_reused_old_name_keeps_snapshots_shared_by_moved_versions() -> Resul
     }
     assert_eq!(store.contents(&moved)?, "same");
     assert_eq!(store.list()?.len(), PER_FILE + 1);
-    store.clear(&store, &store.list()?)?;
-    assert_eq!(fs::read_dir(store.dir)?.count(), 0);
+    store.clear(&store.all()?)?;
+    assert_eq!(stored(&store)?, 0);
     Ok(())
 }
 
@@ -571,7 +604,7 @@ fn workspace_edit_swaps_keep_each_files_versions_and_inverse_names() -> Result<(
             &[(Event::BeforeSave, "previous"), (Event::Saved, text)],
         )?;
     }
-    let before = store.list()?;
+    let before = sorted(&store)?;
     assert_eq!(before.len(), 2 * PER_FILE);
     let expected = before
         .iter()
@@ -590,7 +623,7 @@ fn workspace_edit_swaps_keep_each_files_versions_and_inverse_names() -> Result<(
         let moves = store.plan_resource_moves(&plan, |_| true)?.unwrap();
         plan.commit()?;
         assert_eq!(store.finish_moves(moves, |_, _| true)?, 0);
-        let rows = store.list()?;
+        let rows = sorted(&store)?;
         assert_eq!(rows.len(), before.len());
         for (i, (old, new)) in before.iter().zip(&rows).enumerate() {
             let dest = if inverse {
@@ -649,10 +682,14 @@ fn workspace_edit_folder_history_checks_eligibility_and_drops_failed_moves() -> 
     plan.commit()?;
     assert_eq!(store.finish_moves(pending, |_, _| true)?, 0);
     let after = store.list()?;
-    assert_eq!(after[..2], before[..2]);
-    assert_eq!(after[2].path, dest.join("nested/text.txt"));
-    assert_eq!(store.contents(&after[2])?, "before");
-    assert_eq!(after[2].blob(), before[2].blob());
+    let moved = store.entries(&dest.join("nested/text.txt"))?.remove(0);
+    assert_eq!(store.contents(&moved)?, "before");
+    for old in &before {
+        match after.iter().find(|new| new.blob() == old.blob()) {
+            Some(new) if old.path == tracked => assert_eq!(new, &moved),
+            new => assert_eq!(new, Some(old)),
+        }
+    }
     Ok(())
 }
 
@@ -737,7 +774,7 @@ fn entries_can_be_named_renamed_and_deleted_one_by_one() -> Result<()> {
     assert_eq!(store.contents(&renamed)?, "one");
     assert_eq!(store.delete(&rows[1..2])?, 0);
     assert_eq!(store.delete(&rows)?, 2);
-    assert_eq!(fs::read_dir(&store.dir)?.count(), 0);
+    assert_eq!(stored(&store)?, 0);
     assert_eq!(fs::read_to_string(path)?, "one");
     Ok(())
 }
@@ -757,7 +794,7 @@ fn quick_saves_become_one_entry_but_texts_from_before_a_change_stay() -> Result<
         rows.iter().map(|row| store.contents(row)).collect()
     };
     assert_eq!(texts()?, ["abc", "disk"]);
-    assert_eq!(fs::read_dir(&store.dir)?.count(), 3);
+    assert_eq!(stored(&store)?, 3);
     // Another program changed the file between two saves.
     save("outside", "abcd")?;
     assert_eq!(texts()?, ["abcd", "outside", "abc", "disk"]);
@@ -789,7 +826,7 @@ fn limits_apply_to_the_saved_file_only() -> Result<()> {
     store.record(&path, &[(Event::Saved, "none")])?;
     assert!(store.entries(&path)?.is_empty());
     assert_eq!(store.list()?.len(), 5);
-    assert_eq!(fs::read_dir(&store.dir)?.count(), 6);
+    assert_eq!(stored(&store)?, 6);
     Ok(())
 }
 
@@ -823,7 +860,7 @@ fn moved_files_tell_where_they_were() -> Result<()> {
     // Back to a place where it was before.
     let rows = step(&moved, &renamed)?;
     assert_eq!((rows.len(), rows[0].event), (5, Event::Moved));
-    assert_eq!(fs::read_dir(&store.dir)?.count(), 3);
+    assert_eq!(stored(&store)?, 3);
     assert_eq!(store.contents(&rows[4])?, "old");
     assert!(store.mark_moves(&[(moved, renamed.clone())], |_| 2).is_ok());
     assert_eq!(store.entries(&renamed)?.len(), 2);
@@ -835,9 +872,9 @@ fn a_file_can_be_restored_after_its_folder_is_gone() -> Result<()> {
     let (_temp, store, path) = fixture()?;
     let folder = path.with_file_name("folder");
     let file = folder.join("notes.txt");
-    fs::create_dir(&folder)?;
+    store.record(&file, &[(Event::Saved, "never there")])?;
+    assert!(store.entries(&file)?.is_empty());
     store.record(&file, &[(Event::Deleted, "kept")])?;
-    fs::remove_dir(&folder)?;
     let entry = store.entries(&file)?.remove(0);
     assert_eq!(store.contents(&entry)?, "kept");
     // Something else has the name of the folder.
@@ -943,5 +980,85 @@ fn a_file_that_was_deleted_here_is_not_looked_for() -> Result<()> {
     assert_eq!(store.lost()?.len(), 1);
     store.record(&path, &[(Event::Deleted, "last")])?;
     assert!(store.lost()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn files_outside_of_all_folders_are_kept_and_shown_in_every_window() -> Result<()> {
+    let (_temp, mut store, path) = fixture()?;
+    let outside = path.parent().unwrap().with_file_name("outside.txt");
+    store.record(&path, &[(Event::Saved, "in")])?;
+    store.record(&outside, &[(Event::Saved, "out")])?;
+    for bad in [".ssh/config", "secrets.json", "data/history/00/a"] {
+        let bad = outside.with_file_name(bad);
+        store.record(&bad, &[(Event::Saved, "no")])?;
+    }
+    assert_eq!(store.all()?.len(), 2);
+    let folder = path.with_file_name("empty");
+    fs::create_dir(&folder)?;
+    store.project = Project::single(folder);
+    let rows = store.list()?;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(store.contents(&rows[0])?, "out");
+    // Only a window that has a hidden folder open can say that it is wanted.
+    let hidden = path.with_file_name(".config");
+    fs::create_dir(&hidden)?;
+    let notes = hidden.join("notes.txt");
+    store.project = Project::single(hidden);
+    store.record(&notes, &[(Event::Saved, "hidden")])?;
+    assert!(store.entries(&notes)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn entries_of_a_workspace_come_to_those_of_the_app() -> Result<()> {
+    let (_temp, store, path) = fixture()?;
+    let other = path.with_file_name("other.txt");
+    for text in ["one", "two"] {
+        store.record(&path, &[(Event::Saved, text)])?;
+        store.record(&other, &[(Event::Saved, text)])?;
+    }
+    let before = sorted(&store)?;
+    // As it was once: one folder with everything.
+    let old = store.dir.with_file_name("old.history");
+    fs::create_dir(&old)?;
+    for entry in &before {
+        fs::rename(store.file(entry), old.join(entry.blob()))?;
+    }
+    fs::write(old.join("entries.json"), serde_json::to_vec(&before)?)?;
+    fs::write(old.join(before[3].blob()), "damaged")?;
+    fs::remove_dir_all(&store.dir)?;
+    store.record(&path, &[(Event::Saved, "three")])?;
+    assert_eq!(store.adopt(&old)?, 4);
+    // Only what nobody can use stays there.
+    let left: Vec<_> = fs::read_dir(&old)?.collect::<Result<_, _>>()?;
+    assert_eq!(left.len(), 1);
+    assert_eq!(fs::read(left[0].path())?, b"damaged");
+    let after = sorted(&store)?;
+    assert_eq!((after.len(), &after[1..]), (4, &before[..3]));
+    for entry in &after {
+        store.contents(entry)?;
+    }
+    assert_eq!(store.adopt(&old)?, 0);
+    Ok(())
+}
+
+#[test]
+fn only_one_changes_the_entries_at_a_time() -> Result<()> {
+    let (_temp, store, path) = fixture()?;
+    std::thread::scope(|scope| {
+        for name in ["a", "b", "c", "d"] {
+            let (store, path) = (&store, path.with_file_name(name));
+            scope.spawn(move || {
+                for n in 0..5 {
+                    store
+                        .record(&path, &[(Event::Saved, &format!("{name}{n}"))])
+                        .unwrap();
+                }
+            });
+        }
+    });
+    assert_eq!(store.list()?.len(), 20);
+    assert_eq!(stored(&store)?, 20 + fs::read_dir(&store.dir)?.count() - 1);
     Ok(())
 }

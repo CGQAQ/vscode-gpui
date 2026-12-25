@@ -1105,6 +1105,7 @@ impl Workbench {
     }
 
     fn attach_session(&mut self, mut store: Store, cx: &mut Context<Self>) {
+        self.adopt_history(cx);
         if let Some(current) = &self.session {
             store.monitor = current.monitor.clone();
             self.session = Some(Arc::new(store));

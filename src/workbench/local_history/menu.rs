@@ -404,7 +404,7 @@ impl Workbench {
         if files.is_empty() {
             return self.message(
                 "info",
-                "No local history yet. Save a workspace text file to record an entry.",
+                "No local history yet. Save a text file to record an entry.",
                 cx,
             );
         }
@@ -523,10 +523,6 @@ impl Workbench {
                 entries.len()
             ),
         };
-        let store = match self.workspace_history() {
-            Ok(store) => store,
-            Err(err) => return self.message("warn", err.to_string(), cx),
-        };
         let confirm = w.ask(
             PromptLevel::Warning,
             &question,
@@ -539,13 +535,8 @@ impl Workbench {
                 return;
             }
             let _ = this.update_here(cx, |app, w, cx| {
-                let result = app.workspace_history().and_then(|current| {
-                    ensure!(
-                        current.belongs_to(&store),
-                        "Workspace changed. Review again."
-                    );
-                    current.delete(&entries)
-                });
+                let result =
+                    Store::new(&app.workspace.project).and_then(|store| store.delete(&entries));
                 if let Err(err) = result {
                     app.message("warn", err.to_string(), cx);
                 }

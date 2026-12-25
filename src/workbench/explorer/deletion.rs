@@ -396,6 +396,7 @@ impl Workbench {
                 for (item, snapshot) in items.iter().zip(snapshots) {
                     app.history_deleted(&item.path, snapshot);
                 }
+                app.folders_deleted(kept.iter().flatten(), cx);
                 app.forget_deleted(&items, lost, w, cx);
                 let mut origin = origin;
                 let is_new = matches!(origin, Origin::User);

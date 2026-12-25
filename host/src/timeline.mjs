@@ -13,7 +13,7 @@ const clean = (text, size) => typeof text === 'string' ? text.replace(/[\x00-\x1
 
 // File and workspace providers can share an id. Keep their cursors, caches,
 // cancellation and actions independent. Commands never cross the native pipe.
-export function createTimeline({ ext, send, activate, execute, dispatch, log, menus }) {
+export function createTimeline({ ext, send, activate, execute, read, dispatch, log, menus }) {
   const files = new Map(), workspace = new Map();
   let current, sequence = 0, timer, excluded = new Set();
   function publish() {
@@ -161,6 +161,20 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log, me
       !state.refreshing && current?.sources.get(state.provider.id) === state && state.entries.get(handle) === pair[i]);
     dispatch(execute('vscode.diff', [...pair.map(entry => entry.resource), title], valid));
   }
+  // The text of one row, for a comparison with a row that only the window knows.
+  async function text(key) {
+    const { id } = current;
+    const entry = [...current.sources.values()].flatMap(state => state.refreshing ? [] : [...state.entries.values()])
+      .find(entry => entry.data.key === key);
+    if (!entry?.resource) return;
+    const { resource, data } = entry;
+    const reply = { type: 'timelineText', id, key, uri: resource.toString(), name: basename(resource), label: data.label };
+    try {
+      send({ ...reply, ...await read(resource) });
+    } catch (error) {
+      send({ ...reply, error: String(error?.message ?? error) });
+    }
+  }
   function clear() {
     clearTimeout(timer);
     timer = undefined;
@@ -207,6 +221,7 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log, me
       }
       if (op === 'compare') return compare(event.keys);
       if (op === 'exclude') return exclude(event.sources);
+      if (op === 'read') return void text(event.key);
       if (op === 'refresh' || op === 'more') publish();
       for (const [id, state] of current.sources) {
         if (excluded.has(id)) continue;

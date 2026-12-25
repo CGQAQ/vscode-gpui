@@ -17,11 +17,13 @@ use std::{
 use tempfile::NamedTempFile;
 mod found;
 mod moves;
+mod shelf;
 pub(in crate::workbench) use found::Found;
 pub(in crate::workbench) use moves::Moves;
 
 /// What a comparison can show. The setting for the size is smaller.
 const MAX_BYTES: usize = 16 * 1024 * 1024;
+/// Those of the files that share an index.
 const MAX_ENTRIES: usize = 2000;
 const MAX_INDEX: usize = 8 * 1024 * 1024;
 const MAX_NAME: usize = 1000;
@@ -30,7 +32,6 @@ const MAX_NAME: usize = 1000;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Limits {
     pub file: usize,
-    pub total: usize,
     /// Entries of one kind that are this close together become one.
     pub merge: i64,
 }
@@ -39,7 +40,6 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             file: MAX_ENTRIES,
-            total: MAX_ENTRIES,
             merge: 0,
         }
     }
@@ -166,31 +166,62 @@ pub(in crate::workbench) struct Store {
     pub(super) limits: Limits,
 }
 
+/// What an address has below its drive.
+fn below<'a>(drive: &str, address: &'a str) -> Option<&'a str> {
+    let (start, rest) = address.split_at_checked(drive.len())?;
+    start.eq_ignore_ascii_case(drive).then_some(rest)
+}
+
 pub(super) fn excluded(root: &Path, path: &Path, rules: &serde_json::Value) -> bool {
-    let Some(rules) = rules.as_object() else {
+    let Some(rules) = rules.as_object().filter(|rules| !rules.is_empty()) else {
         return false;
     };
-    let mut builder = ignore::gitignore::GitignoreBuilder::new(root);
-    builder.allow_unclosed_class(false);
+    let drive = path.ancestors().last().unwrap_or(root);
+    let mut builders = [root, drive].map(|root| {
+        let mut builder = ignore::gitignore::GitignoreBuilder::new(root);
+        builder.allow_unclosed_class(false);
+        builder
+    });
     for (pattern, enabled) in rules {
         if enabled != true {
             continue;
         }
-        let glob = if pattern.starts_with(['!', '#']) {
+        let is_whole = Path::new(pattern).is_absolute();
+        let glob = if is_whole {
+            let slashes = |text: &str| text.replace('\\', "/");
+            let drive = slashes(&drive.to_string_lossy());
+            let Some(rest) = below(&drive, &slashes(pattern)).map(str::to_owned) else {
+                continue;
+            };
+            format!("/{rest}")
+        } else if pattern.starts_with(['!', '#']) {
             format!("\\{pattern}")
         } else {
             pattern.trim_start_matches("./").to_owned()
         };
-        if builder.add_line(None, &glob).is_err() {
+        if builders[usize::from(is_whole)]
+            .add_line(None, &glob)
+            .is_err()
+        {
             return true;
         }
     }
-    match builder.build() {
+    builders.iter().any(|builder| match builder.build() {
         Ok(matcher) => matcher.matched_path_or_any_parents(path, false).is_ignore(),
         Err(_) => true,
-    }
+    })
 }
 
+/// Folders that are made by programs. Outside of a workspace the name of a
+/// folder says nothing.
+fn is_made(path: &Path) -> bool {
+    path.components().any(|part| {
+        let part = part.as_os_str();
+        part.eq_ignore_ascii_case("node_modules") || part.eq_ignore_ascii_case("target")
+    })
+}
+
+/// Whether nothing in this address looks like a secret.
 fn allowed(path: &Path) -> bool {
     path.to_str()
         .is_some_and(|s| !s.is_empty() && s.len() <= 4096 && !s.chars().any(char::is_control))
@@ -215,7 +246,7 @@ fn allowed(path: &Path) -> bool {
                             | "id_dsa"
                     )
                 )
-                && !matches!(part.as_str(), "node_modules" | "target" | "shadow")
+                && part != "shadow"
                 && ![
                     "secret",
                     "password",
@@ -252,7 +283,18 @@ fn allowed(path: &Path) -> bool {
         })
 }
 
-fn eligible(text: &str) -> bool {
+/// A whole address without ways around it.
+fn is_plain(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .to_str()
+            .is_some_and(|s| s.len() <= 4096 && !s.chars().any(char::is_control))
+        && !path
+            .components()
+            .any(|part| matches!(part, Component::ParentDir | Component::CurDir))
+}
+
+pub(super) fn eligible(text: &str) -> bool {
     text.len() <= MAX_BYTES
         && !text
             .bytes()
@@ -362,16 +404,13 @@ fn read(path: &Path, limit: usize) -> Result<Option<Disk>> {
 }
 
 impl Store {
+    /// All windows share the entries. The folders of this one decide what
+    /// the names in an address mean.
     pub(super) fn new(project: &Project) -> Result<Self> {
-        let dir = workspace::normalize(project.profile()?.with_extension("history"));
-        ensure!(
-            dir.is_absolute()
-                && !project
-                    .folders
-                    .iter()
-                    .any(|f| dir.starts_with(&f.path) || f.path.starts_with(&dir)),
-            "Local history requires application storage outside this workspace"
-        );
+        let first = project.folders.first().map(|folder| &*folder.path);
+        let dir = crate::installed::shared(first)?.join("local-history");
+        let dir = workspace::normalize(dir);
+        ensure!(dir.is_absolute(), "Local history requires a data directory");
         Ok(Self {
             dir,
             project: project.clone(),
@@ -379,40 +418,28 @@ impl Store {
         })
     }
 
-    fn prepare(&self, create: bool) -> Result<bool> {
-        #[cfg_attr(not(unix), allow(unused_mut))]
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        for dir in self.dir.ancestors().collect::<Vec<_>>().into_iter().rev() {
-            match fs::symlink_metadata(dir) {
-                Err(error) if error.kind() == ErrorKind::NotFound => {
-                    if !create {
-                        return Ok(false);
-                    }
-                    builder.create(dir)?;
-                }
-                result => ensure!(result?.is_dir(), "Unsafe local history directory"),
-            }
-        }
-        ensure!(
-            workspace::canonicalize(&self.dir)? == self.dir,
-            "Unsafe local history directory"
-        );
-        #[cfg(unix)]
-        ensure!(
-            std::os::unix::fs::MetadataExt::mode(&self.dir.metadata()?) & 0o077 == 0,
-            "Local history directory must be private"
-        );
-        Ok(true)
-    }
-
     // Former paths can be below a moved directory that no longer exists.
-    // Check their names and workspace membership without following them.
+    // Check their names without following them.
     fn validate_name(&self, path: &Path) -> Result<()> {
-        let root = &self.project.folder(path).context("Outside workspace")?.path;
         ensure!(
-            allowed(path.strip_prefix(root)?) && !self.project.is_root(path),
+            is_plain(path) && !path.starts_with(&self.dir),
+            "File excluded from local history"
+        );
+        let Some(folder) = self.project.folder(path) else {
+            // Nobody chose a folder around it, so every name counts.
+            let names = path
+                .components()
+                .filter(|part| matches!(part, Component::Normal(_)));
+            ensure!(
+                allowed(&names.collect::<PathBuf>()),
+                "File excluded from local history"
+            );
+            return Ok(());
+        };
+        let root = &folder.path;
+        let inside = path.strip_prefix(root)?;
+        ensure!(
+            allowed(inside) && !is_made(inside) && !self.project.is_root(path),
             "File excluded from local history"
         );
         ensure!(
@@ -443,39 +470,19 @@ impl Store {
         Ok(())
     }
 
-    pub(super) fn list(&self) -> Result<Vec<Entry>> {
-        if !self.prepare(false)? {
-            return Ok(vec![]);
-        }
-        let Some(data) = read(&self.dir.join("entries.json"), MAX_INDEX)? else {
-            return Ok(vec![]);
-        };
-        let rows: Vec<Entry> = serde_json::from_str(&data.text)?;
-        ensure!(
-            rows.len() <= MAX_ENTRIES && rows.iter().all(|row| row.valid_in(self)),
-            "Invalid local history index"
-        );
-        Ok(rows)
+    /// Whether this window may show an entry. Another one can have a folder
+    /// that explains a name.
+    fn knows(&self, entry: &Entry) -> bool {
+        entry
+            .locations()
+            .all(|path| self.validate_name(path).is_ok())
     }
 
-    pub(super) fn clear(&self, reviewed: &Self, versions: &[Entry]) -> Result<()> {
-        ensure!(
-            self.dir == reviewed.dir && !versions.is_empty() && self.list()? == versions,
-            "Local history changed. Review the entries again."
-        );
-        // Only clear files referenced by the confirmed, validated index. A
-        // version can occur more than once and share the same immutable blob.
-        let mut removed = HashSet::new();
-        for entry in versions {
-            if removed.insert(entry.blob()) {
-                let blob = self.dir.join(entry.blob());
-                if regular(&blob)?.is_some() {
-                    fs::remove_file(blob)?;
-                }
-            }
-        }
-        fs::remove_file(self.dir.join("entries.json"))?;
-        Ok(())
+    /// The entries of all files, newest first.
+    pub(super) fn list(&self) -> Result<Vec<Entry>> {
+        let mut rows = self.all()?;
+        rows.retain(|row| self.knows(row));
+        Ok(rows)
     }
 
     pub(super) fn record(&self, path: &Path, versions: &[(Event, &str)]) -> Result<()> {
@@ -489,7 +496,12 @@ impl Store {
 
     /// False when this file or text is never kept.
     pub(super) fn add(&self, path: &Path, versions: &[Version]) -> Result<bool> {
-        if self.validate(path).is_err() || versions.iter().any(|v| !eligible(v.text)) {
+        // A deleted file can have lost its folder, too.
+        let place = match versions.iter().all(|v| v.event == Event::Deleted) {
+            true => self.validate_place(path).map(|_| ()),
+            false => self.validate(path),
+        };
+        if place.is_err() || versions.iter().any(|v| !eligible(v.text)) {
             return Ok(false);
         }
         ensure!(
@@ -497,10 +509,8 @@ impl Store {
             "This name is too long or has control characters."
         );
         regular(path)?;
-        self.prepare(true)?;
-        let previous = self.list()?;
-        let mut rows = previous.clone();
-        let mut pending = Vec::new();
+        let turn = self.turn()?;
+        let mut shelf = self.shelf(path, &turn)?;
         let identity = found::identity(path);
         for &Version {
             event,
@@ -509,28 +519,19 @@ impl Store {
         } in versions
         {
             let digest = digest(path, data);
+            let rows = &shelf.rows;
             let last = rows.iter().position(|r| r.path == path);
             let duplicate = last.map(|ix| &rows[ix]).filter(|r| r.digest == digest);
             if let Some(entry) = duplicate {
                 ensure!(entry.matches(data), "Corrupted local history entry");
             }
-            let blob = duplicate.map_or(digest.as_str(), Entry::blob);
-            let file = self.dir.join(blob);
-            if let Some(old) = read(&file, MAX_BYTES)? {
-                ensure!(old.text == data, "Corrupted local history");
-            } else {
-                let mut temp = NamedTempFile::new_in(&self.dir)?;
-                temp.write_all(data.as_bytes())?;
-                crate::long_path::persist_new(temp, &file)?;
-                // Until the index is published, roll back any new snapshots
-                // on error. A repaired blob is already owned by the old index.
-                if !previous.iter().any(|entry| entry.blob() == blob) {
-                    pending.push(tempfile::TempPath::try_from_path(file)?);
-                }
-            }
+            let is_same = duplicate.is_some();
+            let blob = duplicate.map_or(digest.as_str(), Entry::blob).to_owned();
+            shelf.put(&blob, data)?;
+            let rows = &mut shelf.rows;
             // Even a consecutive duplicate may be the only backup of the
             // file we are about to replace. Verify or repair its blob first.
-            if let Some(ix) = last.filter(|_| duplicate.is_some() && event.plain()) {
+            if let Some(ix) = last.filter(|_| is_same && event.plain()) {
                 rows[ix].file.clone_from(&identity);
                 rows[ix].deleted = event == Event::Deleted;
                 continue;
@@ -560,46 +561,19 @@ impl Store {
                 },
             );
         }
-        if previous == rows {
-            return Ok(true);
-        }
         let mut count = 0;
-        rows.retain(|r| {
+        shelf.rows.retain(|r| {
             count += usize::from(r.path == path);
             r.path != path || count <= self.limits.file
         });
-        rows.truncate(self.limits.total);
-        // A text of this call can be merged or dropped again right away.
-        let kept = rows.iter().map(Entry::blob).collect::<HashSet<_>>();
-        self.write_index(&rows)?;
-        for mut blob in pending {
-            let used = blob.file_name().and_then(|name| name.to_str());
-            if used.is_some_and(|name| kept.contains(name)) {
-                blob.disable_cleanup(true);
-            }
-        }
-        self.sweep(&previous, &rows)?;
+        shelf.save()?;
         Ok(true)
-    }
-
-    /// Remove the texts that no entry uses any more.
-    fn sweep(&self, previous: &[Entry], rows: &[Entry]) -> Result<()> {
-        let mut seen = rows.iter().map(Entry::blob).collect::<HashSet<_>>();
-        for old in previous {
-            if seen.insert(old.blob()) {
-                let file = self.dir.join(old.blob());
-                if regular(&file)?.is_some() {
-                    fs::remove_file(file)?;
-                }
-            }
-        }
-        Ok(())
     }
 
     /// The entries of one file, newest first.
     pub(in crate::workbench) fn entries(&self, path: &Path) -> Result<Vec<Entry>> {
-        let mut rows = self.list()?;
-        rows.retain(|r| r.path == path);
+        let mut rows = self.beside(path)?;
+        rows.retain(|r| r.path == path && self.knows(r));
         rows.sort_by_key(|r| std::cmp::Reverse(r.time));
         rows.truncate(self.limits.file);
         Ok(rows)
@@ -610,52 +584,41 @@ impl Store {
             named(name),
             "This name is too long or has control characters."
         );
-        let mut rows = self.list()?;
-        let row = rows
+        let turn = self.turn()?;
+        let mut shelf = self.shelf(&entry.path, &turn)?;
+        let row = (shelf.rows)
             .iter_mut()
             .find(|r| r.same(entry))
             .context("History entry expired. Choose another.")?;
         row.name = Some(name.to_owned());
         let renamed = row.clone();
-        self.write_index(&rows)?;
+        shelf.save()?;
         Ok(renamed)
     }
 
     /// Delete entries that the user confirmed. Others stay as they are.
     pub(super) fn delete(&self, entries: &[Entry]) -> Result<usize> {
-        let previous = self.list()?;
-        let mut rows = previous.clone();
-        rows.retain(|row| !entries.iter().any(|entry| entry.same(row)));
-        let count = previous.len() - rows.len();
-        if count == 0 {
-            return Ok(0);
+        let mut known = vec![];
+        for entry in entries {
+            if self.beside(&entry.path)?.iter().any(|row| row.same(entry)) {
+                known.push(entry.clone());
+            }
         }
-        if rows.is_empty() {
-            fs::remove_file(self.dir.join("entries.json"))?;
-        } else {
-            self.write_index(&rows)?;
-        }
-        self.sweep(&previous, &rows)?;
-        Ok(count)
+        self.change(&known, vec![])?;
+        Ok(known.len())
     }
 
     /// The text of an entry. Its file and folder may be gone.
     pub(in crate::workbench) fn contents(&self, entry: &Entry) -> Result<String> {
-        self.validate_name(&entry.path)?;
+        let is_there = || {
+            self.beside(&entry.path)
+                .map(|rows| rows.iter().any(|row| row.same(entry)))
+        };
         ensure!(
-            self.list()?.iter().any(|row| row.same(entry)),
+            self.knows(entry) && is_there()?,
             "History entry expired. Choose another."
         );
         self.snapshot(entry)
-    }
-
-    fn write_index(&self, rows: &[Entry]) -> Result<()> {
-        let data = serde_json::to_vec(rows)?;
-        ensure!(data.len() <= MAX_INDEX, "Local history index is full");
-        let mut file = NamedTempFile::new_in(&self.dir)?;
-        file.write_all(&data)?;
-        document::replace(file, &self.dir.join("entries.json"))?;
-        Ok(())
     }
 
     pub(super) fn before_delete(&self, path: &Path, expected: Stamp) -> Option<String> {
@@ -697,21 +660,17 @@ impl Store {
     /// The private file with the text of an entry.
     pub(super) fn location(&self, entry: &Entry) -> Result<PathBuf> {
         self.contents(entry)?;
-        Ok(self.dir.join(entry.blob()))
-    }
-
-    pub(super) fn belongs_to(&self, other: &Self) -> bool {
-        self.dir == other.dir
+        Ok(self.file(entry))
     }
 
     /// The folder of a file can be gone with it. What is left of the way to
-    /// it must be in the workspace, and no link.
+    /// it must be in the same folder of the workspace, and no link.
     fn validate_place(&self, path: &Path) -> Result<PathBuf> {
         self.validate_name(path)?;
         let folder = standing(path)?;
-        let root = &self.project.folder(path).context("Outside workspace")?.path;
+        let root = self.project.folder(path);
         ensure!(
-            folder.starts_with(root)
+            root.is_none_or(|root| folder.starts_with(&root.path))
                 && folder.is_dir()
                 && workspace::canonicalize(folder)? == folder,
             "File directory changed"
@@ -720,7 +679,7 @@ impl Store {
     }
 
     fn snapshot(&self, entry: &Entry) -> Result<String> {
-        let saved = read(&self.dir.join(entry.blob()), MAX_BYTES)?
+        let saved = read(&self.file(entry), MAX_BYTES)?
             .context("Missing history entry")?
             .text;
         ensure!(

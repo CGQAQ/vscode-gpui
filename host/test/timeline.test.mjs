@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
@@ -120,6 +120,17 @@ test('two rows with resources are compared, the older one first', async t => {
   assert.deepEqual([diff.before, diff.after, diff.title],
     ['saved', 'source', `snapshot.txt (Older) ↔ test.js (${items[0].label})`]);
   h.result(diff);
+
+  // The window compares one of them with what only it knows.
+  for (const key of [bare, -1, older]) send('read', { key });
+  const { id, uri, ...text } = await h.next('timelineText');
+  assert.match(uri, /^file:.*\/snapshot\.txt$/);
+  assert.deepEqual(text, { type: 'timelineText', key: older, name: 'snapshot.txt', label: 'Older', text: 'saved', encoding: 'utf8' });
+  rmSync(join(p.root, 'snapshot.txt'));
+  send('read', { key: older });
+  const lost = await h.next('timelineText');
+  assert.equal(lost.text, undefined);
+  assert.match(lost.error, /ENOENT/);
   await h.stop();
 });
 

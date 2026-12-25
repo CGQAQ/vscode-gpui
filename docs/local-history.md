@@ -15,7 +15,7 @@ Open Explorer and click the **Timeline** header. The Timeline lists the entries 
 | **Search and Replace** | The text after a replacement in all files |
 | **File Restored**, **Before Restore** | The text after and before an entry was restored |
 | **File Renamed**, **File Moved** | The text at that time. The tooltip has the former path |
-| **Before Deletion** | The text of a deleted file |
+| **Before Deletion** | The text of a deleted file, also when its folder was deleted |
 
 Another save within 10 seconds replaces the last **File Saved** entry instead of adding one.
 
@@ -36,7 +36,7 @@ Right-click an entry for the other actions:
 | **Rename** | Gives the entry another name. Press **Enter** to keep it or **Escape** to leave the old one |
 | **Delete** | Deletes the entry for good, after a question |
 
-Hold **Ctrl** and click to select several entries. **Delete** then deletes all of them. With two entries, **Compare Selected** shows the older one on the left. This also works for an entry and a commit, for two commits, and for two rows of extensions that have a resource.
+Hold **Ctrl** and click to select several entries. **Delete** then deletes all of them. With two entries, **Compare Selected** shows the older one on the left. This also works with commits and with rows of extensions that have a resource.
 
 ## Use commands
 
@@ -46,7 +46,7 @@ The same actions are in the Command Palette under **Local History**. They work w
 
 **Local History: Create Entry** keeps the saved text of the active file under a name of your choice.
 
-**Local History: Delete All** deletes the entries of all files of this workspace, after a question. The files stay as they are. It also works when local history is off.
+**Local History: Delete All** deletes the entries of all files, after a question. This includes the files of other workspaces. The files stay as they are. It also works when local history is off.
 
 ## Choose what is kept
 
@@ -55,12 +55,21 @@ The same actions are in the Command Palette under **Local History**. They work w
 | `workbench.localHistory.enabled` | `true` | Keeps the text of files that are saved. Existing entries stay when you turn it off |
 | `workbench.localHistory.maxFileSize` | `256` | Leaves out files with more kilobytes |
 | `workbench.localHistory.maxFileEntries` | `50` | Entries for each file. The oldest ones are deleted when there are more |
-| `workbench.localHistory.exclude` | `{}` | Leaves out files that match a pattern, for example `{"**/private/**": true}` |
+| `workbench.localHistory.exclude` | `{}` | Leaves out files that match a pattern, for example `{"**/private/**": true}`. A pattern can begin with a drive or, on macOS and Linux, be a whole path |
 | `workbench.localHistory.mergeWindow` | `10` | Seconds in which another save replaces the last entry |
 
 A folder can have its own values. A workspace can make the size limit smaller and exclude more files, but it cannot undo what your user settings leave out.
 
-Entries are plain text files in the data directory of the app. Each workspace has its own, with up to 2,000 entries. Only a trusted workspace keeps them, and only the first window that has it open. Hidden files, common names of files with secrets, linked files, binary files and text that is not UTF-8 are left out. These rules cannot recognize every secret.
+Entries are plain text files in the folder `local-history` of the data directory. All windows and workspaces share them, so a file has its entries wherever you open it. Entries of a workspace from an older version are moved there when you open that workspace.
+
+These files are left out:
+
+- Hidden files and files with common names for secrets. These rules cannot recognize every secret.
+- Linked files, binary files and text that is not UTF-8.
+- Files in folders called `node_modules` or `target` in the workspace.
+- Files outside of the workspace when one of the folders around them is hidden. Open the folder itself to keep them.
+
+A deleted folder keeps up to 1,000 of its files. It keeps none when it is too large for **Undo** in Explorer, or when `explorer.enableUndo` is off.
 
 ## Files that change their name
 
@@ -77,7 +86,6 @@ A file that you rename in Explorer keeps its entries under the old name when its
 
 ## Differences from VS Code
 
-- Entries belong to a workspace, not to the whole app.
 - **Before Save**, **Before Restore** and **Before Deletion** are additional entries.
-- A deleted folder adds no entries for its files.
-- An entry of local history and a row of an extension cannot be compared with each other.
+- VS Code also keeps hidden files and files whose names look like a secret.
+- Pictures that extensions show in the Timeline can only be compared with each other.

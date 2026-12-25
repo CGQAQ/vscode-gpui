@@ -18,6 +18,14 @@ pub(super) fn launch(root: &Path) -> Launch {
     ] {
         fs::write(base.join(name), text).unwrap();
     }
+    fs::create_dir_all(base.join("parts/deep")).unwrap();
+    for (name, text) in [
+        ("one.txt", "one\n"),
+        ("deep/two.txt", "two\n"),
+        (".env", "KEY=1\n"),
+    ] {
+        fs::write(base.join("parts").join(name), text).unwrap();
+    }
     let extension = root.with_file_name("versions-extension");
     fs::create_dir(&extension).unwrap();
     fs::write(
@@ -348,6 +356,71 @@ pub(super) async fn exercise(
     command(cx, timeline::COMPARE);
     diff!("old.log (Log old) ↔ new.log (Log new)");
 
+    // One of them and an entry. The entry is newer.
+    write!(&base.join("new.log"), "newest\n");
+    rows!["File Saved", "Before Save", "Log new", "Log old"];
+    row(cx, 0, Modifiers::default());
+    row(cx, 3, more);
+    command(cx, timeline::COMPARE);
+    diff!("old.log (Log old) ↔ new.log (File Saved)");
+    view.read_with(cx, |app, _| {
+        let Some(Tab::Diff(diff, _)) = app.front_tab() else {
+            panic!("no comparison");
+        };
+        assert_eq!(diff.both_texts(), ("old\n", "newest\n"));
+    });
+    draw(cx, "local-history-row");
+
+    // A file outside of the workspace.
+    let outside = tempfile::Builder::new()
+        .prefix("outside")
+        .tempdir()
+        .unwrap();
+    let outside = workspace::canonicalize(outside.path()).unwrap();
+    let far = outside.join("far.txt");
+    fs::write(&far, "before\n").unwrap();
+    write!(&far, "after\n");
+    rows!["File Saved", "Before Save"];
+    draw(cx, "local-history-outside");
+
+    // A window that the user doesn't trust keeps and shows entries, too.
+    let trust = |cx: &mut AsyncApp, trusted: bool| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.set_trust(trusted, w, cx))
+            .unwrap();
+        draw(cx, "");
+    };
+    trust(cx, false);
+    rows!["File Saved", "Before Save"];
+    pause(cx).await;
+    write!(&far, "far away\n");
+    rows!["File Saved", "File Saved"];
+    draw(cx, "local-history-restricted");
+    trust(cx, true);
+
+    // The files of a deleted folder, but not what looks like a secret.
+    let parts = base.join("parts");
+    set(cx, "files.enableTrash", json!(false));
+    expect(cx, "Permanently delete “parts”?", "Delete Permanently");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.ask_trash(parts.clone(), w, cx))
+        .unwrap();
+    let kept = |app: &Workbench, name: &str| app.history_texts(&parts.join(name)).unwrap();
+    wait_for!(|app: &Workbench, _: &App| {
+        !parts.exists()
+            && kept(app, "one.txt") == ["one\n"]
+            && kept(app, "deep/two.txt") == ["two\n"]
+    });
+    assert!(view.read_with(cx, |app, _| kept(app, ".env").is_empty()));
+    command(cx, local_history::FIND);
+    wait_for!(|app: &Workbench, _: &App| {
+        ["one.txt", "two.txt", "far.txt"]
+            .iter()
+            .all(|name| app.choices.iter().any(|choice| choice.title == *name))
+    });
+    draw(cx, "local-history-files");
+    key(cx, "escape");
+
     // Everything goes after one more question.
     let all = "Do you want to delete all entries of all files in local history?";
     expect(cx, all, "Cancel");
@@ -360,9 +433,13 @@ pub(super) async fn exercise(
     );
     expect(cx, all, "Delete All");
     command(cx, local_history::CLEAR);
-    wait_for!(|app: &Workbench, _: &App| app.history_texts(&notes).unwrap().is_empty());
+    wait_for!(|app: &Workbench, _: &App| {
+        [&notes, &far]
+            .iter()
+            .all(|path| app.history_texts(path).unwrap().is_empty())
+    });
     assert!(cx.update(|cx| answers::done(cx)));
     println!(
-        "Verified local history in the Timeline and as commands: names, comparisons, contents, restoring, deleting, limits, excluded files and rows of an extension."
+        "Verified local history in the Timeline and as commands: names, comparisons, contents, restoring, deleting, limits, excluded files, rows of an extension, files outside of the workspace, those of a deleted folder and Restricted Mode."
     );
 }

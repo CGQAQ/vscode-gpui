@@ -14,6 +14,16 @@ pub(in crate::workbench) enum Version {
     Commit(Box<Revision>),
     /// What is staged, or the file itself.
     Open(Box<Change>),
+    /// The extension host has read it.
+    Row(Box<host::TimelineText>),
+}
+
+/// A comparison that waits for the text of a row of an extension.
+pub(super) struct Awaited {
+    key: u64,
+    other: Version,
+    /// The other one is on the left.
+    is_newer: bool,
 }
 
 impl Version {
@@ -46,6 +56,7 @@ impl Version {
                 };
                 format!("{} ({what})", name(&change.path))
             }
+            Self::Row(row) => format!("{} ({})", row.name, row.label),
         }
     }
 
@@ -53,7 +64,7 @@ impl Version {
     fn picture(&self) -> anyhow::Result<(String, Option<media::viewer::Source>)> {
         let hidden = "Cannot show this file path.";
         match self {
-            Self::Local(_) => anyhow::bail!("Local history has no pictures."),
+            Self::Local(_) | Self::Row(_) => anyhow::bail!("There is only text."),
             Self::Commit(revision) => {
                 let (_, file) = revision.paths();
                 let uri = commit_uri(&file, &revision.hash).context(hidden)?;
@@ -112,14 +123,8 @@ impl Timeline {
         let (Some(newer), Some(older), None) = (rows.next()?, rows.next()?, rows.next()) else {
             return None;
         };
-        let provider = |row: &Row| match row {
-            Row::Provider(item) => Some(item.comparable),
-            _ => None,
-        };
-        match (provider(older), provider(newer)) {
-            (Some(true), Some(true)) | (None, None) => Some((older, newer)),
-            _ => None,
-        }
+        let has_version = |row: &Row| !matches!(row, Row::Provider(item) if !item.comparable);
+        (has_version(older) && has_version(newer)).then_some((older, newer))
     }
 
     pub fn comparable(&self) -> bool {
@@ -179,21 +184,62 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) || self.timeline_target() != self.timeline.target {
+        if self.timeline_target() != self.timeline.target {
             return;
         }
         let Some((older, newer)) = self.timeline.pair() else {
             let text = "Select two entries of the Timeline to compare them.";
             return self.message("info", text, cx);
         };
-        if let (Row::Provider(older), Row::Provider(newer)) = (older, newer) {
-            let keys = [older.key, newer.key];
-            let id = self.timeline.id;
-            return self.send(json!({"type":"timeline","op":"compare","id":id,"keys":keys}));
+        let id = self.timeline.id;
+        let (key, other, is_newer) = match (older, newer) {
+            (Row::Provider(older), Row::Provider(newer)) => {
+                let keys = [older.key, newer.key];
+                return self.send(json!({"type":"timeline","op":"compare","id":id,"keys":keys}));
+            }
+            (Row::Provider(row), other) => (row.key, Version::of(other), false),
+            (other, Row::Provider(row)) => (row.key, Version::of(other), true),
+            (older, newer) => {
+                if let (Some(older), Some(newer)) = (Version::of(older), Version::of(newer)) {
+                    self.compare_versions([older, newer], false, w, cx);
+                }
+                return;
+            }
+        };
+        if let Some(other) = other {
+            self.timeline.awaited = Some(Awaited {
+                key,
+                other,
+                is_newer,
+            });
+            self.send(json!({"type":"timeline","op":"read","id":id,"key":key}));
         }
-        if let (Some(older), Some(newer)) = (Version::of(older), Version::of(newer)) {
-            self.compare_versions([older, newer], false, w, cx);
+    }
+
+    /// The text of a row of an extension came.
+    pub(in crate::workbench) fn compare_with_row(
+        &mut self,
+        row: host::TimelineText,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let awaited = &mut self.timeline.awaited;
+        let is_awaited = |awaited: &mut Awaited| awaited.key == row.key;
+        let Some(awaited) = awaited
+            .take_if(is_awaited)
+            .filter(|_| self.timeline.id == row.id)
+        else {
+            return;
+        };
+        if let Some(error) = &row.error {
+            return self.message("error", format!("{} • {error}", row.name), cx);
         }
+        let row = Version::Row(Box::new(row));
+        let versions = match awaited.is_newer {
+            true => [awaited.other, row],
+            false => [row, awaited.other],
+        };
+        self.compare_versions(versions, false, w, cx);
     }
 
     pub(super) fn compare_versions(
@@ -206,8 +252,13 @@ impl Workbench {
         let Some(path) = self.timeline.path().map(Path::to_owned) else {
             return;
         };
-        let is_local = |version: &Version| matches!(version, Version::Local(_));
-        if self.compares_images(&path) && !versions.iter().any(is_local) {
+        // Git doesn't run for a folder that nobody trusts any more.
+        let by_git = |version: &Version| matches!(version, Version::Commit(_) | Version::Open(_));
+        if versions.iter().any(by_git) && !self.require_trust(cx) {
+            return;
+        }
+        let is_text = |version: &Version| !by_git(version);
+        if self.compares_images(&path) && !versions.iter().any(is_text) {
             return self.compare_pictures_of(path, versions, short, w, cx);
         }
         let doc = self.index(&path).and_then(|ix| self.tabs[ix].doc());
@@ -216,6 +267,11 @@ impl Workbench {
         let store = self.history_for(&path).ok();
         let fallback = self.comparison_encoding(&path);
         let rules = self.diff_rules(&path);
+        let encoding = match &versions[1] {
+            Version::Row(row) => row.encoding.as_deref(),
+            _ => None,
+        };
+        let encoding = encoding.and_then(document::TextEncoding::parse);
         let id = self.timeline.id;
         let read = move |version: Version| -> anyhow::Result<Side> {
             let title = version.title(short);
@@ -241,6 +297,12 @@ impl Workbench {
                         shown: None,
                     })
                 }
+                Version::Row(row) => Ok(Side {
+                    uri: row.uri,
+                    title,
+                    text: local_history::plain(&row.text),
+                    shown: None,
+                }),
                 Version::Open(change) => {
                     let unsaved = unsaved.clone().filter(|_| !change.staged);
                     let named = source_control::named(&change);
@@ -264,12 +326,13 @@ impl Workbench {
         cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
             let _ = this.update_here(cx, |app, w, cx| {
-                if app.timeline.id != id || !app.trust.trusted {
+                if app.timeline.id != id {
                     return;
                 }
                 match result {
                     Ok((title, older, newer, shown, prepared)) => {
                         let mut editor = diff::DiffEditor::new(title, older, newer, prepared);
+                        editor.encoding = encoding.unwrap_or(editor.encoding);
                         editor.history = shown.map(Rc::new);
                         editor.timeline_path = Some(path);
                         app.show_diff(editor, Default::default(), w, cx);

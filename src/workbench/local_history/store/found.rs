@@ -72,9 +72,9 @@ impl Store {
             if !seen.insert(entry.path.clone())
                 || entry.deleted
                 || entry.event == Event::Deleted
-                || !is_gone(&entry.path)
                 // A drive can be away for a while.
                 || !(self.project.folder(&entry.path)).is_some_and(|root| root.path.is_dir())
+                || !is_gone(&entry.path)
             {
                 continue;
             }
@@ -129,7 +129,8 @@ impl Store {
             for entry in entries.flatten() {
                 let path = entry.path();
                 let Ok(meta) = entry.metadata() else { continue };
-                if meta.is_symlink() || !allowed(Path::new(&entry.file_name())) {
+                let name = entry.file_name();
+                if meta.is_symlink() || !allowed(name.as_ref()) || is_made(name.as_ref()) {
                     continue;
                 }
                 count += 1;
@@ -187,12 +188,12 @@ impl Store {
         found: &[Found],
         enabled: impl Fn(&Path) -> bool,
     ) -> Result<Option<Moves>> {
-        let previous = self.list()?;
+        let known = self.of_files(found.iter().map(|found| &*found.from))?;
         let can_go = |found: &&Found| {
             enabled(&found.from)
                 && enabled(&found.to)
                 && is_gone(&found.from)
-                && previous.iter().any(|entry| entry.path == found.from)
+                && known.iter().any(|entry| entry.path == found.from)
         };
         let mut files = HashMap::new();
         for found in found.iter().filter(can_go) {
@@ -203,9 +204,11 @@ impl Store {
             }
         }
         let same = found.iter().filter(|found| found.same);
-        Ok((!files.is_empty()).then(|| Moves {
-            dir: self.dir.clone(),
-            previous,
+        if files.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Moves {
+            previous: self.touched(&files)?,
             files,
             reused: HashSet::new(),
             same: same.map(|found| found.from.clone()).collect(),

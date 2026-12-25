@@ -188,6 +188,7 @@ impl Workbench {
     ) {
         let path = &plan.items[0].path;
         self.history_deleted(path, snapshot);
+        self.folders_deleted(&kept, cx);
         for (file, text) in plan.lost {
             if let Some(ix) = self.index(&file)
                 && let Some(doc) = self.tabs[ix].doc()

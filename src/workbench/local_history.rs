@@ -1,5 +1,6 @@
 //! Native, opt-out history for text saves, file moves and individual deletions.
 //! Keep both sides of a comparison private until the user commits a restore.
+mod deleted;
 mod look;
 mod menu;
 mod open;
@@ -77,25 +78,33 @@ impl Entry {
 }
 
 impl Workbench {
-    fn workspace_history(&self) -> Result<Store> {
-        ensure!(
-            self.trust.trusted,
-            "Local history requires a trusted workspace."
-        );
-        self.check_folder_change()?;
-        ensure!(
-            self.session.is_some(),
-            "This window does not own the workspace session."
-        );
-        Store::new(&self.workspace.project)
-    }
-
     fn history_store(&self) -> Result<Store> {
         ensure!(
             self.settings.user["workbench.localHistory.enabled"] != false,
             "Local history is disabled in user settings."
         );
-        self.workspace_history()
+        Store::new(&self.workspace.project)
+    }
+
+    /// Each workspace had entries of its own once. Bring them to the others.
+    pub(super) fn adopt_history(&self, cx: &mut Context<Self>) {
+        let project = &self.workspace.project;
+        let (Ok(store), Ok(old)) = (Store::new(project), project.profile()) else {
+            return;
+        };
+        let adopt = cx.background_spawn(async move { store.adopt(&old.with_extension("history")) });
+        cx.spawn(async move |this, cx| {
+            let result = adopt.await;
+            let _ = this.update(cx, |app, cx| match result {
+                Ok(0) => {}
+                Ok(_) => {
+                    app.history_changed();
+                    cx.notify();
+                }
+                Err(err) => app.log(format!("Could not take over local history. {err}")),
+            });
+        })
+        .detach();
     }
 
     /// The store with the limits for one file.
@@ -114,7 +123,6 @@ impl Workbench {
         Limits {
             file: number("workbench.localHistory.maxFileEntries", 50.) as usize,
             merge: (window * 1000.) as i64,
-            ..Default::default()
         }
     }
 
@@ -126,16 +134,17 @@ impl Workbench {
 
     // Deleting previously recorded versions must still work after opting out.
     pub(super) fn clear_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let (versions, store) = match self.workspace_history().and_then(|s| Ok((s.list()?, s))) {
-            Ok(snapshot) => snapshot,
+        let every = |app: &Self| Store::new(&app.workspace.project).and_then(|store| store.all());
+        let entries = match every(self) {
+            Ok(entries) => entries,
             Err(err) => return self.message("warn", err.to_string(), cx),
         };
-        if versions.is_empty() {
-            return self.message("info", "This workspace has no local history.", cx);
+        if entries.is_empty() {
+            return self.message("info", "There is no local history.", cx);
         }
         let detail = format!(
-            "This action is irreversible!\n{} entries of this workspace are deleted. The files stay as they are.",
-            versions.len()
+            "This action is irreversible!\n{} entries of all workspaces are deleted. The files stay as they are.",
+            entries.len()
         );
         let confirm = w.ask(
             PromptLevel::Warning,
@@ -149,16 +158,15 @@ impl Workbench {
                 return;
             }
             let _ = this.update_here(cx, |app, w, cx| {
-                let result = app
-                    .workspace_history()
-                    .and_then(|current| current.clear(&store, &versions));
+                let result =
+                    Store::new(&app.workspace.project).and_then(|store| store.clear(&entries));
                 if let Err(err) = result {
                     return app.message("warn", err.to_string(), cx);
                 }
                 app.local_history.compared = None;
                 app.history_changed();
                 app.close_history(w, cx);
-                app.message("info", "Deleted local history for this workspace.", cx);
+                app.message("info", "Deleted local history.", cx);
             });
         })
         .detach();
@@ -182,7 +190,10 @@ impl Workbench {
     }
 
     fn history_enabled(&self, path: &Path) -> bool {
-        let Some(folder) = self.workspace.project.folder(path) else {
+        let folder = self.workspace.project.folder(path);
+        // Outside of all folders a pattern starts at the drive.
+        let Some(root) = (folder.map(|folder| &*folder.path)).or_else(|| path.ancestors().last())
+        else {
             return false;
         };
         let key = "workbench.localHistory.exclude";
@@ -191,7 +202,7 @@ impl Workbench {
             .settings
             .at(Some(path), "workbench.localHistory.enabled", "")
             != false;
-        on && !store::excluded(&folder.path, path, &rules)
+        on && !store::excluded(root, path, &rules)
     }
 
     fn history_size_allowed(&self, path: &Path, size: usize) -> bool {

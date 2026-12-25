@@ -16,7 +16,7 @@ export function timelineMenus(scope, menus, workspaceProviders) {
   function context() {
     const multi = selection.length > 1;
     const double = selection.length === 2;
-    const comparable = double && selection.every(key => entries.get(key)?.resource);
+    const comparable = double && selection.every(key => key === null || entries.get(key)?.resource);
     const selected = new Set(selection);
     const base = {
       view: 'timeline', timelineFocused: focused, focusedView: focused ? 'timeline' : undefined,

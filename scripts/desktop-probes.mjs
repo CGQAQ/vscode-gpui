@@ -952,7 +952,7 @@ export const probes = [
   ['recovery', 'MOVED_HISTORY', 'smoke/moved_history.rs',
     'Verified that local history follows files which other programs renamed, moved or wrote again, that two equal files keep it where it was, and that a deleted file returns with its folder.'],
   ['recovery', 'LOCAL_HISTORY', 'smoke/local_history.rs',
-    'Verified local history in the Timeline and as commands: names, comparisons, contents, restoring, deleting, limits, excluded files and rows of an extension.'],
+    'Verified local history in the Timeline and as commands: names, comparisons, contents, restoring, deleting, limits, excluded files, rows of an extension, files outside of the workspace, those of a deleted folder and Restricted Mode.'],
   ['recovery', 'WAIT', 'smoke/wait.rs',
     'Verified --wait file, linked split, goto, diff, window close and failure using private launcher pipes.'],
   ['recovery', 'MERGE_CLI', 'smoke/wait.rs',

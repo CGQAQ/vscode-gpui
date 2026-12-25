@@ -62,11 +62,16 @@ pub(super) struct Timeline {
     target: Option<Target>,
     id: u64,
     host: bool,
+    /// Git only tells about folders that the user trusts.
+    trusted: bool,
     git_task: Option<Task<()>>,
     /// Whether commits have the date when somebody wrote them.
     authored: bool,
     /// What another entry can be compared with, and its file.
     pub chosen: Option<(PathBuf, compare::Version)>,
+    /// What a row of an extension is compared with as soon as its text is
+    /// there.
+    awaited: Option<compare::Awaited>,
     /// Which local entries are shown, or being read.
     local: Option<u64>,
     local_task: Option<Task<()>>,
@@ -105,10 +110,12 @@ impl Timeline {
             target: None,
             id: 0,
             host: false,
+            trusted: false,
             version: 0,
             git_task: None,
             authored: false,
             chosen: None,
+            awaited: None,
             local: None,
             local_task: None,
             limit: PAGE,
@@ -227,7 +234,7 @@ impl Timeline {
 
 impl Workbench {
     fn timeline_target(&self) -> Option<Target> {
-        if !self.section_open(Section::Timeline) || !self.trust.trusted {
+        if !self.section_open(Section::Timeline) {
             return None;
         }
         if let Some(target) = &self.timeline.pinned {
@@ -244,9 +251,9 @@ impl Workbench {
 
     pub(super) fn sync_timeline(&mut self, cx: &mut Context<Self>) {
         let target = self.timeline_target();
-        let host = self.host.is_some();
+        let (host, trusted) = (self.host.is_some(), self.trust.trusted);
         let state = &mut self.timeline;
-        let is_same = state.target == target && state.host == host;
+        let is_same = state.target == target && state.host == host && state.trusted == trusted;
         if is_same {
             self.sync_open_changes();
             if self.timeline.authored != self.shows_authored() {
@@ -264,6 +271,7 @@ impl Workbench {
         state.id += 1;
         state.version += 1;
         state.host = host;
+        state.trusted = trusted;
         state.target = target;
         state.rows.clear();
         state.waiting.clear();
@@ -338,7 +346,7 @@ impl Workbench {
         if self.workspace.project.folder(&path).is_none() && self.repository_of(&path).is_none() {
             return;
         }
-        if !self.require_trust(cx) {
+        if !self.trust.trusted || !self.require_trust(cx) {
             return;
         }
         let root = self.repository_of(&path).map(Path::to_owned);
@@ -388,9 +396,6 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) {
-            return;
-        }
         match id {
             "files.openTimeline" => self.timeline.pinned = path.map(Target::File),
             "timeline.showWorkspaceTimeline" => self.timeline.pinned = Some(Target::Workspace),

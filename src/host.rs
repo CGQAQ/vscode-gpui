@@ -1794,6 +1794,21 @@ pub struct TimelineItem {
     pub comparable: bool,
 }
 
+/// What a row of an extension stands for.
+#[derive(Clone, Debug, Deserialize)]
+pub struct TimelineText {
+    pub id: u64,
+    pub key: u64,
+    pub uri: String,
+    pub name: String,
+    pub label: String,
+    #[serde(default)]
+    pub text: String,
+    pub encoding: Option<String>,
+    /// Why there is no text.
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct LanguageStatusItem {
     pub id: String,
@@ -1947,6 +1962,7 @@ pub enum Event {
         id: u64,
         menus: Box<TimelineMenus>,
     },
+    TimelineText(Box<TimelineText>),
     FileDecorationProviders {
         enabled: bool,
     },

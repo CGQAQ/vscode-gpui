@@ -134,6 +134,11 @@ pub fn for_git(root: &Path) -> Result<PathBuf> {
     Ok(data_for(root)?.join("git"))
 }
 
+/// What all windows share.
+pub fn shared(root: Option<&Path>) -> Result<PathBuf> {
+    root.map_or_else(data, data_for)
+}
+
 /// Workflows have a folder of their own.
 pub(crate) fn data_for(_root: &Path) -> Result<PathBuf> {
     #[cfg(feature = "smoke")]

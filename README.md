@@ -480,7 +480,7 @@ User shortcuts can override native and extension bindings. Use a leading minus o
 
 Each save keeps the text of the file. The **Timeline** in Explorer lists these entries. Click one to compare it with the file, or right-click it to read, restore, rename or delete it. **Local History: Find Entry to Restore...** also finds the entries of deleted files.
 
-Entries stay on your computer as plain text. Up to 50 for each file and 2,000 for each workspace are kept, from files with up to 256 KB. Set `workbench.localHistory.exclude` to leave files out or `workbench.localHistory.enabled` to `false` to stop. **Local History: Delete All** deletes the entries of this workspace. See [Local history](docs/local-history.md) for all actions, settings and what is left out.
+Entries stay on your computer as plain text. Every workspace shows them. Up to 50 for each file are kept, from files with up to 256 KB. Set `workbench.localHistory.exclude` to leave files out or `workbench.localHistory.enabled` to `false` to stop. **Local History: Delete All** deletes the entries of all workspaces. See [Local history](docs/local-history.md) for all actions, settings and what is left out.
 
 ## Save automatically
 

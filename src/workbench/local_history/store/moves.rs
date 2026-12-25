@@ -41,21 +41,9 @@ impl Entry {
         }
     }
 
-    pub(super) fn valid_in(&self, store: &Store) -> bool {
-        let hash = |s: &str| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit());
-        hash(&self.digest)
-            && hash(self.blob())
-            && self.name.as_deref().is_none_or(named)
-            && self
-                .moved
-                .as_ref()
-                .is_none_or(|o| (1..=MAX_ORIGINS).contains(&o.paths.len()))
-            && self.locations().all(|path| {
-                store
-                    .project
-                    .folder(path)
-                    .is_some_and(|f| path.strip_prefix(&f.path).is_ok_and(allowed))
-            })
+    pub(super) fn has_valid_origin(&self) -> bool {
+        let origin = self.moved.as_ref();
+        origin.is_none_or(|o| (1..=MAX_ORIGINS).contains(&o.paths.len()))
     }
 
     // Recheck the original blob and its current restore destination independently.
@@ -86,7 +74,6 @@ impl Entry {
 }
 
 pub(in crate::workbench) struct Moves {
-    pub(super) dir: PathBuf,
     pub(super) previous: Vec<Entry>,
     pub(super) files: HashMap<PathBuf, (PathBuf, Stamp)>,
     pub(super) reused: HashSet<PathBuf>,
@@ -111,18 +98,18 @@ impl Store {
         pairs: &[(PathBuf, PathBuf)],
         limit: impl Fn(&Path) -> usize,
     ) -> Result<()> {
-        let previous = self.list()?;
-        let mut rows = previous.clone();
         let time = jiff::Timestamp::now().as_millisecond();
         for (from, to) in pairs {
             let Ok(Some(current)) = read(to, MAX_BYTES) else {
                 continue;
             };
             let digest = digest(to, &current.text);
+            let turn = self.turn()?;
+            let mut shelf = self.shelf(to, &turn)?;
             // The text is there already, so this needs no new one.
-            let Some(row) = previous
-                .iter()
+            let Some(row) = (shelf.rows.iter())
                 .find(|row| &row.path == to && row.digest == digest && row.former().contains(from))
+                .cloned()
             else {
                 continue;
             };
@@ -131,35 +118,51 @@ impl Store {
             } else {
                 Event::Moved
             };
-            rows.insert(
+            shelf.rows.insert(
                 0,
                 Entry {
                     time,
                     event,
                     name: None,
                     note: Some(from.display().to_string()),
-                    ..row.clone()
+                    ..row
                 },
             );
+            let (mut count, most) = (0, limit(to));
+            shelf.rows.retain(|row| {
+                count += usize::from(&row.path == to);
+                &row.path != to || count <= most
+            });
+            shelf.save()?;
         }
-        if rows == previous {
-            return Ok(());
-        }
-        let mut counts = HashMap::new();
-        rows.retain(|row| {
-            if !pairs.iter().any(|(_, to)| &row.path == to) {
-                return true;
-            }
-            let count = counts.entry(row.path.clone()).or_insert(0usize);
-            *count += 1;
-            *count <= limit(&row.path)
-        });
-        rows.truncate(self.limits.total);
-        self.write_index(&rows)?;
-        self.sweep(&previous, &rows)
+        Ok(())
     }
 
-    // Inspect only the bounded history index, never enumerate a moved tree.
+    /// The entries of some files, one file after the other.
+    pub(super) fn of_files<'a>(
+        &self,
+        paths: impl IntoIterator<Item = &'a Path>,
+    ) -> Result<Vec<Entry>> {
+        let paths: std::collections::BTreeSet<_> = paths.into_iter().collect();
+        let mut shelves = HashMap::new();
+        let mut rows = vec![];
+        for path in paths {
+            let known = match shelves.entry(self.file_folder(path)) {
+                std::collections::hash_map::Entry::Occupied(known) => known.into_mut(),
+                std::collections::hash_map::Entry::Vacant(new) => new.insert(self.beside(path)?),
+            };
+            let own = known.iter().filter(|row| row.path == path);
+            rows.extend(own.filter(|row| self.knows(row)).cloned());
+        }
+        Ok(rows)
+    }
+
+    /// The entries of files that move, and of the places where they go.
+    pub(super) fn touched(&self, files: &HashMap<PathBuf, (PathBuf, Stamp)>) -> Result<Vec<Entry>> {
+        self.of_files(files.iter().flat_map(|(from, (to, _))| [&**from, &**to]))
+    }
+
+    // Inspect only the index of the history, never enumerate a moved tree.
     // Capture after any extension participant has returned and before the
     // exclusive filesystem rename. A canceled operation drops this plan.
     pub(in crate::workbench) fn plan_moves(
@@ -187,11 +190,14 @@ impl Store {
         if pairs.is_empty() {
             return Ok(None);
         }
-        let previous = self.list()?;
+        let known = match pairs.iter().any(|(from, _)| from.is_dir()) {
+            true => self.list()?,
+            false => self.of_files(pairs.iter().map(|(from, _)| *from))?,
+        };
         let mut files = HashMap::new();
         let mut reused = HashSet::new();
         let mut seen = HashSet::new();
-        for entry in &previous {
+        for entry in &known {
             let path = &entry.path;
             if !seen.insert(path) {
                 continue;
@@ -225,9 +231,11 @@ impl Store {
                 files.insert(path.clone(), (destination, stamp));
             }
         }
-        Ok((!files.is_empty()).then(|| Moves {
-            dir: self.dir.clone(),
-            previous,
+        if files.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Moves {
+            previous: self.touched(&files)?,
             files,
             reused,
             same: HashSet::new(),
@@ -242,7 +250,6 @@ impl Store {
         mut permitted: impl FnMut(&Path, usize) -> bool,
     ) -> Result<usize> {
         let Moves {
-            dir,
             previous,
             files,
             reused,
@@ -257,7 +264,7 @@ impl Store {
                     if Stamp::new(&meta).is_some_and(|current| current != stamp)))
         };
         ensure!(
-            self.dir == dir && self.list()? == previous,
+            self.touched(&files)? == previous,
             "Local history changed during move"
         );
         let mut approved = HashMap::new();
@@ -331,10 +338,13 @@ impl Store {
                 );
             }
             ensure!(
-                self.list()? == previous,
+                self.touched(&files)? == previous,
                 "Local history changed during move"
             );
-            self.write_index(&rows)?;
+            let moved = || previous.iter().zip(&rows).filter(|(old, row)| old != row);
+            let gone: Vec<_> = moved().map(|(old, _)| old.clone()).collect();
+            let come = moved().map(|(old, row)| (row.clone(), self.file(old)));
+            self.change(&gone, come.collect())?;
         }
         Ok(skipped)
     }

@@ -163,7 +163,7 @@ pub(super) async fn exercise(
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .output
         .iter()
-        .any(|s| s == "Deleted local history for this workspace."));
+        .any(|s| s == "Deleted local history."));
     assert_eq!(fs::read_to_string(file).unwrap(), "second version\n");
     command(cx, local_history::FIND);
     wait_until!(view, cx, |app: &Workbench, _: &App| app

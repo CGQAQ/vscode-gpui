@@ -68,6 +68,8 @@ test('selection contexts depend on membership and arguments stay within the clic
   assert.equal((await h.message())[6], 'single');
   const mixed = await change([one, note]);
   assert.deepEqual(ids(mixed, one), ['clock.selection']);
+  // The other one is a commit or an entry of local history.
+  assert.deepEqual(ids(await change([one, null]), one), ['clock.compare', 'clock.selection']);
   const all = await change([one, four, two]);
   act(pair, 'clock.selection', one);
   act(all, 'clock.selection', four);

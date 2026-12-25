@@ -377,7 +377,7 @@ builtinCommands.push(...typedUrl.contributions);
 const editorInsets = createEditorInsets({ docs, ext, request, send, workspace: init.workspace, extensions: init.extensions.allExtensions });
 const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
 const pageMenus = createPageMenus({ panels: ui.panels, menus, send, dispatch, execute });
-const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
+const timeline = createTimeline({ ext, send, activate, execute, read: diff.read, dispatch, log, menus });
 /** A line moves at the top of a view until this ends. */
 function viewProgress(location) {
   const id = localProgressId(), progress = ui.services.MainThreadProgress;

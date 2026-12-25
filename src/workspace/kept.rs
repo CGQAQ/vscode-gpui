@@ -51,6 +51,12 @@ impl Kept {
         self.nodes[0].contents.is_none()
     }
 
+    /// The files in it with their contents.
+    pub fn files(&self) -> impl Iterator<Item = (PathBuf, &[u8])> {
+        let nodes = self.nodes.iter();
+        nodes.filter_map(|node| Some((self.at(&node.path), node.contents.as_deref()?)))
+    }
+
     pub fn bytes(&self) -> u64 {
         self.bytes
     }

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.684.0
+
+**Local history belongs to the whole app**, as in VS Code. A file shows its entries in every window and workspace, also in a folder that you don't trust and without a folder. Files outside of the workspace get entries, too. Entries of earlier versions are taken over when you open their workspace again. An older version of the app doesn't find them after that.
+
+**A deleted folder can be brought back text by text.** Each text in it gets an entry, up to 1,000, as far as **Undo** in Explorer keeps the files. **Local History: Find Entry to Restore…** lists them.
+
+**Timeline** can compare an entry or a commit with a row of an extension, and it shows local history in folders that you don't trust.
+
+**Local History: Delete All** deletes the entries of all workspaces, and says so before.
+
 ## 0.683.0
 
 **Outline names its providers.** If several extensions give symbols for a file, Outline and the breadcrumbs have a row with the name of each one, and its symbols are inside.
