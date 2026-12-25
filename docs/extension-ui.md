@@ -6,7 +6,8 @@ Many extensions ask you to choose from a list, to type a name or to pick a file.
 
 - Type to filter. The start of a word, its capitals or a part of it are enough. Names that start with your text come first.
 - Press Up and Down to go to another row, and Enter to choose it. Esc closes the list.
-- Lists with boxes let you choose several rows. Down goes to the first row, Space changes its box, and Enter takes all rows with a check.
+- Lists with boxes let you choose several rows. Down goes to the first row, Space changes its box, and Enter or **OK** takes all rows with a check. The number in the field counts them.
+- The box in front of the field checks all rows, or none if all have a check. After you typed, it changes only the rows that you see.
 - Rows can have icons, pictures or the icon of a file. Buttons of a row appear when you go there.
 - Buttons of the whole list are in the title, in the field or behind it. The arrow at the left of the title goes one step back. Numbers such as `1/3` count the steps.
 
@@ -52,7 +53,5 @@ Entries of extensions have icons between their words, and tooltips with links. S
 
 ## Differences from VS Code
 
-- Lists with several choices have a line with the number of chosen rows and **OK** at the bottom. VS Code shows them beside the field, with a box that checks all rows.
 - On macOS and Linux, the dialog of the system shows neither the title nor the kinds of files.
 - On macOS, a page can't reach a server of its extension if the server listens on another port than the page expects.
-- In the list for files of an extension, the rest of a name isn't added while you type.

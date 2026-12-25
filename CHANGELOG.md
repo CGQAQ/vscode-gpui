@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.723.0
+
+**Pictures and editors of extensions follow their file.** When you rename or move a file or its folder, the tabs of pictures, sounds, PDF files and editors of extensions go along, with what is not saved in them. If the new name belongs to another editor, that one opens in the tab. For example, `plan.svg` becomes a text when you name it `plan.txt`.
+
+**Files can move to another disk in Explorer.** They are copied first, and the originals are deleted when all copies are there. Meanwhile, a row above the files says **Moving files…**. **Cancel** or Escape stops it, and everything stays as it was. Undo moves the files back. An editor of an extension with changes has to be saved before.
+
+- You can copy and move up to 10,000 files and folders at a time.
+- Lists where you choose several rows have a box that checks all of them. The number of chosen rows and **OK** are beside the field, as in VS Code.
+
 ## 0.722.0
 
 **Settings takes its limits, scopes and usual values from what VS Code registers.** All 1,135 settings that both know were compared, one by one.

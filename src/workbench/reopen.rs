@@ -188,6 +188,10 @@ impl History {
                 | Editor::Text { path, .. }
                 | Editor::Notebook { path, .. }
                 | Editor::Custom { path, .. } => path,
+                // The versions belong to the old name.
+                Editor::Comparison(kept, _) => {
+                    return !kept.files().any(|path| path.starts_with(old));
+                }
                 _ => return true,
             };
             let Ok(suffix) = path.strip_prefix(old) else {

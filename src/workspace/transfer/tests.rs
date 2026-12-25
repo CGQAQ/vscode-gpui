@@ -1,4 +1,5 @@
 use super::*;
+use std::fs::File;
 
 #[test]
 fn moves_go_back_to_different_folders_together() -> Result<()> {
@@ -64,7 +65,7 @@ fn fixture() -> Result<Fixture> {
 
 fn copy(plan: &Plan, project: &Project) -> Result<Vec<Replaced>> {
     let staged = plan.stage(&AtomicBool::new(false))?;
-    plan.commit(project, Some(staged))
+    Ok(plan.commit(project, Some(staged))?.replaced)
 }
 
 #[test]
@@ -186,7 +187,7 @@ fn late_failure_rolls_back_published_files_in_reverse_order() -> Result<()> {
         Naming::Simple,
     )?;
     let staged = plan.stage(&AtomicBool::new(false))?;
-    fs::remove_file(&staged.top[2].0)?; // final publish fails after two successful moves
+    fs::remove_file(&staged.top[2].as_ref().unwrap().0)?; // final publish fails after two successful moves
     assert!(plan.commit(&f.project, Some(staged)).is_err());
     for path in paths {
         assert_eq!(fs::read_to_string(path)?, "saved");
@@ -296,7 +297,8 @@ fn a_copy_never_publishes_over_a_late_collision_or_a_changed_source() -> Result<
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let private = staged.top[0].0.parent().unwrap().metadata()?;
+        let copy = &staged.top[0].as_ref().unwrap().0;
+        let private = copy.parent().unwrap().metadata()?;
         assert_eq!(private.permissions().mode() & 0o077, 0);
     }
     fs::write(&destination, "created after review")?;
@@ -353,7 +355,7 @@ fn replaced_files_wait_under_another_name_and_return_after_a_failure() -> Result
             .all(|item| item.conflict && item.replaces())
     );
     let staged = plan.stage(&AtomicBool::new(false))?;
-    fs::remove_file(&staged.top[1].0)?;
+    fs::remove_file(&staged.top[1].as_ref().unwrap().0)?;
     assert!(plan.commit(&f.project, Some(staged)).is_err());
     let read = |name: &str| fs::read_to_string(f.second.join(name)).unwrap();
     assert_eq!([read("one"), read("two")], ["old", "old"]);
@@ -374,5 +376,89 @@ fn replaced_files_wait_under_another_name_and_return_after_a_failure() -> Result
     fs::write(f.second.join("two"), "edited meanwhile")?;
     assert!(copy(&plan, &f.project).is_err());
     assert_eq!(read("two"), "edited meanwhile");
+    Ok(())
+}
+
+fn far(f: &Fixture) -> Result<PathBuf> {
+    let far = f.second.join("another disk");
+    fs::create_dir(&far)?;
+    Ok(far)
+}
+
+#[test]
+fn a_move_to_another_disk_copies_and_then_deletes_the_originals() -> Result<()> {
+    let f = fixture()?;
+    let far = far(&f)?;
+    let (file, folder) = (f.first.join("notes.txt"), f.first.join("src"));
+    fs::create_dir_all(folder.join("deep/empty"))?;
+    let locked = folder.join("deep/read only");
+    for path in [&file, &locked] {
+        fs::write(path, "text")?;
+    }
+    let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    let times = fs::FileTimes::new().set_modified(long_ago);
+    File::options().write(true).open(&file)?.set_times(times)?;
+    let mut mode = locked.metadata()?.permissions();
+    mode.set_readonly(true);
+    fs::set_permissions(&locked, mode)?;
+    let paths = [file.clone(), folder.clone()];
+    let selection = Selection::capture(&f.project, Action::Move, &paths)?;
+    assert!(
+        !selection
+            .plan(&f.project, &f.second, Naming::Simple)?
+            .needs_copies()
+    );
+    let plan = selection.plan(&f.project, &far, Naming::Simple)?;
+    assert!(plan.needs_copies() && plan.entries.iter().all(|item| item.apart));
+    assert!(plan.commit(&f.project, None).is_err());
+    let left = plan.commit(&f.project, Some(plan.stage(&AtomicBool::new(false))?))?;
+    assert_eq!(fs::read_to_string(far.join("notes.txt"))?, "text");
+    assert_eq!(far.join("notes.txt").metadata()?.modified()?, long_ago);
+    assert_eq!(fs::read_to_string(far.join("src/deep/read only"))?, "text");
+    assert!(far.join("src/deep/empty").is_dir());
+    assert_eq!(far.read_dir()?.count(), 2);
+    assert!(left.replaced.is_empty() && !file.exists() && !folder.exists());
+    assert_eq!(f.first.read_dir()?.count(), 2);
+    for original in &left.originals {
+        original.delete()?;
+    }
+    assert_eq!(f.first.read_dir()?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_failed_move_to_another_disk_leaves_everything_as_it_was() -> Result<()> {
+    let f = fixture()?;
+    let far = far(&f)?;
+    let [one, two, near] = ["one", "two", "near"].map(|name| f.first.join(name));
+    for path in [&one, &two, &near] {
+        fs::write(path, "saved")?;
+    }
+    // What stays on the disk needs no copy.
+    let pairs = [
+        (near.clone(), f.third.join("near")),
+        (one.clone(), far.join("one")),
+        (two.clone(), far.join("two")),
+    ];
+    let plan = Plan::moves(&f.project, &pairs)?;
+    assert_eq!(
+        plan.entries.iter().map(|to| to.apart).collect::<Vec<_>>(),
+        [false, true, true]
+    );
+    let staged = plan.stage(&AtomicBool::new(false))?;
+    assert!(staged.top[0].is_none());
+    fs::remove_file(&staged.top[2].as_ref().unwrap().0)?;
+    assert!(plan.commit(&f.project, Some(staged)).is_err());
+    for path in [&one, &two, &near] {
+        assert_eq!(fs::read_to_string(path)?, "saved");
+    }
+    assert_eq!(f.first.read_dir()?.count(), 3);
+    assert_eq!(far.read_dir()?.count() + f.third.read_dir()?.count(), 0);
+    // An original that changed in the meantime stays, too.
+    let staged = plan.stage(&AtomicBool::new(false))?;
+    fs::write(&two, "newer than its copy")?;
+    assert!(plan.commit(&f.project, Some(staged)).is_err());
+    assert_eq!(fs::read_to_string(&two)?, "newer than its copy");
+    assert_eq!(far.read_dir()?.count(), 0);
     Ok(())
 }

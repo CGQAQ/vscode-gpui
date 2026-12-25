@@ -228,6 +228,8 @@ export const probes = [
     'Verified Explorer rows, typed names, outside changes, permanent deletion, files of other programs, paths, comparisons, terminals and folder search.'],
   ['explorer', 'EXPLORER_UNDO', 'smoke/explorer_undo.rs',
     'Verified undo and redo of new, renamed, moved, copied and deleted files, large files, and finding files by name with marks, filters and keys.'],
+  ['explorer', 'MOVED_PAGES', 'smoke/moved_pages.rs',
+    'Verified that pictures and editors of extensions follow their files: other names, folders, other editors for a new name, unsaved changes, another disk with Cancel and Undo, and a box that checks all rows of a list.'],
   ['explorer', 'EXPLORER_VIEWS', 'smoke/explorer_views.rs',
     'Verified Open Editors, the Outline with problems, orders, find, cursor and text changes, section sizes, extension menus and remembered views.'],
   ['explorer', 'SEARCH_LONG', 'smoke/search_long.rs',
@@ -1039,7 +1041,7 @@ export const probes = [
 // Linux has no view for web pages, and these open one.
 const pages = new Set([
   'BROWSER', 'CUSTOM_NAVIGATION', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
-  'MOVE_VIEWS', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
+  'MOVE_VIEWS', 'MOVED_PAGES', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
   'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
 ]);
 

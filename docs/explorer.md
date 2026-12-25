@@ -149,6 +149,18 @@ Pasting cut files moves them. You review the names only if one is taken. Moving 
 
 You can paste files copied in another program, or drop them on a folder. A closed folder opens if you wait above it, and the list [scrolls near its ends](lists.md#drag-rows). Drop a folder on a workspace root to copy it or add it to the workspace. Existing files are replaced only after a review. A single dropped file opens unless `explorer.autoOpenDroppedFile` is `false`. `explorer.confirmPasteNative` controls the question before a paste.
 
+You can copy and move up to 10,000 files and folders at a time, with all that is in them. Unsaved text goes along when a file moves, but a copy has what is saved. Links, and the folders and the file of the workspace itself, stay where they are.
+
+A move to another disk copies the files first. The originals are deleted when all copies are there. Meanwhile, a row above the files says **Moving files…**. **Cancel** or Escape stops it, and everything stays as it was. An editor of an extension for files that are not text has to be saved before.
+
+### Open editors of a file with a new name
+
+Tabs follow their file when you rename or move it or one of its folders. This is also true for pictures, sounds, PDF files and editors of extensions, with what is not saved in them. A page of an extension starts anew.
+
+If the new name belongs to another editor, that one opens in the tab. For example, a picture `plan.svg` becomes a text when you name it `plan.txt`. Unsaved text stays in the text editor.
+
+Comparisons with the file close, because one of their sides is gone. Unsaved text in them gets a tab of its own.
+
 ## Changes by other programs
 
 Explorer and extensions notice when other programs change something in the workspace. Large folders with build results can slow this down. Leave them out with `files.watcherExclude`, which takes paths and patterns:

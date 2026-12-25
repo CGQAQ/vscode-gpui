@@ -1,4 +1,4 @@
-const { commands, window, workspace, EventEmitter, FileSystemError, FileType, WorkspaceEdit } = require('vscode');
+const { commands, window, workspace, EventEmitter, FileSystemError, FileType, Uri, WorkspaceEdit } = require('vscode');
 
 // One page shows squares, one for each byte or letter, and where they come from.
 const page = `<!doctype html><html><body style="margin:24px;font:16px sans-serif;color:var(--vscode-foreground)">
@@ -33,8 +33,8 @@ exports.activate = context => {
   const changes = new EventEmitter();
   const grid = {
     onDidChangeCustomDocument: changes.event,
-    async openCustomDocument(uri) {
-      return { uri, bytes: await workspace.fs.readFile(uri), pages: new Set(), dispose() { gone++; } };
+    async openCustomDocument(uri, { backupId }) {
+      return { uri, bytes: await workspace.fs.readFile(backupId ? Uri.parse(backupId) : uri), pages: new Set(), dispose() { gone++; } };
     },
     resolveCustomEditor(document, panel) {
       const change = bytes => {

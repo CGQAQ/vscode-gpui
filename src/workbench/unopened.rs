@@ -61,12 +61,6 @@ pub(super) struct Page {
 }
 
 impl Page {
-    /// The file has another name now.
-    pub fn moved(&mut self, path: PathBuf) {
-        self.title = name(&path);
-        self.path = path;
-    }
-
     /// Whether nothing could show a notebook with unsaved changes.
     pub fn waits_with_draft(&self) -> bool {
         self.draft && matches!(self.why, Why::Notebook(Some(_)))
@@ -199,7 +193,7 @@ impl Why {
 
     /// Extensions can have editors for files that aren't text, or that are
     /// too large for the text editor.
-    fn asks_extensions(&self) -> bool {
+    pub fn asks_extensions(&self) -> bool {
         matches!(self, Self::Large { .. } | Self::Binary | Self::Encoding)
     }
 }
@@ -428,21 +422,64 @@ impl Workbench {
         matches!(page, Some(Tab::Unopened(page)) if matches!(page.why, Why::Missing { .. }))
     }
 
+    /// The file of a page has another name now.
+    pub(super) fn unopened_moved(
+        &mut self,
+        ix: usize,
+        path: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Tab::Unopened(page) = &mut self.tabs[ix] {
+            if page._watch.is_some() {
+                page._watch = Some(watch(path.clone(), w, cx));
+            }
+            page.title = name(&path);
+            page.path = path;
+        }
+    }
+
+    /// A page takes the place of an editor until there is another one.
+    pub(super) fn wait_in_place(&mut self, ix: usize, path: PathBuf) {
+        self.unopened.last += 1;
+        self.tabs[ix] = Tab::Unopened(Box::new(Page {
+            id: self.unopened.last,
+            title: name(&path),
+            path,
+            why: Why::Opening,
+            draft: false,
+            place: None,
+            _watch: None,
+        }));
+    }
+
     /// A file that was missing is there now.
     pub(super) fn appeared(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.unopened_index(path) else {
+        if let Some(ix) = self.unopened_index(path) {
+            self.open_in_place(ix, w, cx);
+        }
+    }
+
+    /// Open the file of a page in its tab, or tell why that can't be done.
+    pub(super) fn open_in_place(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Tab::Unopened(page) = &self.tabs[ix] else {
             return;
         };
+        let path = &page.path.clone();
+        let text = self.index(path).and_then(|ix| self.model_index(ix));
         let opened = if let Some(kind) = self.opens_as_media(path) {
             Ok(self.add_media(path.to_owned(), kind, Default::default(), w, cx))
+        } else if let Some(text) = text {
+            Ok(self.add_linked_view(text, w, cx))
         } else {
             (self.read_file(path))
                 .map(|contents| self.add_doc(Some(path.to_owned()), contents, w, cx))
         };
         match opened {
-            Ok(new) => {
+            Ok(_) => {
                 let active = self.active;
-                self.replace_unopened(path, new);
+                self.unopened_answered(path);
+                self.tabs.swap_remove(ix);
                 self.start_script_host(w, cx);
                 if active == ix {
                     self.activate(ix, w, cx);

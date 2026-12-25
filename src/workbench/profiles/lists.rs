@@ -60,6 +60,13 @@ impl Menu {
         }
     }
 
+    pub fn checked_mut(&mut self) -> Option<&mut BTreeSet<usize>> {
+        match &mut self.then {
+            Then::Delete(checked) => Some(checked),
+            _ => None,
+        }
+    }
+
     /// Returns false for a list with one answer.
     pub fn toggle(&mut self, item: usize) -> bool {
         let Then::Delete(checked) = &mut self.then else {

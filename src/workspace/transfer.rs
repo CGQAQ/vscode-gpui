@@ -1,5 +1,6 @@
 //! Workspace-local Explorer transfers. Capture the selected objects at Cut/Copy,
 //! reserve names without writing anything, then publish with exclusive renames.
+mod apart;
 mod naming;
 mod staging;
 pub use naming::Naming;
@@ -109,6 +110,17 @@ impl Source {
     }
 }
 
+/// How many files or folders can be selected for one copy or move.
+const MOST: usize = 10_000;
+
+fn ensure_few(count: usize) -> Result<()> {
+    ensure!(
+        count <= MOST,
+        "Choose up to 10,000 files or folders at a time"
+    );
+    Ok(())
+}
+
 impl Selection {
     pub fn capture(project: &Project, action: Action, paths: &[PathBuf]) -> Result<Self> {
         let selected: HashSet<_> = paths.iter().map(PathBuf::as_path).collect();
@@ -118,10 +130,7 @@ impl Selection {
             if !seen.insert(path) || path.ancestors().skip(1).any(|p| selected.contains(p)) {
                 continue;
             }
-            ensure!(
-                sources.len() < 128,
-                "Choose up to 128 files or folders at a time"
-            );
+            ensure_few(sources.len() + 1)?;
             let source = Source::read(root_for(project, path)?, path, false)?;
             source.check(project)?;
             sources.push(source);
@@ -135,10 +144,8 @@ impl Selection {
 
     /// Files that another program put on the clipboard or dropped here.
     pub fn outside(project: &Project, paths: &[PathBuf]) -> Result<Self> {
-        ensure!(
-            (1..=128).contains(&paths.len()),
-            "Choose up to 128 files or folders at a time"
-        );
+        ensure!(!paths.is_empty(), "Select a file or folder first.");
+        ensure_few(paths.len())?;
         let sources = paths
             .iter()
             .map(|path| {
@@ -168,6 +175,7 @@ impl Selection {
         let target = Target::read(project, folder)?;
         let mut reserved = HashSet::new();
         let mut entries = Vec::new();
+        let mut disks = apart::Disks::default();
         for source in &self.sources {
             source.check(project)?;
             ensure!(
@@ -190,6 +198,7 @@ impl Selection {
             };
             let place = reserve(folder, name, source.folder, naming, &mut reserved)?;
             entries.push(Item {
+                apart: self.action == Action::Move && disks.are_apart(&source.path, folder),
                 source: source.clone(),
                 conflict: place.replaces.is_some() || place.renamed,
                 replaces: place.replaces,
@@ -287,6 +296,8 @@ pub struct Item {
     pub conflict: bool,
     /// The file or folder that has this name now, if it has to go.
     replaces: Option<Stamp>,
+    /// It moves to another disk.
+    pub apart: bool,
     pub skip: bool,
 }
 
@@ -304,7 +315,8 @@ impl Item {
     }
 }
 
-/// A replaced file under a temporary name, until it is in the trash.
+/// A file under a temporary name until it is gone: one that was replaced, or
+/// the original of a copy on another disk.
 pub struct Replaced {
     root: PathBuf,
     path: PathBuf,
@@ -313,6 +325,18 @@ pub struct Replaced {
 }
 
 impl Replaced {
+    fn aside(root: &Path, from: &Path, stamp: Stamp) -> Result<Self> {
+        let path = super::resource::sibling(from)?;
+        check_stamp(root, from, stamp)?;
+        operations::move_file(root, from, &path)?;
+        Ok(Self {
+            root: root.to_owned(),
+            path,
+            to: from.to_owned(),
+            stamp,
+        })
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -358,6 +382,15 @@ impl Target {
     }
 }
 
+/// What is left to do after a transfer.
+#[derive(Default)]
+pub struct Leftovers {
+    /// These go to the trash.
+    pub replaced: Vec<Replaced>,
+    /// These were copied to another disk.
+    pub originals: Vec<Replaced>,
+}
+
 #[derive(Clone)]
 pub struct Plan {
     pub action: Action,
@@ -371,6 +404,7 @@ impl Plan {
     pub fn moves(project: &Project, pairs: &[(PathBuf, PathBuf)]) -> Result<Self> {
         let mut targets: Vec<Target> = Vec::new();
         let mut entries = Vec::new();
+        let mut disks = apart::Disks::default();
         for (from, to) in pairs {
             let source = Source::read(root_for(project, from)?, from, false)
                 .with_context(|| format!("Cannot move {}", from.display()))?;
@@ -388,6 +422,7 @@ impl Plan {
             };
             ensure!(available(to)?, "{} already exists.", to.display());
             entries.push(Item {
+                apart: disks.are_apart(from, folder),
                 source,
                 to: to.clone(),
                 target,
@@ -442,57 +477,56 @@ impl Plan {
         Ok(())
     }
 
+    fn is_copied(&self, item: &Item) -> bool {
+        self.action == Action::Copy || item.apart
+    }
+
+    /// Whether files have to be copied before `commit`.
+    pub fn needs_copies(&self) -> bool {
+        self.entries.iter().any(|item| self.is_copied(item))
+    }
+
     pub fn stage(&self, cancel: &AtomicBool) -> Result<Staged> {
-        ensure!(self.action == Action::Copy, "Only copies need staging");
         Staged::copy(self, cancel)
     }
 
     // No background work or user callbacks between the final preflight and
     // publishing. A race at the nth move rolls back earlier ones exclusively.
-    // Replaced files keep a temporary name until the caller discards them.
-    pub fn commit(&self, project: &Project, copies: Option<Staged>) -> Result<Vec<Replaced>> {
+    // Replaced files, and originals that were copied to another disk, keep a
+    // temporary name until the caller discards them.
+    pub fn commit(&self, project: &Project, copies: Option<Staged>) -> Result<Leftovers> {
         self.validate(project)?;
-        ensure!(
-            copies.as_ref().map(|c| c.top.len())
-                == (self.action == Action::Copy).then_some(self.entries.len()),
-            "Invalid staging state"
-        );
+        let copy_of = |index: usize| copies.as_ref()?.top.get(index)?.as_ref();
+        let has_copies = (self.entries.iter().enumerate())
+            .all(|(index, item)| self.is_copied(item) == copy_of(index).is_some());
+        ensure!(has_copies, "Invalid staging state");
         let mut completed: Vec<(&Path, &Path, &Item, Stamp)> = Vec::new();
-        let mut replaced: Vec<Replaced> = Vec::new();
+        let mut left = Leftovers::default();
         for (index, item) in self.entries.iter().enumerate() {
             let target = self.root(item);
-            let (root, from, stamp): (&Path, &Path, _) = match &copies {
-                Some(staged) => {
-                    let (path, stamp) = &staged.top[index];
-                    (target, path, *stamp)
-                }
-                None => (&item.source.root, &item.source.path, item.source.stamp),
+            let source = &item.source;
+            let (root, from, stamp): (&Path, &Path, _) = match copy_of(index) {
+                Some((path, stamp)) => (target, path, *stamp),
+                None => (&source.root, &source.path, source.stamp),
             };
             let result = (|| -> Result<()> {
                 check_stamp(root, from, stamp)?;
                 if let Some(stamp) = item.replaces {
-                    let path = super::resource::sibling(&item.to)?;
-                    check_stamp(target, &item.to, stamp)?;
-                    operations::move_file(target, &item.to, &path)?;
-                    replaced.push(Replaced {
-                        root: target.to_owned(),
-                        path,
-                        to: item.to.clone(),
-                        stamp,
-                    });
+                    left.replaced
+                        .push(Replaced::aside(target, &item.to, stamp)?);
                 }
-                operations::move_between(root, from, target, &item.to).with_context(|| {
-                    let hint = if self.action == Action::Move {
-                        " For a different drive, use Copy."
-                    } else {
-                        ""
-                    };
+                let failure = || {
                     format!(
-                        "Cannot transfer {} to {}.{hint}",
+                        "Cannot transfer {} to {}.",
                         item.from().display(),
                         item.to.display()
                     )
-                })?;
+                };
+                if item.apart {
+                    let original = Replaced::aside(&source.root, &source.path, source.stamp);
+                    left.originals.push(original.with_context(failure)?);
+                }
+                operations::move_between(root, from, target, &item.to).with_context(failure)?;
                 completed.push((root, from, item, stamp));
                 check_stamp(target, &item.to, stamp)
             })();
@@ -507,7 +541,7 @@ impl Plan {
                         failures.push(to.display().to_string());
                     }
                 }
-                for old in replaced.iter().rev() {
+                for old in left.originals.iter().chain(&left.replaced).rev() {
                     if old.restore().is_err() {
                         failures.push(old.path.display().to_string());
                     }
@@ -524,7 +558,7 @@ impl Plan {
         if let Some(mut copies) = copies {
             copies.published();
         }
-        Ok(replaced)
+        Ok(left)
     }
 }
 

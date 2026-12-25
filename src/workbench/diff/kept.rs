@@ -191,6 +191,18 @@ impl Kept {
         (&self.original, &self.modified) == (&other.original, &other.modified)
     }
 
+    /// The files that it shows as they are now, or as they were saved.
+    pub fn files(&self) -> impl Iterator<Item = PathBuf> {
+        let addresses = [&self.original, &self.modified].map(|uri| Address::parse(uri));
+        addresses
+            .into_iter()
+            .flatten()
+            .filter_map(|address| match address {
+                Address::File(path) | Address::Saved(path) => Some(path),
+                Address::Git(..) | Address::Nothing => None,
+            })
+    }
+
     /// Whether the window can read the versions itself.
     pub fn is_known(&self) -> bool {
         self.places().is_some()
@@ -559,6 +571,11 @@ mod tests {
             );
         }
         let path = std::env::temp_dir().join("b");
+        let kept = of(&saved, &index).kept().unwrap();
+        assert_eq!(
+            kept.files().collect::<Vec<_>>(),
+            std::slice::from_ref(&path)
+        );
         assert_eq!(Address::parse(&saved), Some(Address::Saved(path.clone())));
         assert_eq!(
             Address::parse(&index),

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { constants, lstatSync, realpathSync, statSync } from 'node:fs';
 import { copyFile, writeFile } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, posix } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, sep } from 'node:path';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { match } from 'vs/base/common/glob.js';
@@ -286,6 +286,15 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       }
     }
   }
+  /** A file or a folder has another name now. What is not saved goes along. */
+  function moved({ path, newPath }) {
+    for (const [old, draft] of [...recovery ?? []]) {
+      if (old !== path && !old.startsWith(path + sep)) continue;
+      const to = newPath + old.slice(path.length);
+      recovery.delete(old);
+      recovery.set(to, { ...draft, path: to });
+    }
+  }
   function change(resource, viewType, edit) {
     editorOf(keyOf(URI.revive(resource)), viewType)?.model?.change(edit);
   }
@@ -567,7 +576,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
   return {
     offered,
     compare: createCustomComparisons({ api, activate, docs, panels, providers, send, enter, start, leave }),
-    open, reopen, restore, saveTarget, usual,
+    open, reopen, restore, moved, saveTarget, usual,
     navigation: navigation.navigate, invalidate: navigation.invalidate,
     symbolTarget: navigation.symbolTarget, shutdown: navigation.shutdown,
     untitledTargets: () => [...editors.values()].filter(e => e.model?.dirty() && isUntitled(e.path)).map(e => saveTarget(e.path)),

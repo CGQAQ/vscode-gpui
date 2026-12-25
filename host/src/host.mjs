@@ -1242,6 +1242,7 @@ const events = {
   async guessEncoding({ path }) {
     send({ type: 'guessedEncoding', path, encoding: await encodings.guess(path).catch(() => undefined) });
   },
+  customMoved(event) { custom.moved(event); },
   compareCustom(event) { dispatch(custom.compare(event)); },
   // Another editor for a comparison that only an extension can read.
   compareAs({ original, modified, title, viewType, insteadOf }) {

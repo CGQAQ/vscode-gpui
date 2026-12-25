@@ -48,7 +48,7 @@ pub(super) struct Entry {
 }
 
 /// Who asked for an operation.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) enum Origin {
     #[default]
     User,

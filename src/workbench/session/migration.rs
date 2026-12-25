@@ -180,6 +180,30 @@ mod tests {
     }
 
     #[test]
+    fn drafts_go_along_with_files_that_get_another_name() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = Store::open(dir.path())?.0;
+        let draft = |name: &str, backup: &str| host::CustomDraft {
+            path: dir.path().join(name),
+            view_type: "test.image".into(),
+            extension: "test.owner".into(),
+            backup_id: backup.into(),
+            stamp: "unchanged".into(),
+            local: false,
+        };
+        for (name, backup) in [("a.bin", "one"), ("b.bin", "two"), ("c.bin", "three")] {
+            store.update_custom(&[], Some(draft(name, backup)))?;
+        }
+        let [a, c] = ["a.bin", "c.bin"].map(|name| dir.path().join(name));
+        store.move_custom(|path| (*path == a).then(|| c.clone()))?;
+        // The draft of a file that has gone doesn't belong to the new one.
+        assert!(store.custom_drafts()? == [draft("b.bin", "two"), draft("c.bin", "one")]);
+        store.move_custom(|_| None)?;
+        assert_eq!(store.custom_drafts()?.len(), 2);
+        Ok(())
+    }
+
+    #[test]
     fn transferred_drafts_survive_and_old_writer_cannot_overwrite_reopened_profile() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let (old, dest) = (dir.path().join("old"), dir.path().join("new"));

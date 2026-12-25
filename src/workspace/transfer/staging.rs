@@ -7,16 +7,21 @@ use std::{
     sync::atomic::Ordering,
 };
 
-const MAX_BYTES: u64 = 1024 * 1024 * 1024;
-const MAX_ENTRIES: usize = 10_000;
+const MAX_ENTRIES: usize = 1_000_000;
 
 pub struct Staged {
-    root: PathBuf,
+    /// The workspace folders of the targets.
+    roots: Vec<PathBuf>,
     created: Vec<Created>,
-    pub(super) top: Vec<(PathBuf, Stamp)>,
+    /// The temporary folders. They were created first.
+    folders: usize,
+    /// The copies of the entries. A move on one disk has none.
+    pub(super) top: Vec<Option<(PathBuf, Stamp)>>,
 }
 
 struct Created {
+    /// The place in `roots`.
+    root: usize,
     path: PathBuf,
     identity: Identity,
     // Directories are only removed when empty. Files must be unchanged.
@@ -26,7 +31,8 @@ struct Created {
 impl Drop for Staged {
     fn drop(&mut self) {
         for item in self.created.iter().rev() {
-            let Ok(meta) = inspect(&self.root, &item.path) else {
+            let root = &self.roots[item.root];
+            let Ok(meta) = inspect(root, &item.path) else {
                 continue;
             };
             if Identity::read(&meta).ok().as_ref() != Some(&item.identity)
@@ -34,7 +40,7 @@ impl Drop for Staged {
             {
                 continue;
             }
-            if let Err(error) = operations::remove_staged(&self.root, &item.path, meta.is_dir()) {
+            if let Err(error) = operations::remove_staged(root, &item.path, meta.is_dir()) {
                 eprintln!(
                     "Cannot clear Explorer staging entry {}: {error}",
                     item.path.display()
@@ -46,7 +52,8 @@ impl Drop for Staged {
 
 struct CopyJob<'a> {
     cancel: &'a AtomicBool,
-    remaining: u64,
+    /// What moves stays as old as it was.
+    keeps_time: bool,
     sources: Vec<Source>,
     buffer: Vec<u8>,
 }
@@ -55,7 +62,7 @@ impl Staged {
     pub(super) fn copy(plan: &Plan, cancel: &AtomicBool) -> Result<Self> {
         let mut job = CopyJob {
             cancel,
-            remaining: MAX_BYTES,
+            keeps_time: plan.action == Action::Move,
             sources: Vec::new(),
             buffer: vec![0; 128 * 1024],
         };
@@ -65,19 +72,33 @@ impl Staged {
             .fill(&mut id)
             .map_err(|_| anyhow::anyhow!("Cannot create a temporary name"))?;
         let name = format!(".gpui-copy-{:032x}", u128::from_ne_bytes(id));
-        let root = &plan.targets[0].root;
-        let folder = operations::private_folder(root, plan.folder(), &name)?;
         let mut staged = Self {
-            root: root.clone(),
+            roots: plan.targets.iter().map(|to| to.root.clone()).collect(),
             created: vec![],
+            folders: 0,
             top: Vec::new(),
         };
-        staged.track(folder.clone(), &inspect(root, &folder)?)?;
+        let mut folders = vec![None; plan.targets.len()];
+        for item in plan.entries.iter().filter(|item| plan.is_copied(item)) {
+            let folder = &mut folders[item.target];
+            if folder.is_none() {
+                let to = &plan.targets[item.target];
+                let path = operations::private_folder(&to.root, &to.folder, &name)?;
+                staged.track(item.target, path.clone(), &inspect(&to.root, &path)?)?;
+                staged.folders += 1;
+                *folder = Some(path);
+            }
+        }
         for (index, item) in plan.entries.iter().enumerate() {
-            let target = folder.join(index.to_string());
-            job.copy(&item.source.root, item.from(), &mut staged, &target, 0)?;
-            let stamp = Stamp::read(&target).context("Missing staged copy")?;
-            staged.top.push((target, stamp));
+            let folder = folders[item.target].as_ref();
+            let Some(folder) = folder.filter(|_| plan.is_copied(item)) else {
+                staged.top.push(None);
+                continue;
+            };
+            let to = (item.target, &*folder.join(index.to_string()));
+            job.copy(&item.source.root, item.from(), &mut staged, to, 0)?;
+            let stamp = Stamp::read(to.1).context("Missing staged copy")?;
+            staged.top.push(Some((to.1.to_owned(), stamp)));
         }
         for source in &job.sources {
             job.check()?;
@@ -85,7 +106,7 @@ impl Staged {
         }
         for item in &staged.created {
             job.check()?;
-            let meta = inspect(&staged.root, &item.path)?;
+            let meta = inspect(&staged.roots[item.root], &item.path)?;
             ensure!(
                 Identity::read(&meta)? == item.identity
                     && (!meta.is_file() || Stamp::new(&meta) == item.stamp),
@@ -95,8 +116,9 @@ impl Staged {
         Ok(staged)
     }
 
-    fn track(&mut self, path: PathBuf, meta: &fs::Metadata) -> Result<()> {
+    fn track(&mut self, root: usize, path: PathBuf, meta: &fs::Metadata) -> Result<()> {
         self.created.push(Created {
+            root,
             path,
             identity: Identity::read(meta)?,
             stamp: Stamp::new(meta),
@@ -105,7 +127,7 @@ impl Staged {
     }
 
     pub(super) fn published(&mut self) {
-        self.created.truncate(1); // Only the empty staging folder remains.
+        self.created.truncate(self.folders); // Only the empty folders remain.
     }
 }
 
@@ -120,14 +142,15 @@ impl CopyJob<'_> {
         root: &Path,
         path: &Path,
         staged: &mut Staged,
-        to: &Path,
+        (target, to): (usize, &Path),
         depth: usize,
     ) -> Result<()> {
         self.check()?;
         ensure!(
             depth <= 128 && self.sources.len() < MAX_ENTRIES,
-            "Copy at most 10,000 entries, 128 levels deep"
+            "Copy up to 1,000,000 files and folders at a time, 128 levels deep"
         );
+        let staged_root = &staged.roots[target].clone();
         let meta = inspect(root, path)?;
         let stamp = Stamp::new(&meta).context("Missing timestamp")?;
         self.sources.push(Source {
@@ -139,32 +162,31 @@ impl CopyJob<'_> {
         });
         if meta.is_dir() {
             operations::private_folder(
-                &staged.root,
+                staged_root,
                 to.parent().unwrap(),
                 to.file_name()
                     .unwrap()
                     .to_str()
                     .context("Invalid folder name")?,
             )?;
-            staged.track(to.to_owned(), &inspect(&staged.root, to)?)?;
+            staged.track(target, to.to_owned(), &inspect(staged_root, to)?)?;
             for child in path.read_dir()? {
                 let child = child?;
                 self.copy(
                     root,
                     &child.path(),
                     staged,
-                    &to.join(child.file_name()),
+                    (target, &to.join(child.file_name())),
                     depth + 1,
                 )?;
             }
         } else {
-            ensure!(meta.len() <= self.remaining, "Copy up to 1 GiB at a time");
             let mut input = operations::open_config(root, path)?;
             ensure!(
                 Stamp::new(&input.metadata()?) == Some(stamp),
                 "File changed before copying"
             );
-            let mut output = operations::create_file(&staged.root, to)?;
+            let mut output = operations::create_file(staged_root, to)?;
             let result = (|| -> Result<()> {
                 let mut copied = 0;
                 loop {
@@ -177,7 +199,6 @@ impl CopyJob<'_> {
                     ensure!(copied <= meta.len(), "File changed during copy");
                     output.write_all(&self.buffer[..read])?;
                 }
-                self.remaining -= copied;
                 ensure!(
                     copied == meta.len() && Stamp::new(&input.metadata()?) == Some(stamp),
                     "File changed during copy"
@@ -190,6 +211,10 @@ impl CopyJob<'_> {
                         meta.permissions().mode() & 0o777,
                     ))?;
                 }
+                if self.keeps_time {
+                    let times = fs::FileTimes::new().set_modified(meta.modified()?);
+                    output.set_times(times)?;
+                }
                 output.sync_all()?;
                 Ok(())
             })();
@@ -197,12 +222,12 @@ impl CopyJob<'_> {
             // path must never be mistaken for our own partial write.
             let written = Identity::read(&output.metadata()?)?;
             drop(output);
-            let target = inspect(&staged.root, to)?;
+            let file = inspect(staged_root, to)?;
             ensure!(
-                Identity::read(&target)? == written,
+                Identity::read(&file)? == written,
                 "Staged file was replaced"
             );
-            staged.track(to.to_owned(), &target)?;
+            staged.track(target, to.to_owned(), &file)?;
             result?;
         }
         Ok(())

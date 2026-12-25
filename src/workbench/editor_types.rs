@@ -21,6 +21,14 @@ pub(super) fn handles(id: &str) -> bool {
     matches!(id, TOGGLE | AS_TEXT)
 }
 
+impl EditorType {
+    /// Whether it is for files with this name.
+    pub(super) fn is_for(&self, path: &Path) -> bool {
+        let any = |list: &[String]| list.iter().any(|pattern| fits(pattern, path));
+        any(&self.include) && !any(&self.exclude)
+    }
+}
+
 /// The editors for a file, and the one that shows it now.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Choice {
@@ -33,10 +41,7 @@ pub(super) struct Choice {
 
 impl Choice {
     fn new(types: &[EditorType], path: &Path, current: &str, named: Option<&str>) -> Self {
-        let fitting = types.iter().filter(|kind| {
-            let any = |list: &[String]| list.iter().any(|pattern| fits(pattern, path));
-            any(&kind.include) && !any(&kind.exclude)
-        });
+        let fitting = types.iter().filter(|kind| kind.is_for(path));
         let (books, own): (Vec<_>, Vec<_>) = fitting.partition(|kind| kind.notebook);
         let media = Kind::of(path);
         let mut editors: Vec<(String, String)> = vec![];

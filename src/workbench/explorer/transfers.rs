@@ -24,6 +24,10 @@ pub(super) enum Ask {
     Always(&'static str),
 }
 
+/// A workflow holds a copy with this until somebody cancels it.
+#[cfg(feature = "smoke")]
+pub(in crate::workbench) static HELD: AtomicBool = AtomicBool::new(false);
+
 /// This row stands below all files.
 const STOP_ASKING: usize = usize::MAX - 1;
 
@@ -86,11 +90,17 @@ impl Review {
     }
 }
 
-pub(super) struct CopyWork(Arc<AtomicBool>);
+pub(super) struct CopyWork {
+    cancel: Arc<AtomicBool>,
+    /// To another disk.
+    pub moves: bool,
+    /// The step of Undo that this is.
+    pub origin: Origin,
+}
 
 impl Drop for CopyWork {
     fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.cancel.store(true, Ordering::Relaxed);
     }
 }
 
@@ -306,6 +316,15 @@ impl Workbench {
                 "An editor at {} is already open.",
                 entry.to.display()
             );
+            // An extension knows only the file on the old disk.
+            let unsaved = self.tabs.iter().filter_map(Tab::binary);
+            let mut unsaved = unsaved.filter(|page| entry.apart && page.dirty);
+            if let Some(page) = unsaved.find(|page| page.path.starts_with(entry.from())) {
+                bail!(
+                    "Save {} before moving it to another disk.",
+                    name(&page.path)
+                );
+            }
         }
         Ok(())
     }
@@ -319,18 +338,27 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        if plan.action == Action::Move {
+        if !plan.needs_copies() {
             self.publish_transfer(&plan, None, changes, origin, w, cx)?;
             self.open_transferred(&plan, open, w, cx);
             return Ok(());
         }
         w.focus(&self.explorer.focus, cx);
         let cancel = Arc::new(AtomicBool::new(false));
-        self.explorer.copying = Some(CopyWork(cancel.clone()));
+        let moves = plan.action == Action::Move;
+        self.explorer.copying = Some(CopyWork {
+            cancel: cancel.clone(),
+            moves,
+            origin: origin.clone(),
+        });
         cx.spawn_in(w, async move |this, cx| {
             let flag = cancel.clone();
             let (plan, staged) = cx
                 .background_spawn(async move {
+                    #[cfg(feature = "smoke")]
+                    while HELD.load(Ordering::Relaxed) && !flag.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
                     let staged = plan.stage(&flag);
                     (plan, staged)
                 })
@@ -340,11 +368,20 @@ impl Workbench {
                     return;
                 }
                 app.explorer.copying = None;
+                let (retry, failure) = (origin.retry(), origin.failure());
                 match staged.and_then(|staged| {
                     app.publish_transfer(&plan, Some(staged), changes, origin, w, cx)
                 }) {
                     Ok(()) => app.open_transferred(&plan, open, w, cx),
-                    Err(error) => app.message("warn", format!("Copy canceled. {error:#}"), cx),
+                    Err(error) => {
+                        app.explorer.history.put_back(retry);
+                        let what = failure.unwrap_or_else(|| {
+                            let what = if moves { "Move" } else { "Copy" };
+                            format!("{what} canceled")
+                        });
+                        app.message("warn", format!("{what}. {error:#}"), cx);
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -374,36 +411,64 @@ impl Workbench {
         }
     }
 
-    /// What a transfer replaced goes to the Trash.
-    fn discard_replaced(&self, replaced: Vec<transfer::Replaced>, cx: &mut Context<Self>) {
-        if replaced.is_empty() {
+    /// What a transfer replaced goes to the Trash. The originals of files that
+    /// are on another disk now are deleted.
+    fn discard_leftovers(&self, left: transfer::Leftovers, cx: &mut Context<Self>) {
+        if left.replaced.is_empty() && left.originals.is_empty() {
             return;
         }
         cx.spawn(async move |this, cx| {
-            let left = cx
+            let failures = cx
                 .background_spawn(async move {
-                    replaced
-                        .iter()
-                        .filter_map(|old| Some((old.path().to_owned(), old.trash().err()?)))
-                        .collect::<Vec<_>>()
+                    let replaced = left.replaced.iter().filter_map(|old| {
+                        let error = old.trash().err()?;
+                        let path = old.path().display();
+                        Some(format!("The replaced file is still at {path}. {error:#}"))
+                    });
+                    let originals = left.originals.iter().filter_map(|old| {
+                        let error = old.delete().err()?;
+                        Some(format!(
+                            "Not everything could be deleted after the move. {error:#}"
+                        ))
+                    });
+                    replaced.chain(originals).collect::<Vec<_>>()
                 })
                 .await;
             let _ = this.update(cx, |app, cx| {
-                for (path, error) in left {
-                    app.message(
-                        "warn",
-                        format!(
-                            "The replaced file is still at {}. {error:#}",
-                            path.display()
-                        ),
-                        cx,
-                    );
+                for failure in failures {
+                    app.message("warn", failure, cx);
                 }
                 app.workspace.refresh();
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// The open files below these paths that no other program has changed.
+    fn as_on_disk<'a>(&self, moved: impl Iterator<Item = &'a Path>) -> Vec<String> {
+        let moved: Vec<_> = moved.collect();
+        let texts = self.tabs.iter().filter(|tab| {
+            tab.doc().is_some_and(|doc| {
+                let path = doc.path.as_deref();
+                let path = path.filter(|path| moved.iter().any(|item| path.starts_with(item)));
+                path.is_some_and(|path| doc.saved.stamp == document::Stamp::read(path))
+            })
+        });
+        texts.map(Tab::tab_id).collect()
+    }
+
+    /// A copy is another file, but nobody has changed it.
+    fn copied_away(&mut self, same: &[String], item: &transfer::Item) {
+        for tab in self.tabs.iter_mut().filter(|_| item.apart) {
+            let is_same = same.contains(&tab.tab_id());
+            if let Some(doc) = tab.doc_mut().filter(|_| is_same)
+                && let Some(path) = &doc.path
+                && path.starts_with(item.from())
+            {
+                doc.saved.stamp = document::Stamp::read(&remap(path, item.from(), &item.to));
+            }
+        }
     }
 
     fn publish_transfer(
@@ -437,8 +502,10 @@ impl Workbench {
         } else {
             Ok(None)
         };
+        let moved = plan.entries.iter().filter(|item| item.apart);
+        let same = self.as_on_disk(moved.map(transfer::Item::from));
         match plan.commit(&self.workspace.project, copies) {
-            Ok(replaced) => self.discard_replaced(replaced, cx),
+            Ok(left) => self.discard_leftovers(left, cx),
             Err(error) => {
                 self.workspace.refresh();
                 self.refresh_git(cx);
@@ -451,6 +518,7 @@ impl Workbench {
                 if item.folder() {
                     self.workspace.remap_expansion(item.from(), Some(&item.to));
                 }
+                self.copied_away(&same, item);
                 self.remap_entry_state(item.from(), Some(&item.to), w, cx);
                 for (change, _) in &mut edits {
                     if change.path.starts_with(item.from()) {

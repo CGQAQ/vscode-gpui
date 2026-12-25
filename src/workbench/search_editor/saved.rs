@@ -125,6 +125,14 @@ impl Workbench {
         Ok(())
     }
 
+    /// The file has another name now.
+    pub(in crate::workbench) fn move_search(&mut self, ix: usize, path: PathBuf) {
+        if let Some(Tab::Search(page)) = self.tabs.get_mut(ix) {
+            page.title = title("", Some(&path));
+            page.search.editor.as_mut().unwrap().path = Some(path);
+        }
+    }
+
     /// The Auto Save mode of a search. Only the user makes new files.
     fn auto_mode_of_search(&self, page: &Editor) -> &str {
         match page.path() {

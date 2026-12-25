@@ -491,6 +491,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = compared_reading_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MOVED_PAGES_PROBE").is_some() {
+        let launch = moved_pages_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DIFF_MOVES_PROBE").is_some() {
         let launch = diff_moves_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2770,6 +2774,8 @@ mod merge_marks_probe;
 mod merge_sides_probe;
 #[path = "smoke/more_editors.rs"]
 mod more_editors_probe;
+#[path = "smoke/moved_pages.rs"]
+mod moved_pages_probe;
 #[path = "smoke/own_folds.rs"]
 mod own_folds_probe;
 #[path = "smoke/placed_cursors.rs"]
@@ -3921,6 +3927,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARED_READING_PROBE").is_some() {
         compared_reading_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MOVED_PAGES_PROBE").is_some() {
+        moved_pages_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DIFF_MOVES_PROBE").is_some() {

@@ -6,6 +6,7 @@ mod bars;
 mod card_view;
 mod carry;
 mod change_marks;
+mod check_all;
 pub(super) mod clicks;
 mod color_picker;
 mod comment_cells;
@@ -1072,22 +1073,22 @@ impl Workbench {
                         cx.notify();
                     })),
             )
-            .when(self.explorer.copying(), |s| {
+            .when_some(self.explorer.copying(), |s, [text, named, canceled]| {
                 s.child(
                     row()
                         .id("cancel-explorer-copy")
-                        .named(Role::Button, "Copying files, Cancel")
+                        .named(Role::Button, named)
                         .h(px(22.))
                         .px(px(12.))
                         .flex_shrink_0()
-                        .child(label("Copying files…"))
+                        .child(label(text))
                         .child(spacer())
                         .child(label("Cancel").text_color(rgb(colors.link)))
                         .cursor_pointer()
-                        .on_click(cx.listener(|app, _, _, cx| {
-                            if app.explorer.copying() {
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            if app.explorer.copying().is_some() {
                                 app.explorer.cancel_pending();
-                                app.message("info", "Copy canceled.", cx);
+                                app.message("info", canceled, cx);
                             }
                         })),
                 )
@@ -2327,6 +2328,7 @@ impl Workbench {
                     .focus_bordered(false)
                     .h(px(28.)),
             )
+            .children(Self::checked_count(picker, cx))
             .children(self.quick_field_buttons(picker, host::ButtonPlace::Input, cx))
             .children(paths.map(|dialog| self.path_accept(dialog, cx)))
             .children(paths.and_then(|dialog| self.path_local(dialog, cx)))
@@ -2337,8 +2339,10 @@ impl Workbench {
             row()
                 .gap(px(3.))
                 .when(!typed, |s| s.h(px(0.)).overflow_hidden())
+                .children(self.check_all_box(picker, cx))
                 .child(field)
-                .children(self.quick_field_buttons(picker, host::ButtonPlace::Inline, cx)),
+                .children(self.quick_field_buttons(picker, host::ButtonPlace::Inline, cx))
+                .children(self.accept_checked(picker, cx)),
         );
         if let Some(note) = paths.and_then(|dialog| self.path_note(dialog, cx)) {
             picker_view = picker_view.child(note);
@@ -2532,30 +2536,6 @@ impl Workbench {
                 _ => "No matching results",
             };
             picker_view = picker_view.child(div().p(px(7.)).child(message));
-        }
-        if let Some(checked) = picker.checked().filter(|_| typed) {
-            picker_view =
-                picker_view.child(
-                    row()
-                        .pt(px(6.))
-                        .gap(px(8.))
-                        .text_size(px(12.))
-                        .text_color(rgb(colors.dim))
-                        .child(format!("{} selected", checked.len()))
-                        .child(div().flex_1().truncate().child("Space to toggle"))
-                        .child(
-                            tool_button("picker-cancel", "Cancel (Escape)", cx)
-                                .child(icon(
-                                    self.product_icons.get("close", icons::CLOSE),
-                                    16.,
-                                    colors.icon,
-                                ))
-                                .on_click(cx.listener(|this, _, w, cx| this.dismiss(w, cx))),
-                        )
-                        .child(button_base("picker-accept", "OK", cx).on_click(
-                            cx.listener(|this, _, w, cx| this.choose(this.selected, w, cx)),
-                        )),
-                );
         }
         let top = match self.quick.stored.centered {
             true => relative(0.25).into(),

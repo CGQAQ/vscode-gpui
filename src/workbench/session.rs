@@ -602,6 +602,30 @@ impl Store {
         Ok(true)
     }
 
+    /// Files have another name now. What is not saved in the editors of
+    /// extensions goes along.
+    pub(super) fn move_custom(&self, renamed: impl Fn(&Path) -> Option<PathBuf>) -> Result<()> {
+        let writer = self.writer.lock().expect("session write lock");
+        ensure!(!writer.finished, "Session already closed");
+        let (mut moved, mut drafts) = (vec![], vec![]);
+        for mut draft in self.custom_drafts()? {
+            match renamed(&draft.path) {
+                Some(path) => {
+                    draft.path = path;
+                    moved.push(draft);
+                }
+                None => drafts.push(draft),
+            }
+        }
+        if moved.is_empty() {
+            return Ok(());
+        }
+        // Nothing can belong to a file that wasn't there.
+        drafts.retain(|draft| !moved.iter().any(|new| new.path == draft.path));
+        drafts.append(&mut moved);
+        self.persist_custom(&drafts)
+    }
+
     fn write_custom(&self, remove: &[&Path], draft: Option<host::CustomDraft>) -> Result<()> {
         let mut drafts = self.custom_drafts()?;
         let before = drafts.len();

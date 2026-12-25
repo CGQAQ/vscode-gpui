@@ -1,13 +1,14 @@
 //! Inline Explorer operations. Keep open text editors and their undo history
 //! when a filesystem rename changes one or more document URIs.
 use super::*;
-use anyhow::{Context as _, Result, anyhow, ensure};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use workspace::{operations, transfer};
 pub(super) mod by_extension;
 mod deletion;
 mod find;
 pub(super) mod naming;
 mod outside;
+mod pages;
 pub(super) mod sections;
 mod selection;
 mod settings;
@@ -15,6 +16,8 @@ mod there;
 mod transfers;
 mod undo;
 mod watch;
+#[cfg(feature = "smoke")]
+pub(super) use transfers::HELD;
 pub(super) use transfers::Review;
 use undo::Origin;
 
@@ -114,7 +117,9 @@ impl Explorer {
         if let Some(pending) = self.pending.take() {
             self.history.put_back(pending.operation.origin);
         }
-        self.copying = None;
+        if let Some(mut work) = self.copying.take() {
+            self.history.put_back(std::mem::take(&mut work.origin));
+        }
     }
 
     #[cfg(feature = "smoke")]
@@ -122,8 +127,14 @@ impl Explorer {
         self.history.titles()
     }
 
-    pub(super) fn copying(&self) -> bool {
-        self.copying.is_some()
+    /// What tells that files are copied, also for a move to another disk: the
+    /// row, its name, and the message after Cancel.
+    pub(super) fn copying(&self) -> Option<[&'static str; 3]> {
+        let work = self.copying.as_ref()?;
+        Some(match work.moves {
+            true => ["Moving files…", "Moving files, Cancel", "Move canceled."],
+            false => ["Copying files…", "Copying files, Cancel", "Copy canceled."],
+        })
     }
 
     pub(super) fn review(&mut self, session: u64) {
@@ -896,27 +907,20 @@ impl Workbench {
         self.check_tabs(path, delete)
     }
 
-    /// Only texts and notebooks can go along with a file.
+    /// Whether everything that is open can go along with a file, or close.
     fn check_tabs(&self, path: &Path, delete: bool) -> Result<()> {
-        for tab in &self.tabs {
-            if entry_path(tab).is_some_and(|p| p.starts_with(path)) {
-                if let Tab::Notebook(book) = tab
-                    && !delete
-                {
-                    book.check_move()?;
-                    continue;
-                }
-                let text = matches!(tab, Tab::Doc(_));
+        for (ix, tab) in self.tabs.iter().enumerate() {
+            if entry_path(tab).is_none_or(|p| !p.starts_with(path)) {
+                continue;
+            }
+            if delete {
                 ensure!(
-                    !delete || text || !tab.dirty(),
+                    matches!(tab, Tab::Doc(_)) || !tab.dirty(),
                     "Save or close {} before deleting it.",
                     tab.title()
                 );
-                ensure!(
-                    delete || text,
-                    "Close {} before changing its path.",
-                    tab.title()
-                );
+            } else {
+                self.check_move(ix)?;
             }
         }
         Ok(())
@@ -933,6 +937,7 @@ fn entry_path(tab: &Tab) -> Option<&Path> {
         // when a linked view comes first in the tab list.
         Tab::Linked(_) | Tab::Twin(_) => None,
         Tab::Notebook(book) => book.path.as_deref(),
+        Tab::Search(page) => page.path(),
         _ => tab.path(),
     }
 }
@@ -966,19 +971,11 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.close_compared(old, w, cx);
         if let Some(new) = new {
+            let pages = self.move_pages(old, new, w, cx);
             let mut moved = Vec::new();
             for (ix, tab) in self.tabs.iter_mut().enumerate() {
-                if let Tab::Unopened(page) = tab
-                    && page.path.starts_with(old)
-                {
-                    page.moved(remap(&page.path, old, new));
-                }
-                if let Tab::Image(page) = tab
-                    && page.path.starts_with(old)
-                {
-                    page.moved(remap(&page.path, old, new), cx);
-                }
                 let Tab::Doc(doc) = tab else { continue };
                 let Some(path) = doc.path.as_ref().filter(|p| p.starts_with(old)) else {
                     continue;
@@ -1008,11 +1005,12 @@ impl Workbench {
             if !moved.is_empty() {
                 self.sync_linked(w, cx);
             }
-            for (ix, old_path) in moved {
-                self.moved_save(&old_path, ix, w, cx);
+            for (ix, old_path) in &moved {
+                self.moved_save(old_path, *ix, w, cx);
             }
             self.move_notebooks(old, new);
             self.start_script_host(w, cx);
+            self.reopen_moved(pages, &moved, w, cx);
         } else {
             // Closing an owner promotes a sibling and shifts indices. Capture
             // all view IDs first, excluding whole models edited during Trash.

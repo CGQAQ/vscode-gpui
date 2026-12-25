@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { existsSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileUri, launch, project } from './helpers.mjs';
 
@@ -276,6 +276,31 @@ test('restore dirty provider bytes after a host crash and save the restored mode
   assert.deepEqual([...readFileSync(path)], [73, 255]);
   // The killed process leaves the Code - OSS lock for stale-lock recovery.
   await second.stop(/Error: EEXIST: [^\n]*vscode\.lock[^\n]*/g);
+  assert.equal(existsSync(new URL(draft.backupId)), false);
+});
+
+test('unsaved bytes go along when their file gets another name, and when its folder does', async t => {
+  const { p, path, h, panel, draft } = await backup(t);
+  await h.next('postMessage');
+  let { id } = panel, from = path;
+  const folders = ['first', 'second'].map(name => join(p.root, name));
+  mkdirSync(folders[0]);
+  const file = folder => join(folder, 'renamed.bytegrid');
+  for (const [old, next, now] of [[path, file(folders[0]), file(folders[0])], [...folders, file(folders[1])]]) {
+    h.send({ type: 'dispose', id });
+    renameSync(old, next);
+    h.send({ type: 'customMoved', path: old, newPath: next });
+    h.send({ type: 'openEditor', path: now, viewType: 'sample.hex', replaces: 'tab' });
+    const moved = await panelFor(h, now, true);
+    assert.deepEqual(moved.data.bytes, [73, 255]);
+    assert.ok(moved.restored);
+    assert.equal(existsSync(from), false);
+    [id, from] = [moved.id, now];
+  }
+  h.send({ type: 'customAction', id, action: 'save' });
+  assert.equal((await h.next('customState')).dirty, false);
+  assert.deepEqual([...readFileSync(from)], [73, 255]);
+  await h.stop();
   assert.equal(existsSync(new URL(draft.backupId)), false);
 });
 
