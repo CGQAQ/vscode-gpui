@@ -57,7 +57,7 @@ fn in_headers(app: &Workbench, cx: &App) -> Vec<(usize, bool)> {
     };
     let bar = app.toolbar(FILES, cx);
     let buttons = |uri| app.file_buttons(page.id, uri, &bar);
-    let buttons = page.shown_files().map(buttons);
+    let buttons = page.shown_files().map(|(uri, _)| uri).map(buttons);
     buttons
         .map(|(buttons, more)| (buttons.len(), more.is_some()))
         .collect()
@@ -251,7 +251,7 @@ pub(super) async fn exercise(
     draw(cx, "editor-menus-content");
     with!(cx, |app, w, c| {
         let press = app.text_buttons(app.active).remove(0).press;
-        app.press_place(&press, Modifiers::default(), w, c);
+        app.press_place(&press, None, Modifiers::default(), w, c);
     });
     wait_for!(|app: &Workbench, _: &App| told(app, r#"["accept","notes.txt"]"#));
 
@@ -375,7 +375,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, cx: &App| in_headers(app, cx) == [(0, false), (1, true)]);
     wait_for!(|app: &Workbench, _: &App| {
         let page = app.active_multi_diff().unwrap();
-        let count = |uri| counts(app, &page.id.to_string(), uri);
+        let count = |(uri, _)| counts(app, &page.id.to_string(), uri);
         page.shown_files().map(count).eq([[0, 0], [3, 2]])
     });
     draw(cx, "editor-menus-files");

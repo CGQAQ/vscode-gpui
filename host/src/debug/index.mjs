@@ -22,7 +22,7 @@ import { GeneratedSource, generatedSources } from './generated.mjs';
 import { debugSources } from './source.mjs';
 import { debugVisualizers } from './visualizers.mjs';
 
-export function createDebug({ ext, init, configuration, docs, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft }) {
+export function createDebug({ ext, init, configuration, docs, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft, execute }) {
   const api = ext.ExtHostDebugService;
   const terminals = debugTerminals({ send, request, workspace });
   const providers = new Map();
@@ -52,7 +52,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     rowMenus.flush();
     send({ type: 'debug', update });
   };
-  const launchFile = launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting,
+  const launchFile = launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting, menus, execute,
     written: () => showLaunch() });
   const choices = launchChoices({ workspace, configuration, contributions, extensions, providers, activate, api, request,
     addConfiguration: folder => folder ? launchFile.add(folder.uri) : launchFile.addToWorkspace() });

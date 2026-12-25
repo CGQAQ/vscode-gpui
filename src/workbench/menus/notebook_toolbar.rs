@@ -8,6 +8,8 @@ use notebook::Labels;
 struct CellTarget {
     index: usize,
     handle: u64,
+    /// The menu of its run button, and not that of its toolbar.
+    runs: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -42,7 +44,8 @@ impl NotebookMenu {
         let Some(cell) = target else {
             return Some(&self.items);
         };
-        let menus = self.cells.as_ref()?;
+        let menus = if cell.runs { &self.runs } else { &self.cells };
+        let menus = menus.as_ref()?;
         let &(handle, table) = menus.rows.get(cell.index)?;
         if handle != cell.handle {
             return None;
@@ -82,7 +85,11 @@ impl CellButtons<'_> {
         };
         let mut buttons = template.clone();
         for button in &mut buttons {
-            button.action.cell = Some(CellTarget { index, handle });
+            button.action.cell = Some(CellTarget {
+                index,
+                handle,
+                runs: false,
+            });
         }
         buttons
     }
@@ -246,6 +253,39 @@ impl Workbench {
         }
     }
 
+    /// What extensions add to the menu beside the run button of a cell. There
+    /// are no entries if the cell isn't at this place any more.
+    pub(in crate::workbench) fn cell_run_menu(
+        &self,
+        id: &str,
+        (index, handle): (usize, u64),
+        menu: NativeMenu,
+    ) -> Option<NativeMenu> {
+        let own = self.notebook_menu(id)?;
+        let runs = true;
+        let cell = Some(CellTarget {
+            index,
+            handle,
+            runs,
+        });
+        let entries = own.entries(cell)?;
+        if !entries.iter().any(|item| title::visible(item, 1)) {
+            return None;
+        }
+        let menu = if menu.is_empty() {
+            menu
+        } else {
+            menu.separator()
+        };
+        Some(Contributions::add_to_menu(menu, entries, 1, &|item, id| {
+            let action = NotebookAction {
+                cell,
+                ..own.action(Target::Command(id.into()))
+            };
+            (item.title.clone(), Box::new(action))
+        }))
+    }
+
     pub(in crate::workbench) fn run_notebook_toolbar(
         &mut self,
         action: &NotebookAction,
@@ -270,7 +310,7 @@ impl Workbench {
             Target::Command(command) => {
                 let event = match action.cell {
                     Some(cell) => {
-                        json!({"type":"notebookCellCommand", "index":cell.index, "handle":cell.handle,
+                        json!({"type":"notebookCellCommand", "index":cell.index, "handle":cell.handle, "run":cell.runs,
                         "id":action.id, "token":action.token, "command":command})
                     }
                     None => {
@@ -342,6 +382,7 @@ mod tests {
         assert!(
             menu.entries(Some(CellTarget {
                 index: 1,
+                runs: false,
                 handle: 5
             }))
             .is_none()

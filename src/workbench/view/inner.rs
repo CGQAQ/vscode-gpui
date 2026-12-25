@@ -1,7 +1,7 @@
 //! What a view of Explorer, Source Control or Run and Debug shows when it is
 //! in another container.
 use super::*;
-use crate::workbench::{debug::values::Pane, explorer::sections::Section};
+use crate::workbench::{debug::values::Pane, explorer::sections::Section, menus::MenuSpot};
 use gpui::{AnyElement, ScrollHandle};
 
 impl Workbench {
@@ -84,7 +84,11 @@ impl Workbench {
             Inner::OpenEditors => self.open_editors_tools(cx),
             Inner::Outline => self.outline_tools(cx),
             Inner::Graph if self.shows_graph() => self.graph_tools(cx),
-            Inner::Graph | Inner::Repositories => vec![],
+            Inner::Graph => vec![],
+            Inner::Repositories => {
+                let title = MenuSpot::new(source_control::LIST_TITLE, Some(0), json!({}));
+                self.spot_title(&title, cx)
+            }
             _ => self.debug_tools(inner, cx),
         };
         tools.into_iter().map(|s| s.into_any_element()).collect()

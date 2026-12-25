@@ -2,7 +2,7 @@ import { MarshalledId } from 'vs/base/common/marshallingIds.js';
 
 // Code - OSS scopes resource menus by provider, group and contextValue.
 // Share one menu per distinct state in a group, even for thousands of rows.
-function scope(provider, group, state) {
+export function scope(provider, group, state) {
   return {
     view: 'workbench.scm', activeViewlet: 'workbench.view.scm', listFocus: true,
     scmProvider: provider.id, scmProviderContext: provider.contextValue,
@@ -14,7 +14,7 @@ function scope(provider, group, state) {
 }
 
 // The menus of a repository itself have the first places in the table.
-const own = ['scm/title', 'scm/sourceControl', 'scm/repository'];
+const own = ['scm/title', 'scm/sourceControl', 'scm/repository', 'scm/inputBox'];
 
 export function createScmMenus(provider, menus) {
   const contexts = own.map(name => [name, scope(provider)]);

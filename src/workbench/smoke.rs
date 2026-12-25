@@ -851,6 +851,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = condition_names_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_EVERY_MENU_PROBE").is_some() {
+        let launch = every_menu_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_MENU_PLACES_PROBE").is_some() {
         let launch = menu_places_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2615,6 +2619,7 @@ mod sites_probe;
 mod toolbars_probe;
 #[path = "smoke/wrap_column.rs"]
 mod wrap_column_probe;
+pub(super) use every_menu_probe::marked;
 pub(super) use menu_key_probe::{keep_items, keeps as keeps_menu, opened as opened_menus};
 #[path = "smoke/closed_cells.rs"]
 mod closed_cells;
@@ -2630,6 +2635,8 @@ mod detection_probe;
 mod docs_pictures_probe;
 #[path = "smoke/editor_kind.rs"]
 mod editor_kind_probe;
+#[path = "smoke/every_menu.rs"]
+mod every_menu_probe;
 #[path = "smoke/every_window.rs"]
 mod every_window_probe;
 #[path = "smoke/halves.rs"]
@@ -4064,6 +4071,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_CONDITION_NAMES_PROBE").is_some() {
         condition_names_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EVERY_MENU_PROBE").is_some() {
+        every_menu_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_MENU_PLACES_PROBE").is_some() {

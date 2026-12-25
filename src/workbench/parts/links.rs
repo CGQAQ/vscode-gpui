@@ -254,7 +254,7 @@ impl Workbench {
     ) {
         #[cfg(feature = "smoke")]
         if smoke::keeps_menu(_about, at) {
-            return;
+            return smoke::keep_items(&menu);
         }
         menu.show(at, w, cx);
     }

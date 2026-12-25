@@ -253,6 +253,8 @@ impl Notebook {
                 if options.cell_tools == Side::Left {
                     left = Some(std::mem::replace(&mut buttons, row()));
                 }
+                let adds_runs = !cell.markup
+                    && (app.cell_run_menu(&self.id, (ix, handle), NativeMenu::new())).is_some();
                 let arrow = section.as_ref().map(|(_, folded)| *folded);
                 let arrow = arrow.filter(|_| options.arrows != Shows::Never);
                 let tools = parts::selects(heading, handle, cx)
@@ -294,8 +296,9 @@ impl Notebook {
                                 }
                             })),
                         )
-                        .when(options.run_menu, |row| {
-                            row.child(parts::run_arrow(handle, cx))
+                        .when(options.run_menu || adds_runs, |row| {
+                            let cell = (ix, handle);
+                            row.child(parts::run_arrow(&self.id, cell, options.run_menu, cx))
                         })
                     })
                     .children(timing::view(cell, &options, cx))

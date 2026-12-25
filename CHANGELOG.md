@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.672.0
+
+Extensions can add entries to 22 more places. 77 of the 98 menus that VS Code opens to extensions work now, and commands get the same arguments there. Most of the others belong to the chat and to agents.
+
+In Source Control, the field for the message of a commit can have a button of an extension. The graph, its commits, branches and tags, and the rows below a repository show entries of extensions too. So do changes and selected lines in comparisons, the title of the result of a merge, ports, the run button of a cell, the title bar, and the title of Run and Debug.
+
+A command of an extension in Explorer gets all files that are selected, not only the one that was clicked. If an extension takes reports itself, **Help: Report Issue…** hands over to it. The Menu key and `Shift+F10` open the menu of the selected port.
+
 ## 0.671.0
 
 After a run, a line that failed has a red box at its end with the reason, such as `5 != 4`. A click opens the whole message below the line.

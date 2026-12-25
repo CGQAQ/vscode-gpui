@@ -57,7 +57,7 @@ export function difference(before, after) {
   return { start, end: before.length - end, text: after.slice(start, after.length - end) };
 }
 
-export function launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting, written }) {
+export function launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting, menus, execute, written }) {
   async function choose(title, items) {
     const { ok, value } = await request({ type: 'pick', title, items: items.map((label, handle) => ({ label, handle })) });
     return ok ? value : undefined;
@@ -119,12 +119,16 @@ export function launchFiles({ workspace, contributions, providers, activate, api
       [...providers.values()].some(provider => provider.initial && provider.type === item.type));
     const items = (fitting.length ? fitting : helpful)
       .map(item => ({ item, label: item.label || item.type })).sort((a, b) => a.label.localeCompare(b.label));
-    if (!items.length) {
+    const more = menus.choices('debug/createConfiguration');
+    if (!items.length && !more.length) {
       send({ type: 'message', level: 'info', text: 'Install an extension that can debug this project first.' });
       return;
     }
-    if (items.length === 1) return items[0].item;
-    return items[await choose('Select debugger', items.map(({ label }) => label))]?.item;
+    if (items.length === 1 && !more.length) return items[0].item;
+    const chosen = await choose('Select debugger', [...items.map(({ label }) => label), ...more.map(({ title }) => title)]);
+    const command = more[chosen - items.length];
+    if (command) await execute(command.id);
+    return items[chosen]?.item;
   }
 
   async function create(path, folder) {

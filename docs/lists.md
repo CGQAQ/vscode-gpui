@@ -25,7 +25,7 @@ Click a row or move to the list with F6 first. On macOS, use Cmd where this tabl
 
 You can select several rows in Explorer, Search and Timeline, and in trees of extensions that allow it. In Explorer, Open Editors, Outline and the trees of extensions, type the first letters of a name to go to it.
 
-The menu keys also work for changes, repositories and commits in Source Control, test results, the list of terminals, extensions, the cells of a notebook, the Debug Console, and variables, watched values, breakpoints and the call stack in Run and Debug. In Explorer without a selected file, they open the menu of the folder.
+The menu keys also work for changes, repositories and commits in Source Control, test results, the list of terminals, forwarded ports, extensions, the cells of a notebook, the Debug Console, and variables, watched values, breakpoints and the call stack in Run and Debug. In Explorer without a selected file, they open the menu of the folder.
 
 A thin border shows the row that the keyboard is on when that row isn't the only selected one.
 

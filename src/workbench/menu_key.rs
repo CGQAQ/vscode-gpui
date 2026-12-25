@@ -279,6 +279,9 @@ impl Workbench {
         if let Some(row) = self.terminals.focused_row(w) {
             return Some(row);
         }
+        if let Some(row) = self.ports.focused_row(w) {
+            return Some(row);
+        }
         if let Some(page) = self.active_shortcuts()
             && let Some(row) = page.list(w)
         {

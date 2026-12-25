@@ -264,6 +264,7 @@ mod tests {
             notes: true,
             split: None,
             lanes: px(0.),
+            tools: px(0.),
         };
         let split = inset_bounds(&style, body, 2..6, px(-60.));
         assert_eq!(split.left(), px(467.));

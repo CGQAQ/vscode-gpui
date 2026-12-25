@@ -29,9 +29,9 @@ pub(super) use notebook_toolbar::NotebookButton;
 #[cfg(all(windows, feature = "smoke"))]
 pub(super) use page::{PageCommand, Shown};
 use parts::toolbar::Pressed;
-pub(super) use places::PlaceButton;
+pub(super) use places::{Beside, PlaceButton, Press};
 pub(super) use scm::{ScmCommand, ScmTarget};
-pub(super) use spots::{MenuSpot, between};
+pub(super) use spots::{LEADING, MenuSpot, between};
 use std::time::Instant;
 use terminals::skip::Bound;
 pub(super) use title::{TitleArt, name as entry_name};
@@ -577,9 +577,12 @@ impl Workbench {
             Some(Tab::Notebook(book)) => Some(&book.id),
             _ => None,
         };
+        let uri = self.menu_uri();
+        // The editor in a comparison counts as the comparison.
+        let file = current.filter(|_| uri.is_none());
         if state.notebook.as_ref().map(|menu| &menu.id) != book
-            || state.path.as_deref() != current.and_then(|doc| doc.path.as_deref())
-            || state.menu_uri.as_deref() != self.menu_uri()
+            || state.path.as_deref() != file.and_then(|doc| doc.path.as_deref())
+            || state.menu_uri.as_deref() != uri
             || state.panel.as_deref() != self.menu_panel()
         {
             return 0;
@@ -826,7 +829,7 @@ impl Workbench {
         {
             self.send(json!({"type":"command","id":action.id,"args":[],"resourceUri":uri}));
         } else if action.explorer || action.resource.as_deref() == self.active_path() {
-            self.invoke_binding(&action.id, None, action.resource.as_deref(), window, cx);
+            self.invoke_binding(&action.id, None, Some(action), window, cx);
         }
     }
 
@@ -834,7 +837,7 @@ impl Workbench {
         &mut self,
         id: &str,
         arg: Option<Value>,
-        resource: Option<&Path>,
+        menu: Option<&MenuCommand>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -893,7 +896,13 @@ impl Workbench {
             self.command(&Cmd(native), window, cx);
         } else {
             let args: Vec<Value> = arg.into_iter().collect();
-            self.send(json!({"type":"command","id":id,"args":args,"resource":resource}));
+            let resource = menu.and_then(|menu| menu.resource.as_ref());
+            // A command of Explorer also gets all files that are selected.
+            let explorer = menu.filter(|menu| menu.explorer);
+            let resources =
+                explorer.map(|_| (self.explorer.selection).targets(&self.workspace, false));
+            self.send(json!({"type":"command","id":id,"args":args,
+                "resource":resource,"resources":resources}));
         }
     }
 

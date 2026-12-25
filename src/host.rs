@@ -126,6 +126,9 @@ pub struct Port {
     pub protocol: String,
     /// The extension that asked for it, or how else it came here.
     pub origin: String,
+    /// The numbers of the menus with the buttons of the columns Port and Origin.
+    #[serde(default)]
+    pub menus: Option<[Option<usize>; 2]>,
 }
 
 /// What somebody can say to the commands `editor.fold` and `editor.unfold`.
@@ -702,6 +705,9 @@ pub struct NotebookMenu {
     pub token: u64,
     pub items: Vec<MenuEntry>,
     pub cells: Option<NotebookCellMenus>,
+    /// The menus beside the buttons that run a cell.
+    #[serde(default)]
+    pub runs: Option<NotebookCellMenus>,
 }
 
 /// The editor title of a group without the keyboard.
@@ -2111,6 +2117,11 @@ pub enum Event {
     RowMenu {
         id: u64,
         items: Vec<MenuEntry>,
+    },
+    /// An action beside the message of a commit starts or ends.
+    MessageAction {
+        handle: Option<usize>,
+        running: bool,
     },
     ScmMenus {
         handle: usize,

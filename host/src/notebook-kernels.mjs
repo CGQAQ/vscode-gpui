@@ -8,7 +8,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { variablePageSize } from 'vs/workbench/contrib/notebook/common/notebookKernelService.js';
 import { bookOf } from './notebook-editors.mjs';
 
-export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads, memory, kernelChanged, variablesChanged }) {
+export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads, memory, kernelChanged, variablesChanged, sourceMenu }) {
   const tasks = new Map();
   const sources = new Map();
   const affinities = new Map();
@@ -157,7 +157,8 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
           catch (error) { if (!token.isCancellationRequested) report(error); return []; }
         }));
         if (token.isCancellationRequested || !valid()) return;
-        rows.push(...actions.flat().filter(action => action?.command?.id));
+        rows.push(...actions.flat().filter(action => action?.command?.id),
+          ...sourceMenu().map(({ id, title }) => ({ label: title, command: { id } })));
         if (!rows.length && !detecting(book)) {
           throw new Error('No compatible notebook kernel for ' + (languages.join(', ') || book.viewType));
         }

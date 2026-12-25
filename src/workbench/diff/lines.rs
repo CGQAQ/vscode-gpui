@@ -13,6 +13,8 @@ pub(super) struct Lines {
     pub lenses: lenses::Lenses,
     /// Whether changes have a button that takes them back.
     pub revert: bool,
+    /// What extensions add beside changes.
+    pub gutter: gutter::Gutter,
     /// Whether changes can be chosen for Git.
     pub actionable: bool,
     /// Whether an editor is on top. The controls are above it.
@@ -90,6 +92,10 @@ impl State {
             notes: true,
             split: self.ratio(),
             lanes: self.lanes(model, layout),
+            tools: match layout {
+                Layout::Split => px(0.),
+                Layout::Unified => self.tools.get(),
+            },
         };
         // Changing the gutter can expose more text without resizing the list.
         style.x = style.x.min(style.max_x(self));
@@ -134,12 +140,15 @@ impl Lines {
         let mut line = style.line(model, i, part, wrapper, self.paint.as_ref(), cx);
         let change = model.change_at(i, layout);
         if let Some(change) = change
-            && self.revert
             && part == 0
             && model.changes[change].start(layout) == i
         {
-            let button = toolbar::revert_button(state, self.version, change, style, owner);
-            line = line.child(button);
+            if self.revert {
+                let button = toolbar::revert_button(state, self.version, change, style, owner);
+                line = line.child(button);
+            }
+            let (at, look) = ((self.version, change), (style, self.revert));
+            line = self.gutter.on_row(line, state, at, look, owner, cx);
         }
         if change.is_none() && part == 0 {
             line = line.children(toolbar::fold_button(state, model, i, style, owner));

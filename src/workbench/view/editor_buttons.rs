@@ -25,7 +25,7 @@ impl Workbench {
             .child(icon(glyph, 12., theme::palette(cx).icon))
     }
 
-    /// Over the lower right corner of a text, beside a minimap of this width.
+    /// Over the lower right corner of an editor, beside a minimap of this width.
     pub(super) fn floating_tools(
         &self,
         ix: usize,
@@ -92,7 +92,7 @@ impl Workbench {
             look.cursor_pointer().on_click(cx.listener(
                 move |app, event: &gpui::ClickEvent, w, cx| {
                     cx.stop_propagation();
-                    app.press_place(&press, event.modifiers(), w, cx);
+                    app.press_place(&press, None, event.modifiers(), w, cx);
                 },
             ))
         });
@@ -143,7 +143,7 @@ impl Workbench {
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     cx.stop_propagation();
                     if enabled {
-                        app.press_place(&press, event.modifiers(), w, cx);
+                        app.press_place(&press, None, event.modifiers(), w, cx);
                     }
                 }));
             tools.extend(self.on_bar_as(&bar, &name, title, None, button, cx));
@@ -154,7 +154,7 @@ impl Workbench {
                 .child(icon(glyph, 16., theme::palette(cx).icon))
                 .on_click(cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
-                    app.press_place(&press, Default::default(), w, cx);
+                    app.press_place(&press, None, Default::default(), w, cx);
                 }))
         }));
         tools

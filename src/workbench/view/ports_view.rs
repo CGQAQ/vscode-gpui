@@ -149,6 +149,9 @@ impl Workbench {
         let tool = |id, glyph: &LazyLock<Vec<u8>>, cx: &mut Context<Self>| {
             self.port_tool(id, glyph, port, colors, cx)
         };
+        let [beside_name, beside_origin] = port
+            .spots()
+            .map(|spot| self.spot_buttons(&spot, "port", chosen, cx));
         let name = div().min_w_0().truncate().child(port.title());
         let key = port.key.clone();
         let link = div()
@@ -178,7 +181,8 @@ impl Workbench {
                     .child(name)
                     .child(div().flex_1())
                     .child(tool(LABEL, &TAG, cx))
-                    .child(tool(STOP, &CLOSE, cx)),
+                    .child(tool(STOP, &CLOSE, cx))
+                    .children(beside_name),
             })
             .child(match kind {
                 Some(Kind::LocalPort) => cell().child(self.port_input(Kind::LocalPort, cx)),
@@ -190,12 +194,15 @@ impl Workbench {
                     .child(tool(PREVIEW, &OPEN_PREVIEW, cx)),
             })
             .child(
-                cell().child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .child(phrase(&port.origin).into_owned()),
-                ),
+                cell()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(phrase(&port.origin).into_owned()),
+                    )
+                    .child(div().flex_1())
+                    .children(beside_origin),
             )
             .into_any_element()
     }

@@ -1,5 +1,6 @@
 //! The layout buttons in the title bar, and the list of Customize Layout.
 use super::*;
+use crate::workbench::menus::{LEADING, MenuSpot};
 use arrangement::{Alignment, CUSTOMIZE, Controls, customize::Mark};
 
 const LAYOUT: char = '\u{ebeb}';
@@ -24,6 +25,31 @@ pub(super) fn beside([left, right]: [Option<Stateful<Div>>; 2], editors: Div) ->
 }
 
 impl Workbench {
+    /// What extensions add to the title bar, before and after the buttons for
+    /// the layout.
+    pub(super) fn title_tools(
+        &self,
+        spot: &MenuSpot,
+        cx: &mut Context<Self>,
+    ) -> [Vec<Stateful<Div>>; 2] {
+        let entries = self.spot_entries(spot).iter().enumerate();
+        let mut tools = [vec![], vec![]];
+        for (index, item) in entries.filter(|(_, item)| item.visible & 1 != 0) {
+            let at = match item.group.as_str() {
+                LEADING => 0,
+                "navigation" => 1,
+                _ => continue,
+            };
+            if item.id.is_some() {
+                let button = self.spot_button(("title-tool", index), spot, item, cx);
+                tools[at].push(self.in_header(button.size(px(23.)).mr(px(3.)), cx));
+            }
+        }
+        let more = self.spot_more(spot, cx);
+        tools[1].extend(more.map(|more| more.mr(px(3.))));
+        tools
+    }
+
     pub(super) fn layout_buttons(&self, cx: &mut Context<Self>) -> Div {
         let buttons = row().gap(px(3.)).mr(px(9.));
         let layout = self.product_icons.get("layout", icons::drawn(LAYOUT));

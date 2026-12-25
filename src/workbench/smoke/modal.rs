@@ -99,6 +99,9 @@ pub(super) fn install_for(cx: &mut App, port: Option<u16>) {
             (None, n) if std::env::var_os("CODE_GPUI_MERGE_EDITOR_PROBE").is_some() => {
                 merge_editor_probe::answer(n, text, detail.unwrap_or_default(), buttons)
             }
+            (None, _) if std::env::var_os("CODE_GPUI_EVERY_MENU_PROBE").is_some() => {
+                every_menu_probe::answer(text, buttons)
+            }
             (None, n) if std::env::var_os("CODE_GPUI_SAVING_PROBE").is_some() => {
                 saving_probe::answer(n, text)
             }

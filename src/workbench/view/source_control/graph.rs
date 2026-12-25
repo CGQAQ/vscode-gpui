@@ -441,6 +441,8 @@ impl Workbench {
             "Refresh",
             cx,
         ));
+        let added = self.graph_spot();
+        tools.extend(self.spot_title_buttons(&added, cx));
         let more = tool_button("graph-more", "Views and More Actions…", cx)
             .child(icon(
                 self.product_icons.get("ellipsis", icons::ELLIPSIS),
@@ -459,7 +461,7 @@ impl Workbench {
                 let menu = menu
                     .menu_with_check("View as List", !tree, Box::new(Cmd(graph::LIST)))
                     .menu_with_check("View as Tree", tree, Box::new(Cmd(graph::TREE)));
-                app.open_menu("graph", menu, w, cx);
+                app.open_menu("graph", app.spot_menu(menu, &added), w, cx);
             }));
         tools.push(self.in_header(more, cx));
         tools
@@ -535,9 +537,10 @@ impl Workbench {
             .relative()
             .text_size(px(13.));
         let line = match &found.place {
-            Place::Commit => self
-                .commit_line(line, node, found, selected, cx)
-                .child(self.view_button(ix, found.node, selected, cx)),
+            Place::Commit => self.commit_line(line, node, found, selected, cx).child(
+                (self.view_button(ix, found.node, selected, cx))
+                    .children(self.commit_added(node, cx)),
+            ),
             Place::More => {
                 let glyph = self.product_icons.get("fold-down", icons::fold_down());
                 let color = theme::palette(cx).sidebar_text;
@@ -589,7 +592,11 @@ impl Workbench {
                                 return;
                             };
                             let menu = app.graph_menu(node);
-                            menu_key::show("commit", menu, event.position, w, cx);
+                            if !node.real() {
+                                return menu_key::show("commit", menu, event.position, w, cx);
+                            }
+                            let spot = app.commit_spot(node);
+                            app.ask_and_show("commit", menu, spot, event.position, w, cx);
                         } else if app.graph_has_file(ix) {
                             let menu = NativeMenu::new();
                             let menu = menu.menu("Open File", Box::new(Cmd(graph::FILE)));

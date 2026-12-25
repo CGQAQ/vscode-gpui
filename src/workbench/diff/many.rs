@@ -460,9 +460,12 @@ impl Page {
     }
 
     /// The files in sight, by the address of their right side.
-    pub fn shown_files(&self) -> impl Iterator<Item = &str> {
+    pub fn shown_files(&self) -> impl Iterator<Item = (&str, Option<&DiffEditor>)> {
         let shown = self.list.track.shown().into_iter();
-        shown.filter_map(|(ix, _)| Some(self.list.files.get(ix)?.entry.uri()))
+        let file = |(ix, _)| self.list.files.get(ix);
+        shown
+            .filter_map(file)
+            .map(|file| (file.entry.uri(), file.text()))
     }
 
     /// The compared texts in sight, and whether the user works in them.

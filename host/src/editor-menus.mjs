@@ -1,4 +1,5 @@
 import { URI } from 'vs/base/common/uri.js';
+import { gutterMenus } from './diff-gutter.mjs';
 import { resource } from './diff-documents.mjs';
 import { codicon } from './extensions.mjs';
 import { tabResource } from './tabs.mjs';
@@ -14,7 +15,7 @@ export const editorProposals = new Map([
 ]);
 
 /** Places with buttons in an editor. The window says which ones it shows. */
-export const buttonMenus = ['editor/content', 'multiDiffEditor/resource/title'];
+export const buttonMenus = ['editor/content', 'multiDiffEditor/content', 'multiDiffEditor/resource/title', ...gutterMenus];
 
 /** Menus inside those of the menu bar, by their names in the window. */
 export const barMenus = { share: 'file/share', copy: 'menuBar/edit/copy' };

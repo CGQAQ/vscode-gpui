@@ -5,18 +5,20 @@ import { containingFolder } from './workspace.mjs';
 import { tabResource } from './tabs.mjs';
 import { codicon, containerPrefix } from './extensions.mjs';
 import { nativeCommands } from './native-commands.mjs';
-import { cellArguments, cellDependencies, cellTables, interactiveMenus, notebookMenus } from './notebook-menus.mjs';
+import { cellArguments, cellDependencies, cellRun, cellTables, interactiveMenus, notebookMenus } from './notebook-menus.mjs';
 import { resetsContainer } from './view-commands.mjs';
-import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
+import { allowedEntries } from './menu-proposals.mjs';
+import { reviewActions, reviewScope } from './review-menus.mjs';
 import { extensionShortcuts } from './extension-shortcuts.mjs';
-import { barMenus, buttonMenus, editorProposals, lineKeys, nestMenus, placeResource, sideKeys } from './editor-menus.mjs';
+import { barMenus, buttonMenus, lineKeys, nestMenus, placeResource, sideKeys } from './editor-menus.mjs';
+import { gutterArguments, gutterKeys } from './diff-gutter.mjs';
 import { fileUri, isUntitled, resourceOf } from './texts.mjs';
 import { openBits } from './open-conditions.mjs';
 import { remoteEntries, remoteMenu } from './remote/menu.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 
-function compare(a, b) {
+export function compare(a, b) {
   if (a.group !== b.group) {
     if (a.group === 'navigation' || !b.group) return -1;
     if (b.group === 'navigation' || !a.group) return 1;
@@ -61,7 +63,7 @@ const lineMenu = 'editor/lineNumber/context';
 const tabMenu = list => list ? 'openEditors/context' : 'editor/title/context';
 
 // Buttons have the short name of a command, and menus the whole one.
-const bars = ['view/title', 'scm/title', 'testing/message/content'];
+const bars = ['view/title', 'scm/title', 'testing/message/content', 'mergeEditor/result/title'];
 
 function enabledCommand(items, id, mask = 0xffffffff) {
   return items.some(item => (item.visible & mask) && (item.children
@@ -98,10 +100,10 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       if (typeof label === 'string') labels.set(entry.id, { title: label, ...codicon(entry.icon) });
     }
     for (const [name, entries] of Object.entries(contributes.menus ?? {})) {
-      const proposal = reviewProposals.get(name) ?? editorProposals.get(name);
-      if (proposal && !extension.enabledApiProposals?.includes(proposal)) continue;
+      const allowed = allowedEntries(name, many(entries), extension);
+      if (!allowed.length) continue;
       if (!menus.has(name)) menus.set(name, []);
-      menus.get(name).push(...many(entries));
+      menus.get(name).push(...allowed);
     }
   }
   nestMenus(menus, labels);
@@ -120,8 +122,9 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     return parts.every(expression) ? ContextKeyExpr.and(...parts.map(expression)) : null;
   }
   const bindings = extensionShortcuts(init.extensions.allExtensions, shortcutCondition);
-  const cellKeys = Object.fromEntries([notebookMenus, interactiveMenus].map(({ cell }) =>
-    [cell, cellDependencies(menus, enablement, expression, cell)]));
+  const cellKeys = Object.fromEntries([notebookMenus.cell, interactiveMenus.cell, cellRun].map(name =>
+    [name, cellDependencies(menus, enablement, expression, name)]));
+  const runKeys = book => book.menus.cell === notebookMenus.cell ? cellKeys[cellRun] : undefined;
   // What only the window knows. It hears which names matter here, and sends
   // their values when they change. Keys are different, see open-conditions.mjs.
   const given = new Map();
@@ -142,7 +145,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
   }
   let hasAsked = false, last, publishedViews, publishedWelcome = '[]', currentTitle = [], currentModal = [], notebook, generation = 0, names = [];
   const visibleViews = new Set();
-  const notebookKey = book => book && JSON.stringify([book.id, book.keys, cellKeys[book.menus.cell] && book.cellRevision]);
+  const notebookKey = book => book && JSON.stringify([book.id, book.keys, (cellKeys[book.menus.cell] ?? runKeys(book)) && book.cellRevision]);
   const active = (book = activeNotebook()) => {
     const panel = book ? undefined : activePanel();
     const doc = book || panel ? undefined : activeDocument();
@@ -262,7 +265,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       if (parents.includes(name) || parents.length >= 8) return [];
       const short = title || bars.includes(parents[0] ?? name);
       const shown = id => {
-        const { title: brief, name: full, ...icon } = viewActions.get(id) ?? {};
+        const { title: brief, name: full, category, ...icon } = viewActions.get(id) ?? {};
         return { title: (short ? brief : full) ?? commands.get(id), ...(scope || title) && icon };
       };
       const items = [];
@@ -352,14 +355,15 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       const items = build(book.menus.toolbar);
       // Reuse the active notebook context. Running refresh for each cell
       // would scan the whole notebook again for every row.
-      const cells = cellTables(book, cellKeys[book.menus.cell], values => {
+      const table = (name, keys) => cellTables(book, keys, values => {
         const context = { getValue: key => Object.hasOwn(values, key) ? values[key] : contexts[0].getValue(key) };
-        return build(book.menus.cell, [], raw => raw == null || raw === '' || expression(raw)?.evaluate(context) ? 1 : 0);
+        return build(name, [], raw => raw == null || raw === '' || expression(raw)?.evaluate(context) ? 1 : 0);
       });
+      const cells = table(book.menus.cell, cellKeys[book.menus.cell]), runs = table(cellRun, runKeys(book));
       // An unrelated setContext during lazy activation must not cancel a click.
       if (!sameBook || JSON.stringify(items) !== JSON.stringify(notebook.items)
-          || JSON.stringify(cells) !== JSON.stringify(notebook.cells)) {
-        notebook = { id: book.id, token: ++generation, items, cells };
+          || JSON.stringify([cells, runs]) !== JSON.stringify([notebook.cells, notebook.runs])) {
+        notebook = { id: book.id, token: ++generation, items, cells, runs };
       }
     } else notebook = undefined;
     groups = groupTabs.map(tab => ({ tab: tab.id, items: refresh(undefined, undefined, tab, 'editor/title') }));
@@ -379,8 +383,8 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
   }
 
   const lineItems = (tab, line) => refresh(undefined, { name: lineMenu, values: lineKeys(line) }, tab, lineMenu);
-  function placeItems({ name, tab, uri, side, focused = false }) {
-    const values = { editorFocus: focused, editorTextFocus: focused, ...sideKeys(side) };
+  function placeItems({ name, tab, uri, side, focused = false, gutter }) {
+    const values = { editorFocus: focused, editorTextFocus: focused, ...sideKeys(side), ...gutter && gutterKeys(gutter) };
     return buttonMenus.includes(name) ? refresh(undefined, { name, values, resource: uri && URI.parse(uri, true) }, tab, name) : [];
   }
 
@@ -433,8 +437,9 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       placed = list;
       if (workbenchContext) refresh();
     },
-    placeArguments({ place, command }) {
+    placeArguments({ place, command, change }) {
       if (!enabledCommand(placeItems(place), command)) return;
+      if (place.gutter) return change ? gutterArguments(place.gutter, change) : undefined;
       return [placeResource(place)];
     },
     groupArguments({ tab, command }) {
@@ -443,7 +448,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     },
     notebookCellArguments(event) {
       const book = currentNotebook(event);
-      if (book) return cellArguments(book, notebook.cells, event, enabledCommand);
+      if (book) return cellArguments(book, notebook, event, enabledCommand);
     },
     notebookArguments(event) {
       const book = currentNotebook(event);
@@ -489,6 +494,10 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     placeKeys: name => cellDependencies(menus, enablement, expression, name),
     place: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     hasTimeline: menus.has('timeline/title') || menus.has('timeline/item/context'),
+    /** What a list can offer: the entries that can run now. */
+    choices: name => (menus.has(name) ? refresh(undefined, { name, values: {} }) : [])
+      .filter(({ id, visible, enabled }) => id && (visible & enabled & 1)),
+    category: id => viewActions.get(id)?.category,
     page: (values, own) => [...own, ...(menus.has('webview/context') ? refresh(undefined, { name: 'webview/context', values }) : [])].sort(compare),
     changed() {
       if (changed(active())) refresh();

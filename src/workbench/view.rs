@@ -251,7 +251,7 @@ pub(super) fn toolbar_image(
         dark
     }
 }
-fn toolbar_icon(art: menus::TitleArt, cx: &gpui::App) -> gpui::AnyElement {
+pub(super) fn toolbar_icon(art: menus::TitleArt, cx: &gpui::App) -> gpui::AnyElement {
     match art {
         menus::TitleArt::Glyph(svg) => icon(&svg, 16., theme::palette(cx).icon).into_any_element(),
         menus::TitleArt::Images(images) => gpui::img(toolbar_image(images, cx))
@@ -494,6 +494,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let text = title_color("Foreground", window, cx);
+        let added = menus::MenuSpot::new("titleBar", Some(0), json!({}));
+        let has_tools = self.frame.layout || !self.spot_entries(&added).is_empty();
         row()
             .h_full()
             .flex_1()
@@ -544,8 +546,16 @@ impl Workbench {
             })
             .children(self.browser_button(cx))
             .children(self.update_indicator(window, cx))
-            .when(self.frame.layout, |s| {
-                s.child(self.tool_row("layout", "Layout", cx, |cx| self.layout_buttons(cx)))
+            .when(has_tools, |s| {
+                s.child(self.tool_row("layout", "Layout", cx, |cx| {
+                    let [before, after] = self.title_tools(&added, cx);
+                    let tools = row().children(before);
+                    let tools = match self.frame.layout {
+                        true => tools.child(self.layout_buttons(cx)),
+                        false => tools,
+                    };
+                    tools.children(after)
+                }))
             })
             .when(self.bell_in_title() == Some(true), |s| {
                 s.child(self.title_bell(cx).mr(px(3.)))
@@ -639,7 +649,9 @@ impl Workbench {
             .when(side == Sidebar::Search, |s| {
                 s.children(self.search_buttons(&bar, cx))
             })
-            .when(side == Sidebar::Debug, |s| s.children(self.launcher(cx)))
+            .when(side == Sidebar::Debug, |s| {
+                s.children(self.launcher(cx)).children(self.debug_title(cx))
+            })
             .when(side == Sidebar::Testing, |s| {
                 let s = s.when(self.testing.history_size > 0, |s| {
                     s.children(tool(
@@ -1630,7 +1642,11 @@ impl Workbench {
                 },
                 cx,
             )),
-            Tab::Changes(page) => area.child(self.multi_diff_view(page, group, width, cx)),
+            Tab::Changes(page) => {
+                let whole = self.multi_diff_view(page, group, width, cx).relative();
+                let ix = self.groups.selected(group);
+                area.child(whole.children(ix.and_then(|ix| self.floating_tools(ix, 0., cx))))
+            }
             Tab::Search(page) => area.child(self.search_editor_view(page, width, cx)),
             Tab::Settings(page) => area.child(self.preferences_view(page, width, cx)),
             Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
@@ -2785,6 +2801,7 @@ impl Workbench {
             .on_action(cx.listener(Self::run_notebook_toolbar))
             .on_action(cx.listener(Self::run_scm_menu))
             .on_action(cx.listener(Self::run_spot_command))
+            .on_action(cx.listener(Self::run_message_command))
             .on_action(cx.listener(Self::commit_then))
             .on_action(cx.listener(Self::run_tree_menu))
             .on_action(

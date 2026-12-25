@@ -504,6 +504,9 @@ impl Menu {
         if let Some(form) = &mut app.developer.report {
             form.place = place;
         }
+        if let Some((id, _)) = id {
+            app.runs_reporter(id);
+        }
     }
 }
 

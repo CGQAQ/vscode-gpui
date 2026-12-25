@@ -3,6 +3,7 @@
 //! stands for, so a target is only what finds it again there.
 use super::*;
 use gpui::{Div, Stateful, px};
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
@@ -41,29 +42,56 @@ pub(super) struct Waiting {
 }
 
 #[derive(Default)]
-pub(in crate::workbench) struct Spots(std::collections::HashMap<String, Vec<Vec<MenuEntry>>>);
+pub(in crate::workbench) struct Spots {
+    menus: HashMap<String, Vec<Vec<MenuEntry>>>,
+    /// The fields for messages whose action runs: that of Git has no number.
+    running: Vec<Option<usize>>,
+    /// The action that the user took there last.
+    pub last: String,
+}
 
 impl Spots {
     pub(in crate::workbench) fn set(&mut self, place: String, menus: Vec<Vec<MenuEntry>>) {
-        self.0.insert(place, menus);
+        self.menus.insert(place, menus);
+    }
+
+    pub(in crate::workbench) fn message_runs(&mut self, field: Option<usize>, runs: bool) {
+        self.running.retain(|other| *other != field);
+        self.running.extend(runs.then_some(field));
+    }
+
+    pub(in crate::workbench) fn runs_message(&self, field: Option<usize>) -> bool {
+        self.running.contains(&field)
     }
 
     /// Whether an extension has something in this place.
     fn uses(&self, place: &str) -> bool {
-        self.0.contains_key(place)
+        self.menus.contains_key(place)
     }
 
     fn get(&self, spot: &MenuSpot) -> &[MenuEntry] {
-        let menus = self.0.get(spot.place);
+        let menus = self.menus.get(spot.place);
         let entries = menus.and_then(|menus| menus.get(spot.menu?));
         entries.map_or(&[], Vec::as_slice)
     }
 }
 
-/// Entries of the group `inline` are buttons in the row.
-fn split(entries: &[MenuEntry]) -> (Vec<&MenuEntry>, Vec<&MenuEntry>) {
+/// The group in the title bar before the buttons for the layout.
+pub(in crate::workbench) const LEADING: &str = "0_leading";
+
+/// The buttons of a place, and what is in its menu.
+fn split<'a>(place: &str, entries: &'a [MenuEntry]) -> (Vec<&'a MenuEntry>, Vec<&'a MenuEntry>) {
+    let is_button = |entry: &MenuEntry| match place {
+        "scm/repositories/title" | "scm/history/title" | "viewContainer/title" => {
+            entry.group == "navigation"
+        }
+        "mergeEditor/result/title" => entry.group == "primary",
+        "titleBar" => ["navigation", LEADING].contains(&entry.group.as_str()),
+        "ports/item/port/inline" | "ports/item/origin/inline" => true,
+        _ => entry.group == "inline",
+    };
     let shown = entries.iter().filter(|entry| title::visible(entry, 1));
-    shown.partition(|entry| entry.group == "inline" && entry.id.is_some())
+    shown.partition(|entry| entry.id.is_some() && is_button(entry))
 }
 
 /// Puts what extensions add between controls that have an order of their own.
@@ -86,7 +114,20 @@ impl Workbench {
 
     /// The menu of a row, with what extensions add below it.
     pub(in crate::workbench) fn spot_menu(&self, menu: NativeMenu, spot: &MenuSpot) -> NativeMenu {
-        let (_, entries) = split(self.spot_entries(spot));
+        let (_, entries) = split(spot.place, self.spot_entries(spot));
+        Self::menu_with(menu, spot, entries)
+    }
+
+    /// The same with what would be buttons in another place.
+    pub(in crate::workbench) fn spot_menu_whole(
+        &self,
+        menu: NativeMenu,
+        spot: &MenuSpot,
+    ) -> NativeMenu {
+        Self::menu_with(menu, spot, self.spot_entries(spot).iter().collect())
+    }
+
+    fn menu_with(menu: NativeMenu, spot: &MenuSpot, entries: Vec<&MenuEntry>) -> NativeMenu {
         if entries.is_empty() {
             return menu;
         }
@@ -148,10 +189,11 @@ impl Workbench {
         let Some(asked) = waiting.take_if(|asked| asked.id == id) else {
             return;
         };
-        let place = asked.spot.place.to_owned();
-        self.contributions.spots.set(place, vec![items]);
-        let menu = self.spot_menu(asked.menu, &asked.spot);
-        menu_key::show(&asked.about, menu, asked.at, w, cx);
+        let (_, entries) = split(asked.spot.place, &items);
+        let menu = Self::menu_with(asked.menu, &asked.spot, entries);
+        if !menu.is_empty() {
+            menu_key::show(&asked.about, menu, asked.at, w, cx);
+        }
     }
 
     /// The buttons that extensions add to a row. If the row doesn't show them
@@ -163,7 +205,7 @@ impl Workbench {
         shown: bool,
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
-        let (entries, _) = split(self.spot_entries(spot));
+        let (entries, _) = split(spot.place, self.spot_entries(spot));
         let shown = shown || self.parts.links.bars.row().is_some();
         let held = self.alt_held();
         let buttons = entries.into_iter().enumerate().map(|(index, item)| {
@@ -175,6 +217,53 @@ impl Workbench {
                 true => self.in_row(format!("{}-{index}", spot.place), button, cx),
                 false => button,
             }
+        });
+        buttons.collect()
+    }
+
+    /// The entries for the title of a view: buttons, and a "…" for the others.
+    pub(in crate::workbench) fn spot_title(
+        &self,
+        spot: &MenuSpot,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let mut tools = self.spot_title_buttons(spot, cx);
+        tools.extend(self.spot_more(spot, cx));
+        tools
+    }
+
+    /// What has no button there.
+    pub(in crate::workbench) fn spot_more(
+        &self,
+        spot: &MenuSpot,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let (_, others) = split(spot.place, self.spot_entries(spot));
+        (!others.is_empty()).then(|| {
+            let spot = spot.clone();
+            let glyph = self.product_icons.get("ellipsis", icons::ELLIPSIS);
+            let id = SharedString::from(format!("{}-more", spot.place));
+            let more = view::tool_button(id, "More Actions…", cx)
+                .child(view::icon(glyph, 16., theme::palette(cx).text))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    let menu = app.spot_menu(NativeMenu::new(), &spot);
+                    app.open_menu(spot.place, menu, w, cx);
+                }));
+            self.in_header(more, cx)
+        })
+    }
+
+    pub(in crate::workbench) fn spot_title_buttons(
+        &self,
+        spot: &MenuSpot,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let (buttons, _) = split(spot.place, self.spot_entries(spot));
+        let buttons = buttons.into_iter().enumerate();
+        let buttons = buttons.map(|(index, item)| {
+            let id = SharedString::from(format!("{}-{index}", spot.place));
+            let button = self.spot_button(id, spot, item, cx).size(px(23.));
+            self.in_header(button, cx)
         });
         buttons.collect()
     }
@@ -269,8 +358,12 @@ mod tests {
         );
         assert!(places.get(&spot(Some(0))).is_empty());
         assert!(places.get(&spot(None)).is_empty());
-        let (buttons, menu) = split(places.get(&spot(Some(1))));
+        let (buttons, menu) = split("debug/watch/context", places.get(&spot(Some(1))));
         assert_eq!((buttons.len(), menu.len()), (1, 1));
+        let (buttons, menu) = split("scm/history/title", places.get(&spot(Some(1))));
+        assert_eq!((buttons.len(), menu.len()), (0, 2));
+        let (buttons, _) = split("ports/item/port/inline", places.get(&spot(Some(1))));
+        assert_eq!(buttons.len(), 2);
         assert!(places.get(&spot(Some(2))).is_empty());
     }
 

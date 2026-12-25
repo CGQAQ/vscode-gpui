@@ -6,6 +6,7 @@ import { createScmDiff } from './scm-diff.mjs';
 import { iconPicture, statusLabel } from './item-icons.mjs';
 import { createScmMenus, scmArguments } from './scm-menus.mjs';
 import { createScmLists, isCompared } from './scm-lists.mjs';
+import { messageRows } from './message-rows.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { basename, dirname, relative } from 'node:path';
 
@@ -59,6 +60,7 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, place
   const validation = createScmValidation({ providers, api, send });
   const lists = createScmLists({ providers, open: multiDiff.open, send });
   const quick = createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch, places });
+  const runInField = messageRows({ places, providers, send });
   function update(handle, change) {
     const p = providers.get(handle);
     if (!p) return;
@@ -226,5 +228,5 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, place
     validation.shutdown();
     quick.shutdown();
   }
-  return { service, action, refreshMenus, quick, lists, shutdown };
+  return { service, action, refreshMenus, runInField, quick, lists, shutdown };
 }

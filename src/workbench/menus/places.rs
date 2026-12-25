@@ -1,12 +1,17 @@
-//! Buttons of extensions in an editor: over the lower right of a text, and in
-//! the header of each file where a tab compares several. The host reads their
-//! conditions for what is on the screen.
+//! Buttons of extensions in an editor: over the lower right of it, in the
+//! header of each file where a tab compares several, and beside changes. The
+//! host reads their conditions for what is on the screen.
 use super::title::{self, TitleArt};
 use super::*;
 use toolbars::Bar;
 
 const TEXT: &str = "editor/content";
 const FILE: &str = "multiDiffEditor/resource/title";
+const FILES: &str = "multiDiffEditor/content";
+/// Beside a change, and beside selected text in one.
+const GUTTER: [&str; 2] = ["diffEditor/gutter/hunk", "diffEditor/gutter/selection"];
+/// VS Code has room for three there, with the one that takes a change back.
+const MOST: usize = 2;
 /// The host knows only this one state of them.
 const STATE: u32 = 1;
 
@@ -15,6 +20,16 @@ const STATE: u32 = 1;
 pub(in crate::workbench) struct PlaceCommand {
     key: String,
     command: String,
+    at: Option<Beside>,
+}
+
+/// A change with a button beside it.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::workbench) struct Beside {
+    /// The comparison.
+    pub version: u64,
+    pub change: usize,
+    pub selected: bool,
 }
 
 pub(in crate::workbench) struct PlaceButton {
@@ -59,6 +74,10 @@ fn sides(
     diff.shown_sides().map(place).collect()
 }
 
+fn gutter_key(tab: &str, uri: &str, selected: bool) -> String {
+    format!("{} {tab} {uri}", GUTTER[usize::from(selected)])
+}
+
 impl Workbench {
     /// Tell the host what is on the screen, when that changes.
     pub(in crate::workbench) fn sync_places(&mut self, cx: &App) {
@@ -66,13 +85,23 @@ impl Workbench {
             self.contributions.places = None;
             return;
         }
-        let fills = |name: &str| {
-            let menus = self.contributions.menus();
-            menus.is_some_and(|menus| menus.fills.iter().any(|menu| menu == name))
+        let fills = |name: &str| self.fills(name);
+        let (texts, files, whole) = (fills(TEXT), fills(FILE), fills(FILES));
+        let beside = GUTTER.map(fills);
+        let gutter = |tab: &str, uri: &str, diff: &diff::DiffEditor, about: &Value| {
+            let selected = [false, true].into_iter();
+            let shown = selected.filter(|&selected| beside[usize::from(selected)]);
+            let place = |selected| {
+                json!({
+                    "key":gutter_key(tab, uri, selected), "name":GUTTER[usize::from(selected)],
+                    "tab":about, "gutter":diff.about()
+                })
+            };
+            Vec::from_iter(shown.map(place))
         };
-        let (texts, files) = (fills(TEXT), fills(FILE));
         let mut places = vec![];
-        let shown = (0..self.groups.len()).filter(|_| texts || files);
+        let any = texts || files || whole || beside != [false, false];
+        let shown = (0..self.groups.len()).filter(|_| any);
         for group in shown {
             let Some(ix) = self.groups.selected(group) else {
                 continue;
@@ -89,21 +118,35 @@ impl Workbench {
                         })
                     }));
                 }
-                Tab::Diff(diff, _) if texts => {
+                Tab::Diff(diff, _) if texts || beside != [false, false] => {
                     let Some(tab) = context() else {
                         continue;
                     };
-                    places.extend(sides(&id, &tab, None, is_front, diff));
+                    if texts {
+                        places.extend(sides(&id, &tab, None, is_front, diff));
+                    }
+                    if diff.cells.is_none() {
+                        places.extend(gutter(&id, "", diff, &tab));
+                    }
                 }
                 Tab::Changes(page) => {
                     let Some(tab) = context() else {
                         continue;
                     };
+                    if whole {
+                        places.push(json!({"key":key(&id, ""), "name":FILES, "tab":tab}));
+                    }
                     let id = page.id.to_string();
-                    for uri in page.shown_files().filter(|_| files) {
-                        places.push(json!({
-                            "key":key(&id, uri), "name":FILE, "tab":tab, "uri":uri
-                        }));
+                    for (uri, diff) in page.shown_files() {
+                        if files {
+                            places.push(json!({
+                                "key":key(&id, uri), "name":FILE, "tab":tab, "uri":uri
+                            }));
+                        }
+                        places.extend(
+                            diff.into_iter()
+                                .flat_map(|diff| gutter(&id, uri, diff, &tab)),
+                        );
                     }
                     for (uri, diff, is_active) in page.shown_texts().filter(|_| texts) {
                         let is_front = is_front && is_active;
@@ -120,6 +163,44 @@ impl Workbench {
         }
         self.send(json!({"type":"menuPlaces", "places":places}));
         self.contributions.places = Some(places);
+    }
+
+    fn fills(&self, name: &str) -> bool {
+        let menus = self.contributions.menus();
+        menus.is_some_and(|menus| menus.fills.iter().any(|menu| menu == name))
+    }
+
+    pub(in crate::workbench) fn fills_gutter(&self) -> bool {
+        GUTTER.iter().any(|name| self.fills(name))
+    }
+
+    /// The buttons beside a change or selected text, and whether there is more
+    /// in a menu.
+    pub(in crate::workbench) fn beside_buttons(
+        &self,
+        tab: &str,
+        uri: &str,
+        selected: bool,
+    ) -> (Vec<PlaceButton>, Option<Press>) {
+        let key = gutter_key(tab, uri, selected);
+        let (shown, more) = self.beside_split(&key);
+        let more = (!more.is_empty()).then(|| Press::More(key.clone()));
+        let button = |(item, art)| self.place_button(&key, 0, item, Some(art));
+        (shown.into_iter().map(button).collect(), more)
+    }
+
+    fn beside_split(&self, key: &str) -> (Vec<(&MenuEntry, TitleArt)>, Vec<&MenuEntry>) {
+        let (mut shown, mut more) = (vec![], vec![]);
+        let entries = self.place_entries(key).iter();
+        for item in entries.filter(|item| title::visible(item, STATE)) {
+            let is_button = item.id.is_some() && item.group.starts_with("primary");
+            let art = title::art(item.shown(self.alt_held(), STATE), &self.product_icons);
+            match art.filter(|_| is_button && shown.len() < MOST) {
+                Some(art) => shown.push((item, art)),
+                None => more.push(item),
+            }
+        }
+        (shown, more)
     }
 
     fn place_entries(&self, key: &str) -> &[MenuEntry] {
@@ -161,6 +242,7 @@ impl Workbench {
             Some(_) => Press::Run(Choice::new(item, STATE, |id| PlaceCommand {
                 key: key.into(),
                 command: id.into(),
+                at: None,
             })),
             None => Press::Open(key.into(), at),
         };
@@ -214,6 +296,7 @@ impl Workbench {
     pub(in crate::workbench) fn press_place(
         &mut self,
         press: &Press,
+        at: Option<&Beside>,
         held: gpui::Modifiers,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -223,14 +306,16 @@ impl Workbench {
                 let command = PlaceCommand {
                     key: key.into(),
                     command: id.into(),
+                    at: at.cloned(),
                 };
                 (item.title.clone(), Box::new(command))
             })
         };
         let menu = match press {
             Press::Run(command) => {
-                if let Some(command) = command.pick(held) {
-                    self.run_place_command(command, w, cx);
+                if let Some(command) = command.pick(held).cloned() {
+                    let at = at.cloned();
+                    self.run_place_command(&PlaceCommand { at, ..command }, w, cx);
                 }
                 return;
             }
@@ -239,6 +324,9 @@ impl Workbench {
                     return;
                 };
                 build(key, &mut entry.children.iter())
+            }
+            Press::More(key) if at.is_some() => {
+                build(key, &mut self.beside_split(key).1.into_iter())
             }
             Press::More(key) => {
                 let sections = self.file_sections(key, &self.toolbar(toolbars::FILES, cx));
@@ -252,14 +340,22 @@ impl Workbench {
         &mut self,
         action: &PlaceCommand,
         _: &mut Window,
-        _: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) {
+        let about = action.at.as_ref().map(|at| {
+            let diff = self.comparison(at.version);
+            diff.and_then(|diff| diff.beside(at, cx))
+        });
+        if about == Some(None) {
+            return;
+        }
         // A menu can outlive the editor.
         let places = self.contributions.places.as_ref().and_then(Value::as_array);
         let mut places = places.into_iter().flatten();
         if let Some(place) = places.find(|place| place["key"] == action.key.as_str()) {
             self.send(json!({
-                "type":"placeCommand", "command":action.command, "place":place
+                "type":"placeCommand", "command":action.command, "place":place,
+                "change":about
             }));
         }
     }

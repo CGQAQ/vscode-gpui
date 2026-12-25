@@ -369,6 +369,8 @@ pub(super) struct Style {
     pub split: Option<f32>,
     /// The space at the end of the original for the arrows of moved code.
     pub lanes: Pixels,
+    /// The room for buttons of extensions beside the text in one column.
+    pub tools: Pixels,
 }
 
 impl Style {
@@ -379,7 +381,10 @@ impl Style {
             Layout::Split => self
                 .panes(width)
                 .map(|pane| pane - self.gutter - px(SIGN + 22.)),
-            Layout::Unified => [width - self.old_gutter - self.gutter - px(SIGN + 36.); 2],
+            Layout::Unified => {
+                let beside = self.old_gutter + self.gutter + self.tools;
+                [width - beside - px(SIGN + 36.); 2]
+            }
         }
     }
 
@@ -391,7 +396,7 @@ impl Style {
         let width = state.width.get();
         let spaces = match self.layout {
             Layout::Split => self.panes(width).map(|pane| pane - self.gutter),
-            Layout::Unified => [width - self.old_gutter - self.gutter; 2],
+            Layout::Unified => [width - self.old_gutter - self.gutter - self.tools; 2],
         };
         let lost = self.lost_columns(&model);
         // Both sides go together, so the one with less space decides.

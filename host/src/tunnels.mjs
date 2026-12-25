@@ -38,15 +38,18 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
   const owners = new Map(extensions.map(e => [e.identifier.value, e.enabledApiProposals ?? []]));
   const allowed = (id, proposal) => owners.get(id)?.includes(proposal) && /^[\w.-]+$/.test(id);
   const sessions = new Map();
-  let provider, menu, stopped = false;
+  let provider, menu, rows, stopped = false;
   const active = () => [...sessions.values()].filter(item => item.dto);
   const current = item => sessions.get(item.key) === item;
   const notify = (text, level = 'info') => { if (!stopped) send({ type: 'message', level, text }); };
   // The rows of the Ports view.
-  const publish = () => send({ type: 'ports', ports: active().map(item => ({
-    key: item.key, port: item.remote.port, label: item.label ?? '', address: item.dto.localAddress,
-    protocol: item.dto.protocol, origin: item.requester ?? 'User Forwarded',
-  })).sort((a, b) => a.port - b.port || (a.key < b.key ? -1 : 1)) });
+  const publish = () => {
+    send({ type: 'ports', ports: active().map(item => ({
+      key: item.key, port: item.remote.port, label: item.label ?? '', address: item.dto.localAddress,
+      protocol: item.dto.protocol, origin: item.requester ?? 'User Forwarded', menus: rows?.numbers(item),
+    })).sort((a, b) => a.port - b.port || (a.key < b.key ? -1 : 1)) });
+    rows?.flush();
+  };
   const changed = () => {
     if (stopped) return;
     publish();
@@ -342,6 +345,8 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
 
   return {
     service, settingsChanged,
+    /** What extensions add to the rows of the view. */
+    useRows(make) { rows = make(key => active().find(item => item.key === key)); },
     commands: new Map([
       ['codeGPUI.ports.verifyBrowserConnection', command(source => manage(source, 'verify'))],
       ['remote.tunnel.forwardCommandPalette', command(forward)],

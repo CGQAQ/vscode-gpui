@@ -57,4 +57,13 @@ impl Workbench {
             .children(self.hidden_button(&bar, "launcher-hidden", cx));
         Some(line)
     }
+
+    /// What extensions add to the title of Run and Debug.
+    pub(in crate::workbench::view) fn debug_title(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let spot = MenuSpot::new("viewContainer/title", Some(0), json!({}));
+        self.spot_title(&spot, cx)
+    }
 }

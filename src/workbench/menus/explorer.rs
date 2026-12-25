@@ -83,11 +83,12 @@ impl Workbench {
         let mask = self.menu_mask(3, cx);
         let make = (self.contributions).maker(mask, Some(&request.path), true);
         items.contribute(entries, mask, &make);
+        let menu = items.build();
         #[cfg(feature = "smoke")]
         if smoke::keeps_menu(&request.path.to_string_lossy(), request.position) {
-            return;
+            return smoke::keep_items(&menu);
         }
-        items.build().show(request.position, window, cx);
+        menu.show(request.position, window, cx);
     }
 
     #[cfg(feature = "smoke")]

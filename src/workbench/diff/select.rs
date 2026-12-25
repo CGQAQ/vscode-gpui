@@ -352,7 +352,7 @@ impl DiffEditor {
         }
     }
 
-    fn selections(&self, side: Side, cx: &App) -> Ranges {
+    pub(super) fn selections(&self, side: Side, cx: &App) -> Ranges {
         self.text(side)
             .map_or_else(Vec::new, |doc| doc.editor.read(cx).selections())
     }

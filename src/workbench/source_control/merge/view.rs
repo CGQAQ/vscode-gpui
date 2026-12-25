@@ -1,7 +1,7 @@
 use super::{paint::Pane, sizes::Axis, *};
 use crate::{
     theme,
-    workbench::{icons, view::roles::Spoken},
+    workbench::{icons, menus::MenuSpot, view::roles::Spoken},
 };
 use gpui::{
     ClickEvent, Div, FontWeight, Role, Stateful, canvas, div, prelude::*, px, relative, rgb, svg,
@@ -187,7 +187,14 @@ impl MergeEditor {
         bars
     }
 
-    fn result_header(&self, key: u64, path: String, cx: &mut Context<Workbench>) -> Div {
+    /// `added` is what extensions have for it.
+    fn result_header(
+        &self,
+        key: u64,
+        path: String,
+        added: Vec<Stateful<Div>>,
+        cx: &mut Context<Workbench>,
+    ) -> Div {
         let colors = theme::palette(cx);
         let open = self.model().open_count();
         let (state, hint) = if self.deleting() {
@@ -256,6 +263,7 @@ impl MergeEditor {
             ))
             .child(tool(key, OPEN_RESULT, "Open File", GO_TO_FILE, cx))
             .child(tool(key, RESET, "Reset", DISCARD, cx))
+            .children(added)
             .child(button(key, ABORT, "Abort…", false, cx))
     }
 }
@@ -383,9 +391,11 @@ impl Workbench {
                 .occlude()
                 .child(button(key, ACCEPT, title, true, cx).h(px(26.)).shadow_md())
         });
+        let added = MenuSpot::new("mergeEditor/result/title", Some(0), json!({}));
+        let added = self.spot_title(&added, cx);
         let result = col()
             .relative()
-            .child(merge.result_header(key, path, cx))
+            .child(merge.result_header(key, path, added, cx))
             .child(result)
             .children(complete);
         let top = layout.show_base && (layout.columns || layout.base_at_top);

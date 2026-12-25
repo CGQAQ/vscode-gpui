@@ -52,7 +52,7 @@ impl Workbench {
                 .pb(px(8.))
                 .gap(px(6.))
                 .when(field, |s| {
-                    s.child(self.message_box(&self.git_commit.input, running, cx))
+                    s.child(self.message_box(&self.git_commit.input, None, running, cx))
                         .children(self.message_check(cx))
                 })
                 .children(button.then(|| self.step_button(cx)).flatten()),

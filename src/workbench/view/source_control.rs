@@ -5,6 +5,7 @@ mod commit;
 pub(in crate::workbench) mod commit_card;
 mod graph;
 mod list;
+mod message;
 pub(in crate::workbench) mod pointing;
 mod providers;
 mod repositories;
@@ -16,6 +17,9 @@ use crate::workbench::locale::Textarea;
 use crate::workbench::source_control::{Change, changes::Key, finding, start};
 use gpui::{AnimationExt as _, ClickEvent, rgba};
 use gpui_kit::component::input::TextareaState;
+use menus::MenuSpot;
+
+pub(super) const LIST_TITLE: &str = "scm/repositories/title";
 
 /// Repositories that are there, but do not open by themselves.
 fn found_elsewhere(around: usize, foreign: usize, closed: usize) -> Vec<Item> {
@@ -111,8 +115,15 @@ impl Workbench {
                 if let Some(views) = app.guests_menu(Builtin::Git) {
                     menu = menu.submenu("Views", views);
                 }
+                // The list has no title of its own here.
+                let list = !app.view_locations.away(Inner::Repositories);
+                let title = MenuSpot::new(LIST_TITLE, Some(0), json!({}));
+                let add_title = |menu| match list {
+                    true => app.spot_menu_whole(menu, &title),
+                    false => menu,
+                };
                 if !git {
-                    return app.open_menu("git", menu, w, cx);
+                    return app.open_menu("git", add_title(menu), w, cx);
                 }
                 menu = menu.separator();
                 if app.repositories.all.len() > 1 {
@@ -130,7 +141,7 @@ impl Workbench {
                     .submenu("Changes", app.all_changes_menu());
                 let menu = app.add_last_items(app.add_branch_menus(menu));
                 let menu = app.add_to_repository(menu, "scm/title", app.git_root());
-                app.open_menu("git", menu, w, cx);
+                app.open_menu("git", add_title(menu), w, cx);
             }));
         self.in_header(more, cx)
     }
@@ -233,12 +244,25 @@ impl Workbench {
     }
 
     /// The field for a message. It grows with the text.
-    fn message_box(&self, input: &Entity<TextareaState>, readonly: bool, cx: &gpui::App) -> Div {
-        div().flex_shrink_0().key_context("ScmInput").child(
-            self.commit_text(Textarea::new(input), cx)
-                .field(theme::palette(cx))
-                .readonly(readonly),
-        )
+    fn message_box(
+        &self,
+        input: &Entity<TextareaState>,
+        field: Option<usize>,
+        readonly: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let button = self.message_button(field, cx);
+        div()
+            .relative()
+            .flex_shrink_0()
+            .key_context("ScmInput")
+            .child(
+                self.commit_text(Textarea::new(input), cx)
+                    .field(theme::palette(cx))
+                    .when(button.is_some(), |s| s.pr(px(42.)))
+                    .readonly(readonly),
+            )
+            .children(button.map(|s| s.absolute().right(px(3.)).bottom(px(3.))))
     }
 
     pub(in crate::workbench) fn shows_commit_button(&self) -> bool {

@@ -504,8 +504,24 @@ A shortcut in `contributes.keybindings` whose command starts with `-` takes the 
 | `scm/title`, `scm/sourceControl`, `scm/repository` | A repository: its title, its context menu and the buttons in its row |
 | `scm/resourceGroup/context`, `scm/resourceFolder/context`, `scm/resourceState/context` | The rows in Source Control. A command on a folder gets each file in it |
 | `scm/change/title` | The comparison below a changed line |
+| `scm/inputBox` | A button in the field for the message of a commit. The command gets the folder, the files of each group and a token, which stops it when the user presses the button again |
+| `scm/repositories/title` | The title of the list of repositories |
+| `scm/history/title`, `scm/historyItem/context`, `scm/historyItemRef/context` | The graph: its title, a commit, and each branch or tag at the commit, which has a submenu |
+| `scm/artifactGroup/context`, `scm/artifact/context` | The branches, stashes, tags and worktrees below a repository |
+| `ports/item/context`, `ports/item/port/inline`, `ports/item/origin/inline` | A row in Ports: its menu, and buttons in two of its columns |
+| `viewContainer/title` | The title of Run and Debug, with `viewContainer == workbench.view.debug` in the condition, as in VS Code |
+| `debug/createConfiguration` | More entries behind **Add Configuration...** |
+| `mergeEditor/result/title` | The title of the result of a merge |
+| `editor/inlineCompletions/actions` | **…** at the toolbar of a suggestion in the text |
+| `titleBar` | The title bar. The group `0_leading` is before the buttons for the layout |
+| `statusBar/remoteIndicator` | The button at the start of the status bar lists the commands |
+| `issue/reporter` | The extension takes the report about it from **Help: Report Issue...** |
 
 The rows of Git come from the window too. For them `scmProvider` is `git`, and a file has `resourceUri`, `type`, `letter` and `resourceGroupType` as in the Git extension of VS Code.
+
+Buttons in editors have places of their own in [another table](src/editor-menus.mjs): `editor/content` is over a text, `multiDiffEditor/content` over a comparison of many files, `diffEditor/gutter/hunk` beside a change and `diffEditor/gutter/selection` beside selected lines. The last two commands get the texts of both sides, and the text that the change would lead to.
+
+[The fixture for all menus](test/every-menu-fixture/package.json) adds one entry to each place. Several places need a proposed API in `enabledApiProposals`, the same as in VS Code. [The comparison of the menus](protocol/menus.md) names the places that are missing.
 
 An entry with `alt` has a second command. In the buttons of editor titles, views, rows and Source Control, a click with Alt (⌥ on macOS) or Shift runs it. The tooltip names both, and the button shows the icon of the second one while Alt is held. Context menus only have the first command, as in VS Code.
 

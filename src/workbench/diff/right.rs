@@ -602,7 +602,7 @@ impl DiffEditor {
             .top_0()
             .bottom_0()
             .left(numbers + px(line::SIGN) - edge)
-            .right(px(room));
+            .right(px(room) + style.tools);
         let (before, after, target) = (right.clone(), right.clone(), right.editor.clone());
         let states = [self.state.clone(), self.state.clone(), self.state.clone()];
         let [first, last, rows] = states;

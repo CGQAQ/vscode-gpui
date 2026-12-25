@@ -4,6 +4,7 @@ use super::*;
 use crate::host::Port;
 use debug::list::{List, step};
 use gpui::{App, KeyDownEvent, OperatingSystem, UniformListScrollHandle};
+use menus::MenuSpot;
 
 pub(super) const ADD: &str = "remote.tunnel.forwardInline";
 pub(super) const LABEL: &str = "remote.tunnel.label";
@@ -124,6 +125,16 @@ pub(super) struct Ports {
 }
 
 impl Port {
+    /// What extensions add beside its name and beside its origin.
+    pub(in crate::workbench) fn spots(&self) -> [MenuSpot; 2] {
+        let [name, origin] = self.menus.unwrap_or_default();
+        let spot = |place, menu| MenuSpot::new(place, menu, json!({"key":self.key}));
+        [
+            spot("ports/item/port/inline", name),
+            spot("ports/item/origin/inline", origin),
+        ]
+    }
+
     /// The name, with the port that a program listens on.
     pub fn title(&self) -> String {
         let place = match self.key.strip_prefix("127.0.0.1:") {
@@ -194,6 +205,15 @@ impl Ports {
     fn at(&self) -> Option<usize> {
         let chosen = self.list.chosen.as_ref()?;
         self.rows().iter().position(|row| row == chosen)
+    }
+
+    /// The list while it has the keyboard, for a menu of its row.
+    pub fn focused_row(
+        &self,
+        w: &Window,
+    ) -> Option<(UniformListScrollHandle, usize, Option<usize>)> {
+        let is_open = self.list.is_focused(w) && !self.all.is_empty();
+        is_open.then(|| (self.scroll.clone(), self.rows().len(), self.at()))
     }
 }
 
@@ -377,7 +397,10 @@ impl Workbench {
             menu = menu.submenu("Change Port Protocol", protocol).separator();
             menu = entry(menu, STOP);
         }
-        entry(menu, ADD).show(at, w, cx);
+        let port = self.ports.chosen();
+        let target = json!({"key":port.map(|port| &port.key)});
+        let spot = MenuSpot::new("ports/item/context", Some(0), target);
+        self.ask_and_show("port", entry(menu, ADD), spot, at, w, cx);
     }
 }
 

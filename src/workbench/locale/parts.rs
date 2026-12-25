@@ -158,19 +158,26 @@ impl NativeMenu {
         self.0.is_empty()
     }
 
-    /// What can be chosen, for the checks of the desktop.
+    /// What can be chosen, also in the menus inside, for the checks of the desktop.
     #[cfg(feature = "smoke")]
     pub fn choices(&self) -> Vec<(String, Box<dyn Action>)> {
-        let items = self.0.iter().filter_map(|item| match item {
-            OwnedMenuItem::Action {
-                name,
-                action,
-                disabled: false,
-                ..
-            } => Some((name.to_string(), action.boxed_clone())),
-            _ => None,
-        });
-        items.collect()
+        fn add(items: &[OwnedMenuItem], all: &mut Vec<(String, Box<dyn Action>)>) {
+            for item in items {
+                match item {
+                    OwnedMenuItem::Action {
+                        name,
+                        action,
+                        disabled: false,
+                        ..
+                    } => all.push((name.to_string(), action.boxed_clone())),
+                    OwnedMenuItem::Submenu(menu) => add(&menu.items, all),
+                    _ => {}
+                }
+            }
+        }
+        let mut all = vec![];
+        add(&self.0, &mut all);
+        all
     }
 
     pub fn show(self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {

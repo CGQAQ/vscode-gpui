@@ -744,6 +744,8 @@ export const probes = [
     'Verified conditions that need the window or the extension host in shortcuts and menus, shortcuts that an extension takes away, and buttons with a second command.'],
   ['extensions', 'CONDITION_NAMES', 'smoke/condition_names.rs',
     'Verified names in conditions: texts, providers, groups, open editors, Outline, Search, Extensions and comparisons, in a shortcut and at a button.'],
+  ['extensions', 'EVERY_MENU', 'smoke/every_menu.rs',
+    'Verified an entry of an extension in every menu around the window, Source Control, ports, comparisons, merges and suggestions, and what its command gets.'],
   ['extensions', 'MENU_PLACES', 'smoke/menu_places.rs',
     'Verified what extensions add to rows of Git, of a source control, of tests with results and messages, of the debugger with its toolbar, of terminals and of extensions.'],
   ['extensions', 'EXTENSION_FILTERS', 'smoke/extension_filters.rs',

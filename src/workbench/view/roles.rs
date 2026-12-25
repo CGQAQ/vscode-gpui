@@ -135,7 +135,15 @@ pub(in crate::workbench) trait Spoken: Sized {
 
 impl Spoken for Stateful<Div> {
     fn named(self, role: Role, name: impl Into<SharedString>) -> Self {
-        self.role(role).aria_label(known(name))
+        let name = known(name);
+        #[cfg(feature = "smoke")]
+        let own = match role {
+            Role::Button => crate::workbench::smoke::marked(self, &name),
+            _ => self,
+        };
+        #[cfg(not(feature = "smoke"))]
+        let own = self;
+        own.role(role).aria_label(name)
     }
 
     fn ticked(self, role: Role, name: impl Into<SharedString>, on: bool) -> Self {

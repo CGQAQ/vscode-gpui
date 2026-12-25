@@ -101,8 +101,15 @@ pub(super) fn arrow(handle: u64, folded: bool, cx: &mut Context<Workbench>) -> S
     }
 }
 
-/// The commands that run other cells too, beside the button for one.
-pub(super) fn run_arrow(handle: u64, cx: &mut Context<Workbench>) -> Stateful<Div> {
+/// The commands that run other cells too, beside the button for one, and what
+/// extensions add to them.
+pub(super) fn run_arrow(
+    book: &str,
+    (index, handle): (usize, u64),
+    own: bool,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    let book = book.to_owned();
     let tint = crate::theme::palette(cx).text;
     tool_button(("run-menu", handle), "More...", cx)
         .child(
@@ -114,11 +121,15 @@ pub(super) fn run_arrow(handle: u64, cx: &mut Context<Workbench>) -> Stateful<Di
         .on_click(cx.listener(move |app, _, w, cx| {
             cx.stop_propagation();
             app.pick_cell(handle, w, cx);
-            menu(&[
-                "notebook.cell.executeCellsAbove",
-                "notebook.cell.executeCellAndBelow",
-            ])
-            .show(w.mouse_position(), w, cx);
+            let list = || match own {
+                true => menu(&[
+                    "notebook.cell.executeCellsAbove",
+                    "notebook.cell.executeCellAndBelow",
+                ]),
+                false => NativeMenu::new(),
+            };
+            let menu = app.cell_run_menu(&book, (index, handle), list());
+            app.open_menu("cell-run", menu.unwrap_or_else(list), w, cx);
         }))
 }
 

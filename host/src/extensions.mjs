@@ -135,7 +135,7 @@ async function loadExtension(root, language, packs) {
   const commands = many(contributes.commands).map(({ command, title, shortTitle, category, icon }) => {
     const full = label(title) || command;
     const short = label(shortTitle) || full;
-    viewActions.set(command, { title: typeof short === 'string' ? short : command, name: typeof full === 'string' ? full : command, icon });
+    viewActions.set(command, { title: typeof short === 'string' ? short : command, name: typeof full === 'string' ? full : command, category: label(category), icon });
     return { id: command, title: [label(category), full].filter(Boolean).join(': ') };
   });
   for (const submenu of many(contributes.submenus)) {

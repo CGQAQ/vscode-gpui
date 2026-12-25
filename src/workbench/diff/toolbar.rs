@@ -30,6 +30,21 @@ pub(super) fn button(
     size: f32,
     colors: Palette,
 ) -> Stateful<Div> {
+    plain(id, title, size, colors).child(
+        svg()
+            .data(&icons::codicon(glyph).unwrap_or_default())
+            .text_color(rgb(colors.text))
+            .size(px(if size < 20. { 14. } else { 16. })),
+    )
+}
+
+/// A button without a picture.
+pub(super) fn plain(
+    id: impl Into<gpui::ElementId>,
+    title: impl Into<gpui::SharedString>,
+    size: f32,
+    colors: Palette,
+) -> Stateful<Div> {
     let title = title.into();
     row()
         .id(id)
@@ -42,12 +57,6 @@ pub(super) fn button(
         .hover(move |s| s.hovered(colors))
         .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
         .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
-        .child(
-            svg()
-                .data(&icons::codicon(glyph).unwrap_or_default())
-                .text_color(rgb(colors.text))
-                .size(px(if size < 20. { 14. } else { 16. })),
-        )
 }
 
 pub(super) fn link(

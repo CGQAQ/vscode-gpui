@@ -1,12 +1,15 @@
 // Menus of extensions on rows that only the window draws: of the debugger, of
 // tests, and of their messages. Rows that are alike for the conditions share a
 // menu. A row carries its number, and the menus go to the window beside them.
+import { compare } from './menus.mjs';
+
 const MOST = 500;
 
 export function createPlaceMenus({ menus, send, execute }) {
   const places = new Map();
 
-  /** `find` turns what the window says about a row into the names for conditions and the arguments of a command. */
+  /** `find` turns what the window says about a row into the names for conditions and the arguments of a command.
+   * `more` of its result makes entries that no manifest has. */
   function add(name, find) {
     const keys = menus.placeKeys(name);
     let known = new Map(), rows = [], entries = [], sent = '[]';
@@ -48,16 +51,21 @@ export function createPlaceMenus({ menus, send, execute }) {
 
   return {
     add,
+    entries: (name, values) => menus.place(name, values),
+    /** Names a command of another place, about one part of the row. */
+    within: (name, command, part) => [name, command, part].join('\n'),
     refresh() { for (const place of places.values()) place.refresh(); },
     /** The menu of one row, for places where the window asks as it opens. */
     async ask({ id, place, target }) {
       const found = await places.get(place)?.find(target ?? {});
-      send({ type: 'rowMenu', id, items: found ? menus.place(place, found.values) : [] });
+      const more = found?.more?.() ?? [];
+      send({ type: 'rowMenu', id, items: found ? [...menus.place(place, found.values), ...more].sort(compare) : [] });
     },
     /** A menu can stay open while its row or a condition changes. */
     async run({ place, command, target }) {
-      const found = await places.get(place)?.find(target ?? {});
-      if (found && menus.enabledCommand(menus.place(place, found.values), command)) return execute(command, found.args);
+      const [name, id, part] = command.includes('\n') ? command.split('\n') : [place, command];
+      const found = await places.get(name)?.find(target ?? {}, part);
+      if (found && menus.enabledCommand(menus.place(name, found.values), id)) return execute(id, found.args);
     },
   };
 }

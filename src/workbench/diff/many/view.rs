@@ -166,6 +166,7 @@ impl Workbench {
             file.row
                 .set(Some((model.translate(row, from, layout), layout)));
         }
+        let gutter = self.gutter(diff, &page.id.to_string(), uri, cx);
         let mut style = state.style(&model, self.zen_option("hideLineNumbers"), cx);
         state.open.set(self.takes_text(page, diff));
         if let Some(line) = diff.right.as_ref().and_then(|right| right.moved(cx)) {
@@ -232,6 +233,7 @@ impl Workbench {
                 paint: Some(paint),
                 lenses: Default::default(),
                 revert,
+                gutter,
                 actionable: false,
                 live: diff.is_live(),
                 owner: cx.weak_entity(),

@@ -4,6 +4,8 @@ export const cellTitle = 'notebook/cell/title';
 /** An interactive window has menus of its own. */
 export const interactiveMenus = { toolbar: 'interactive/toolbar', cell: 'interactive/cell/title' };
 export const notebookMenus = { toolbar: 'notebook/toolbar', cell: cellTitle };
+/** The menu beside the button that runs a cell. */
+export const cellRun = 'notebook/cell/execute';
 
 // Only the keys referenced by a when clause or command enablement need
 // to distinguish rows. Most notebooks share two or three action tables.
@@ -51,7 +53,8 @@ export function cellTables(book, dependencies, build) {
 
 // The pinned ExtHostNotebook argument processor restores the original
 // NotebookCell from this pair, including a non-focused cell.
-export function cellArguments(book, cells, { index, handle, command }, enabled) {
+export function cellArguments(book, { cells: title, runs }, { index, handle, command, run }, enabled) {
+  const cells = run ? runs : title;
   if (!cells || !Number.isSafeInteger(index) || !Number.isSafeInteger(handle)) return;
   const row = cells.rows[index];
   if (!row || row[0] !== handle || book.cells[index]?.handle !== handle

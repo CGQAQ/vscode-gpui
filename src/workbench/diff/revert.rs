@@ -36,6 +36,14 @@ impl DiffEditor {
         self.writable() && !model.limited && model.compared.is_none()
     }
 
+    /// What conditions ask about it.
+    pub(in crate::workbench) fn about(&self) -> serde_json::Value {
+        serde_json::json!({
+            "original":self.original, "modified":self.modified, "writable":self.writable(),
+            "inline":self.state.layout() == Layout::Unified
+        })
+    }
+
     /// The whole text without one of the changes.
     fn without(&self, change: usize) -> Option<anyhow::Result<String>> {
         Some(Selection::whole(self.state.model(), change)?.splice(true))
@@ -88,6 +96,7 @@ impl DiffEditor {
             lenses: Default::default(),
             find_rows: Cell::new(state.find_rows.get()),
             find_keeps: Default::default(),
+            tools: state.tools.clone(),
             select: Default::default(),
             moving: Default::default(),
             open: Default::default(),

@@ -116,7 +116,7 @@ function toModel(book, cell) {
 }
 
 export function createNotebooks({ ext, features, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged,
-  putCell, syncCells, kernelFile, files, closeTab, setContext, storage, variableMenu, isDebugging, problems }) {
+  putCell, syncCells, kernelFile, files, closeTab, setContext, storage, variableMenu, sourceMenu, isDebugging, problems }) {
   const serializers = new Map();
   const kernels = new Map();
   const executions = new Map();
@@ -136,7 +136,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     return Array.isArray(order) ? order.filter(mime => typeof mime === 'string') : [];
   } });
   const runtime = createNotebookKernels({ books, kernels, controllers, request, execute, send, report,
-    active: () => editors.active(), menusChanged, refreshPreloads, memory: createKernelMemory(kernelFile, report), variablesChanged: book => variables.kernelChanged(book),
+    active: () => editors.active(), menusChanged, refreshPreloads, sourceMenu, memory: createKernelMemory(kernelFile, report), variablesChanged: book => variables.kernelChanged(book),
     kernelChanged(book) {
       interactive.kernelChanged(book);
       variables.kernelChanged(book);

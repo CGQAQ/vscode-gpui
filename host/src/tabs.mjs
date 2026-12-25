@@ -62,6 +62,8 @@ function input({ kind, path, title, viewType, original, modified, uri, inputUri,
 // Title context menus target the primary (modified) resource of a diff.
 export function tabResource(tab) {
   if (tab.kind === 'images') return resource(tab.modified);
+  // A menu knows this tab without its files.
+  if (tab.kind === 'changes') return tab.source ? URI.parse(tab.source, true) : URI.from({ scheme: 'multi-diff-editor', path: tab.id });
   const data = input(tab);
   return data.modified ?? data.result ?? data.uri;
 }

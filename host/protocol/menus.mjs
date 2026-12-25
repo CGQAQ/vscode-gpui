@@ -3,11 +3,11 @@
 // `-- --rows=EditorContext` writes the rows of a menu for that table.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { version } from '../code-oss.mjs';
+import { source as codeOss, version } from '../code-oss.mjs';
 import { areaOf } from './declared.mjs';
 import { outOfScope } from './key-reasons.mjs';
 import { areas, leftOut } from './left-out.mjs';
-import { menuReasons, others } from './menu-reasons.mjs';
+import { menuReasons, noPlace, others } from './menu-reasons.mjs';
 import { registered, systems } from './registered.mjs';
 import { constants, same, terms, written } from './terms.mjs';
 
@@ -113,6 +113,13 @@ for (const system of names) for (const { menu, runs } of wanted[system]) {
   if (!compared.has(menu)) rest.set(menu, (rest.get(menu) ?? new Set()).add(runs));
 }
 
+// Where extensions can add something. The fixture has an entry for each place.
+const declared = readFileSync(join(codeOss, 'src/vs/workbench/services/actions/common/menusExtensionPoint.ts'), 'utf8');
+const places = [...declared.matchAll(/^\t\tkey: '([^']+)',/gm)].map(([, name]) => name);
+const { contributes } = JSON.parse(readFileSync('test/every-menu-fixture/package.json', 'utf8'));
+const absent = noPlace.map(({ why, names }) => ({ why, names: places.filter(name => names.some(text => text.endsWith('*') ? name.startsWith(text.slice(0, -1)) : text === name)) }));
+const unknown = places.filter(name => !contributes.menus[name] && !absent.some(({ names }) => names.includes(name)));
+
 const lines = kind => [...found[kind]].flatMap(([menu, rows]) => [
   `<details><summary>${menu} · ${rows.size}</summary>`, '',
   ...[...rows].map(([text, on]) => `- ${text}${on.length < names.length ? ` (${on.join(', ')})` : ''}`).sort(), '', '</details>', '',
@@ -130,6 +137,10 @@ const report = [
   '## Different', '', 'The entry has another group, order, title or condition here.', '', ...lines('other'),
   '## Only here', '', 'VS Code does not have the entry, or adds it in a way that the comparison does not see.', '', ...lines('extra'),
   '## On purpose', '', ...menuReasons.map(({ why, names }) => `- ${names.map(code).join(', ')}: ${why}`), '',
+  '## Menus of extensions', '',
+  `VS Code has ${places.length} places where extensions can add entries. ${places.length - unknown.length - absent.flatMap(({ names }) => names).length} of them work here,`
+  + ' and `test/every-menu-fixture` has an entry for each.' + (unknown.length ? ` Not looked at: ${unknown.map(code).join(', ')}.` : ''), '',
+  ...absent.map(({ why, names }) => `- ${names.map(code).join(', ')}: ${why}`), '',
   '## Menus that are not in the table', '',
   'The app builds these in its views, if it has them, and nothing compares their entries yet. The number is that of VS Code. Commands that the'
   + ' app does not have are in `parity.md`.', '',

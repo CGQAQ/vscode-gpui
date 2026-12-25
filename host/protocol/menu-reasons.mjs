@@ -18,6 +18,13 @@ export const menuReasons = [
     'update.showCurrentReleaseNotes', 'workbench.action.keybindingsReference', 'workbench.action.openDocumentationUrl', 'workbench.action.openRequestFeatureUrl', 'workbench.action.openTipsAndTricksUrl',
     'workbench.action.openVideoTutorialsUrl'] },
 ];
+// Places in `contributes.menus` that the app doesn't have.
+export const noPlace = [
+  { why: 'The app has no signs of tests beside the lines of a text yet.', names: ['testing/item/gutter'] },
+  { why: 'GPUI has nothing for the Touch Bar of a Mac.', names: ['touchBar'] },
+  { why: 'Only VS Code on the web has this menu.', names: ['menuBar/home'] },
+  { why: 'They belong to the chat and to agents.', names: ['chat*', 'agents/*', 'editor/context/chat', 'searchPanel/aiResults/commands'] },
+];
 export const others = [
   { why: 'It is the list of all commands, which `parity.md` compares.', names: ['CommandPalette'] },
   { why: 'They belong to the chat.', names: ['ChatAttachmentsContext', 'ChatImageContext', 'ChatInlineResourceAnchorContext', 'ChatInputResourceAttachmentContext', 'InlineChatEditorAffordance'] },

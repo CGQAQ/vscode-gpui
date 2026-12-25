@@ -24,6 +24,8 @@ impl ScmTarget {
     pub const TITLE: usize = 0;
     pub const CONTEXT: usize = 1;
     pub const INLINE: usize = 2;
+    /// In the field for a message.
+    pub const FIELD: usize = 3;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, gpui::Action)]

@@ -106,6 +106,9 @@ import { RUN, runCommands } from './run-commands.mjs';
 import { createGitExtension } from './git-extension.mjs';
 import { extensionRows } from './extension-rows.mjs';
 import { gitRows } from './git-rows.mjs';
+import { graphRows } from './graph-rows.mjs';
+import { plainRows } from './plain-rows.mjs';
+import { portRows } from './port-rows.mjs';
 import { createInputResolver, lastAnswers } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
 import { recentTasks } from './tasks/recent.mjs';
@@ -273,7 +276,7 @@ const notebooks = createNotebooks({
   features: docs.forCells,
   execute, saveAsPrompt: ui.saveAsPrompt,
   menusChanged: () => menus.changed(), putCell: docs.putCell, syncCells: docs.syncCells,
-  variableMenu: values => menus.place('notebook/variables/context', values), isDebugging: () => debug.isActive(),
+  variableMenu: values => menus.place('notebook/variables/context', values), sourceMenu: () => menus.choices('notebook/kernelSource'), isDebugging: () => debug.isActive(),
   problems: ui.services.MainThreadDiagnostics,
   ext, activate, send, request, report, dispatch, extensions: starters, configuration,
   saveSetting: (...args) => settings.service.$updateConfigurationOption(...args), files: () => docs.files,
@@ -336,6 +339,9 @@ const menus = createMenus({
 });
 const rowPlaces = createPlaceMenus({ menus, send, execute: (...args) => execute(...args) });
 gitRows(rowPlaces);
+graphRows(rowPlaces);
+plainRows(rowPlaces);
+tunnels.useRows(find => portRows(rowPlaces, find));
 extensionRows(rowPlaces, init.extensions.allExtensions);
 const schemas = createSchemas({
   ...schemaSources, menuKeys: menus.contextKeys, commandIds: () => services.MainThreadCommands.$getCommands(),
@@ -396,7 +402,7 @@ const testing = createTesting({ ext, activate, send, dispatch, request, menus, p
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key), saveAll: () => saves.$saveAll(false) });
 const debug = createDebug({
   ext, init: { ...init, extensions: { ...init.extensions, allExtensions: starters } }, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus, places: rowPlaces,
-  resolveInputs: inputs.resolve, resolveVariables: tasks.resolveVariables, runDebugTask: tasks.runDebugTask,
+  resolveInputs: inputs.resolve, resolveVariables: tasks.resolveVariables, runDebugTask: tasks.runDebugTask, execute,
   saveAll: () => saves.$saveAll(false),
   async saveDraft() {
     const tab = tabs.active(), doc = docs.activeDocument();
@@ -1161,7 +1167,7 @@ const events = {
   },
   customNavigation(event) { dispatch(custom.navigation(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
-  command({ id, args, resource, resourceUri, run }) {
+  command({ id, args, resource, resources, resourceUri, run }) {
     // Only native actions enter the manual flow. Requests made through
     // workspace.openTunnel always carry the requesting extension's identity.
     const done = (() => {
@@ -1170,7 +1176,8 @@ const events = {
       if (speech.handles(id)) return speech.run(id);
       if (mcp.handles(id)) return mcp.run(id);
       if (id === shareCommand) return share.share(true);
-      return execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [fileUri(resource)] : args);
+      const files = resources ? [resources.map(path => fileUri(path))] : [];
+      return execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [fileUri(resource), ...files] : args);
     })();
     // One of several commands of a key. The window goes on after it.
     dispatch(run === undefined ? done : Promise.resolve(done).then(
@@ -1231,6 +1238,7 @@ const events = {
   conditions({ values }) { menus.setGiven(values); },
   rowCommand(event) { dispatch(rowPlaces.run(event)); },
   rowMenu(event) { dispatch(rowPlaces.ask(event)); },
+  messageAction(event) { dispatch(scm.runInField(event)); },
   userConditions({ rules }) { menus.setRules(rules); },
   contextKeys() { send({ type: 'contextKeys', values: menus.contexts() }); },
   storedKeys() { send({ type: 'storedKeys', items: profileStorage.list() }); },

@@ -89,7 +89,7 @@ impl Workbench {
                 .px(px(12.))
                 .gap(px(6.))
                 .mb(px(6.))
-                .child(self.message_box(&entry.input, !enabled, cx));
+                .child(self.message_box(&entry.input, Some(handle), !enabled, cx));
             if let Some(validation) = &model.input.validation {
                 let level = match validation.severity {
                     3 => "error",

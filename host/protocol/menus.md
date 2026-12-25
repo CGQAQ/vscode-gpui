@@ -40,6 +40,15 @@ VS Code does not have the entry, or adds it in a way that the comparison does no
 - `workbench.action.askVScode`: It opens the chat.
 - `update.showCurrentReleaseNotes`, `workbench.action.keybindingsReference`, `workbench.action.openDocumentationUrl`, `workbench.action.openRequestFeatureUrl`, `workbench.action.openTipsAndTricksUrl`, `workbench.action.openVideoTutorialsUrl`: Only the releases of VS Code know the addresses, so the comparison does not see them.
 
+## Menus of extensions
+
+VS Code has 98 places where extensions can add entries. 77 of them work here, and `test/every-menu-fixture` has an entry for each.
+
+- `testing/item/gutter`: The app has no signs of tests beside the lines of a text yet.
+- `touchBar`: GPUI has nothing for the Touch Bar of a Mac.
+- `menuBar/home`: Only VS Code on the web has this menu.
+- `chat/input/status`, `searchPanel/aiResults/commands`, `editor/context/chat`, `chat/input/editing/sessionToolbar`, `chat/input/editing/sessionTitleToolbar`, `chat/chatSessions`, `chatSessions/item/context`, `chatSessions/newSession`, `chat/multiDiff/context`, `chat/customizations/create`, `chat/customizations/item`, `chat/editor/inlineGutter`, `chat/contextUsage/actions`, `chat/newSession`, `agents/changes/actions`, `agents/changes/actions/primary`, `agents/change/inline`, `agents/titleBar`: They belong to the chat and to agents.
+
 ## Menus that are not in the table
 
 The app builds these in its views, if it has them, and nothing compares their entries yet. The number is that of VS Code. Commands that the app does not have are in `parity.md`.

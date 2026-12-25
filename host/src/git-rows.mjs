@@ -3,7 +3,7 @@
 import { URI } from 'vs/base/common/uri.js';
 
 // By the numbers that the window has for them.
-const groups = [
+export const groups = [
   { id: 'index', label: 'Staged Changes', type: 1 }, { id: 'workingTree', label: 'Changes', type: 2 },
   { id: 'merge', label: 'Merge Changes', type: 0 }, { id: 'untracked', label: 'Untracked Changes', type: 3 },
 ];

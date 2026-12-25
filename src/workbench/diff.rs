@@ -9,6 +9,7 @@ pub(super) mod editors;
 pub(super) mod extras;
 #[cfg(test)]
 mod fixtures;
+mod gutter;
 mod hiding;
 mod inks;
 mod inline;
@@ -201,6 +202,8 @@ struct State {
     find_rows: Cell<usize>,
     /// The first line moves down for them, but the text stays.
     find_keeps: Cell<bool>,
+    /// The room for buttons of extensions beside the text in one column.
+    tools: Cell<Pixels>,
     select: select::Selecting,
     moving: moves::Moving,
     /// Somebody can type in the modified side, though it is not an editor yet.
@@ -360,6 +363,7 @@ impl DiffEditor {
                 lenses: Default::default(),
                 find_rows: Default::default(),
                 find_keeps: Default::default(),
+                tools: Default::default(),
                 select: Default::default(),
                 moving: Default::default(),
                 open: Cell::new(false),
@@ -495,6 +499,10 @@ impl DiffEditor {
         });
         // The place outlives the text while someone types.
         let key = Rc::as_ptr(&state.scroll.0) as usize;
+        let gutter = place.as_ref().map(|place| {
+            let tab = format!("diff:{}", place.tab);
+            place.workbench.gutter(self, &tab, "", cx)
+        });
         let mut style = state.style(&model, hide_line_numbers, cx);
         if in_cell {
             style.current = None;
@@ -559,6 +567,7 @@ impl DiffEditor {
                 paint,
                 lenses,
                 revert,
+                gutter: gutter.unwrap_or_default(),
                 actionable,
                 live: right.is_some(),
                 owner: cx.weak_entity(),

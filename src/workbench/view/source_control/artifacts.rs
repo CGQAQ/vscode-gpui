@@ -163,6 +163,14 @@ impl Workbench {
         let at = self.repositories.at == Some(repo.id) && self.repositories.part == line.part;
         let shown = at && self.repositories.focused;
         let enabled = !self.git_is_busy(cx) && !checked_out;
+        let spot = repo.root.as_deref().and_then(|root| match &part {
+            Part::Group(group) => Some(self.artifacts_spot(root, *group)),
+            Part::Folder(..) => None,
+            Part::Item(..) => {
+                let item = (line.item?, item?);
+                Some(self.artifact_spot(root, group, item, checked_out, look))
+            }
+        });
         let hidden = move |s: Stateful<Div>| {
             s.when(!shown, |s| {
                 s.invisible().group_hover("artifact", |s| s.visible())
@@ -250,6 +258,9 @@ impl Workbench {
                     true => self.in_row("button", button, cx),
                     false => button,
                 }))
+            })
+            .when_some(spot.as_ref(), |s, spot| {
+                s.children(self.spot_buttons(spot, "artifact", shown, cx))
             });
         let row = bar
             .close(row, cx)
@@ -269,13 +280,24 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    let Part::Item(group, _) = &menu_part else {
-                        return;
-                    };
+                    let added = |spot| !app.spot_entries(spot).is_empty();
+                    match menu_part {
+                        Part::Item(..) => {}
+                        Part::Group(_) if spot.as_ref().is_some_and(added) => {}
+                        _ => return,
+                    }
                     app.repositories.at = Some(Id::Git(id));
                     app.repositories.part = Some(menu_part.clone());
-                    let menu = app.artifact_menu(*group, cx);
-                    menu_key::show(&menu_name, menu, event.position, w, cx);
+                    let menu = match menu_part {
+                        Part::Item(group, _) => app.artifact_menu(group, cx),
+                        _ => NativeMenu::new(),
+                    };
+                    match spot.clone() {
+                        Some(spot) => {
+                            app.ask_and_show(&menu_name, menu, spot, event.position, w, cx);
+                        }
+                        None => menu_key::show(&menu_name, menu, event.position, w, cx),
+                    }
                 }),
             );
         Some(row)
