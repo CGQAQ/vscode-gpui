@@ -825,6 +825,7 @@ impl Workbench {
             let widget = diff.find_widget(self, cx)?;
             Some(widget.top(px(first - start)).h(px(height)))
         });
+        let said = file.text().and_then(|diff| said::layer(self, diff, cx));
         let moved = moves::layer(state, &lines.model, &lines.rows, style, false);
         let moved = moved.map(|layer| layer.top(px(before)).h(px(count as f32 * tall)));
         let behind = lines.paint.as_ref().map(Paint::behind);
@@ -850,6 +851,7 @@ impl Workbench {
             )
             .children(file.text().map(|diff| diff.listen(cx)))
             .children(live)
+            .children(said)
             .children(moved)
             .children(buttons)
             .children(sash)

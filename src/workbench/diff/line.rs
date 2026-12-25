@@ -23,7 +23,7 @@ use gpui::{
     pattern_slash, prelude::*, px, rgb, rgba,
 };
 use gpui_kit::component::highlighter::HighlightTheme;
-use std::{ops::Range, rc::Rc, sync::Arc};
+use std::{cell::RefCell, ops::Range, rc::Rc, sync::Arc};
 
 pub(super) const SIGN: f32 = 20.;
 
@@ -667,9 +667,21 @@ impl Style {
         let strike = strike(self.inks.removed);
         let struck = shown.struck.into_iter().map(|at| (at, strike)).collect();
         let letters = paint.map(|paint| paint.state.letters());
-        let chip = |content: &_| match &letters {
-            Some(letters) => extras::chip(content, letters, self.tall, cx),
-            None => div().into_any_element(),
+        // The mouse finds them by their places.
+        let noted = Rc::new(RefCell::new(Vec::new()));
+        let chip = |at, content: &_| {
+            let Some(letters) = &letters else {
+                return div().into_any_element();
+            };
+            let noted = noted.clone();
+            let chip = extras::chip(content, letters, self.tall, cx);
+            let chip = row().flex_shrink_0().child(chip);
+            let chip = chip.on_children_prepainted(move |areas, _, _| {
+                noted
+                    .borrow_mut()
+                    .extend(areas.first().map(|area| (at, *area)));
+            });
+            chip.into_any_element()
         };
         let (code, pieces) = code(
             shown.text,
@@ -714,6 +726,7 @@ impl Style {
                 area: strips::area(*text, tall),
                 left: text.left() - x,
                 pieces: pieces.take(),
+                notes: noted.take(),
             });
         })
     }
@@ -778,7 +791,7 @@ fn code(
     look: Look,
     ink: Ink,
     (caret, tall): (Hsla, f32),
-    chip: impl Fn(&Content) -> AnyElement,
+    chip: impl Fn(usize, &Content) -> AnyElement,
 ) -> Code {
     let strong = HighlightStyle {
         background_color: Some(rgba(ink.text).into()),
@@ -815,7 +828,10 @@ fn code(
     let chip = &chip;
     let notes = |after| {
         let notes = notes.iter().filter(move |note| note.after == after);
-        notes.map(move |note| (note.at.min(length), chip(&note.content)))
+        notes.map(move |note| {
+            let at = note.at.min(length);
+            (at, chip(at, &note.content))
+        })
     };
     let mut ends: Vec<_> = notes(false)
         .chain(beside.into_iter().map(|(at, bar)| (at, thin(bar))))
@@ -903,7 +919,7 @@ mod tests {
                 look,
                 ink,
                 (gpui::black(), 20.),
-                |_| div().into_any_element(),
+                |_, _| div().into_any_element(),
             );
             let starts: Vec<_> = pieces.into_iter().map(|(start, _)| start).collect();
             (elements.len(), starts)

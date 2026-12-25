@@ -85,6 +85,10 @@ pub(in crate::workbench) struct Pane<'a> {
 
 impl Surface for Pane<'_> {
     fn letter(&self, text: &Rope, at: Point<Pixels>) -> Option<Range<usize>> {
+        if let Some((line, byte)) = self.diff.state.note_at(self.side, at) {
+            let at = line_start(text, line)? + byte;
+            return Some(at..at);
+        }
         let hit = self
             .diff
             .state

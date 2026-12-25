@@ -37,6 +37,7 @@ mod revert;
 pub(super) mod right;
 mod room;
 mod rows;
+mod said;
 pub(super) mod sash;
 mod select;
 mod steady;
@@ -582,6 +583,9 @@ impl DiffEditor {
         let tests = (right.zip(place.as_ref())).and_then(|(right, place)| {
             tests_beside::layer(place.workbench, state, &rows, right, style, cx)
         });
+        let said = place
+            .as_ref()
+            .and_then(|place| said::layer(place.workbench, self, cx));
         let moved = moves::layer(state, &model, &rows, style, true);
         let widths = style.text_widths(state.width.get());
         let mut list = uniform_list(("diff-lines", key), count + after, {
@@ -653,6 +657,7 @@ impl DiffEditor {
             .children(sticky)
             .children(controls)
             .children(tests)
+            .children(said)
             .children(moved)
             .children(overlay)
             .children(place.as_ref().and_then(|place| {

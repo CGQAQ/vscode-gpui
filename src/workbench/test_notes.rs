@@ -4,7 +4,7 @@ use super::{
     test_results::{Runs, Subject},
     *,
 };
-use crate::host::testing::Failure;
+use crate::{document::same_text, host::testing::Failure};
 use gpui::EntityId;
 use gpui_kit::component::input::{OverviewRulerDecoration, OverviewRulerLane, Rope, RopeExt};
 use std::{
@@ -89,6 +89,15 @@ fn line_of(row: usize, text: &Rope) -> Range<usize> {
     text.line_start_offset(row)..text.line_end_offset(row)
 }
 
+/// Where messages are shown.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) enum Home {
+    Editor(EntityId),
+    /// The modified text of the comparison with this version, which has no
+    /// editor.
+    Still(u64),
+}
+
 /// Everything that decides which messages there are.
 #[derive(Debug, PartialEq)]
 struct State {
@@ -96,12 +105,15 @@ struct State {
     all: bool,
     output: bool,
     open: Vec<EntityId>,
+    still: Vec<u64>,
 }
 
 #[derive(Default)]
 pub(super) struct Notes {
     /// By the name that the host has for a text.
     files: HashMap<PathBuf, Vec<Note>>,
+    /// Those of comparisons without an editor.
+    still: HashMap<u64, Vec<Note>>,
     outdated: HashSet<Owner>,
     state: Option<State>,
     rulers: HashMap<EntityId, ruler::Ruler>,
@@ -109,7 +121,7 @@ pub(super) struct Notes {
     names: HashMap<PathBuf, PathBuf>,
     /// Where they are, for the checks of the desktop.
     #[cfg(feature = "smoke")]
-    pub places: HashMap<(EntityId, usize), gpui::Bounds<gpui::Pixels>>,
+    pub places: HashMap<(Home, usize), gpui::Bounds<gpui::Pixels>>,
 }
 
 /// A text without its middle, if it has more letters than this.
@@ -320,6 +332,21 @@ pub(super) fn on(notes: &[Note], row: usize) -> Option<&Note> {
 }
 
 impl Workbench {
+    /// Comparisons whose modified text is a file, but not in an editor.
+    fn still_files(&self) -> impl Iterator<Item = (PathBuf, &diff::DiffEditor)> {
+        let all = self.tabs.iter().flat_map(|tab| {
+            let (own, page) = match tab {
+                Tab::Diff(diff, _) => (Some(&**diff), None),
+                Tab::Changes(page) => (None, Some(page)),
+                _ => (None, None),
+            };
+            let listed = page.into_iter().flat_map(|page| page.read_files());
+            own.into_iter().chain(listed)
+        });
+        let still = all.filter(|diff| !diff.is_live() && diff.cells.is_none());
+        still.filter_map(|diff| Some((diff.modified_path()?, diff)))
+    }
+
     /// Look again at what the last runs said, if anything about it has changed.
     pub(super) fn sync_test_notes(&mut self, cx: &mut Context<Self>) {
         if self.results.runs.is_empty() && self.test_notes.state.is_none() {
@@ -334,23 +361,33 @@ impl Workbench {
             open: { texts.map(|doc| doc.editor.entity_id()) }
                 .chain(views)
                 .collect(),
+            still: self.still_files().map(|(_, diff)| diff.version).collect(),
         };
         if self.test_notes.state.as_ref() == Some(&state) {
             return;
         }
         let shown = (state.all, state.output);
+        let still: Vec<_> = (self.still_files())
+            .map(|(path, diff)| (path, diff.version))
+            .collect();
         self.test_notes.state = Some(state);
         let runs = &self.results.runs;
         let notes = &mut self.test_notes;
         (notes.outdated).retain(|(run, _)| runs.run(run).is_some());
         let docs: Vec<_> = self.tabs.iter().flat_map(Tab::texts).collect();
-        let open = docs.iter().filter_map(|doc| doc.key());
+        let open = docs.iter().filter_map(|doc| doc.key()).map(Path::to_owned);
+        let listed = still.iter().map(|(path, _)| path.clone());
         let mut files = Files {
             names: &mut notes.names,
-            open: open.map(Path::to_owned).collect(),
+            open: open.chain(listed).collect(),
         };
         let mut found = said(runs, shown, &notes.outdated, &mut files);
         let old = std::mem::take(&mut notes.files);
+        let still = still.into_iter().filter_map(|(path, version)| {
+            let said = found.get(&path)?.clone();
+            Some((path, version, said))
+        });
+        let still: Vec<_> = still.collect();
         for doc in docs {
             let Some((file, said)) = doc.key().and_then(|key| found.remove_entry(key)) else {
                 continue;
@@ -360,6 +397,16 @@ impl Workbench {
             notes.files.insert(file, placed(said, old, &text));
             self.decorations.watch(&doc.editor, cx);
         }
+        let still = still.into_iter().filter_map(|(path, version, said)| {
+            let text = self.comparison(version)?.modified_rope();
+            // They have moved already in an open editor with the same text.
+            let open = self.text_at(&path);
+            let same = open.is_some_and(|doc| same_text(doc.editor.read(cx).text(), &text));
+            let moved = self.test_notes.files.get(&path).filter(|_| same);
+            let notes = moved.cloned().unwrap_or_else(|| placed(said, &[], &text));
+            Some((version, notes))
+        });
+        self.test_notes.still = still.collect();
         self.sync_note_rulers(cx);
         if self.results.runs.is_empty() {
             self.test_notes = Notes::default();
@@ -424,6 +471,16 @@ impl Workbench {
         }
     }
 
+    pub(super) fn notes_at(&self, home: Home) -> Option<&[Note]> {
+        match home {
+            Home::Editor(editor) => self.notes_in(editor),
+            Home::Still(version) => {
+                let notes = self.test_notes.still.get(&version)?;
+                (!notes.is_empty()).then_some(notes)
+            }
+        }
+    }
+
     /// The messages in the text of an editor, by their rows.
     pub(super) fn notes_in(&self, editor: EntityId) -> Option<&[Note]> {
         if self.test_notes.files.is_empty() {
@@ -442,12 +499,12 @@ impl Workbench {
 
     pub(super) fn open_note(
         &mut self,
-        editor: EntityId,
+        home: Home,
         row: usize,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let note = self.notes_in(editor).and_then(|notes| on(notes, row));
+        let note = self.notes_at(home).and_then(|notes| on(notes, row));
         if let Some(subject) = note.and_then(Note::subject).cloned() {
             self.peek_result(subject, w, cx);
         }

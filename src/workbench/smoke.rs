@@ -498,6 +498,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = comparison_editing_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LIST_MARKS_PROBE").is_some() {
+        let launch = list_marks_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_LIST_EDITING_PROBE").is_some() {
         let launch = list_editing_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2645,6 +2649,8 @@ mod lines_probe;
 mod linked_editing_probe;
 #[path = "smoke/list_editing.rs"]
 mod list_editing_probe;
+#[path = "smoke/list_marks.rs"]
+mod list_marks_probe;
 #[path = "smoke/lists.rs"]
 mod lists_probe;
 #[path = "smoke/local_history.rs"]
@@ -3775,6 +3781,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARISON_EDITING_PROBE").is_some() {
         comparison_editing_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LIST_MARKS_PROBE").is_some() {
+        list_marks_probe::exercise(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_LIST_EDITING_PROBE").is_some() {

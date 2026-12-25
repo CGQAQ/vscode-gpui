@@ -49,6 +49,15 @@ impl Workbench {
 }
 
 impl DiffEditor {
+    /// The texts of extensions between the letters of the modified side, with
+    /// their lines.
+    pub fn drawn_texts(&self) -> Vec<(usize, gpui::Bounds<gpui::Pixels>)> {
+        let strips = self.state.strips.borrow();
+        let mine = strips.iter().filter(|strip| strip.side == Side::New);
+        let notes = mine.flat_map(|strip| strip.notes.iter().map(|(_, area)| (strip.line, *area)));
+        notes.collect()
+    }
+
     /// If the rows are the ones of this text in the modified side.
     pub(in crate::workbench) fn compared_with(&self, version: u64, saved: bool) -> bool {
         let right = self.right.as_ref();

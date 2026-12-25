@@ -144,6 +144,7 @@ mod tests {
             ),
             left: px(10.),
             pieces: Vec::new(),
+            notes: Vec::new(),
         };
         (0..count).map(strip).collect()
     }

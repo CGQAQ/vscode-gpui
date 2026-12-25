@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.699.0
+
+**What a test says is behind the lines in every comparison.** This includes each file in a list of changed files, also those that nobody types in. A click on an error in such a file opens the file with the message below its line.
+
+**The mouse over a text that an extension drew between the letters shows its hover** in lists of changed files too, and in the right side of a comparison that nobody can change.
+
 ## 0.698.0
 
 **Threads and programs have the buttons of VS Code.** Hold the mouse over a thread in **Call Stack** to pause it, let it continue or take a step. With several programs, each one has **Restart** and **Stop** or **Disconnect**, and the steps too if it has one thread.

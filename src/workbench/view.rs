@@ -110,7 +110,7 @@ mod tab_style;
 mod terminal_drag;
 mod terminal_title;
 pub(super) mod test_marks;
-mod test_notes;
+pub(super) mod test_notes;
 mod test_results;
 mod testing;
 mod text_area;

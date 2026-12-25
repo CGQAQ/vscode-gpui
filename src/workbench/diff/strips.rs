@@ -22,7 +22,11 @@ pub(super) struct Strip {
     pub area: Bounds<Pixels>,
     pub left: Pixels,
     pub pieces: Vec<(usize, TextLayout)>,
+    pub notes: Vec<Noted>,
 }
+
+/// Where a text or a picture stands between the pieces.
+pub(super) type Noted = (usize, Bounds<Pixels>);
 
 /// The place under the mouse, in bytes of its line.
 #[derive(Debug)]
@@ -66,6 +70,15 @@ impl Strip {
 
     fn letter(&self, source: &Source, x: Pixels) -> Option<Range<usize>> {
         source.letter(self.line, self.display(x)?)
+    }
+
+    /// The letter that follows the text or picture there, in bytes of the line.
+    fn note(&self, source: &Source, at: Point<Pixels>) -> Option<usize> {
+        let mut notes = self.notes.iter();
+        let (place, _) = notes.find(|(_, area)| area.contains(&at))?;
+        let place = self.part.start + place.saturating_sub(self.indent);
+        let letter = source.letter(self.line, self.lost.split(place));
+        Some(letter.map_or(source.shown_len(self.line), |letter| letter.start))
     }
 
     /// The place for a cursor that is nearest to this one, in bytes of the
@@ -126,6 +139,36 @@ impl State {
             letter: strip.letter(source, at.x),
             cursor: strip.cursor(source, at.x),
         })
+    }
+
+    /// The line and the byte of what extensions have put between the letters
+    /// there.
+    pub(super) fn note_at(&self, side: Side, at: Point<Pixels>) -> Option<(usize, usize)> {
+        let strips = self.strips.borrow();
+        let strip = strips.iter().find(|strip| strip.area.contains(&at))?;
+        let byte = (strip.side == side).then(|| strip.note(self.source(side), at))?;
+        Some((strip.line, byte?))
+    }
+
+    /// Where a line ends with everything in it, and its last row.
+    pub(super) fn line_end(&self, side: Side, line: usize) -> Option<(Pixels, Bounds<Pixels>)> {
+        let strips = self.strips.borrow();
+        let source = self.source(side);
+        let length = (line < source.len()).then(|| source.display_offset(line, usize::MAX))?;
+        let mine = strips
+            .iter()
+            .filter(|strip| strip.side == side && strip.line == line);
+        let mut last = mine.filter(|strip| strip.part.end >= strip.lost.joined(length));
+        let strip = last.next()?;
+        let pieces = strip
+            .pieces
+            .iter()
+            .map(|(_, layout)| layout.bounds().right());
+        let notes = strip.notes.iter().map(|(_, area)| area.right());
+        Some((
+            pieces.chain(notes).fold(strip.left, Pixels::max),
+            strip.area,
+        ))
     }
 
     /// The upper left corner of a letter, by the bytes of its line.
@@ -189,6 +232,32 @@ mod tests {
         assert_eq!(letter(10), None);
         assert_eq!(source.letter(1, 0), None);
         assert_eq!(source.letter(2, 0), None);
+    }
+
+    #[test]
+    fn the_mouse_finds_the_letter_after_a_text_that_was_put_there() {
+        let source = Source::new("\tcall(a)\n".into());
+        let place = |left: f32| Bounds::new(point(px(left), px(0.)), size(px(30.), px(20.)));
+        let strip = |part: Range<usize>, indent, notes| Strip {
+            side: Side::New,
+            line: 0,
+            part,
+            lost: Lost::default(),
+            indent,
+            area: Bounds::new(point(px(0.), px(0.)), size(px(400.), px(20.))),
+            left: px(0.),
+            pieces: vec![],
+            notes,
+        };
+        let at = |strip: &Strip, x: f32| strip.note(&source, point(px(x), px(5.)));
+        // The tab is four columns wide, and the letter there is the bracket.
+        let whole = strip(0..11, 0, vec![(8, place(100.)), (11, place(200.))]);
+        assert_eq!(at(&whole, 110.), Some(5));
+        assert_eq!(at(&whole, 210.), Some(8));
+        assert_eq!(at(&whole, 150.), None);
+        // The second row of a wrapped line has blanks before it.
+        let second = strip(8..11, 4, vec![(5, place(60.))]);
+        assert_eq!(at(&second, 70.), Some(6));
     }
 
     #[test]

@@ -1,9 +1,12 @@
 //! Draws what test runs say behind the lines of a file.
 use super::*;
-use crate::workbench::{fonts::Letters, test_notes};
+use crate::workbench::{
+    fonts::Letters,
+    test_notes::{self, Home},
+};
 use gpui::{
-    AnyElement, AvailableSpace, Bounds, ContentMask, EntityId, PathBuilder, Pixels, Point, canvas,
-    fill, point, size,
+    AnyElement, App, AvailableSpace, Bounds, ContentMask, PathBuilder, Pixels, Point, canvas, fill,
+    point, size,
 };
 use gpui_kit::base::Scrollbar;
 use gpui_kit::component::input::RopeExt;
@@ -15,11 +18,34 @@ const ARROW: f32 = 10.;
 const RIGHT: f32 = 20.;
 
 /// Where a message starts, how wide it may be, and the height of its line.
-struct Spot {
+pub(in crate::workbench) struct Spot {
     row: usize,
     at: Point<Pixels>,
     wide: Pixels,
     height: Pixels,
+}
+
+/// The place of a message behind the end of its line, if there is room.
+pub(in crate::workbench) fn spot(
+    row: usize,
+    is_error: bool,
+    end: Point<Pixels>,
+    height: Pixels,
+    letters: Pixels,
+    clip: Bounds<Pixels>,
+) -> Option<Spot> {
+    let (gap, high) = match is_error {
+        true => (px(GAP - ARROW), px(HEIGHT).min(height)),
+        false => (letters * 4., height),
+    };
+    let at = end + point(gap, (height - high) / 2.);
+    let wide = clip.right() - px(RIGHT) - at.x;
+    (wide > px(30.)).then_some(Spot {
+        row,
+        at,
+        wide,
+        height,
+    })
 }
 
 /// The left end of the box around an error.
@@ -60,12 +86,12 @@ fn arrow(back: u32, line: gpui::Rgba) -> impl IntoElement {
 impl Workbench {
     fn test_note(
         &mut self,
-        editor: EntityId,
+        home: Home,
         spot: &Spot,
         letters: &Letters,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let note = test_notes::on(self.notes_in(editor)?, spot.row)?;
+        let note = test_notes::on(self.notes_at(home)?, spot.row)?;
         if self.peeks_at(note) {
             return None;
         }
@@ -126,7 +152,7 @@ impl Workbench {
                 canvas(
                     move |area, _, cx| {
                         view.update(cx, |app, _| {
-                            app.test_notes.places.insert((editor, row), area);
+                            app.test_notes.places.insert((home, row), area);
                         });
                     },
                     |_, _, _, _| {},
@@ -139,7 +165,7 @@ impl Workbench {
         let press = cx.listener(move |app, _, w, cx| {
             w.prevent_default();
             cx.stop_propagation();
-            app.open_note(editor, row, w, cx);
+            app.open_note(home, row, w, cx);
         });
         let own = own.when(opens, |s| {
             s.occlude()
@@ -161,30 +187,16 @@ impl Workbench {
         let editor = state.read(cx);
         let layout = guide_layer::Layout::new(editor, letters, w)?;
         let text = editor.text();
-        let right = layout.clip.right() - Scrollbar::width() - px(RIGHT);
+        let mut clip = layout.clip;
+        clip.size.width -= Scrollbar::width();
         let visible = guide_layer::visible_rows(editor, editor.visible_row_range()?);
         let spots = visible.filter_map(|row| {
             let note = test_notes::on(notes, row)?;
             let end = text.line_end_offset(row);
             let caret = editor.range_to_bounds(&(end..end))?;
             let own = self.decorations.behind(state.entity_id(), end, letters, w);
-            let gap = match note.is_error() {
-                true => px(GAP - ARROW),
-                false => letters.size * 4.,
-            };
-            let high = match note.is_error() {
-                true => px(HEIGHT).min(layout.height),
-                false => layout.height,
-            };
-            let x = caret.left() + own + gap;
-            let at = point(x, caret.top() + (layout.height - high) / 2.);
-            let wide = right - x;
-            (wide > px(30.)).then_some(Spot {
-                row,
-                at,
-                wide,
-                height: layout.height,
-            })
+            let end = point(caret.left() + own, caret.top());
+            spot(row, note.is_error(), end, layout.height, letters.size, clip)
         });
         Some((layout.clip, spots.collect()))
     }
@@ -197,22 +209,37 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         self.notes_in(state.entity_id())?;
-        let (owner, state, letters) = (cx.entity(), state.clone(), letters.clone());
+        let home = Home::Editor(state.entity_id());
+        let (state, own) = (state.clone(), letters.clone());
+        let spots = move |app: &Self, w: &Window, cx: &App| app.note_spots(&state, &own, w, cx);
+        Some(self.notes_canvas(home, spots, letters, cx))
+    }
+
+    /// Draws the messages of a text where it says.
+    pub(in crate::workbench) fn notes_canvas<F>(
+        &self,
+        home: Home,
+        spots: F,
+        letters: &Letters,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<F>
+    where
+        F: Fn(&Self, &Window, &App) -> Option<(Bounds<Pixels>, Vec<Spot>)> + 'static,
+    {
+        let (owner, letters) = (cx.entity(), letters.clone());
         let notes = canvas(
             move |_, w, cx| {
                 #[cfg(feature = "smoke")]
                 owner.update(cx, |app, _| {
-                    let id = state.entity_id();
-                    app.test_notes.places.retain(|(editor, _), _| *editor != id);
+                    app.test_notes.places.retain(|(other, _), _| *other != home);
                 });
-                let (clip, spots) = owner.read(cx).note_spots(&state, &letters, w, cx)?;
+                let (clip, spots) = spots(owner.read(cx), w, cx)?;
                 let mask = Some(ContentMask { bounds: clip });
                 let notes = w.with_content_mask(mask, |w| {
                     let mut notes = vec![];
                     for spot in spots {
-                        let id = state.entity_id();
                         let note =
-                            owner.update(cx, |app, cx| app.test_note(id, &spot, &letters, cx));
+                            owner.update(cx, |app, cx| app.test_note(home, &spot, &letters, cx));
                         let Some(mut note) = note else {
                             continue;
                         };
@@ -235,7 +262,7 @@ impl Workbench {
                 });
             },
         );
-        Some(notes.absolute().inset_0().size_full())
+        notes.absolute().inset_0().size_full()
     }
 
     /// A color behind the lines where tests have written something, if the

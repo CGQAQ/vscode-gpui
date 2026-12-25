@@ -29,6 +29,11 @@ impl DiffEditor {
         Some(crate::workspace::normalize(path))
     }
 
+    /// The modified text as an editor would have it.
+    pub(in crate::workbench) fn modified_rope(&self) -> gpui_kit::component::input::Rope {
+        gpui_kit::component::input::Rope::from(&*sides::plain(&self.state.new.text))
+    }
+
     /// Whether changes can be taken back. A preview does not have the end of
     /// a very long file, which would be lost.
     pub(super) fn reverts(&self) -> bool {

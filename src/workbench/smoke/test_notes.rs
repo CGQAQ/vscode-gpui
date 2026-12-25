@@ -111,7 +111,8 @@ pub(super) async fn exercise(
     let place = |cx: &mut AsyncApp, row: usize| -> Option<Bounds<Pixels>> {
         draw(cx, "");
         view.read_with(cx, |app, _| {
-            let place = app.test_notes.places.get(&(editor(app), row));
+            let home = test_notes::Home::Editor(editor(app));
+            let place = app.test_notes.places.get(&(home, row));
             place.copied()
         })
     };

@@ -471,6 +471,11 @@ impl Page {
             .map(|file| (file.entry.uri(), file.text()))
     }
 
+    /// The comparisons of the files that were read.
+    pub fn read_files(&self) -> impl Iterator<Item = &DiffEditor> {
+        self.list.files.iter().filter_map(File::text)
+    }
+
     /// The compared texts in sight, and whether the user works in them.
     pub fn shown_texts(&self) -> impl Iterator<Item = (&str, &DiffEditor, bool)> {
         let shown = self.list.track.shown().into_iter();
