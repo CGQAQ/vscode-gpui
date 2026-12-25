@@ -1,9 +1,7 @@
 //! Selecting text in the sides of a comparison, with the mouse and by
 //! commands that also work in texts that nobody can change.
 use super::*;
-use crate::document::Document;
 use crate::workbench::cursor_motion::{Reader, columns};
-use crate::workbench::view::selection_layer::{MOST_ECHOES, Needle};
 use gpui::{App, Bounds, MouseMoveEvent, MouseUpEvent, canvas, point};
 use gpui_kit::component::input::{Rope, RopeExt};
 use std::time::Duration;
@@ -35,12 +33,7 @@ pub(super) struct Selecting {
     pub frame: Cell<Bounds<Pixels>>,
     reader: RefCell<Reader>,
     columns: RefCell<Option<boxes::Last>>,
-    echoes: [RefCell<Echo>; 2],
 }
-
-/// Where the selected text is, too.
-#[derive(Default)]
-struct Echo(Option<Needle>, Vec<Range<usize>>);
 
 impl Selecting {
     pub(super) fn drags(&self) -> bool {
@@ -165,7 +158,8 @@ pub(super) fn next_line(text: &Rope, row: usize) -> usize {
     }
 }
 
-/// The word or the signs that touch a place in a line, or else the blanks.
+/// The word that touches a place in a line, or the signs around it, or else
+/// the blanks.
 fn word(line: &str, at: usize, separators: &str) -> Range<usize> {
     let kind = |c: char| match c {
         c if c.is_whitespace() => 0,
@@ -174,8 +168,9 @@ fn word(line: &str, at: usize, separators: &str) -> Range<usize> {
     };
     let before = line[..at].chars().next_back().map(kind);
     let after = line[at..].chars().next().map(kind);
-    let Some(wanted) = before.filter(|&kind| kind > 0).or(after).or(before) else {
-        return at..at;
+    let wanted = match (before, after) {
+        (Some(2), _) => 2,
+        (_, after) => after.unwrap_or(0),
     };
     let same = |c: char| kind(c) == wanted;
     let start = line[..at].trim_end_matches(same).len();
@@ -346,6 +341,22 @@ impl DiffEditor {
         let selections = self.selections(side, cx);
         let mut ranges = selections.iter().map(|(range, _)| range);
         ranges.any(|range| !range.is_empty() && (range.start..=range.end).contains(&at))
+    }
+
+    /// A double click beside a bracket or a quote selects what is inside.
+    pub(super) fn select_block(&self, side: Side, at: usize, cx: &mut App) -> bool {
+        let brackets = self.state.brackets[side.index()].borrow().clone();
+        let (Some(brackets), Some(doc)) = (brackets, self.text(side)) else {
+            return false;
+        };
+        let text = doc.editor.read(cx).text().to_string();
+        let Some(range) = brackets.inside(&text, at) else {
+            return false;
+        };
+        self.state.select.drag.take();
+        self.select(side, vec![(range, false)], cx);
+        self.note_cursor(side, cx);
+        true
     }
 
     /// The mouse goes down in a text, or on the number of its line.
@@ -626,32 +637,25 @@ impl Workbench {
         own.as_str().unwrap_or(usual).to_owned()
     }
 
-    /// Other places with the text that is selected in a side.
-    pub(super) fn same_text(
-        &self,
-        diff: &DiffEditor,
-        side: Side,
-        doc: &Document,
-        cx: &App,
-    ) -> (Vec<Range<usize>>, gpui::Hsla) {
-        let name = "editor.selectionHighlightBackground";
-        let color = gpui::rgba(theme::mark(cx, name, 0x55)).into();
-        let style = (self.settings).selection_style(doc.path.as_deref(), doc.language());
-        let editor = doc.editor.read(cx);
-        let needle = style
-            .echo
-            .and_then(|rule| Needle::selected(editor, rule, None, None));
-        let mut echo = diff.state.select.echoes[side.index()].borrow_mut();
-        if echo.0 != needle {
-            let find = |needle: &Needle| {
-                let text = editor.text().to_string();
-                let found = needle.find(&text, 0..text.len());
-                found.take(MOST_ECHOES).collect()
-            };
-            let found = needle.as_ref().map_or_else(Vec::new, find);
-            *echo = Echo(needle, found);
+    /// Whether a double click beside a bracket selects what is inside.
+    pub(super) fn selects_blocks(&self, diff: &DiffEditor) -> bool {
+        let (path, language) = self.comparison_language(&diff.modified);
+        let name = "editor.doubleClickSelectsBlock";
+        self.settings.at(path.as_deref(), name, language) != false
+    }
+
+    /// Find other places with the text that is selected in a side. Returns
+    /// whether its selections are round.
+    pub(super) fn same_text(&self, diff: &DiffEditor, side: Side, cx: &mut Context<Self>) -> bool {
+        let (path, language) = self.comparison_language(match side {
+            Side::Old => &diff.original,
+            Side::New => &diff.modified,
+        });
+        let style = self.settings.selection_style(path.as_deref(), language);
+        if let Some(doc) = diff.text(side) {
+            self.echoes.sync(&doc.editor, style.echo, None, cx);
         }
-        (echo.1.clone(), color)
+        style.rounded
     }
 
     fn drag_selection(&mut self, version: u64, at: Point<Pixels>, cx: &mut Context<Self>) {
@@ -744,8 +748,11 @@ mod tests {
         let end = line.find(" =").unwrap();
         assert_eq!(read(end), "größe_1");
         assert_eq!(read(line.find("f(").unwrap() + 1), "f");
-        assert_eq!(read(line.find("(a").unwrap() + 1), "(");
-        assert_eq!(read(line.len()), ";");
+        assert_eq!(read(line.find("(a").unwrap() + 1), "a");
+        assert_eq!(read(line.find("(a").unwrap()), "f");
+        assert_eq!(read(line.find(" + ").unwrap()), " ");
+        assert_eq!(read(line.len()), "");
+        assert_eq!(&"a != b"[word("a != b", 3, SIGNS)], "!=");
         assert_eq!(&"  a"[word("  a", 0, SIGNS)], "  ");
         assert_eq!(word("", 0, SIGNS), 0..0);
         assert_eq!(&"a   b"[word("a   b", 2, SIGNS)], "   ");

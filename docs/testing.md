@@ -140,6 +140,8 @@ The buttons above the list show the files of one test, sort by location, by cove
 
 The line numbers of a covered file are green for code that ran and red for code that didn't. Lines with both have stripes. The minimap shows this too, and the line above the text says how often the current line ran.
 
+Every editor that shows the file has these colors, and so does a comparison with the file in it, also in a list of changes.
+
 | Key | Action |
 | --- | --- |
 | Ctrl+; Ctrl+Shift+I | Color the code itself too, or stop that |
@@ -188,4 +190,4 @@ Other extensions can work with the tests, for example to offer a button that run
 
 Each task of a run keeps the last megabyte of its output. The panel shows its last 3,000 lines. A message with more than 400 lines is cut, and a link opens all of it. An open message in the code does not move when you add lines above it. Comparisons show no messages behind their lines.
 
-Coverage colors the active editor only. It goes away for a file that you change, so run the tests again after saving. A file that several tasks report has a row for each of them, and the totals of folders and of Explorer count all of them.
+Coverage goes away for a file that you change, so run the tests again after saving. An open definition or reference inside of another editor has no colors for it. A file that several tasks report has a row for each of them, and the totals of folders and of Explorer count all of them.

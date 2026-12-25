@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.697.0
+
+**Comparisons follow the settings of editors:** the space above and below the text, `editor.scrollBeyondLastLine`, the scroll bars with their sizes, and `editor.smoothScrolling`. In lists of several files, each file has the space above and below it.
+
+**Every editor of a file shows its test coverage**, not only the active one: splits, other groups and windows, both sides of comparisons, and lists of changes. The colors go away everywhere when the file changes.
+
+- The last line of a comparison can move up to the top. In two columns each side has a scroll bar at the bottom, and a side with longer lines scrolls on alone.
+- Selections in a side that you can only read look like those in an editor, with `editor.roundedSelection`. Other places with the same text follow `editor.selectionHighlight` and its other settings. A double click beside a bracket or a quote selects what is inside.
+- A comparison in pages of an extension can be moved to a window of its own.
+
 ## 0.696.0
 
 **Find a name in every tree.** F3 or Ctrl+Alt+F opens a field above Source Control, the graph of commits, Timeline, breadcrumbs, references, Refactor Preview, Test Coverage, the changed files of a comparison, all lists of Run and Debug, and the trees of extensions, as in Explorer and Outline. The letters that match have a color, ↑ and ↓ go from match to match, and **Filter** hides the rest.

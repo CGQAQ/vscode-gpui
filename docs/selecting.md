@@ -1,6 +1,6 @@
 # Selections and the mouse
 
-Select text, columns or whole lines, move text by dragging it, and see where the same text appears again. The settings below apply to files, separate windows and notebook cells. You can also choose them for one language.
+Select text, columns or whole lines, move text by dragging it, and see where the same text appears again. The settings below apply to files, comparisons, separate windows and notebook cells. You can also choose them for one language.
 
 ## Select with the mouse
 
@@ -85,4 +85,4 @@ A double-click still selects everything between two spaces or signs.
 - The marks for the same text do not appear in files over 20 MB, and an editor shows at most 999 of them.
 - Text can't be dragged to another program or from there. Between windows with different folders, each file has its own undo step.
 - On Linux with Wayland, text can't be dragged to another window, because programs don't learn where their windows are.
-- Comparisons do not use these settings.
+- In a side of a [comparison](comparisons.md) that you can only read, selected text can't be dragged, and the middle button only moves the cursor. The scroll bar of a comparison has no marks for the same text.

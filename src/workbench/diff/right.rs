@@ -53,6 +53,10 @@ pub(in crate::workbench) struct Right {
     leads: Cell<bool>,
     /// The list goes to another change, and the editor follows.
     trails: Cell<bool>,
+    /// The list has told the editor where to go, which happens in its layout.
+    told: Cell<bool>,
+    /// How wide the editor was. A wider one goes back to the left.
+    wide: Cell<Pixels>,
     /// From the edge of the editor to its text.
     gutter: Cell<Pixels>,
     /// The line with the cursor, and the first and the last selected one.
@@ -94,6 +98,8 @@ pub(in crate::workbench) struct Fit {
     pub line: f32,
     pub wrap: bool,
     pub lenses: bool,
+    /// The empty rows after the last line.
+    pub after: usize,
 }
 
 #[derive(PartialEq, Debug)]
@@ -172,6 +178,8 @@ impl Right {
             seen: Cell::new([(px(0.), -1.); 2]),
             leads: Default::default(),
             trails: Default::default(),
+            told: Default::default(),
+            wide: Default::default(),
             gutter: Cell::new(px(28.)),
             lines: Default::default(),
             reviewed: Default::default(),
@@ -361,7 +369,8 @@ impl Right {
         let [own, list] = self.places(state, cx);
         let [own_seen, list_seen] = self.seen.get();
         let trails = self.trails.get();
-        if self.leads.take() || !trails && differ(own, own_seen) {
+        let waits = trails || self.told.get();
+        if self.leads.take() || !waits && differ(own, own_seen) {
             self.seen.set([own, own]);
             if !differ(own, list) {
                 return false;
@@ -373,6 +382,7 @@ impl Right {
         }
         if trails || differ(list, list_seen) {
             self.seen.set([list, list]);
+            self.told.set(true);
             self.editor.update(cx, |state, cx| {
                 state.set_scroll_offset(gpui::point(-list.0, px(-list.1 as f32)), cx);
                 state.set_scroll_y_f64(-list.1, cx);
@@ -391,7 +401,9 @@ impl Right {
         cx: &mut App,
     ) -> bool {
         let editor = self.editor.read(cx);
-        let gutter = editor.input_bounds().left() - area.left() + editor.line_number_width();
+        let bounds = editor.input_bounds();
+        let gutter = bounds.left() - area.left() + editor.line_number_width();
+        let resized = self.wide.replace(bounds.size.width) != bounds.size.width;
         let mut again = (self.gutter.replace(gutter) - gutter).abs() > px(0.25);
         if wrap {
             let map = editor.display_map();
@@ -414,8 +426,15 @@ impl Right {
         if self.parked.get() {
             return again;
         }
+        let own = self.places(state, cx)[0];
         if self.trails.take() {
-            self.seen.set([self.places(state, cx)[0]; 2]);
+            self.seen.set([own; 2]);
+        }
+        if self.told.take() || resized {
+            // Its lines can be shorter than those of the original, which goes on.
+            let [mut own_seen, list] = self.seen.get();
+            own_seen.0 = own_seen.0.min(own.0);
+            self.seen.set([own_seen, list]);
         }
         self.settle(state, cx) || again
     }
@@ -436,7 +455,7 @@ impl State {
         }
     }
 
-    fn go_down(&self, down: f64) {
+    pub(super) fn go_down(&self, down: f64) {
         if let Some(outer) = &*self.outer.borrow() {
             return (outer.scroll)(down - outer.down);
         }
@@ -803,6 +822,7 @@ impl Workbench {
             line: options.tall,
             wrap: options.wrap,
             lenses: options.lenses,
+            after: state.after.get(),
         })
     }
 

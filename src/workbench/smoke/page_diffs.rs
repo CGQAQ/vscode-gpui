@@ -1,9 +1,9 @@
 //! Two editors of an extension side by side: changes of a repository, files
 //! and versions of an extension. Then what languages say in a list of changes,
 //! and the columns that the keyboard selects there.
-use super::{gallery::manage, *};
-use crate::workbench::diff::many::probe::Spot;
-use gpui::AsyncApp;
+use super::{editor_windows_probe::picture as paint, gallery::manage, *};
+use crate::workbench::{diff::many::probe::Spot, groups::MAIN};
+use gpui::{AnyWindowHandle, AsyncApp};
 use gpui_kit::component::input::Undo;
 use serde_json::{Value, json};
 use source_control::git_fixture::run as git;
@@ -15,7 +15,7 @@ const NOTES: [&str; 2] = [
 
 /// What a page of the extension shows.
 const SHOWN: &str = "(() => { const squares = document.querySelectorAll('main > div').length;
-    return document.querySelector('p')?.textContent + ' #' + squares; })()";
+    return document.querySelector('p')?.textContent + ' #' + squares + (window.kept ?? ''); })()";
 
 fn folder(root: &Path) -> PathBuf {
     root.with_file_name("page-diffs")
@@ -67,6 +67,18 @@ pub(super) async fn exercise(
     click: impl Fn(&mut AsyncApp, f32, f32, usize),
 ) {
     let base = workspace::canonicalize(folder(root)).unwrap();
+    let windows = |cx: &mut AsyncApp| -> Vec<AnyWindowHandle> {
+        view.read_with(cx, |app, _| {
+            let windows = app.auxiliary_windows().into_iter();
+            windows.filter_map(|found| found.window).collect()
+        })
+    };
+    let draw = |cx: &mut AsyncApp, name: &str| {
+        draw(cx, name);
+        for window in windows(cx) {
+            paint(cx, window, "");
+        }
+    };
     macro_rules! wait_for {
         ($condition:expr) => {{
             for _ in 0..375 {
@@ -205,6 +217,87 @@ pub(super) async fn exercise(
     shows!(0, "git one #3");
     shows!(1, "file one two+ #8");
     assert_eq!(view.read_with(cx, |app, _| app.tabs.len()), count);
+
+    // Both pages go to another window with what is in them, and are saved
+    // there.
+    macro_rules! wait_windows {
+        ($count:expr) => {
+            wait_for!(|app: &Workbench, _: &App| {
+                let windows = app.auxiliary_windows();
+                windows.len() == $count && windows.iter().all(|found| found.window.is_some())
+            })
+        };
+    }
+    let there = |cx: &mut AsyncApp, id: &'static str| {
+        let window = windows(cx).remove(0);
+        window
+            .update(cx, |_, w, cx| w.dispatch_action(Box::new(Cmd(id)), cx))
+            .unwrap();
+        draw(cx, "");
+    };
+    macro_rules! seen_in {
+        ($main:expr) => {
+            wait_for!(|app: &Workbench, _: &App| {
+                [0, 1].iter().all(|&side| {
+                    page(app, side).is_some_and(|(ix, pane)| {
+                        pane.panel.visible() && (app.window_of_tab(ix) == MAIN) == $main
+                    })
+                })
+            })
+        };
+    }
+    let keep = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, _| {
+            for side in [0, 1] {
+                let (_, pane) = page(app, side).unwrap();
+                pane.panel
+                    .probe("window.kept = ' and more'", |_| {})
+                    .unwrap();
+            }
+        });
+    };
+    keep(cx);
+    run(cx, auxiliary::MOVE);
+    wait_windows!(1);
+    seen_in!(false);
+    shows!(0, "git one #3 and more");
+    shows!(1, "file one two+ #8 and more");
+    let window = windows(cx).remove(0);
+    paint(cx, window, "page-diffs-window");
+    picture(cx, 0, "page-diffs-window-old").await;
+    picture(cx, 1, "page-diffs-window-new").await;
+    for (side, wanted) in [(0, "one two++"), (1, "one two+++")] {
+        update(cx, &|app, w, cx| {
+            let ix = page(app, side).unwrap().0;
+            app.activate(ix, w, cx);
+        });
+        tell(cx, "sheets.add", json!([]));
+        wait_for!(|app: &Workbench, _: &App| app.tabs[page(app, 1).unwrap().0].dirty());
+        there(cx, "save");
+        let saved = || fs::read(base.join("a.sheet")).unwrap() == wanted.as_bytes();
+        wait_for!(|app: &Workbench, _: &App| {
+            saved() && page(app, 1).is_some_and(|(ix, _)| !app.tabs[ix].dirty())
+        });
+    }
+    shows!(1, "file one two+++ #10 and more");
+    // There is no copy of one side. The comparison comes back whole.
+    there(cx, auxiliary::COPY);
+    assert_eq!(view.read_with(cx, |app, _| app.tabs.len()), count);
+    there(cx, auxiliary::RETURN);
+    wait_windows!(0);
+    seen_in!(true);
+    shows!(0, "git one #3 and more");
+    shows!(1, "file one two+++ #10 and more");
+    run(cx, auxiliary::MOVE);
+    wait_windows!(1);
+    seen_in!(false);
+    there(cx, "close");
+    wait_windows!(0);
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.tabs.len(), count - 3);
+        assert!(app.tabs.get(app.active).is_none());
+    });
+    fs::write(base.join("a.sheet"), "one two+").unwrap();
 
     // Files that are no text have the editor that fits, with an Undo.
     compare(cx, "b.grid");
@@ -374,6 +467,6 @@ pub(super) async fn exercise(
     shows!(0, "git 0,1,2 #3");
     shows!(1, "file 0,1,2,9,7 #5");
     println!(
-        "Verified editors of extensions side by side: changes in Git, saving, Undo, new, deleted and broken files, commits, two files, versions of an extension, another extension host and the setting for texts, and in a list of changes inlay hints, code lenses and columns with the keyboard."
+        "Verified editors of extensions side by side: changes in Git, saving, Undo, another window, new, deleted and broken files, commits, two files, versions of an extension, another extension host and the setting for texts, and in a list of changes inlay hints, code lenses and columns with the keyboard."
     );
 }

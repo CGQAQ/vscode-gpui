@@ -2,6 +2,7 @@
 use super::{
     Ink, Inks, Layout, Model, State,
     colors::{Colored, line_range, merge, within},
+    covered::{self, Covered},
     extras::{self, Extras, Frame},
     hints,
     inline::Lost,
@@ -122,24 +123,14 @@ pub(super) struct Paint {
     pub state: Rc<State>,
     pub marks: [Marks; 2],
     pub theme: Arc<HighlightTheme>,
-    pub hover: Hsla,
-    pub tones: Tones,
     pub brackets: brackets::Colors,
     /// The color of the cursor while the comparison has the focus.
     pub cursor: Option<Hsla>,
+    /// The color of selected letters, if they have one of their own.
+    pub chosen: Option<Hsla>,
+    pub covered: Covered,
     /// An editor shows the modified text.
     pub live: bool,
-}
-
-/// The colors behind parts of the texts.
-#[derive(Clone, Copy, Default)]
-pub(super) struct Tones {
-    /// What is selected where the keyboard is, and elsewhere.
-    pub selection: Hsla,
-    pub idle: Hsla,
-    /// What Find has found, and where it is now.
-    pub found: Hsla,
-    pub current: Hsla,
 }
 
 fn behind(color: Hsla) -> HighlightStyle {
@@ -150,7 +141,7 @@ fn behind(color: Hsla) -> HighlightStyle {
 }
 
 /// Those of the ranges in order that touch another one.
-fn near<'a>(all: &'a [Range<usize>], range: &Range<usize>) -> &'a [Range<usize>] {
+pub(super) fn near<'a>(all: &'a [Range<usize>], range: &Range<usize>) -> &'a [Range<usize>] {
     let start = all.partition_point(|at| at.end < range.start);
     let count = all[start..].partition_point(|at| at.start <= range.end);
     &all[start..start + count]
@@ -167,12 +158,6 @@ impl Paint {
             .filter(|&at| self.cursor.is_some() && (range.start..=range.end).contains(at))
             .map(|at| source.display_offset(line, at - range.start))
             .collect();
-        let selection = match marks.focused && self.cursor.is_some() {
-            true => self.tones.selection,
-            false => self.tones.idle,
-        };
-        let goes_on = |at: &Range<usize>| at.start <= range.end && at.end > range.end;
-        let tail = marks.selected.iter().any(goes_on).then_some(selection);
         range.end = range.start + source.shown_len(line);
         let extras = marks.drawn.as_ref().map(|drawn| {
             let inks = crate::workbench::decorations::look::Inks::new(cx);
@@ -227,21 +212,16 @@ impl Paint {
                 extras.frames.push((at, frame));
             }
         }
-        let tinted = |ranges: &[Range<usize>], color| {
-            let styles = ranges.iter().map(|at| (at.clone(), behind(color)));
-            within(styles.collect(), &range)
+        let fill = behind(rgba(self.brackets.fill).into());
+        let pairs = pairs.iter().map(|at| (at.clone(), fill));
+        let mut over = vec![within(pairs.collect(), &range)];
+        let letters = HighlightStyle {
+            color: self.chosen,
+            ..Default::default()
         };
-        let same = near(&marks.same.0, &range);
-        let mut over = vec![
-            tinted(same, marks.same.1),
-            tinted(near(&marks.found, &range), self.tones.found),
-            tinted(pairs, rgba(self.brackets.fill).into()),
-        ];
         // Several cursors can select parts in any order.
-        let selected = marks.selected.iter();
-        over.extend(selected.map(|at| tinted(std::slice::from_ref(at), selection)));
-        over.push(tinted(marks.current.as_slice(), self.tones.current));
-        over.push(tinted(marks.hovered.as_slice(), self.hover));
+        let selected = marks.selected.iter().filter(|_| self.chosen.is_some());
+        over.extend(selected.map(|at| within(vec![(at.clone(), letters)], &range)));
         let show = |mut styles: Vec<Colored>| {
             for (range, _) in &mut styles {
                 range.start = source.display_offset(line, range.start);
@@ -253,7 +233,6 @@ impl Paint {
             styles: show(merge(&layers)),
             over: show(merge(&over)),
             cursors,
-            tail,
             extras,
         }
     }
@@ -265,8 +244,6 @@ struct Look {
     /// Colors on top of the ones for changes.
     over: Vec<Colored>,
     cursors: Vec<usize>,
-    /// The color of a selection that goes on in the next line.
-    tail: Option<Hsla>,
     /// What extensions draw.
     extras: Extras,
 }
@@ -322,7 +299,6 @@ impl Look {
             styles: cut(self.styles),
             over: cut(self.over),
             cursors: cursors.map(|at| at - range.start + indent).collect(),
-            tail: self.tail,
         }
     }
 }
@@ -545,7 +521,6 @@ impl Style {
                             let end = parts[part].0.len() + parts[part].1;
                             look.cursors.retain(|at| *at != end);
                             look.extras.notes.retain(|note| note.at != end);
-                            look.tail = None;
                         }
                         place = parts
                             .get(part)
@@ -574,15 +549,23 @@ impl Style {
         let (old, new) = (shown(Side::Old, old), shown(Side::New, new));
         let line = row().relative().w_full();
         let line = line.h(px(self.tall)).whitespace_nowrap();
-        let old_no =
-            |number: Option<usize>, gutter| self.number(number.filter(|_| part == 0), gutter);
+        let number_of = |side: Side, number: Option<usize>, gutter| {
+            let number = number.filter(|_| part == 0);
+            let hits = paint.and_then(|paint| paint.covered.hits[side.index()].as_ref());
+            let hits = hits.filter(|_| gutter > px(0.));
+            let covered = hits.zip(number);
+            let covered = covered.and_then(|(hits, line)| covered::number(hits, line, cx));
+            let place = row().relative().h_full().flex_shrink_0();
+            place.children(covered).child(self.number(number, gutter))
+        };
         let line = if self.layout == Layout::Split {
-            let [old, new] = [(item.old, old), (item.new, new)].map(|(number, shown)| {
+            let sides = [(Side::Old, item.old, old), (Side::New, item.new, new)];
+            let [old, new] = sides.map(|(side, number, shown)| {
                 // One text is over, or moved code begins further down in it.
                 if shown.is_none() && !item.changed {
                     return div().flex_1().h_full();
                 }
-                self.pane(old_no(number, self.gutter), shown, paint, cx)
+                self.pane(number_of(side, number, self.gutter), shown, paint, cx)
             });
             self.columns(line, old, new)
         } else {
@@ -592,8 +575,9 @@ impl Style {
             line.child(
                 self.pane(
                     row()
-                        .child(old_no(left, self.old_gutter))
-                        .child(old_no(right, self.gutter)),
+                        .h_full()
+                        .child(number_of(Side::Old, left, self.old_gutter))
+                        .child(number_of(Side::New, right, self.gutter)),
                     old.or(new),
                     paint,
                     cx,
@@ -788,7 +772,7 @@ fn strike(ink: Ink) -> HighlightStyle {
 // Only notes take room between two pieces of the text. Frames, cursors and marks
 // without characters lie over it.
 fn code(
-    mut text: String,
+    text: String,
     marks: Vec<Range<usize>>,
     struck: Vec<Colored>,
     look: Look,
@@ -808,11 +792,8 @@ fn code(
     let changed = |mark: &Range<usize>| (!mark.is_empty()).then(|| (mark.clone(), strong));
     let changes: Vec<_> = marks.iter().filter_map(changed).collect();
     let both = extras::over(&look.styles, &changes);
-    let mut over = look.over;
-    if let Some(color) = look.tail {
-        over.push((text.len()..text.len() + 1, behind(color)));
-    }
-    // The colors of a selection or of a hover let those below through.
+    let over = look.over;
+    // The colors of brackets let those below through.
     let below = merge(&[look.styles, changes, both, struck]);
     let tints = extras::over(&over, &below);
     let styles = merge(&[below, over, tints]);
@@ -842,9 +823,6 @@ fn code(
         .map(|(at, element)| (at, Some(element)))
         .collect();
     ends.sort_by_key(|(at, _)| *at);
-    if look.tail.is_some() {
-        text.push(' ');
-    }
     let (mut elements, mut pieces) = (Vec::new(), Vec::new());
     let mut start = 0;
     for (stop, element) in ends.into_iter().chain([(text.len(), None)]) {
@@ -961,14 +939,12 @@ mod tests {
             styles: vec![(4..13, bold)],
             over: vec![(11..12, bold)],
             cursors: vec![cursor],
-            tail: Some(gpui::red()),
             extras: Extras::default(),
         };
         let second = look(12).part(Some(&(10..16, 4)));
         assert_eq!(second.styles, [(4..7, bold)]);
         assert_eq!(second.over, [(5..6, bold)]);
         assert_eq!(second.cursors, [6]);
-        assert_eq!(second.tail, Some(gpui::red()));
         let first = look(12).part(Some(&(0..10, 0)));
         assert_eq!((first.styles, first.cursors), (vec![(4..10, bold)], vec![]));
         assert!(look(0).part(None).styles.is_empty());
@@ -982,32 +958,5 @@ mod tests {
         assert!(near(&all, &(10..11)).is_empty());
         assert!(near(&all, &(20..30)).is_empty());
         assert!(near(&[], &(0..5)).is_empty());
-    }
-
-    #[test]
-    fn a_selection_that_goes_on_has_an_end_of_its_own() {
-        let look = |tail| Look {
-            tail,
-            ..Default::default()
-        };
-        let count = |text: &str, tail| {
-            let ink = Ink::default();
-            code(
-                text.into(),
-                vec![],
-                vec![],
-                look(tail),
-                ink,
-                (gpui::black(), 20.),
-                |_| unreachable!(),
-            )
-            .0
-            .len()
-        };
-        assert_eq!(count("text", None), 1);
-        // It is a part of the text, so there is no gap before it.
-        assert_eq!(count("text", Some(gpui::red())), 1);
-        assert_eq!(count("", None), 0);
-        assert_eq!(count("", Some(gpui::red())), 1);
     }
 }

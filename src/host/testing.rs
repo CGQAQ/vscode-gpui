@@ -315,6 +315,9 @@ pub struct CoverageDetails {
     /// Whether the Test Coverage view asked, and not the editor.
     #[serde(default)]
     pub view: bool,
+    /// Whether it is for editors beside the active one.
+    #[serde(default)]
+    pub beside: bool,
     pub entries: Vec<CoverageEntry>,
     pub error: Option<String>,
 }

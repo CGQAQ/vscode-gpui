@@ -1,14 +1,17 @@
 //! Read-only snapshots. One virtualized list keeps the two panes aligned,
 //! including insertions and deletions that have no row in the other file.
 mod advanced;
+mod behind;
 pub(super) mod buttons;
 pub(super) mod cell;
 pub(super) mod colors;
 pub(super) mod commands;
+mod covered;
 pub(super) mod editors;
 pub(super) mod extras;
 #[cfg(test)]
 mod fixtures;
+mod glide;
 mod gutter;
 mod hiding;
 mod hints;
@@ -32,6 +35,7 @@ pub(super) mod probe;
 mod regions;
 mod revert;
 pub(super) mod right;
+mod room;
 mod rows;
 pub(super) mod sash;
 mod select;
@@ -66,7 +70,7 @@ use gpui::{
 };
 use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement};
 use inks::{Ink, Inks};
-use line::{Paint, Style, Tones, Wrapper};
+use line::{Paint, Style, Wrapper};
 use lines::Lines;
 use model::{Layout, Model, Side, Source};
 use options::Options;
@@ -169,6 +173,7 @@ struct State {
     scroll: UniformListScrollHandle,
     // The row to scroll to, by the comparison and not by the list.
     goal: Cell<Option<(usize, Layout)>>,
+    glide: glide::Glide,
     // False before the first frame.
     measured: Cell<bool>,
     // The file could not be opened inside of the comparison.
@@ -190,6 +195,8 @@ struct State {
     current: Cell<usize>,
     side: Cell<Side>,
     height: Cell<Pixels>,
+    /// The empty rows after the last line.
+    after: Cell<usize>,
     /// Where the cursor is in each text, also for the comparison that follows.
     cursors: [Cell<Option<Pos>>; 2],
     colors: [RefCell<colors::Colors>; 2],
@@ -342,6 +349,7 @@ impl DiffEditor {
                 selected: Cell::new(None),
                 scroll,
                 goal: Cell::new(None),
+                glide: Default::default(),
                 measured: Cell::new(false),
                 stuck: Cell::new(false),
                 reach: Cell::new(px(0.)),
@@ -356,6 +364,7 @@ impl DiffEditor {
                 current: Cell::new(0),
                 side: Cell::new(Side::New),
                 height: Cell::new(px(0.)),
+                after: Default::default(),
                 cursors: Default::default(),
                 colors: Default::default(),
                 brackets: Default::default(),
@@ -462,6 +471,9 @@ impl DiffEditor {
         let state = &self.state;
         let right = self.right.as_ref().filter(|_| place.is_some());
         if let Some(right) = right {
+            if state.glides() {
+                right.follow_list();
+            }
             right.settle(state, cx);
         }
         if let Some(place) = &place {
@@ -499,6 +511,8 @@ impl DiffEditor {
             let place = place.as_ref()?;
             Some(self.paint(place.workbench, place.focused, cx))
         });
+        let paint = paint.map(Rc::new);
+        let behind = paint.as_ref().filter(|_| !in_cell).map(Paint::behind);
         // The place outlives the text while someone types.
         let key = Rc::as_ptr(&state.scroll.0) as usize;
         let gutter = place.as_ref().map(|place| {
@@ -524,7 +538,10 @@ impl DiffEditor {
                 .min_h_0()
                 .children(self.history_bar(colors, key, cx))
                 .children(self.conflict_bar(colors, key, cx))
-                .child(self.header(&model, style, key, place.is_some(), cx))
+                .child(
+                    self.header(&model, style, key, place.is_some(), cx)
+                        .pr(state.room().beside),
+                )
         };
         let actionable = self.partial.is_some() && model.actionable();
         if actionable {
@@ -545,6 +562,16 @@ impl DiffEditor {
         let lenses = self.lenses(place.as_ref().map(|place| place.workbench), cx);
         state.lenses.replace(lenses.clone());
         let (rows, overlay) = self.inset_rows(place.as_ref(), style, cx);
+        let (count, lines) = (rows.len(), rows.end());
+        let after = state.rows_after(&style);
+        state.after.set(after);
+        let wheel = (place.as_ref()).map(|place| place.workbench.diff_wheel(&self.modified));
+        let smooth = wheel.is_some_and(|wheel| wheel.is_smooth(cx));
+        state.set_out(smooth, count + after);
+        let glides = state.step();
+        if let Some(right) = right.filter(|_| glides) {
+            right.follow_list();
+        }
         let text = place.as_ref().and_then(|place| {
             self.fit_right(&rows, &style, cx);
             self.right_layer(place.workbench, false, &style, cx)
@@ -555,10 +582,9 @@ impl DiffEditor {
         let tests = (right.zip(place.as_ref())).and_then(|(right, place)| {
             tests_beside::layer(place.workbench, state, &rows, right, style, cx)
         });
-        let (count, lines) = (rows.len(), rows.end());
         let moved = moves::layer(state, &model, &rows, style, true);
         let widths = style.text_widths(state.width.get());
-        let mut list = uniform_list(("diff-lines", key), count, {
+        let mut list = uniform_list(("diff-lines", key), count + after, {
             let letters = letters.clone();
             let lines = Lines {
                 state: Rc::clone(state),
@@ -619,15 +645,9 @@ impl DiffEditor {
                 false => body.flex_1(),
             })
             .when(place.is_some(), |body| {
-                // A click chooses the side, like the focus of an editor.
-                body.on_any_mouse_down(cx.listener(move |app, event, w, cx| {
-                    if !w.default_prevented() {
-                        app.comparison_pressed(version, event, w, cx);
-                    }
-                }))
-                .child(self.listen(cx))
-                .child(self.track_drag(cx))
+                body.child(self.listen(cx)).child(self.track_drag(cx))
             })
+            .children(behind)
             .child(list)
             .children(text)
             .children(sticky)
@@ -647,18 +667,36 @@ impl DiffEditor {
                 place
                     .as_ref()
                     .and_then(|place| self.find_widget(place.workbench, cx)),
-            )
-            .vertical_scrollbar(&state.scroll);
-        let tab = place.is_some();
+            );
+        let body = match options.space.filter(|_| !in_cell) {
+            Some(_) => state.framed(body, style, key, cx).into_any_element(),
+            None => body.vertical_scrollbar(&state.scroll).into_any_element(),
+        };
+        let (tab, room) = (place.is_some(), state.room());
+        let body = div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .min_w_0()
+            .when(!in_cell, |body| body.flex_1())
+            .when(tab, |body| {
+                // A click chooses the side, like the focus of an editor.
+                body.on_any_mouse_down(cx.listener(move |app, event, w, cx| {
+                    if !w.default_prevented() {
+                        app.comparison_pressed(version, event, w, cx);
+                    }
+                }))
+            })
+            .child(body);
         area.child(body)
             .on_children_prepainted(move |bounds, window, _| {
                 // Measure the list body after the header and optional preview notice.
-                let body = bounds.last().unwrap();
+                let body = room.inside(*bounds.last().unwrap());
                 resize.origin.set(body.origin);
                 let size = body.size;
                 let width = size.width;
                 resize.height.set(size.height);
-                resize.select.frame.set(*body);
+                resize.select.frame.set(body);
                 let top = -resize.scroll.0.borrow().base_handle.offset().y / px(style.tall);
                 resize
                     .viewport
@@ -677,7 +715,8 @@ impl DiffEditor {
                         }
                     }));
                 let measured = resize.measured.replace(true);
-                if DiffEditor::bring_across(&resize, &style) {
+                let grown = !in_cell && resize.rows_after(&style) != after;
+                if DiffEditor::bring_across(&resize, &style) || grown || glides {
                     let owner = owner.clone();
                     window.on_next_frame(move |_, cx| {
                         let _ = owner.update(cx, |_, cx| cx.notify());

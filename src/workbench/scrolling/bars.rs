@@ -67,6 +67,13 @@ impl Bars {
         self.width
     }
 
+    pub(super) fn edge(self) -> f32 {
+        match self.vertical {
+            Show::Never => 0.,
+            _ => self.width,
+        }
+    }
+
     /// The height to keep free for a horizontal bar.
     pub(super) fn reserved(self) -> f32 {
         if self.ignored || self.horizontal == Show::Never {
@@ -132,38 +139,14 @@ pub(super) fn draw(
         across.size.width -= px(bars.width);
     }
     if bars.by_page {
-        root = root.child(pages(context, bars, (vertical, horizontal), across, state));
+        root = root.child(pages_of(
+            context,
+            bars,
+            (vertical, horizontal),
+            across,
+            state,
+        ));
     }
-    let look = |bar: Scrollbar, width: f32, show: Show| {
-        let color = |key, dark, light| rgba(theme::ink(cx, key, dark, light));
-        let rest = color("scrollbarSlider.background", 0x79797966, 0x64646466);
-        let hover = color("scrollbarSlider.hoverBackground", 0x646464b3, 0x646464b3);
-        let active = color("scrollbarSlider.activeBackground", 0xbfbfbf66, 0x00000099);
-        let bar = bar.styles(|styles| {
-            styles
-                .track(|track| track.width(px(width)).bg(gpui::transparent_black()))
-                .track_hover(|track| track.bg(gpui::transparent_black()))
-                .track_active(|track| {
-                    track
-                        .bg(gpui::transparent_black())
-                        .border_color(gpui::transparent_black())
-                })
-                .thumb(|thumb| {
-                    thumb
-                        .bg(rest)
-                        .width(px(width))
-                        .inset(px(0.))
-                        .radius(px(0.))
-                        .min_length(px(LEAST as f32))
-                })
-                .thumb_hover(|thumb| thumb.bg(hover).width(px(width)).inset(px(0.)))
-                .thumb_active(|thumb| thumb.bg(active).width(px(width)).inset(px(0.)))
-        });
-        match show {
-            Show::Always => bar.mode(ScrollbarMode::Always),
-            _ => bar,
-        }
-    };
     if horizontal {
         let mut content = content;
         content.width -= view.size.width - across.size.width;
@@ -171,20 +154,140 @@ pub(super) fn draw(
             .id(("editor-scroll-x", id))
             .viewport_bounds(across)
             .scroll_size(content);
-        root = root.child(look(bar, bars.height, bars.horizontal));
+        root = root.child(look(bar, bars.height, bars.horizontal, cx));
     }
     if vertical {
         let bar = Scrollbar::vertical(context)
             .id(("editor-scroll-y", id))
             .viewport_bounds(view)
             .scroll_size(content);
-        root = root.child(look(bar, bars.width, bars.vertical));
+        root = root.child(look(bar, bars.width, bars.vertical, cx));
     }
     root.into_any_element()
 }
 
-/// A click beside the slider goes one page on.
-fn pages(
+fn look(bar: Scrollbar, width: f32, show: Show, cx: &App) -> Scrollbar {
+    let color = |key, dark, light| rgba(theme::ink(cx, key, dark, light));
+    let rest = color("scrollbarSlider.background", 0x79797966, 0x64646466);
+    let hover = color("scrollbarSlider.hoverBackground", 0x646464b3, 0x646464b3);
+    let active = color("scrollbarSlider.activeBackground", 0xbfbfbf66, 0x00000099);
+    let bar = bar.styles(|styles| {
+        styles
+            .track(|track| track.width(px(width)).bg(gpui::transparent_black()))
+            .track_hover(|track| track.bg(gpui::transparent_black()))
+            .track_active(|track| {
+                track
+                    .bg(gpui::transparent_black())
+                    .border_color(gpui::transparent_black())
+            })
+            .thumb(|thumb| {
+                thumb
+                    .bg(rest)
+                    .width(px(width))
+                    .inset(px(0.))
+                    .radius(px(0.))
+                    .min_length(px(LEAST as f32))
+            })
+            .thumb_hover(|thumb| thumb.bg(hover).width(px(width)).inset(px(0.)))
+            .thumb_active(|thumb| thumb.bg(active).width(px(width)).inset(px(0.)))
+    });
+    match show {
+        Show::Always => bar.mode(ScrollbarMode::Always),
+        _ => bar,
+    }
+}
+
+/// The scroll bars of lines that are no editor. Each handle says whether it
+/// goes down. Place this over the lines.
+pub(in crate::workbench) fn over<H: ScrollbarHandle + Clone>(
+    space: Space,
+    key: usize,
+    handles: Vec<(H, bool)>,
+    moved: impl Fn(&mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let bars = space.bars;
+    let way = |down| match down {
+        true => (bars.vertical, bars.width),
+        false => (bars.horizontal, bars.height),
+    };
+    let mut shown = handles;
+    shown.retain(|(_, down)| way(*down).0 != Show::Never && way(*down).1 > 0.);
+    let clicks = bars.by_page.then(|| {
+        let (all, known) = (shown.clone(), shown.clone());
+        let track = move |(handle, down): &(H, bool)| {
+            let (view, content) = (handle.viewport_bounds(), handle.content_size());
+            let (mut area, offset) = (view, handle.offset());
+            let (long, at) = if *down {
+                area.origin.x = view.right() - px(bars.width);
+                area.size.width = px(bars.width);
+                (content.height, offset.y)
+            } else {
+                area.origin.y = view.bottom() - px(bars.height);
+                area.size.height = px(bars.height);
+                (content.width, offset.x)
+            };
+            let [long, at] = [long, -at].map(|size| f64::from(f32::from(size)));
+            let track = Track::new(area, *down, long, at);
+            (long > track.length()).then_some(track)
+        };
+        pages(
+            move || all.iter().map(track).collect(),
+            move |ix, by, cx| {
+                let (handle, down) = &known[ix];
+                let mut at = handle.offset();
+                let (view, content) = (handle.viewport_bounds().size, handle.content_size());
+                if *down {
+                    at.y = (at.y + by).max(view.height - content.height).min(px(0.));
+                } else {
+                    at.x = (at.x + by).max(view.width - content.width).min(px(0.));
+                }
+                handle.set_offset(at);
+                moved(cx);
+            },
+        )
+    });
+    let bars = shown.iter().enumerate().map(|(ix, (handle, down))| {
+        let (bar, id) = match down {
+            true => (Scrollbar::vertical(handle), "lines-scroll-y"),
+            false => (Scrollbar::horizontal(handle), "lines-scroll-x"),
+        };
+        let (show, width) = way(*down);
+        look(bar.id((id, key + ix)), width, show, cx)
+    });
+    div()
+        .absolute()
+        .inset_0()
+        .children(clicks)
+        .children(bars)
+        .into_any_element()
+}
+
+/// Where the slider of a bar moves, and the part that it covers.
+struct Track {
+    area: Bounds<Pixels>,
+    down: bool,
+    slider: Range<f64>,
+}
+
+impl Track {
+    fn new(area: Bounds<Pixels>, down: bool, content: f64, offset: f64) -> Self {
+        let mut track = Self {
+            area,
+            down,
+            slider: 0. ..0.,
+        };
+        track.slider = slider(track.length(), track.length(), content, offset);
+        track
+    }
+
+    fn length(&self) -> f64 {
+        let size = self.area.size;
+        f64::from(f32::from(if self.down { size.height } else { size.width }))
+    }
+}
+
+fn pages_of(
     context: &EditorScrollbarContext,
     bars: Bars,
     (vertical, horizontal): (bool, bool),
@@ -195,79 +298,77 @@ fn pages(
     let content = context.content_size();
     let offset = context.offset();
     let state = state.clone();
-    let tracks = [
+    let tracks = vec![
         vertical.then(|| {
             let left = view.right() - px(bars.width);
-            let track = Bounds::from_corners(point(left, view.top()), view.bottom_right());
-            let slider = slider(
-                f64::from(f32::from(view.size.height)),
-                f64::from(f32::from(view.size.height)),
-                context.content_height_f64(),
-                -context.scroll_y_f64(),
-            );
-            (track, slider)
+            let area = Bounds::from_corners(point(left, view.top()), view.bottom_right());
+            let (height, top) = (context.content_height_f64(), -context.scroll_y_f64());
+            Track::new(area, true, height, top)
         }),
         horizontal.then(|| {
             let top = across.bottom() - px(bars.height);
-            let track = Bounds::from_corners(point(across.left(), top), across.bottom_right());
+            let area = Bounds::from_corners(point(across.left(), top), across.bottom_right());
             let hidden = view.size.width - across.size.width;
-            let slider = slider(
-                f64::from(f32::from(across.size.width)),
-                f64::from(f32::from(across.size.width)),
-                f64::from(f32::from(content.width - hidden)),
-                -f64::from(f32::from(offset.x)),
-            );
-            (track, slider)
+            let width = f64::from(f32::from(content.width - hidden));
+            Track::new(area, false, width, -f64::from(f32::from(offset.x)))
         }),
     ];
-    let boxes = tracks.clone();
+    pages(
+        || tracks,
+        move |ix, by, cx| {
+            let _ = state.update(cx, |state, cx| {
+                if ix == 0 {
+                    state.scroll_by_y_f64(f64::from(f32::from(by)), cx);
+                } else {
+                    let mut offset = state.scroll_offset();
+                    offset.x += by;
+                    state.set_scroll_offset(offset, cx);
+                }
+            });
+        },
+    )
+}
+
+/// A click beside a slider goes one page on.
+fn pages(
+    tracks: impl FnOnce() -> Vec<Option<Track>> + 'static,
+    turn: impl Fn(usize, Pixels, &mut App) + 'static,
+) -> gpui::AnyElement {
     canvas(
         move |_, w, _| {
-            boxes.map(|track| track.map(|(area, _)| w.insert_hitbox(area, HitboxBehavior::Normal)))
+            let tracks = tracks().into_iter().map(|track| {
+                let track = track?;
+                let hitbox = w.insert_hitbox(track.area, HitboxBehavior::Normal);
+                Some((track, hitbox))
+            });
+            tracks.collect::<Vec<_>>()
         },
-        move |_, boxes, w, _| {
+        move |_, tracks, w, _| {
             w.on_mouse_event(move |event: &MouseDownEvent, phase, w, cx| {
                 if !phase.capture() || event.button != MouseButton::Left {
                     return;
                 }
-                for (down, (track, area)) in
-                    [true, false].into_iter().zip(tracks.iter().zip(&boxes))
-                {
-                    let (Some((track, slider)), Some(area)) = (track, area) else {
-                        continue;
-                    };
-                    if !area.is_hovered(w) {
-                        continue;
-                    }
-                    let at = event.position - track.origin;
-                    let at = f64::from(f32::from(if down { at.y } else { at.x }));
-                    if slider.contains(&at) {
-                        return;
-                    }
-                    cx.stop_propagation();
-                    let forward = at >= slider.end;
-                    let _ = state.update(cx, |state, cx| {
-                        let page = if down {
-                            track.size.height
-                        } else {
-                            track.size.width
-                        };
-                        let by = if forward { -page } else { page };
-                        if down {
-                            state.scroll_by_y_f64(f64::from(f32::from(by)), cx);
-                        } else {
-                            let mut offset = state.scroll_offset();
-                            offset.x += by;
-                            state.set_scroll_offset(offset, cx);
-                        }
-                    });
+                let mut tracks = tracks.iter().enumerate();
+                let Some((ix, track)) = tracks.find_map(|(ix, track)| {
+                    let (track, hitbox) = track.as_ref()?;
+                    hitbox.is_hovered(w).then_some((ix, track))
+                }) else {
+                    return;
+                };
+                let at = event.position - track.area.origin;
+                let at = f64::from(f32::from(if track.down { at.y } else { at.x }));
+                if track.slider.contains(&at) {
                     return;
                 }
+                cx.stop_propagation();
+                let page = px(track.length() as f32);
+                turn(ix, if at >= track.slider.end { -page } else { page }, cx);
             });
         },
     )
     .absolute()
     .size_0()
+    .into_any_element()
 }
 
 /// The edge of the ruler and a mark for each cursor. The editor draws all

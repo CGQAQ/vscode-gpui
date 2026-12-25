@@ -18,6 +18,7 @@ mod bars;
 mod follow;
 mod glide;
 mod preferences;
+pub(super) use bars::over;
 pub(super) use preferences::preferences;
 
 const DURATION: f32 = 0.125;
@@ -48,6 +49,14 @@ impl Default for Wheel {
 }
 
 impl Wheel {
+    /// A list of comparisons always scrolls in steps, whatever other lists do.
+    pub(super) fn in_steps() -> Self {
+        Self {
+            smooth: true,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn is_smooth(self, cx: &App) -> bool {
         self.smooth && !cx.reduce_motion()
     }
@@ -77,7 +86,7 @@ fn scaled(delta: ScrollDelta, by: Point<f32>) -> ScrollDelta {
 }
 
 /// How much of a movement is done after some time. It slows down at the end.
-fn progress(since: Instant) -> f32 {
+pub(super) fn progress(since: Instant) -> f32 {
     let time = (since.elapsed().as_secs_f32() / DURATION).min(1.);
     1. - (1. - time).powi(3)
 }
@@ -356,7 +365,9 @@ pub(super) struct Space {
     /// Whether that also applies to clicks.
     always: bool,
     pub(super) top: f32,
-    bottom: f32,
+    pub(super) bottom: f32,
+    /// The empty rows after the last line, if something else decides that.
+    after: Option<usize>,
     bars: bars::Bars,
     wraps: bool,
     /// Where lines wrap, if not at the edge of the editor.
@@ -383,13 +394,22 @@ impl Space {
         }
     }
 
-    /// For lines beside those of a list, which has the scroll bar.
-    pub(super) fn beside(self, wraps: bool) -> Self {
+    /// The list around the text scrolls, and its files have only space.
+    pub(super) fn listed(self) -> Self {
         Self {
             beyond: false,
+            bars: self.bars.hidden(),
+            ..self
+        }
+    }
+
+    /// For lines beside those of a list, which has the scroll bar. It also has
+    /// some empty rows after them.
+    pub(super) fn beside(self, wraps: bool, after: usize) -> Self {
+        Self {
             around: 0,
             top: 0.,
-            bottom: 0.,
+            after: Some(after),
             bars: self.bars.hidden(),
             wraps,
             column: None,
@@ -402,9 +422,16 @@ impl Space {
         self.bars.width()
     }
 
-    /// Empty rows after the last line.
-    fn rows(self, area: f32, line: f32, wide: bool) -> usize {
-        if self.beyond {
+    /// The same, unless there never is a bar.
+    pub(super) fn edge(self) -> f32 {
+        self.bars.edge()
+    }
+
+    /// Empty rows after the last line. `wide` says that a line is too long.
+    pub(super) fn rows(self, area: f32, line: f32, wide: bool) -> usize {
+        if let Some(after) = self.after {
+            after
+        } else if self.beyond {
             ((area / line) as usize).saturating_sub(1)
         } else {
             let bar = if wide { self.bars.reserved() } else { 0. };
@@ -631,6 +658,7 @@ impl settings::Settings {
             always: get("editor.cursorSurroundingLinesStyle") == "all",
             top: pixels("editor.padding.top"),
             bottom: pixels("editor.padding.bottom"),
+            after: None,
             bars: bars::Bars::new(get),
             wraps: self.wraps(path, language),
             column: self.wrap_column(path, language),
@@ -690,6 +718,8 @@ mod tests {
         assert_eq!((space.around, space.always, space.top), (5, false, 0.));
         assert_eq!(space.rows(410., 20., false), 19);
         assert_eq!(space.rows(10., 20., false), 0);
+        assert_eq!(space.listed().rows(410., 20., true), 0);
+        assert_eq!(space.beside(true, 7).rows(410., 20., true), 7);
 
         settings.user = json!({
             "editor.scrollBeyondLastLine": false, "editor.stickyScroll.enabled": false,

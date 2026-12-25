@@ -2,7 +2,7 @@
 
 A comparison shows an original text and a modified one. It opens when you click a change in Source Control, compare a file with its saved version, choose **Compare Selected** in Explorer, or open an entry of the timeline.
 
-Both sides have the letters, line height, tab size and bracket colors of the [text editors](fonts.md) for this language.
+Both sides have the letters, line height, tab size and bracket colors of the [text editors](fonts.md) for this language. They also follow the settings of editors for [the wheel, the space around the text and the scroll bars](scrolling.md), and for [selections](selecting.md).
 
 Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl** and **⌥** for **Alt**. The settings are also in Settings and can differ for each language of the modified file.
 
@@ -146,7 +146,7 @@ Some extensions have an editor of their own for a kind of file. If the extension
 - **Ctrl+S** saves the file on the right, whichever side you used last. The tab has a dot until then.
 - You can change what the old side shows if the extension lets you, but this is not saved.
 - If the extension can't show a version, its side says why.
-- The comparison does not open again after a restart, and it stays in the main window.
+- The comparison can move to [another window](editor-windows.md), but it does not open again after a restart.
 - Code GPUI can't show pages on Linux, so it compares the texts there.
 
 `workbench.diffEditorAssociations` chooses another editor. The longest pattern that fits counts, and `default` compares the texts:
@@ -164,7 +164,7 @@ This setting comes before `workbench.editorAssociations`. An editor that isn't m
 
 One tab can show the changes of many files, one below the other: [a group in Source Control](changes.md), [a commit](graph.md), [a stash](branches.md), [a refactoring](refactoring.md) or a list of an extension. Each file has a header with its icon, name and folder, the number of added and removed lines, and a letter: **A** for a new file, **D** for a deleted one and **R** for a renamed one, which also shows its old name. The header of the file at the top stays in sight while you scroll.
 
-Files are read when they come into sight, so a list can have thousands of them. Unchanged lines are hidden, and the bars in their place work as described above. The other settings for comparisons count here too.
+Files are read when they come into sight, so a list can have thousands of them. Unchanged lines are hidden, and the bars in their place work as described above. The other settings for comparisons count here too. `editor.padding.top` and `editor.padding.bottom` add space above and below each file. The whole list has one scroll bar, and the wheel always moves it smoothly.
 
 - **Alt+F5** and **Shift+Alt+F5** go through the changes of all files. After the last file they begin again with the first one.
 - Click a header, or press **Enter**, to close or open a file. **Collapse All Diffs** and **Expand All Diffs** do it for all of them.
@@ -202,7 +202,8 @@ An extension opens such a tab with the command `vscode.changes`, also for docume
 
 - You cannot type in the original side, or in a side that is not a file. Open the document to edit it.
 - Inlay hints in a side that you cannot type in only show their text. They have no hover and no links. In one column, the original lines have none.
+- In a side that you cannot type in, the other places of the symbol at the cursor are not marked. Select its name to see them.
 - **Reopen Editor With…** does not work in a comparison. Choose the editor in the settings.
 - Each side can have up to 50 MB and 1,000,000 lines, whatever `diffEditor.maxFileSize` says. A text from an extension can have 16 MB.
 - Git can stage single hunks and lines only while the file is saved.
-- The [merge editor](merging.md) and comparisons inside other views do not use these settings.
+- The [merge editor](merging.md) and comparisons inside other views do not use the settings on this page.

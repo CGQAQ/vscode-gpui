@@ -236,6 +236,12 @@ impl Hits {
             .collect()
     }
 
+    /// The parts of the text that touch a range, and whether they ran.
+    pub fn near(&self, range: &Range<usize>) -> impl Iterator<Item = &(Range<usize>, bool)> {
+        let first = (self.ranges).partition_point(|(at, _)| at.end <= range.start);
+        (self.ranges[first..].iter()).take_while(|(at, _)| at.start < range.end)
+    }
+
     /// Rows for the minimap. Those that need a look win.
     pub fn stripes(&self) -> Vec<(Range<usize>, Part)> {
         let mut stripes: Vec<(Range<usize>, Part)> = Vec::new();

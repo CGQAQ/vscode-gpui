@@ -46,6 +46,21 @@ test('the view and the editor load details without disturbing each other', async
   await h.stop();
 });
 
+test('several editors beside the active one load the details of their files', async t => {
+  const { h, file, load } = await measure(t);
+  load('divide.js', 1);
+  load('trim.js', 2, { beside: true });
+  load('divide.js', 3, { beside: true });
+  load('divide.js', 4, { view: true });
+  const replies = [];
+  while (replies.length < 4) replies.push(await h.next('testCoverageDetails'));
+  replies.sort((a, b) => a.request - b.request);
+  assert.deepEqual(replies.map(reply => [reply.id, reply.view, reply.beside, reply.entries.length]),
+    [[file('divide.js').id, false, false, 9], [file('trim.js').id, false, true, 2],
+      [file('divide.js').id, false, true, 9], [file('divide.js').id, true, false, 9]]);
+  await h.stop();
+});
+
 test('coverage can be closed and opened again until another run starts', async t => {
   const { h, files, load } = await measure(t);
   const send = op => h.send({ type: 'testing', op });

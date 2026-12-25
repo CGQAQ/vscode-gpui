@@ -4,6 +4,7 @@ use super::*;
 
 pub struct Still {
     setup: Setup,
+    languages: Languages,
     found: RefCell<Found>,
 }
 
@@ -36,6 +37,17 @@ impl Still {
         let pairs = pairs_at(&self.found.borrow(), self.setup.matching, cursors);
         pairs.into_iter().map(|(range, _)| range).collect()
     }
+
+    #[cfg(feature = "smoke")]
+    pub fn is_empty(&self) -> bool {
+        self.found.borrow().pairs.is_empty()
+    }
+
+    /// The text in the brackets or quotes beside a place.
+    pub fn inside(&self, text: &str, at: usize) -> Option<Range<usize>> {
+        let found = self.found.borrow().inside(at);
+        found.or_else(|| find::quoted(text, &self.languages, at))
+    }
 }
 
 impl Workbench {
@@ -58,6 +70,7 @@ impl Workbench {
         let needed = setup.needs_pairs() && text.len() <= find::MOST_BYTES;
         let still = Rc::new(Still {
             setup,
+            languages: languages.clone(),
             found: Default::default(),
         });
         *place = Some(still.clone());
@@ -98,6 +111,7 @@ mod tests {
                 ..Default::default()
             },
             found: RefCell::new(find::find(text, &languages).unwrap()),
+            languages: languages.clone(),
         };
         let colors = Colors {
             levels: vec![1, 2],
@@ -115,5 +129,9 @@ mod tests {
         assert_eq!(at(11), [10..11, 12..13]);
         assert!(at(9).is_empty());
         assert!(still(false).at_cursors(&[(0..4, false)]).is_empty());
+        let inside = |at| still(true).inside(text, at);
+        assert_eq!(inside(2), Some(2..6));
+        assert_eq!(inside(4), Some(4..5));
+        assert_eq!(inside(0), None);
     }
 }

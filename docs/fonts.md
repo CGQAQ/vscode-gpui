@@ -66,5 +66,4 @@ The `editor` settings can differ by language.
 - `editor.letterSpacing` has no effect.
 - Of the axes of a variable font, only the weight can change.
 - Grey suggestions have the font and size of the code next to them.
-- Comparisons keep a size of 13 px.
 - Markdown cells of a notebook show their source, so they use the editor's font.

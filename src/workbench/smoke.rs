@@ -606,6 +606,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = page_diffs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SIDE_SETTINGS_PROBE").is_some() {
+        let launch = side_settings_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PDF_PROBE").is_some() {
         let launch = pdf_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2882,6 +2886,8 @@ mod settings_page_probe;
 mod settings_rows_probe;
 #[path = "smoke/shortcuts_page.rs"]
 mod shortcuts_page_probe;
+#[path = "smoke/side_settings.rs"]
+mod side_settings_probe;
 #[path = "smoke/signals.rs"]
 mod signals_probe;
 #[path = "smoke/signed_registry.rs"]
@@ -3863,6 +3869,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PAGE_DIFFS_PROBE").is_some() {
         page_diffs_probe::exercise(&view, cx, &root, draw, key, click_count).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SIDE_SETTINGS_PROBE").is_some() {
+        side_settings_probe::exercise(&view, cx, &root, draw, key, click_count).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PDF_PROBE").is_some() {

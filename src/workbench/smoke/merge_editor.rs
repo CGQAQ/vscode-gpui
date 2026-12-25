@@ -13,7 +13,7 @@ const BASE: usize = 3;
 const MORE: &str = "more.txt";
 
 /// The base, the incoming and the current text.
-fn texts() -> [String; 3] {
+pub(super) fn texts() -> [String; 3] {
     let line = |n: usize| format!("    step_{n}(input);\n");
     let text = |side: usize| {
         let pick = |texts: [&str; 3]| texts[side].to_owned();

@@ -13,6 +13,7 @@ use crate::{
         hovers::surface::{Scrolled, Surface},
         layers::Spans,
         menu_key,
+        view::selection_layer::chosen_letters,
     },
 };
 use gpui::{
@@ -49,8 +50,10 @@ pub(super) struct Marks {
     pub focused: bool,
     pub cursors: Vec<usize>,
     pub selected: Vec<Range<usize>>,
-    /// Other places with the selected text, and their color.
-    pub same: (Vec<Range<usize>>, gpui::Hsla),
+    /// Whether selections have round corners.
+    pub rounded: bool,
+    /// Other places with the selected text.
+    pub same: Vec<Range<usize>>,
     /// What Find has found, and where it is now.
     pub found: Vec<Range<usize>>,
     pub current: Option<Range<usize>>,
@@ -60,6 +63,16 @@ pub(super) struct Marks {
     pub brackets: Option<Rc<Still>>,
     /// The brackets of the pairs at the cursors.
     pub pairs: Vec<Range<usize>>,
+}
+
+impl Marks {
+    /// Whether there is nothing behind the text.
+    pub fn is_plain(&self) -> bool {
+        self.hovered.is_none()
+            && self.selected.is_empty()
+            && self.same.is_empty()
+            && self.found.is_empty()
+    }
 }
 
 /// One side of a comparison in place of an editor.
@@ -255,14 +268,19 @@ impl DiffEditor {
 
     /// What the frame shows in the texts besides their changes. The side with
     /// the cursor has the keyboard if the comparison has it.
-    pub(super) fn paint(&self, app: &Workbench, focused: bool, cx: &App) -> Paint {
-        let hover = crate::theme::ink(
-            cx,
-            "editor.hoverHighlightBackground",
-            0x264f7840,
-            0xadd6ff26,
-        );
-        let marks = Side::BOTH.map(|side| app.side_marks(self, side, cx));
+    pub(super) fn paint(
+        &self,
+        app: &Workbench,
+        focused: bool,
+        cx: &mut Context<Workbench>,
+    ) -> Paint {
+        let marks = Side::BOTH.map(|side| {
+            let rounded = app.same_text(self, side, cx);
+            Marks {
+                rounded,
+                ..app.side_marks(self, side, cx)
+            }
+        });
         let drawn = marks.iter().filter_map(|marks| marks.drawn.as_ref());
         let mut kinds = drawn.flat_map(|drawn| drawn.kinds.iter());
         let right = self.right.as_ref().map(|right| right.editor.entity_id());
@@ -273,11 +291,11 @@ impl DiffEditor {
             state: self.state.clone(),
             marks,
             theme: cx.theme().highlight_theme.clone(),
-            hover: rgba(hover).into(),
-            tones: tones(cx),
+            chosen: chosen_letters(cx).map(|color| rgba(color).into()),
             brackets: brackets::Colors::read(cx),
             cursor: focused.then(|| cx.theme().caret),
             live: self.is_live(),
+            covered: self.coverage(app),
         }
     }
 
@@ -613,7 +631,7 @@ impl Workbench {
             links: self.links_of(doc).to_vec(),
             focused,
             cursors: if focused { heads.collect() } else { Vec::new() },
-            same: self.same_text(diff, side, doc, cx),
+            same: self.echoes.shown(doc.editor.entity_id()),
             drawn: self.decorations.drawn(doc.editor.entity_id(), cx),
             hints: diff.hints(side),
             ..Default::default()
@@ -752,7 +770,11 @@ impl Workbench {
         if event.button == MouseButton::Left {
             let separators = self.compared_separators(diff);
             let line = (hit.is_none(), click);
-            diff.start_selecting((side, offset), event, line, &separators, cx);
+            let double = event.click_count == 2 && !event.modifiers.modified();
+            let blocks = double && hit.is_some() && self.selects_blocks(diff);
+            if !blocks || !diff.select_block(side, offset, cx) {
+                diff.start_selecting((side, offset), event, line, &separators, cx);
+            }
         } else if !diff.has_selected(side, offset, cx) {
             diff.set_cursor(side, offset, cx);
         }
@@ -951,18 +973,6 @@ fn read_code(
         });
     })
     .detach();
-}
-
-/// The colors that editors have behind their text.
-pub(super) fn tones(cx: &App) -> Tones {
-    let ink = |name, dark, light| rgba(crate::theme::ink(cx, name, dark, light)).into();
-    let mark = |name| rgba(crate::theme::mark(cx, name, 0x55)).into();
-    Tones {
-        selection: ink("editor.selectionBackground", 0x264f78ff, 0xadd6ffff),
-        idle: ink("editor.inactiveSelectionBackground", 0x3a3d41ff, 0xe5ebf1ff),
-        found: mark("editor.findMatchHighlightBackground"),
-        current: mark("editor.findMatchBackground"),
-    }
 }
 
 fn wave(color: gpui::Hsla) -> HighlightStyle {

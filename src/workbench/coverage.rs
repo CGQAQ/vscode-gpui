@@ -4,6 +4,7 @@
 mod commands;
 mod filter;
 mod hits;
+mod others;
 mod sums;
 mod tree;
 use super::*;
@@ -14,6 +15,8 @@ use gpui::App;
 use gpui_kit::component::input::TextDecorationCollection;
 pub(super) use hits::{Hits, Part, Place, tint};
 use host::testing::{CoverageCount, CoverageDetails, CoverageEntry, CoverageFile, CoverageTest};
+use others::Others;
+pub(super) use others::Seat;
 use std::rc::Rc;
 pub(super) use sums::{Grade, Limits, Method, Sums, part, percent};
 use tree::Functions;
@@ -62,6 +65,8 @@ pub(super) struct Coverage {
     selection: Option<Selection>,
     /// What ran in the file of the selection.
     hits: Option<Rc<Hits>>,
+    /// The other editors on the screen.
+    others: Others,
     /// Whether the text itself has colors too, and not only its lines.
     pub inline: bool,
     pub tree: Tree,
@@ -119,13 +124,18 @@ impl Coverage {
 
     /// What ran in an editor, if it shows that.
     pub fn hits(&self, editor: &Entity<EditorState>) -> Option<&Rc<Hits>> {
-        let own = self.selection.as_ref()?.editor == editor.downgrade();
-        self.hits.as_ref().filter(|_| own)
+        let editor = editor.downgrade();
+        match &self.selection {
+            Some(own) if own.editor == editor => self.hits.as_ref(),
+            _ => self.others.hits(&editor),
+        }
     }
 
     /// The report of a document that shows its coverage.
     pub fn report(&self, doc: &Document) -> Option<&CoverageFile> {
-        let id = &self.selection.as_ref().filter(|_| self.shows(doc))?.id;
+        let own = self.selection.as_ref().filter(|_| self.shows(doc));
+        let other = || self.others.id(&doc.editor.downgrade());
+        let id = own.map(|own| &own.id).or_else(other)?;
         let report = self.files.iter().find(|r| r.file.id == *id)?;
         Some(&report.file)
     }
@@ -136,11 +146,22 @@ impl Coverage {
 
     /// Color the text or take the colors away.
     pub(super) fn paint(&mut self, cx: &mut App) {
-        let Some(selection) = &self.selection else {
-            return;
-        };
-        let old = self.layers.get(&selection.editor);
-        let Some(hits) = self.hits.as_ref().filter(|_| self.inline) else {
+        let own = self.selection.as_ref();
+        let own = own.map(|own| (own.editor.clone(), self.hits.clone()));
+        let all: Vec<_> = own.into_iter().chain(self.others.painted()).collect();
+        for (editor, hits) in all {
+            self.paint_one(&editor, hits, cx);
+        }
+    }
+
+    fn paint_one(
+        &mut self,
+        editor: &gpui::WeakEntity<EditorState>,
+        hits: Option<Rc<Hits>>,
+        cx: &mut App,
+    ) {
+        let old = self.layers.get(editor);
+        let Some(hits) = hits.filter(|_| self.inline) else {
             if let Some(layer) = old {
                 layer.clear(cx);
             }
@@ -149,17 +170,18 @@ impl Coverage {
         let marks = hits.highlights(cx);
         if let Some(layer) = old {
             layer.set(marks, cx);
-        } else if let Some(editor) = selection.editor.upgrade() {
-            let layer = editor.update(cx, |e, cx| e.create_decorations_collection(marks, cx));
-            self.layers.insert(selection.editor.clone(), layer);
+        } else if let Some(state) = editor.upgrade() {
+            let layer = state.update(cx, |e, cx| e.create_decorations_collection(marks, cx));
+            self.layers.insert(editor.clone(), layer);
         }
     }
 
     fn hide(&mut self, cx: &mut App) {
         self.message = None;
         self.hits = None;
-        self.paint(cx);
-        self.selection = None;
+        if let Some(own) = self.selection.take() {
+            self.paint_one(&own.editor, None, cx);
+        }
         self.loading = None;
         self.layers.retain(|editor, _| editor.upgrade().is_some());
     }
@@ -253,29 +275,19 @@ impl Workbench {
             return;
         }
         let target = match self.tabs.get(self.active) {
-            Some(Tab::Doc(doc)) if !doc.dirty() && !doc.disk_warning && self.trust.trusted => {
-                let path = doc.path.as_deref();
-                self.coverage
-                    .visible()
-                    .filter(|r| {
-                        Some(r.file.path.as_path()) == path
-                            && Some(r.stamp) == doc.saved.stamp
-                            && self.workspace.project.folder(&r.file.path).is_some()
-                    })
-                    .min_by_key(|r| self.coverage.preferred.as_ref() != Some(&r.file.id))
-                    .map(|r| {
-                        (
-                            r.file.id.clone(),
-                            r.file.path.clone(),
-                            r.stamp,
-                            doc.version,
-                            doc.editor.downgrade(),
-                        )
-                    })
-            }
+            Some(Tab::Doc(doc)) => self.covered_doc(doc).map(|r| {
+                (
+                    r.file.id.clone(),
+                    r.file.path.clone(),
+                    r.stamp,
+                    doc.version,
+                    doc.editor.downgrade(),
+                    doc.text.clone(),
+                )
+            }),
             _ => None,
         };
-        if let Some((id, _, _, version, editor)) = &target
+        if let Some((id, _, _, version, editor, _)) = &target
             && self.coverage.selection.as_ref().is_some_and(|s| {
                 &s.id == id
                     && &s.version == version
@@ -289,15 +301,18 @@ impl Workbench {
             self.coverage.hide(cx);
             self.test_action("cancelCoverage", None, cx);
         }
-        let Some((id, path, stamp, version, editor)) = target else {
+        let Some((id, path, stamp, version, editor, text)) = target else {
             return;
         };
         self.coverage.sequence += 1;
         let request = self.coverage.sequence;
         let test = self.coverage.filter;
-        self.send(
-            json!({"type":"testing","op":"coverageDetails","id":id,"request":request,"test":test}),
-        );
+        let known = self.coverage.others.known(&id, test, &text);
+        if known.is_none() {
+            self.send(
+                json!({"type":"testing","op":"coverageDetails","id":id,"request":request,"test":test}),
+            );
+        }
         self.coverage.selection = Some(Selection {
             id,
             test,
@@ -307,12 +322,20 @@ impl Workbench {
             version,
             request,
         });
+        if known.is_some() {
+            // It is on the screen in another editor already.
+            self.coverage.hits = known;
+            return self.coverage.paint(cx);
+        }
         self.coverage.message = Some("Loading coverage…".into());
     }
 
     pub(super) fn coverage_details(&mut self, details: CoverageDetails, cx: &mut Context<Self>) {
         if details.view {
             return self.coverage_functions(details, cx);
+        }
+        if details.beside {
+            return self.others_details(details, cx);
         }
         let Some(current) = &self.coverage.selection else {
             return;
@@ -385,6 +408,8 @@ impl Workbench {
                         return;
                     }
                 };
+                let (id, test) = (current.id.clone(), current.test);
+                (app.coverage.others).learn(&id, test, &doc.text, &hits);
                 app.coverage.message = None;
                 app.coverage.hits = Some(hits);
                 app.coverage.paint(cx);

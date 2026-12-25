@@ -9,7 +9,7 @@ pub(super) struct Lines {
     pub model: Arc<Model>,
     pub style: Style,
     pub version: u64,
-    pub paint: Option<Paint>,
+    pub paint: Option<Rc<Paint>>,
     pub lenses: lenses::Lenses,
     /// Whether changes have a button that takes them back.
     pub revert: bool,
@@ -126,6 +126,9 @@ impl Lines {
             ..
         } = self;
         let (style, layout) = (*style, style.layout);
+        if index >= self.rows.len() {
+            return style.tail(model, false).into_any_element();
+        }
         let (i, part) = match self.rows.item(index) {
             Item::Line { row, part } => (row, part),
             Item::Hidden(_) if self.live => return div().h(px(style.tall)).into_any_element(),
@@ -137,7 +140,7 @@ impl Lines {
                 return toolbar::moved(state, blocks, (self.version, style), owner, cx);
             }
         };
-        let mut line = style.line(model, i, part, wrapper, self.paint.as_ref(), cx);
+        let mut line = style.line(model, i, part, wrapper, self.paint.as_deref(), cx);
         let change = model.change_at(i, layout);
         if let Some(change) = change
             && part == 0

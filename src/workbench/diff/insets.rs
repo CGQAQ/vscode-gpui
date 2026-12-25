@@ -73,6 +73,7 @@ impl State {
         cx: &App,
     ) -> Rc<Rows> {
         let goal = self.goal.take();
+        self.glide.jumps.set(goal.is_some());
         let next = self.next_rows(insets, right, style, cx);
         let mut current = self.rows.borrow_mut();
         let Some(next) = next else {

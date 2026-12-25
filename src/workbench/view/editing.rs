@@ -36,6 +36,7 @@ impl Workbench {
         self.sync_folding(w, cx);
         self.sync_new_points(cx);
         self.sync_compared_texts(w, cx);
+        self.sync_covered(cx);
         if leads {
             self.sync_diff_viewer(w, cx);
             self.sync_conditions(w, cx);

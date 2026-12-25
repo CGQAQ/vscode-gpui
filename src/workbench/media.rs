@@ -562,7 +562,10 @@ impl Workbench {
             Some(Tab::Image(_)) => true,
             // One file belongs to one tab.
             Some(Tab::Search(page)) => page.path().is_none(),
-            Some(Tab::Custom(page)) => !page.single && self.host.is_some(),
+            Some(Tab::Custom(page)) => {
+                // One side alone is no comparison.
+                !page.single && self.host.is_some() && !self.groups.is_inner(ix)
+            }
             Some(Tab::Notebook(book) | Tab::Twin(book)) => book.can_have_twins(),
             _ => self.model_index(ix).is_some(),
         }

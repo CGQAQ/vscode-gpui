@@ -104,8 +104,10 @@ impl File {
 /// The lines of a file in this frame.
 struct Drawn {
     lines: Lines,
-    /// Space for a notice above the lines.
+    /// Space for a notice above the lines, and what the settings add there.
     before: f32,
+    /// Space below them.
+    after: f32,
 }
 
 impl Workbench {
@@ -179,7 +181,9 @@ impl Workbench {
         let row = file.row.get().filter(|_| active).map(|(row, _)| row);
         style.current = row.filter(|&row| model.changes.iter().any(|h| h.start(layout) == row));
         let notice = model.limited || model.too_large || model.simplified || model.timed_out;
-        let before = if notice { NOTICE } else { 0. };
+        let space = options.space.map(|space| (space.top, space.bottom));
+        let (above, after) = space.unwrap_or_default();
+        let before = above + if notice { NOTICE } else { 0. };
         if let Some(ratio) = grown {
             // The same line stays at the top.
             let place = list.track.place();
@@ -212,7 +216,8 @@ impl Workbench {
             }
         }
         let rows = state.rows.borrow().clone();
-        file.height.set(Some(before + rows.len() as f32 * tall));
+        file.height
+            .set(Some(before + rows.len() as f32 * tall + after));
         list.track.resize(ix, look.height(file));
         if let Some((row, from)) = state.goal.take() {
             list.goal.take();
@@ -232,7 +237,7 @@ impl Workbench {
                 model,
                 style,
                 version: diff.version,
-                paint: Some(paint),
+                paint: Some(Rc::new(paint)),
                 lenses,
                 revert,
                 gutter,
@@ -241,6 +246,7 @@ impl Workbench {
                 owner: cx.weak_entity(),
             },
             before,
+            after,
         })
     }
 
@@ -275,7 +281,7 @@ impl Workbench {
             let tall = file.text().map_or(0., |diff| diff.state.tall());
             return self.reveal_row(list, ix, line as f32 * tall, tall, look);
         }
-        let Some(Drawn { lines, before }) = drawn else {
+        let Some(Drawn { lines, before, .. }) = drawn else {
             return self.reveal_row(list, ix, 0., file.body_height(), look);
         };
         let (model, layout) = (&lines.model, lines.style.layout);
@@ -710,7 +716,12 @@ impl Workbench {
                 .text_color(rgb(colors.dim))
                 .child(text)
         };
-        let Some(Drawn { lines, before }) = drawn else {
+        let Some(Drawn {
+            lines,
+            before,
+            after,
+        }) = drawn
+        else {
             let height = file.body_height();
             let body = body.h(px(height)).overflow_hidden();
             return match &file.body {
@@ -816,7 +827,13 @@ impl Workbench {
         });
         let moved = moves::layer(state, &lines.model, &lines.rows, style, false);
         let moved = moved.map(|layer| layer.top(px(before)).h(px(count as f32 * tall)));
-        body.h(px(before + count as f32 * tall))
+        let behind = lines.paint.as_ref().map(Paint::behind);
+        let bottom = before + count as f32 * tall;
+        let above = style.gap(px(before)).map(|gap| gap.top_0());
+        let below = style.gap(px(after)).map(|gap| gap.top(px(bottom)));
+        body.h(px(bottom + after))
+            .children(above.into_iter().chain(below))
+            .children(behind)
             .when_some(notice, |body, notice| {
                 body.child(notice.h(px(NOTICE)).overflow_hidden())
             })
@@ -1160,6 +1177,12 @@ impl List {
     pub fn file_of(&self, version: u64) -> Option<&File> {
         let shows = |file: &&File| file.text().is_some_and(|diff| diff.version == version);
         self.files.iter().find(shows)
+    }
+
+    /// The comparisons that the user sees.
+    pub fn on_screen(&self) -> impl Iterator<Item = &DiffEditor> {
+        let shown = self.track.shown().into_iter();
+        shown.filter_map(|(ix, _)| self.files.get(ix)?.text())
     }
 
     /// The comparison for commands that need one.

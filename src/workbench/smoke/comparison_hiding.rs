@@ -68,13 +68,11 @@ fn cursor(app: &Workbench, cx: &App) -> (usize, usize) {
 /// The middle of a letter in the editor, if its line is in the view.
 fn letter(app: &Workbench, cx: &App, line: usize, column: usize) -> Option<Point<gpui::Pixels>> {
     let state = diff(app).right_editor()?.read(cx);
-    let row = state
-        .display_map()
-        .buffer_line_to_display_row_range(line)?
-        .start;
+    // A line in a fold has no row.
+    state.display_map().buffer_line_to_display_row_range(line)?;
     state
         .visible_row_range()
-        .filter(|rows| rows.contains(&row))?;
+        .filter(|lines| lines.contains(&line))?;
     let at = state.text().line_start_offset(line) + column;
     Some(state.range_to_bounds(&(at..at + 1))?.center())
 }

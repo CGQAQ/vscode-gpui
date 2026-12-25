@@ -32,6 +32,15 @@ pub(in crate::workbench) struct Piece {
 }
 
 impl Piece {
+    pub(in crate::workbench) fn new(bounds: Bounds<Pixels>) -> Self {
+        Self {
+            left: bounds.left(),
+            right: bounds.right(),
+            top: bounds.top(),
+            bottom: bounds.bottom(),
+        }
+    }
+
     fn touches(&self, below: &Self) -> bool {
         self.bottom == below.top && self.left < below.right && below.left < self.right
     }
@@ -247,32 +256,7 @@ impl<'a> Rows<'a> {
     }
 
     fn paint(&self, range: &Range<usize>, look: Look, w: &mut Window) {
-        let pieces = self.pieces(range, true, w);
-        let (color, radius) = match look {
-            Look::Plain(color) => (color, 0.),
-            Look::Round(color) => (color, RADIUS),
-            Look::Frame(color, width, style) => {
-                for piece in pieces {
-                    let frame = outline(piece.bounds(), rgba(color), style);
-                    w.paint_quad(frame.border_widths(px(width)));
-                }
-                return;
-            }
-        };
-        if color & 0xff == 0 {
-            return;
-        }
-        for group in pieces.chunk_by(Piece::touches) {
-            if group.len() > 1 && radius > 0. {
-                if let Some(path) = shape(&corners(group, self.space / 4.)) {
-                    w.paint_path(path, rgba(color));
-                }
-                continue;
-            }
-            for piece in group {
-                w.paint_quad(fill(piece.bounds(), rgba(color)).corner_radii(px(radius)));
-            }
-        }
+        paint_pieces(self.pieces(range, true, w), look, self.space, w);
     }
 
     /// The text from the first row to the last one.
@@ -319,6 +303,41 @@ impl<'a> Rows<'a> {
     }
 }
 
+/// Paint what a range covers, in the order of its rows. `space` is as wide as a
+/// blank.
+pub(in crate::workbench) fn paint_pieces(
+    pieces: Vec<Piece>,
+    look: Look,
+    space: Pixels,
+    w: &mut Window,
+) {
+    let (color, radius) = match look {
+        Look::Plain(color) => (color, 0.),
+        Look::Round(color) => (color, RADIUS),
+        Look::Frame(color, width, style) => {
+            for piece in pieces {
+                let frame = outline(piece.bounds(), rgba(color), style);
+                w.paint_quad(frame.border_widths(px(width)));
+            }
+            return;
+        }
+    };
+    if color & 0xff == 0 {
+        return;
+    }
+    for group in pieces.chunk_by(Piece::touches) {
+        if group.len() > 1 && radius > 0. {
+            if let Some(path) = shape(&corners(group, space / 4.)) {
+                w.paint_path(path, rgba(color));
+            }
+            continue;
+        }
+        for piece in group {
+            w.paint_quad(fill(piece.bounds(), rgba(color)).corner_radii(px(radius)));
+        }
+    }
+}
+
 /// The color behind names that change together.
 fn linked_ink(cx: &App) -> u32 {
     let usual = match cx.global::<theme::Active>().kind.as_str() {
@@ -329,26 +348,45 @@ fn linked_ink(cx: &App) -> u32 {
 }
 
 #[derive(Clone, Copy)]
-enum Look {
+pub(in crate::workbench) enum Look {
     Plain(u32),
     Round(u32),
     Frame(u32, f32, BorderStyle),
 }
 
 /// The colors of the theme. High contrast has frames in place of most fills.
-struct Colors {
+pub(in crate::workbench) struct Colors {
     selection: u32,
-    echo: Look,
-    found: Look,
-    current: Look,
+    pub echo: Look,
+    pub found: Look,
+    pub current: Look,
     /// The lines that a search stays in, and the line of the current match.
     scope: u32,
     line: u32,
-    hover: u32,
+    pub hover: u32,
+}
+
+/// The color of selected letters, if the theme or high contrast has one.
+pub(in crate::workbench) fn chosen_letters(cx: &App) -> Option<u32> {
+    let usual = match cx.global::<theme::Active>().kind.as_str() {
+        "hcDark" => Some(0x000000ff),
+        "hcLight" => Some(0xffffffff),
+        _ => None,
+    };
+    let named = theme::named_color(cx, "editor.selectionForeground", 0);
+    named.map(|color| color << 8 | 0xff).or(usual)
 }
 
 impl Colors {
-    fn new(focused: bool, rounded: bool, cx: &App) -> (Self, bool) {
+    pub(in crate::workbench) fn selected(&self, rounded: bool) -> Look {
+        match rounded {
+            true => Look::Round(self.selection),
+            false => Look::Plain(self.selection),
+        }
+    }
+
+    /// Also says whether selections are round.
+    pub(in crate::workbench) fn new(focused: bool, rounded: bool, cx: &App) -> (Self, bool) {
         let kind = cx.global::<theme::Active>().kind.as_str();
         let frame = match kind {
             "hcDark" => Some(0xf38518ff),
@@ -673,7 +711,7 @@ impl Echoes {
         }
     }
 
-    fn sync(
+    pub(in crate::workbench) fn sync(
         &self,
         state: &Entity<EditorState>,
         mut rule: Option<Rule>,
@@ -712,16 +750,7 @@ impl Echoes {
             .map(|(range, _)| range)
             .filter(|range| !range.is_empty())
             .collect::<Vec<_>>();
-        let kind = cx.global::<theme::Active>().kind.as_str();
-        let usual = match kind {
-            "hcDark" => Some(0x000000ff),
-            "hcLight" => Some(0xffffffff),
-            _ => None,
-        };
-        let ink = theme::named_color(cx, "editor.selectionForeground", 0)
-            .map(|color| color << 8 | 0xff)
-            .or(usual)
-            .filter(|_| !selections.is_empty());
+        let ink = chosen_letters(cx).filter(|_| !selections.is_empty());
         let text = editor.text().clone();
         let mut all = self.0.borrow_mut();
         if !all.contains_key(&state.entity_id()) {
@@ -849,10 +878,7 @@ fn paint(
         rows.paint_all(acted.iter(), |_| colors.found, w);
         rows.paint_all(hovered.iter(), |_| Look::Plain(colors.hover), w);
         let selected = selections.iter().map(|(range, _)| range);
-        let look = |_: &Range<usize>| match rounded {
-            true => Look::Round(colors.selection),
-            false => Look::Plain(colors.selection),
-        };
+        let look = |_: &Range<usize>| colors.selected(rounded);
         // The component marks composed text itself.
         let composed = usize::from(editor.is_composing());
         let selected = selected.skip(composed).filter(|range| !range.is_empty());

@@ -95,8 +95,8 @@ function testIndex(result) {
 
 export function editorCoverage({ api, send, controllers, history }) {
   let run;
-  // The editor waits for one file. Each file that is open in the view waits
-  // on its own.
+  // The active editor waits for one file. Each file that is open in the view
+  // or in another editor waits on its own.
   const pending = new Map();
   function cancel(slot = '') {
     const previous = pending.get(slot);
@@ -185,13 +185,13 @@ export function editorCoverage({ api, send, controllers, history }) {
     run.testIds = ids;
     show();
   }
-  async function load(id, request, test, view = false) {
+  async function load(id, request, test, { view = false, beside = false } = {}) {
     reconcile();
     const file = run?.shown && run.files.get(id);
     if (!file || !Number.isSafeInteger(request) || request < 0) return;
     if (test != null && !file.included.has(test)) return;
     const testId = test == null ? undefined : run.testIds[test];
-    const slot = view ? id : '';
+    const slot = view ? id : beside ? `beside ${id}` : '';
     cancel(slot);
     const source = new CancellationTokenSource();
     const current = { source };
@@ -201,7 +201,7 @@ export function editorCoverage({ api, send, controllers, history }) {
       pending.delete(slot);
       clearTimeout(current.timer);
       source.dispose(Boolean(error));
-      send({ type: 'testCoverageDetails', id, request, test, view, entries: items ?? [], error });
+      send({ type: 'testCoverageDetails', id, request, test, view, beside, entries: items ?? [], error });
     };
     current.timer = setTimeout(() => reply(undefined, 'Coverage provider timed out.'), 30000);
     try {

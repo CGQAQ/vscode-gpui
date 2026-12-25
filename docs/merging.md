@@ -84,6 +84,8 @@ If you close the window or the app, there is no question. The merge opens again 
 
 Open merges follow a change of these settings. Conflicts that you have handled stay handled. `advanced-external` and `advanced-wasm` do the same as `advanced`.
 
+The settings of editors count here too, such as those for [space and scroll bars](scrolling.md) and for [selections](selecting.md).
+
 ## Limits
 
 - Each version can have up to 16 MiB and 300,000 lines of UTF-8 text with consistent line endings.

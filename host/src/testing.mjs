@@ -304,8 +304,8 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
   ]);
   const groups = new Map([['run', Group.Run], ['debug', Group.Debug], ['coverage', Group.Coverage]]);
 
-  async function action({ op, id, args, request: sequence, test, view: opens }) {
-    if (op === 'coverageDetails') return editor.load(id, sequence, test, opens === true);
+  async function action({ op, id, args, request: sequence, test, view: opens, beside }) {
+    if (op === 'coverageDetails') return editor.load(id, sequence, test, { view: opens === true, beside: beside === true });
     if (op === 'filterCoverage' || op === 'filterCoverageEditor') {
       return send({ type: 'testCoverageFilter', inEditor: op === 'filterCoverageEditor' });
     }

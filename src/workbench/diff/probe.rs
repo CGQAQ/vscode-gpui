@@ -227,6 +227,12 @@ impl DiffEditor {
         )
     }
 
+    /// Whether the brackets of this side have been found.
+    pub(in crate::workbench) fn knows_brackets(&self, old: bool) -> bool {
+        let known = self.state.brackets[usize::from(!old)].borrow();
+        known.as_ref().is_some_and(|brackets| !brackets.is_empty())
+    }
+
     /// Whether languages answer about the texts.
     pub(in crate::workbench) fn known(&self) -> [bool; 2] {
         self.known.each_ref().map(Option::is_some)
@@ -303,5 +309,55 @@ impl DiffEditor {
         parts
             .filter_map(|(at, style)| Some((at.clone(), style.color?)))
             .collect()
+    }
+}
+
+/// How a comparison is scrolled, in pixels.
+#[derive(Debug)]
+pub(in crate::workbench) struct Scrolled {
+    /// The place of the lines, from the upper edge of the window.
+    pub top: f32,
+    pub height: f32,
+    pub tall: f32,
+    pub down: f32,
+    pub most: f32,
+    pub across: f32,
+    /// The editor of the modified side, if there is one.
+    pub live: Option<(f32, f32)>,
+    /// Empty rows after the last line.
+    pub after: usize,
+    pub glides: bool,
+}
+
+impl DiffEditor {
+    pub(in crate::workbench) fn scrolled(&self, cx: &gpui::App) -> Scrolled {
+        let state = &self.state;
+        let handle = state.scroll.0.borrow().base_handle.clone();
+        let live = self.right.as_ref().map(|right| {
+            let offset = right.editor.read(cx).scroll_offset();
+            (-f32::from(offset.x), -f32::from(offset.y))
+        });
+        Scrolled {
+            top: handle.bounds().top().into(),
+            height: handle.bounds().size.height.into(),
+            tall: state.tall(),
+            down: -f32::from(handle.offset().y),
+            most: handle.max_offset().y.into(),
+            across: state.horizontal.get().into(),
+            live,
+            after: state.after.get(),
+            glides: state.glides(),
+        }
+    }
+
+    /// Other places of the selected text in a side, and whether tests have run
+    /// in its file.
+    pub(in crate::workbench) fn behind(&self, old: bool, app: &Workbench) -> (usize, bool) {
+        let side = if old { Side::Old } else { Side::New };
+        let live = self.right.as_ref().filter(|_| !old);
+        let still = || self.text(side).map(|doc| &doc.editor);
+        let editor = live.map(|right| &right.editor).or_else(still);
+        let same = editor.map_or(0, |editor| app.echoes.shown(editor.entity_id()).len());
+        (same, self.coverage(app).hits[side.index()].is_some())
     }
 }

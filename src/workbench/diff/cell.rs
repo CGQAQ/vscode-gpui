@@ -1,7 +1,6 @@
 //! A comparison inside of a cell of a notebook: only its lines, as high as they
 //! are, with the colors of their language.
 use super::{sides::Marks, *};
-use gpui::Hsla;
 use gpui_kit::component::input::Rope;
 
 /// Longer texts scroll inside of the cell.
@@ -50,10 +49,10 @@ impl DiffEditor {
                 ..Default::default()
             }),
             theme: cx.theme().highlight_theme.clone(),
-            hover: Hsla::default(),
-            tones: super::sides::tones(cx),
             brackets: Default::default(),
             cursor: None,
+            chosen: None,
+            covered: Default::default(),
             live: false,
         };
         self.show(true, None, Some(paint), cx)

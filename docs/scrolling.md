@@ -48,6 +48,10 @@ Themes choose the colors with `scrollbarSlider.background`, `scrollbarSlider.hov
 
 All `editor` settings can differ by language.
 
+## Comparisons
+
+A [comparison](comparisons.md) follows these settings, too. In two columns, each side has a horizontal bar of its own, and both sides move together until the shorter one reaches its end. With `editor.smoothScrolling`, the commands for the next and the previous change scroll there smoothly. The editors of a [merge](merging.md) follow all of the settings.
+
 ## Scroll editors together
 
 **View: Toggle Locked Scrolling Across Editors** ties the editors that you see. Scroll one of them, and the others move by the same distance. This helps to compare two files, or two places in one file. An editor that reaches its end waits there until you come back. A comparison moves along if you can edit its modified side.
@@ -58,7 +62,7 @@ To scroll together only for a moment, [choose a shortcut](../README.md#record-a-
 
 ## Limits
 
-- Comparisons do not use the settings for space and scroll bars.
+- `editor.cursorSurroundingLines` has no effect in a comparison.
 - A notebook scrolls like a list, so the wheel follows the settings for lists there. Its cells are as high as their text and have no space of their own. VS Code does the same.
 - Web pages that extensions show scroll by themselves.
 - `editor.scrollBeyondLastColumn` has no effect.

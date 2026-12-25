@@ -1595,6 +1595,7 @@ impl Workbench {
             Tab::Changes(page) => {
                 let whole = self.multi_diff_view(page, group, width, cx).relative();
                 let ix = self.groups.selected(group);
+                let whole = whole.child(self.motion.area(scrolling::Wheel::in_steps()));
                 area.child(whole.children(ix.and_then(|ix| self.floating_tools(ix, 0., cx))))
             }
             Tab::Search(page) => {

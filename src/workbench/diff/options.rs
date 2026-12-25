@@ -2,7 +2,7 @@
 use super::{Layout, Rules};
 use crate::{
     host::Preference,
-    workbench::{fonts, settings::Settings, typography::Metrics},
+    workbench::{fonts, scrolling::Space, settings::Settings, typography::Metrics},
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -60,6 +60,8 @@ pub(in crate::workbench) struct Options {
     pub lenses: bool,
     pub(super) hide: Option<Hide>,
     pub reveal: usize,
+    /// The space around the text and its scroll bars, in a tab.
+    pub(super) space: Option<Space>,
     pub rules: Rules,
 }
 
@@ -95,6 +97,7 @@ impl Options {
         lenses: false,
         hide: None,
         reveal: 20,
+        space: None,
         rules: Rules::EXACT,
     };
 
@@ -126,6 +129,7 @@ impl Options {
             lenses: on(LENSES, false),
             hide: on(HIDE_UNCHANGED, false).then(|| Hide::new(settings, path, language)),
             reveal,
+            space: Some(settings.space(path, language)),
             rules: Rules {
                 lines: false,
                 // "smart" is an older name.
@@ -156,6 +160,7 @@ impl Options {
         Self {
             hide: Some(Hide::new(settings, path, language)),
             hide_original_numbers: numbers.unwrap_or(true),
+            space: self.space.map(Space::listed),
             ..self
         }
     }
