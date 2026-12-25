@@ -234,10 +234,12 @@ impl Workbench {
             .iter()
             .filter_map(|tab| {
                 let doc = tab.doc()?;
-                if only_open && doc.preloaded {
+                let path = doc.path.clone()?;
+                let outside = self.workspace.project.folder(&path).is_none();
+                if doc.preloaded && (only_open || outside) {
                     return None;
                 }
-                Some((doc.path.clone()?, (doc.version, doc.text.clone())))
+                Some((path, (doc.version, doc.text.clone())))
             })
             .collect()
     }

@@ -52,23 +52,74 @@ impl Letters {
 struct Collation {
     letters: Vec<u32>,
     accents: Vec<u32>,
-    case: Vec<bool>,
+    case: Vec<u8>,
 }
 
-const PUNCTUATION: &str = "\t _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
-/// The usual accents in their order: á, à, ă, â, ǎ, å, ä, ő, ã, ȧ, ç, ą, ā.
-const ACCENTS: &str =
-    "\u{301}\u{300}\u{306}\u{302}\u{30c}\u{30a}\u{308}\u{30b}\u{303}\u{307}\u{327}\u{328}\u{304}";
-const SYMBOLS: u32 = 0x100;
+/// Signs in front of the arrows, behind them, and money with some of Japan.
+/// Others go between.
+const SIGNS: [&str; 3] = [
+    "\t\n _-‐‒–—―‿〜〰・,、;:!¡?¿‽.。·'‹›\"«»()[]{}〈〉《》「」『』【】〔〕‖§¶@*/\\&#%‰†‡•‣`^°©®",
+    "+±÷×<=>¬|¦~",
+    "々ゝーヽ¤¢$£¥€",
+];
+/// The usual accents in their order: á, à, ă, â, ǎ, å, ä, ő, ã, ȧ, ø, ç, ą, ā.
+const ACCENTS: &str = "\u{301}\u{300}\u{306}\u{302}\u{30c}\u{30a}\u{308}\u{30b}\u{303}\u{307}\u{338}\u{327}\u{328}\u{304}";
+/// Letters that follow another one, although their code points are elsewhere.
+const FOLLOWERS: &str = "ıiŋnґгђдєеѕзіийіјйљлњнћтџч";
+/// Two forms of a letter. They differ as much as its two cases.
+const FORMS: &str =
+    "‘'’'‚'‛'“\"”\"„\"‟\"ςσךכםמןנףפץצぁあぃいぅうぇえぉおっつゃやゅゆょよゎわゕかゖけ";
 const NUMBER: u32 = 0x20_0000;
 const LETTERS: u32 = 0x30_0000;
+
+/// What comes behind this character in one of the lists of pairs.
+fn pair(pairs: &str, c: char) -> Option<char> {
+    let mut chars = pairs.chars();
+    while let (Some(one), Some(other)) = (chars.next(), chars.next()) {
+        if one == c {
+            return Some(other);
+        }
+    }
+    None
+}
+
+/// The place of a letter in lower case among all of them.
+fn letter(c: char) -> u32 {
+    let place = |c| LETTERS + 4 * c as u32;
+    match pair(FOLLOWERS, c) {
+        Some(before) => letter(before) + 1,
+        None if c == 'й' => place('и') + 3,
+        None => place(c),
+    }
+}
+
+fn sign(c: char) -> u32 {
+    let listed = SIGNS.iter().zip(0..).find_map(|(signs, group)| {
+        let place = signs.find(c)?;
+        Some(group * 0x4_0000 + place as u32)
+    });
+    let group = if c < '\u{2500}' { 0x2_0000 } else { 0x6_0000 };
+    listed.unwrap_or(group + c as u32)
+}
+
+/// Characters without a look of their own do not count.
+fn invisible(c: char) -> bool {
+    match c {
+        '\t'..='\r' | '\u{85}' => false,
+        '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' => true,
+        '\u{2060}'..='\u{2064}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' => true,
+        _ => c.is_control(),
+    }
+}
 
 impl Collation {
     /// Digits next to each other can count as one number.
     fn new(text: &str, numbers: bool) -> Self {
         let mut key = Self::default();
-        let mut chars = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd()
+        // Letters of another width or in a circle count as plain ones.
+        let mut chars = icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd()
             .normalize_iter(text.chars())
+            .filter(|c| !invisible(*c))
             .peekable();
         while let Some(c) = chars.next() {
             if let Some(digit) = c.to_digit(10).filter(|_| numbers) {
@@ -79,47 +130,74 @@ impl Collation {
                 }
                 let zeros = number.iter().take_while(|d| **d == 0).count();
                 let number = &number[zeros..];
-                key.letter(NUMBER, false);
+                key.letter(NUMBER, 0);
                 key.letters.push(number.len() as u32);
                 key.letters.extend(number);
-            } else if ('\u{300}'..='\u{36f}').contains(&c) {
-                let rank = ACCENTS.chars().position(|accent| accent == c);
-                key.accents
-                    .push(rank.map_or(c as u32, |rank| 1 + rank as u32));
-            } else if let Some(rank) = PUNCTUATION.find(c) {
-                key.letter(rank as u32, false);
-            } else if !c.is_alphanumeric() {
-                key.letter(SYMBOLS + c as u32, false);
+            } else if matches!(c, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}') {
+                key.accent(c);
+            } else if let Some(plain) = pair(FORMS, c).filter(|c| !c.is_alphabetic()) {
+                key.letter(sign(plain), 1);
+            } else if !c.is_alphanumeric() || SIGNS[2].contains(c) {
+                key.letter(sign(c), 0);
             } else {
-                let upper = c.is_uppercase();
-                for c in c.to_lowercase() {
-                    let plain = match c {
-                        'æ' => "ae",
-                        'œ' => "oe",
-                        'ß' => "ss",
-                        'ø' => "o",
-                        'ł' => "l",
-                        'đ' => "d",
-                        _ => {
-                            key.letter(LETTERS + c as u32, upper);
-                            continue;
-                        }
-                    };
-                    for c in plain.chars() {
-                        key.letter(LETTERS + c as u32, upper);
-                    }
-                    key.accents.push(c as u32);
-                }
+                key.letters_of(c);
             }
         }
         key
     }
 
-    fn letter(&mut self, value: u32, upper: bool) {
+    fn letters_of(&mut self, c: char) {
+        let upper = c.is_uppercase();
+        for c in c.to_lowercase() {
+            let (plain, accent) = match c {
+                'æ' => ("ae", c),
+                'œ' => ("oe", c),
+                'ß' => ("ss", c),
+                'ð' => ("d", c),
+                'ø' => ("o", '\u{338}'),
+                'ł' => ("l", '\u{335}'),
+                'đ' => ("d", '\u{335}'),
+                'ħ' => ("h", '\u{335}'),
+                // Katakana counts as the same as Hiragana.
+                'ァ'..='ヶ' => {
+                    let same = char::from_u32(c as u32 - 0x60).unwrap_or(c);
+                    let small = pair(FORMS, same);
+                    self.letter(letter(small.unwrap_or(same)), 3 - u8::from(small.is_some()));
+                    continue;
+                }
+                _ => {
+                    let usual = pair(FORMS, c);
+                    let kana = ('ぁ'..='ん').contains(&c) && usual.is_none();
+                    let other = upper || kana || usual.is_some_and(|c| c < 'あ');
+                    self.letter(letter(usual.unwrap_or(c)), other.into());
+                    continue;
+                }
+            };
+            for (ix, c) in plain.chars().enumerate() {
+                self.letter(letter(c), upper.into());
+                if ix == 0 {
+                    self.accent(accent);
+                }
+            }
+        }
+    }
+
+    fn letter(&mut self, value: u32, case: u8) {
         self.letters.push(value);
         // Accents follow the letter they belong to. A plain letter comes first.
         self.accents.push(0);
-        self.case.push(upper);
+        self.case.push(case);
+    }
+
+    fn accent(&mut self, c: char) {
+        match self.letters.last_mut() {
+            Some(last) if c == '\u{306}' && *last == letter('и') => *last = letter('й'),
+            _ => {
+                let rank = ACCENTS.chars().position(|accent| accent == c);
+                let rank = rank.map_or(c as u32, |rank| 1 + rank as u32);
+                self.accents.push(rank);
+            }
+        }
     }
 }
 
@@ -127,14 +205,50 @@ impl Collation {
 enum Name {
     Text(u8, Collation, usize, String),
     Unicode(Vec<u16>),
+    /// Accents and case only count by their code units.
+    Plain(Vec<u32>, Vec<u16>),
 }
 
-/// Sorts any names the way that Explorer sorts files.
+/// Sorts any names. Explorer and most other lists do it in two ways.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub struct NameKey(Name);
 
+/// As `compareFileNamesDefault` does, for Explorer.
 pub fn name_key(name: &str) -> NameKey {
     NameKey(Name::new(name, Letters::Default))
+}
+
+/// As `compareFileNames` does: `B` before `b`, but behind `a`.
+pub fn file_key(name: &str) -> NameKey {
+    NameKey(Name::plain(name))
+}
+
+/// As `compareFileExtensions` does. `.gitignore` is a file type here.
+pub fn type_key(name: &str) -> [NameKey; 2] {
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    [file_key(extension), file_key(stem)]
+}
+
+/// A part of a path. Files come before the folders next to them.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub enum PathKey {
+    File(NameKey),
+    Folder(Vec<u16>),
+}
+
+/// As `comparePaths` does.
+pub fn path_key(path: &Path) -> Vec<PathKey> {
+    let parts = path.iter().map(|part| part.to_string_lossy());
+    let mut parts: Vec<_> = parts.collect();
+    let file = parts.pop();
+    let folder = |name: &std::borrow::Cow<str>| {
+        let name = name.to_lowercase();
+        PathKey::Folder(name.encode_utf16().collect())
+    };
+    let folders = parts.iter().map(folder);
+    folders
+        .chain(file.map(|name| PathKey::File(file_key(&name))))
+        .collect()
 }
 
 /// The same, but `10` comes before `2`.
@@ -143,12 +257,12 @@ pub fn plain_key(name: &str) -> NameKey {
     NameKey(Name::Text(0, key, 0, name.to_owned()))
 }
 
-/// Sorts file types. The case of an extension does not count.
-pub fn type_key(name: &str) -> NameKey {
-    name_key(&extension(name).to_lowercase())
-}
-
 impl Name {
+    fn plain(text: &str) -> Self {
+        let letters = Collation::new(text, true).letters;
+        Self::Plain(letters, text.encode_utf16().collect())
+    }
+
     fn new(text: &str, letters: Letters) -> Self {
         // Names that start with neither case keep their usual place on either
         // side of the letters, so that the groups never contradict the key.
@@ -236,6 +350,29 @@ mod tests {
             .collect();
         sort(&mut items, order, letters, false);
         items.iter().map(|item| text(&item.path)).collect()
+    }
+
+    #[test]
+    fn names_have_the_orders_of_the_original() {
+        for (order, names) in crate::workspace::conform::examples::<(String, Vec<String>)>("names")
+        {
+            let (kind, letters) = match order.split_at("compareFile".len()).1 {
+                rest if rest.starts_with("Names") => (Order::Mixed, &rest["Names".len()..]),
+                rest => (Order::Type, &rest["Extensions".len()..]),
+            };
+            for pair in names.windows(2) {
+                let (one, two) = (&*pair[0], &*pair[1]);
+                let fits = match (kind, letters) {
+                    (Order::Type, "") => type_key(one) <= type_key(two),
+                    (_, "") => file_key(one) <= file_key(two),
+                    _ => {
+                        let letters = Letters::parse(&letters.to_lowercase());
+                        sorted(&[one, two], kind, letters) == [one, two]
+                    }
+                };
+                assert!(fits, "{order}: {one} {two}");
+            }
+        }
     }
 
     // The expected order comes from Intl.Collator in the bundled Node.js.

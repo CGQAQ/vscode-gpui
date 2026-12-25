@@ -156,7 +156,7 @@ impl Workbench {
         } else {
             let tab = &self.tabs[ix];
             let folder = tab.path().and_then(Path::parent);
-            let folder = folder.map(|dir| self.workspace.project.relative(dir));
+            let folder = folder.map(|dir| self.workspace.project.label(dir));
             row()
                 .gap(px(6.))
                 .child(self.tab_icon(tab, cx))
@@ -170,7 +170,7 @@ impl Workbench {
                     div()
                         .truncate()
                         .text_color(rgb(colors.dim))
-                        .children(folder.map(|dir| dir.to_string_lossy().into_owned())),
+                        .children(folder),
                 )
         };
         let steps = self.modal_trail().map(|(at, count)| {

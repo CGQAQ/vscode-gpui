@@ -97,6 +97,7 @@ mod sticky_scroll;
 pub(super) mod strip;
 pub(crate) mod suggestions;
 pub(super) mod tab_drag;
+mod tab_notes;
 pub(super) mod tab_strip;
 mod tab_style;
 mod terminal_drag;

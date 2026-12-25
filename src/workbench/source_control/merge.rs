@@ -743,8 +743,7 @@ impl Workbench {
         let uri = file.as_str().replacen("file:", "code-gpui-merge-base:", 1);
         let text = merge.model().base.raw().to_owned();
         let title = format!("{} (Base)", name(path));
-        let label = self.workspace.project.relative(path);
-        let label = label.to_string_lossy().into_owned();
+        let label = self.workspace.project.label(path);
         let language_id = document::language(path).to_owned();
         if self.host.is_some() {
             return self.send(

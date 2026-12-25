@@ -77,7 +77,7 @@ impl Review {
             add(
                 index + 2,
                 &format!("{state} · {to}"),
-                &format!("from {}", ws.project.relative(item.from()).display()),
+                &format!("from {}", ws.project.label(item.from())),
             );
         }
         if self.setting.is_some() && count != 0 {

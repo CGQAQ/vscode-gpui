@@ -74,14 +74,12 @@ impl Workbench {
                 Some("fullPath") => tabs.sort_by_cached_key(|ix| {
                     // Editors without a file come first.
                     let path = self.tabs[*ix].path();
-                    let parts = path.map(|path| {
-                        let part = |part: std::path::Component| {
-                            name_key(&part.as_os_str().to_string_lossy())
-                        };
-                        path.components().map(part).collect::<Vec<_>>()
+                    let units = path.map(|path| {
+                        let path = path.to_string_lossy().to_lowercase();
+                        path.encode_utf16().collect::<Vec<_>>()
                     });
                     let name = path.is_none().then(|| name_key(&self.tab_name(*ix)));
-                    (parts, name)
+                    (units, name)
                 }),
                 _ => {}
             }

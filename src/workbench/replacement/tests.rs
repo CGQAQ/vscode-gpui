@@ -8,7 +8,7 @@ fn fixture(root: &Path) -> Result<Vec<Match>> {
     fs::write(root.join("z.txt"), "old_6")?;
     let query = search::Query {
         term: r"old_(\d)".into(),
-        replace: Some(r"item $1\r\n🎉".into()),
+        replace: Some(r"item $1\n🎉".into()),
         regex: true,
         ..Default::default()
     };

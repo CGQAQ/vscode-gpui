@@ -1,10 +1,9 @@
 //! The rows of changes in Source Control: groups with files, or with folders
 //! and the files in them.
 use super::super::repositories::Id;
-use crate::workspace::tree::{NameKey, name_key};
+use crate::workspace::tree::{NameKey, file_key, path_key};
 use serde::{Deserialize, Serialize};
 use std::{
-    cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     path::{Component, Path, PathBuf},
 };
@@ -80,24 +79,7 @@ pub fn parts(path: &Path) -> Vec<NameKey> {
     let names = path
         .components()
         .map(|part| part.as_os_str().to_string_lossy());
-    names.map(|name| name_key(&name)).collect()
-}
-
-/// Folders come after the files beside them.
-pub fn by_path(one: &Path, other: &Path) -> Ordering {
-    let (one, other) = (parts(one), parts(other));
-    for (ix, (a, b)) in one.iter().zip(&other).enumerate() {
-        match (ix + 1 == one.len(), ix + 1 == other.len()) {
-            (true, false) => return Ordering::Less,
-            (false, true) => return Ordering::Greater,
-            _ => {}
-        }
-        match a.cmp(b) {
-            Ordering::Equal => {}
-            order => return order,
-        }
-    }
-    one.len().cmp(&other.len())
+    names.map(|name| file_key(&name)).collect()
 }
 
 fn sorted(items: &[Item], sort: Sort) -> Vec<usize> {
@@ -105,13 +87,12 @@ fn sorted(items: &[Item], sort: Sort) -> Vec<usize> {
     match sort {
         Sort::Name => order.sort_by_cached_key(|&ix| {
             let name = items[ix].path.file_name().unwrap_or_default();
-            name_key(&name.to_string_lossy())
+            file_key(&name.to_string_lossy())
         }),
-        Sort::Path => order.sort_by(|&a, &b| by_path(items[a].path, items[b].path)),
-        Sort::Status => order.sort_by(|&a, &b| {
-            let status = items[a].status.cmp(items[b].status);
-            status.then_with(|| by_path(items[a].path, items[b].path))
-        }),
+        Sort::Path => order.sort_by_cached_key(|&ix| path_key(items[ix].path)),
+        Sort::Status => {
+            order.sort_by_cached_key(|&ix| (items[ix].status, path_key(items[ix].path)))
+        }
     }
     order
 }
@@ -127,7 +108,7 @@ impl Folder {
         match folders {
             [] => self.files.push(item),
             [name, rest @ ..] => {
-                let entry = self.folders.entry(name_key(name));
+                let entry = self.folders.entry(file_key(name));
                 let entry = entry.or_insert_with(|| (name.clone(), Folder::default()));
                 entry.1.add(rest, item);
             }
@@ -167,7 +148,7 @@ impl Folder {
         }
         let name = |ix: &usize| {
             let name = at.items[*ix].path.file_name().unwrap_or_default();
-            name_key(&name.to_string_lossy())
+            file_key(&name.to_string_lossy())
         };
         let mut files = self.files.clone();
         files.sort_by_cached_key(name);

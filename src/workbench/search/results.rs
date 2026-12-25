@@ -5,7 +5,7 @@ use crate::{
     workspace::{
         Project,
         search::Match,
-        tree::{NameKey, name_key, type_key},
+        tree::{NameKey, PathKey, file_key, path_key, type_key},
     },
 };
 use gpui::SharedString;
@@ -151,9 +151,9 @@ pub struct Results {
 struct Rank {
     file: bool,
     number: i128,
-    kind: Option<NameKey>,
-    /// Files come before the folders next to them.
-    path: Vec<(bool, NameKey)>,
+    kind: Option<[NameKey; 2]>,
+    name: Option<NameKey>,
+    path: Vec<PathKey>,
 }
 
 fn time(at: Option<&SystemTime>) -> i128 {
@@ -175,16 +175,10 @@ impl Results {
         };
     }
 
-    fn rank(&self, file: bool, count: usize, names: &[&str], path: &Path) -> Rank {
+    /// The names lead from the folder above to this file or folder.
+    fn rank(&self, file: bool, count: usize, names: &Path, path: &Path) -> Rank {
         let order = self.options.order;
-        let last = names.len().saturating_sub(1);
-        let name = names.last().copied().unwrap_or_default();
-        let mut parts = Vec::new();
-        if matches!(order, Order::Name | Order::Type) {
-            parts.push((false, name_key(name)));
-        }
-        let folder = |ix| !file || ix < last;
-        parts.extend((names.iter().enumerate()).map(|(ix, name)| (folder(ix), name_key(name))));
+        let name = names.file_name().unwrap_or_default().to_string_lossy();
         Rank {
             file: self.options.tree && file,
             number: match order {
@@ -193,8 +187,9 @@ impl Results {
                 Order::Modified if file => -time(self.modified.get(path)),
                 _ => 0,
             },
-            kind: (order == Order::Type).then(|| type_key(name)),
-            path: parts,
+            kind: (order == Order::Type).then(|| type_key(&name)),
+            name: (order == Order::Name).then(|| file_key(&name)),
+            path: path_key(names),
         }
     }
 
@@ -286,17 +281,12 @@ impl Results {
         }
         folder
             .folders
-            .sort_by_cached_key(|f| self.rank(false, f.total, &[&f.name], &f.path));
+            .sort_by_cached_key(|f| self.rank(false, f.total, Path::new(&f.name), &f.path));
         folder.files.sort_by_cached_key(|file| {
             let group = groups[file.start].as_ref().unwrap();
             let path = &group[0].path;
             let short = path.strip_prefix(&folder.path).unwrap_or(path);
-            let names: Vec<_> = short
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy())
-                .collect();
-            let names: Vec<_> = names.iter().map(AsRef::as_ref).collect();
-            self.rank(true, group.len(), &names, path)
+            self.rank(true, group.len(), short, path)
         });
         let start = matches.len();
         for child in &mut folder.folders {

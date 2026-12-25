@@ -4,6 +4,7 @@ mod disk;
 mod document;
 mod elevated;
 mod external;
+mod glob;
 mod host;
 mod installed;
 mod jsonc;

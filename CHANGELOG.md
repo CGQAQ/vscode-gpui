@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.655.0
+
+Names, patterns and replacements were compared with VS Code's own code, with hundreds of thousands of examples, and give the same results now.
+
+Lists sort names as VS Code does: numbers count by their value, and upper and lower case, accents, dots and extensions have the same place everywhere. Tabs with the same name show the shortest part of their folders that tells them apart. With several folders open, a label starts with the name of the folder.
+
+Patterns in settings such as `files.exclude` and `files.associations` mean exactly what they mean in VS Code.
+
+Replace in Search has all rules of VS Code: `$0`, `$1` to `$99`, `\u`, `\l`, `\U` and `\L` before a group, and **Preserve Case** with names such as `foo-bar` and `foo_bar`. `${name}` is plain text there.
+
+In the fields for files to include and exclude, `src` counts at any depth, `./src` is the folder at the top, and `.js` means `*.js`. `../lib`, `~/notes` and full paths search outside of the folder.
+
 ## 0.654.0
 
 `tasks.fetchTasks` gives extensions all of a task, also of tasks of other extensions and of `tasks.json`: its group, its source, its place in a folder, the options of its terminal and the patterns for its problems. Lists leave out tasks with `hide`, but extensions still get them.

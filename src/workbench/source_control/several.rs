@@ -1,7 +1,7 @@
 //! Changes of Git in one tab with several files: a group of Source Control,
 //! a commit, or a stash.
 use super::*;
-use changes::by_path;
+use crate::workspace::tree::path_key;
 use diff::many::{Entry, Opening};
 use groups::{CHANGES, STAGED, UNTRACKED, Untracked};
 use repository::{
@@ -149,7 +149,7 @@ fn listed(repo: &Repository, group: usize, untracked: Untracked) -> Vec<(Entry, 
     let mut changes: Vec<_> = changes
         .filter(|change| groups::group(change, untracked) == Some(group))
         .collect();
-    changes.sort_by(|a, b| by_path(&a.path, &b.path));
+    changes.sort_by_cached_key(|change| path_key(&change.path));
     let entry = |change: &Change| {
         let [original, modified] = change.addresses();
         let open = url::Url::from_file_path(&change.path).ok();

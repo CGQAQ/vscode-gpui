@@ -418,11 +418,11 @@ impl Workbench {
                 let wanted = widget.answers.trigger.as_ref();
                 let at = points.iter().position(|point| Some(&point.id) == wanted);
                 entries.extend(points.into_iter().map(|point| {
-                    let file = self.workspace.project.relative(&point.path);
+                    let file = self.workspace.project.label(&point.path);
                     let text = self.point_text(point, cx);
                     Entry {
                         choice: Choice::Trigger(Some(point.id.clone())),
-                        label: format!("{}: {}", file.display(), point.line),
+                        label: format!("{file}: {}", point.line),
                         detail: text.trim().to_owned(),
                     }
                 }));

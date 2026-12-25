@@ -342,10 +342,7 @@ impl Workbench {
         let at = frame.at.as_ref().map(|at| at.start).unwrap_or_default();
         let tip = path.map(|path| {
             let line = at.line + 1;
-            format!(
-                "{}:{line}",
-                self.workspace.project.relative(&path).display()
-            )
+            format!("{}:{line}", self.workspace.project.label(&path))
         });
         let header = row()
             .id("frame")

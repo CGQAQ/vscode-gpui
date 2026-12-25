@@ -142,6 +142,18 @@ node scripts/conform.mjs fuzz words 1500 1 target/words.json
 CODE_GPUI_CONFORM_CASES=target/words.json CODE_GPUI_CONFORM_PROBE=1 target/debug/code-gpui --smoke-test
 ```
 
+`scripts/conform-functions.mjs` does the same for functions that the app has written itself in Rust. It runs the functions of Code - OSS in Node and writes down what they return. The unit tests of the app read these files.
+
+| Group | What it has |
+| --- | --- |
+| `names` | The order of files, short labels, patterns such as `**/*.ts`, the text that replaces a match, and which files the fields of a search mean ([names.json](../src/workspace/conform/names.json)) |
+
+```sh
+node scripts/conform-functions.mjs names
+```
+
+`many names 1000 1 out.json` makes up a thousand cases of each kind instead. `calls PLAN OUT` runs VS Code's own tests and writes down what they give to the functions in `PLAN`, and what comes back.
+
 ## VS Code's own tests of the parts around the editor
 
 `scripts/conform-parts.mjs` gives examples to the code of VS Code that a part of the app stands for, and writes down what it answers. A Rust test of that part gives the same examples to the app. The examples come from VS Code's own unit tests, with some more around them.

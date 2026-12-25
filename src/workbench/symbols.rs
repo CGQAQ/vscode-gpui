@@ -100,11 +100,10 @@ impl Workbench {
     }
 
     pub(super) fn symbol_detail(&self, item: &host::WorkspaceSymbol) -> String {
-        let relative = self.workspace.project.relative(&item.path);
-        let path = relative.to_string_lossy();
+        let path = self.workspace.project.label(&item.path);
         match &item.symbol.container {
             Some(name) => format!("{name} · {path}"),
-            None => path.into_owned(),
+            None => path,
         }
     }
 

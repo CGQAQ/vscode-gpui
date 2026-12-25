@@ -3,7 +3,7 @@
 //! for anything, or the first letters of the words in a name.
 use crate::{
     workbench::quick_access::fuzzy::Marks,
-    workspace::tree::{NameKey, name_key},
+    workspace::tree::{NameKey, file_key},
 };
 
 /// Longer names are only compared up to here, letter by letter.
@@ -140,7 +140,7 @@ impl Query {
             0
         };
         let ends = name.ends_with(&self.text);
-        Rank(false, !starts, length, !ends, Some(name_key(&name)))
+        Rank(false, !starts, length, !ends, Some(file_key(&name)))
     }
 }
 

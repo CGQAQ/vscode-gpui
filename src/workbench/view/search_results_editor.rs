@@ -270,12 +270,7 @@ impl Workbench {
         let element = match *page.rows.get(i)? {
             Row::File { first, count } => {
                 let path = &page.search.matches[first].path;
-                let display = self
-                    .workspace
-                    .project
-                    .relative(path)
-                    .to_string_lossy()
-                    .into_owned();
+                let display = self.workspace.project.label(path);
                 let (bands, name) = match show(&display, None) {
                     Some((bands, code)) => (bands, code),
                     None => (vec![], div().min_w_0().truncate().child(display)),

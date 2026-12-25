@@ -453,12 +453,12 @@ impl Workbench {
                 roles::words([name.as_ref(), &roles::counted(*files, "file")])
             }
             Item::File => {
-                let path = self.workspace.project.relative(&hit.path);
+                let path = self.workspace.project.label(&hit.path);
                 let matches = match found.hits.len() {
                     1 => "1 match".to_owned(),
                     count => format!("{count} matches"),
                 };
-                roles::words([&*path.to_string_lossy(), &matches])
+                roles::words([&path, &matches])
             }
             Item::Hit => roles::words([&*hit.text, &format!("line {}", hit.start.line + 1)]),
         };

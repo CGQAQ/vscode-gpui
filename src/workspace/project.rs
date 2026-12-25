@@ -400,7 +400,7 @@ mod tests {
             &Default::default(),
             &Query {
                 term: "hello".into(),
-                include: "./index.ts".into(),
+                include: "index.ts".into(),
                 ..Default::default()
             },
             &Default::default(),

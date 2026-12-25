@@ -45,7 +45,7 @@ fn listed(app: &Workbench) -> Vec<(String, u64)> {
     repos
         .map(|repo| {
             let around = repo.note.replace('\\', "/");
-            let around = around.trim_start_matches("…/");
+            let around = around.rsplit("…/").next().unwrap();
             let slash = if around.is_empty() { "" } else { "/" };
             (format!("{around}{slash}{}", repo.name), repo.count)
         })

@@ -16,23 +16,6 @@ pub(crate) enum Entry {
     File(PathBuf),
 }
 
-/// Paths in the folder of the user are shorter, but not on Windows. Drives have
-/// a capital letter there.
-fn short(path: &Path) -> String {
-    if cfg!(windows) {
-        let mut text = path.display().to_string();
-        if text.as_bytes().get(1) == Some(&b':') {
-            text[..1].make_ascii_uppercase();
-        }
-        return text;
-    }
-    let rest = std::env::home_dir().and_then(|home| {
-        let rest = path.strip_prefix(home).ok()?;
-        Some(Path::new("~").join(rest))
-    });
-    rest.as_deref().unwrap_or(path).display().to_string()
-}
-
 impl Entry {
     /// Nothing for a window without a folder.
     pub fn project(project: &workspace::Project) -> Option<Self> {
@@ -68,10 +51,10 @@ impl Entry {
         match self {
             Self::Workspace(path) => {
                 let place = path.with_extension("");
-                format!("{} (Workspace)", short(&place))
+                format!("{} (Workspace)", workspace::full_label(&place))
             }
             Self::Folders(_) => self.label(),
-            Self::File(path) | Self::Folder(path) => short(path),
+            Self::File(path) | Self::Folder(path) => workspace::full_label(path),
         }
     }
 

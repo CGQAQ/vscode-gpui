@@ -163,9 +163,8 @@ impl Menu {
         match self {
             Self::Files { files, .. } => {
                 for (index, path) in files.iter().enumerate() {
-                    let folder = path.parent().map(|dir| project.relative(dir));
-                    let folder = folder.unwrap_or_default().display().to_string();
-                    add(index, &name(path), &folder);
+                    let folder = path.parent().map(|dir| project.label(dir));
+                    add(index, &name(path), &folder.unwrap_or_default());
                 }
             }
             Self::Entries { entries, .. } => {

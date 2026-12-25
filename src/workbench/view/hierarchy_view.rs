@@ -118,8 +118,8 @@ impl Workbench {
     fn hierarchy_current(&self) -> Option<roles::Current> {
         let view = self.hierarchy.as_ref()?;
         let item = view.page.items.get(view.selected)?;
-        let path = self.workspace.project.relative(&item.path);
-        let place = format!("{}, line {}", path.display(), item.symbol.start.line + 1);
+        let path = self.workspace.project.label(&item.path);
+        let place = format!("{path}, line {}", item.symbol.start.line + 1);
         Some(roles::Current {
             role: gpui::Role::TreeItem,
             name: roles::words([&*item.symbol.name, &place]),
@@ -142,7 +142,7 @@ impl Workbench {
         let symbol = &item.symbol;
         let location = format!(
             "{}:{}",
-            self.workspace.project.relative(&item.path).display(),
+            self.workspace.project.label(&item.path),
             symbol.start.line + 1
         );
         let tooltip = format!("{} · {}", symbol.name, location);

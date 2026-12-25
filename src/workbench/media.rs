@@ -1,7 +1,7 @@
 //! Pictures, sound and videos in editors: which files open that way, their tabs
 //! and their commands. A viewer or a player does the rest.
 use super::*;
-use globset::GlobBuilder;
+use crate::glob::Glob;
 use pair::Pair;
 use player::Player;
 use serde::{Deserialize, Serialize};
@@ -105,15 +105,15 @@ pub(super) fn is_drawing(path: &Path) -> bool {
 
 /// Whether a pattern for the name or the path of a file fits.
 pub(super) fn fits(pattern: &str, path: &Path) -> bool {
-    let whole = path.to_string_lossy().replace('\\', "/");
-    let name = whole.rsplit('/').next().unwrap_or_default();
-    let target = if pattern.contains('/') { &whole } else { name };
-    pattern.len() <= 4096
-        && GlobBuilder::new(pattern)
-            .literal_separator(true)
-            .case_insensitive(true)
-            .build()
-            .is_ok_and(|glob| glob.compile_matcher().is_match(target))
+    let glob = Glob::new(pattern, true);
+    if !pattern.contains('/') {
+        let name = path.file_name().unwrap_or_default();
+        return glob.is_match(&name.to_string_lossy());
+    }
+    // The scheme of the address counts, and a drive has a slash in front.
+    let path = path.to_string_lossy().replace('\\', "/");
+    let slash = if path.starts_with('/') { "" } else { "/" };
+    glob.is_match(&format!("file:{slash}{path}"))
 }
 
 /// The editor that the settings name for a file. The longest pattern wins.

@@ -23,15 +23,10 @@ pub struct Known {
 
 impl Known {
     pub fn new(project: &workspace::Project, path: PathBuf) -> Self {
-        let folder = path.parent().map(|folder| project.relative(folder));
-        let mut detail = folder.map_or_else(String::new, |folder| folder.display().to_string());
-        // The root of a single folder needs no name.
-        if detail == "." {
-            detail.clear();
-        }
+        let folder = path.parent().map(|folder| project.label(folder));
         Self {
             title: name(&path),
-            detail,
+            detail: folder.unwrap_or_default(),
             path,
         }
     }
@@ -87,7 +82,7 @@ fn place(text: &str) -> (&str, Option<(Pos, Pos)>) {
         return (text, None);
     };
     let at = found.get(0).unwrap().start();
-    if at == 0 || text[..at].contains('@') {
+    if at == 0 || text.starts_with('@') {
         return (text, None);
     }
     let number = |group| {
@@ -526,7 +521,9 @@ mod tests {
         assert_eq!(place("main.rs:2-4:5"), ("main.rs", range));
         assert_eq!(place("main.rs:4-2"), ("main.rs", same(3, 0)));
         assert_eq!(place(":12"), (":12", None));
-        assert_eq!(place("main@a:3"), ("main@a:3", None));
+        assert_eq!(place("@main:3"), ("@main:3", None));
+        assert_eq!(place("@a/main:3").1, None);
+        assert_eq!(place("lib/@a/main:3"), ("lib/@a/main", same(2, 0)));
     }
 
     #[test]

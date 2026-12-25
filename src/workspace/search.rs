@@ -1,13 +1,12 @@
 //! A search result is also a replace preview. Only exact, still-current byte
 //! ranges can be applied. The caller commits all changes through workspace_edit.
-use super::{Excludes, Project, project, search_files};
+use super::{Excludes, Project, search_files};
 use crate::{
     document::{self, Encoding, Pos},
     host::Change,
 };
 use anyhow::{Context as _, Result, ensure};
 use gpui::SharedString;
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use regex::{Captures, Regex, RegexBuilder};
 use sha2::{Digest, Sha256};
 use std::{
@@ -25,6 +24,8 @@ use std::{
 
 mod letter_case;
 mod pieces;
+pub(super) mod places;
+pub(super) mod replace;
 pub use letter_case::preserve as preserve_case;
 
 /// A replacement must leave a text that the editor can open.
@@ -237,179 +238,8 @@ fn collect_lines<'t>(
 
 // Split the filter field without breaking brace groups such as *.{ts,tsx}.
 pub(crate) fn split_patterns(field: &str) -> impl Iterator<Item = &str> {
-    let mut depth = 0usize;
-    let mut escaped = false;
-    field
-        .split(move |c| {
-            if std::mem::take(&mut escaped) {
-                return false;
-            }
-            match c {
-                '\\' => escaped = true,
-                '{' | '[' => depth += 1,
-                '}' | ']' => depth = depth.saturating_sub(1),
-                ',' => return depth == 0,
-                _ => {}
-            }
-            false
-        })
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-}
-
-/// The paths of one root that a field names.
-struct Filter {
-    globs: Gitignore,
-    empty: bool,
-}
-
-impl Filter {
-    fn new(
-        project: &Project,
-        folder: Option<&project::Folder>,
-        root: &Path,
-        field: &str,
-    ) -> Result<Self> {
-        let mut builder = GitignoreBuilder::new(root);
-        builder.allow_unclosed_class(false);
-        let mut empty = true;
-        for glob in split_patterns(field) {
-            empty = false;
-            if let Some(line) = glob_line(project, folder, root, glob) {
-                builder.add_line(None, &line)?;
-            }
-        }
-        let globs = builder.build()?;
-        Ok(Self { globs, empty })
-    }
-
-    fn names(&self, path: &Path) -> bool {
-        (self.globs.matched_path_or_any_parents(path, false)).is_ignore()
-    }
-}
-
-/// A pattern as a line of a `.gitignore` file in this root, or nothing if it
-/// names a place outside of it.
-fn glob_line(
-    project: &Project,
-    folder: Option<&project::Folder>,
-    root: &Path,
-    glob: &str,
-) -> Option<String> {
-    const EVERYTHING: &str = "/**";
-    if glob == "." {
-        return Some(EVERYTHING.to_owned());
-    }
-    if let Some(inside) = glob.strip_prefix("./") {
-        if !project.multi() {
-            return Some(format!("/{inside}"));
-        }
-        // With several roots, the first part is the name of one of them.
-        let (name, rest) = inside.split_once('/').unwrap_or((inside, ""));
-        let named = |folder: &project::Folder| project::escape_glob(&folder.name) == name;
-        if !project.folders.iter().any(named) {
-            return Some(format!("/{inside}"));
-        }
-        folder.filter(|folder| named(folder))?;
-        return Some(match rest {
-            "" => EVERYTHING.to_owned(),
-            rest => format!("/{rest}"),
-        });
-    }
-    if Path::new(glob).is_absolute() {
-        let slashes = |text: &str| match cfg!(windows) {
-            true => text.replace('\\', "/"),
-            false => text.to_owned(),
-        };
-        let (glob, root) = (slashes(glob), slashes(&root.to_string_lossy()));
-        let (glob, root) = (glob.trim_end_matches('/'), project::escape_glob(&root));
-        let inside = |path: &str, folder: &str| {
-            let rest = path.strip_prefix(folder)?;
-            (rest.is_empty() || rest.starts_with('/')).then(|| rest.to_owned())
-        };
-        if inside(&root, glob).is_some() {
-            return Some(EVERYTHING.to_owned());
-        }
-        return inside(glob, &root);
-    }
-    Some(match glob.starts_with(['!', '#']) {
-        true => format!("\\{glob}"),
-        false => glob.to_owned(),
-    })
-}
-
-// Bound each expansion before appending. A large capture repeated in a small
-// template can otherwise allocate many times the size of the source file.
-fn expand(
-    template: &str,
-    regex: Option<&Regex>,
-    captures: &Captures<'_>,
-    budget: &AtomicUsize,
-) -> Result<String> {
-    let mut result = String::new();
-    let mut append = |s: &str| -> Result<()> {
-        let take = |left: usize| left.checked_sub(s.len());
-        budget
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, take)
-            .ok()
-            .context("Replacement preview exceeds 64 MiB")?;
-        result.push_str(s);
-        Ok(())
-    };
-    let Some(regex) = regex else {
-        append(template)?;
-        return Ok(result);
-    };
-    let mut rest = template;
-    while let Some(i) = rest.find(['$', '\\']) {
-        append(&rest[..i])?;
-        let (sigil, mut tail) = rest[i..].split_at(1);
-        match (sigil, tail.as_bytes().first()) {
-            ("\\", Some(b'n')) => append("\n")?,
-            ("\\", Some(b't')) => append("\t")?,
-            ("\\", Some(b'r')) => append("\r")?,
-            ("\\", Some(b'\\')) | ("$", Some(b'$')) => append(sigil)?,
-            ("$", Some(b'&')) => append(&captures[0])?,
-            ("$", Some(b'0'..=b'9')) => {
-                let len = tail.bytes().take_while(u8::is_ascii_digit).count();
-                let index = tail[..len].parse::<usize>()?;
-                ensure!(index < captures.len(), "No capture group ${index}");
-                if let Some(m) = captures.get(index) {
-                    append(m.as_str())?
-                }
-                tail = &tail[len - 1..];
-            }
-            ("$", Some(b'{')) if tail.contains('}') => {
-                let n = tail.find('}').unwrap();
-                let name = &tail[1..n];
-                let group = match name.parse::<usize>() {
-                    Ok(index) => {
-                        ensure!(index < captures.len(), "No capture group ${index}");
-                        captures.get(index)
-                    }
-                    Err(_) => {
-                        ensure!(
-                            regex.capture_names().flatten().any(|id| id == name),
-                            "No capture group named {name}"
-                        );
-                        captures.name(name)
-                    }
-                };
-                if let Some(m) = group {
-                    append(m.as_str())?
-                }
-                tail = &tail[n..];
-            }
-            _ => {
-                append(sigil)?;
-                rest = tail;
-                continue;
-            }
-        }
-        rest = &tail[1..];
-    }
-    append(rest)?;
-    Ok(result)
+    let parts = crate::glob::split(field, ',').into_iter();
+    parts.map(str::trim).filter(|part| !part.is_empty())
 }
 
 fn advance(pos: &mut Pos, text: &str) {
@@ -582,6 +412,7 @@ impl<'a> Scan<'a> {
         let mut pos = Pos::default();
         let mut previous = 0;
         let mut cancelled = false;
+        let names: Vec<_> = self.regex.capture_names().flatten().collect();
         self.each(&text, |base, captures| {
             cancelled = stopped();
             // One more than fits says that something is missing.
@@ -604,16 +435,12 @@ impl<'a> Scan<'a> {
             advance(&mut pos, &text[bytes.clone()]);
             previous = bytes.end;
             let (snippet, highlight) = snippet(&text, bytes.clone());
-            let expand = |template: &String| {
-                let regex = self.query.regex.then_some(&self.regex);
-                let text = expand(template, regex, &captures, &self.budget)?;
-                Ok::<_, anyhow::Error>(if self.query.preserve_case {
-                    letter_case::preserve(&captures[0], &text)
-                } else {
-                    text
-                })
-            };
-            let replacement = self.query.replace.as_ref().map(expand).transpose()?;
+            let replacement = self.query.replace.as_ref().map(|pattern| {
+                let names = self.query.regex.then_some(&*names);
+                let preserve = self.query.preserve_case;
+                replace::replacement(pattern, names, &captures, preserve, &self.budget)
+            });
+            let replacement = replacement.transpose()?;
             hits.push(Match {
                 path: path.clone(),
                 start,
@@ -663,63 +490,54 @@ pub fn find_all(
     let scan = Scan::new(query, buffers)?;
     let mut snapshot_budget = MAX_SNAPSHOTS;
     result.lines = options.map(|_| Vec::new());
-    let mut scopes = Vec::new();
-    for folder in &project.folders {
-        scopes.push((super::canonicalize(&folder.path)?, Some(folder)));
-    }
-    if scopes.is_empty() {
-        // Without a folder, only the open files are searched.
-        let drives: std::collections::BTreeSet<_> = buffers
-            .keys()
-            .filter_map(|p| p.ancestors().last())
-            .collect();
-        scopes.extend(drives.into_iter().map(|drive| (drive.to_owned(), None)));
-    }
+    let scopes = places::scopes(project, &query.include, &query.exclude, buffers.keys())?;
+    let walked = |path: &Path| {
+        let mut walked = scopes.iter().filter(|scope| !scope.open);
+        walked.any(|scope| path.starts_with(&scope.root))
+    };
     let threads = match query.rules.threads {
         0 => std::thread::available_parallelism().map_or(4, |n| n.get().min(12)),
         count => count.min(64),
     };
     let stop = AtomicBool::new(false);
     let stopped = || stop.load(Ordering::Relaxed) || cancelled();
-    for (root, folder) in scopes {
-        let include = Filter::new(project, folder, &root, &query.include)?;
-        let exclude = Filter::new(project, folder, &root, &query.exclude)?;
-        let paths: Box<dyn Iterator<Item = PathBuf> + Send + '_> =
-            if folder.is_none() || query.only_open {
-                let mut open = buffers
-                    .keys()
-                    .filter(|p| match folder {
-                        Some(_) => project.folder(p) == folder,
-                        None => p.starts_with(&root),
-                    })
-                    .filter(|path| {
-                        if folder.is_none() {
-                            return true;
-                        }
-                        let rules = &exclusions.folder(&root).search;
-                        query.ignore_excludes
-                            || path.strip_prefix(&root).is_ok_and(|rel| {
-                                rules.excepted(rel) || !rules.excluded_with_parents(&root, path)
-                            })
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>();
-                open.sort();
-                Box::new(open.into_iter())
-            } else {
-                Box::new(search_files(
-                    project,
-                    exclusions,
-                    &root,
-                    query.ignore_excludes,
-                    &stopped,
-                ))
-            };
+    for scope in &scopes {
+        let root = &scope.root;
+        let paths: Box<dyn Iterator<Item = PathBuf> + Send + '_> = if scope.open || query.only_open
+        {
+            let mut open = buffers
+                .keys()
+                .filter(|path| {
+                    project.folder(path) == scope.folder
+                        && path.starts_with(root)
+                        && !(scope.open && walked(path))
+                })
+                .filter(|path| {
+                    if scope.open {
+                        return true;
+                    }
+                    let rules = &exclusions.folder(root).search;
+                    query.ignore_excludes
+                        || path.strip_prefix(root).is_ok_and(|rel| {
+                            rules.excepted(rel) || !rules.excluded_with_parents(root, path)
+                        })
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            open.sort();
+            Box::new(open.into_iter())
+        } else {
+            Box::new(search_files(
+                project,
+                exclusions,
+                root,
+                query.ignore_excludes,
+                &stopped,
+            ))
+        };
         let paths = paths.filter(|path| {
             // Rerunning a saved search must never recursively include its own results.
-            options.and_then(|o| o.path.as_ref()) != Some(path)
-                && (include.empty || include.names(path))
-                && !exclude.names(path)
+            options.and_then(|o| o.path.as_ref()) != Some(path) && scope.has(path)
         });
         // Walking stays on one thread at a time, reading and matching do not.
         let paths = Mutex::new(paths.enumerate());
@@ -1173,9 +991,12 @@ mod tests {
                 character: 2
             }
         );
-        assert_eq!(found.hits[0].replacement.as_deref(), Some("1_a$\na1\n😀"));
+        assert_eq!(
+            found.hits[0].replacement.as_deref(),
+            Some("1_${key}$\na1\n😀")
+        );
         let edits = changes(&found.hits, &Buffers::new()).unwrap();
-        assert_eq!(edits[0].text, "👋 1_a$\na1\n😀\n2_a$\na2\n😀!");
+        assert_eq!(edits[0].text, "👋 1_${key}$\na1\n😀\n2_${key}$\na2\n😀!");
         query.term = "^".into();
         query.replace = Some("> ".into());
         let edits = changes(&run(root, &query).hits, &Buffers::new()).unwrap();
@@ -1389,16 +1210,19 @@ mod tests {
         };
         assert_eq!(files(&both, "", ""), "baedc");
         assert_eq!(files(&both, "./app", ""), "ba");
-        assert_eq!(files(&both, "./web/src, ./app/lib", ""), "bc");
+        assert_eq!(files(&both, "./app, c", ""), "");
+        assert_eq!(files(&both, "./web/src, ./app/lib", ""), "cb");
         assert_eq!(files(&both, "", "./app/src"), "bedc");
         assert_eq!(files(&both, "src", ""), "ac");
-        // Without a root of that name, it is a folder in each root.
-        assert_eq!(files(&both, "./src", ""), "ac");
         assert_eq!(files(&one, "./app", ""), "d");
         assert_eq!(files(&one, ".", ""), files(&one, "", ""));
         let path = |name: &str| base.join(name).to_string_lossy().into_owned();
         assert_eq!(files(&both, &path("web/src"), ""), "c");
         assert_eq!(files(&both, &path(""), ""), "baedc");
+        // Places outside of the workspace count too, and so does `../`.
+        assert_eq!(files(&one, "../app/src", ""), "a");
+        assert_eq!(files(&one, "..", "src"), "bed");
+        assert_eq!(files(&one, &path("app"), "a"), "b");
         assert_eq!(files(&both, &path("web"), &path("web/app")), "ec");
         assert_eq!(files(&both, &path("other"), ""), "");
         // The patterns that commands write find what they name.
@@ -1477,10 +1301,10 @@ mod tests {
                 .hits
                 .is_empty()
         );
-        for template in ["$1", "${unknown}", "${5}"] {
-            query.replace = Some(template.into());
-            assert!(find(root.path(), &query, &Buffers::new(), || false).is_err());
-        }
+        query.replace = Some("${unknown} $5".into());
+        let found = find(root.path(), &query, &Buffers::new(), || false).unwrap();
+        let text = found.hits[0].replacement.as_deref();
+        assert_eq!(text, Some("${unknown} $5"));
         query.replace = None;
         query.include = "[".into();
         assert!(find(root.path(), &query, &Buffers::new(), || false).is_err());
@@ -1489,10 +1313,11 @@ mod tests {
         assert!(find(root.path(), &query, &Buffers::new(), || false).is_err());
         let re = Regex::new(".*").unwrap();
         assert!(
-            expand(
-                "$&$&",
-                Some(&re),
+            replace::replacement(
+                "$0$0",
+                Some(&[]),
                 &re.captures("abc").unwrap(),
+                false,
                 &AtomicUsize::new(5)
             )
             .is_err()

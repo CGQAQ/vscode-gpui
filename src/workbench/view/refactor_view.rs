@@ -314,7 +314,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let file = &live.model.files[ix];
         let shown = |place: &host::refactor::Place| match &place.path {
-            Some(path) => self.workspace.project.relative(path).display().to_string(),
+            Some(path) => self.workspace.project.label(path),
             None => place.uri.clone(),
         };
         let operation = live.model.operation(category, ix);

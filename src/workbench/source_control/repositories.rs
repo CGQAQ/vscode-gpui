@@ -3,7 +3,10 @@
 //! someone chooses another one.
 use super::*;
 use crate::workbench::locale::NativeMenu;
-use crate::workspace::tree::{NameKey, name_key};
+use crate::workspace::{
+    Project,
+    tree::{NameKey, file_key, path_key},
+};
 use changes::parts;
 pub(in crate::workbench) use repository::discovery::Kind;
 use repository::discovery::Place;
@@ -73,45 +76,34 @@ fn sort(repos: &mut [Repo], order: Order) {
     let path = |repo: &Repo| -> Option<Vec<NameKey>> { repo.root.as_deref().map(parts) };
     match order {
         Order::DiscoveryTime => {}
-        Order::Name => repos.sort_by_cached_key(|repo| (name_key(&repo.name), path(repo))),
-        Order::Path => repos.sort_by_cached_key(|repo| (path(repo), name_key(&repo.name))),
+        Order::Name => repos.sort_by_cached_key(|repo| {
+            let path = repo.root.as_deref().map(path_key);
+            (file_key(&repo.name), path)
+        }),
+        Order::Path => repos.sort_by_cached_key(|repo| (path(repo), file_key(&repo.name))),
     }
 }
 
-/// The end of a path, as long as it takes to tell it from the others.
-fn shorten(path: &Path, others: &[&Path]) -> String {
-    let names: Vec<_> = path.iter().collect();
-    let ends_same = |count: usize| {
-        let end: PathBuf = names[names.len() - count..].iter().collect();
-        others.iter().any(|other| other.ends_with(&end))
-    };
-    let count = (1..names.len()).find(|count| !ends_same(*count));
-    let Some(count) = count.filter(|count| count + 1 < names.len()) else {
-        return path.to_string_lossy().into_owned();
-    };
-    let end: PathBuf = names[names.len() - count..].iter().collect();
-    format!("…{}{}", std::path::MAIN_SEPARATOR, end.display())
-}
-
-fn add_notes(repos: &mut [Repo]) {
-    let all: Vec<_> = repos
-        .iter()
+/// Repositories of the same name say in which folder they are.
+fn add_notes(repos: &mut [Repo], project: &Project) {
+    let all: Vec<_> = (repos.iter())
         .filter_map(|repo| Some((repo.name.clone(), repo.root.clone()?)))
         .collect();
     for repo in repos {
         let Some(root) = &repo.root else { continue };
-        let same_root = all.iter().filter(|(_, other)| other == root).count() > 1;
-        let others = all
-            .iter()
-            .filter(|(name, other)| *name == repo.name && other != root);
-        let others: Vec<_> = others.filter_map(|(_, other)| other.parent()).collect();
-        repo.note = if same_root {
-            repo.label.clone()
-        } else if others.is_empty() {
-            String::new()
-        } else {
-            shorten(root.parent().unwrap_or(root), &others)
-        };
+        if all.iter().filter(|(_, other)| other == root).count() > 1 {
+            repo.note = repo.label.clone();
+            continue;
+        }
+        let same = all.iter().filter(|(name, _)| *name == repo.name);
+        let same: Vec<_> = same.map(|(_, root)| root).collect();
+        if same.len() > 1 {
+            let folders = same.iter().map(|root| root.parent().unwrap_or(root));
+            let folders: Vec<_> = folders.map(|folder| project.label(folder)).collect();
+            let notes = workspace::shorten(&folders, std::path::MAIN_SEPARATOR_STR);
+            let own = same.iter().zip(notes).find(|(other, _)| **other == root);
+            repo.note = own.map(|(_, note)| note).unwrap_or_default();
+        }
     }
 }
 
@@ -301,7 +293,7 @@ impl Workbench {
         }
         sort(&mut repos, self.repository_order());
         let mut repos = nest(repos);
-        add_notes(&mut repos);
+        add_notes(&mut repos, &self.workspace.project);
         repos
     }
 
@@ -637,13 +629,9 @@ mod tests {
             repo(5, "one", None),
         ];
         repos[3].label = "Other".into();
-        add_notes(&mut repos);
+        add_notes(&mut repos, &Project::empty("a1".into()));
         let notes: Vec<_> = repos.iter().map(|repo| repo.note.as_str()).collect();
         assert_eq!(notes, ["/a", "/b", "Git", "Other", "", ""]);
-        let short = |path, other| shorten(Path::new(path), &[Path::new(other)]).replace('\\', "/");
-        assert_eq!(short("/work/one", "/work/two"), "…/one");
-        assert_eq!(short("/work/one/src", "/work/two/src"), "…/one/src");
-        assert_eq!(short("/one/src", "/two/src"), "/one/src");
         assert_eq!(
             repos[3].title(),
             format!("Other: {}", Path::new("/a/api").display())

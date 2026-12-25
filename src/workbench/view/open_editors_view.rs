@@ -215,9 +215,8 @@ impl Workbench {
                 let folder = tab
                     .path()
                     .and_then(Path::parent)
-                    .map(|folder| self.workspace.project.relative(folder))
-                    .map(|folder| folder.to_string_lossy().into_owned())
-                    .filter(|folder| !folder.is_empty() && folder != ".");
+                    .map(|folder| self.workspace.project.label(folder))
+                    .filter(|folder| !folder.is_empty());
                 let tip = tab.path().map(|path| self.path_tip(path));
                 let slot = self
                     .groups

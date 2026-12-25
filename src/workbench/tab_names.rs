@@ -1,11 +1,11 @@
 //! What an editor is called in its tab: a rule from the settings, the first
 //! line of an untitled document, or the name of the file.
 use super::*;
-use globset::{GlobBuilder, GlobMatcher};
+use crate::glob::Glob;
 use settings::Settings;
 
 struct Rule {
-    glob: GlobMatcher,
+    glob: Glob,
     absolute: bool,
     template: String,
 }
@@ -51,18 +51,12 @@ impl Names {
                 if !useful || pattern.len() > 4096 || template.len() > 4096 {
                     continue;
                 }
-                let glob = GlobBuilder::new(&pattern)
-                    .literal_separator(true)
-                    .case_insensitive(true)
-                    .build();
-                if let Ok(glob) = glob {
-                    let rule = Rule {
-                        glob: glob.compile_matcher(),
-                        absolute: pattern.starts_with('/') || Path::new(&pattern).is_absolute(),
-                        template: template.to_owned(),
-                    };
-                    rules.push((weight(&pattern), rule));
-                }
+                let rule = Rule {
+                    glob: Glob::new(&pattern, true),
+                    absolute: pattern.starts_with('/') || Path::new(&pattern).is_absolute(),
+                    template: template.to_owned(),
+                };
+                rules.push((weight(&pattern), rule));
             }
         }
         rules.sort_by_key(|(weight, _)| std::cmp::Reverse(*weight));
@@ -89,7 +83,7 @@ impl Names {
         self.rules.iter().find_map(|rule| {
             let target = if rule.absolute { &absolute } else { &relative };
             let found = rule.glob.is_match(target)
-                || (cfg!(windows) && rule.absolute && rule.glob.is_match(format!("/{target}")));
+                || (cfg!(windows) && rule.absolute && rule.glob.is_match(&format!("/{target}")));
             let folders = target.trim_start_matches('/').rsplit_once('/');
             let folders = folders.map_or("", |(folders, _)| folders);
             found.then(|| fill(&rule.template, &name, folders))

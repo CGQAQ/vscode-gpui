@@ -301,9 +301,8 @@ impl Workbench {
             None => "some disabled",
         };
         let count = roles::counted(points.len(), "breakpoint");
-        let relative = self.workspace.project.relative(path);
-        let folder = relative.parent().unwrap_or(Path::new("")).to_string_lossy();
-        roles::words([&*name(path), &*count, state, &*folder])
+        let folder = path.parent().map(|dir| self.workspace.project.label(dir));
+        roles::words([&*name(path), &*count, state, &*folder.unwrap_or_default()])
     }
 
     /// The row above the breakpoints of a file.
@@ -313,10 +312,9 @@ impl Workbench {
         let is_chosen = (self.debug.list.chosen.as_ref())
             .is_some_and(|row| matches!(row, Row::File(other) if other == path));
         let state = tree::state(&self.debug.points_in(path));
-        let relative = self.workspace.project.relative(path).display().to_string();
-        let folder = (Path::new(&relative).parent())
-            .map(|parent| parent.display().to_string())
-            .unwrap_or_default();
+        let relative = self.workspace.project.label(path);
+        let folder = path.parent().map(|dir| self.workspace.project.label(dir));
+        let folder = folder.unwrap_or_default();
         let (switched, removed) = (Row::File(path.to_owned()), Row::File(path.to_owned()));
         let glyph = match is_open {
             true => icons::CHEVRON_DOWN,

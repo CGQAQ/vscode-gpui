@@ -718,8 +718,8 @@ impl Workbench {
             }
             Picker::CompareFile(_) => {
                 for (i, file) in self.quick_files.iter().enumerate() {
-                    let relative = self.workspace.project.relative(&file.path);
-                    add(i, &name(&file.path), &relative.to_string_lossy());
+                    let label = self.workspace.project.label(&file.path);
+                    add(i, &name(&file.path), &label);
                     if query.is_empty() && i >= 199 {
                         break;
                     }
@@ -776,9 +776,9 @@ impl Workbench {
             }
             Picker::Locations { targets, .. } => {
                 for (i, t) in targets.iter().enumerate() {
-                    let relative = self.workspace.project.relative(self.text_file(&t.path));
+                    let label = self.workspace.project.label(self.text_file(&t.path));
                     let display = self.spot_name(&t.path, t.start);
-                    add(i, &display, &relative.to_string_lossy());
+                    add(i, &display, &label);
                 }
             }
             _ => {}

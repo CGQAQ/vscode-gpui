@@ -2,10 +2,14 @@
 //! full workspace in background tasks with their own ignore rules.
 
 pub mod beside;
+#[cfg(test)]
+mod conform;
 mod excludes;
 pub mod kept;
+mod labels;
 pub mod names;
 pub use excludes::{Excludes, PathGlobs};
+pub use labels::{full_label, shorten};
 pub mod operations;
 mod project;
 pub mod resource;

@@ -118,19 +118,6 @@ impl Actions {
     }
 }
 
-impl Folder {
-    /// The text after the name of a file in `folder`.
-    pub(super) fn label(self, folder: &Path, relative: &Path, ambiguous: bool) -> Option<String> {
-        let path = match self {
-            Self::Ambiguous if !ambiguous => return None,
-            Self::Name => return folder.file_name().map(|s| s.to_string_lossy().into()),
-            Self::Ambiguous | Self::Relative => relative,
-            Self::Absolute => folder,
-        };
-        Some(path.to_string_lossy().into_owned()).filter(|text| !text.is_empty())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,19 +165,5 @@ mod tests {
         assert_eq!(read(json!("default"), "none"), Actions::Title);
         assert_eq!(read(json!("titleBar"), "single"), Actions::Title);
         assert_eq!(read(json!("hidden"), "none"), Actions::Hidden);
-    }
-
-    #[test]
-    fn folders_follow_the_label_format() {
-        let folder = Path::new("/work/app/src");
-        let relative = Path::new("app/src");
-        let label = |format: Folder, same| format.label(folder, relative, same);
-        assert_eq!(label(Folder::Ambiguous, false), None);
-        assert_eq!(label(Folder::Ambiguous, true).unwrap(), "app/src");
-        assert_eq!(label(Folder::Name, false).unwrap(), "src");
-        assert_eq!(label(Folder::Relative, false).unwrap(), "app/src");
-        assert_eq!(label(Folder::Absolute, false).unwrap(), "/work/app/src");
-        // A file directly in the workspace has no relative folder to show.
-        assert_eq!(Folder::Relative.label(folder, Path::new(""), true), None);
     }
 }

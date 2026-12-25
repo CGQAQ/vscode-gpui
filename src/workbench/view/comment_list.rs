@@ -196,8 +196,8 @@ impl Workbench {
         let name = comment_threads::file_name(thread);
         let path = thread.path.clone().unwrap_or_else(|| name.clone().into());
         let folder = (thread.path.as_deref())
-            .map(|path| self.workspace.project.relative(path))
-            .and_then(|path| Some(path.parent()?.to_string_lossy().into_owned()));
+            .and_then(Path::parent)
+            .map(|folder| self.workspace.project.label(folder));
         let tip = match &thread.path {
             Some(path) => crate::remote::label(path),
             None => thread.uri.clone(),

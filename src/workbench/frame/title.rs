@@ -29,13 +29,12 @@ pub(in crate::workbench) fn fill(
     let mut inside = false;
     for c in template.chars() {
         match c {
-            '$' => {
+            _ if c == '$' || c == '{' && inside => {
                 if !text.is_empty() {
                     parts.push(Part::Text(std::mem::take(&mut text)));
                 }
                 inside = true;
             }
-            '{' if inside => text.clear(),
             '}' if inside => {
                 let name = std::mem::take(&mut text);
                 if name == "separator" {
@@ -81,8 +80,8 @@ impl Workbench {
             Some(path) => project.folder(path),
             None => None,
         };
-        let full = |path: Option<&Path>| path.map(crate::remote::label).unwrap_or_default();
-        let near = |path: &Path| project.relative(path).display().to_string();
+        let full = |path: Option<&Path>| path.map(workspace::full_label).unwrap_or_default();
+        let near = |path: &Path| project.label(path);
         match name {
             "activeEditorShort" if tab.is_some() => self.tab_name(ix),
             "activeEditorMedium" => match (path, tab) {
@@ -219,6 +218,7 @@ mod tests {
             ("plain", "plain"),
             ("$rootName}", "demo"),
             ("open ${rootName", "open "),
+            ("costs $5 {a}", "costs 5 "),
         ] {
             assert_eq!(fill(template), title, "{template}");
         }

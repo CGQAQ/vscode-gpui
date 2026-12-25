@@ -7,7 +7,7 @@ use groups::{CHANGES, MERGE, STAGED, UNTRACKED, Untracked};
 use messages::Messages;
 use repositories::Id;
 pub(in crate::workbench) use rows::{Item, Key, Row};
-pub(super) use rows::{Look, Mode, Sort, by_path, parts, rows};
+pub(super) use rows::{Look, Mode, Sort, parts, rows};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use together::beside_fields;

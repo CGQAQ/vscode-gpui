@@ -2,7 +2,7 @@
 //! this session wins over the settings, and the settings win over file
 //! permissions.
 use super::*;
-use globset::GlobBuilder;
+use crate::glob::Glob;
 use serde_json::Map;
 
 pub(super) const SET: &str = "workbench.action.files.setActiveEditorReadonlyInSession";
@@ -45,33 +45,27 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-/// Patterns are relative to the workspace folder unless they are absolute.
-/// A file outside every folder is matched by its full path.
+/// Patterns are relative to the workspace folder. If one of them is absolute,
+/// they also count for the full path, as they do outside of every folder.
 fn matches(rules: &Map<String, Value>, folder: Option<&Path>, path: &Path) -> bool {
-    let relative = folder
-        .and_then(|folder| path.strip_prefix(folder).ok())
-        .unwrap_or(path);
-    rules
-        .iter()
-        .filter(|(_, enabled)| **enabled == true)
-        .any(|(key, _)| {
-            let key = if cfg!(windows) {
-                key.replace('\\', "/")
-            } else {
-                key.clone()
-            };
-            let target = if Path::new(&key).is_absolute() {
-                path
-            } else {
-                relative
-            };
-            key.len() <= 4096
-                && GlobBuilder::new(&key)
-                    .literal_separator(true)
-                    .case_insensitive(cfg!(any(windows, target_os = "macos")))
-                    .build()
-                    .is_ok_and(|glob| glob.compile_matcher().is_match(target))
-        })
+    let relative = folder.and_then(|folder| path.strip_prefix(folder).ok());
+    let rooted = |key: &String| key.starts_with('/') || Path::new(key).is_absolute();
+    let small = |mut text: String| {
+        if cfg!(windows) && text.as_bytes().get(1) == Some(&b':') {
+            text[..1].make_ascii_lowercase();
+        }
+        text
+    };
+    let name = |path: &Path| small(path.to_string_lossy().into_owned());
+    let mut targets = vec![name(relative.unwrap_or(path))];
+    if relative.is_some() && rules.keys().any(rooted) {
+        targets.push(name(path));
+    }
+    let enabled = rules.iter().filter(|(_, enabled)| **enabled == true);
+    enabled.map(|(key, _)| key).any(|key| {
+        let glob = Glob::new(&small(key.clone()), false);
+        targets.iter().any(|target| glob.is_match(target))
+    })
 }
 
 impl Workbench {

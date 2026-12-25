@@ -1,6 +1,6 @@
 //! What is in the folder of a file, for the lists of breadcrumbs. Folders
 //! open in place, and every file has a row of its own.
-use super::{Excludes, Project, tree::name_key};
+use super::{Excludes, Project, tree::file_key};
 use std::{
     collections::HashSet,
     fs,
@@ -84,7 +84,7 @@ fn list(project: &Project, excludes: &Excludes, folder: &Path) -> Vec<(PathBuf, 
         .collect();
     items.sort_by_cached_key(|(path, is_dir)| {
         let name = path.file_name().unwrap_or_default();
-        (!is_dir, name_key(&name.to_string_lossy()))
+        (!is_dir, file_key(&name.to_string_lossy()))
     });
     items
 }

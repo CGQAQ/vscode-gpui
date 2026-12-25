@@ -1,7 +1,6 @@
 //! The language of a file, by its name or its first line. Names, order and
 //! priorities are those of Code - OSS, whose own languages come with the app.
-use crate::pattern::Pattern;
-use globset::{GlobBuilder, GlobMatcher};
+use crate::{glob::Glob, pattern::Pattern};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::{
@@ -52,8 +51,8 @@ fn intern(id: &str) -> &'static str {
     kept
 }
 
-struct Glob {
-    matcher: GlobMatcher,
+struct FilePattern {
+    glob: Glob,
     /// Longer patterns say more about a file.
     len: usize,
     whole_path: bool,
@@ -64,24 +63,17 @@ struct Glob {
 struct Files {
     names: HashMap<String, &'static str>,
     endings: HashMap<String, &'static str>,
-    globs: Vec<Glob>,
+    patterns: Vec<FilePattern>,
 }
 
 impl Files {
     fn add_glob(&mut self, pattern: &str, id: &'static str) {
-        let glob = GlobBuilder::new(pattern)
-            .literal_separator(true)
-            .case_insensitive(true)
-            .backslash_escape(false)
-            .build();
-        if let Ok(glob) = glob {
-            self.globs.push(Glob {
-                matcher: glob.compile_matcher(),
-                len: pattern.len(),
-                whole_path: pattern.contains('/'),
-                id,
-            });
-        }
+        self.patterns.push(FilePattern {
+            glob: Glob::new(pattern, true),
+            len: pattern.len(),
+            whole_path: pattern.contains('/'),
+            id,
+        });
     }
 
     fn add(&mut self, language: &Language) {
@@ -103,16 +95,13 @@ impl Files {
         if let Some(id) = self.names.get(&name) {
             return Some(id);
         }
-        let hits = self.globs.iter().filter(|glob| {
-            let target = if glob.whole_path {
-                path
-            } else {
-                Path::new(&name)
-            };
-            glob.matcher.is_match(target)
+        let whole = path.to_string_lossy();
+        let hits = self.patterns.iter().filter(|pattern| {
+            let target = if pattern.whole_path { &*whole } else { &name };
+            pattern.glob.is_match(target)
         });
-        if let Some(glob) = hits.max_by_key(|glob| glob.len) {
-            return Some(glob.id);
+        if let Some(pattern) = hits.max_by_key(|pattern| pattern.len) {
+            return Some(pattern.id);
         }
         name.char_indices()
             .find_map(|(at, _)| self.endings.get(&name[at..]).copied())

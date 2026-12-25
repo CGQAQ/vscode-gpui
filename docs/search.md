@@ -2,9 +2,9 @@
 
 Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**. The settings below are also in Settings. Search for **Search** there. The open file alone has a [find box](find.md).
 
-Press **Ctrl+Shift+F** to find or **Ctrl+Shift+H** to replace. The search uses the selected text and starts while you type. It covers all folders of the workspace and unsaved text in open editors. In regular expressions, use `\n` for a line break and `$1` or `${name}` for a captured group.
+Press **Ctrl+Shift+F** to find or **Ctrl+Shift+H** to replace. The search uses the selected text and starts while you type. It covers all folders of the workspace and unsaved text in open editors. In regular expressions, use `\n` for a line break. In the replacement, `$1` stands for the first captured group and `$0` for the whole match. `\u$1` and `\U$1` make the first or all letters of a group large, `\l$1` and `\L$1` small.
 
-The **…** button under the fields shows two more, for files to include and exclude. Separate patterns with commas, for example `**/*.{ts,tsx}, *.js`. The button in the first one limits the search to open editors. The button in the second one turns [excluded and ignored files](../README.md#exclude-files-from-explorer-and-search) off and on.
+The **…** button under the fields shows two more, for files to include and exclude. Separate patterns with commas, for example `**/*.{ts,tsx}, *.js`. A name such as `src` counts at any depth, and `.js` means the same as `*.js`. `./src` is only the folder `src` at the top of the workspace. With several folders, begin with the name of one of them, as in `./web/src`. You can also name a place outside of the workspace, for example `../lib`, `~/notes` or a full path. The button in the first one limits the search to open editors. The button in the second one turns [excluded and ignored files](../README.md#exclude-files-from-explorer-and-search) off and on.
 
 | Key in a field | Action |
 | --- | --- |

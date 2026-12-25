@@ -344,9 +344,9 @@ impl Workbench {
                 count,
                 expanded,
             } => {
-                let path = self.workspace.project.relative(&self.problems[first].path);
+                let path = self.workspace.project.label(&self.problems[first].path);
                 let count = roles::counted(count, "problem");
-                line.says(roles::words([&*path.to_string_lossy(), &count]))
+                line.says(roles::words([&path, &count]))
                     .branch(0, Some(expanded))
             }
             problems::Row::Marker { index, open, .. } => line
@@ -378,12 +378,9 @@ impl Workbench {
         let generation = self.problem_view.generation;
         let colors = theme::palette(cx);
         let path = &self.problems[first].path;
-        let label = self.workspace.project.relative(self.text_file(path));
-        let directory = label
-            .parent()
-            .unwrap_or_else(|| Path::new(""))
-            .to_string_lossy()
-            .into_owned();
+        let folder = self.text_file(path).parent();
+        let directory = folder.map(|dir| self.workspace.project.label(dir));
+        let directory = directory.unwrap_or_default();
         let line = line
             .pl(px(8.))
             .child(
@@ -620,15 +617,14 @@ impl Workbench {
                 }
                 Column::File => {
                     let path = self.text_file(&problem.path);
-                    let label = self.workspace.project.relative(path);
-                    let label = label.with_file_name(self.text_name(&problem.path));
-                    cell.child(text(self.marked_text(&label.to_string_lossy())))
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .text_color(rgb(colors.dim))
-                                .child(position(problem.line, problem.character)),
-                        )
+                    let path = path.with_file_name(self.text_name(&problem.path));
+                    let label = self.workspace.project.label(&path);
+                    cell.child(text(self.marked_text(&label))).child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(rgb(colors.dim))
+                            .child(position(problem.line, problem.character)),
+                    )
                 }
                 Column::Source => {
                     let source = problem.source.as_deref().unwrap_or_default();

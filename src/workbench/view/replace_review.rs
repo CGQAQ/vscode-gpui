@@ -49,12 +49,9 @@ impl Workbench {
             };
             return roles::words([&*hit.text, &place, state]);
         }
-        let path = self.workspace.project.relative(&hit.path);
+        let path = self.workspace.project.label(&hit.path);
         let count = checked.iter().filter(|&&on| on).count();
-        roles::words([
-            path.display().to_string(),
-            format!("{count} of {} selected", range.len()),
-        ])
+        roles::words([path, format!("{count} of {} selected", range.len())])
     }
 
     pub(super) fn replacement_review(&self, review: &Review, cx: &mut Context<Self>) -> Div {
@@ -65,7 +62,7 @@ impl Workbench {
         let can_apply = review.can_apply() && !applying;
         let current = &review.files[review.current()];
         let path = &self.search.matches[current.start].path;
-        let path = self.workspace.project.relative(path).display().to_string();
+        let path = self.workspace.project.label(path);
         let actions = row()
             .px(px(14.))
             .h(px(40.))
@@ -214,12 +211,7 @@ impl Workbench {
                                         }
                                     }));
                                 if item.hit.is_none() {
-                                    let relative = app
-                                        .workspace
-                                        .project
-                                        .relative(&hit.path)
-                                        .display()
-                                        .to_string();
+                                    let relative = app.workspace.project.label(&hit.path);
                                     line = line
                                         .child(app.file_icons.file(
                                             &hit.path,

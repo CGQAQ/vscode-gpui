@@ -1,7 +1,7 @@
 //! Compile workspace-relative exclusion expressions once per settings change.
 //! User, workspace and folder values merge by glob key, including false values.
 use super::{Project, operations};
-use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
+use crate::glob::{Glob, Globs, is_closed, split};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{Map, Value};
 use std::{
@@ -93,8 +93,9 @@ impl PathGlobs {
 
 #[derive(Clone)]
 pub struct Excludes {
+    /// Folders with settings of their own.
     folders: Arc<HashMap<PathBuf, Arc<Folder>>>,
-    defaults: Arc<Folder>,
+    others: Arc<Folder>,
 }
 
 impl Default for Excludes {
@@ -103,7 +104,7 @@ impl Default for Excludes {
             std::sync::LazyLock::new(|| Arc::new(Folder::new(Config::merged([]))));
         Self {
             folders: Default::default(),
-            defaults: DEFAULTS.clone(),
+            others: DEFAULTS.clone(),
         }
     }
 }
@@ -126,7 +127,7 @@ impl Excludes {
             let name = key.strip_prefix("./").unwrap_or(key);
             name.strip_suffix("/**").unwrap_or(name)
         };
-        !name.split('/').any(|p| p == "..") && pattern(name).is_some()
+        !name.split('/').any(|p| p == "..") && is_closed(name) && pattern(name).is_some()
     }
 
     /// Keep one immutable snapshot for in-flight walks. Unrelated preferences
@@ -139,13 +140,18 @@ impl Excludes {
         folders: &[(PathBuf, Value)],
     ) -> bool {
         let mut next = HashMap::new();
+        let config = Config::merged([user, workspace]);
+        let changed = config != self.others.config;
+        if changed {
+            self.others = Arc::new(Folder::new(config));
+        }
         for root in &project.folders {
             let folder = folders
                 .iter()
                 .find(|(path, _)| *path == root.path)
                 .map(|(_, value)| value);
             let config = Config::merged([user, workspace].into_iter().chain(folder));
-            if config == self.defaults.config {
+            if config == self.others.config {
                 continue;
             }
             let compiled = self
@@ -160,7 +166,8 @@ impl Excludes {
                 .unwrap_or_else(|| Arc::new(Folder::new(config)));
             next.insert(root.path.clone(), compiled);
         }
-        if self.folders.len() == next.len()
+        if !changed
+            && self.folders.len() == next.len()
             && next.iter().all(|(path, value)| {
                 self.folders
                     .get(path)
@@ -184,11 +191,11 @@ impl Excludes {
     }
 
     pub fn same_snapshot(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.folders, &other.folders)
+        Arc::ptr_eq(&self.folders, &other.folders) && Arc::ptr_eq(&self.others, &other.others)
     }
 
     pub(super) fn folder(&self, root: &Path) -> &Arc<Folder> {
-        self.folders.get(root).unwrap_or(&self.defaults)
+        self.folders.get(root).unwrap_or(&self.others)
     }
 }
 
@@ -277,29 +284,46 @@ fn read_ignore(root: &Path, dir: &Path) -> Option<Gitignore> {
 }
 
 pub(super) struct Rules {
-    excluded: GlobSet,
+    excluded: Globs,
     when: Vec<Option<String>>,
-    exceptions: GlobSet,
-    parents: GlobSet,
+    exceptions: Globs,
+    parents: Globs,
     skipped: Vec<&'static str>,
 }
+
+const IGNORE_CASE: bool = cfg!(any(windows, target_os = "macos"));
 
 fn pattern(raw: &str) -> Option<Glob> {
     if raw.is_empty() || raw.len() > 4096 || Path::new(raw).has_root() {
         return None;
     }
-    GlobBuilder::new(raw)
-        .literal_separator(true)
-        .case_insensitive(cfg!(any(windows, target_os = "macos")))
-        .build()
-        .ok()
+    Some(Glob::new(raw, IGNORE_CASE)).filter(Glob::is_valid)
+}
+
+/// The folders above everything that an exception can name.
+fn parents(name: &str) -> Vec<String> {
+    let mut parents: Vec<String> = vec![];
+    let parts = split(name, '/');
+    for (ix, part) in parts.iter().enumerate() {
+        // A group of choices can go on for any number of folders.
+        let is_deep = part.contains('/') || part.contains("**") && part.contains('{');
+        let part = if is_deep { "**" } else { part };
+        let above = parents.last().map(|above| format!("{above}/{part}"));
+        if part == "**" || ix + 1 < parts.len() {
+            parents.push(above.unwrap_or_else(|| part.to_owned()));
+        }
+        if part == "**" {
+            break;
+        }
+    }
+    parents
 }
 
 impl Rules {
     fn new(settings: &Map<String, Value>) -> Self {
-        let mut excluded = GlobSetBuilder::new();
-        let mut exceptions = GlobSetBuilder::new();
-        let mut parents = GlobSetBuilder::new();
+        let mut excluded = vec![];
+        let mut exceptions = vec![];
+        let mut above = vec![];
         let mut when = vec![];
         let mut skipped = VCS.to_vec();
         for (key, value) in settings {
@@ -310,26 +334,18 @@ impl Rules {
                     continue;
                 }
                 let Some(glob) = pattern(name) else { continue };
-                exceptions.add(glob);
+                exceptions.push(glob);
                 skipped.retain(|folder| {
                     !name
                         .split(['/', '{', '}', ','])
                         .any(|part| part.eq_ignore_ascii_case(folder))
                 });
                 // A leading path to a re-included child must remain expandable.
-                for (end, _) in name.match_indices('/') {
-                    let prefix = &name[..end];
-                    if let Some(parent) = pattern(prefix) {
-                        parents.add(parent);
-                    }
-                    if prefix.split('/').next_back() == Some("**") {
-                        break;
-                    }
-                }
+                above.extend(parents(name).iter().filter_map(|name| pattern(name)));
                 continue;
             }
             let key = key.strip_prefix("./").unwrap_or(key);
-            let Some(glob) = pattern(key.strip_suffix("/**").unwrap_or(key)) else {
+            let Some(glob) = pattern(key) else {
                 continue;
             };
             let clause = match value {
@@ -339,14 +355,13 @@ impl Rules {
                 }
                 _ => continue,
             };
-            excluded.add(glob);
+            excluded.push(glob);
             when.push(clause);
         }
-        let build = |set: GlobSetBuilder| set.build().unwrap_or_else(|_| GlobSet::empty());
         Self {
-            excluded: build(excluded),
-            exceptions: build(exceptions),
-            parents: build(parents),
+            excluded: Globs::new(excluded, IGNORE_CASE),
+            exceptions: Globs::new(exceptions, IGNORE_CASE),
+            parents: Globs::new(above, IGNORE_CASE),
             when,
             skipped,
         }
@@ -367,11 +382,15 @@ impl Rules {
     pub fn excepted(&self, rel: &Path) -> bool {
         self.has_exceptions()
             && !self.protected(rel)
-            && rel.ancestors().any(|part| self.exceptions.is_match(part))
+            && (rel.ancestors())
+                .filter(|part| !part.as_os_str().is_empty())
+                .any(|part| self.exceptions.is_match(&part.to_string_lossy()))
     }
 
     pub fn can_descend(&self, rel: &Path) -> bool {
-        !self.parents.is_empty() && !self.protected(rel) && self.parents.is_match(rel)
+        !self.parents.is_empty()
+            && !self.protected(rel)
+            && self.parents.is_match(&rel.to_string_lossy())
     }
 
     pub fn excluded_with_parents(&self, root: &Path, path: &Path) -> bool {
@@ -384,7 +403,7 @@ impl Rules {
         let Ok(rel) = path.strip_prefix(root) else {
             return true;
         };
-        self.excluded.matches(rel).into_iter().any(|index| {
+        self.excluded.matches(&rel.to_string_lossy()).any(|index| {
             let Some(template) = &self.when[index] else {
                 return true;
             };

@@ -210,9 +210,18 @@ pub(super) async fn exercise(
             assert!(app.search_editor_mut(id).unwrap().rows.is_empty());
         })
         .unwrap();
+    // A file that is still open counts without its folder.
     wait_until!(view, cx, |app: &Workbench, _: &App| {
-        app.search.matches.len() == 1 &&
-        app.tabs.iter().filter(|tab| matches!(tab, Tab::Search(page) if page.search.matches.len() == 1 && page.search.matches[0].path == file)).count() == 2
+        let pages = app.tabs.iter().filter_map(|tab| match tab {
+            Tab::Search(page) => Some(&page.search.matches),
+            _ => None,
+        });
+        let mut counts: Vec<_> = pages
+            .filter(|found| found.first().is_some_and(|first| first.path == file))
+            .map(Vec::len)
+            .collect();
+        counts.sort();
+        app.search.matches.len() == 2 && counts == [1, 2]
     });
     command(cx, "close");
     command(cx, "reopenClosed");

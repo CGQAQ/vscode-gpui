@@ -1,5 +1,5 @@
 //! The row of tabs above a group and the buttons beside it.
-use super::tab_style::{Actions, Sizing, Style};
+use super::tab_style::{Actions, Folder, Sizing, Style};
 use super::terminal_drag::TerminalDrag;
 use super::title_scroll::Row;
 use super::*;
@@ -61,24 +61,6 @@ impl Workbench {
         Style::read(|key| self.settings.get(key, "").clone())
     }
 
-    /// The text after the name of a tab.
-    fn tab_folder(&self, ix: usize, style: &Style, ambiguous: bool) -> Option<String> {
-        let tab = &self.tabs[ix];
-        match tab {
-            Tab::Virtual(doc) => doc
-                .description
-                .clone()
-                .filter(|text| ambiguous && !text.is_empty()),
-            _ => match tab.path().and_then(Path::parent) {
-                Some(folder) => {
-                    let relative = self.workspace.project.relative(folder);
-                    style.folder.label(folder, &relative, ambiguous)
-                }
-                None => Some(tab.title().to_owned()).filter(|title| *title != self.tab_name(ix)),
-            },
-        }
-    }
-
     pub(super) fn tabs_view(
         &self,
         group: usize,
@@ -92,25 +74,19 @@ impl Workbench {
         let focused = self.groups.focused() == group;
         let slots = self.groups.indices(group);
         let pinned = self.groups.pinned_count(group);
-        let mut counts = std::collections::HashMap::new();
-        if !single {
-            for &ix in slots {
-                let tab = &self.tabs[ix];
-                if tab.path().is_some() || matches!(tab, Tab::Virtual(_)) {
-                    *counts.entry(self.tab_name(ix)).or_insert(0) += 1;
-                }
-            }
-        }
+        let notes = match single && style.folder == Folder::Ambiguous {
+            true => vec![None; slots.len()],
+            false => self.tab_notes(slots, style.folder),
+        };
         let place = |slot: usize| {
             let ix = slots[slot];
-            let same = counts.get(&self.tab_name(ix)).is_some_and(|n| *n > 1);
             Place {
                 group,
                 slot,
                 ix,
                 single,
                 pinned: slot < pinned,
-                folder: self.tab_folder(ix, &style, same),
+                folder: notes[slot].clone(),
             }
         };
         let strip = |id: &'static str, slots: std::ops::Range<usize>, cx: &mut Context<Self>| {

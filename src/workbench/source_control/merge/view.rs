@@ -369,8 +369,7 @@ impl Workbench {
         let layout = merge.layout;
         let side = |d: Div| d.border_l_1().border_color(rgb(colors.border));
         let below = |d: Div| d.border_t_1().border_color(rgb(colors.border));
-        let path = self.workspace.project.relative(merge.review.path());
-        let path = path.to_string_lossy().into_owned();
+        let path = self.workspace.project.label(merge.review.path());
         let complete = merge.has_choice().then(|| {
             let title = if merge.deleting() {
                 "Confirm Deletion…"

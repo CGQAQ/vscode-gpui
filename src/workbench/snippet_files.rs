@@ -331,7 +331,7 @@ impl Workbench {
                 let data = jsonc::read(path, Value::Null).unwrap_or_default();
                 let mut detail = scopes(&data, &known);
                 if twice(path) {
-                    detail += &format!(" · ({source}) {}", project.relative(path).display());
+                    detail += &format!(" · ({source}) {}", project.label(path));
                 }
                 Entry::new(file_name(path), detail, Target::Open(path.clone()))
             })
