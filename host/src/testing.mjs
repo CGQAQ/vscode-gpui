@@ -100,8 +100,8 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
   // is open now.
   function turn({ expanded, nodes }, id, all) {
     const open = !expanded.has(id);
-    const parents = new Set(all && [...nodes.keys()].map(TestId.parentId));
-    const inside = [...nodes].filter(([key, node]) => all && TestId.isChild(id, key) && (node.expand || parents.has(key)));
+    const parents = new Set([...nodes.keys()].map(TestId.parentId));
+    const inside = all ? [...nodes].filter(([key, node]) => TestId.isChild(id, key) && (node.expand || parents.has(key))) : [];
     for (const key of [id, ...inside.map(([key]) => key)]) expanded[open ? 'add' : 'delete'](key);
     return open;
   }

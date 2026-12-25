@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.731.0
+
+A click on a file, suite or test in the Testing view opens and closes its row again. Since 0.719.0 only the keyboard and the menus did. With Alt, the rows inside follow.
+
 ## 0.730.0
 
 A new worktree can get more than the files that Git knows. List ignored files such as `.env` in `git.worktreeIncludeFiles` and it gets copies of them. List ignored folders such as `node_modules/` in `git.worktreeSymlinkFolders` and it shares them with the repository instead of having its own. Both take the patterns of a `.gitignore` file, and both are empty until you set them.

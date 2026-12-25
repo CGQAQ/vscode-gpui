@@ -55,6 +55,19 @@ test('tests have an order, and can be a list', async t => {
   await h.stop();
 });
 
+test('a click on a row opens it and closes it again', async t => {
+  const { send, until, labels, id, h } = await setup(t);
+  // The window says with each click whether the rows inside open too.
+  const click = all => send('toggle', id('math'), [{ all }]);
+  click(false);
+  await until(s => labels(s).join() === 'Math,adds numbers,divides numbers,Text');
+  click(false);
+  await until(s => labels(s).join() === 'Math,Text');
+  click(true);
+  await until(s => labels(s).join() === 'Math,adds numbers,divides numbers,Text');
+  await h.stop();
+});
+
 test('hidden tests are neither shown nor run', async t => {
   const { send, until, labels, id, h } = await setup(t);
   send('hide', id('math', 'divides'));
