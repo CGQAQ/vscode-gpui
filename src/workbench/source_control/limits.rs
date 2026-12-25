@@ -58,6 +58,7 @@ impl Workbench {
             most: number("statusLimit").unwrap_or(usual.most),
             similarity: number("similarityThreshold")
                 .map_or(usual.similarity, |percent| percent.min(100) as u8),
+            submodules: self.git_setting_in(root, "ignoreSubmodules") != &json!(true),
         }
     }
 

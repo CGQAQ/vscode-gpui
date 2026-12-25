@@ -6,7 +6,7 @@ Many settings only count in a trusted folder in VS Code. Here no setting of a fo
 
 | Code OSS 1.150.0 | Settings | Not on the page | Default | Values | Type | Scope | Limits | Only here | On purpose |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| | 1135 | 3 | 0 | 3 | 1 | 0 | 0 | 0 | 84 |
+| | 1141 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 85 |
 
 ## Not on the page
 
@@ -14,7 +14,6 @@ The page has no row for it.
 
 - `git.worktreeIncludeFiles`: `[]`
 - `git.worktreeSymlinkFolders`: `[]`
-- `git.ignoreSubmodules`: `false`
 
 ## Default
 
@@ -24,15 +23,11 @@ It starts with another value.
 
 VS Code has more values, or other ones.
 
-- `editor.cursorBlinking`: missing `["smooth","phase","expand"]`
-- `terminal.integrated.focusAfterRun`: missing `["accessible-buffer"]`
 - `workbench.browser.newTabPlacement`: missing `["window"]`
 
 ## Type
 
 The page takes another type of value.
-
-- `workbench.editor.languageDetectionHints`: no field for `["notebookEditors"]`
 
 ## Scope
 
@@ -67,8 +62,10 @@ VS Code does not register it while it starts.
 - `workbench.iconTheme`, `workbench.productIconTheme`, `terminal.integrated.tabs.defaultIcon` (values): The page has a list of its own for it, or takes the name as a text.
 - `editor.wrappingIndent` (values): The library that breaks lines knows only `none` and `same`.
 - `workbench.fontAliasing` (values): GPUI draws letters with colored or with grey edges, never without smooth ones.
+- `remote.autoForwardPortsFallback` (type): It counts ports, and half a port would do nothing.
+- `remote.autoForwardPortsFallback` (limits): No computer has fewer or more ports.
 - `workbench.browser.userAgent` (default): VS Code writes down the name of its own browser. Here an empty field stands for that of the system’s web view.
-- `workbench.editor.languageDetectionHints` (default): Cells of notebooks have no hint for their language yet.
+- `workbench.editor.languageDetectionHints` (default, type): Cells of notebooks have no hint for their language yet.
 - `workbench.browser.dataStorage` (values): The other value is for agents.
 - `editor.indentSize`, `editor.fontWeight`, `editor.fontLigatures`, `editor.fontVariations`, `editor.rulers`, `terminal.integrated.fontWeight`, `terminal.integrated.fontWeightBold`, `diffEditor.hideOriginalLineNumbers`, `terminal.integrated.defaultProfile.*` (type): The page offers the usual values, and the file takes all others too.
 - `notebook.editorOptionsCustomizations`, `testing.coverageBarThresholds` (type): VS Code says it with a list of parts or not at all. The value is the same.

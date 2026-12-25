@@ -126,7 +126,7 @@ impl Workbench {
             return;
         }
         let root = editor.partial.as_ref().map(|review| review.root.clone());
-        if !root.is_some_and(|root| self.enter_around(&root, w, cx)) {
+        if !root.is_some_and(|root| self.enter_root(&root, w, cx)) {
             return;
         }
         let Some(Tab::Diff(editor, _)) = self.front_tab() else {

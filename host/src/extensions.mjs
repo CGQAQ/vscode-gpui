@@ -812,7 +812,7 @@ export async function setup(workspace, roots, report, mode) {
     'git.enabled': true, 'git.path': null, 'git.autorefresh': true, 'git.decorations.enabled': true,
     'git.defaultBranchName': 'main', 'git.defaultCloneDirectory': null, 'git.openAfterClone': 'prompt',
     'git.autoRepositoryDetection': true, 'git.repositoryScanMaxDepth': 1, 'git.repositoryScanIgnoredFolders': ['node_modules'],
-    'git.scanRepositories': [], 'git.ignoredRepositories': [], 'git.detectSubmodules': true, 'git.detectSubmodulesLimit': 10,
+    'git.scanRepositories': [], 'git.ignoredRepositories': [], 'git.detectSubmodules': true, 'git.detectSubmodulesLimit': 10, 'git.ignoreSubmodules': false,
     'git.detectWorktrees': false, 'git.detectWorktreesLimit': 50, 'git.openRepositoryInParentFolders': 'prompt',
     'git.useEditorAsCommitInput': true, 'git.verboseCommit': false, 'git.useIntegratedAskPass': true,
     'git.terminalAuthentication': true, 'git.terminalGitEditor': false,

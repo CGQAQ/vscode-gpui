@@ -111,6 +111,7 @@ If you install another extension with the ID `vscode.git`, extensions use that o
 | `git.defaultCloneDirectory` | `null` | The folder that a clone offers first. `~` is your home folder. |
 | `git.statusLimit` | `10000` | How many changes the list can have. `0` has no limit. |
 | `git.ignoreLimitWarning` | `false` | Says nothing if there are more |
+| `git.ignoreSubmodules` | `false` | Leaves [submodules](repositories.md#changes-of-submodules) out of the changes of the repository around them |
 | `git.similarityThreshold` | `50` | How much of a file has to stay the same, in percent, to be a renamed one |
 | `git.optimisticUpdate` | `true` | Changes the list right after a command, before Git has read all files again |
 | `git.showProgress` | `true` | Shows a moving line above the changes while Git works |

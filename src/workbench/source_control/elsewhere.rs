@@ -17,7 +17,7 @@ pub(in crate::workbench) const COMPARE: &str = "git.compareWithWorkspace";
 impl Workbench {
     /// The same file in the folder that this worktree was made from.
     fn file_in_main(&self, path: &Path) -> Option<PathBuf> {
-        let place = &self.repositories.around(path)?.place;
+        let place = &self.repositories.holder(path)?.place;
         let main = place.parent.as_ref()?;
         let relative = path.strip_prefix(&place.root).ok()?;
         (place.kind == Kind::Worktree).then(|| main.join(relative))

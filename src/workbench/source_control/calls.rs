@@ -132,7 +132,11 @@ impl Workbench {
             return true;
         }
         if let Some(path) = path {
-            let Some(own) = self.repositories.around(path).map(|known| known.id) else {
+            let own = match staging::handles(id) || files::handles(id) {
+                true => self.repositories.holder(path),
+                false => self.repositories.around(path),
+            };
+            let Some(own) = own.map(|known| known.id) else {
                 return false;
             };
             if self.repositories.shown != Some(own) {

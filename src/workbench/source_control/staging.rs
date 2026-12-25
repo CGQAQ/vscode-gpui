@@ -314,8 +314,14 @@ impl Flow {
                 }
             }
         })?;
-        let tracked = paths(&tracked);
-        self.git(move |git| git.restore(&tracked)).await?;
+        let (submodules, tracked): (Vec<_>, Vec<_>) =
+            tracked.into_iter().partition(Change::is_submodule);
+        let (submodules, tracked) = (paths(&submodules), paths(&tracked));
+        self.git(move |git| {
+            git.restore(&tracked)?;
+            git.restore_submodules(&submodules)
+        })
+        .await?;
         self.foresee(|git| git.foresee(Move::Discard, &done))?;
         self.close_diffs(&[], &done)
     }

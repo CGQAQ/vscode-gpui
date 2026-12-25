@@ -36,6 +36,7 @@ impl Change {
     pub(in crate::workbench) fn partial_review(&self, root: &Path) -> Result<PartialReview> {
         ensure!(
             !self.conflict
+                && !self.is_submodule()
                 && self.status == "M"
                 && self.index.is_some()
                 && (!self.staged || self.head.is_some()),
@@ -56,6 +57,7 @@ impl Change {
         let reading = Reading {
             most: 0,
             similarity,
+            submodules: false,
         };
         let status = Repository::status(repo, &scope, reading)?;
         ensure!(status.changes.contains(self), STALE);

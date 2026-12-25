@@ -305,8 +305,8 @@ impl Flow {
         Ok(())
     }
 
-    /// Submodules and files around the open folder are not in the list, but
-    /// Git commits all that is staged.
+    /// Files around the open folder are not in the list, and maybe submodules,
+    /// but Git commits all that is staged.
     async fn check_hidden(&mut self, changes: &[Change]) -> Step {
         let known: BTreeSet<_> = changes.iter().map(|change| change.path.clone()).collect();
         let staged = self.git(|git| git.staged_paths()).await?;
@@ -324,9 +324,12 @@ impl Flow {
             ),
             count => format!("{count} more files are staged, but the list does not show them."),
         };
-        let text = format!(
-            "{text}\n\nThey can be submodules, or files outside the open folder. Would you like to commit them as well?"
-        );
+        let hides_submodules = self.is_on("ignoreSubmodules")?;
+        let kinds = match hides_submodules {
+            true => "submodules, or files outside the open folder",
+            false => "files outside the open folder",
+        };
+        let text = format!("{text}\n\nThey can be {kinds}. Would you like to commit them as well?");
         self.ask(&text, &["Commit Anyway"]).await.map(|_| ())
     }
 

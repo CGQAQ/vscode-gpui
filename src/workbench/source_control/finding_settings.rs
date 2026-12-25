@@ -84,6 +84,11 @@ pub(super) fn preferences() -> impl Iterator<Item = Preference> {
             10,
         ),
         switch(
+            "ignoreSubmodules",
+            "Ignore Submodules",
+            "Leave submodules out of the changes of the repository around them.",
+        ),
+        switch(
             "detectWorktrees",
             "Detect Worktrees",
             "Open the other worktrees of a repository too.",

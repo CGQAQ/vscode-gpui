@@ -8,6 +8,8 @@ pub(in crate::workbench) enum Version {
     Head,
     Index,
     Commit(String),
+    /// The commit that a submodule is at in the worktree.
+    Submodule,
 }
 
 pub(in crate::workbench) enum Content {
@@ -22,6 +24,7 @@ impl Version {
         let version = match uri.split_once(':')?.0 {
             "code-gpui-head" => Self::Head,
             "code-gpui-index" => Self::Index,
+            "code-gpui-submodule" => Self::Submodule,
             "code-gpui-commit" => {
                 let (_, id) = uri.split_once('?')?;
                 Self::Commit(timeline::oid(id).ok()?)
@@ -35,6 +38,7 @@ impl Version {
         match self {
             Self::Head => address::with("code-gpui-head:", path),
             Self::Index => address::with("code-gpui-index:", path),
+            Self::Submodule => address::with("code-gpui-submodule:", path),
             Self::Commit(id) => Some(format!(
                 "{}?{id}",
                 address::with("code-gpui-commit:", path)?
@@ -42,11 +46,16 @@ impl Version {
         }
     }
 
-    fn find(&self, root: &Path, path: &Path) -> Result<(PathBuf, Option<Blob>)> {
+    fn place<'a>(root: &'a Path, path: &'a Path) -> Result<(&'a Path, &'a Path)> {
         let repo = graph::worktree(root)?;
         let inside = path.strip_prefix(repo)?;
-        let inside = file_path(inside.as_os_str().as_encoded_bytes())?;
+        Ok((repo, file_path(inside.as_os_str().as_encoded_bytes())?))
+    }
+
+    fn find(&self, root: &Path, path: &Path) -> Result<(PathBuf, Option<Blob>)> {
+        let (repo, inside) = Self::place(root, path)?;
         let found = match self {
+            Self::Submodule => bail!("A submodule has no contents of its own"),
             Self::Head => Revision::tree_entry(repo, "HEAD", inside)?,
             Self::Index => Repository::index_entry(repo, inside)?,
             Self::Commit(id) => Revision::tree_entry(repo, id, inside)?,
@@ -56,9 +65,19 @@ impl Version {
 
     pub fn read(&self, root: &Path, path: &Path, fallback: Encoding) -> Result<Content> {
         ahead::reading("version", path, || {
+            if *self == Self::Submodule {
+                let (repo, inside) = Self::place(root, path)?;
+                let text = submodules::now(repo, inside)?;
+                let text = text.context("The submodule is not there any more")?;
+                return Ok(Content::Text(text, Default::default()));
+            }
             let (repo, blob) = self.find(root, path)?;
             // A list can be a moment behind Git.
             let blob = blob.context("The file is not in this version any more")?;
+            if blob.mode == submodules::MODE {
+                let text = submodules::line(&blob.oid, false);
+                return Ok(Content::Text(text, Default::default()));
+            }
             ensure!(
                 matches!(blob.mode.as_str(), "100644" | "100755"),
                 "Unsupported Git object type"
@@ -78,6 +97,10 @@ impl Version {
     }
 
     pub fn exists(&self, root: &Path, path: &Path) -> Result<bool> {
+        if *self == Self::Submodule {
+            let (repo, inside) = Self::place(root, path)?;
+            return Ok(submodules::now(repo, inside)?.is_some());
+        }
         Ok(self.find(root, path)?.1.is_some())
     }
 
@@ -109,8 +132,11 @@ impl Change {
         if self.staged {
             return [of(Version::Head, &self.head), index];
         }
-        let file = address::of(&self.path).filter(|_| self.status != "D");
-        [index, file]
+        let file = match self.is_submodule() {
+            true => Version::Submodule.address(&self.path),
+            false => address::of(&self.path),
+        };
+        [index, file.filter(|_| self.status != "D")]
     }
 
     /// Something else when Git has other versions behind the addresses.
@@ -120,6 +146,8 @@ impl Change {
         for blob in [&self.head, &self.index] {
             blob.as_ref().map(|blob| &blob.oid).hash(&mut hasher);
         }
+        let submodule = self.submodule.as_ref();
+        submodule.map(Submodule::text).hash(&mut hasher);
         hasher.finish()
     }
 }

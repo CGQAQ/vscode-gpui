@@ -293,7 +293,6 @@ pub(super) fn changed_as(
             "--no-ext-diff",
             "--no-textconv",
             "--diff-filter=ADMRT",
-            "--ignore-submodules=all",
             "--root",
         ]);
         command.args(parent.map(oid).transpose()?).arg(oid(commit)?);

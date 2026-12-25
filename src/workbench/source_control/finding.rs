@@ -750,7 +750,8 @@ impl Workbench {
     /// The same for a repository or a folder that an extension names.
     pub(super) fn finding_named(&mut self, id: &str, path: &Path, cx: &mut Context<Self>) -> bool {
         let path = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-        let root = self.repository_of(&path).map(Path::to_owned);
+        let root = self.repositories.around(&path);
+        let root = root.map(|known| known.place.root.clone());
         match (id, root) {
             (OPEN, _) if remote::is(&path) => {
                 let top = cx.background_spawn(async move { discovery::top_of(&path) });

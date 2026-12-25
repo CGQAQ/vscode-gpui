@@ -8,6 +8,7 @@ import { keyOf, sideKey } from './texts.mjs';
 // by the addresses that the Git extension of VS Code gives them.
 const revisions = {
   'code-gpui-head': () => 'HEAD', 'code-gpui-index': side => side === 'old' ? '~' : '', 'code-gpui-commit': (_, uri) => uri.query,
+  'code-gpui-submodule': () => 'wt',
   'code-gpui-merge-base': () => ':1', 'code-gpui-merge-left': () => ':2', 'code-gpui-ours': () => ':2', 'code-gpui-merge-right': () => ':3',
 };
 

@@ -41,7 +41,7 @@ mod ref_changes;
 pub(super) mod ref_rows;
 mod remote;
 pub(super) mod repositories;
-mod repository;
+pub(super) mod repository;
 mod repository_settings;
 pub(super) mod several;
 pub(super) mod staging;
@@ -80,11 +80,15 @@ pub(super) fn named(change: &Change) -> Option<(String, [String; 2])> {
     let indexed = of("code-gpui-index:");
     let (addresses, label) = if change.staged {
         ([of("code-gpui-head:"), indexed], "Index")
-    } else if change.conflict {
-        let ours = of("code-gpui-ours:");
-        ([ours, uri], "Working Tree • Conflict")
     } else {
-        ([indexed, uri], "Working Tree")
+        let now = match change.is_submodule() {
+            true => of("code-gpui-submodule:"),
+            false => uri,
+        };
+        match change.conflict {
+            true => ([of("code-gpui-ours:"), now], "Working Tree • Conflict"),
+            false => ([indexed, now], "Working Tree"),
+        }
     };
     Some((format!("{} ({label})", name(&change.path)), addresses))
 }
@@ -423,6 +427,9 @@ impl Workbench {
     }
 
     pub(super) fn open_change(&mut self, change: &Change, w: &mut Window, cx: &mut Context<Self>) {
+        if change.is_submodule() {
+            return self.show_submodule(change, w, cx);
+        }
         match change.open_path() {
             Ok(path) => {
                 self.open_file(path, None, w, cx);
@@ -445,7 +452,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if change.conflict {
+        if change.conflict && !change.is_submodule() {
             // Pictures can't be merged line by line.
             if self.compares_images(&change.path) || !self.git_setting_on(merge::offer::SETTING) {
                 return self.open_change(&change, w, cx);
@@ -472,11 +479,13 @@ impl Workbench {
         if self.git.foreseen {
             return self.compare_soon(change, refresh, keeps_focus, w, cx);
         }
-        if refresh.is_none() && self.change_in_pages(&change, false, keeps_focus, w, cx) {
+        let is_file = !change.is_submodule();
+        if is_file && refresh.is_none() && self.change_in_pages(&change, false, keeps_focus, w, cx)
+        {
             self.git_diff = None;
             return;
         }
-        if self.compares_images(&change.path) {
+        if is_file && self.compares_images(&change.path) {
             return self.compare_pictures(change, keeps_focus, w, cx);
         }
         let fallback = self.comparison_encoding(&change.path);

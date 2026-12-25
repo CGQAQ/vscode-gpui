@@ -18,6 +18,7 @@ pub(super) mod refs;
 pub(super) mod remotes;
 pub(super) mod renames;
 pub(super) mod status;
+pub(in crate::workbench) mod submodules;
 mod timeline;
 pub(super) mod tool;
 pub(super) mod tracking;
@@ -40,6 +41,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::Arc,
 };
+use submodules::Submodule;
 pub(in crate::workbench) use timeline::Revision;
 
 const LIMIT: usize = 16 * 1024 * 1024;
@@ -73,6 +75,7 @@ pub struct Change {
     repo: Arc<Path>,
     head: Option<Blob>,
     index: Option<Blob>,
+    submodule: Option<Submodule>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,9 +176,8 @@ fn output(git: &mut Command, limit: usize) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-// Git can invoke an arbitrary configured clean/process filter even for status.
-// Never run such helpers during a refresh, and refuse to stage filtered files.
-fn local_git(root: &Path) -> Result<Command> {
+/// The question about the filters, the answer, and their names in it.
+fn configured_filters(root: &Path) -> Result<(Command, Vec<u8>, BTreeSet<String>)> {
     let mut list = git(root);
     list.args(["config", "--null", "--name-only", "--list"]);
     let names = output(&mut list, 128 * 1024)?;
@@ -189,9 +191,23 @@ fn local_git(root: &Path) -> Result<Command> {
             // Git's -c switch takes a key=value pair. An embedded equals sign
             // would override a different key and leave the real driver enabled.
             ensure!(!name.contains(&b'='), "Unsupported Git filter name");
-            filters.insert(std::str::from_utf8(name)?);
+            filters.insert(std::str::from_utf8(name)?.to_owned());
         }
     }
+    Ok((list, names, filters))
+}
+
+// Git can invoke an arbitrary configured clean/process filter even for status.
+// Never run such helpers during a refresh, and refuse to stage filtered files.
+fn local_git(root: &Path) -> Result<Command> {
+    local_git_without(root, BTreeSet::new())
+}
+
+/// The same without the filters of submodules, too.
+fn local_git_without(root: &Path, more: BTreeSet<String>) -> Result<Command> {
+    let (list, names, mut filters) = configured_filters(root)?;
+    submodules::keep_filters(root, &filters);
+    filters.extend(more);
     let mut cmd = git(root);
     for name in filters {
         for setting in ["clean=", "process=", "required=false"] {
@@ -299,6 +315,8 @@ impl Repository {
                     meta.len().hash(&mut stamp);
                     meta.modified().ok().hash(&mut stamp);
                 }
+                let submodule = change.submodule.as_ref();
+                submodule.map(Submodule::text).hash(&mut stamp);
                 Some(serde_json::json!({"path":path,"staged":change.staged,"status":change.status}))
             })
             .collect::<Vec<_>>();
@@ -444,22 +462,36 @@ impl Repository {
         };
         ensure!(same, "Git worktree changed");
         let locked = Self::is_locked(repo);
-        let mut list = local_git(repo)?;
-        list.args([
-            "status",
-            "--porcelain=v2",
-            "-z",
-            "--branch",
-            "--ahead-behind",
-            "--untracked-files=all",
-            "--ignore-submodules=all",
-        ]);
-        list.args(reading.renames()).arg("--");
-        for path in scope {
-            list.file(path);
+        let ask = |filters, submodules: Option<&str>| {
+            let mut list = local_git_without(repo, filters)?;
+            list.args([
+                "status",
+                "--porcelain=v2",
+                "-z",
+                "--branch",
+                "--ahead-behind",
+                "--untracked-files=all",
+            ]);
+            list.args(submodules).args(reading.renames()).arg("--");
+            for path in scope {
+                list.file(path);
+            }
+            status::records(&mut list, reading.most).context("Unable to read Git status")
+        };
+        // Git gives up if it can't read one of the submodules, but the other
+        // files still count.
+        let mut answer = None;
+        if reading.submodules {
+            if let Ok(Some(filters)) = submodules::filters(repo) {
+                answer = ask(filters, None).ok();
+            }
+            let commits = || ask(BTreeSet::new(), Some("--ignore-submodules=dirty")).ok();
+            answer = answer.or_else(commits);
         }
-        let (data, more) =
-            status::records(&mut list, reading.most).context("Unable to read Git status")?;
+        let (data, more) = match answer {
+            Some(answer) => answer,
+            None => ask(BTreeSet::new(), Some("--ignore-submodules=all"))?,
+        };
         let mut result = Self::default();
         if more && !locked && !Self::is_locked(repo) {
             result.limited = Some(reading.most);
@@ -518,6 +550,9 @@ impl Repository {
                 _ => bail!("Unsupported Git status record"),
             };
             let mut push = |staged, status: &str| {
+                let own = (fields[0] != b"?").then(|| fields[2]);
+                let submodule =
+                    own.and_then(|own| Submodule::read(own, staged, &path, index.as_ref()));
                 result.changes.push(Change {
                     path: path.clone(),
                     from: from.clone(),
@@ -527,6 +562,7 @@ impl Repository {
                     repo: repo.clone(),
                     head: head.clone(),
                     index: index.clone(),
+                    submodule,
                 });
             };
             if fields[0] == b"?" {
@@ -581,6 +617,9 @@ fn read_encoded_blob(
     let Some(blob) = blob else {
         return Ok(Default::default());
     };
+    if blob.mode == submodules::MODE {
+        return Ok((submodules::line(&blob.oid, false), Default::default()));
+    }
     ensure!(
         matches!(blob.mode.as_str(), "100644" | "100755"),
         "Unsupported Git object type"
@@ -625,7 +664,7 @@ impl Change {
             match files::symlink_metadata(&at) {
                 Ok(meta) => ensure!(
                     if at == self.path {
-                        meta.is_file()
+                        meta.is_file() || (self.is_submodule() && meta.is_dir())
                     } else {
                         meta.is_dir()
                     },
@@ -636,6 +675,11 @@ impl Change {
             }
         }
         Ok(path)
+    }
+
+    /// The path is a folder with a repository of its own.
+    pub fn is_submodule(&self) -> bool {
+        self.submodule.is_some()
     }
 
     /// Recheck the live path on click, since status may predate a rename or link.
@@ -689,6 +733,8 @@ impl Change {
                     text.len() <= document::MOST && !text.contains('\0'),
                     "Unsupported editor content"
                 );
+                (text, encoding)
+            } else if let Some(text) = self.submodule.as_ref().and_then(Submodule::text) {
                 (text, encoding)
             } else if self.status == "D" || (self.conflict && !files::try_exists(&self.path)?) {
                 (String::new(), encoding)

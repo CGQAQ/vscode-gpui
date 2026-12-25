@@ -151,7 +151,8 @@ fn listed(repo: &Repository, group: usize, untracked: Untracked) -> Vec<(Entry, 
     changes.sort_by_cached_key(|change| path_key(&change.path));
     let entry = |change: &Change| {
         let [original, modified] = change.addresses();
-        let open = crate::address::of(&change.path).filter(|_| change.status != "D");
+        let open = crate::address::of(&change.path)
+            .filter(|_| change.status != "D" && !change.is_submodule());
         let entry = Entry {
             original,
             modified,
@@ -362,7 +363,8 @@ impl Workbench {
     /// Whether versions of this folder can be read. The user can close it, or
     /// turn Git off, while tabs show its changes.
     pub(in crate::workbench) fn reads_git(&self, root: &Path) -> bool {
-        let known = self.repository_of(root) == Some(root);
+        let known = self.repositories.around(root);
+        let known = known.is_some_and(|known| known.place.root == root);
         self.git_may_run() && known && self.git_enabled(root)
     }
 
@@ -474,6 +476,7 @@ impl Workbench {
             _ if let Some(label) = label => label,
             Version::Head => "HEAD",
             Version::Index => "Index",
+            Version::Submodule => "Working Tree",
             Version::Commit(id) => self.short_commit(id),
         };
         let title = format!("{} ({label})", name(&path));

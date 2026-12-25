@@ -274,23 +274,6 @@ fn each<T: Sync, R: Send>(all: &[T], run: impl Fn(&T) -> R + Sync) -> Vec<R> {
     done.into_iter().map(|(_, result)| result).collect()
 }
 
-/// The paths in `.gitmodules`.
-fn submodules(root: &Path) -> Vec<PathBuf> {
-    let file = root.join(".gitmodules");
-    if !files::is_file(file) {
-        return vec![];
-    }
-    let args = ["config", "--null", "--file", ".gitmodules", "--get-regexp"];
-    let raw = output(git(root).args(args).arg(r"^submodule\..*\.path$"), 1 << 20);
-    let raw = raw.unwrap_or_default();
-    let entries = raw.split(|&byte| byte == 0);
-    let paths = entries.filter_map(|entry| {
-        let end = entry.iter().position(|&byte| byte == b'\n')?;
-        told(&entry[end + 1..]).ok()
-    });
-    paths.map(|path| root.join(path)).collect()
-}
-
 fn worktrees(root: &Path) -> Vec<PathBuf> {
     if !files::is_dir(root.join(".git").join("worktrees")) {
         return vec![];
@@ -318,7 +301,7 @@ fn related(place: &Place, rules: &Rules, excess: &mut Vec<Excess>) -> Vec<PathBu
         all.extend(paths.into_iter().take(most));
     };
     if let Some(most) = rules.submodules {
-        add("submodules", submodules(&place.root), most);
+        add("submodules", submodules::paths(&place.root), most);
     }
     if let Some(most) = rules.worktrees
         && place.kind != Kind::Worktree

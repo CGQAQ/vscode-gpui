@@ -47,6 +47,17 @@ Three kinds of repositories wait for you:
 
 A submodule or a worktree above the limit opens when you open one of its files.
 
+## Changes of submodules
+
+A repository doesn't keep the files of its submodules, only the commit of each. So a submodule is one change in the repository around it when another commit is checked out in it, or when it has changes that aren't in a commit yet.
+
+- Click the change to compare the two commits. `-dirty` after the second one says that the submodule has changes of its own.
+- **Stage Changes** takes the commit that is checked out now. What isn't in a commit stays in the submodule.
+- **Discard Changes** checks out the commit that the repository has for the submodule. Changes inside that aren't in a commit stay there. To discard those, use the list of the submodule itself.
+- **Open File** shows the folder in Explorer.
+
+The changes of a commit in the graph list submodules too. Turn on `git.ignoreSubmodules` to leave them out of the list of changes.
+
 ## Open and close repositories
 
 Right-click a repository and choose **Close Repository** or **Close Other Repositories**. It stays closed in this window, also after a restart. The files on the disk stay as they are.

@@ -209,7 +209,7 @@ impl Workbench {
 
     /// The change of a file that is not staged comes first.
     fn change_of(&self, path: &Path) -> Option<&Change> {
-        let known = self.repositories.around(path);
+        let known = self.repositories.holder(path);
         let known = known.filter(|_| self.changes.together.on);
         let git = known.map_or(&self.git, |known| self.state_of(known));
         let mut changes: Vec<_> = (git.changes.iter())
@@ -259,6 +259,9 @@ impl Workbench {
 
     /// From a comparison, the file opens where that one was.
     fn open_changed_file(&mut self, change: &Change, w: &mut Window, cx: &mut Context<Self>) {
+        if change.is_submodule() {
+            return self.show_submodule(change, w, cx);
+        }
         let line = match self.front_tab() {
             Some(Tab::Diff(editor, _)) if !change.staged => {
                 let seen = editor.viewport();
@@ -273,6 +276,24 @@ impl Workbench {
             }
             Err(error) => self.message("error", format!("{error:#}"), cx),
         }
+    }
+
+    /// A submodule is no file that an editor could open, so Explorer shows
+    /// its folder.
+    pub(super) fn show_submodule(
+        &mut self,
+        change: &Change,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if change.status == "D" {
+            let text = format!(
+                "The submodule \"{}\" is not there any more.",
+                name(&change.path)
+            );
+            return self.message("info", text, cx);
+        }
+        self.file_command(file_commands::SHOW, Some(change.path.clone()), w, cx);
     }
 
     pub(super) fn open_head(&mut self, change: Change, w: &mut Window, cx: &mut Context<Self>) {

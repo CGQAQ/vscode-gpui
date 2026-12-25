@@ -91,7 +91,7 @@ impl Workbench {
             return;
         };
         let found = || {
-            let known = self.repositories.around(path)?;
+            let known = self.repositories.holder(path)?;
             let git = self.state_of(known);
             // Git has to say so itself, or there is nothing to compare.
             if git.foreseen {
@@ -127,7 +127,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if self.scm.active.is_some() || !self.git.changes.contains(&change) {
-            let known = self.repositories.around(&change.path);
+            let known = self.repositories.holder(&change.path);
             let Some(id) = known.map(|known| known.id) else {
                 return;
             };

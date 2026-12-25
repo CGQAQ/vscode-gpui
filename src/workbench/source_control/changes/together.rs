@@ -287,10 +287,29 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let known = self.repositories.around(path);
+        let known = self.repositories.holder(path).map(|known| known.id);
+        self.enter_known(known, w, cx)
+    }
+
+    /// The same for the repository in this folder.
+    pub(in crate::workbench) fn enter_root(
+        &mut self,
+        root: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let known = self.repositories.around(root).map(|known| known.id);
+        self.enter_known(known, w, cx)
+    }
+
+    fn enter_known(
+        &mut self,
+        known: Option<usize>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let known = known.filter(|_| self.changes.together.on);
-        let id = known.map(|known| Id::Git(known.id));
-        id.is_none_or(|id| self.enter_repository(id, w, cx))
+        known.is_none_or(|id| self.enter_repository(Id::Git(id), w, cx))
     }
 
     /// What a click does in rows of the repository that is drawn right now.

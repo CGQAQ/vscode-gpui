@@ -37,7 +37,8 @@ impl Repository {
             };
             ensure!(
                 path.starts_with(root)
-                    && files::symlink_metadata(path)?.is_file()
+                    && (files::symlink_metadata(path)?.is_file()
+                        || files::exists(path.join(".git")))
                     && files::canonicalize(path)? == path
                     && !files::symlink_metadata(repo.join(".git"))?.is_symlink(),
                 "Unsafe Git path"
@@ -238,7 +239,7 @@ impl Revision {
         let mut metadata = record[..tab].split(|b| *b == b' ');
         let mode = metadata.next().context("Missing file mode")?;
         ensure!(
-            metadata.next() == Some(b"blob".as_slice()),
+            matches!(metadata.next(), Some(b"blob" | b"commit")),
             "Not a regular file"
         );
         blob(mode, metadata.next().context("Missing Git object")?)

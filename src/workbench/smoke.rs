@@ -898,6 +898,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = settings_facts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SUBMODULES_PROBE").is_some() {
+        let launch = submodules_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_OLD_SETTINGS_PROBE").is_some() {
         let launch = old_settings_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3067,6 +3071,8 @@ mod sticky_probe;
 mod sticky_trees_probe;
 #[path = "smoke/stops.rs"]
 mod stops_probe;
+#[path = "smoke/submodules.rs"]
+mod submodules_probe;
 #[path = "smoke/suggestions.rs"]
 mod suggestions_probe;
 #[path = "smoke/system_look.rs"]
@@ -4383,6 +4389,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SETTINGS_FACTS_PROBE").is_some() {
         settings_facts_probe::exercise(&view, &root, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SUBMODULES_PROBE").is_some() {
+        submodules_probe::exercise(handle, &view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_OLD_SETTINGS_PROBE").is_some() {

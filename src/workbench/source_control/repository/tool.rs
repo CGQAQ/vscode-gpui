@@ -454,6 +454,11 @@ impl Tool {
         }
     }
 
+    /// Bring submodules back to the commits that are staged for them.
+    pub fn restore_submodules(&self, paths: &[PathBuf]) -> Done {
+        self.each(&["submodule", "update"], paths)
+    }
+
     pub fn delete_untracked(&self, paths: &[PathBuf]) -> Done {
         self.each(&["clean", "-f", "-q"], paths)
     }

@@ -13,6 +13,8 @@ pub(in crate::workbench) struct Reading {
     /// How much of a file has to stay for it to be the same one with a new
     /// name, in percent.
     pub similarity: u8,
+    /// Whether changed submodules count.
+    pub submodules: bool,
 }
 
 impl Default for Reading {
@@ -20,6 +22,7 @@ impl Default for Reading {
         Self {
             most: 10_000,
             similarity: 50,
+            submodules: true,
         }
     }
 }
@@ -238,7 +241,15 @@ mod tests {
         run(&root, &["add", "."]);
         let with = |similarity| {
             let most = 10;
-            list(&root, Reading { most, similarity })
+            let submodules = true;
+            list(
+                &root,
+                Reading {
+                    most,
+                    similarity,
+                    submodules,
+                },
+            )
         };
         assert_eq!(with(50), ["staged R old > new"]);
         assert_eq!(with(20), ["staged R old > new"]);
@@ -255,7 +266,12 @@ mod tests {
         }
         let load = |most| {
             let similarity = 50;
-            let git = Repository::load_as(&root, Reading { most, similarity });
+            let reading = Reading {
+                most,
+                similarity,
+                ..Default::default()
+            };
+            let git = Repository::load_as(&root, reading);
             assert_eq!((git.error, git.branch.as_str()), (None, "main"));
             (git.changes.len(), git.limited)
         };

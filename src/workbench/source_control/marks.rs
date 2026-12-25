@@ -114,7 +114,12 @@ fn marks(seen: &[Seen]) -> HashMap<PathBuf, Mark> {
     };
     let mut all: Vec<_> = seen.iter().flat_map(|repo| &repo.changes).collect();
     all.sort_by_key(|change| rank(change));
+    let submodules: Vec<_> = own.keys().copied().collect();
     for change in all {
+        // It keeps its own letter, whatever is new in it.
+        if submodules.contains(&change.path.as_path()) {
+            continue;
+        }
         own.insert(&change.path, mark(Look::of(change), changes::word(change)));
     }
     let mut marks: HashMap<PathBuf, Mark> = own

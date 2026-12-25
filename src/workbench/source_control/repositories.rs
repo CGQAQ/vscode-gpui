@@ -207,6 +207,15 @@ impl Repositories {
         around.max_by_key(|known| known.place.root.as_os_str().len())
     }
 
+    /// The one that can have changes of this path. A submodule belongs to the
+    /// repository around it then.
+    pub fn holder(&self, path: &Path) -> Option<&Known> {
+        let own = self.around(path)?;
+        let is_submodule = own.place.kind == Kind::Submodule && own.place.root == path;
+        let above = path.parent().filter(|_| is_submodule);
+        above.and_then(|above| self.around(above)).or(Some(own))
+    }
+
     /// Look at the active editor again.
     pub(super) fn follow_again(&mut self) {
         self.followed = None;
@@ -233,7 +242,7 @@ impl Workbench {
 
     /// The root of the repository that has a file.
     pub(in crate::workbench) fn repository_of(&self, path: &Path) -> Option<&Path> {
-        let known = self.repositories.around(path)?;
+        let known = self.repositories.holder(path)?;
         Some(&known.place.root)
     }
 
@@ -333,7 +342,7 @@ impl Workbench {
         let next = file
             .as_deref()
             .filter(|_| !self.repositories.pinned && alone)
-            .and_then(|file| self.repositories.around(file))
+            .and_then(|file| self.repositories.holder(file))
             .map(|known| known.id);
         if let Some(next) = next.filter(|next| self.shown_repository() != Some(Id::Git(*next))) {
             // Try again in the next frame.

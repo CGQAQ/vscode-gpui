@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.729.0
+
+A changed submodule is in the list of changes of the repository around it: when another commit is checked out in it, and when it has changes that aren't in a commit yet. The row opens a comparison of the two commits.
+
+**Stage Changes** takes the commit that is checked out. **Discard Changes** checks out the commit that the repository has, and leaves changes that aren't in a commit alone. **Open File** shows the folder in Explorer.
+
+Commits in the graph and in the Timeline list the submodules that they move.
+
+`git.ignoreSubmodules` leaves submodules out of the list.
+
 ## 0.728.0
 
 Settings with names and values from earlier versions of VS Code count, such as `"editor.wordWrap": true`, `"editor.renderIndentGuides": false` or `"zenMode.hideTabs": true`. About 90 of them are known, in the files of the user, the workspace, folders and other computers, and for each language. A new name wins over its old one.
