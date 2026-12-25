@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.645.0
+
+`diffEditor.diffAlgorithm: "legacy"` finds the same changes as VS Code's older comparison, also inside of lines, and follows the time limit and the setting for whitespace at the ends of lines.
+
+A file with mixed line endings opens with the one that most of its lines have. A single carriage return is a line break too.
+
+`editor.detectIndentation` finds the same indentation as VS Code, also in files with lists or with Windows line endings.
+
+Colors of brackets with letters, such as `begin` and `end`, count levels without regard to case. Unusual characters right after a number are judged on their own.
+
 ## 0.644.0
 
 Snippets follow VS Code. Fields can be inside of other fields, a snippet inserted in a field becomes a part of the outer one, and several cursors each get a copy with the same fields. Edits outside of the current field don't end the snippet, and Tab skips a field that you have emptied.

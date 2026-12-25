@@ -32,7 +32,7 @@ The [codec list](../src/document/encoding.rs) covers 37 choices. Legacy conversi
 
 Search and Replace, `workspace.findTextInFiles`, `workspace.findTextInFiles2`, `vscode.diff` and local workspace edits use the open editor text when available, including clean files reopened with a specific encoding. For closed files, a Unicode signature takes priority over `files.encoding`. Each file uses its own folder and language settings. An explicit search encoding overrides detection for that query. Git comparisons and the change gutter use the editor's saved format as a fallback for unmarked Git blobs, or the file setting when closed.
 
-Replacing a search result checks for disk changes, including a different BOM or line ending. A closed-file edit checks the original text and codec again before opening a dirty editor. If any replacement in a closed file cannot be saved losslessly, the whole batch is rejected. Opening the file and choosing a suitable output encoding lets you make the change. Mixed line endings still normalize to LF on edit.
+Replacing a search result checks for disk changes, including a different BOM or line ending. A closed-file edit checks the original text and codec again before opening a dirty editor. If any replacement in a closed file cannot be saved losslessly, the whole batch is rejected. Opening the file and choosing a suitable output encoding lets you make the change. If a file has mixed line endings, a change gives all lines the one that most of them have.
 
 ## Verification
 

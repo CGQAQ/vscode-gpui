@@ -34,6 +34,7 @@ impl Indent {
         let mut prev: &str = "";
         let mut last_prefix: &str = "";
         for row in text.split('\n').take(10_000) {
+            let row = row.trim_end_matches('\r');
             let prefix = leading(row);
             if prefix.len() == row.len() {
                 continue;
@@ -58,11 +59,13 @@ impl Indent {
             if (at == 0 || aspace == 0) && (bt == 0 || bspace == 0) {
                 let dt = at.abs_diff(bt);
                 let ds = aspace.abs_diff(bspace);
+                let is_blank = |line: &str, at: usize| line.encode_utf16().nth(at) == Some(32);
                 if dt == 0
                     && ds > 0
+                    && bspace > 0
                     && prev.ends_with(',')
-                    && !prefix.is_empty()
-                    && prev.as_bytes().get(prefix.len() - 1) == Some(&b' ')
+                    && is_blank(prev, bspace - 1)
+                    && !is_blank(row, bspace)
                     && !(self.insert_spaces && ds == self.tab_size)
                 {
                     continue;

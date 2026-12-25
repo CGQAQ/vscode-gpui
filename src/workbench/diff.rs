@@ -7,6 +7,8 @@ pub(super) mod colors;
 pub(super) mod commands;
 pub(super) mod editors;
 pub(super) mod extras;
+#[cfg(test)]
+mod fixtures;
 mod hiding;
 mod inks;
 mod inline;
@@ -82,7 +84,7 @@ pub(super) fn hunks(before: &[&str], after: &[&str], advanced: bool) -> Vec<Hunk
     if advanced {
         advanced::compare(before, after, false, 0, false).hunks
     } else {
-        legacy::compare(before, after)
+        legacy::compare(before, after, false, 0).hunks
     }
 }
 

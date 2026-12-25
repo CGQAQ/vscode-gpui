@@ -25,6 +25,8 @@ const groups = {
   // Made up, and always the same ones.
   snippets: [],
 };
+// These are not commands: the unit test of the comparison reads them.
+const diffs = 'src/workbench/diff/fixtures.json';
 const temp = mkdtempSync(join(tmpdir(), 'conform-'));
 const run = (script, ...args) => {
   const env = { ...process.env, NODE_PATH: join(root, 'host/node_modules') };
@@ -33,6 +35,7 @@ const run = (script, ...args) => {
 };
 const [first, ...rest] = process.argv.slice(2);
 try {
+  if (!first || first === 'diffs') run('diffs.mjs', join(root, diffs));
   const editor = join(temp, 'editor.cjs');
   run('bundle.mjs', editor, 'editor/editor.all.ts');
   const file = name => join(temp, name);
@@ -41,7 +44,7 @@ try {
     run('fuzz.mjs', file('in.json'), kind, count, seed);
     run('replay.cjs', editor, file('in.json'), file('out.json'));
     run('finish.mjs', resolve(out), file('out.json'));
-  } else for (const group of first ? [first, ...rest] : Object.keys(groups)) {
+  } else if (first !== 'diffs') for (const group of first ? [first, ...rest] : Object.keys(groups)) {
     const records = groups[group].map((test, n) => {
       console.log(test);
       run('bundle.mjs', file(`${n}.cjs`), test);

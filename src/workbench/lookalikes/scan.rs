@@ -128,8 +128,9 @@ impl Scanner {
             if self.reason(c).is_none() {
                 continue;
             }
-            while words.next_if(|word| word.end() <= at).is_some() {}
-            let word = words.peek().filter(|word| word.start() <= at);
+            // Right after a number, a character belongs to no word.
+            while words.next_if(|word| word.end() < at).is_some() {}
+            let word = words.peek().filter(|word| word.range().contains(&at));
             let word = word.map(|word| match known {
                 Some((start, read)) if start == word.start() => read,
                 _ => {

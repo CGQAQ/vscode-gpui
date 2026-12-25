@@ -4,7 +4,7 @@ Click **LF** or **CRLF** in the status bar of an editable text file, or run **Ch
 
 A conversion keeps the caret, selections and scroll position. The document becomes dirty when its text or ending differs from the saved version. Save, Auto Save and Save As write the chosen sequence. Local files retain their encoding and byte order mark. Changes on disk are checked against the original bytes, including changes to line endings alone. Reload uses the sequence on disk. Local session drafts remember the pending choice.
 
-Existing line breaks determine the initial sequence. For a new or newline-free local file, set `files.eol` to `"\n"`, `"\r\n"` or `"auto"`. Auto uses CRLF on Windows and LF elsewhere. Language-specific overrides apply. A file without any line breaks has no on-disk evidence of the choice. It stays selected while open, and a fresh open uses the configured default.
+The sequence that most lines of a file have is chosen when it opens. If a file has both, saving a change writes the chosen one in every line. A single carriage return, as in very old files, is a line break too. For a new or newline-free local file, set `files.eol` to `"\n"`, `"\r\n"` or `"auto"`. Auto uses CRLF on Windows and LF elsewhere. Language-specific overrides apply. A file without any line breaks has no on-disk evidence of the choice. It stays selected while open, and a fresh open uses the configured default.
 
 The native editor keeps LF internally. Undo and Redo in the focused editor include conversions, also when an extension changes text and endings together. The editor owns the text history. A per-document history tracks conversions across up to 512 recent changes and resets on reload.
 

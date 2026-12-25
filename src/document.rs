@@ -398,10 +398,9 @@ impl FileContents {
         } else {
             &raw
         };
-        let crlf = content.contains("\r\n")
-            && content.matches('\n').count() == content.matches("\r\n").count();
-        let normalized = (bom || content.contains("\r\n"))
-            .then(|| SharedString::from(content.replace("\r\n", "\n")));
+        let (crlf, even) = even_lines(content);
+        let normalized = even.or_else(|| bom.then(|| content.to_owned()));
+        let normalized = normalized.map(SharedString::from);
         let original: SharedString = raw.into();
         Self {
             text: normalized.unwrap_or_else(|| original.clone()),
@@ -412,6 +411,22 @@ impl FileContents {
             crlf,
         }
     }
+}
+
+/// Whether most lines end with a carriage return, which decides for all of
+/// them as in VS Code, and the text with line feeds if it has other ends.
+fn even_lines(text: &str) -> (bool, Option<String>) {
+    let returns = text.matches('\r').count();
+    if returns == 0 {
+        return (false, None);
+    }
+    let pairs = text.matches("\r\n").count();
+    let ends = text.matches('\n').count() + returns - pairs;
+    let mut even = text.replace("\r\n", "\n");
+    if returns > pairs {
+        even = even.replace('\r', "\n");
+    }
+    (returns * 2 > ends, Some(even))
 }
 
 pub fn read(path: &Path) -> Result<FileContents> {
@@ -886,6 +901,30 @@ mod tests {
         assert_ne!(first.stamp, second.stamp);
         fs::remove_file(&path)?;
         assert_eq!(Stamp::read(&path), None);
+        Ok(())
+    }
+
+    #[test]
+    fn most_lines_decide_how_all_of_them_end() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("demo");
+        let all = [
+            ("a", "a", "b\n"),
+            ("a\r\nb\r\nc\n", "a\nb\nc\n", "b\r\n"),
+            ("a\r\nb\nc\n", "a\nb\nc\n", "b\n"),
+            ("a\rb\r\n\n", "a\nb\n\n", "b\r\n"),
+            ("a\rb", "a\nb", "b\r\n"),
+        ];
+        for (disk, text, changed) in all {
+            fs::write(&file, disk)?;
+            let saved = read(&file)?;
+            assert_eq!(saved.text.as_ref(), text, "{disk:?}");
+            // Nothing changes on the disk without an edit.
+            let saved = save(&file, text, &saved, false)?;
+            assert_eq!(fs::read_to_string(&file)?, disk);
+            save(&file, "b\n", &saved, false)?;
+            assert_eq!(fs::read_to_string(&file)?, changed, "{disk:?}");
+        }
         Ok(())
     }
 

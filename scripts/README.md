@@ -123,6 +123,7 @@ With the name of a group, it writes only that one:
 | `smart` | **Expand Selection** and **Shrink Selection** |
 | `typing` | Typing, deleting, cursor keys and undo |
 | `snippets` | Made-up snippets, and keys that go through their fields |
+| `diffs` | Pairs of texts with the changes that VS Code finds between them. A Rust test in [src/workbench/diff](../src/workbench/diff) reads them. |
 
 The script can also make up texts, cursors and commands. The kinds are `lines`, `words`, `cursors`, `comments`, `brackets`, `smart`, `indents` and `snippets`. The check then only counts what agrees and writes the differences to `conform.txt` in the temporary folder.
 

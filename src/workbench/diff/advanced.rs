@@ -47,7 +47,7 @@ impl Clock {
         Self((limit > 0).then(|| Instant::now() + Duration::from_millis(limit)))
     }
 
-    fn valid(self) -> bool {
+    pub fn valid(self) -> bool {
         self.0.is_none_or(|end| Instant::now() < end)
     }
 }

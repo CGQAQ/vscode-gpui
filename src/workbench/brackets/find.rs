@@ -350,23 +350,22 @@ impl Scan<'_> {
 impl Found {
     /// Count the colored pairs around each pair.
     fn color(&mut self, text: &str) {
-        let mut around: Vec<(usize, bool, &str)> = Vec::new();
-        let mut own: HashMap<&str, usize> = HashMap::new();
+        let mut around: Vec<(usize, bool, String)> = Vec::new();
+        let mut own: HashMap<String, usize> = HashMap::new();
         let mut level = 0;
         for index in 0..self.pairs.len() {
             let pair = &mut self.pairs[index];
-            while let Some((last, colored, name)) = around.last().copied()
-                && Some(last) != pair.parent
+            while let Some((_, colored, name)) =
+                around.pop_if(|(last, ..)| Some(*last) != pair.parent)
             {
-                around.pop();
                 if colored {
                     level -= 1;
                     *own.entry(name).or_default() -= 1;
                 }
             }
             let colored = pair.level != 0;
-            let name = &text[pair.open.clone()];
-            let count = own.entry(name).or_default();
+            let name = text[pair.open.clone()].to_lowercase();
+            let count = own.entry(name.clone()).or_default();
             (pair.level, pair.own_level) = (level, *count);
             around.push((index, colored, name));
             if colored {

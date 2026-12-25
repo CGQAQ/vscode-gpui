@@ -1,5 +1,6 @@
 //! Store only changed ranges and line offsets. Both layouts use the same hunks.
 use super::advanced::{self, Mark, Spot, moves::Move};
+use super::legacy;
 use crate::document::Pos;
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
@@ -19,6 +20,9 @@ pub(super) enum Layout {
 /// How two texts are compared.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::workbench) struct Rules {
+    /// Only whole lines, and quickly in every text.
+    pub lines: bool,
+    /// VS Code's newer comparison and not its older one.
     pub advanced: bool,
     pub ignore_trim_whitespace: bool,
     /// Milliseconds, or zero for no limit.
@@ -32,6 +36,7 @@ pub(in crate::workbench) struct Rules {
 
 impl Rules {
     pub const EXACT: Self = Self {
+        lines: true,
         advanced: false,
         ignore_trim_whitespace: false,
         time: 0,
@@ -315,7 +320,7 @@ impl Model {
         };
         let longest = model.old.text.len().max(model.new.text.len()) as u64;
         model.too_large = rules.size > 0 && longest > rules.size;
-        if rules.advanced && !model.too_large {
+        if (rules.advanced || !rules.lines) && !model.too_large {
             model.compare();
         } else {
             model.compare_lines();
@@ -367,13 +372,12 @@ impl Model {
     fn compare(&mut self) {
         let (old, new) = (self.old.clone(), self.new.clone());
         let (left, right) = (old.editor_lines(), new.editor_lines());
-        let found = advanced::compare(
-            &left,
-            &right,
-            self.rules.ignore_trim_whitespace,
-            self.rules.time,
-            self.rules.moves,
-        );
+        let (trim, time) = (self.rules.ignore_trim_whitespace, self.rules.time);
+        let found = if self.rules.advanced {
+            advanced::compare(&left, &right, trim, time, self.rules.moves)
+        } else {
+            legacy::compare(&left, &right, trim, time)
+        };
         self.timed_out = found.timed_out;
         // Here a line includes its end, so the last line of a text without a
         // line feed differs from the same line with one.
@@ -1070,6 +1074,10 @@ mod tests {
         advanced: true,
         ..Rules::EXACT
     };
+    const LEGACY: Rules = Rules {
+        lines: false,
+        ..Rules::EXACT
+    };
 
     fn compared(old: &str, new: &str, rules: Rules) -> Model {
         let source = |text: &str| Arc::new(Source::new(text.into()));
@@ -1088,42 +1096,40 @@ mod tests {
     }
 
     #[test]
-    fn advanced_changes_align_both_files_with_and_without_a_last_line_feed() {
+    fn changes_align_both_files_with_and_without_a_last_line_feed() {
         let files = small_files();
-        for before in &files {
-            for after in &files {
-                assert_alignment(&compared(before, after, ADVANCED));
-                for (before, after) in [
-                    (before.trim_end(), after.as_str()),
-                    (before.as_str(), after.trim_end()),
-                    (before.trim_end(), after.trim_end()),
-                ] {
-                    assert_alignment(&compared(before, after, ADVANCED));
+        for rules in [ADVANCED, LEGACY] {
+            for before in &files {
+                for after in &files {
+                    assert_alignment(&compared(before, after, rules));
+                    for (before, after) in [
+                        (before.trim_end(), after.as_str()),
+                        (before.as_str(), after.trim_end()),
+                        (before.trim_end(), after.trim_end()),
+                    ] {
+                        assert_alignment(&compared(before, after, rules));
+                    }
+                    assert_eq!(
+                        compared(before, after, rules).changes.is_empty(),
+                        before == after
+                    );
                 }
-                assert_eq!(
-                    compared(before, after, ADVANCED).changes.is_empty(),
-                    before == after
-                );
             }
+            let eof = compared("a\nlast", "a\nlast\n", rules);
+            assert_eq!((eof.added, eof.removed, eof.changes.len()), (1, 1, 1));
+            let text = eof.old.display(1, true);
+            assert_eq!(text, "last  ⟨no newline⟩");
+            assert_eq!(
+                eof.marks(&eof.row(1, Split), Side::Old, &text).pop(),
+                Some(4..text.len())
+            );
         }
-        let eof = compared("a\nlast", "a\nlast\n", ADVANCED);
-        assert_eq!((eof.added, eof.removed, eof.changes.len()), (1, 1, 1));
-        let text = eof.old.display(1, true);
-        assert_eq!(text, "last  ⟨no newline⟩");
-        assert_eq!(
-            eof.marks(&eof.row(1, Split), Side::Old, &text).pop(),
-            Some(4..text.len())
-        );
     }
 
     #[test]
-    fn whitespace_around_lines_can_be_ignored_by_both_algorithms() {
+    fn whitespace_around_lines_can_be_ignored_by_every_comparison() {
         let (old, new) = ("if a {\n\tb();\n}\nend\n", "if a {  \n    b();\n}\nEND\n");
-        for advanced in [false, true] {
-            let rules = Rules {
-                advanced,
-                ..Rules::EXACT
-            };
+        for rules in [Rules::EXACT, LEGACY, ADVANCED] {
             let all = compared(old, new, rules);
             assert_eq!((all.added, all.removed), (3, 3));
             assert!(!all.whitespace);

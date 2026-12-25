@@ -111,6 +111,7 @@ impl Options {
             hide: on(HIDE_UNCHANGED, false).then(|| Hide::new(settings, path, language)),
             reveal,
             rules: Rules {
+                lines: false,
                 // "smart" is an older name.
                 advanced: !matches!(get(ALGORITHM).as_str(), Some("legacy" | "smart")),
                 ignore_trim_whitespace: on(IGNORE_WHITESPACE, true),
