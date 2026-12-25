@@ -19,6 +19,7 @@ mod inks;
 mod inline;
 mod insets;
 pub(super) mod kept;
+pub(super) mod kept_pair;
 mod legacy;
 mod lenses;
 mod line;

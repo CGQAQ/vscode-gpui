@@ -41,6 +41,8 @@ pub struct Pair {
     pub modified: String,
     pub origin: Origin,
     pub sides: Entity<Sides>,
+    /// Which of the versions there are.
+    pub given: [bool; 2],
     /// The pages that are there instead of the sides.
     pub pages: Option<Pages>,
     pub(super) _follow: [Subscription; 2],
@@ -48,14 +50,15 @@ pub struct Pair {
 
 impl Pair {
     /// Where the versions are.
-    pub fn place(&self, cx: &App) -> Kept {
-        let present = match &self.pages {
-            Some(pages) => pages.present(),
-            None => [0, 1].map(|side| self.sides.read(cx).source(side).is_some()),
-        };
+    pub fn place(&self) -> Kept {
         let addresses = [&self.original, &self.modified].map(String::clone);
         let origin = (self.origin.git.clone(), self.origin.timeline.clone());
-        Kept::new(self.title.clone(), addresses, present, origin)
+        Kept::new(self.title.clone(), addresses, self.present(), origin)
+    }
+
+    pub fn present(&self) -> [bool; 2] {
+        let pages = self.pages.as_ref();
+        pages.map_or(self.given, Pages::present)
     }
 
     /// The file on the right side.

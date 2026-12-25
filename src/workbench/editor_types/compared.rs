@@ -155,11 +155,7 @@ impl Choice {
 
 impl Workbench {
     /// Where the texts of a comparison are, and the editor that shows them.
-    pub(in crate::workbench) fn compared_in(
-        &self,
-        ix: usize,
-        cx: &gpui::App,
-    ) -> Option<(Kept, String)> {
+    pub(in crate::workbench) fn compared_in(&self, ix: usize) -> Option<(Kept, String)> {
         match self.tabs.get(ix)? {
             Tab::Diff(diff, _) => {
                 let cells = diff.cells.as_ref().map(|cells| cells.view_type.clone());
@@ -173,7 +169,7 @@ impl Workbench {
                         kind.unwrap_or_default().id().to_owned()
                     }
                 };
-                Some((pair.place(cx), shown))
+                Some((pair.place(), shown))
             }
             _ => None,
         }
@@ -212,7 +208,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> bool {
         let ix = self.front_index();
-        let Some((kept, current)) = self.compared_in(ix, cx) else {
+        let Some((kept, current)) = self.compared_in(ix) else {
             return false;
         };
         let path = compared_path(&kept.modified);
@@ -277,7 +273,7 @@ impl Workbench {
         let Some(ix) = self.tabs.iter().position(|other| other.tab_id() == tab) else {
             return;
         };
-        let Some((kept, current)) = self.compared_in(ix, cx) else {
+        let Some((kept, current)) = self.compared_in(ix) else {
             return;
         };
         self.activate(ix, w, cx);

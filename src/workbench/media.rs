@@ -339,7 +339,7 @@ impl Workbench {
         self.tabs.len() - 1
     }
 
-    fn player_options(&self, path: &Path, kind: Kind, grows: bool) -> player::Options {
+    pub(super) fn player_options(&self, path: &Path, kind: Kind, grows: bool) -> player::Options {
         let on = |key: &str| self.settings.at(Some(path), key, "") == true;
         player::Options {
             kind,

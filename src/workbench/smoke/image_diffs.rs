@@ -366,6 +366,36 @@ pub(super) async fn exercise(
     near(color(cx, "image-diffs-versions", 0), RED);
     near(color(cx, "image-diffs-versions", 1), BLUE);
 
+    // They come back after a restart, also if nobody has looked at them since
+    // the one before. What only an extension knows does not.
+    let titles = |app: &Workbench| {
+        let titles = app.tabs.iter().filter_map(|tab| match tab {
+            Tab::Images(pair) => Some(pair.title.clone()),
+            Tab::Diff(diff, _) if diff.kept_pictures().is_some() => Some(diff.title.clone()),
+            _ => None,
+        });
+        titles.collect::<Vec<_>>()
+    };
+    let before = view.read_with(cx, |app, _| titles(app));
+    assert!(before.len() > 2, "{before:?}");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.restart_editors(w, cx);
+            app.restart_editors(w, cx);
+        })
+        .unwrap();
+    shows!(
+        "edited.png (first) ↔ edited.png (second)",
+        [Some((120, 80)); 2]
+    );
+    near(color(cx, "image-diffs-restart", 0), RED);
+    near(color(cx, "image-diffs-restart", 1), BLUE);
+    let mut after = view.read_with(cx, |app, _| titles(app));
+    after.sort();
+    let mut before = before;
+    before.sort();
+    assert_eq!(after, before);
+
     // An extension compares its own version with a file.
     view.read_with(cx, |app, _| {
         app.send(json!({"type":"command","id":"versions.compare","args":[base.join("added.png")]}));
@@ -374,6 +404,6 @@ pub(super) async fn exercise(
     near(color(cx, "image-diffs-extension", 0), BLUE);
     near(color(cx, "image-diffs-extension", 1), GREEN);
     println!(
-        "Verified pictures side by side: changes in Git, commits, two files and versions of an extension, the side for commands, the line between them, and the setting for texts."
+        "Verified pictures side by side: changes in Git, commits, two files and versions of an extension, the side for commands, the line between them, a restart, and the setting for texts."
     );
 }

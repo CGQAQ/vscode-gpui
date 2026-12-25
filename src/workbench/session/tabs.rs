@@ -148,6 +148,15 @@ impl Workbench {
                     ..Default::default()
                 });
             }
+            Tab::Images(pair) => {
+                let (kept, shown) = pair.kept()?;
+                return Some(Entry {
+                    compared: Some(kept),
+                    shown: Some(shown),
+                    preview: true,
+                    ..Default::default()
+                });
+            }
             Tab::Browser(page) => {
                 return Some(Entry {
                     browser: Some(page.saved()),
@@ -164,13 +173,14 @@ impl Workbench {
             }
             _ => {}
         }
-        let compared = match self.tabs.get(ix)? {
-            Tab::Diff(diff, _) => diff.kept(),
-            _ => None,
+        let (compared, pictures) = match self.tabs.get(ix)? {
+            Tab::Diff(diff, _) => (diff.kept(), diff.kept_pictures()),
+            _ => (None, None),
         };
         if !inner && compared.is_some() {
             return Some(Entry {
                 compared,
+                shown: pictures,
                 preview: true,
                 ..Default::default()
             });
@@ -337,6 +347,9 @@ impl Workbench {
             (ix, ix)
         } else if let Some(changes) = entry.changes.clone() {
             let ix = self.restore_multi_diff(changes, cx);
+            (ix, ix)
+        } else if let (Some(kept), Some(shown)) = (entry.compared.clone(), entry.shown.clone()) {
+            let ix = self.add_kept_pair(kept, shown, w, cx)?;
             (ix, ix)
         } else if let Some(kept) = entry.compared.clone()
             && let Some(ix) = self.add_kept(kept)

@@ -299,7 +299,7 @@ impl Workbench {
                 view: page.view(),
             },
             Tab::Changes(page) if !refactor::is_preview(page) => Editor::Changes(page.saved()),
-            Tab::Diff(..) | Tab::Images(_) => match self.compared_in(ix, cx) {
+            Tab::Diff(..) | Tab::Images(_) => match self.compared_in(ix) {
                 Some((kept, editor)) if kept.is_known() => Editor::Comparison(kept, editor),
                 _ => return,
             },

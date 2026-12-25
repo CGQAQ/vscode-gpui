@@ -66,6 +66,9 @@ struct Entry {
     /// A comparison, around the text of this entry if there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     compared: Option<diff::kept::Kept>,
+    /// It shows no text, but this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shown: Option<diff::kept_pair::Shown>,
     /// The text is the result of a merge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     merge: Option<source_control::merge::kept::Kept>,
@@ -146,6 +149,7 @@ impl Editors {
             entry.detached = None;
             entry.part = None;
             entry.compared = None;
+            entry.shown = None;
         }
         Self {
             panes: vec![pane],
@@ -1896,6 +1900,7 @@ mod tests {
             media: None,
             changes: None,
             compared: None,
+            shown: None,
             merge: None,
             half: None,
             terminal: None,

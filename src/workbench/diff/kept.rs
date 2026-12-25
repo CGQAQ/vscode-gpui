@@ -1,6 +1,6 @@
 //! Comparisons after a restart. The window keeps where both texts are, and
 //! they are read again when somebody looks at the comparison.
-use super::*;
+use super::{kept_pair::Shown, *};
 use crate::document::{Encoding, TextEncoding};
 use crate::workbench::{
     Tab,
@@ -66,6 +66,8 @@ pub(super) struct Waiting {
     task: Option<Task<()>>,
     /// Why there are no texts.
     trouble: Option<String>,
+    /// These are pictures, sounds or videos.
+    pictures: bool,
 }
 
 /// Where a text is.
@@ -260,6 +262,12 @@ impl DiffEditor {
         self.waiting.is_some()
     }
 
+    /// Nobody has looked at these pictures since the restart.
+    pub(in crate::workbench) fn kept_pictures(&self) -> Option<Shown> {
+        let waits = self.waiting.as_ref()?.pictures;
+        waits.then(Shown::pictures)
+    }
+
     /// The page until the texts are there.
     pub(super) fn waiting_page(&self, cx: &App) -> Option<Div> {
         let waiting = self.waiting.as_ref()?;
@@ -294,6 +302,7 @@ impl Workbench {
             kept,
             task: None,
             trouble: None,
+            pictures: false,
         });
         self.tabs.push(Tab::Diff(Box::new(editor), self.version));
         Some(self.tabs.len() - 1)
@@ -412,6 +421,13 @@ impl Workbench {
             }
             _ => return,
         };
+        if self.waiting(ix).is_some_and(|waiting| waiting.pictures) {
+            match self.read_kept_pictures(id, kept, w, cx) {
+                Ok(task) => self.reads_kept(ix, task),
+                Err(why) => self.keep_waiting(id, format!("{why:#}"), w, cx),
+            }
+            return;
+        }
         let review = match self.staged_change(&kept) {
             Some(Some(change)) => Some((change, self.git_root().to_owned())),
             Some(None) => None,
@@ -443,9 +459,19 @@ impl Workbench {
                 cx.notify();
             });
         });
+        self.reads_kept(ix, task);
+    }
+
+    fn reads_kept(&mut self, ix: usize, task: Task<()>) {
         if let Some(waiting) = self.waiting_mut(ix) {
             waiting.trouble = None;
             waiting.task = Some(task);
+        }
+    }
+
+    pub(super) fn await_pictures(&mut self, ix: usize) {
+        if let Some(waiting) = self.waiting_mut(ix) {
+            waiting.pictures = true;
         }
     }
 
@@ -513,7 +539,13 @@ impl Workbench {
 
     /// Say why a comparison has no texts. Changes that are not saved get a tab
     /// of their own instead.
-    fn keep_waiting(&mut self, id: u64, why: String, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn keep_waiting(
+        &mut self,
+        id: u64,
+        why: String,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(ix) = self.diff_index(id) else {
             return;
         };

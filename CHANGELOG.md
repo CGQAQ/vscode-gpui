@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.738.0
+
+Comparisons of images, sounds and videos open again after a restart, and so do comparisons in the editor of an extension. Both sides are read when you go to the tab. An image that only an extension has doesn't come back.
+
 ## 0.737.0
 
 A file in a view for definitions or references shows which lines the tests ran, with the same colors as an editor.

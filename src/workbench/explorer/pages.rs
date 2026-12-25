@@ -67,7 +67,7 @@ impl Workbench {
     /// gets a tab of its own.
     pub(super) fn close_compared(&mut self, old: &Path, w: &mut Window, cx: &mut Context<Self>) {
         let is_about = |ix: usize| {
-            let kept = self.compared_in(ix, cx);
+            let kept = self.compared_in(ix);
             kept.is_some_and(|(kept, _)| kept.files().any(|path| path.starts_with(old)))
         };
         let tabs = (0..self.tabs.len()).filter(|&ix| is_about(ix));

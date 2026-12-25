@@ -85,6 +85,7 @@ impl Workbench {
         if let Some(ix) = self.tabs.iter().position(shown) {
             if let Tab::Images(pair) = &mut self.tabs[ix] {
                 (pair.title, pair.origin) = (versions.title, versions.origin);
+                pair.given = versions.sources.each_ref().map(Option::is_some);
                 pair.sides
                     .update(cx, |sides, cx| sides.replace(versions.sources, options, cx));
             }
@@ -111,6 +112,7 @@ impl Workbench {
         } = versions;
         self.media.last += 1;
         let id = self.media.last;
+        let given = sources.each_ref().map(Option::is_some);
         let sides = cx.new(|cx| Sides::new(sources, options, cx));
         let follow = [
             cx.observe(&sides, |_, _, cx| cx.notify()),
@@ -131,6 +133,7 @@ impl Workbench {
             modified,
             origin,
             sides,
+            given,
             pages,
             _follow: follow,
         })));

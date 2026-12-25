@@ -55,6 +55,8 @@ Two images are compared side by side, the older one on the left. This works for:
 
 A new or deleted image has only one side. A file on the disk is read again when it changes.
 
+The comparison opens again after a restart, unless one of its images only came from an extension.
+
 Each side has its own zoom. The commands and the status bar are about the side that you used last, at first the right one. Drag the line between the images to give one of them more room. Double-click the line to put it back in the middle.
 
 If Git LFS has not fetched an old version, its side says so.

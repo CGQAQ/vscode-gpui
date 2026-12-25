@@ -56,7 +56,7 @@ pub(in crate::workbench) struct Pages {
 }
 
 impl Pages {
-    fn new(view_type: String, present: [bool; 2]) -> Self {
+    pub fn new(view_type: String, present: [bool; 2]) -> Self {
         Self {
             view_type,
             seats: present.map(|there| if there { Seat::Waiting } else { Seat::Missing }),
@@ -293,7 +293,7 @@ impl Workbench {
     }
 
     /// Each side that has no page yet gets one from the extension.
-    fn ask_for_pages(&self, tab: &str) {
+    pub(in crate::workbench) fn ask_for_pages(&self, tab: &str) {
         let pair = self.tabs.iter().find(|other| other.tab_id() == tab);
         let Some(Tab::Images(pair)) = pair else {
             return;

@@ -466,7 +466,16 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| title(app) == "b.grid");
     shows!(0, "git 0,1,2 #3");
     shows!(1, "file 0,1,2,9,7 #5");
+
+    // After a restart the extension makes both pages again.
+    update(cx, &|app, w, cx| app.restart_editors(w, cx));
+    view.read_with(cx, |app, _| {
+        assert_eq!(title(app), "b.grid");
+        assert!(page(app, 0).is_none() && page(app, 1).is_none());
+    });
+    shows!(0, "git 0,1,2 #3");
+    shows!(1, "file 0,1,2,9,7 #5");
     println!(
-        "Verified editors of extensions side by side: changes in Git, saving, Undo, another window, new, deleted and broken files, commits, two files, versions of an extension, another extension host and the setting for texts, and in a list of changes inlay hints, code lenses and columns with the keyboard."
+        "Verified editors of extensions side by side: changes in Git, saving, Undo, another window, new, deleted and broken files, commits, two files, versions of an extension, another extension host, a restart and the setting for texts, and in a list of changes inlay hints, code lenses and columns with the keyboard."
     );
 }
