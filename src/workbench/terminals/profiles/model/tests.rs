@@ -64,6 +64,16 @@ fn fallback_executable_literal_argv_and_profile_environment_override() {
         ];
         assert_eq!(asked, env(&rows));
     }
+    // A terminal with a shell of its own has no profile.
+    let mut asked = env(&[("GPUI_PICK", Some("mine"))]);
+    catalog.add_usual_env(&mut asked);
+    let base = ("GPUI_BASE", Some("ok"));
+    let rows = [
+        ("GPUI_PICK", Some("mine")),
+        base,
+        ("GPUI_REMOVE", Some("yes")),
+    ];
+    assert_eq!(asked, env(&rows));
     let system = catalog.command(&catalog.choices().next().unwrap()).unwrap();
     assert!(system.is_default_prog());
     assert_eq!(system.get_env("GPUI_PICK"), Some(OsStr::new("inherited")));

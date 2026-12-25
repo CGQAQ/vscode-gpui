@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.676.0
+
+**`terminal.integrated.env.windows`, `.osx` and `.linux` count in every terminal.** A terminal of an extension that names its own shell and the terminals of tasks now get the variables from your settings, as in VS Code. If the extension or the task sets the same variable, its value counts. An extension can also ask for a terminal with nothing but its own variables, and then your settings stay out of it.
+
 ## 0.675.0
 
 Test results are kept when you close the window. The next time, each test shows how it ended last, in paler colors because the code can be different by now. A test keeps its last result while it waits to run again.

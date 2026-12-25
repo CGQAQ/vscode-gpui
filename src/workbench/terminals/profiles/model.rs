@@ -467,6 +467,20 @@ impl Catalog {
         Ok(())
     }
 
+    /// The variables for all terminals. An extension that names a shell can
+    /// say something else.
+    pub(super) fn add_usual_env(&self, asked: &mut BTreeMap<String, Option<String>>) {
+        let same = |a: &str, b: &str| match cfg!(windows) {
+            true => a.eq_ignore_ascii_case(b),
+            false => a == b,
+        };
+        for (name, value) in &self.system.env {
+            if !asked.keys().any(|known| same(known, name)) {
+                asked.insert(name.clone(), value.clone());
+            }
+        }
+    }
+
     pub(super) fn command(&self, selection: &Selection) -> Result<CommandBuilder> {
         self.validate(selection)?;
         Ok(self.find(selection.name.as_deref())?.command(self.bare))

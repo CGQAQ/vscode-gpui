@@ -28,6 +28,7 @@ pub(super) fn launch(root: &Path) -> Launch {
     let settings = json!({
         (profiles::key("defaultProfile")): "First",
         (profiles::key("profiles")): { "First": shell },
+        (profiles::key("env")): { "GPUI_SAID": "said-everywhere" },
         "terminal.integrated.shellIntegration.environmentReporting": true,
     });
     let profile = home.parent().unwrap().to_path_buf();
@@ -116,6 +117,9 @@ pub(super) async fn exercise(
     act(cx, "run", json!(["echo said-beside; false"]));
     hears!("Beside said-beside true");
     hears!("Beside ended echo 1");
+    // It has the variables that the user wants in every terminal.
+    act(cx, "run", json!(["echo $GPUI_SAID"]));
+    hears!("Beside said-everywhere true");
     view.read_with(cx, |app, _| assert_eq!(app.terminals.visible().len(), 2));
     draw(cx, "extension-shells-beside");
 

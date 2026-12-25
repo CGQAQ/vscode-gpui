@@ -198,13 +198,14 @@ impl Workbench {
         }
     }
 
-    /// A terminal of an extension that names no shell has the usual profile.
+    /// A terminal of an extension that names no shell has the usual profile. All
+    /// of them, and those of tasks, have the variables of the user.
     pub(super) fn usual_shell(
         &mut self,
         config: &mut host::terminals::Launch,
         cx: &mut Context<Self>,
     ) {
-        if config.shell.is_some() || config.custom || config.task {
+        if config.custom {
             return;
         }
         let project = &self.workspace.project;
@@ -212,6 +213,14 @@ impl Workbench {
         let Some(root) = project.shell_folder(folder.unwrap_or(0)) else {
             return;
         };
+        if config.shell.is_some() || config.task {
+            if !config.strict
+                && let Err(error) = self.usual_variables(&root.path, &mut config.env, cx)
+            {
+                self.log(format!("Could not use the terminal environment. {error}"));
+            }
+            return;
+        }
         let (face, command) = match self.shell_for_extension(&root.path, &mut config.env, cx) {
             Ok(found) => found,
             Err(error) => return self.log(format!("Could not use the terminal profile. {error}")),

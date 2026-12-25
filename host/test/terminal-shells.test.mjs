@@ -105,6 +105,10 @@ test('extensions see the shells that someone opens, and what happens in them', a
   open(8);
   await h.message();
   await h.message();
+  // Text of an extension counts like a key of the user.
+  act('do', 'shell8', 'sendText', 'hi');
+  assert.equal((await next('input')).text, 'hi\r');
+  assert.deepEqual(await h.message(), ['state', ['shell8', 'bash', true]]);
   send('close', 8);
   assert.deepEqual(await h.message(), ['close', ['shell8', null, 3]]);
   open(9);

@@ -253,6 +253,8 @@ On macOS and Linux, programs that start from the desktop don't get the variables
 
 With `terminal.integrated.inheritEnv` off, your shells get only what Code GPUI itself got when it started. Tasks and debugging still get the variables of your shell. Windows has no such files, so the setting does nothing there. It has to be in your user settings.
 
+Variables in `terminal.integrated.env.windows`, `terminal.integrated.env.osx` and `terminal.integrated.env.linux` go to every new terminal of that system, also to those of extensions and tasks. An extension, a task or a profile can set another value. The settings have to be in your user settings.
+
 Terminals only show UTF-8. If the variable `LANG` doesn't say so, Code GPUI sets it to the language of its own texts, such as `en_US.UTF-8` or `de_DE.UTF-8`.
 
 In Restricted Mode, terminals start the shell of the system and ignore your profiles.

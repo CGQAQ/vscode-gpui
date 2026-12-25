@@ -318,6 +318,16 @@ impl Workbench {
         Ok(shell)
     }
 
+    pub(super) fn usual_variables(
+        &mut self,
+        root: &Path,
+        env: &mut BTreeMap<String, Option<String>>,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        self.shell_catalog(root, cx)?.add_usual_env(env);
+        Ok(())
+    }
+
     /// Extensions can ask for the program of new terminals. Without a profile
     /// it is that of the system, which the host knows by itself.
     pub(in crate::workbench) fn tell_usual_shell(&mut self, greet: bool, cx: &mut Context<Self>) {
