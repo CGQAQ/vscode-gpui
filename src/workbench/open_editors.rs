@@ -195,6 +195,7 @@ impl Workbench {
         if side && let Some(path) = self.tabs[ix].path().map(Path::to_owned) {
             self.open_to_side(&path, w, cx);
         } else {
+            self.groups.choose_alone(ix);
             self.activate(ix, w, cx);
         }
         // The click already chose the row.

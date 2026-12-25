@@ -51,7 +51,8 @@ function tabKeys(tab, resource) {
     editorReadonly: readonly, activeEditorIsReadonly: readonly, activeEditorCannotClose: false,
     activeEditorGroupEmpty: false, activeEditorGroupLocked: tab.groupLocked === true,
     activeEditorGroupIndex: tab.groupId, activeEditorGroupLast: tab.groupId === tab.groupCount,
-    multipleEditorGroups: tab.groupCount > 1, multipleEditorsSelectedInGroup: false,
+    multipleEditorGroups: tab.groupCount > 1, multipleEditorsSelectedInGroup: tab.chosen > 1, twoEditorsSelectedInGroup: tab.chosen === 2,
+    SelectedEditorsInGroupFileOrUntitledResourceContextKey: tab.chosenFiles === true,
     editorIsOpen: true, editorHasSelection: tab.hasSelection === true,
     editorHasMultipleSelections: tab.multipleSelections === true, editorLangId: tab.languageId,
     activeEditor: diff ? 'workbench.editors.textDiffEditor' : tab.merge ? 'mergeEditor' : tab.kind === 'text' ? fileEditor : text ? textEditor

@@ -414,7 +414,7 @@ pub(super) async fn exercise(
     let edge = main.update(cx, |_, w, _| w.viewport_size().width).unwrap();
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.drop_between_windows(app.active, point(edge + px(130.), px(40.)), w, cx);
+            app.drop_between_windows(&[app.active], point(edge + px(130.), px(40.)), w, cx);
         })
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());

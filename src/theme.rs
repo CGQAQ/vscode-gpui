@@ -5,7 +5,7 @@ mod marks;
 mod parts;
 mod registry;
 pub(crate) mod roles;
-pub use marks::{Marks, frame};
+pub use marks::{Marks, dashes, frame};
 pub use parts::{
     Tab, TabState, color, extension_button, field, first_line, git, line, mark, named, validation,
 };

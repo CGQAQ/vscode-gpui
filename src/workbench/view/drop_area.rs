@@ -122,12 +122,10 @@ impl Workbench {
             .on_drag_move(
                 cx.listener(move |app, event: &DragMoveEvent<TabDrag>, _, cx| {
                     let drag = event.drag(cx);
-                    // A copy leaves the editor here as well.
-                    let copies = drag.copies(app, event.event.modifiers);
-                    let own = drag.source(app, cx.entity_id()).filter(|_| !copies);
-                    let ix = drag.index(app, cx.entity_id());
-                    if ix.is_some() {
-                        app.track_drop(group, event, own, cx);
+                    if drag.index(app, cx.entity_id()).is_some() {
+                        let held = event.event.modifiers;
+                        let empty = drag.empties(app, cx.entity_id(), held);
+                        app.track_drop(group, event, empty, cx);
                     }
                 }),
             )
@@ -159,12 +157,12 @@ impl Workbench {
         Some(area)
     }
 
-    /// `own` is the group that loses a dragged tab.
+    /// `empty` is the group that has only the dragged tabs.
     fn track_drop<T: 'static>(
         &mut self,
         group: usize,
         event: &DragMoveEvent<T>,
-        own: Option<usize>,
+        empty: Option<usize>,
         cx: &mut Context<Self>,
     ) {
         let point = event.event.position;
@@ -184,10 +182,9 @@ impl Workbench {
             );
             Target { group, side }
         });
-        // The only editor of a group has nowhere to go inside it.
+        // All editors of a group have nowhere to go inside it.
         let next = next.filter(|target| {
-            !(files && target.side.is_none() && self.shows_text(group))
-                && (own != Some(group) || self.groups.indices(group).len() > 1)
+            !(files && target.side.is_none() && self.shows_text(group)) && empty != Some(group)
         });
         // Another group may have claimed the pointer already.
         let mine = (self.drop_target.as_ref()).is_some_and(|known| known.group == group);
@@ -278,16 +275,17 @@ impl Workbench {
         let Some(target) = self.drop_target.take() else {
             return;
         };
-        let Some(own) = drag.source(self, cx.entity_id()) else {
+        let tabs = drag.tabs(self, cx.entity_id());
+        let stays = |ix: &usize| self.groups.group_of(*ix) == Some(target.group);
+        if tabs.is_empty() || target.side.is_none() && tabs.iter().all(stays) {
             return;
-        };
+        }
         let (mut group, mut slot) = (target.group, self.groups.open_slot(target.group));
         match target.side {
             Some(side) if self.groups.add_empty(group, side) => {
                 group += usize::from(side.positive());
                 slot = 0;
             }
-            _ if own == group => return,
             _ => {}
         }
         self.resizing = None;

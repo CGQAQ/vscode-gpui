@@ -11,6 +11,7 @@ impl Pane {
         {
             self.mru.retain(|&tab| tab != ix);
             self.mru.insert(0, ix);
+            self.chosen.clear();
         }
     }
 
@@ -23,13 +24,16 @@ impl Pane {
         let ix = self.indices[slot];
         self.remove(slot);
         self.mru.retain(|&tab| tab != ix);
+        self.chosen.remove(ix);
         if active && !self.indices.is_empty() {
+            let chosen = std::mem::take(&mut self.chosen);
             let recent = self
                 .mru
                 .first()
                 .filter(|_| focus_recent)
                 .and_then(|previous| self.indices.iter().position(|tab| tab == previous));
             self.activate(recent.unwrap_or(self.selected));
+            self.chosen = chosen.beside(self.indices[self.selected]);
         }
     }
 }

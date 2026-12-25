@@ -33,19 +33,22 @@ impl Render for TerminalDrag {
     }
 }
 
-/// What the tab of an editor brings to a terminal.
+/// What the tabs of editors bring to a terminal.
 enum Brought {
-    Terminal(usize),
+    Terminals(Vec<Id>),
     File(PathBuf),
 }
 
 impl Workbench {
     fn brought(&self, drag: &TabDrag, owner: gpui::EntityId) -> Option<Brought> {
         let ix = drag.index(self, owner)?;
-        match self.tab_terminal(ix) {
-            Some(_) => Some(Brought::Terminal(ix)),
-            None => Some(Brought::File(self.tabs[ix].path()?.to_owned())),
+        if self.tab_terminal(ix).is_none() {
+            // Only the first path counts, as in VS Code.
+            return Some(Brought::File(self.tabs[ix].path()?.to_owned()));
         }
+        let tabs = self.groups.in_order(&drag.tabs(self, owner));
+        let ids = tabs.into_iter().filter_map(|ix| self.tab_terminal(ix));
+        Some(Brought::Terminals(ids.collect()))
     }
 
     pub(in crate::workbench) fn drag_terminals(
@@ -87,7 +90,7 @@ impl Workbench {
                 let brought = view.upgrade();
                 let brought = brought.and_then(|view| view.read(cx).brought(drag, owner));
                 match brought {
-                    Some(Brought::Terminal(_)) => s.bg(back),
+                    Some(Brought::Terminals(_)) => s.bg(back),
                     _ => s,
                 }
             })
@@ -98,10 +101,8 @@ impl Workbench {
             }))
             .on_drop(cx.listener(move |app, drag: &TabDrag, w, cx| {
                 match (app.brought(drag, cx.entity_id()), spot) {
-                    (Some(Brought::Terminal(ix)), _) => {
-                        if let Some(id) = app.tab_terminal(ix) {
-                            app.terminals_to_spot(&[id], spot, w, cx);
-                        }
+                    (Some(Brought::Terminals(ids)), _) => {
+                        app.terminals_to_spot(&ids, spot, w, cx);
                     }
                     (Some(Brought::File(path)), Spot::Beside { id, .. } | Spot::Row(id)) => {
                         app.type_path_in(id, &path, w, cx);

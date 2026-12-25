@@ -262,7 +262,7 @@ impl Workbench {
                             }
                         }),
                     )
-                    .map(|s| self.drag_tab_row(s, ix, cx))
+                    .map(|s| self.drag_tab_row(s, ix, Self::rows_with, cx))
                     .map(|s| self.tab_row_target(s, group, Some(slot), cx))
             }
         };

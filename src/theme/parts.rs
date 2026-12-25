@@ -101,6 +101,8 @@ pub fn git(cx: &App, status: &str, surface: u32) -> Option<u32> {
 #[derive(Clone, Copy, Default)]
 pub struct TabState {
     pub active: bool,
+    /// One of several that are chosen together.
+    pub chosen: bool,
     /// Whether its editor group has the keyboard.
     pub focused: bool,
     /// Changed files have a line, if a setting asks for it.
@@ -114,6 +116,8 @@ pub struct Tab {
     pub text: u32,
     pub hover_back: u32,
     pub hover_text: u32,
+    /// The line at the top is the one of a changed file.
+    pub marked: bool,
     pub top: Rgba,
     pub side: Rgba,
     pub bottom: Rgba,
@@ -141,15 +145,34 @@ impl Tab {
         };
         let back = named(back, p.editor, if active { p.tab } else { p.inactive_tab });
         let text = named(text, back, if active { p.tab_text } else { p.dim });
-        let hover_back = match active {
+        // Other groups don't tell chosen tabs apart.
+        let beside = state.chosen && focused && !active;
+        let (back, text) = match beside {
+            true => {
+                let back = color(cx, "tab.selectedBackground", p.editor, p.selected);
+                let text = color(cx, "tab.selectedForeground", back, p.tab_text);
+                (back, text)
+            }
+            false => (back, text),
+        };
+        let still = active || beside;
+        let hover_back = match still {
             true => back,
             false => named("hoverBackground", p.editor, back),
         };
-        let top = match (state.marked, active) {
+        let modified = match (state.marked, active) {
             (true, true) => line(cx, &name("activeModifiedBorder")),
             (true, false) => line(cx, &name("inactiveModifiedBorder")),
-            (false, true) => line(cx, &name("activeBorderTop")),
-            (false, false) => Rgba::default(),
+            (false, _) => Rgba::default(),
+        };
+        let marked = modified.a > 0.;
+        // The active tab counts as chosen, even alone.
+        let selected = "tab.selectedBorderTop";
+        let top = match active {
+            _ if marked => modified,
+            true => first_line(cx, &[&name("activeBorderTop"), selected]),
+            false if state.chosen => line(cx, selected),
+            false => Rgba::default(),
         };
         let below = "editorGroupHeader.tabsBorder";
         let bottom = match active {
@@ -168,10 +191,11 @@ impl Tab {
             back,
             text,
             hover_back,
-            hover_text: match active {
+            hover_text: match still {
                 true => text,
                 false => named("hoverForeground", hover_back, text),
             },
+            marked,
             top,
             side,
             bottom,

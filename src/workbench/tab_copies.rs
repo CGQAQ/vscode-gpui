@@ -3,49 +3,6 @@ use super::*;
 use editor_layout::Direction;
 
 impl Workbench {
-    pub(super) fn copy_editor_to(
-        &mut self,
-        source: usize,
-        target: usize,
-        slot: Option<usize>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if target >= self.groups.len() || !self.can_duplicate(source) {
-            return;
-        }
-        if self.groups.group_of(source) == Some(target) {
-            self.focus_group_at(target, w, cx);
-            return;
-        }
-        self.sync_linked(w, cx);
-        let pinned = self.groups.is_pinned(source);
-        let existing = self
-            .groups
-            .indices(target)
-            .iter()
-            .copied()
-            .find(|&ix| self.shows_same(ix, source));
-        let copy = if let Some(ix) = existing {
-            // A destination already showing the file keeps its own cursor.
-            self.groups.keep(ix);
-            if pinned {
-                self.groups.set_pinned(ix, true);
-            }
-            if let Some(slot) = slot {
-                self.groups.insert_at(ix, target, slot);
-            }
-            ix
-        } else {
-            let slot = slot.unwrap_or_else(|| self.groups.open_slot(target));
-            let ix = self.add_copy(source, w, cx);
-            self.groups.insert_copy(ix, target, slot, pinned);
-            ix
-        };
-        self.resizing = None;
-        self.activate(copy, w, cx);
-    }
-
     pub(super) fn duplicate_editor_group(
         &mut self,
         direction: Direction,

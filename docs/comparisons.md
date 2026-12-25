@@ -92,7 +92,7 @@ If you cannot type in the modified side and its file has changed in another tab,
 
 **File: Compare New Untitled Text Files** opens two empty documents and their comparison beside them. Paste or type a text into each one. The comparison follows a moment later.
 
-For documents that are open already, use their menus under **Open Editors** in Explorer. Choose **Select for Compare** in the first one, then **Compare with Selected** in the other. One of them can be a file.
+For documents that are open already, [choose both tabs](tabs.md#choose-several-tabs) and then **Compare Selected** in the menu of one. Or use their menus under **Open Editors** in Explorer. Choose **Select for Compare** in the first one, then **Compare with Selected** in the other. One of them can be a file.
 
 ## Leave out what does not matter
 

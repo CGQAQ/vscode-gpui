@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.707.0
+
+**Choose several tabs at once.** **Ctrl** (⌘ on macOS) and a click adds a tab or takes it out, and **Shift** and a click chooses all tabs up to that one. Closing, pinning, keeping open, saving, splitting, copying and moving then act on all of them, also in other groups and windows.
+
+**Drag them together** along the tab bar, to a group or an edge, onto another window, or out of the window.
+
+**Compare Selected** in the menu of a tab compares two chosen files. **Copy Path** and **Copy Relative Path** copy the paths of all of them.
+
+- A tab opens as soon as you press the mouse button, as in VS Code.
+- **Alt** and a click on the close button of a tab closes all others.
+- Themes can color chosen tabs with `tab.selectedBackground`, `tab.selectedForeground` and `tab.selectedBorderTop`. Themes that name no color for the line above the active tab, such as Dark+, now show that line.
+
 ## 0.706.0
 
 **Both sides of a comparison have discussions.** They stand between the lines, and the lines of both sides stay beside each other. An icon beside a line opens and closes its discussion, and a **+** begins a new one. The right side has these icons, too, also where you can type.

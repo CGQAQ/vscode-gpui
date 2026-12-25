@@ -187,10 +187,9 @@ impl Workbench {
 
     pub(super) fn split_editor(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         let focused = self.groups.focused();
-        let source = self
-            .groups
-            .selected(focused)
-            .filter(|&ix| self.can_duplicate(ix));
+        let shown = self.groups.selected(focused);
+        let mut sources = shown.map_or(vec![], |ix| self.together(ix));
+        sources.retain(|ix| self.can_duplicate(*ix));
         let down = self
             .settings
             .get("workbench.editor.openSideBySideDirection", "")
@@ -206,12 +205,16 @@ impl Workbench {
         if !self.groups.add_empty(focused, dir) {
             return;
         }
-        if let Some(source) = source {
-            self.keep_preview(source, cx);
-            let ix = self.add_copy(source, w, cx);
-            self.activate(ix, w, cx);
-        } else {
-            self.focus_group_at(self.groups.focused(), w, cx);
+        for source in &sources {
+            self.keep_preview(*source, cx);
+        }
+        match sources[..] {
+            [] => self.focus_group_at(self.groups.focused(), w, cx),
+            [source] => {
+                let ix = self.add_copy(source, w, cx);
+                self.activate(ix, w, cx);
+            }
+            _ => self.put_tabs(&sources, true, self.groups.focused(), None, w, cx),
         }
         self.sync_tabs();
     }

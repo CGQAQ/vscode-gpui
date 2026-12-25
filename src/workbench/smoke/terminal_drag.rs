@@ -334,6 +334,10 @@ pub(in crate::workbench) async fn exercise(
     types(cx, 2, &format!("{notes}{read_me}")).await;
 
     // The terminal of an editor takes them with Shift, and opens them without.
+    // The press on the other tab above showed that one.
+    assert_eq!(editors(cx), "1 notes.txt* | 3");
+    let place = tab(cx, 0, 0, 0.4);
+    click(cx, place, Modifiers::default());
     let place = editor(cx, 0.2);
     outside(cx, place, true);
     types(cx, 1, &read_me).await;

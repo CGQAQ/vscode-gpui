@@ -99,6 +99,7 @@ impl Groups {
             pane.preview.iter_mut().for_each(next);
             pane.indices.iter_mut().for_each(next);
             pane.mru.iter_mut().for_each(next);
+            pane.chosen.each(next);
         }
     }
 }

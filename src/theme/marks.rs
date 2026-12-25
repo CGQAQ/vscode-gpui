@@ -169,13 +169,26 @@ impl Palette {
 /// The line inside a tab or an icon that is shown, or below the pointer
 /// while it is over the `group`.
 pub fn frame(colors: Palette, inset: f32, shown: bool, group: &'static str) -> Option<Div> {
+    match shown {
+        true => outline(colors, inset),
+        false => Some(
+            dashes(colors, inset)?
+                .invisible()
+                .group_hover(group, |s| s.visible()),
+        ),
+    }
+}
+
+/// The line inside a tab that is chosen beside the one that is shown.
+pub fn dashes(colors: Palette, inset: f32) -> Option<Div> {
+    outline(colors, inset).map(|line| line.border_dashed())
+}
+
+fn outline(colors: Palette, inset: f32) -> Option<Div> {
     let line = div()
         .absolute()
         .inset(px(inset))
         .border_1()
         .border_color(rgba(colors.outline));
-    (colors.outline != 0).then(|| match shown {
-        true => line,
-        false => (line.border_dashed().invisible()).group_hover(group, |s| s.visible()),
-    })
+    (colors.outline != 0).then_some(line)
 }

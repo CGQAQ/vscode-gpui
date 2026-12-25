@@ -251,9 +251,10 @@ impl Workbench {
 
     /// The room of a tab outside of the window, for screen readers too.
     fn far_tab(&self, place: &Place, width: f32) -> Stateful<Div> {
+        let chosen = self.groups.is_chosen(place.group, place.ix);
         div()
             .id(place.ix)
-            .tab(self.editor_words(place.group, place.ix), false)
+            .tab(self.editor_words(place.group, place.ix), chosen)
             .aria_position_in_set(place.slot)
             .flex_none()
             .w(px(width))
@@ -271,6 +272,7 @@ impl Workbench {
         } = place;
         let tab = &self.tabs[ix];
         let active = self.groups.selected(group) == Some(ix);
+        let chosen = !single && self.groups.is_chosen(group, ix);
         let focused = self.groups.focused() == group;
         let dirty = self.has_changes(ix);
         let size = if single {
@@ -352,14 +354,18 @@ impl Workbench {
         let shape = tab_shape::Shape {
             tabs: self.editor_tabs(),
             active,
+            chosen,
             first: slot == 0,
-            after_active: before.is_some() && before == self.groups.selected(group),
+            after_shape: before.is_some_and(|ix| {
+                self.groups.selected(group) == Some(ix) || self.groups.is_chosen(group, ix)
+            }),
             wraps: style.wrap,
         };
         let look = theme::Tab::new(
             cx,
             theme::TabState {
                 active,
+                chosen,
                 focused,
                 marked,
                 last_pinned,
@@ -367,7 +373,7 @@ impl Workbench {
         );
         row()
             .id(ix)
-            .tab(self.editor_words(group, ix), active)
+            .tab(self.editor_words(group, ix), active || chosen)
             .aria_position_in_set(slot)
             .group("editor-tab")
             .relative()
@@ -394,9 +400,7 @@ impl Workbench {
             .cursor_pointer()
             .text_size(px(13.))
             .text_color(rgb(look.text))
-            .when(!single && !plain, |s| {
-                tab_shape::draw(s, shape, &look, marked, cx)
-            })
+            .when(!single && !plain, |s| tab_shape::draw(s, shape, &look, cx))
             .when(!single && plain, |s| {
                 s.bg(rgb(look.back))
                     .hover(|s| s.bg(rgb(look.hover_back)).text_color(rgb(look.hover_text)))
@@ -406,7 +410,7 @@ impl Workbench {
                             .top_0()
                             .left_0()
                             .right_0()
-                            .h(px(if marked { 2. } else { 1. }))
+                            .h(px(if look.marked { 2. } else { 1. }))
                             .bg(look.top),
                     )
                     .child(
@@ -415,7 +419,10 @@ impl Workbench {
                     )
             })
             .when(!single, |s| {
-                s.children(theme::frame(colors, 4., active, "editor-tab"))
+                s.children(match chosen && !active {
+                    true => theme::dashes(colors, 5.),
+                    false => theme::frame(colors, 4., active, "editor-tab"),
+                })
             })
             .when_some(tooltip, |s, label| {
                 s.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
@@ -495,21 +502,21 @@ impl Workbench {
                 cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
                     if !app.keeps_pinned(ix, closing::By::Mouse) {
-                        app.close(ix, w, cx);
+                        app.close_together(ix, w, cx);
                     }
                 }),
             )
-            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
-                let twice = event.click_count() == 2;
-                let kept = !app.groups.is_preview(ix);
-                if twice {
-                    app.keep_preview(ix, cx);
-                }
-                app.activate(ix, w, cx);
-                if twice && kept {
-                    app.resize_from_tab(w, cx);
-                }
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |app, e: &gpui::MouseDownEvent, w, cx| {
+                    // The button in the tab did that already.
+                    if !w.default_prevented() {
+                        app.press_tab(ix, e.modifiers, w, cx);
+                        w.prevent_default();
+                    }
+                }),
+            )
+            .on_click(cx.listener(move |app, event, w, cx| app.click_tab(ix, event, w, cx)))
             .map(|s| self.draggable_tab(s, ix, group, slot, cx))
     }
 
@@ -562,14 +569,15 @@ impl Workbench {
                         .tooltip_show_delay(tip_delay::delay())
                 })
                 .hover(|s| s.hovered(colors))
+                .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     cx.stop_propagation();
                     if pinned {
-                        app.pin_tab(ix, false, cx);
+                        app.pin_tabs(&app.together(ix), false, cx);
                     } else if event.modifiers().alt {
-                        app.close_editors(closing::OTHERS, Some(ix), w, cx);
+                        app.close_beside(ix, w, cx);
                     } else {
-                        app.close(ix, w, cx);
+                        app.close_together(ix, w, cx);
                     }
                 }))
                 .into_any_element(),
@@ -886,7 +894,7 @@ impl Workbench {
         }
     }
 
-    fn resize_from_tab(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn resize_from_tab(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let key = "workbench.editor.doubleClickTabToToggleEditorGroupSizes";
         let id = match self.settings.get(key, "").as_str() {
             Some("off") => return,

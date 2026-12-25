@@ -2,11 +2,16 @@
 //! Resolve it by the same identity as the extension host, never a stale index.
 use super::terminal_drag::TerminalDrag;
 use super::*;
+use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone)]
 pub(in crate::workbench) struct TabDrag {
     owner: gpui::EntityId,
+    /// The tab under the pointer.
     id: String,
+    /// All tabs that are dragged, from the moment when that begins. What is
+    /// chosen can change while a tab opens below the pointer.
+    ids: Rc<RefCell<Vec<String>>>,
     title: String,
     /// The window that has the pointer.
     window: Option<gpui::WindowId>,
@@ -38,14 +43,30 @@ impl TabDrag {
         tabs.position(|tab| owner == self.owner && tab.tab_id() == self.id)
     }
 
-    /// The group that the tab is in now.
-    pub(super) fn source(&self, app: &Workbench, owner: gpui::EntityId) -> Option<usize> {
-        app.groups.group_of(self.index(app, owner)?)
+    /// The dragged tabs that are still open. The one under the pointer is the
+    /// first.
+    pub(super) fn tabs(&self, app: &Workbench, owner: gpui::EntityId) -> Vec<usize> {
+        let first = self.index(app, owner);
+        let ids = self.ids.borrow();
+        let find = |id: &String| app.tabs.iter().position(|tab| tab.tab_id() == *id);
+        let others = ids.iter().filter_map(find).filter(|ix| Some(*ix) != first);
+        first.into_iter().chain(others).collect()
     }
 
-    pub(super) fn copies(&self, app: &Workbench, modifiers: gpui::Modifiers) -> bool {
-        let ix = app.tabs.iter().position(|tab| tab.tab_id() == self.id);
-        copies_tab(modifiers, 0, 1, ix.is_some_and(|ix| app.can_duplicate(ix)))
+    /// The group that would lose all of its tabs.
+    pub(super) fn empties(
+        &self,
+        app: &Workbench,
+        owner: gpui::EntityId,
+        modifiers: gpui::Modifiers,
+    ) -> Option<usize> {
+        let tabs = self.tabs(app, owner);
+        let can_copy = tabs.iter().any(|ix| app.can_duplicate(*ix));
+        let group = app.groups.group_of(*tabs.first()?)?;
+        let mut all = app.groups.indices(group).iter();
+        // A copy leaves the editor there as well.
+        let leaves = !copies_tab(modifiers, 0, 1, can_copy);
+        (leaves && all.all(|ix| tabs.contains(ix))).then_some(group)
     }
 }
 
@@ -102,32 +123,47 @@ impl Workbench {
                 if !cx.has_active_drag() || is_inside(event.position, w) {
                     return;
                 }
-                let mut tabs = app.tabs.iter();
-                if drag.owner == cx.entity_id()
-                    && let Some(ix) = tabs.position(|tab| tab.tab_id() == drag.id)
-                {
-                    app.drop_between_windows(ix, event.position, w, cx);
+                let tabs = drag.tabs(app, cx.entity_id());
+                if !tabs.is_empty() {
+                    app.drop_between_windows(&tabs, event.position, w, cx);
                 }
             }),
         )
     }
 
+    /// `along` names the other tabs that go with this one, which it can be
+    /// one of.
     pub(super) fn drag_tab_row(
         &self,
         row: Stateful<Div>,
         ix: usize,
+        along: fn(&Self, usize) -> Vec<usize>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let drag = TabDrag {
             owner: cx.entity_id(),
             id: self.tabs[ix].tab_id(),
+            ids: Default::default(),
             title: self.tab_name(ix),
             window: None,
         };
-        row.on_drag(drag, |item, _, w, cx| {
+        let view = cx.weak_entity();
+        row.on_drag(drag, move |item, _, w, cx| {
+            let ids = view.upgrade().map_or(vec![], |view| {
+                let app = view.read(cx);
+                let ix = item.index(app, view.entity_id());
+                let tabs = ix.map_or(vec![], |ix| along(app, ix)).into_iter();
+                tabs.map(|ix| app.tabs[ix].tab_id()).collect()
+            });
+            let title = match ids.iter().filter(|id| **id != item.id).count() {
+                0 => item.title.clone(),
+                more => format!("{} + {more}", item.title),
+            };
+            item.ids.replace(ids);
             let window = Some(w.window_handle().window_id());
             cx.new(|_| TabDrag {
                 window,
+                title,
                 ..item.clone()
             })
         })
@@ -177,7 +213,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let mark = theme::line(cx, "tab.dragAndDropBorder");
-        self.drag_tab_row(row, ix, cx)
+        self.drag_tab_row(row, ix, Self::together, cx)
             .when(cx.has_active_drag(), |tab| {
                 tab.children([false, true].map(|after| {
                     let mark = move |s: gpui::StyleRefinement| {
@@ -215,26 +251,13 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if drag.owner != cx.entity_id()
-            || group >= self.groups.len()
-            || slot > self.groups.indices(group).len()
-        {
+        if group >= self.groups.len() || slot > self.groups.indices(group).len() {
             return;
         }
-        let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == drag.id) else {
-            return;
-        };
-        let Some(source) = self.groups.group_of(ix) else {
-            return;
-        };
         // Read the modifier on release so it can change during the drag.
-        let can_copy = self.can_duplicate(ix);
-        if copies_tab(w.modifiers(), source, group, can_copy) {
-            self.copy_editor_to(ix, group, Some(slot), w, cx);
-        } else if self.groups.insert_at(ix, group, slot) {
-            self.auto_lock(ix);
-            self.activate(ix, w, cx);
-        }
+        let copies = copies_tab(w.modifiers(), 0, 1, true);
+        let tabs = drag.tabs(self, cx.entity_id());
+        self.put_tabs(&tabs, copies, group, Some(slot), w, cx);
     }
 }
 

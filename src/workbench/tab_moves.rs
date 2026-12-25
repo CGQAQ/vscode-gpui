@@ -78,6 +78,43 @@ fn tab_slot(to: &str, value: i32, current: usize, count: usize) -> usize {
     .clamp(0, last) as usize
 }
 
+/// Move the tabs at these places of a strip, from left to right, one after
+/// another. Each step is a tab, by its place before all of them, and its next
+/// place. They don't pass each other.
+fn tab_steps(to: &str, value: i32, slots: &[usize], count: usize) -> Vec<(usize, usize)> {
+    let Some(first) = slots.first() else {
+        return vec![];
+    };
+    let mut strip: Vec<_> = (0..count).collect();
+    let from_right = match to {
+        "first" | "right" => true,
+        "center" | "position" => tab_slot(to, value, *first, count) < *first,
+        _ => false,
+    };
+    let mut steps = vec![];
+    let mut step = |done: usize, tab: usize| {
+        let from = strip.iter().position(|other| *other == tab).unwrap();
+        let next = tab_slot(to, value, from, count);
+        let next = match to {
+            "left" => next.max(done),
+            "right" => next.min(count - 1 - done),
+            _ => next,
+        };
+        strip.remove(from);
+        strip.insert(next, tab);
+        steps.push((tab, next));
+    };
+    let slots = slots.iter().copied();
+    match from_right {
+        true => slots
+            .rev()
+            .enumerate()
+            .for_each(|(done, tab)| step(done, tab)),
+        false => slots.enumerate().for_each(|(done, tab)| step(done, tab)),
+    }
+    steps
+}
+
 impl Workbench {
     pub(super) fn move_tab(
         &mut self,
@@ -239,29 +276,37 @@ impl Workbench {
             .unwrap_or(1);
         match action {
             Action::Tab(to) => {
-                let tabs = self.groups.indices(source);
-                let current = tabs.iter().position(|&tab| tab == ix).unwrap();
-                self.groups
-                    .move_active_to_group(source, tab_slot(to, value, current, tabs.len()));
+                let strip = self.groups.indices(source).to_vec();
+                let chosen = self.groups.in_order(&self.together(ix));
+                let slots = chosen
+                    .iter()
+                    .filter_map(|ix| strip.iter().position(|tab| tab == ix));
+                for (from, slot) in tab_steps(to, value, &slots.collect::<Vec<_>>(), strip.len()) {
+                    self.groups.reorder(strip[from], slot);
+                }
             }
             Action::Group(to) => {
                 let Some(target) = self.move_destination(to, value, w) else {
                     return;
                 };
                 if self.groups.group_of(ix) != Some(target) {
-                    self.groups
-                        .insert_at(ix, target, self.groups.open_slot(target));
-                    self.auto_lock(ix);
-                    self.resizing = None;
+                    let tabs = self.together(ix);
+                    return self.put_tabs(&tabs, false, target, None, w, cx);
                 }
             }
             Action::Copy(to) => {
-                if self.can_duplicate(ix)
-                    && let Some(target) = self.move_destination(to, value, w)
-                {
-                    self.copy_editor_to(ix, target, None, w, cx);
+                let mut tabs = self.together(ix);
+                tabs.retain(|ix| self.can_duplicate(*ix));
+                if tabs.is_empty() {
+                    return;
                 }
-                return;
+                return match self.move_destination(to, value, w) {
+                    Some(target) if self.groups.group_of(ix) == Some(target) => {
+                        self.focus_group_at(target, w, cx);
+                    }
+                    Some(target) => self.put_tabs(&tabs, true, target, None, w, cx),
+                    None => {}
+                };
             }
             Action::New(_) | Action::Duplicate(_) => unreachable!(),
         }
@@ -296,6 +341,28 @@ mod tests {
             ));
             assert!(COMMANDS.iter().any(|&(id, _, _)| id == command));
         }
+    }
+
+    #[test]
+    fn several_tabs_move_without_passing_each_other() {
+        let moved = |to: &str, value: i32, slots: &[usize]| {
+            let mut strip: Vec<_> = (0..6).collect();
+            for (tab, slot) in tab_steps(to, value, slots, 6) {
+                strip.retain(|other| *other != tab);
+                strip.insert(slot, tab);
+            }
+            strip
+        };
+        assert_eq!(moved("left", 1, &[2, 3]), [0, 2, 3, 1, 4, 5]);
+        assert_eq!(moved("left", 1, &[0, 1, 3]), [0, 1, 3, 2, 4, 5]);
+        assert_eq!(moved("right", 1, &[1, 2]), [0, 3, 1, 2, 4, 5]);
+        assert_eq!(moved("right", 2, &[1, 4, 5]), [0, 2, 3, 1, 4, 5]);
+        assert_eq!(moved("first", 1, &[2, 4]), [2, 4, 0, 1, 3, 5]);
+        assert_eq!(moved("last", 1, &[0, 2]), [1, 3, 4, 5, 0, 2]);
+        assert_eq!(moved("position", 2, &[3, 5]), [0, 3, 5, 1, 2, 4]);
+        assert_eq!(moved("position", 5, &[0, 1]), [2, 3, 4, 0, 1, 5]);
+        assert_eq!(moved("left", 1, &[3]), [0, 1, 3, 2, 4, 5]);
+        assert!(tab_steps("left", 1, &[], 0).is_empty());
     }
 
     #[test]

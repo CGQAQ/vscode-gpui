@@ -121,6 +121,13 @@ test('tab context scopes submenus and actions to inactive resources without acti
   assert.deepEqual(await menu(4, { pinned: false, editorIndex: 1 }), []);
   assert.deepEqual(await menu(5, { pinned: false, languageId: 'javascript' }), []);
 
+  // Several tabs can be chosen.
+  const chosen = async (id, changes) => (await menu(id, { pinned: false, languageId: 'javascript', ...changes })).map(item => item.id);
+  assert.deepEqual(await chosen(6, { chosen: 1, chosenFiles: true }), []);
+  assert.deepEqual(await chosen(7, { chosen: 2, chosenFiles: true }), ['menus.enable', 'menus.clear']);
+  assert.deepEqual(await chosen(8, { chosen: 2, chosenFiles: false }), ['menus.clear']);
+  assert.deepEqual(await chosen(9, { chosen: 3, chosenFiles: true }), ['menus.clear']);
+
   // A command may become disabled or hidden while the native menu is open.
   h.send({ type: 'tabCommand', command: 'menus.tab', tab: { ...tab, dirty: true } });
   h.send({ type: 'tabCommand', command: 'menus.tab', tab: { ...tab, editorIndex: 1 } });

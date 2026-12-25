@@ -133,7 +133,11 @@ impl Workbench {
     /// The file that the active editor shows. For a comparison this is the
     /// changed side.
     pub(super) fn editor_file(&self) -> Option<PathBuf> {
-        match self.front_tab()? {
+        self.file_of(self.front_tab()?)
+    }
+
+    pub(super) fn file_of(&self, tab: &Tab) -> Option<PathBuf> {
+        match tab {
             Tab::Diff(editor, _) => {
                 let uri = url::Url::parse(&editor.modified).ok()?;
                 let path = (uri.scheme() == "file").then(|| uri.to_file_path().ok())??;
@@ -201,6 +205,17 @@ impl Workbench {
             }
             _ => named.map_or_else(|| self.chosen_files(w), |path| vec![path]),
         };
+        self.paths_command(id, paths, w, cx);
+    }
+
+    /// Run a command about one or more files.
+    pub(super) fn paths_command(
+        &mut self,
+        id: &str,
+        paths: Vec<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(first) = paths.first().cloned() else {
             return self.message("info", "Open or select a file first.", cx);
         };

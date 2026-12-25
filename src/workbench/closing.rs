@@ -83,7 +83,10 @@ impl Workbench {
         };
         let every = 0..groups.len();
         let tabs = match id {
-            OTHERS => unpinned(group).filter(|&i| Some(i) != ix).collect(),
+            OTHERS => {
+                let stay = ix.map_or(vec![], |ix| self.together(ix));
+                unpinned(group).filter(|i| !stay.contains(i)).collect()
+            }
             LEFT => side(false),
             RIGHT => side(true),
             GROUP => unpinned(group).collect(),
@@ -107,7 +110,7 @@ impl Workbench {
                 let tabs = every.clone().flat_map(|g| groups.indices(g).to_vec());
                 return (tabs.collect(), every.collect());
             }
-            _ => ix.into_iter().collect(),
+            _ => ix.map_or(vec![], |ix| self.together(ix)),
         };
         (tabs, Vec::new())
     }
@@ -125,8 +128,10 @@ impl Workbench {
             .unwrap_or_else(|| self.groups.focused());
         let ix = ix.or_else(|| self.groups.selected(group));
         if let Some(ix) = ix.filter(|_| matches!(id, OTHERS | RIGHT)) {
-            // The editor that stays is no longer a preview.
-            self.keep_preview(ix, cx);
+            // The editors that stay are no longer previews.
+            for ix in self.together(ix) {
+                self.keep_preview(ix, cx);
+            }
         }
         let (tabs, groups) = self.closing(id, group, ix);
         self.close_all(&tabs, &groups, w, cx);
@@ -145,7 +150,9 @@ impl Workbench {
             }
             return;
         }
-        self.close(self.active, w, cx);
+        let mut tabs = self.together(self.active);
+        tabs.retain(|ix| !self.keeps_pinned(*ix, By::Keyboard));
+        self.close_all(&tabs, &[], w, cx);
     }
 
     pub(super) fn keeps_pinned(&self, ix: usize, by: By) -> bool {

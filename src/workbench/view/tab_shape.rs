@@ -14,9 +14,11 @@ const GROUP: &str = "editor-tab";
 pub(super) struct Shape {
     pub tabs: Tabs,
     pub active: bool,
+    /// One of several chosen tabs.
+    pub chosen: bool,
     pub first: bool,
-    /// The one before it is the active tab.
-    pub after_active: bool,
+    /// The one before it is active or chosen.
+    pub after_shape: bool,
     /// The tabs are in more than one row, where nothing is below most of them.
     pub wraps: bool,
 }
@@ -89,13 +91,7 @@ pub(super) fn strip(tabs: Tabs) -> &'static str {
 }
 
 /// Draws the tab without its text.
-pub(super) fn draw(
-    tab: Stateful<Div>,
-    shape: Shape,
-    look: &theme::Tab,
-    marked: bool,
-    cx: &App,
-) -> Stateful<Div> {
+pub(super) fn draw(tab: Stateful<Div>, shape: Shape, look: &theme::Tab, cx: &App) -> Stateful<Div> {
     let colors = theme::palette(cx);
     let pill = shape.tabs == Tabs::Pill;
     let under = |name: &str, usual: u32| match pill {
@@ -115,18 +111,29 @@ pub(super) fn draw(
             .rounded(px(4.))
             .bg(rgb(color))
     };
+    // Several chosen tabs have a line each, at the top or around the pill.
+    let lined = |place: Div| match pill {
+        true => place.border_1().border_color(look.top),
+        false => place.border_t_1().border_color(look.top),
+    };
+    let cap = || div().absolute().inset_0().rounded_t(px(ROUND));
     let tab = match (shape.active, pill) {
         (true, true) => tab
             .text_color(rgb(under("activeForeground", look.text)))
-            .child(surface(under("activeBackground", look.back))),
-        (true, false) => tab.child(connected(shape, rgb(look.back), line)),
+            .child(surface(under("activeBackground", look.back)).when(shape.chosen, &lined)),
+        (true, false) => tab
+            .child(connected(shape, rgb(look.back), line))
+            .when(shape.chosen, |s| s.child(lined(cap()))),
+        (false, true) if shape.chosen => tab.child(lined(surface(look.back))),
+        (false, false) if shape.chosen => tab.child(lined(cap().bg(rgb(look.back)))),
         (false, _) => tab.hover(|s| s.text_color(rgb(hover_text))).child(
             surface(hover)
                 .invisible()
                 .group_hover(GROUP, |s| s.visible()),
         ),
     };
-    let divided = !(pill || shape.active || shape.first || shape.after_active);
+    let bare = !(shape.active || shape.chosen);
+    let divided = !pill && bare && !shape.first && !shape.after_shape;
     tab.when(divided, |s| {
         s.child(
             div()
@@ -139,7 +146,7 @@ pub(super) fn draw(
         )
     })
     // The setting that marks tabs with changes.
-    .when(marked, |s| {
+    .when(look.marked, |s| {
         s.child(
             div()
                 .absolute()

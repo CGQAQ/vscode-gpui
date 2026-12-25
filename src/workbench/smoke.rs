@@ -883,6 +883,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = tab_focus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CHOSEN_TABS_PROBE").is_some() {
+        let launch = chosen_tabs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TAB_OPTIONS_PROBE").is_some() {
         let launch = tab_options_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2733,6 +2737,8 @@ pub(super) use every_menu_probe::marked;
 pub(super) use menu_key_probe::{keep_items, keeps as keeps_menu, opened as opened_menus};
 #[path = "smoke/auto_saves.rs"]
 mod auto_saves_probe;
+#[path = "smoke/chosen_tabs.rs"]
+mod chosen_tabs_probe;
 #[path = "smoke/closed_cells.rs"]
 mod closed_cells;
 #[path = "smoke/condition_names.rs"]
@@ -4240,6 +4246,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
         tab_focus_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CHOSEN_TABS_PROBE").is_some() {
+        chosen_tabs_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_OPTIONS_PROBE").is_some() {

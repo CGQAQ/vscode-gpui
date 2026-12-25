@@ -89,6 +89,9 @@ impl Workbench {
             .replace("_dot_", ".");
         let down = "workbench.editor.openSideBySideDirection";
         let writes = matches!(tab, Tab::Virtual(doc) if doc.writable);
+        // A tab beside the chosen ones counts alone.
+        let chosen = self.together(outer);
+        let files = chosen.iter().all(|ix| self.can_compare(*ix));
         let mut facts: Vec<Fact> = vec![
             ("activeEditor", kind.clone().into()),
             ("editorTitleContextEditorId", kind.into()),
@@ -115,12 +118,11 @@ impl Workbench {
                 "splitEditorsVertically",
                 flag(self.settings.get(down, "") == "down"),
             ),
-            // Tabs can't be chosen together, only their rows in Open Editors.
-            ("multipleEditorsSelectedInGroup", flag(false)),
-            ("twoEditorsSelectedInGroup", flag(false)),
+            ("multipleEditorsSelectedInGroup", flag(chosen.len() > 1)),
+            ("twoEditorsSelectedInGroup", flag(chosen.len() == 2)),
             (
                 "SelectedEditorsInGroupFileOrUntitledResourceContextKey",
-                flag(false),
+                flag(files),
             ),
         ];
         facts.extend(Self::file_facts(title, self.scheme_of(ix)));
@@ -185,6 +187,7 @@ impl Workbench {
             | file::SHOW
             | file::TO_SIDE
             | file::COMPARE
+            | file::COMPARE_BOTH
             | file::SELECT => TabAction::File(name, command),
             "openWith" => TabAction::File(name, file::OPEN_WITH),
             "group.keep" => TabAction::Keep(name),
@@ -218,6 +221,9 @@ impl Workbench {
         let id = self.tabs[ix].tab_id();
         let facts = self.facts(3, w, cx).with(self.editor_facts(ix, cx));
         let facts = facts.with([
+            // The rows of this list are chosen apart from the tabs.
+            ("multipleEditorsSelectedInGroup", flag(false)),
+            ("twoEditorsSelectedInGroup", flag(false)),
             ("groupFocusedInOpenEditors", flag(false)),
             (
                 "dirtyEditorFocusedInOpenEditors",

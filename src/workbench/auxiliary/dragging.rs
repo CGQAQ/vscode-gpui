@@ -76,11 +76,11 @@ impl Workbench {
         marked.is_some_and(|group| self.groups.window_of(group) != here)
     }
 
-    /// Drop a tab outside of `w`: on another window, or on the desktop, which
+    /// Drop tabs outside of `w`: on another window, or on the desktop, which
     /// makes a new one.
     pub(in crate::workbench) fn drop_between_windows(
         &mut self,
-        ix: usize,
+        tabs: &[usize],
         at: Point<Pixels>,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -90,17 +90,15 @@ impl Workbench {
         let marked = self.marks_elsewhere(w);
         let target = self.drop_target.take().filter(|_| marked);
         cx.notify();
-        let copies = copies_tab(w.modifiers(), 0, 1, self.can_duplicate(ix));
+        let can_copy = tabs.iter().any(|ix| self.can_duplicate(*ix));
+        let copies = copies_tab(w.modifiers(), 0, 1, can_copy);
         if let Some(target) = target {
             let (group, slot) = self.group_beside(target.group(), target.side());
-            let ix = self.copies_of(vec![ix], copies, w, cx)[0];
-            self.put_tab(ix, group, slot);
-            self.auto_lock(ix);
-            return self.activate(ix, w, cx);
+            return self.put_tabs(tabs, copies, group, Some(slot), w, cx);
         }
         // Some other part of a window takes no tabs.
         if self.window_at(at, w, cx).is_some()
-            || self.has_own_window(ix) && !copies
+            || self.fill_window(tabs) && !copies
             || !opens_window(self.settings.get(DRAG_OPENS, ""), w.modifiers())
         {
             return;
@@ -109,8 +107,7 @@ impl Workbench {
             placement: Placement::under(at, GRIP, SIZE, cx),
             compact: false,
         };
-        let tabs = self.copies_of(vec![ix], copies, w, cx);
-        self.tabs_to_new_window(tabs, look, w, cx);
+        self.put_in_window(tabs, copies, look, w, cx);
     }
 }
 

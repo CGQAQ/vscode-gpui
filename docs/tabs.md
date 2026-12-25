@@ -25,6 +25,22 @@ Hold Alt and click the close button of a tab to close the others in its group.
 
 Turn on `workbench.editor.closeOnFileDelete` to close a tab when another program deletes its file. Tabs with unsaved changes stay.
 
+## Choose several tabs
+
+Hold ⌘ and click tabs to choose several in one group, or hold Shift to choose all tabs up to the one you click. The tab that shows is always one of them. A second click with ⌘ takes a tab out. Click a tab, open another one or go to another group to end the choice.
+
+These act on all chosen tabs, if you use them on one of them:
+
+- the close button, the middle mouse button and ⌘W, which leaves pinned tabs open
+- **Close Others**, which keeps the chosen ones
+- **Keep Open**, **Pin**, **Unpin**, **Save**, **Copy Path** and **Copy Relative Path** in the menu
+- commands that split, copy or move an editor, also to another window
+- dragging, for example to another group, an edge or out of the window
+
+Choose two files and **Compare Selected** in their menu to see what is different. The one you right-click is on the left.
+
+A tab that isn't chosen counts alone, and so do rows in **Open Editors**, which has its own selection. ⌘S and the shortcuts for paths only use the tab that shows.
+
 ## Switch tabs
 
 | To open | macOS | Windows and Linux |

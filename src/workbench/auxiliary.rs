@@ -181,6 +181,7 @@ impl Workbench {
     pub(super) fn show_tab(&mut self, ix: usize) {
         self.groups.position_new(ix, self.tabs.len());
         self.groups.sync(self.tabs.len(), ix);
+        self.groups.end_choices();
     }
 
     /// The number of another window than the main one.

@@ -176,6 +176,9 @@ impl Workbench {
         context["pinned"] = self.groups.is_pinned(ix).into();
         context["preview"] = self.groups.is_preview(ix).into();
         context["groupLocked"] = self.groups.locked(group).into();
+        let chosen = self.together(ix);
+        context["chosen"] = chosen.len().into();
+        context["chosenFiles"] = chosen.iter().all(|ix| self.can_compare(*ix)).into();
         let text = self.groups.text_tab(ix);
         if let Some(editor) = self.tabs[text].editor() {
             let state = editor.read(cx);
@@ -218,6 +221,7 @@ impl Workbench {
         let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == *id) else {
             return;
         };
+        let tabs = self.clicked_with(ix, w);
         match action {
             TabAction::Extension(_, command, list) => {
                 if self.may_use_extensions(cx)
@@ -228,17 +232,22 @@ impl Workbench {
                     );
                 }
             }
+            TabAction::Run(_, "save") if tabs.len() > 1 => self.save_tabs(tabs, true, w, cx),
             TabAction::Run(_, command) => {
-                self.activate(ix, w, cx);
+                self.show_together(ix, w, cx);
                 self.command(&Cmd(command), w, cx);
             }
             TabAction::Window(_, command) => self.window_editor(command, ix, w, cx),
-            TabAction::Close(_) => self.close(ix, w, cx),
+            TabAction::Close(_) => self.close_all(&tabs, &[], w, cx),
             TabAction::MoveTerminalToPanel(_) => self.terminal_to_panel(ix, w, cx),
-            TabAction::Keep(_) => self.keep_open(ix, cx),
+            TabAction::Keep(_) => tabs.into_iter().for_each(|ix| self.keep_open(ix, cx)),
             TabAction::Split(_, command) => {
-                self.activate(ix, w, cx);
+                self.show_together(ix, w, cx);
                 self.split_editor(command, w, cx);
+            }
+            TabAction::File(_, file_commands::COMPARE_BOTH) => self.compare_tabs(&tabs, w, cx),
+            TabAction::File(_, id @ (file_commands::COPY_PATH | file_commands::COPY_RELATIVE)) => {
+                self.paths_command(id, self.tab_files(&tabs), w, cx);
             }
             TabAction::File(_, command) => {
                 if let Some(path) = self.tabs[ix].path().map(Path::to_owned) {
@@ -248,7 +257,7 @@ impl Workbench {
                     self.file_command(command, None, w, cx);
                 }
             }
-            TabAction::Pin(_, pinned) => self.pin_tab(ix, *pinned, cx),
+            TabAction::Pin(_, pinned) => self.pin_tabs(&tabs, *pinned, cx),
             TabAction::CloseMany(_, command) => self.close_editors(command, Some(ix), w, cx),
         }
     }
@@ -267,6 +276,12 @@ impl Workbench {
         self.keep_preview(ix, cx);
         self.sync_tabs();
         cx.notify();
+    }
+
+    pub(super) fn pin_tabs(&mut self, tabs: &[usize], pinned: bool, cx: &mut Context<Self>) {
+        for ix in tabs {
+            self.pin_tab(*ix, pinned, cx);
+        }
     }
 
     pub(super) fn pin_tab(&mut self, ix: usize, pinned: bool, cx: &mut Context<Self>) {
@@ -293,6 +308,7 @@ impl Workbench {
     ) -> usize {
         if !placement.background {
             self.keep_passing(ix);
+            self.groups.choose_alone(ix);
         }
         if self.groups.group_of(ix).is_none() && !placement.background {
             self.choose_part(ix, &mut placement.column, w, cx);
@@ -522,8 +538,14 @@ impl Workbench {
             return;
         }
         match command {
-            "group.keep" => self.keep_open(self.active, cx),
-            "group.pin" | "group.unpin" => self.pin_tab(self.active, command == "group.pin", cx),
+            "group.keep" => {
+                let tabs = self.together(self.active);
+                tabs.into_iter().for_each(|ix| self.keep_open(ix, cx));
+            }
+            "group.pin" | "group.unpin" => {
+                let tabs = self.together(self.active);
+                self.pin_tabs(&tabs, command == "group.pin", cx);
+            }
             "group.toggleLayout" if self.groups.split() => {
                 self.groups.set_maximized(false);
                 self.groups.cancel_expansion();
@@ -536,8 +558,9 @@ impl Workbench {
             }
             "group.move" if self.groups.split() => {
                 let next = grid.start + (focused + 1 - grid.start) % count;
-                self.groups.move_to(self.active, next);
-                self.activate(self.active, w, cx);
+                let tabs = self.together(self.active);
+                let end = self.groups.indices(next).len();
+                self.put_tabs(&tabs, false, next, Some(end), w, cx);
             }
             "group.move" | "group.toggleLayout" => {
                 // Preserve the single-group layout actions without duplicating

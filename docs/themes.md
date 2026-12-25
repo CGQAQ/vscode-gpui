@@ -85,7 +85,7 @@ The names of colors are those of VS Code. The first part of a name says where th
 | Breakpoints and the debug toolbar | `debugIcon`, `editor.stackFrameHighlightBackground` |
 | Files with changes | `gitDecoration` |
 
-Tabs have more names for groups without the keyboard, such as `tab.unfocusedActiveBackground`. The title bar and the status bar have some for a window in the background: `titleBar.inactiveBackground` and `statusBar.inactiveBackground`. Lists use `list.inactiveSelectionBackground` while the keyboard is somewhere else.
+Tabs have more names for groups without the keyboard, such as `tab.unfocusedActiveBackground`, and for [several chosen ones](tabs.md#choose-several-tabs), such as `tab.selectedBackground`. The active tab has a line at the top in `tab.selectedBorderTop` if the theme has no `tab.activeBorderTop`. The title bar and the status bar have some for a window in the background: `titleBar.inactiveBackground` and `statusBar.inactiveBackground`. Lists use `list.inactiveSelectionBackground` while the keyboard is somewhere else.
 
 Some themes leave the more precise colors of language extensions out. Set `editor.semanticHighlighting.enabled` to `true` or `false` to decide this yourself.
 
@@ -116,6 +116,6 @@ Extensions can add more. If the extension with your icons is gone, the usual ico
 
 ## Limits
 
-- Some colors of VS Code have no effect because the window has no such part: `modern...` and `surface...` of its new layout, and `tab.selected...`. Pages of extensions still get them.
+- Some colors of VS Code have no effect because the window has no such part: `modern...` and `surface...` of its new layout. Pages of extensions still get them.
 - The windows of one app share their colors.
 - An extension can preview a theme that is installed with `workbench.action.previewColorTheme`. Themes from the catalog have to be installed first.

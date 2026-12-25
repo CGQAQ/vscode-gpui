@@ -82,6 +82,17 @@ impl Workbench {
         files.into_iter().map(Side::File).collect()
     }
 
+    /// Compare two chosen tabs. The first one is on the left.
+    pub(super) fn compare_tabs(&mut self, tabs: &[usize], w: &mut Window, cx: &mut Context<Self>) {
+        if self.distant_refuses(file_commands::COMPARE_BOTH, cx) {
+            return;
+        }
+        let sides: Vec<_> = tabs.iter().filter_map(|ix| self.side_of(*ix)).collect();
+        if let [left, right] = &sides[..] {
+            self.compare_sides(left.clone(), right.clone(), Default::default(), w, cx);
+        }
+    }
+
     pub(super) fn compare_command(
         &mut self,
         id: &str,
@@ -89,6 +100,11 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let listed = self.explorer.focus.is_focused(w) || self.open_editors.focus.is_focused(w);
+        let tabs = self.together(self.active);
+        if id == file_commands::COMPARE_BOTH && named.is_none() && !listed && tabs.len() == 2 {
+            return self.compare_tabs(&tabs, w, cx);
+        }
         let sides = match named {
             Some(path) => vec![Side::File(path)],
             None => self.chosen_sides(w),

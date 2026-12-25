@@ -1,6 +1,6 @@
 //! The same steps with the tabs of one group in VS Code and here. The cases
 //! come from `scripts/conform-parts.mjs`.
-use super::{Groups, NO_EDITOR};
+use super::{Groups, NO_EDITOR, Pane};
 use serde_json::Value;
 
 struct Model {
@@ -99,5 +99,36 @@ fn a_group_of_tabs_agrees_with_vs_code() {
                 "{position}, {before}, {step}"
             );
         }
+    }
+}
+
+impl Groups {
+    /// Move the tab that shows, as commands do.
+    pub(super) fn move_active_to_group(&mut self, target: usize, slot: usize) -> bool {
+        let Some(ix) = self.selected(self.focused) else {
+            return false;
+        };
+        if target != self.focused {
+            return self.insert_at(ix, target, slot.min(self.indices(target).len()));
+        }
+        self.reorder(ix, slot);
+        true
+    }
+
+    /// Move a tab to the end of a group, or to a new group beside the last one.
+    pub(super) fn move_to(&mut self, ix: usize, group: usize) -> bool {
+        let Some((from, pos)) = self.locate(ix) else {
+            return false;
+        };
+        let end = self.grid().end;
+        if group == end && (!self.close_empty_groups || self.indices(from).len() > 1) {
+            self.insert_pane(group - 1, false, Pane::default());
+        }
+        if from == group {
+            self.select_group(group);
+            self.panes[group].activate(pos);
+            return true;
+        }
+        self.insert_at(ix, group, self.indices(group).len())
     }
 }

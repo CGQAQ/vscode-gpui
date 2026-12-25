@@ -15,6 +15,7 @@ mod bundled;
 mod cards;
 mod centered;
 mod chosen_editors;
+mod chosen_tabs;
 pub(crate) mod clipboard;
 mod closing;
 pub(crate) mod code_actions;

@@ -4,6 +4,7 @@ mod above;
 mod activation;
 #[cfg(test)]
 mod cases;
+mod chosen;
 mod inner;
 mod movement;
 mod sizing;
@@ -46,6 +47,7 @@ struct Pane {
     known_tabs: super::view::far_tabs::Shared,
     // Position within this strip. Removing from the other strip cannot move it.
     selected: usize,
+    chosen: chosen::Chosen,
 }
 
 impl Pane {
@@ -842,37 +844,6 @@ impl Groups {
         if from > target {
             self.close_after_departure(from, false);
         }
-    }
-
-    pub(super) fn move_to(&mut self, ix: usize, group: usize) -> bool {
-        let Some((from, pos)) = self.locate(ix) else {
-            return false;
-        };
-        let end = self.grid().end;
-        if group == end && (!self.close_empty_groups || self.indices(from).len() > 1) {
-            self.insert_pane(group - 1, false, Pane::default());
-        }
-        if from == group {
-            self.select_group(group);
-            self.panes[group].activate(pos);
-            return true;
-        }
-        self.insert_at(ix, group, self.indices(group).len())
-    }
-
-    // Commands name the final tab index. Moving within a strip adopts the
-    // destination's sticky state, while crossing groups preserves the pin.
-    pub(super) fn move_active_to_group(&mut self, target: usize, slot: usize) -> bool {
-        self.changes();
-        let Some(ix) = self.selected(self.focused) else {
-            return false;
-        };
-        if target != self.focused {
-            return self.insert_at(ix, target, slot.min(self.indices(target).len()));
-        }
-        let pane = &mut self.panes[target];
-        pane.reorder(pane.selected, slot);
-        true
     }
 
     // The tab RPC appends a fresh pane for Beside, even if a neighbor

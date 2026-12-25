@@ -99,6 +99,22 @@ impl Workbench {
         (!editors.is_empty()).then_some(editors)
     }
 
+    /// The editors of the rows that go along when this one is dragged: all
+    /// chosen ones if it is one of them.
+    pub(super) fn rows_with(&self, ix: usize) -> Vec<usize> {
+        let chosen = &self.open_editors.chosen.keys;
+        let id = |ix: usize| Key::Editor(self.tabs[ix].tab_id());
+        if !chosen.contains(&id(ix)) {
+            return vec![ix];
+        }
+        let rows = self.open_editor_rows().into_iter();
+        let editors = rows.filter_map(|row| match row {
+            Row::Editor { ix, .. } => Some(ix),
+            Row::Group(_) => None,
+        });
+        editors.filter(|ix| chosen.contains(&id(*ix))).collect()
+    }
+
     /// Run a command for the chosen editors. False leaves it to the active
     /// editor.
     pub(super) fn chosen_command(

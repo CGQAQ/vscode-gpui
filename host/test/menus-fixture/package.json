@@ -43,6 +43,8 @@
         { "command": "menus.enable", "when": "explorerResourceIsRoot" }
       ],
       "editor/title/context": [
+        { "command": "menus.enable", "when": "twoEditorsSelectedInGroup && SelectedEditorsInGroupFileOrUntitledResourceContextKey", "group": "z@1" },
+        { "command": "menus.clear", "when": "multipleEditorsSelectedInGroup", "group": "z@2" },
         { "submenu": "menus.tabs", "when": "resourceScheme == file && resourceLangId == plaintext && editorLangId == plaintext && activeEditorIsFirstInGroup && editorTitleContextEditorId == default" },
         { "command": "menus.inspect", "when": "activeEditorIsPinned && multipleEditorGroups && activeEditorGroupIndex == 2", "group": "navigation@1" },
         { "command": "menus.tab", "when": "activeEditorIsUntitled || editorReadonly || editorTitleContextEditorId == fixture.custom || activeEditor == workbench.editor.searchEditor" }

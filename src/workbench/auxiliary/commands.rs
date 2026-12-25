@@ -52,7 +52,7 @@ impl Workbench {
         }
     }
 
-    /// Move tabs to a new window. The first one with the focus keeps it.
+    /// Move tabs to a new window. The first one that shows keeps doing so.
     pub(in crate::workbench) fn tabs_to_new_window(
         &mut self,
         tabs: Vec<usize>,
@@ -61,9 +61,19 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let shown = tabs.iter().copied().find(|&ix| self.groups.visible(ix));
-        let Some(shown) = shown.or(tabs.first().copied()) else {
-            return;
-        };
+        if let Some(shown) = shown.or(tabs.first().copied()) {
+            self.open_window_with(tabs, shown, look, w, cx);
+        }
+    }
+
+    pub(in crate::workbench) fn open_window_with(
+        &mut self,
+        tabs: Vec<usize>,
+        shown: usize,
+        look: Look,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.add_window(look, w, cx);
         let id = self.auxiliary.last;
         for (slot, ix) in tabs.into_iter().enumerate() {
@@ -77,7 +87,7 @@ impl Workbench {
 
     /// Copies of tabs, which are in no group so far. A page that exists only
     /// once stands for itself, so it moves.
-    pub(super) fn copies_of(
+    pub(in crate::workbench) fn copies_of(
         &mut self,
         tabs: Vec<usize>,
         copies: bool,
@@ -117,19 +127,23 @@ impl Workbench {
             return;
         };
         // One that is alone has its own window already.
-        if self.has_own_window(ix) {
+        if self.fill_window(&[ix]) {
             return self.activate(ix, w, cx);
         }
         let look = self.look_near(w, compact, cx);
         self.tabs_to_new_window(vec![ix], look, w, cx);
     }
 
-    pub(super) fn has_own_window(&self, ix: usize) -> bool {
-        self.groups.group_of(ix).is_some_and(|group| {
+    /// Whether another window has these tabs and nothing else.
+    pub(super) fn fill_window(&self, tabs: &[usize]) -> bool {
+        let group = tabs.first().and_then(|ix| self.groups.group_of(*ix));
+        group.is_some_and(|group| {
             let window = self.groups.window_of(group);
+            let tabs: Vec<_> = tabs.iter().map(|ix| self.groups.outer(*ix)).collect();
+            let mut all = self.groups.indices(group).iter();
             window != MAIN
                 && self.groups.groups_in(window).len() == 1
-                && self.groups.indices(group).len() == 1
+                && all.all(|ix| tabs.contains(ix))
         })
     }
 
@@ -144,11 +158,11 @@ impl Workbench {
         let front = self.groups.front_window();
         match id {
             MOVE | COPY if self.tabs.get(ix).is_some() => {
-                let copies = id == COPY && self.can_duplicate(ix);
-                if copies || !self.has_own_window(ix) {
+                let tabs = self.clicked_with(ix, w);
+                let copies = id == COPY && tabs.iter().any(|&ix| self.can_duplicate(ix));
+                if copies || !self.fill_window(&tabs) {
                     let look = self.look_near(w, false, cx);
-                    let tabs = self.copies_of(vec![ix], copies, w, cx);
-                    self.tabs_to_new_window(tabs, look, w, cx);
+                    self.put_in_window(&tabs, copies, look, w, cx);
                 }
             }
             MOVE_GROUP | COPY_GROUP => {
@@ -192,9 +206,8 @@ impl Workbench {
                 }
             }
             RETURN if self.tabs.get(ix).is_some() && self.window_of_tab(ix) != MAIN => {
-                let home = self.groups.home();
-                self.put_tab(ix, home, self.groups.open_slot(home));
-                self.activate(ix, w, cx);
+                let tabs = self.clicked_with(ix, w);
+                self.put_tabs(&tabs, false, self.groups.home(), None, w, cx);
             }
             _ => {}
         }

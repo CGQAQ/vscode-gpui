@@ -444,7 +444,7 @@ pub(super) async fn exercise(
     // A copy of a tab, as when it is dragged with the key for that.
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.copy_editor_to(app.active, 0, Some(0), w, cx);
+            app.put_tabs(&[app.active], true, 0, Some(0), w, cx);
         })
         .unwrap();
     draw(cx, "");

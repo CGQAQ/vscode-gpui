@@ -229,8 +229,9 @@ pub(super) async fn run(
     expect!("b* c d e f | a*");
     drag(cx, tab.0, tab.1, left + width * 0.75, height / 2., plain);
     expect!("c d e f* | a b*");
+    // The press shows it, and nothing else happens.
     drag(cx, tab.0, tab.1, left + width * 0.25, height / 2., plain);
-    expect!("c d e f* | a b*");
+    expect!("c* d e f | a b*");
     // Near the bottom of a group, but the modifier turns splitting off.
     let flip = if cfg!(target_os = "macos") {
         gpui::Modifiers::shift()
