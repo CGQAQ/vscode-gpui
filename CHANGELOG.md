@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.720.0
+
+**Source Control works in a folder on another computer.** Git runs there, next to the folder: changes, staging, commits, branches, the graph, stashes, worktrees, blame, the Timeline, changed lines beside the text, comparisons, conflicts, and Clone and Init. If Git needs a name, a password or a message over there, this window asks.
+
+- `git.path` and `git.defaultCloneDirectory` for such a folder come from the settings of its computer.
+- Files of another computer can be compared.
+- Timeline and changed lines of extensions work for files of another computer.
+- The question before **Discard** says that a new file over there is deleted for good, because there is no Trash.
+- Extensions over there answer at once after a window has asked its extension for the way to the computer again.
+
+The Git API for extensions still only knows repositories on this computer. This was tried with a server on the same computer, not with a second one.
+
 ## 0.719.0
 
 **Edges close and open what is beside them.** Drag the edge of a side bar or the panel far enough and it closes. Drag it back to open it again, also later. A double click gives a side bar or the panel its usual size, and makes two views in a side bar equally high.

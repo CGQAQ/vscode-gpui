@@ -37,11 +37,12 @@ impl LocalSource {
             buffer
         } else {
             let file = document::read_as(&self.path, None, self.fallback)
-                .with_context(|| format!("Cannot compare {}", self.path.display()))?;
+                .with_context(|| format!("Cannot compare {}", crate::remote::label(&self.path)))?;
             let format = file.format();
             (file.text, format)
         };
-        check_source(&text).with_context(|| format!("Cannot compare {}", self.path.display()))?;
+        check_source(&text)
+            .with_context(|| format!("Cannot compare {}", crate::remote::label(&self.path)))?;
         Ok((text.to_string(), encoding))
     }
 }
@@ -50,7 +51,7 @@ impl LocalSource {
     /// The same for Git, where a file that is gone is an empty side.
     pub fn read_change(self) -> anyhow::Result<(String, document::TextEncoding)> {
         if self.buffer.is_none() {
-            if !self.path.exists() {
+            if !source_control::is_there(&self.path)? {
                 return Ok(Default::default());
             }
             source_control::versions::check_file(&self.path)?;
@@ -305,11 +306,7 @@ impl Workbench {
         let Some(path) = doc.path.clone() else {
             return self.message("info", "Save this file before comparing it.", cx);
         };
-        let file = match crate::remote::uri(&path) {
-            Some(address) => url::Url::parse(&address).map_err(drop),
-            None => url::Url::from_file_path(&path),
-        };
-        let Ok(file) = file else {
+        let Some(file) = crate::address::of(&path) else {
             return self.message("error", "Cannot compare this file path.", cx);
         };
         let (scheme, side) = if other.is_some() {
@@ -324,7 +321,7 @@ impl Workbench {
             format!("{} ({side} ↔ Working)", doc.title)
         };
         let settles = conflict.then(|| path.clone());
-        let original = format!("{scheme}{}", &file.as_str()[file.scheme().len() + 1..]);
+        let original = crate::address::with(scheme, &path).unwrap_or_default();
         let version = doc.version;
         let encoding = doc.format();
         let text = doc.text.clone();
@@ -351,7 +348,7 @@ impl Workbench {
                 }
                 match prepared {
                     Ok(prepared) => {
-                        let mut editor = DiffEditor::new(title, original, file.into(), prepared);
+                        let mut editor = DiffEditor::new(title, original, file, prepared);
                         editor.encoding = encoding;
                         editor.conflict = settles;
                         this.show_diff(editor, Default::default(), window, cx);

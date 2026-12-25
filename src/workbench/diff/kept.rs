@@ -13,6 +13,7 @@ use crate::workbench::{
         versions::{Content, Version},
     },
 };
+use crate::{address, remote};
 use anyhow::{Context as _, Result, ensure};
 use gpui::{App, Task, Window};
 use serde::{Deserialize, Serialize};
@@ -24,11 +25,39 @@ pub(in crate::workbench) struct Kept {
     pub original: String,
     pub modified: String,
     /// The file that has changed for Git, and whether this is staged.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "side")]
     git: Option<(PathBuf, bool)>,
     /// The file for its timeline.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "remote::written::maybe"
+    )]
     about: Option<PathBuf>,
+}
+
+/// A file of another computer has its address there.
+mod side {
+    use super::*;
+    use serde::{Deserializer, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct Side(#[serde(with = "remote::written")] PathBuf, bool);
+
+    pub fn serialize<S: Serializer>(
+        side: &Option<(PathBuf, bool)>,
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
+        let side = side.clone().map(|(path, staged)| Side(path, staged));
+        side.serialize(to)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<Option<(PathBuf, bool)>, D::Error> {
+        let side = Option::<Side>::deserialize(from)?;
+        Ok(side.map(|Side(path, staged)| (path, staged)))
+    }
 }
 
 /// A comparison without its texts so far.
@@ -63,15 +92,10 @@ impl Address {
         if let Some((version, path)) = Version::parse(uri) {
             return Some(Self::Git(version, path));
         }
-        let saved = uri.strip_prefix("code-gpui-saved:");
-        let file = saved.map(|rest| format!("file:{rest}"));
-        let url = url::Url::parse(file.as_deref().unwrap_or(uri)).ok()?;
-        let is_file = url.scheme() == "file" && url.query().is_none() && url.fragment().is_none();
-        let path = url.to_file_path().ok().filter(|_| is_file)?;
-        Some(match saved {
-            Some(_) => Self::Saved(path),
-            None => Self::File(path),
-        })
+        if uri.starts_with("code-gpui-saved:") {
+            return address::place(uri).map(Self::Saved);
+        }
+        address::file(uri).map(Self::File)
     }
 }
 
@@ -300,7 +324,7 @@ impl Workbench {
             Address::Nothing => Ok(Raw::Nothing),
             Address::File(path) | Address::Saved(path) => Ok(Raw::File(path)),
             Address::Git(version, path) => {
-                ensure!(self.trust.trusted, "Git is off in a folder without trust.");
+                ensure!(self.git_may_run(), "Git is off in a folder without trust.");
                 let root = self.repository_of(&path).map(Path::to_owned);
                 let root = root.filter(|root| self.reads_git(root));
                 Ok(Raw::Git {
@@ -327,7 +351,10 @@ impl Workbench {
             }
             Address::Git(version, path) => (version, path),
         };
-        ensure!(self.trust.trusted, "Git is off in a folder without trust.");
+        ensure!(self.is_trusted(), "Git is off in a folder without trust.");
+        if self.git_is_awaited() {
+            return Ok(None);
+        }
         let root = self.repository_of(&path).map(Path::to_owned);
         let Some(root) = root else {
             let finding = &self.repositories.finding;

@@ -10,6 +10,7 @@ export const hostFiles = [
     ['extension.cjs', 'package.json', 'package.nls.json'].map(file => 'dist/' + name + '/' + file)),
   'dist/typescript/jquery.d.ts',
   ...['extension.cjs', 'bridge.cjs', 'package.json'].map(file => 'dist/git/' + file),
+  ...['extension.cjs', 'helper.cjs', 'package.json'].map(file => 'dist/git-there/' + file),
   ...['index.js', 'pre.js', 'markdown.css', 'highlight.css', 'preview-dark.svg', 'preview-light.svg'].map(file =>
     'dist/markdown/media/' + file),
   ...['ipynb', 'notebook-renderers'].flatMap(name =>

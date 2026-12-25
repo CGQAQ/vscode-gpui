@@ -40,7 +40,7 @@ impl Workbench {
         let Some(review) = &editor.partial else {
             return false;
         };
-        self.trust.trusted
+        self.git_may_run()
             && self.reaches(&review.root)
             && match action(id) {
                 None => editor.selection(false).is_some(),
@@ -54,7 +54,7 @@ impl Workbench {
     fn partial_ready(&mut self, request: &Request, cx: &mut Context<Self>) -> bool {
         let review = &request.review;
         let path = &review.change.path;
-        if !self.require_trust(cx)
+        if !self.require_git(cx)
             || self.git_commit.running
             || self.folder_changes.pending
             || review.root != self.git_root()
@@ -151,7 +151,7 @@ impl Workbench {
         let path = request.review.change.path.clone();
         let prompt = (operation == Operation::Revert).then(|| {
             let detail = format!("{}\n{}\nReplace only this change on disk with the index version. Staged changes will be kept.",
-                path.to_string_lossy().escape_debug(), request.selection.description(false));
+                crate::remote::label(&path).escape_debug(), request.selection.description(false));
             w.ask(PromptLevel::Warning, if line && request.selection.is_long() { "Revert selected lines?" } else if line { "Revert selected line?" } else { "Revert current hunk?" },
                 Some(&detail), &["Cancel","Revert"], cx)
         });
@@ -171,12 +171,27 @@ impl Workbench {
             let review = request.review.clone();
             let selection = request.selection.clone();
             let result = cx.background_spawn(async move { review.prepare(&selection, operation) }).await;
+            let mut result = Some(result);
+            let mut published = None;
+            if crate::remote::is(&path) {
+                // The window can't wait for another computer.
+                let ready = this.update(cx, |app, cx| app.partial_ready(&request, cx));
+                if let Some(result) = result.take_if(|_| matches!(ready, Ok(true))) {
+                    let publish = async move { result.and_then(|update| update.publish()) };
+                    published = Some(cx.background_spawn(publish).await);
+                }
+            }
             let published = this.update_here(cx, |app, w, cx| {
                 cx.notify();
-                if !app.partial_ready(&request, cx) {
+                let is_done = published.is_some();
+                if !is_done && (crate::remote::is(&path) || !app.partial_ready(&request, cx)) {
                     return false;
                 }
-                match result.and_then(|update| update.publish()) {
+                let publish = || result.map(|result| result.and_then(|update| update.publish()));
+                let Some(done) = published.or_else(publish) else {
+                    return false;
+                };
+                match done {
                     Err(err) => {
                         app.message("warn", format!("Git changes not applied. {err}"), cx);
                         false
@@ -186,7 +201,9 @@ impl Workbench {
                             if let Err(err) = app.history_saved(&path, Some(&before), &saved) {
                                 app.log(format!("Could not update local history. {err}"));
                             }
-                            if let Some(ix) = app.index(&path) {
+                            // Somebody can have typed there meanwhile.
+                            let ix = app.index(&path);
+                            if let Some(ix) = ix.filter(|&ix| !is_done || !app.tabs[ix].dirty()) {
                                 app.cancel_save(&path);
                                 app.reload_encoded(ix, saved, w, cx);
                             }
@@ -203,7 +220,7 @@ impl Workbench {
             let _ = this.update_here(cx, |app, w, cx| {
                 app.git_update = None;
                 cx.notify();
-                if request.review.root != app.git_root() || !app.require_trust(cx) { return; }
+                if request.review.root != app.git_root() || !app.require_git(cx) { return; }
                 app.git = git;
                 app.update_git_lists(cx);
                 app.send(json!({"type":"gitUpdated"}));

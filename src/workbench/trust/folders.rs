@@ -73,7 +73,12 @@ pub(in crate::workbench) fn trusts(known: &Path, path: &Path) -> bool {
 pub(in crate::workbench) fn trust(known: &Path, folder: &Path) -> Result<()> {
     let folder = workspace::canonicalize(folder)
         .with_context(|| format!("Cannot open {}", folder.display()))?;
-    ensure!(folder.is_dir(), "Expected a folder at {}", folder.display());
+    // Git has just found the one of another computer.
+    ensure!(
+        crate::remote::is(&folder) || folder.is_dir(),
+        "Expected a folder at {}",
+        folder.display()
+    );
     let marker = marker(known, &folder)?;
     let mut memory = memory(&marker);
     memory.path = Some(folder);

@@ -101,15 +101,14 @@ pub(in crate::workbench) struct Span {
 
 impl Span {
     fn address(&self) -> String {
-        let root = url::Url::from_file_path(&self.root).map(String::from);
-        let root = root.unwrap_or_default();
+        let scheme = format!("{}:", self.scheme);
+        let root = crate::address::with(&scheme, &self.root).unwrap_or(scheme);
         let parts = self.parts.iter().map(|(commit, parent)| {
             let parent = parent.as_deref().unwrap_or_default();
             format!("{parent}..{commit}")
         });
         let parts = parts.collect::<Vec<_>>().join(",");
-        let root = root.trim_start_matches("file://");
-        format!("{}:{root}/{parts}", self.scheme)
+        format!("{}/{parts}", root.replacen(":///", ":/", 1))
     }
 
     fn files(&self) -> anyhow::Result<Vec<(PathBuf, Entry)>> {
@@ -152,8 +151,7 @@ fn listed(repo: &Repository, group: usize, untracked: Untracked) -> Vec<(Entry, 
     changes.sort_by_cached_key(|change| path_key(&change.path));
     let entry = |change: &Change| {
         let [original, modified] = change.addresses();
-        let open = url::Url::from_file_path(&change.path).ok();
-        let open = open.filter(|_| change.status != "D").map(String::from);
+        let open = crate::address::of(&change.path).filter(|_| change.status != "D");
         let entry = Entry {
             original,
             modified,
@@ -184,7 +182,7 @@ impl Workbench {
         };
         if let Some(handle) = self.scm.active {
             let resource = self.provided_resource(row);
-            if let Some(resource) = resource.filter(|_| self.require_trust(cx)) {
+            if let Some(resource) = resource.filter(|_| self.require_git(cx)) {
                 self.send(
                     json!({"type":"scm", "op":"several", "handle":handle, "group":group,
                     "resource":resource, "preserveFocus":true}),
@@ -208,7 +206,7 @@ impl Workbench {
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let git = load.await;
             let _ = this.update_here(cx, |app, w, cx| {
-                if app.git_root() != root || !app.require_trust(cx) {
+                if app.git_root() != root || !app.require_git(cx) {
                     return;
                 }
                 if app.git != git && app.git_update.is_none() {
@@ -236,7 +234,7 @@ impl Workbench {
         if files.is_empty() {
             return self.message("info", followed.nothing(), cx);
         }
-        let repository = url::Url::from_file_path(&root).map(String::from);
+        let repository = crate::address::of(&root);
         let query = json!({"repositoryUri": repository.unwrap_or_default(), "groupId": followed});
         let placement = host::Placement {
             preserve_focus: reveal.is_some(),
@@ -268,7 +266,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) {
+        if !self.require_git(cx) {
             return;
         }
         let load = cx.background_spawn(async move { (span.files(), span) });
@@ -307,7 +305,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) {
+        if !self.require_git(cx) {
             return;
         }
         let (from, id) = (root.clone(), commit.clone());
@@ -365,7 +363,7 @@ impl Workbench {
     /// turn Git off, while tabs show its changes.
     pub(in crate::workbench) fn reads_git(&self, root: &Path) -> bool {
         let known = self.repository_of(root) == Some(root);
-        self.trust.trusted && known && self.git_enabled(root)
+        self.git_may_run() && known && self.git_enabled(root)
     }
 
     /// The lists in tabs that follow a group.
@@ -446,7 +444,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.git_is_busy(cx) || !self.require_trust(cx) {
+        if self.git_is_busy(cx) || !self.require_git(cx) {
             return;
         }
         if origin.root != self.git_root() {

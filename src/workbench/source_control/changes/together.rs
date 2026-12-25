@@ -331,7 +331,7 @@ impl Workbench {
     pub(in crate::workbench) fn sync_together(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let several = self.chooses_several();
         let count = self.repositories.all.len() + self.scm.entries.len();
-        let on = several && count > 1 && self.trust.trusted;
+        let on = several && count > 1 && self.is_trusted();
         if self.changes.together.on != on {
             // Whoever wants one repository again gets the first one.
             let first = self.chosen_repositories().first().map(|repo| repo.id);

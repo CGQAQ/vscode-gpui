@@ -1,5 +1,6 @@
 //! The commands for other folders with a checkout of the same repository.
 use super::*;
+use crate::remote;
 use crate::workbench::windows::Place;
 use flow::{Flow, Step, Stop};
 use repository::{
@@ -54,7 +55,11 @@ fn free(path: PathBuf, taken: &[PathBuf]) -> PathBuf {
     if !taken.contains(&path) {
         return path;
     }
-    let numbered = (1..).map(|count| PathBuf::from(format!("{}-{count}", path.display())));
+    let numbered = (1..).map(|count| {
+        let mut path = path.clone().into_os_string();
+        path.push(format!("-{count}"));
+        PathBuf::from(path)
+    });
     numbered
         .into_iter()
         .find(|path| !taken.contains(path))
@@ -109,7 +114,7 @@ impl Flow {
     async fn offer_worktree(&mut self, branch: &str, path: PathBuf) -> Step {
         let text = format!(
             "Branch \"{branch}\" is already checked out in the worktree at \"{}\".",
-            path.display()
+            remote::label(&path)
         );
         let buttons = [
             "Open Worktree in Current Window",
@@ -121,7 +126,7 @@ impl Flow {
 
     /// Say where a branch is, or what else went wrong.
     pub(super) async fn used_elsewhere(&mut self, error: Failure) -> Step {
-        match used_by(&error) {
+        match used_by(&self.root, &error) {
             Some((branch, path)) => self.offer_worktree(&branch, path).await,
             None => Err(Stop::Failed(error)),
         }
@@ -130,14 +135,14 @@ impl Flow {
     async fn ask_worktree_path(&mut self, name: &str, trees: &[Worktree]) -> Step<PathBuf> {
         let top = self.git(|git| Ok(git.top().to_owned())).await?;
         let main = trees.first().map(|tree| tree.path.as_path());
-        let value = usual_parent(&top, main).join(name).display().to_string();
+        let value = remote::label(&usual_parent(&top, main).join(name));
         let units = |text: &str| text.encode_utf16().count();
         let selection = [units(&value) - units(name), units(&value)];
         let taken: Vec<_> = trees.iter().map(|tree| tree.path.clone()).collect();
         let check: quick_input::Check = {
             let (taken, top) = (taken.clone(), top.clone());
             Box::new(move |value| {
-                let is_taken = taken.contains(&own_path(&top, value));
+                let is_taken = taken.contains(&ground::typed(&top, value));
                 is_taken.then(|| host::InputValidation {
                     message: format!("A worktree already exists at \"{value}\"."),
                     severity: 2,
@@ -156,7 +161,7 @@ impl Flow {
         if path.trim().is_empty() {
             return Err(Stop::Quiet);
         }
-        Ok(free(own_path(&top, &path), &taken))
+        Ok(free(ground::typed(&top, &path), &taken))
     }
 
     async fn create_worktree(&mut self) -> Step {
@@ -171,7 +176,10 @@ impl Flow {
             Ok(()) => {
                 self.app(|app, _, cx| app.look_again(cx))?;
                 // Mostly nothing else on screen shows it.
-                Stop::info(format!("Created a worktree at \"{}\".", path.display()))
+                Stop::info(format!(
+                    "Created a worktree at \"{}\".",
+                    remote::label(&path)
+                ))
             }
             Err(Stop::Failed(error)) if error.reason == Reason::InWorktree => {
                 self.used_elsewhere(error).await
@@ -210,7 +218,7 @@ impl Flow {
                 label: tree.name(),
                 glyph: Some(icons::drawn(LIST_TREE)),
                 description: Some(ref_rows::joined(&about)),
-                detail: Some(tree.path.display().to_string()),
+                detail: Some(remote::label(&tree.path)),
                 ..Default::default()
             }
         });
@@ -234,7 +242,7 @@ impl Flow {
         }
         let text = format!(
             "The worktree contains modified or untracked files. Do you want to force delete?\n\nWorktree: {}",
-            tree.display()
+            remote::label(&tree)
         );
         self.ask(&text, &["Force Delete"]).await?;
         let path = tree.clone();
@@ -265,12 +273,6 @@ impl Flow {
             }
         }
     }
-}
-
-/// What somebody typed, from the folder of the repository.
-fn own_path(top: &Path, typed: &str) -> PathBuf {
-    let path = top.join(typed.trim());
-    workspace::normalize(path.components().collect())
 }
 
 impl Workbench {

@@ -54,51 +54,53 @@ pub(in crate::workbench) struct Refs {
 
 impl Refs {
     pub fn load(root: &Path) -> Result<Self> {
-        if Repository::worktree(root).is_none() {
-            return Ok(Self::default());
-        }
-        let repo = worktree(root)?;
-        let format = "--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)%00%(upstream)%00%(symref)%00";
-        let data = output(
-            git(repo).args(["for-each-ref", format]).args([
-                "refs/heads",
-                "refs/remotes",
-                "refs/tags",
-            ]),
-            LIMIT,
-        )?;
-        let (mut refs, upstream, defaults) = Self::parse(&String::from_utf8_lossy(&data))?;
-        refs.repo = repo.to_owned();
-        if refs.head.is_none() {
-            // Without a branch, HEAD itself is what counts. A new repository
-            // has a branch, but no commit yet.
-            let head = output(git(repo).args(["rev-parse", "-q", "--verify", "HEAD"]), 256);
-            let head = head.ok().and_then(|id| String::from_utf8(id).ok());
-            refs.head = head.and_then(|id| oid(id.trim()).ok()).map(|commit| Ref {
-                id: commit.clone(),
-                name: commit[..7].into(),
-                kind: Kind::Commit,
-                commit,
+        ahead::reading("refs", root, || {
+            if Repository::worktree(root).is_none() {
+                return Ok(Self::default());
+            }
+            let repo = worktree(root)?;
+            let format = "--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)%00%(upstream)%00%(symref)%00";
+            let data = output(
+                git(repo).args(["for-each-ref", format]).args([
+                    "refs/heads",
+                    "refs/remotes",
+                    "refs/tags",
+                ]),
+                LIMIT,
+            )?;
+            let (mut refs, upstream, defaults) = Self::parse(&String::from_utf8_lossy(&data))?;
+            refs.repo = repo.to_owned();
+            if refs.head.is_none() {
+                // Without a branch, HEAD itself is what counts. A new repository
+                // has a branch, but no commit yet.
+                let head = output(git(repo).args(["rev-parse", "-q", "--verify", "HEAD"]), 256);
+                let head = head.ok().and_then(|id| String::from_utf8(id).ok());
+                refs.head = head.and_then(|id| oid(id.trim()).ok()).map(|commit| Ref {
+                    id: commit.clone(),
+                    name: commit[..7].into(),
+                    kind: Kind::Commit,
+                    commit,
+                });
+                return Ok(refs);
+            }
+            let find = |id: &str| refs.all.iter().find(|other| other.id == id).cloned();
+            refs.remote = upstream.as_deref().and_then(find);
+            let Some(head) = &refs.head else {
+                return Ok(refs);
+            };
+            let key = format!("branch.{}.vscode-merge-base", head.name);
+            let chosen = output(git(repo).args(["config", "--get", &key]), 4096).ok();
+            let chosen = chosen.map(|name| String::from_utf8_lossy(&name).trim().to_owned());
+            let remote = refs.remote.as_ref().map_or("origin", |remote| {
+                remote.name.split('/').next().unwrap_or_default()
             });
-            return Ok(refs);
-        }
-        let find = |id: &str| refs.all.iter().find(|other| other.id == id).cloned();
-        refs.remote = upstream.as_deref().and_then(find);
-        let Some(head) = &refs.head else {
-            return Ok(refs);
-        };
-        let key = format!("branch.{}.vscode-merge-base", head.name);
-        let chosen = output(git(repo).args(["config", "--get", &key]), 4096).ok();
-        let chosen = chosen.map(|name| String::from_utf8_lossy(&name).trim().to_owned());
-        let remote = refs.remote.as_ref().map_or("origin", |remote| {
-            remote.name.split('/').next().unwrap_or_default()
-        });
-        let usual = defaults.get(&format!("refs/remotes/{remote}/HEAD"));
-        let base = chosen
-            .and_then(|name| find(&format!("refs/remotes/{name}")))
-            .or_else(|| usual.and_then(|id| find(id)));
-        refs.base = base.filter(|base| Some(base) != refs.remote.as_ref());
-        Ok(refs)
+            let usual = defaults.get(&format!("refs/remotes/{remote}/HEAD"));
+            let base = chosen
+                .and_then(|name| find(&format!("refs/remotes/{name}")))
+                .or_else(|| usual.and_then(|id| find(id)));
+            refs.base = base.filter(|base| Some(base) != refs.remote.as_ref());
+            Ok(refs)
+        })
     }
 
     /// The names, the upstream of the current branch, and names for others.
@@ -155,8 +157,8 @@ pub(in crate::workbench) struct Commit {
 pub(super) fn worktree(root: &Path) -> Result<&Path> {
     let repo = Repository::worktree(root).context("No Git worktree")?;
     ensure!(
-        crate::workspace::canonicalize(repo)? == repo
-            && !fs::symlink_metadata(repo.join(".git"))?.is_symlink(),
+        files::canonicalize(repo)? == repo
+            && !files::symlink_metadata(repo.join(".git"))?.is_symlink(),
         "Git worktree moved"
     );
     Ok(repo)
@@ -169,36 +171,38 @@ pub(in crate::workbench) fn commits(
     skip: usize,
     count: usize,
 ) -> Result<Vec<Commit>> {
-    let repo = worktree(root)?;
-    // Many names share a commit.
-    let mut from: BTreeSet<_> = from.iter().map(|name| name.commit.as_str()).collect();
-    if from.is_empty() {
-        return Ok(vec![]);
-    }
-    // A command can't be too long. Only a choice of all names has so many.
-    if from.len() > 400 {
-        from = ["--branches", "--remotes", "--tags"].into();
-    }
-    let data = output(
-        git(repo)
-            .args([
-                "log",
-                "-z",
-                "--topo-order",
-                "--decorate=full",
-                "--no-color",
-                "--no-show-signature",
-                "--no-notes",
-                "--no-patch",
-                "--format=%H%x00%P%x00%aN%x00%at%x00%D%x00%s%x00%B%x00%aE",
-            ])
-            .arg(format!("--max-count={count}"))
-            .arg(format!("--skip={skip}"))
-            .args(from)
-            .arg("--"),
-        LIMIT,
-    )?;
-    parse_commits(&data)
+    ahead::reading("commits", root, || {
+        let repo = worktree(root)?;
+        // Many names share a commit.
+        let mut from: BTreeSet<_> = from.iter().map(|name| name.commit.as_str()).collect();
+        if from.is_empty() {
+            return Ok(vec![]);
+        }
+        // A command can't be too long. Only a choice of all names has so many.
+        if from.len() > 400 {
+            from = ["--branches", "--remotes", "--tags"].into();
+        }
+        let data = output(
+            git(repo)
+                .args([
+                    "log",
+                    "-z",
+                    "--topo-order",
+                    "--decorate=full",
+                    "--no-color",
+                    "--no-show-signature",
+                    "--no-notes",
+                    "--no-patch",
+                    "--format=%H%x00%P%x00%aN%x00%at%x00%D%x00%s%x00%B%x00%aE",
+                ])
+                .arg(format!("--max-count={count}"))
+                .arg(format!("--skip={skip}"))
+                .args(from)
+                .arg("--"),
+            LIMIT,
+        )?;
+        parse_commits(&data)
+    })
 }
 
 fn parse_commits(data: &[u8]) -> Result<Vec<Commit>> {
@@ -238,10 +242,12 @@ fn parse_commits(data: &[u8]) -> Result<Vec<Commit>> {
 
 /// The commit where two lines of work meet.
 pub(in crate::workbench) fn common(root: &Path, one: &str, other: &str) -> Option<String> {
-    let repo = worktree(root).ok()?;
-    let (one, other) = (oid(one).ok()?, oid(other).ok()?);
-    let found = output(git(repo).args(["merge-base", &one, &other]), 256).ok()?;
-    oid(std::str::from_utf8(&found).ok()?.trim()).ok()
+    ahead::reading("common", root, || {
+        let repo = worktree(root).ok()?;
+        let (one, other) = (oid(one).ok()?, oid(other).ok()?);
+        let found = output(git(repo).args(["merge-base", &one, &other]), 256).ok()?;
+        oid(std::str::from_utf8(&found).ok()?.trim()).ok()
+    })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -269,45 +275,47 @@ pub(super) fn changed_as(
     parent: Option<&str>,
     similarity: Option<u8>,
 ) -> Result<Vec<Changed>> {
-    let repo = worktree(root)?;
-    let renames = match similarity {
-        Some(percent) => format!("--find-renames={percent}%"),
-        None => "--no-renames".into(),
-    };
-    let mut command = git(repo);
-    command.args([
-        "diff-tree",
-        "-r",
-        "-z",
-        "--name-status",
-        &renames,
-        "-l1000",
-        "--no-commit-id",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--diff-filter=ADMRT",
-        "--ignore-submodules=all",
-        "--root",
-    ]);
-    command.args(parent.map(oid).transpose()?).arg(oid(commit)?);
-    let data = output(command.arg("--"), LIMIT)?;
-    parse_changed(repo, &data)
+    ahead::reading("changed", root, || {
+        let repo = worktree(root)?;
+        let renames = match similarity {
+            Some(percent) => format!("--find-renames={percent}%"),
+            None => "--no-renames".into(),
+        };
+        let mut command = git(repo);
+        command.args([
+            "diff-tree",
+            "-r",
+            "-z",
+            "--name-status",
+            &renames,
+            "-l1000",
+            "--no-commit-id",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--diff-filter=ADMRT",
+            "--ignore-submodules=all",
+            "--root",
+        ]);
+        command.args(parent.map(oid).transpose()?).arg(oid(commit)?);
+        let data = output(command.arg("--"), LIMIT)?;
+        parse_changed(repo, &data)
+    })
 }
 
 fn parse_changed(repo: &Path, data: &[u8]) -> Result<Vec<Changed>> {
     let mut fields = data.split(|b| *b == 0).filter(|field| !field.is_empty());
     let mut all = vec![];
     while let Some(status) = fields.next() {
-        let mut path = || -> Result<PathBuf> {
-            let field = fields.next().context("Missing Git path")?;
-            Ok(repo.join(file_path(field)?))
-        };
-        let before = path()?;
         let letter = char::from(status[0]);
-        let path = if letter == 'R' {
-            path()?
-        } else {
-            before.clone()
+        let before = fields.next().context("Missing Git path")?;
+        let path = match letter {
+            'R' => fields.next().context("Missing Git path")?,
+            _ => before,
+        };
+        let (before, path) = match (told(before), told(path)) {
+            (Ok(before), Ok(path)) => (repo.join(before), repo.join(path)),
+            _ if lacks_names(repo) => continue,
+            (before, path) => (repo.join(before?), repo.join(path?)),
         };
         all.push(Changed {
             status: if letter == 'T' { 'M' } else { letter }.into(),
@@ -347,8 +355,8 @@ pub(in crate::workbench) fn seed(repo: &Path) {
     };
     let write = |name: &str, text: &str| {
         let file = repo.join(name);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(file, text).unwrap();
+        files::create_dir_all(file.parent().unwrap()).unwrap();
+        files::write(file, text).unwrap();
     };
     let commit = |message: &[&str]| {
         step(&["add", "--all"]);
@@ -356,7 +364,7 @@ pub(in crate::workbench) fn seed(repo: &Path) {
         args.extend(message.iter().flat_map(|part| ["-m", part]));
         step(&args);
     };
-    fs::create_dir_all(repo).unwrap();
+    files::create_dir_all(repo).unwrap();
     step(&["init", "--template=", "-b", "main"]);
     for (name, value) in [
         ("core.autocrlf", "false"),
@@ -391,8 +399,8 @@ pub(in crate::workbench) fn seed(repo: &Path) {
     step(&["symbolic-ref", "refs/remotes/origin/HEAD", remote]);
     step(&["checkout", "main"]);
     step(&["branch", "-D", "theirs"]);
-    fs::remove_file(repo.join("a.txt")).unwrap();
-    fs::rename(repo.join("src/view/list.rs"), repo.join("src/view/rows.rs")).unwrap();
+    files::remove_file(repo.join("a.txt")).unwrap();
+    files::rename(repo.join("src/view/list.rs"), repo.join("src/view/rows.rs")).unwrap();
     write("docs/guide/one.md", "One\n");
     commit(&["Local work", "What it is about"]);
 }

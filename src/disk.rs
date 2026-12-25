@@ -85,7 +85,7 @@ pub fn never_wait_here() {
     let _ = DRAWS.set(thread::current().id());
 }
 
-fn may_wait() -> io::Result<()> {
+pub fn may_wait() -> io::Result<()> {
     match DRAWS.get() == Some(&thread::current().id()) {
         true => Err(io::Error::new(
             io::ErrorKind::WouldBlock,

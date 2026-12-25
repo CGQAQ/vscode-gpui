@@ -2015,6 +2015,9 @@ pub enum Event {
         path: PathBuf,
         new_path: PathBuf,
     },
+    /// Git of the other computer has come or gone.
+    #[serde(skip)]
+    GitThere(crate::remote::git::News),
     BrowserTab(BrowserRequest),
     Power(power::Request),
     /// One for each folder of the workspace, or one without a folder.
@@ -3308,6 +3311,8 @@ pub fn node() -> Result<PathBuf> {
 
 pub struct Host {
     pub power: power::Service,
+    /// Git of the other computer, if the window has one.
+    pub git: Option<Arc<crate::remote::git::Runner>>,
     child: Arc<Mutex<Child>>,
     pub sender: queue::Sender,
     launch_roots: Vec<PathBuf>,
@@ -3626,8 +3631,24 @@ impl Host {
         let schemes = workspace.schemes.clone();
         let ears = Ears::new(Mutex::new(Some(vec![])));
         let hears = ears.clone();
+        let authority = workspace.project.authority();
+        let git =
+            authority.map(|authority| crate::remote::git::Runner::new(authority, sender.clone()));
+        let runner = git.clone();
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Some(runner) = &runner
+                    && line.starts_with(r#"{"type":"gitThere""#)
+                {
+                    // Whoever waits for an answer must not wait for the window.
+                    let line = serde_json::from_str(&line).ok();
+                    if let Some(news) = line.and_then(|line| runner.hear(line))
+                        && tx.send_blocking(Event::GitThere(news)).is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
                 let event = if is_elsewhere || !schemes.is_empty() {
                     schemes.during(|| heard(&line, &hears))
                 } else {
@@ -3645,11 +3666,15 @@ impl Host {
                 }
             }
             hears.lock().unwrap().take();
+            if let Some(runner) = &runner {
+                runner.leave("The extension host has ended.".into());
+            }
             let _ = tx.send_blocking(Event::Stopped);
         });
         Ok((
             Self {
                 child,
+                git,
                 power: power::Service::default(),
                 sender,
                 launch_roots: extension_roots,
@@ -3693,6 +3718,9 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
+        if let Some(git) = &self.git {
+            git.close();
+        }
         // Drop all senders on shutdown to deliver EOF. Reap even an unresponsive host.
         let child = self.child.clone();
         let dirs = std::mem::take(&mut self._archives);

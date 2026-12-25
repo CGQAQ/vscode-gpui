@@ -11,10 +11,17 @@ const revisions = {
   'code-gpui-merge-base': () => ':1', 'code-gpui-merge-left': () => ':2', 'code-gpui-ours': () => ':2', 'code-gpui-merge-right': () => ':3',
 };
 
+// The window marks a text from Git of another computer so. The path is as that
+// computer writes it.
+const isFar = uri => uri.authority.startsWith('!');
+const pathThere = path => /^\/[a-z]:/i.test(path) ? path.slice(1).replaceAll('/', '\\') : path;
+
 export function resource(address, side) {
   const uri = URI.parse(address, true);
   const ref = revisions[uri.scheme]?.(side, uri);
-  return ref === undefined ? uri : uri.with({ scheme: 'git', query: JSON.stringify({ path: uri.fsPath, ref }) });
+  if (ref === undefined) return uri;
+  const [path, authority] = isFar(uri) ? [pathThere(uri.path), ''] : [uri.fsPath, uri.authority];
+  return uri.with({ scheme: 'git', authority, query: JSON.stringify({ path, ref }) });
 }
 
 export const plain = text => text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
@@ -79,7 +86,7 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
       if (staged && staged.modified === view.modified && staged.version === view.diffVersion) {
         view.sides ??= staged.sides;
         // The editor of a comparison shows its modified file.
-        if (view.uri.scheme === 'file') view.snapshot ??= staged.sides[1];
+        if (view.uri.scheme === 'file' || view.uri.scheme === 'vscode-remote') view.snapshot ??= staged.sides[1];
       }
     }
     pending.clear();

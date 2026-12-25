@@ -153,7 +153,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn page_editors(&self, path: &Path) -> Editors {
-        let address = url::Url::from_file_path(path).map(String::from);
+        let address = crate::address::of(path);
         let compared = Compared {
             title: String::new(),
             addresses: [String::new(), address.unwrap_or_default()],

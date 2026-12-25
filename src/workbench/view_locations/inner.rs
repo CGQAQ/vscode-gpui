@@ -168,7 +168,7 @@ impl Workbench {
             (_, Some(section), _) => self.sections.open(section),
             (_, _, Some(list)) => self.runs_programs() && !self.debug.collapsed[list],
             (Graph, ..) => self.shows_graph() && !self.graph.memory.closed,
-            _ => self.trust.trusted && !self.listed_repositories().is_empty(),
+            _ => self.is_trusted() && !self.listed_repositories().is_empty(),
         };
         open && self.side_visible(inner.home().sidebar()) && !self.view_hidden(inner.view())
     }
@@ -308,12 +308,7 @@ impl Workbench {
 
     /// Give the rows of a view the keyboard.
     pub(super) fn focus_inner(&mut self, inner: Inner, w: &mut Window, cx: &mut Context<Self>) {
-        let waits = match inner.home() {
-            Builtin::Explorer => false,
-            Builtin::Git => !self.trust.trusted,
-            _ => !self.runs_programs(),
-        };
-        if waits {
+        if inner.home() != Builtin::Explorer && !self.runs_programs() {
             return;
         }
         if inner == Run {

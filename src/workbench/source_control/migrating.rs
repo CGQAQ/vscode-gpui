@@ -10,9 +10,9 @@ pub(super) const MIGRATE: &str = "git.migrateWorktreeChanges";
 /// Names of files that a list shows before it only counts them.
 const MOST: usize = 5;
 
-fn clash(files: &[PathBuf]) -> String {
+fn clash(root: &Path, files: &[PathBuf]) -> String {
     let names = files.iter().take(MOST);
-    let names: Vec<_> = names.map(|file| file.display().to_string()).collect();
+    let names: Vec<_> = names.map(|file| ground::part(root, file)).collect();
     let rest = match files.len().saturating_sub(MOST) {
         0 => String::new(),
         1 => "\n and 1 more file...".into(),
@@ -43,6 +43,7 @@ impl Flow {
                 self.pick_worktree(placeholder, false).await?
             }
         };
+        // The one of another computer has its real path already.
         let from = workspace::canonicalize(&tree.path).unwrap_or(tree.path);
         let (root, reading) = (from.clone(), self.app(|app, _, _| app.reading(&from))?);
         let load = self.background(async move { Repository::load_as(&root, reading) });
@@ -64,7 +65,7 @@ impl Flow {
             .collect();
         let both: Vec<_> = changed.intersection(&own).map(PathBuf::from).collect();
         if !both.is_empty() {
-            return Err(Stop::Say("error", clash(&both)));
+            return Err(Stop::Say("error", clash(&top, &both)));
         }
         let text = "Proceed with migrating changes to the current repository?\n\nThis will apply the worktree's changes to this repository and discard changes in the worktree.\nThis is IRREVERSIBLE!";
         self.ask(text, &["Proceed"]).await?;
@@ -108,6 +109,7 @@ fn a_long_list_of_files_is_counted() {
             .map(|ix| PathBuf::from(format!("{ix}.txt")))
             .collect()
     };
+    let clash = |files: &[PathBuf]| clash(Path::new("/work"), files);
     assert!(clash(&files(2)).contains("merge:\n 0.txt\n 1.txt\n\nPlease"));
     assert!(clash(&files(6)).contains("\n 4.txt\n and 1 more file...\n\nPlease"));
     assert!(clash(&files(9)).contains("\n and 4 more files...\n\n"));

@@ -34,6 +34,7 @@ impl Tool {
 mod tests {
     use super::*;
     use fixture::run;
+    use std::fs;
     use tool::{Reason, tests::repo};
 
     #[test]

@@ -17,6 +17,7 @@ mod flow;
 mod folders;
 mod git_settings;
 pub(super) mod graph;
+pub(super) mod ground;
 pub(super) mod groups;
 pub(super) mod helper;
 mod helper_settings;
@@ -48,6 +49,7 @@ pub(super) mod start;
 pub(super) mod stash_tab;
 mod stashes;
 pub(super) mod syncing;
+mod there;
 pub(super) mod working;
 mod worktrees;
 use super::*;
@@ -65,6 +67,7 @@ pub(super) use repository::FOREIGN;
 #[cfg(feature = "smoke")]
 pub(super) use repository::fixture as git_fixture;
 pub(super) use repository::{Blame, Change, Repository, Revision, versions};
+pub(super) use there::{Changes as GitChanges, is_there};
 use view_locations::Inner;
 
 /// For the worktree on screen, which its main repository has to delete.
@@ -72,8 +75,8 @@ const DELETE_TREE: &str = "git.deleteWorktree2";
 
 /// The title and the addresses of a comparison of a changed file.
 pub(super) fn named(change: &Change) -> Option<(String, [String; 2])> {
-    let uri: String = url::Url::from_file_path(&change.path).ok()?.into();
-    let of = |scheme| uri.replacen("file:", scheme, 1);
+    let uri = crate::address::of(&change.path)?;
+    let of = |scheme| crate::address::with(scheme, &change.path).unwrap_or_default();
     let indexed = of("code-gpui-index:");
     let (addresses, label) = if change.staged {
         ([of("code-gpui-head:"), indexed], "Index")
@@ -90,7 +93,7 @@ impl Workbench {
     // Trusted folders come exclusively from the current native project.
     // A late reply must never reach a replacement host or workspace.
     pub(super) fn git_repositories(&mut self, request_id: u64, cx: &mut Context<Self>) {
-        if !self.builtin_languages().git || !self.require_trust(cx) {
+        if !self.builtin_languages().git || !self.git_may_run() || !self.require_git(cx) {
             self.reply(request_id, false, Value::Null);
             return;
         }
@@ -124,7 +127,8 @@ impl Workbench {
             let _ = this.update(cx, |app, cx| {
                 let ok = app.workspace.project == project
                     && app.builtin_languages().git
-                    && app.require_trust(cx);
+                    && app.git_may_run()
+                    && app.require_git(cx);
                 for row in &mut snapshots {
                     let root = row["root"].as_str().map(PathBuf::from).unwrap_or_default();
                     row["selected"] = (app.repositories.shown_root() == Some(&root)).into();
@@ -149,31 +153,46 @@ impl Workbench {
                 cx.background_executor().timer(Duration::from_secs(4)).await;
                 let result = this.update(cx, |app, cx| {
                     app.fetch_sometimes(cx);
-                    // A branch that remembers its editors matters elsewhere too.
-                    let wanted = app.side_visible(Sidebar::Git)
-                        || app.graph.visible
-                        || app.inner_open(Inner::Repositories)
-                        || app.keeps_working_sets()
-                        || app.follows_git();
-                    if wanted && !app.git_is_writing() && app.git_task.is_none() {
+                    // Another computer says by itself when something changes.
+                    if app.authority().is_some() {
+                        return vec![];
+                    }
+                    if app.git_is_followed() && !app.git_is_writing() && app.git_task.is_none() {
                         app.refresh_git(cx);
                     }
                     app.other_followed()
                 });
                 let Ok(others) = result else { break };
-                for root in others {
-                    let Ok(reading) = this.update(cx, |app, _| app.reading(&root)) else {
-                        return;
-                    };
-                    let from = root.clone();
-                    let load =
-                        cx.background_spawn(async move { Repository::load_as(&from, reading) });
-                    let repo = load.await;
-                    let _ = this.update(cx, |app, cx| app.update_lists_of(&root, &repo, cx));
-                }
+                Self::read_others(&this, others, cx).await;
             }
         })
         .detach();
+    }
+
+    /// Whether something on screen depends on the state of a repository.
+    fn git_is_followed(&self) -> bool {
+        // A branch that remembers its editors matters elsewhere too.
+        self.side_visible(Sidebar::Git)
+            || self.graph.visible
+            || self.inner_open(Inner::Repositories)
+            || self.keeps_working_sets()
+            || self.follows_git()
+    }
+
+    async fn read_others(
+        this: &gpui::WeakEntity<Self>,
+        others: Vec<PathBuf>,
+        cx: &mut gpui::AsyncApp,
+    ) {
+        for root in others {
+            let Ok(reading) = this.update(cx, |app, _| app.reading(&root)) else {
+                return;
+            };
+            let from = root.clone();
+            let load = cx.background_spawn(async move { Repository::load_as(&from, reading) });
+            let repo = load.await;
+            let _ = this.update(cx, |app, cx| app.update_lists_of(&root, &repo, cx));
+        }
     }
 
     /// Look for changes after something happened that may have made some.
@@ -187,14 +206,14 @@ impl Workbench {
             return self.read_git(cx);
         }
         // Reading so many changes for each saved file would take too long.
-        if !self.git_is_writing() && self.require_trust(cx) {
+        if !self.git_is_writing() && self.git_may_run() && self.require_git(cx) {
             self.find_repositories(cx);
             self.look_at_graph(cx);
         }
     }
 
     pub(super) fn read_git(&mut self, cx: &mut Context<Self>) {
-        if self.git_is_writing() || !self.trust.trusted || !self.require_trust(cx) {
+        if self.git_is_writing() || !self.git_may_run() || !self.require_git(cx) {
             return;
         }
         self.find_repositories(cx);
@@ -214,7 +233,7 @@ impl Workbench {
         self.git_task = Some(cx.spawn(async move |this, cx| {
             let git = load.await;
             let _ = this.update(cx, |this, cx| {
-                if selected != this.repositories.shown || !this.trust.trusted {
+                if selected != this.repositories.shown || !this.git_may_run() {
                     return;
                 }
                 this.git_task = None;
@@ -236,7 +255,7 @@ impl Workbench {
     }
 
     pub(super) fn git_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.require_trust(cx) {
+        if !self.require_git(cx) {
             return;
         }
         if !self.git_enabled(self.git_root()) {
@@ -442,7 +461,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) {
+        if !self.require_git(cx) {
             return;
         }
         if !self.git.changes.contains(&change) {
@@ -483,7 +502,7 @@ impl Workbench {
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
             let _ = this.update_here(cx, |app, w, cx| {
-                if !app.require_trust(cx) || refresh.is_some_and(|v| !matches!(app.front_tab(), Some(Tab::Diff(editor, _)) if editor.version == v)) {
+                if !app.require_git(cx) || refresh.is_some_and(|v| !matches!(app.front_tab(), Some(Tab::Diff(editor, _)) if editor.version == v)) {
                     return;
                 }
                 let (prepared, encoding, review) = match result {
@@ -558,7 +577,7 @@ impl Workbench {
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let sources = read.await;
             let _ = this.update_here(cx, |app, w, cx| {
-                if !app.require_trust(cx) {
+                if !app.require_git(cx) {
                     return;
                 }
                 let sources = match sources {

@@ -36,6 +36,7 @@ pub(in crate::workbench) fn apart(
 mod tests {
     use super::*;
     use fixture::run;
+    use std::fs;
     use tool::tests::repo;
 
     #[test]

@@ -22,12 +22,11 @@ pub(in crate::workbench) struct Versions {
 
 /// A side as an extension sends it.
 fn source(uri: &str, data: Option<String>) -> Option<Source> {
-    let uri = url::Url::parse(uri).ok()?;
     let Some(data) = data else {
         // Other addresses can look like a path on macOS and Linux.
-        let file = (uri.scheme() == "file").then(|| uri.to_file_path().ok())?;
-        return file.map(Source::File);
+        return crate::address::file(uri).map(Source::File);
     };
+    let uri = url::Url::parse(uri).ok()?;
     let bytes = BASE64_STANDARD.decode(data).ok()?;
     let name = uri.path().rsplit('/').next().unwrap_or_default();
     Some(Source::Kept(name.into(), bytes.into()))

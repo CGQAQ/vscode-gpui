@@ -139,8 +139,7 @@ impl Workbench {
     pub(super) fn file_of(&self, tab: &Tab) -> Option<PathBuf> {
         match tab {
             Tab::Diff(editor, _) => {
-                let uri = url::Url::parse(&editor.modified).ok()?;
-                let path = (uri.scheme() == "file").then(|| uri.to_file_path().ok())??;
+                let path = crate::address::file(&editor.modified)?;
                 Some(workspace::canonicalize(&path).unwrap_or(path))
             }
             Tab::Images(pair) => {

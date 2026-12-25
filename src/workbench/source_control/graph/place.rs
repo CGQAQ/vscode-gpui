@@ -67,7 +67,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.graph_has_file(row) || !self.require_trust(cx) {
+        if !self.graph_has_file(row) || !self.require_git(cx) {
             return;
         }
         let found = &self.graph.rows[row];

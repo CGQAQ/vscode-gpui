@@ -1,5 +1,6 @@
 //! Versions of a file by their addresses, for comparisons of many files.
 use super::*;
+use crate::address;
 
 /// Where a version is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,26 +19,27 @@ pub(in crate::workbench) enum Content {
 impl Version {
     /// The version and the file that an address names.
     pub fn parse(uri: &str) -> Option<(Self, PathBuf)> {
-        let (scheme, rest) = uri.split_once(':')?;
-        let mut url = url::Url::parse(&format!("file:{rest}")).ok()?;
-        let version = match scheme {
+        let version = match uri.split_once(':')?.0 {
             "code-gpui-head" => Self::Head,
             "code-gpui-index" => Self::Index,
-            "code-gpui-commit" => Self::Commit(timeline::oid(url.query()?).ok()?),
+            "code-gpui-commit" => {
+                let (_, id) = uri.split_once('?')?;
+                Self::Commit(timeline::oid(id).ok()?)
+            }
             _ => return None,
         };
-        url.set_query(None);
-        Some((version, url.to_file_path().ok()?))
+        Some((version, address::place(uri)?))
     }
 
     pub fn address(&self, path: &Path) -> Option<String> {
-        let uri = url::Url::from_file_path(path).ok()?;
-        let of = |scheme| uri.as_str().replacen("file:", scheme, 1);
-        Some(match self {
-            Self::Head => of("code-gpui-head:"),
-            Self::Index => of("code-gpui-index:"),
-            Self::Commit(id) => format!("{}?{id}", of("code-gpui-commit:")),
-        })
+        match self {
+            Self::Head => address::with("code-gpui-head:", path),
+            Self::Index => address::with("code-gpui-index:", path),
+            Self::Commit(id) => Some(format!(
+                "{}?{id}",
+                address::with("code-gpui-commit:", path)?
+            )),
+        }
     }
 
     fn find(&self, root: &Path, path: &Path) -> Result<(PathBuf, Option<Blob>)> {
@@ -53,24 +55,26 @@ impl Version {
     }
 
     pub fn read(&self, root: &Path, path: &Path, fallback: Encoding) -> Result<Content> {
-        let (repo, blob) = self.find(root, path)?;
-        // A list can be a moment behind Git.
-        let blob = blob.context("The file is not in this version any more")?;
-        ensure!(
-            matches!(blob.mode.as_str(), "100644" | "100755"),
-            "Unsupported Git object type"
-        );
-        let bytes = output(
-            git(&repo).args(["cat-file", "blob", &blob.oid]),
-            document::MOST,
-        )
-        .context("Cannot read local Git object (50 MiB limit)")?;
-        let is_data = bytes[..bytes.len().min(8192)].contains(&0);
-        match text(bytes, fallback) {
-            Ok((text, encoding)) => Ok(Content::Text(text, encoding)),
-            Err(_) if is_data => Ok(Content::Data),
-            Err(error) => Err(error),
-        }
+        ahead::reading("version", path, || {
+            let (repo, blob) = self.find(root, path)?;
+            // A list can be a moment behind Git.
+            let blob = blob.context("The file is not in this version any more")?;
+            ensure!(
+                matches!(blob.mode.as_str(), "100644" | "100755"),
+                "Unsupported Git object type"
+            );
+            let bytes = output(
+                git(&repo).args(["cat-file", "blob", &blob.oid]),
+                document::MOST,
+            )
+            .context("Cannot read local Git object (50 MiB limit)")?;
+            let is_data = bytes[..bytes.len().min(8192)].contains(&0);
+            match text(bytes, fallback) {
+                Ok((text, encoding)) => Ok(Content::Text(text, encoding)),
+                Err(_) if is_data => Ok(Content::Data),
+                Err(error) => Err(error),
+            }
+        })
     }
 
     pub fn exists(&self, root: &Path, path: &Path) -> Result<bool> {
@@ -86,7 +90,7 @@ impl Version {
 /// Only regular files of the worktree are compared. A link could lead
 /// anywhere.
 pub(in crate::workbench) fn check_file(path: &Path) -> Result<()> {
-    let is_file = fs::symlink_metadata(path)?.is_file();
+    let is_file = files::symlink_metadata(path)?.is_file();
     ensure!(
         is_file,
         "Only regular files inside the Git worktree are supported"
@@ -105,8 +109,7 @@ impl Change {
         if self.staged {
             return [of(Version::Head, &self.head), index];
         }
-        let file = url::Url::from_file_path(&self.path).ok();
-        let file = file.filter(|_| self.status != "D").map(String::from);
+        let file = address::of(&self.path).filter(|_| self.status != "D");
         [index, file]
     }
 
@@ -150,6 +153,7 @@ pub(in crate::workbench) fn about(root: &Path, commit: &str) -> Result<(Option<S
 mod tests {
     use super::*;
     use fixture::run;
+    use std::fs;
 
     fn write(path: &Path, text: &str) {
         fs::write(path, text).unwrap();

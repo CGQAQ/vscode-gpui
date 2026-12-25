@@ -67,6 +67,7 @@ impl Facts {
 mod tests {
     use super::*;
     use fixture::run;
+    use std::fs;
 
     #[test]
     fn a_commit_says_who_made_it_and_how_much_changed() {

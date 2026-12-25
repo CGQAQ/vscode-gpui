@@ -61,6 +61,10 @@ impl Workbench {
         let Some(request) = closed(event) else {
             return false;
         };
+        // Git can run on another computer that has the folder.
+        if matches!(event, Event::GitOriginal { .. }) && self.git_may_run() {
+            return false;
+        }
         if let Some(id) = request {
             self.reply(id, false, Value::Null);
         }

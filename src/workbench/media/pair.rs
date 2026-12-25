@@ -60,8 +60,7 @@ impl Pair {
 
     /// The file on the right side.
     pub fn file(&self) -> Option<PathBuf> {
-        let uri = url::Url::parse(&self.modified).ok()?;
-        (uri.scheme() == "file").then(|| uri.to_file_path().ok())?
+        crate::address::file(&self.modified)
     }
 }
 

@@ -328,7 +328,7 @@ impl Workbench {
 
     /// Whether extensions may use Git at all.
     fn git_api_works(&self) -> bool {
-        self.trust.trusted && self.builtin_languages().git
+        self.git_may_run() && self.builtin_languages().git
     }
 
     pub(in crate::workbench) fn git_api_call(

@@ -171,7 +171,7 @@ impl Workbench {
         if self.git_fetching.task.is_some()
             || self.git_update.is_some()
             || self.git_commit.running
-            || !self.trust.trusted
+            || !self.git_may_run()
             || !active
             || self.is_metered()
         {
@@ -189,7 +189,7 @@ impl Workbench {
             let period = Duration::from_secs_f64(period.unwrap_or(180.).clamp(1., 1e6));
             on && self.git_fetching.is_due(root, period, now)
         });
-        if roots.is_empty() || !self.require_trust(cx) {
+        if roots.is_empty() || !self.require_git(cx) {
             return;
         }
         let jobs: Vec<_> = (roots.into_iter())

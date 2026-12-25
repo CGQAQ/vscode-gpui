@@ -97,6 +97,14 @@ test('each side of a comparison has its own buttons', async t => {
   const listed = place('original', old, { tab: page, uri: uri('new.txt') });
   h.send({ type: 'placeCommand', place: listed, command: 'around.accept' });
   assert.deepEqual(await h.message(), ['accept', 'git:new.txt']);
+  // Git of another computer knows the file by its path there.
+  for (const [address, path] of [['/c%3A/work/a%20b.txt', 'c:\\work\\a b.txt'], ['/work/new.txt', '/work/new.txt']]) {
+    const far = place('original', 'code-gpui-head://%21test%2Bbox' + address);
+    h.send({ type: 'placeCommand', place: far, command: 'around.accept' });
+    assert.equal((await h.message())[0], 'accept');
+    h.send({ type: 'command', id: 'around.where', args: [] });
+    assert.deepEqual(await h.message(), ['git', '', { path, ref: 'HEAD' }]);
+  }
   await h.stop();
 });
 

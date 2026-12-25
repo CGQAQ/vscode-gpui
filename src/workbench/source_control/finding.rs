@@ -1,6 +1,7 @@
 //! Finds the repositories of the window, reads what Git says about them, and
 //! asks before one opens that is somewhere else.
 use super::*;
+use crate::remote;
 use flow::{Flow, Step};
 use host::PickItem;
 use repositories::Known;
@@ -196,7 +197,10 @@ impl Workbench {
         };
         let ignored = paths(self.settings.get("git.ignoredRepositories", ""));
         let ignored = ignored.iter().flat_map(|path| {
-            let from_folders = folders.iter().map(move |(folder, _)| folder.join(path));
+            let from_folders = (folders.iter()).map(move |(folder, _)| match remote::is(folder) {
+                true => ground::typed(folder, path),
+                false => folder.join(path),
+            });
             // An absolute path is the same from each folder.
             from_folders.chain([PathBuf::from(path)])
         });
@@ -222,7 +226,7 @@ impl Workbench {
         let closed: Vec<_> = memory.closed.iter().cloned().collect();
         self.leave_repositories(&closed);
         self.repositories.finding.memory = memory;
-        if self.trust.trusted {
+        if self.git_may_run() {
             self.look_again(cx);
         }
     }
@@ -326,7 +330,7 @@ impl Workbench {
     /// Follow what the search has found. The other repositories are still to
     /// be read.
     fn take_found(&mut self, found: Found, cx: &mut Context<Self>) -> Vec<(PathBuf, Reading)> {
-        if !self.trust.trusted {
+        if !self.git_may_run() {
             return vec![];
         }
         let mut open = self.known_roots();
@@ -461,14 +465,29 @@ impl Workbench {
         if !finding.looked || self.repositories.around(file).is_some() {
             return;
         }
-        let Some(root) = file.parent().and_then(discovery::top_of) else {
+        let Some(folder) = file.parent().map(Path::to_owned) else {
             return;
         };
-        let is_known = finding.around.contains(&root)
-            || finding.closed.contains(&root)
-            || finding.foreign.contains_key(&root)
-            || finding.refused.contains(&root);
-        if !is_known {
+        if !remote::is(&folder) {
+            return self.look_at_top(discovery::top_of(&folder), cx);
+        }
+        let look = cx.background_spawn(async move { discovery::top_of(&folder) });
+        cx.spawn(async move |this, cx| {
+            let top = look.await;
+            let _ = this.update(cx, |app, cx| app.look_at_top(top, cx));
+        })
+        .detach();
+    }
+
+    fn look_at_top(&mut self, top: Option<PathBuf>, cx: &mut Context<Self>) {
+        let finding = &self.repositories.finding;
+        let is_known = |root: &PathBuf| {
+            finding.around.contains(root)
+                || finding.closed.contains(root)
+                || finding.foreign.contains_key(root)
+                || finding.refused.contains(root)
+        };
+        if top.is_some_and(|root| !is_known(&root)) {
             self.look_again(cx);
         }
     }
@@ -600,7 +619,7 @@ impl Workbench {
             app.free_flow(w, cx, async move |flow| {
                 let text = format!(
                     "You are opening a repository from a location that is not trusted. Do you trust the authors of the files in the repository you are opening?\n\n{}",
-                    around.display()
+                    remote::full_label(&around)
                 );
                 let answer = flow.ask(&text, &["Trust Folder & Continue"]).await;
                 flow.app(|app, _, cx| {
@@ -733,6 +752,14 @@ impl Workbench {
         let path = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let root = self.repository_of(&path).map(Path::to_owned);
         match (id, root) {
+            (OPEN, _) if remote::is(&path) => {
+                let top = cx.background_spawn(async move { discovery::top_of(&path) });
+                cx.spawn(async move |this, cx| {
+                    let top = top.await;
+                    let _ = this.update(cx, |app, cx| app.open_places(top, cx));
+                })
+                .detach();
+            }
             (OPEN, _) => self.open_places(discovery::top_of(&path), cx),
             (CLOSE, Some(root)) => self.close_places(vec![root], cx),
             (CLOSE_OTHERS, Some(root)) => self.close_others(&root, cx),
@@ -746,11 +773,13 @@ impl Flow {
     async fn open_repository(&mut self) -> Step {
         let folder = self.pick_folder("Open Repository").await?;
         let folder = workspace::canonicalize(&folder).unwrap_or(folder);
-        match discovery::top_of(&folder) {
+        let at = folder.clone();
+        let top = self.background(async move { discovery::top_of(&at) }).await;
+        match top {
             Some(root) => self.app(|app, _, cx| app.open_places([root], cx)),
             None => flow::Stop::info(format!(
                 "There is no Git repository in \"{}\".",
-                folder.display()
+                remote::label(&folder)
             )),
         }
     }
@@ -775,7 +804,7 @@ impl Flow {
                 handle,
                 label: name(root),
                 description: Some(state.clone()),
-                detail: Some(root.display().to_string()),
+                detail: Some(remote::label(root)),
                 glyph: Some(icons::drawn(kind.glyph().1)),
                 ..Default::default()
             });
@@ -803,7 +832,7 @@ impl Flow {
             .map(|(handle, root)| PickItem {
                 handle,
                 label: name(root),
-                description: Some(root.display().to_string()),
+                description: Some(remote::label(root)),
                 ..Default::default()
             })
             .collect();

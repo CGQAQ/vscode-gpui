@@ -270,6 +270,7 @@ impl Tool {
 mod tests {
     use super::*;
     use fixture::*;
+    use std::fs;
 
     fn to(branch: &str) -> Push {
         Push {

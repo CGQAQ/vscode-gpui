@@ -3,12 +3,11 @@ use super::{
     disk::{Original, check_temp},
     *,
 };
-use std::fs::Permissions;
 
 pub(in crate::workbench) struct Draft {
-    temp: NamedTempFile,
+    temp: Temp,
     text: String,
-    permissions: Permissions,
+    rights: Rights,
 }
 
 impl MergeReview {
@@ -18,14 +17,11 @@ impl MergeReview {
         let temp = if self.snapshot.disk.is_some() {
             self.snapshot.temp_file(&text)?
         } else {
-            let mut temp = crate::document::unnamed(self.path().parent().context(STALE)?)?;
-            temp.write_all(text.as_bytes())?;
-            temp.as_file().sync_all()?;
-            temp
+            Temp::beside(self.path(), &text, None)?
         };
         self.validate()?;
         Ok(Draft {
-            permissions: temp.as_file().metadata()?.permissions(),
+            rights: temp.metadata()?.rights(),
             temp,
             text,
         })
@@ -39,12 +35,12 @@ impl MergeReview {
                 && (snap.disk.is_none() || self.disk == snap.read_disk()?),
             STALE
         );
-        check_temp(&draft.temp, &draft.text, &draft.permissions)?;
-        let after = Stamp::new(&draft.temp.as_file().metadata()?);
+        check_temp(&draft.temp, &draft.text, draft.rights)?;
+        let after = draft.temp.metadata()?.stamp();
         if snap.disk.is_some() {
-            crate::long_path::persist(draft.temp, self.path())?;
+            draft.temp.replace(self.path())?;
         } else {
-            crate::long_path::persist_new(draft.temp, self.path())?;
+            draft.temp.settle(self.path())?;
         }
         Ok((
             FileContents::from_disk(self.disk.clone(), Encoding::Utf8, snap.disk),

@@ -55,7 +55,7 @@ impl Workbench {
         // Git operations require the trusted, selected repository. A local
         // --merge only performs the same explicit file I/O as Open and Save.
         let allowed = match review {
-            Review::Git(git) => self.require_trust(cx) && self.git_root() == git.root(),
+            Review::Git(git) => self.require_git(cx) && self.git_root() == git.root(),
             Review::Local(_) => true,
         };
         let path = review.path();
@@ -239,7 +239,10 @@ impl Workbench {
         } else {
             ""
         };
-        let mut detail = format!("{}\n{warning}{body}", path.to_string_lossy().escape_debug());
+        let mut detail = format!(
+            "{}\n{warning}{body}",
+            crate::remote::label(&path).escape_debug()
+        );
         if !abort && let Some(rename) = review.git().and_then(|git| git.rename.as_ref()) {
             detail.push_str(&format!("\nRename/delete conflict\n{}", rename.detail()));
         }
@@ -249,7 +252,7 @@ impl Workbench {
             } else {
                 "\nGit mode 100644 (regular, non-executable)."
             });
-            if cfg!(unix) {
+            if crate::workbench::source_control::ground::has_modes(&path) {
                 detail.push_str(" Apply the executable setting to the working file too.");
             }
         }
@@ -319,10 +322,29 @@ impl Workbench {
             let result = cx
                 .background_spawn(async move { worker.prepare(&text, choice, goal) })
                 .await;
+            let mut result = Some(result);
+            let mut published = None;
+            if crate::remote::is(&path) {
+                // The window can't wait for another computer.
+                let ready = this.update_here(cx, |app, _, cx| {
+                    app.git_update = None;
+                    let is_ready = app.same_result(&review, choice, version, cx)
+                        && app.merge_target_ready(&review, cx);
+                    app.git_update = Some(path.clone());
+                    is_ready
+                });
+                if let Some(result) = result.take_if(|_| matches!(ready, Ok(true))) {
+                    let worker = review.clone();
+                    let publish = async move { result.and_then(|update| worker.publish(update)) };
+                    published = Some(cx.background_spawn(publish).await);
+                }
+            }
             let _ = this.update_here(cx, |app, w, cx| {
                 app.git_update = None;
                 cx.notify();
-                if !app.same_result(&review, choice, version, cx) || !app.merge_target_ready(&review, cx) {
+                let is_done = published.is_some();
+                let can_wait = !crate::remote::is(&path);
+                if !is_done && (!can_wait || !app.same_result(&review, choice, version, cx) || !app.merge_target_ready(&review, cx)) {
                     app.message(
                         "warn",
                         "The result or editor changed. Review the draft again.",
@@ -332,7 +354,11 @@ impl Workbench {
                 }
                 let deleted = review.git().and_then(MergeReview::stamp).filter(|_| delete)
                     .and_then(|stamp| app.deleted_snapshot(&path, stamp));
-                let saved = match result.and_then(|update| review.publish(update)) {
+                let publish = || result.map(|result| result.and_then(|update| review.publish(update)));
+                let Some(done) = published.or_else(publish) else {
+                    return;
+                };
+                let saved = match done {
                     Ok(saved) => saved,
                     Err(err) => {
                         app.read_git(cx);
@@ -350,7 +376,9 @@ impl Workbench {
                     if let Err(e) = app.history_saved(&path, before.as_ref(), &saved) {
                         app.log(format!("Could not update local history. {e}"));
                     }
-                    if let Some(ix) = app.index(&path) {
+                    // Somebody can have typed there meanwhile.
+                    let ix = app.index(&path);
+                    if let Some(ix) = ix.filter(|&ix| !is_done || !app.tabs[ix].dirty()) {
                         app.cancel_save(&path);
                         app.reload_encoded(ix, saved, w, cx);
                     }
@@ -358,7 +386,10 @@ impl Workbench {
                 if matches!(review.as_ref(), Review::Local(_)) {
                     app.complete_cli_merge(key);
                 }
-                app.remove(app.active, w, cx);
+                let is_front = !is_done || app.same_result(&review, choice, version, cx);
+                if is_front {
+                    app.remove(app.active, w, cx);
+                }
                 if delete {
                     app.history_deleted(&path, deleted);
                     app.remap_entry(&path, None, w, cx);

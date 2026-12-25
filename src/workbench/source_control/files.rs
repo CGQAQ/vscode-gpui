@@ -93,7 +93,7 @@ impl Flow {
         let Ok(old) = path.strip_prefix(&top) else {
             return Stop::warn("The file is not in this repository.");
         };
-        let old = old.display().to_string();
+        let old = ground::part(&top, old);
         let units = |text: &str| text.encode_utf16().count();
         let selection = [units(&old) - units(&name(&path)), units(&old)];
         let prompt = "New path from the folder of the repository";
@@ -102,7 +102,7 @@ impl Flow {
         if new.is_empty() || new == old {
             return Ok(());
         }
-        let new = workspace::normalize(top.join(new).components().collect());
+        let new = ground::typed(&top, &new);
         let (from, to) = (path.clone(), new.clone());
         self.wrote_files = true;
         self.git(move |git| git.rename(&from, &to)).await?;
@@ -132,7 +132,17 @@ impl Flow {
         };
         let line = pattern(relative);
         let list = top.join(".gitignore");
-        self.app(|app, w, cx| app.add_line(&list, &line, w, cx))?
+        let new = list.clone();
+        let made = self.background(async move { ground::files::create(&new, b"") });
+        match made.await {
+            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+                let text = format!("Could not change .gitignore. {error:#}");
+                return Err(Stop::Say("error", text));
+            }
+            _ => {}
+        }
+        self.with_file(&list, |app, w, cx| app.add_line(&list, &line, w, cx))
+            .await?
     }
 
     /// Close what Git has nothing to say about, in all folders.
@@ -273,12 +283,11 @@ impl Workbench {
             let text = load.await;
             let _ = this.update_here(cx, |app, w, cx| {
                 let title = name(&path);
-                let uri = url::Url::from_file_path(&path);
-                let (Ok(Some(text)), Ok(uri)) = (text, uri) else {
+                let uri = crate::address::with("code-gpui-head:", &path);
+                let (Ok(Some(text)), Some(uri)) = (text, uri) else {
                     let text = format!("HEAD version of \"{title}\" is not available.");
                     return app.message("warn", text, cx);
                 };
-                let uri = uri.as_str().replacen("file:", "code-gpui-head:", 1);
                 app.show_version(&path, uri, format!("{title} (HEAD)"), text, None, w, cx);
             });
         })
@@ -361,13 +370,6 @@ impl Workbench {
         let failed = |error: anyhow::Error| {
             Stop::Say("error", format!("Could not change .gitignore. {error:#}"))
         };
-        let mut new = std::fs::OpenOptions::new();
-        match new.write(true).create_new(true).open(list) {
-            Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
-                return Err(failed(error.into()));
-            }
-            _ => {}
-        }
         self.open_file(list, None, w, cx);
         let ix = self.index(list).and_then(|ix| self.model_index(ix));
         let doc = ix.and_then(|ix| self.tabs[ix].doc());

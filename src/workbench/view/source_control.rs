@@ -91,7 +91,7 @@ impl Workbench {
         let root = self.git_root();
         let inside = |path: &Path| {
             let path = path.strip_prefix(root).unwrap_or(path);
-            path.to_string_lossy().into_owned()
+            crate::workbench::source_control::ground::part(root, path)
         };
         let old = change.from.as_ref();
         match old.filter(|_| matches!(change.status.as_str(), "R" | "C")) {
@@ -101,7 +101,7 @@ impl Workbench {
     }
 
     pub(super) fn changes(&self, cx: &mut Context<Self>) -> Div {
-        if !self.trust.trusted {
+        if !self.is_trusted() {
             return self.restricted_panel("Git", cx);
         }
         let has_git = !self.repositories.all.is_empty();
@@ -175,6 +175,11 @@ impl Workbench {
             });
         if !self.lists_changes() {
             if self.git.error.is_none() && self.git.branch.is_empty() {
+                if let Some(note) = self.git_note() {
+                    let note = gpui::text!(note);
+                    return empty
+                        .child(div().px(px(15.)).py(px(6.)).text_size(px(12.)).child(note));
+                }
                 let root = self.git_root();
                 if self.git_folders.asked.as_deref() != Some(root) && self.git_enabled(root) {
                     // There may be one.
@@ -235,9 +240,9 @@ impl Workbench {
         let path = &change.path;
         let shown = self.shows_actions(Some(key));
         let relative = path.strip_prefix(self.git_root()).unwrap_or(path);
-        let dir = relative
-            .parent()
-            .map_or_else(String::new, |p| p.to_string_lossy().into_owned());
+        let dir = relative.parent().map_or_else(String::new, |p| {
+            crate::workbench::source_control::ground::part(path, p)
+        });
         let group = self.git.rename_for(change);
         let status = match change.conflict {
             true => "!",

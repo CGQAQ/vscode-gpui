@@ -41,7 +41,7 @@ fn stages_for(change: &Change) -> Result<[Option<Blob>; 3]> {
     let raw = output(
         git(repo)
             .args(["ls-files", "--unmerged", "-z", "--"])
-            .arg(path),
+            .file(path),
         65536,
     )?;
     let mut stages = [None, None, None];
@@ -83,7 +83,7 @@ fn unmerged(change: &Change) -> Result<([Option<Blob>; 3], usize)> {
     let attr = output(
         git(repo)
             .args(["check-attr", "-z", "conflict-marker-size", "--"])
-            .arg(path),
+            .file(path),
         65536,
     )?;
     let value = attr.split(|&b| b == 0).nth(2).context(STALE)?;
@@ -184,7 +184,7 @@ impl MergeReview {
 
     /// While commits are moved, "current" is the branch they move to.
     pub fn rebasing(&self) -> bool {
-        let running = |name| self.snapshot.git_dir.join(name).is_dir();
+        let running = |name| files::is_dir(self.snapshot.git_dir.join(name));
         running("rebase-merge") || running("rebase-apply")
     }
 
@@ -335,9 +335,9 @@ impl MergeReview {
         let change = &self.snapshot.change;
         let check = output(
             git(&change.repo)
-                .env("GIT_INDEX_FILE", update.lock.as_os_str())
+                .env("GIT_INDEX_FILE", update.lock.path())
                 .args(["ls-files", "--stage", "-z", "--"])
-                .arg(change.relative()?),
+                .file(change.relative()?),
             65536,
         )?;
         if let Some(mode) = mode {

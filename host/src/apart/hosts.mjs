@@ -76,6 +76,7 @@ function startHost(number, place, { log, answer, ended }) {
  * gives them a service of the workbench. With a single host both go straight to it.
  * `far` has what the host on another computer needs, and `far.limit` the services for it.
  * `events` has what activates each extension.
+ * What `far.takes` accepts never reaches them.
  */
 export function createHosts({ rpc, places, events, log, answer = () => {}, ended = () => {}, far }) {
   const names = Object.keys(ExtHostContext);
@@ -83,7 +84,7 @@ export function createHosts({ rpc, places, events, log, answer = () => {}, ended
     return {
       ext: Object.fromEntries(names.map(name => [name, rpc.getProxy(ExtHostContext[name])])),
       set: (name, service) => rpc.set(MainContext[name], service),
-      start() {}, connect() {}, tell() {}, stop: async () => {}, place: () => undefined,
+      start() {}, connect() {}, leaveThere() {}, there: () => undefined, tell() {}, stop: async () => {}, place: () => undefined,
     };
   }
   const owners = createOwners(), filter = createFilter(places.findIndex(({ there }) => there));
@@ -172,6 +173,7 @@ export function createHosts({ rpc, places, events, log, answer = () => {}, ended
       get(_, method) {
         if (typeof service[method] !== 'function' || typeof method !== 'string') return service[method];
         if (!known.has(method)) known.set(method, (...args) => {
+          if (places[host].there && far.takes(name, method, args)) return undefined;
           if (!filter.allows(host, name, method)) return undefined;
           if (method === '$registerDebugTypes') return service[method](filter.debugTypes(host, args[0]), register(owners, host, name, method, args));
           const undo = register(owners, host, name, method, args);
@@ -207,6 +209,10 @@ export function createHosts({ rpc, places, events, log, answer = () => {}, ended
     },
     /** The server of the other computer has said who it is. */
     connect(server) { for (const host of others) host.connect?.(server); },
+    /** It can't run anything for us. Nobody waits for it from now on. */
+    leaveThere() { for (const host of others) if (host.place.there) host.stop(); },
+    /** Calls to the host on the other computer alone. */
+    there: name => others.find(host => host.place.there && host.alive())?.rpc.getProxy(ExtHostContext[name]),
     tell(message) { for (const host of others) host.tell(message); },
     /** Extensions may still save something, so the workbench waits for the others. */
     async stop(reason) {

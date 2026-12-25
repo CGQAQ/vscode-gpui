@@ -93,10 +93,17 @@ fn is_marker(line: &[u8], size: usize) -> bool {
 }
 
 pub(super) fn has_markers(path: &Path, size: usize) -> bool {
-    let Ok(file) = std::fs::File::open(path) else {
-        return false;
+    let mut file: Box<dyn BufRead> = if crate::remote::is(path) {
+        match ground::files::read(path) {
+            Ok(bytes) => Box::new(std::io::Cursor::new(bytes)),
+            Err(_) => return false,
+        }
+    } else {
+        match std::fs::File::open(path) {
+            Ok(file) => Box::new(std::io::BufReader::new(file)),
+            Err(_) => return false,
+        }
     };
-    let mut file = std::io::BufReader::new(file);
     let mut line = vec![];
     while file
         .read_until(b'\n', &mut line)
@@ -270,6 +277,8 @@ impl Flow {
         let (mut untracked, tracked): (Vec<_>, Vec<_>) =
             changes.into_iter().partition(Change::is_untracked);
         let trash = self.is_on("discardUntrackedChangesToTrash")?;
+        // Another computer has no Recycle Bin that the app could use.
+        let trash = trash && !crate::remote::is(&self.root);
         let first = |changes: &[Change]| changes.first().map(|change| name(&change.path));
         if untracked.is_empty() {
             let all_deleted = tracked.iter().all(|change| change.status == "D");
@@ -292,8 +301,13 @@ impl Flow {
         let done = [paths(&untracked), paths(&tracked)].concat();
         let untracked = paths(&untracked);
         self.delete(untracked.clone(), trash).await?;
+        let gone = self.background(async move {
+            let gone = |path: &PathBuf| !ground::files::exists(path);
+            untracked.into_iter().filter(gone).collect::<Vec<_>>()
+        });
+        let gone = gone.await;
         self.app(|app, w, cx| {
-            for path in untracked.iter().filter(|path| !path.exists()) {
+            for path in &gone {
                 // Text that nobody has saved is still worth keeping.
                 if app.index(path).is_some_and(|ix| !app.tabs[ix].dirty()) {
                     app.close_deleted(path, w, cx);
@@ -330,7 +344,9 @@ impl Flow {
             self.ask(&text, &[&delete(paths.len())]).await?;
         }
         self.git(move |git| {
-            let left: Vec<_> = paths.into_iter().filter(|path| path.exists()).collect();
+            let left: Vec<_> = (paths.into_iter())
+                .filter(|path| ground::files::exists(path))
+                .collect();
             git.delete_untracked(&left)
         })
         .await
@@ -510,7 +526,7 @@ impl Workbench {
                 return;
             }
         };
-        if self.require_trust(cx) {
+        if self.require_git(cx) {
             self.act_on_changes(act, self.changes_below(group, &path), w, cx);
         }
     }

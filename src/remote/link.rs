@@ -181,6 +181,8 @@ pub struct Link {
     host: Option<Asks>,
     /// Its files can't be reached this way any more.
     failed: Arc<AtomicBool>,
+    /// The other computer answers right now, as far as anybody knows.
+    open: Arc<AtomicBool>,
 }
 
 /// How questions about the files of an extension get to it.
@@ -212,7 +214,7 @@ impl Ear {
         let mut input = line.to_string().into_bytes();
         input.push(b'\n');
         input.extend(content);
-        if let Err(error) = read(&input[..], &self.waiting, &self.tell, &self.failed) {
+        if let Err(error) = read(&input[..], &self.waiting, &self.tell, &self.failed, |_| ()) {
             let _ = self.tell.try_send(Event::Log(error.to_string()));
         }
     }
@@ -287,6 +289,11 @@ fn add(link: &Arc<Link>) {
     links.push(Arc::downgrade(link));
 }
 
+/// Whether that computer can be reached right now.
+pub fn is_open(authority: &str) -> bool {
+    known_by(authority).is_some_and(|link| link.open.load(Ordering::Relaxed))
+}
+
 /// The server names its errors as VS Code does.
 fn error(problem: &Problem) -> io::Error {
     let kind = match problem.code.as_str() {
@@ -349,6 +356,7 @@ impl Link {
         let (tell, events) = async_channel::unbounded();
         let waiting = Waiting::new(Mutex::new(Some(HashMap::new())));
         let failed = Arc::new(AtomicBool::new(false));
+        let open = Arc::new(AtomicBool::new(false));
         let link = Arc::new(Self {
             authority: authority.into(),
             lines,
@@ -357,6 +365,7 @@ impl Link {
             child: Some(Arc::new(Mutex::new(child))),
             host: None,
             failed: failed.clone(),
+            open: open.clone(),
         });
         let log = tell.clone();
         thread::spawn(move || {
@@ -365,7 +374,12 @@ impl Link {
             }
         });
         thread::spawn(move || {
-            let ended = read(BufReader::new(stdout), &waiting, &tell, &failed);
+            let states = |state: &State| {
+                let is_open = matches!(state, State::Connected { .. });
+                open.store(is_open, Ordering::Relaxed);
+            };
+            let ended = read(BufReader::new(stdout), &waiting, &tell, &failed, states);
+            open.store(false, Ordering::Relaxed);
             unanswered(&waiting);
             if !failed.swap(true, Ordering::Relaxed) {
                 let text = match ended {
@@ -400,6 +414,8 @@ impl Link {
                 sender,
             }),
             failed: failed.clone(),
+            // The extension is there as long as the window is.
+            open: Arc::new(AtomicBool::new(true)),
         });
         add(&link);
         let ear = Ear {
@@ -533,6 +549,7 @@ fn read(
     waiting: &Waiting,
     tell: &Sender<Event>,
     failed: &AtomicBool,
+    states: impl Fn(&State),
 ) -> Result<()> {
     let mut line = String::new();
     loop {
@@ -545,6 +562,7 @@ fn read(
         let event = match parsed {
             Line::Address { attempt } => Event::Address { attempt },
             Line::State { state } => {
+                states(&state);
                 if matches!(state, State::Failed { .. }) {
                     failed.store(true, Ordering::Relaxed);
                 }
@@ -676,6 +694,7 @@ mod tests {
                 child: Some(Arc::new(Mutex::new(child))),
                 host: None,
                 failed: Arc::new(AtomicBool::new(true)),
+                open: Arc::default(),
             })
         }
     }
@@ -700,7 +719,7 @@ mod tests {
             {\"type\":\"state\",\"state\":\"waiting\",\"seconds\":5}\n"
             .to_vec();
         let failed = AtomicBool::new(false);
-        read(&input[..], &waiting, &tell, &failed).unwrap();
+        read(&input[..], &waiting, &tell, &failed, |_| ()).unwrap();
         assert!(!failed.load(Ordering::Relaxed));
         assert_eq!(file.try_recv().unwrap().unwrap().bytes, b"a\n{\n");
         let error = missing.try_recv().unwrap().unwrap_err();
@@ -740,7 +759,7 @@ mod tests {
         input = b"{\"type\":\"state\",\"state\":\"failed\",\"text\":\"Gone\",\"handled\":false}\n\
             {\"type\":\"answer\",\"id\":5,\"error\":{\"code\":\"\",\"text\":\"Gone\"}}\n"
             .to_vec();
-        read(&input[..], &waiting, &tell, &failed).unwrap();
+        read(&input[..], &waiting, &tell, &failed, |_| ()).unwrap();
         let error = cut.try_recv().unwrap().unwrap_err();
         assert_eq!(error.kind(), ErrorKind::NotConnected);
 
@@ -748,7 +767,7 @@ mod tests {
         input = b"{\"type\":\"terminal\",\"terminal\":0,\"chars\":3,\"bytes\":3}\n{}\n\
             {\"type\":\"terminal\",\"terminal\":0,\"pid\":4}\n{\"type\":\"log\",\"text\":\"Next\"}\n"
             .to_vec();
-        read(&input[..], &waiting, &tell, &failed).unwrap();
+        read(&input[..], &waiting, &tell, &failed, |_| ()).unwrap();
         while let Ok(event) = events.try_recv() {
             if let Event::Log(text) = event {
                 assert_eq!(text, "Next");
@@ -759,7 +778,7 @@ mod tests {
 
         // The rest of a file never arrives.
         input = b"{\"type\":\"answer\",\"id\":3,\"bytes\":4}\na".to_vec();
-        assert!(read(&input[..], &waiting, &tell, &failed).is_err());
+        assert!(read(&input[..], &waiting, &tell, &failed, |_| ()).is_err());
     }
 
     #[test]

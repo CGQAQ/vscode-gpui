@@ -161,7 +161,7 @@ impl Workbench {
     }
 
     fn act_on_git_row(&mut self, id: &str, index: usize, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.require_trust(cx) || self.timeline_target() != self.timeline.target {
+        if !self.require_git(cx) || self.timeline_target() != self.timeline.target {
             return;
         }
         let state = &self.timeline;

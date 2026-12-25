@@ -318,7 +318,7 @@ impl Workbench {
         self.repositories.focused = self.list_has_keys(&self.repositories.focus, w);
         self.sync_message_field(w, cx);
         self.sync_together(w, cx);
-        if !self.trust.trusted {
+        if !self.git_may_run() {
             return;
         }
         self.ask_about_places(w, cx);
@@ -511,7 +511,7 @@ impl Workbench {
                 self.present_view(Inner::Repositories.view(), false, w, cx);
             }
             CHOOSE => {
-                if self.require_trust(cx) {
+                if self.require_trust_there(cx) {
                     self.pick(Picker::ActiveRepository(self.all_repositories()), w, cx);
                 }
             }

@@ -54,7 +54,7 @@ impl Rename {
                 |d| {
                     format!(
                         "{} ({})",
-                        d.path.to_string_lossy().escape_debug(),
+                        remote::label(&d.path).escape_debug(),
                         d.blob.mode
                     )
                 },
@@ -62,7 +62,7 @@ impl Rename {
         });
         format!(
             "Original    {}\nCurrent    {left}\nIncoming    {right}",
-            self.source.to_string_lossy().escape_debug()
+            remote::label(&self.source).escape_debug()
         )
     }
 
@@ -103,7 +103,7 @@ impl Rename {
         let mut at = root.to_owned();
         for part in from.components() {
             at.push(part);
-            match fs::symlink_metadata(&at) {
+            match files::symlink_metadata(&at) {
                 Ok(meta) => ensure!(
                     meta.is_dir() && at != self.source,
                     "The original path is no longer absent."
@@ -143,20 +143,16 @@ fn oid(bytes: &[u8]) -> Result<String> {
 fn incoming_head(dir: &Path) -> Result<String> {
     let file = dir.join("MERGE_HEAD");
     ensure!(
-        fs::symlink_metadata(&file)?.is_file(),
+        files::symlink_metadata(&file)?.is_file(),
         "Expected an active merge."
     );
-    let mut bytes = Vec::new();
-    File::open(file)?.take(130).read_to_end(&mut bytes)?;
-    oid(&bytes)
+    oid(&files::read_most(file, 130)?)
 }
 
 fn heads(root: &Path, head: &str) -> Result<[String; 3]> {
     let dir = output(git(root).args(["rev-parse", "--absolute-git-dir"]), 65536)?;
-    let dir = Path::new(std::str::from_utf8(
-        dir.strip_suffix(b"\n").context("Invalid Git directory")?,
-    )?);
-    let incoming = incoming_head(dir)?;
+    let dir = dir.strip_suffix(b"\n").context("Invalid Git directory")?;
+    let incoming = incoming_head(&ground::named(root, std::str::from_utf8(dir)?))?;
     let current = oid(head.as_bytes())?;
     let base = oid(&output(
         git(root).args(["merge-base", "--all", &current, &incoming]),
@@ -191,7 +187,7 @@ fn edges(root: &Path, base: &str, tip: &str) -> Result<Edges> {
     let mut targets = BTreeMap::<String, usize>::new();
     let mut fields = raw.split(|b| *b == 0).filter(|v| !v.is_empty());
     let path = |bytes: &[u8]| -> Result<PathBuf> {
-        let relative = file_path(bytes)?;
+        let relative = told(bytes)?;
         ensure!(relative.to_str().is_some(), "Expected UTF-8 rename paths");
         Ok(root.join(relative))
     };

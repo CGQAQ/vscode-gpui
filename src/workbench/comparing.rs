@@ -24,7 +24,7 @@ impl Side {
 
     pub fn uri(&self) -> Option<String> {
         match self {
-            Self::File(path) => url::Url::from_file_path(path).ok().map(String::from),
+            Self::File(path) => crate::address::of(path),
             Self::Draft(name) => Some(format!("{SCHEME}{name}")),
         }
     }
@@ -33,12 +33,11 @@ impl Side {
         if let Some(name) = uri.strip_prefix(SCHEME) {
             return Some(Self::Draft(name.to_owned()));
         }
-        let url = url::Url::parse(uri).ok()?;
-        (url.scheme() == "file").then(|| url.to_file_path().ok().map(Self::File))?
+        crate::address::file(uri).map(Self::File)
     }
 
     fn folder(&self) -> bool {
-        matches!(self, Self::File(path) if path.is_dir())
+        matches!(self, Self::File(path) if crate::disk::is_dir(path))
     }
 }
 

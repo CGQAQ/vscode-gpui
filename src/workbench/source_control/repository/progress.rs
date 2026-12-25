@@ -32,9 +32,7 @@ fn without_comments(text: &str) -> String {
 }
 
 fn read(path: &Path) -> Option<String> {
-    let mut text = vec![];
-    let file = File::open(path).ok()?;
-    file.take(MOST).read_to_end(&mut text).ok()?;
+    let text = files::read_most(path, MOST).ok()?;
     Some(String::from_utf8_lossy(&text).into_owned())
 }
 
@@ -42,7 +40,10 @@ fn read(path: &Path) -> Option<String> {
 fn template_path(value: &str, repo: &Path, home: Option<&Path>) -> Option<PathBuf> {
     let Some(rest) = value.strip_prefix('~') else {
         // This keeps an absolute path as it is.
-        return Some(repo.join(value));
+        return Some(match remote::is(repo) {
+            true => ground::named(repo, value),
+            false => repo.join(value),
+        });
     };
     let (user, rest) = rest.split_once('/')?;
     let home = home?;
@@ -61,7 +62,7 @@ fn template(repo: &Path) -> Option<String> {
     )
     .ok()?;
     let value = String::from_utf8(value).ok()?;
-    let home = std::env::home_dir();
+    let home = ground::home(repo);
     let path = template_path(value.trim(), repo, home.as_deref())?;
     Some(without_comments(&read(&path)?))
 }
@@ -72,7 +73,7 @@ impl Progress {
             return Self::default();
         };
         let stopped = ["rebase-apply", "rebase-merge"].map(|name| dir.join(name));
-        let rebasing = (stopped.iter().any(|path| path.exists()))
+        let rebasing = (stopped.iter().any(files::exists))
             .then(|| read(&dir.join("REBASE_HEAD")))
             .flatten()
             .and_then(|commit| {
@@ -89,8 +90,8 @@ impl Progress {
             .map(|text| without_comments(&text))
             .filter(|text| !text.is_empty());
         Self {
-            merging: dir.join("MERGE_HEAD").exists(),
-            picking: dir.join("CHERRY_PICK_HEAD").exists(),
+            merging: files::exists(dir.join("MERGE_HEAD")),
+            picking: files::exists(dir.join("CHERRY_PICK_HEAD")),
             rebasing,
             template: (ready.next())
                 .or_else(|| template(repo))
@@ -107,6 +108,7 @@ impl Progress {
 mod tests {
     use super::*;
     use fixture::{run, write};
+    use std::fs;
 
     #[test]
     fn comments_are_no_message() {

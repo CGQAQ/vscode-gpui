@@ -502,6 +502,8 @@ export const probes = [
     'Verified tasks of a folder on another computer: its file, the usual shell and a program there, errors in files there, an end by a key, and a new file with tasks.'],
   ['editor', 'REMOTE_TERMINALS', 'smoke/remote_terminals.rs',
     'Verified terminals of another computer: its shells and folders, links to files there, a profile, a connection that comes back or is new, a server that forgot them, and never a shell of this computer.'],
+  ['editor', 'REMOTE_GIT', 'smoke/remote_git.rs',
+    'Verified Git on another computer: changes, blame and history of files, staging, commits with a message from an editor, a password, a conflict, a lost connection, and nothing without trust.'],
   ['editor', 'REMOTE_FOLDER', 'smoke/remote_folder.rs',
     'Verified a folder of another computer: its files in Explorer, editors that read and write there, conflicts, new, renamed and deleted files, and a refusal from everything that would use this computer.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',

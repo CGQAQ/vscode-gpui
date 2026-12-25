@@ -9,7 +9,7 @@ impl Workbench {
         let body = col().flex_1().min_h_0();
         match inner.home() {
             Builtin::Explorer => {}
-            Builtin::Git if !self.trust.trusted => return self.restricted_panel("Git", cx),
+            Builtin::Git if !self.runs_programs() => return self.restricted_panel("Git", cx),
             _ if !self.runs_programs() => return self.restricted_panel("Debugging", cx),
             _ => {}
         }

@@ -239,12 +239,13 @@ impl Workbench {
             return;
         }
         self.ignored_names.due = false;
-        if !self.trust.trusted || self.repositories.all.is_empty() {
+        if !self.git_may_run() || self.repositories.all.is_empty() {
             return;
         }
         let mut wanted: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
         for path in self.file_decorations.watched() {
-            if !path.is_absolute() || !self.ignored_names.unknown(path) {
+            if !(path.is_absolute() || crate::remote::is(path)) || !self.ignored_names.unknown(path)
+            {
                 continue;
             }
             let around = self.repositories.around(path);

@@ -223,7 +223,7 @@ impl Flow {
         &mut self,
         work: impl FnOnce(&Tool) -> std::result::Result<T, Failure> + Send + 'static,
     ) -> Step<T> {
-        if !self.app(|app, _, cx| app.require_trust(cx))? {
+        if !self.app(|app, _, cx| app.require_git(cx))? {
             return Err(Stop::Quiet);
         }
         let root = self.root.clone();
@@ -273,6 +273,20 @@ impl Flow {
     }
 
     /// Do something that takes a while and needs no window.
+    /// Do something with a file. One of another computer has to come first.
+    pub async fn with_file<T>(
+        &mut self,
+        path: &Path,
+        act: impl FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>) -> T,
+    ) -> Step<T> {
+        if !crate::remote::is(path) {
+            return self.app(act);
+        }
+        let limit = self.app(|app, _, _| app.most_bytes(path))?;
+        let file = crate::disk::load(path.to_owned(), limit).await;
+        self.app(|app, w, cx| crate::disk::with(file, || act(app, w, cx)))
+    }
+
     pub fn background<T: Send + 'static>(
         &self,
         work: impl Future<Output = T> + Send + 'static,
@@ -327,7 +341,7 @@ impl Workbench {
         cx: &mut Context<Self>,
         run: impl AsyncFnOnce(&mut Flow) -> Step + 'static,
     ) {
-        if !self.require_trust(cx) {
+        if !self.require_git(cx) {
             return;
         }
         let root = self.git_root().to_owned();
@@ -360,7 +374,7 @@ impl Workbench {
             let text = "Finish the commit message first.";
             return self.message("info", text, cx);
         }
-        if self.git_is_busy(cx) || !self.require_trust(cx) {
+        if self.git_is_busy(cx) || !self.require_git(cx) {
             return;
         }
         let root = self.git_root().to_owned();

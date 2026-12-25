@@ -2,7 +2,7 @@
 use super::*;
 use std::{
     collections::HashSet,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader},
 };
 
 /// What the settings say about reading a repository.
@@ -88,14 +88,19 @@ pub(in crate::workbench) fn ignores(root: &Path, path: &Path) -> bool {
         .args(["--no-literal-pathspecs", "check-ignore", "-q", "--"])
         .arg(path)
         .stderr(Stdio::null())
-        .status();
-    check.is_ok_and(|status| status.success())
+        .output();
+    check.is_ok_and(|output| output.status.success())
 }
 
 /// Which of these files and folders Git leaves out. Those that it follows
 /// anyway don't count.
 pub(in crate::workbench) fn ignored(root: &Path, paths: &[PathBuf]) -> Result<HashSet<PathBuf>> {
-    let mut child = git(root)
+    let mut names = vec![];
+    for path in paths {
+        names.extend(ground::written(path).bytes());
+        names.push(0);
+    }
+    let output = git(root)
         .args([
             "--no-literal-pathspecs",
             "check-ignore",
@@ -103,20 +108,10 @@ pub(in crate::workbench) fn ignored(root: &Path, paths: &[PathBuf]) -> Result<Ha
             "-z",
             "--stdin",
         ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+        .input(&names)
         .stderr(Stdio::null())
-        .spawn()
+        .output()
         .context("Could not start Git")?;
-    let mut names = vec![];
-    for path in paths {
-        names.extend(path.to_string_lossy().bytes());
-        names.push(0);
-    }
-    let mut stdin = child.stdin.take().unwrap();
-    // Git can write before it has read all.
-    std::thread::spawn(move || stdin.write_all(&names));
-    let output = child.wait_with_output()?;
     // It says 1 if it leaves none of them out.
     ensure!(
         matches!(output.status.code(), Some(0 | 1)),
@@ -128,13 +123,15 @@ pub(in crate::workbench) fn ignored(root: &Path, paths: &[PathBuf]) -> Result<Ha
     // The file with the rule, its line, the rule and the name.
     let (records, _) = words.as_chunks::<4>();
     let left_out = records.iter().filter(|record| !record[2].starts_with('!'));
-    Ok(left_out.map(|record| record[3].into()).collect())
+    Ok(left_out
+        .map(|record| ground::named(root, record[3]))
+        .collect())
 }
 
 impl Repository {
     /// While another Git works on the index, all files can look changed.
     pub(super) fn is_locked(repo: &Path) -> bool {
-        Self::blame_directory(repo).is_some_and(|dir| dir.join("index.lock").exists())
+        Self::blame_directory(repo).is_some_and(|dir| files::exists(dir.join("index.lock")))
     }
 }
 

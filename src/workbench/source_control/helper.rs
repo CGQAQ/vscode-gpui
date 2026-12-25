@@ -2,9 +2,10 @@
 //! `cli/helper.rs` brings the questions and takes the answers back.
 use super::*;
 use crate::cli::helper::{self, Answer, Call, Question, Reception};
+use crate::{disk, remote};
 use anyhow::Context as _;
 use flow::{Flow, Step, Stop};
-use std::{collections::BTreeSet, fs, pin::pin};
+use std::{collections::BTreeSet, pin::pin};
 
 pub(in crate::workbench) const ACCEPT: &str = "git.commitMessageAccept";
 pub(in crate::workbench) const DISCARD: &str = "git.commitMessageDiscard";
@@ -25,9 +26,26 @@ struct Message {
 /// Where the helpers of Git come to, and what leads them there. It goes along
 /// with the shells to the next workbench of a window.
 pub(in crate::workbench) struct Desk {
-    _reception: Reception,
+    /// Missing for Git of another computer, which has its own.
+    reception: Option<Reception>,
     calls: async_channel::Receiver<Call>,
     env: Env,
+}
+
+impl Desk {
+    /// For Git of another computer. It knows itself who asks over there.
+    pub fn there(calls: async_channel::Receiver<Call>) -> Self {
+        let there = |name| (name, "?".to_string());
+        let mut env: Env = ["GIT_ASKPASS", "SSH_ASKPASS", "GIT_EDITOR"]
+            .map(there)
+            .into();
+        env.push(("SSH_ASKPASS_REQUIRE", "force".into()));
+        Self {
+            reception: None,
+            calls,
+            env,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -154,10 +172,11 @@ impl Flow {
 impl Workbench {
     /// The names that let Git find this window, or nothing if it can't.
     fn helpers(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Option<Env> {
-        if !self.trust.trusted || !self.git_enabled(self.git_root()) || self.git_helpers.failed {
+        if !self.git_may_run() || !self.git_enabled(self.git_root()) || self.git_helpers.failed {
             return None;
         }
         if self.git_helpers.open.is_none()
+            && self.authority().is_none()
             && let Err(error) = self.start_helpers(w, cx)
         {
             self.git_helpers.failed = true;
@@ -181,7 +200,7 @@ impl Workbench {
         env.push(("SSH_ASKPASS_REQUIRE", "force".into()));
         env.push(("GIT_EDITOR", helper::GIT_EDITOR.into()));
         let desk = Desk {
-            _reception: reception,
+            reception: Some(reception),
             calls,
             env,
         };
@@ -192,7 +211,8 @@ impl Workbench {
     /// Stop answering Git here.
     pub(in crate::workbench) fn leave_desk(&mut self) -> Option<Desk> {
         self.git_helpers.tasks.clear();
-        self.git_helpers.open.take()
+        let desk = self.git_helpers.open.take();
+        desk.filter(|desk| desk.reception.is_some())
     }
 
     /// Answer Git in this workbench from now on.
@@ -298,6 +318,14 @@ impl Workbench {
         let Ok(path) = workspace::canonicalize(path) else {
             return;
         };
+        if remote::is(&path) && !disk::is_loaded(&path) {
+            let limit = self.most_bytes(&path);
+            let file = path.clone();
+            self.loads_then(&path, limit, w, cx, move |app, w, cx| {
+                app.open_message(&file, answer, w, cx);
+            });
+            return;
+        }
         self.reload_message(&path, w, cx);
         self.git_helpers.messages.push(Message {
             files: wait::Target::file(path.clone()),
@@ -344,10 +372,15 @@ impl Workbench {
         };
         if id == DISCARD {
             // Git makes no commit without a message.
-            if let Err(error) = fs::write(&path, "") {
-                return self.message("error", format!("{} • {error}", name(&path)), cx);
-            }
-            return self.close_deleted(&path, w, cx);
+            return self.free_flow(w, cx, async move |flow| {
+                let file = path.clone();
+                let empty = flow.background(async move { ground::files::write(file, "") });
+                if let Err(error) = empty.await {
+                    let text = format!("{} • {error}", name(&path));
+                    return flow.app(|app, _, cx| app.message("error", text, cx));
+                }
+                flow.app(|app, w, cx| app.close_deleted(&path, w, cx))
+            });
         }
         self.free_flow(w, cx, async move |flow| {
             flow.save(&BTreeSet::from([path.clone()])).await?;

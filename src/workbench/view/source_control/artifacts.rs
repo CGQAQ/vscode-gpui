@@ -237,7 +237,7 @@ impl Workbench {
 
 fn tip(item: &Item) -> String {
     match &item.what {
-        What::Tree(tree) => tree.path.display().to_string(),
+        What::Tree(tree) => crate::remote::label(&tree.path),
         _ => item.name.clone(),
     }
 }

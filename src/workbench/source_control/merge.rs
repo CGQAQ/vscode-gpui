@@ -212,12 +212,13 @@ impl MergeEditor {
 
     /// The addresses of the base, the left side, the right side and the result.
     pub(in crate::workbench) fn addresses(&self) -> Option<[String; 4]> {
-        let address = |path: &Path| url::Url::from_file_path(path).ok().map(String::from);
-        let result = address(self.review.path())?;
+        let address = |path: &Path| crate::address::of(path);
+        let path = self.review.path();
+        let result = address(path)?;
         let [base, left, right] = match self.review.as_ref() {
             Review::Local(review) => review.sources().map(address),
             Review::Git(_) => ["code-gpui-merge-base:", self.in_git(0), self.in_git(1)]
-                .map(|scheme| Some(result.replacen("file:", scheme, 1))),
+                .map(|scheme| crate::address::with(scheme, path)),
         };
         Some([base?, left?, right?, result])
     }
@@ -310,7 +311,7 @@ impl Workbench {
     pub(super) fn open_merge(&mut self, change: Change, w: &mut Window, cx: &mut Context<Self>) {
         if self.git_update.is_some()
             || self.git_commit.running
-            || !self.require_trust(cx)
+            || !self.require_git(cx)
             || !self.git.changes.contains(&change)
             || !change.conflict
         {
@@ -351,7 +352,7 @@ impl Workbench {
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = load.await;
             let _ = this.update_here(cx, |app, w, cx| {
-                if !app.require_trust(cx) {
+                if !app.require_git(cx) {
                     return;
                 }
                 let (review, start) = match result {
@@ -776,10 +777,9 @@ impl Workbench {
             return;
         };
         let path = merge.review.path();
-        let Ok(file) = url::Url::from_file_path(path) else {
+        let Some(uri) = crate::address::with("code-gpui-merge-base:", path) else {
             return self.message("error", "Cannot open the base of this file path.", cx);
         };
-        let uri = file.as_str().replacen("file:", "code-gpui-merge-base:", 1);
         let text = merge.model().base.raw().to_owned();
         let title = format!("{} (Base)", name(path));
         let label = self.workspace.project.label(path);
@@ -822,7 +822,8 @@ impl Workbench {
             return;
         };
         let path = merge.review.path().to_owned();
-        if path.is_file() {
+        // The editor says itself if a file of another computer is missing.
+        if crate::remote::is(&path) || path.is_file() {
             self.open_text(&path, Default::default(), w, cx);
         } else {
             self.message("info", format!("{} does not exist yet.", name(&path)), cx);
@@ -834,10 +835,10 @@ impl Workbench {
             return;
         };
         let path = merge.review.path();
-        let Ok(file) = url::Url::from_file_path(path) else {
+        if crate::address::of(path).is_none() {
             return self.message("error", "Cannot compare this file path.", cx);
-        };
-        let uri = |scheme: &str| file.as_str().replacen("file:", scheme, 1);
+        }
+        let uri = |scheme: &str| crate::address::with(scheme, path).unwrap_or_default();
         let title = &merge.titles[side];
         let model = merge.model();
         let texts = [&model.base, &model.inputs[side]].map(|text| text.raw().to_owned());

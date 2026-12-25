@@ -280,7 +280,7 @@ impl Workbench {
 
     pub(super) fn sync_timeline(&mut self, cx: &mut Context<Self>) {
         let target = self.timeline_target();
-        let (host, trusted) = (self.host.is_some(), self.trust.trusted);
+        let (host, trusted) = (self.host.is_some(), self.git_may_run());
         let state = &mut self.timeline;
         let is_same = state.target == target && state.host == host && state.trusted == trusted;
         if is_same {
@@ -375,7 +375,7 @@ impl Workbench {
         if self.workspace.project.folder(&path).is_none() && self.repository_of(&path).is_none() {
             return;
         }
-        if !self.trust.trusted || !self.require_trust(cx) {
+        if !self.git_may_run() || !self.require_git(cx) {
             return;
         }
         let root = self.repository_of(&path).map(Path::to_owned);
@@ -400,10 +400,10 @@ impl Workbench {
                 })
                 .await;
             let _ = this.update(cx, |app, cx| {
-                let state = &mut app.timeline;
-                if state.id != id || !app.trust.trusted {
+                if app.timeline.id != id || !app.git_may_run() {
                     return;
                 }
+                let state = &mut app.timeline;
                 state.git_task = None;
                 state.git_more = history.len() > limit && limit < MAX_COMMITS;
                 history.truncate(limit);
@@ -518,7 +518,7 @@ impl Workbench {
         let Some(path) = self.timeline.path().map(Path::to_owned) else {
             return;
         };
-        if !self.require_trust(cx) {
+        if !self.require_git(cx) {
             return;
         }
         let id = self.timeline.id;
@@ -565,7 +565,7 @@ impl Workbench {
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
             let _ = this.update_here(cx, |app, w, cx| {
-                if !app.trust.trusted || !current(app) {
+                if !app.git_may_run() || !current(app) {
                     return;
                 }
                 match result {

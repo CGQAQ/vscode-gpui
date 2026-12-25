@@ -78,6 +78,7 @@ impl Change {
 mod tests {
     use super::*;
     use fixture::{put, run};
+    use std::fs;
 
     /// Where each file stands, and with which letter.
     fn list(git: &Repository) -> Vec<String> {

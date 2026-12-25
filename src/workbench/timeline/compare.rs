@@ -89,8 +89,7 @@ struct Side {
 
 /// The address of a file in a commit.
 pub(super) fn commit_uri(file: &Path, hash: &str) -> Option<String> {
-    let uri = url::Url::from_file_path(file).ok()?;
-    let uri = uri.as_str().replacen("file:", "code-gpui-commit:", 1);
+    let uri = crate::address::with("code-gpui-commit:", file)?;
     Some(format!("{uri}?{hash}"))
 }
 
@@ -166,7 +165,7 @@ impl Workbench {
         cx.spawn_in(w, async move |this, cx| {
             let versions = read.await;
             let _ = this.update_here(cx, |app, w, cx| {
-                if app.timeline.id != id || !app.trust.trusted {
+                if app.timeline.id != id || !app.is_trusted() {
                     return;
                 }
                 match versions {
@@ -255,7 +254,7 @@ impl Workbench {
         };
         // Git doesn't run for a folder that nobody trusts any more.
         let by_git = |version: &Version| matches!(version, Version::Commit(_) | Version::Open(_));
-        if versions.iter().any(by_git) && !self.require_trust(cx) {
+        if versions.iter().any(by_git) && !self.require_git(cx) {
             return;
         }
         let is_text = versions.iter().any(|version| !by_git(version));

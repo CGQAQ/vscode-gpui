@@ -421,12 +421,10 @@ impl DiffEditor {
     }
 
     pub(super) fn local_document(&self) -> Option<&str> {
-        let uri = url::Url::parse(&self.modified).ok()?;
-        (uri.scheme() == "file"
-            && uri.host().is_none()
-            && uri.query().is_none()
-            && uri.fragment().is_none())
-        .then_some(self.state.new.text.as_str())
+        crate::address::file(&self.modified)?;
+        let is_share =
+            (self.modified.strip_prefix("file://")).is_some_and(|rest| !rest.starts_with('/'));
+        (!is_share).then_some(self.state.new.text.as_str())
     }
 
     pub(super) fn both_texts(&self) -> (&str, &str) {

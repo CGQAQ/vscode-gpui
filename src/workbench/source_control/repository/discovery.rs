@@ -3,7 +3,7 @@
 //! worktrees.
 use super::*;
 use std::{
-    collections::{BTreeMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashSet},
     sync::Mutex,
 };
 
@@ -122,53 +122,69 @@ fn same_name(one: &str, two: &str) -> bool {
 /// Folders below another one that have a `.git`, the nearest first.
 fn below(folder: &Path, rules: &Rules) -> Vec<PathBuf> {
     let mut found = vec![];
-    let mut queue = VecDeque::from([(folder.to_owned(), 0)]);
-    while let Some((at, depth)) = queue.pop_front() {
-        let Ok(entries) = fs::read_dir(&at) else {
-            continue;
-        };
+    let (mut level, mut depth) = (vec![folder.to_owned()], 0);
+    while !level.is_empty() {
         let deeper = rules.depth.is_none_or(|most| depth < most);
-        let mut children = vec![];
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            if name == ".git" {
-                if depth > 0 {
-                    found.push(at.clone());
+        let mut next = vec![];
+        let all = level.iter().zip(files::read_dirs(&level));
+        for (at, entries) in all.filter_map(|(at, entries)| Some((at, entries.ok()?))) {
+            let mut children = vec![];
+            for entry in entries {
+                let name = entry.name();
+                if name == ".git" {
+                    if depth > 0 {
+                        found.push(at.clone());
+                    }
+                } else if deeper
+                    && entry.is_dir()
+                    && !(rules.skipped.iter()).any(|skipped| same_name(skipped, &name))
+                {
+                    children.push(entry.path());
                 }
-            } else if deeper
-                && entry.file_type().is_ok_and(|kind| kind.is_dir())
-                && !(rules.skipped.iter())
-                    .any(|skipped| same_name(skipped, &name.to_string_lossy()))
-            {
-                children.push(entry.path());
             }
+            children.sort();
+            next.extend(children);
         }
-        children.sort();
-        queue.extend(children.into_iter().map(|child| (child, depth + 1)));
+        (level, depth) = (next, depth + 1);
     }
     found
 }
 
 /// Folders that the setting names. Only those below the folder count.
 fn named(folder: &Path, names: &[String]) -> Vec<PathBuf> {
-    let paths = names.iter().map(Path::new);
-    let paths = paths.filter(|path| !path.is_absolute() && *path != Path::new(".git"));
-    let paths = paths.map(|path| crate::workspace::normalize(folder.join(path)));
+    let names = names.iter().map(String::as_str);
+    let names = names.filter(|name| *name != ".git" && !is_whole(folder, name));
+    let paths = names.map(|name| ground::typed(folder, name));
     paths.filter_map(|path| top_of(&path)).collect()
+}
+
+fn is_whole(folder: &Path, name: &str) -> bool {
+    match remote::authority(folder) {
+        Some(authority) => name.starts_with('/') || remote::git::path(authority, name).is_some(),
+        None => Path::new(name).is_absolute(),
+    }
 }
 
 /// A path that Git has written.
 fn native(path: &Path) -> PathBuf {
-    crate::workspace::canonicalize(path).unwrap_or_else(|_| path.components().collect())
+    files::canonicalize(path).unwrap_or_else(|_| path.components().collect())
+}
+
+/// A path that Git tells, whole or seen from this folder.
+fn told_from(root: &Path, text: &str) -> PathBuf {
+    match remote::is(root) {
+        true => ground::named(root, text),
+        false => root.join(text),
+    }
 }
 
 /// The repository whose worktree this is, as its `.git` says.
 fn main_of(root: &Path) -> Option<PathBuf> {
-    let text = fs::read_to_string(root.join(".git")).ok()?;
-    let place = root.join(text.strip_prefix("gitdir:")?.trim());
+    let text = files::read_to_string(root.join(".git")).ok()?;
+    let place = told_from(root, text.strip_prefix("gitdir:")?.trim());
     let around = place.parent().filter(|path| path.ends_with("worktrees"))?;
     let git = around.parent().filter(|path| path.ends_with(".git"))?;
-    crate::workspace::canonicalize(git.parent()?).ok()
+    files::canonicalize(git.parent()?).ok()
 }
 
 /// The name of somebody else's repository in the message of Git.
@@ -190,8 +206,12 @@ fn foreign(message: &str) -> Option<String> {
 }
 
 fn ask(root: &Path) -> Answer {
+    ahead::reading("place", root, || ask_git(root))
+}
+
+fn ask_git(root: &Path) -> Answer {
     let git = root.join(".git");
-    if fs::symlink_metadata(git).map_or(true, |meta| meta.is_symlink()) {
+    if files::symlink_metadata(git).map_or(true, |meta| meta.is_symlink()) {
         return Answer::Nothing;
     }
     let mut git = git_process(root);
@@ -210,7 +230,7 @@ fn ask(root: &Path) -> Answer {
     let mut lines = text.lines();
     let mut line = || {
         let line = lines.next().filter(|line| !line.is_empty())?;
-        Some(native(&root.join(line)))
+        Some(native(&told_from(root, line)))
     };
     let (Some(top), Some(own), Some(common)) = (line(), line(), line()) else {
         return Answer::Nothing;
@@ -257,7 +277,7 @@ fn each<T: Sync, R: Send>(all: &[T], run: impl Fn(&T) -> R + Sync) -> Vec<R> {
 /// The paths in `.gitmodules`.
 fn submodules(root: &Path) -> Vec<PathBuf> {
     let file = root.join(".gitmodules");
-    if !file.is_file() {
+    if !files::is_file(file) {
         return vec![];
     }
     let args = ["config", "--null", "--file", ".gitmodules", "--get-regexp"];
@@ -266,13 +286,13 @@ fn submodules(root: &Path) -> Vec<PathBuf> {
     let entries = raw.split(|&byte| byte == 0);
     let paths = entries.filter_map(|entry| {
         let end = entry.iter().position(|&byte| byte == b'\n')?;
-        file_path(&entry[end + 1..]).ok()
+        told(&entry[end + 1..]).ok()
     });
     paths.map(|path| root.join(path)).collect()
 }
 
 fn worktrees(root: &Path) -> Vec<PathBuf> {
-    if !root.join(".git/worktrees").is_dir() {
+    if !files::is_dir(root.join(".git").join("worktrees")) {
         return vec![];
     }
     let raw = output(git(root).args(["worktree", "list", "--porcelain"]), 1 << 20);
@@ -280,7 +300,7 @@ fn worktrees(root: &Path) -> Vec<PathBuf> {
     let paths = text
         .lines()
         .filter_map(|line| line.strip_prefix("worktree "))
-        .map(|line| native(Path::new(line)));
+        .map(|line| native(&ground::named(root, line)));
     paths.filter(|path| path != root).collect()
 }
 
@@ -305,7 +325,7 @@ fn related(place: &Place, rules: &Rules, excess: &mut Vec<Excess>) -> Vec<PathBu
     {
         add("worktrees", worktrees(&place.root), most);
     }
-    all.retain(|path| path.join(".git").exists());
+    all.retain(|path| files::exists(path.join(".git")));
     all
 }
 
@@ -369,7 +389,11 @@ impl Request {
 pub(in crate::workbench) fn look(request: &Request) -> Found {
     let mut found = Found::default();
     let mut seen = HashSet::new();
-    let mut next = request.candidates();
+    let first = request.folders.first().or(request.beside.first());
+    let mut next = match first {
+        Some((folder, _)) => ahead::reading("candidates", folder, || request.candidates()),
+        None => request.candidates(),
+    };
     while !next.is_empty() {
         let mut round: Vec<Candidate> = vec![];
         for candidate in next.drain(..) {
@@ -399,8 +423,9 @@ pub(in crate::workbench) fn look(request: &Request) -> Found {
         }
         let answers = each(&round, |candidate| {
             let mut open = request.open.iter();
-            let known =
-                open.find(|place| place.root == candidate.root && place.root.join(".git").exists());
+            let known = open.find(|place| {
+                place.root == candidate.root && files::exists(place.root.join(".git"))
+            });
             known.map_or_else(
                 || ask(&candidate.root),
                 |place| Answer::Place(place.clone()),
@@ -425,7 +450,9 @@ pub(in crate::workbench) fn look(request: &Request) -> Found {
         }
         let more = each(&places, |(place, rules)| {
             let mut excess = vec![];
-            let paths = related(place, rules, &mut excess);
+            let paths = ahead::reading("related", &place.root, || {
+                related(place, rules, &mut excess)
+            });
             (paths, excess)
         });
         for ((place, rules), (paths, excess)) in places.into_iter().zip(more) {
@@ -442,7 +469,7 @@ pub(in crate::workbench) fn look(request: &Request) -> Found {
     }
     let closed = request.closed.iter();
     found.closed = closed
-        .filter(|root| root.join(".git").exists())
+        .filter(|root| files::exists(root.join(".git")))
         .cloned()
         .collect();
     found
@@ -471,6 +498,7 @@ pub(in crate::workbench) fn call_safe(root: &Path, name: &str) -> tool::Done {
 mod tests {
     use super::*;
     use fixture::{run, seed, write};
+    use std::fs;
 
     fn folder(base: &Path, name: &str) -> PathBuf {
         let path = base.join(name);

@@ -26,7 +26,7 @@ impl Warning {
     pub fn text(&self) -> String {
         let text = format!(
             "The git repository at \"{}\" has too many active changes, only a subset of Git features will be enabled.",
-            self.root.display()
+            crate::remote::label(&self.root)
         );
         match &self.folder {
             Some(folder) => format!(
@@ -81,7 +81,7 @@ impl Workbench {
         }
         let root = root.to_owned();
         let look = cx.background_spawn(async move {
-            let folder = Some(root.join(LARGE)).filter(|folder| folder.exists());
+            let folder = Some(root.join(LARGE)).filter(|folder| ground::files::exists(folder));
             let folder = folder.filter(|folder| !repository::ignores(&root, folder));
             Warning { root, folder }
         });

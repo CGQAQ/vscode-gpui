@@ -73,8 +73,9 @@ impl Workbench {
     /// The languages and other parts of the editor that work here.
     pub(super) fn builtin_languages(&self) -> host::BuiltinLanguages {
         let mut found = self.wanted_builtins();
+        // Git runs where the folder is.
+        found.git &= self.is_trusted();
         if !self.trust.trusted {
-            found.git = false;
             found.typescript = false;
             found.notebooks = false;
         }
@@ -102,7 +103,8 @@ impl Workbench {
                 || enabled("git.enabled", "CODE_GPUI_GIT_API_PROBE")
                 || enabled("git.enabled", "CODE_GPUI_GIT_CARDS_PROBE")
                 || enabled("git.enabled", "CODE_GPUI_PAGE_DIFFS_PROBE")
-                || enabled("git.enabled", "CODE_GPUI_COMPARED_READING_PROBE"),
+                || enabled("git.enabled", "CODE_GPUI_COMPARED_READING_PROBE")
+                || enabled("git.enabled", "CODE_GPUI_REMOTE_GIT_PROBE"),
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE")
                 || enabled(
                     "codeGPUI.typescript.enabled",
@@ -591,6 +593,7 @@ impl Workbench {
                 self.remap_entry(&path, Some(&new_path), window, cx);
                 self.workspace.refresh();
             }
+            Event::GitThere(news) => self.hear_git_there(news, window, cx),
             Event::RequestTrust => self.ask_for_trust(window, cx),
             Event::BrowserTab(request) => self.handle_browser(request,window,cx),
             Event::ReviewComments(data) => self.receive_comments(*data, window, cx),

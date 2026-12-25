@@ -39,7 +39,7 @@ impl Workbench {
         if !self.keeps_working_sets() {
             // Nothing stays behind once this is off. Without trust the
             // settings of the folder are not known yet.
-            if self.trust.trusted {
+            if self.is_trusted() {
                 self.working_sets.0.clear();
             }
             return;

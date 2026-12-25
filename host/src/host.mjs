@@ -133,6 +133,7 @@ import { locationCommands, showLocations } from './locations.mjs';
 import { createGate, readMode } from './restricted.mjs';
 import { createAuthority } from './remote/authorities.mjs';
 import { createLogger, createThere, original, withFolder } from './remote/extensions.mjs';
+import { createGitThere, isOwnCommand } from './remote/git.mjs';
 import { withOwnAddresses } from './remote/pages.mjs';
 import { createPipes } from './remote/pipes.mjs';
 import { createPortsThere } from './remote/ports.mjs';
@@ -206,8 +207,15 @@ const rpc = new RPCProtocol({
 }, null, null);
 const [webWorker, affinity, nodeNavigator] = ['webWorker', 'experimental.affinity', 'supportNodeGlobalNavigator'].map(key =>
   configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue('extensions.' + key));
-const { hosts: places, left: idle } = placeExtensions(init.extensions.allExtensions, { webWorker, affinity, far, runsThere: !!mode.far }, log);
-const logger = createLogger(mode.remote, log);
+const gitThere = createGitThere({ wanted: mode.granted && mode.far !== undefined && process.env.CODE_GPUI_BUILTIN_GIT !== '0', source: join(import.meta.dirname, 'git-there'),
+  async call(id, ...args) {
+    const there = hosts.there('ExtHostCommands');
+    if (!there) throw new Error('The connection ended.');
+    return there.$executeContributedCommand(id, ...args);
+  }, send, log });
+const { hosts: places, left: idle } = placeExtensions(init.extensions.allExtensions, { webWorker, affinity, far, runsThere: !!mode.far, own: gitThere.own }, log);
+// A connection that ends with this process is no news.
+const logger = createLogger(mode.remote, text => { if (!disconnected) log(text); });
 const hosts = createHosts({ rpc, places, events: init.extensions.activationEvents, log, answer: (message, reply) => ({
   workbench: () => send(message.message),
   stuck: () => runtime.stuck(message.id, message.took),
@@ -216,16 +224,17 @@ const hosts = createHosts({ rpc, places, events: init.extensions.activationEvent
   decision: () => decide(message),
 })[message.type]?.(), ended(host) {
   if (host.adapters.length) debug.lost(host.adapters);
+  if (host.reason !== undefined) gitThere.left();
   return runtime.ended(host, () => execute('workbench.action.restartExtensionHost'));
 },
-  far: { authority: mode.remote, address: () => authority.place(), language: hostLanguage(), logger, limit: (name, service) => withOwnAddresses(name, gate.there(name, service.there ?? service)) } });
+  far: { authority: mode.remote, address: () => authority.place(), language: hostLanguage(), logger, takes: gitThere.takes, limit: (name, service) => withOwnAddresses(name, gate.there(name, service.there ?? service)) } });
 const ext = hosts.ext;
 const gate = createGate(mode, { ext, send });
 // Those whose tasks, debuggers and the like may start.
 const starters = gate.restricted ? [] : init.extensions.allExtensions;
 const decide = shareRules(message => hosts.tell(message));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
-const runtime = createExtensionRuntime({ extensions: init.extensions.allExtensions, ext, send, report, hosts, idle,
+const runtime = createExtensionRuntime({ extensions: [...init.extensions.allExtensions, ...gitThere.own], ext, send, report, hosts, idle,
   ask: (...args) => ui.services.MainThreadMessageService.$showMessage(...args) });
 const extensionRequests = createExtensionRequests(request);
 if (!nodeNavigator) hideNavigator(log);
@@ -272,7 +281,7 @@ const tunnels = isThere ? createPortsThere({ ...forwarding, authority: mode.remo
   : createTunnels(forwarding);
 const pipes = createPipes({ sockets: () => ext.ExtHostManagedSockets, log });
 const authority = createAuthority({ authority: mode.remote, ext, labels, pipes, send });
-const there = mode.remote !== undefined ? createThere({ authority: mode.remote, place: authority.place, logger, hosts, docs, settings, folder: mode.granted ? mode.folder : undefined, report,
+const there = mode.remote !== undefined ? createThere({ authority: mode.remote, place: authority.place, logger, hosts, docs, settings, folder: mode.granted ? mode.folder : undefined, git: gitThere, report,
   reached(server) {
     search.there.joined(server);
     if (isThere) dispatch(tunnels.joined(server, authority.ports()));
@@ -878,6 +887,7 @@ async function execute(id, args = [], current) {
     if (!ok && uris.length) throw new Error('Cannot run ' + id + ' for ' + uris.map(uri => uri.toString(true)).join(', '));
     return;
   }
+  if (isOwnCommand(id)) throw new Error(`command '${id}' not found`);
   await activate('onCommand:' + id);
   if (current && !current()) return;
   if (needsScriptDebugger(id) && !commands.has(id)) return debugScript();
@@ -1154,6 +1164,7 @@ const events = {
   },
   languageStatusAction: languageStatus.click,
   accountAction(event) { dispatch(accounts.act(event)); },
+  gitThere: gitThere.pass,
   gitUpdated(event) { dispatch(gitExtension.updated(event)); },
   gitOutput: gitExtension.output,
   gitMessage: gitExtension.message,

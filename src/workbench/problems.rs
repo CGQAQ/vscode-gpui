@@ -223,7 +223,7 @@ impl Workbench {
                 .focused_key()
                 .or(book.path.as_deref())
                 .map(Path::to_owned),
-            Tab::Diff(diff, _) => url::Url::parse(&diff.modified).ok()?.to_file_path().ok(),
+            Tab::Diff(diff, _) => crate::address::file(&diff.modified),
             tab => self.active_key().or(tab.path()).map(Path::to_owned),
         }
     }

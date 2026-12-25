@@ -158,6 +158,18 @@ pub(crate) struct Call {
     pub answer: Answer,
 }
 
+impl Call {
+    /// A question from another computer, and where its answer arrives.
+    pub fn new(question: Question) -> (Self, async_channel::Receiver<String>) {
+        let (sender, answer) = async_channel::bounded(1);
+        let call = Self {
+            question,
+            answer: Answer(sender),
+        };
+        (call, answer)
+    }
+}
+
 /// Dropping it tells the helper that there is no answer.
 pub(crate) struct Answer(async_channel::Sender<String>);
 
@@ -253,11 +265,8 @@ fn serve(mut stream: Stream, secret: &str, calls: &async_channel::Sender<Call>) 
     door::read(&mut stream, &mut told, until)?;
     ensure!(is_same(&told, secret.as_bytes()), "Unknown helper");
     let question = serde_json::from_slice(&read_text(&mut stream)?)?;
-    let (sender, answers) = async_channel::bounded(1);
-    calls.send_blocking(Call {
-        question,
-        answer: Answer(sender),
-    })?;
+    let (call, answers) = Call::new(question);
+    calls.send_blocking(call)?;
     loop {
         match answers.try_recv() {
             Ok(text) => {

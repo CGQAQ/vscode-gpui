@@ -111,7 +111,9 @@ impl Workbench {
         handle: Option<usize>,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) || handle.is_some_and(|id| !self.scm.entries.contains_key(&id)) {
+        if !self.require_trust_there(cx)
+            || handle.is_some_and(|id| !self.scm.entries.contains_key(&id))
+        {
             return;
         }
         self.scm.active = handle;
@@ -128,7 +130,7 @@ impl Workbench {
         accept: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.scm.active != Some(handle) || !self.require_trust(cx) {
+        if self.scm.active != Some(handle) || !self.require_trust_there(cx) {
             return;
         }
         let Some(entry) = self.scm.entries.get_mut(&handle) else {
@@ -176,7 +178,7 @@ impl Workbench {
         keeps_focus: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.scm.active == Some(handle) && self.require_trust(cx) {
+        if self.scm.active == Some(handle) && self.require_trust_there(cx) {
             self.send(
                 json!({"type":"scm","op":"resource","handle":handle,"group":group,
                 "resource":resource,"preserveFocus":keeps_focus}),
@@ -196,7 +198,7 @@ impl Workbench {
                 "artifacts" => entry.model.has_artifact_provider,
                 _ => false,
             })
-            && self.require_trust(cx)
+            && self.require_trust_there(cx)
         {
             self.send(json!({"type":"scm","op":op,"handle":handle}));
         }
@@ -213,7 +215,7 @@ impl Workbench {
             && self.scm.entries.get(&handle).is_some_and(|entry| {
                 entry.model.status_version == version && index < entry.model.status.len()
             })
-            && self.require_trust(cx)
+            && self.require_trust_there(cx)
         {
             self.send(
                 json!({"type":"scm","op":"status","handle":handle,"index":index,

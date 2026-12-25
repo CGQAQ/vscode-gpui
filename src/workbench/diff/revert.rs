@@ -25,7 +25,7 @@ impl DiffEditor {
     }
 
     pub(in crate::workbench) fn modified_path(&self) -> Option<PathBuf> {
-        let path = url::Url::parse(&self.modified).ok()?.to_file_path().ok()?;
+        let path = crate::address::file(&self.modified)?;
         Some(crate::workspace::normalize(path))
     }
 

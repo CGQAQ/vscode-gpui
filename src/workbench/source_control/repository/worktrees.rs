@@ -15,17 +15,22 @@ pub(in crate::workbench) struct Worktree {
 }
 
 /// Paths as the rest of the app writes them.
-fn own_path(path: &str) -> PathBuf {
-    crate::workspace::normalize(Path::new(path).components().collect())
+fn own_path(root: &Path, path: &str) -> PathBuf {
+    let path = ground::named(root, path);
+    match remote::is(&path) {
+        // This also knows the names that lead there.
+        true => files::canonicalize(&path).unwrap_or(path),
+        false => crate::workspace::normalize(path.components().collect()),
+    }
 }
 
-fn parse(text: &str) -> Vec<Worktree> {
+fn parse(root: &Path, text: &str) -> Vec<Worktree> {
     let mut all: Vec<Worktree> = vec![];
     for line in text.lines() {
         let (key, value) = line.split_once(' ').unwrap_or((line, ""));
         if key == "worktree" {
             all.push(Worktree {
-                path: own_path(value),
+                path: own_path(root, value),
                 main: all.is_empty(),
                 ..Default::default()
             });
@@ -47,13 +52,13 @@ fn quoted(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// The branch and the folder that already has it.
-pub(in crate::workbench) fn used_by(error: &Failure) -> Option<(String, PathBuf)> {
+pub(in crate::workbench) fn used_by(root: &Path, error: &Failure) -> Option<(String, PathBuf)> {
     let line = (error.stderr.lines()).find(|line| {
         line.contains("is already used by worktree at")
             || line.contains("is already checked out at")
     })?;
     let mut words = quoted(line);
-    Some((words.next()?.to_owned(), own_path(words.next()?)))
+    Some((words.next()?.to_owned(), own_path(root, words.next()?)))
 }
 
 impl Worktree {
@@ -66,7 +71,7 @@ impl Worktree {
 impl Tool {
     /// The first one is where the repository itself is.
     pub fn worktrees(&self) -> Done<Vec<Worktree>> {
-        let mut all = parse(&self.run(&["worktree", "list", "--porcelain"])?);
+        let mut all = parse(self.top(), &self.run(&["worktree", "list", "--porcelain"])?);
         let known = |tree: &&Worktree| tree.commit.bytes().any(|byte| byte != b'0');
         let commits: Vec<_> = (all.iter().filter(known))
             .map(|tree| tree.commit.clone())
@@ -98,7 +103,7 @@ impl Tool {
             OsStr::new(self.named(from)?),
         ]);
         self.bytes(&args, None, false).map(|_| ()).map_err(|error| {
-            if used_by(&error).is_some() {
+            if used_by(self.top(), &error).is_some() {
                 error.because(Reason::InWorktree)
             } else {
                 error
@@ -126,6 +131,7 @@ impl Tool {
 mod tests {
     use super::*;
     use fixture::run;
+    use std::fs;
     use tool::tests::repo;
 
     #[test]
@@ -155,7 +161,10 @@ mod tests {
         let again = git.add_worktree(&base.join("x"), None, "topic");
         let error = again.unwrap_err();
         assert_eq!(error.reason, Reason::InWorktree);
-        assert_eq!(used_by(&error), Some(("topic".into(), topic.clone())));
+        assert_eq!(
+            used_by(&root, &error),
+            Some(("topic".into(), topic.clone()))
+        );
         assert!(git.add_worktree(&base.join("x"), None, "--force").is_err());
 
         fs::write(topic.join("new.txt"), "kept").unwrap();

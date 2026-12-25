@@ -1248,7 +1248,7 @@ impl Workbench {
         let doc = self.groups.inner(ix).and_then(|ix| self.model_index(ix));
         let doc = doc.and_then(|ix| self.tabs[ix].doc());
         let is_plain = doc.is_some_and(|doc| doc.saved.encoding == Encoding::Utf8);
-        if !is_plain || !self.trust.trusted || right.reviewed.get() == Some(version) {
+        if !is_plain || !self.git_may_run() || right.reviewed.get() == Some(version) {
             return;
         }
         let mut changes = self.git.changes.iter();

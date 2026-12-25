@@ -765,6 +765,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = remote_installs_probe::launch(&root, cx);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REMOTE_GIT_PROBE").is_some() {
+        let launch = remote_git_probe::launch(cx);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REMOTE_FOLDER_PROBE").is_some() {
         let launch = remote_folder_probe::launch(&root, cx);
         return open_probe(project, root, file, launch, cx);
@@ -2947,6 +2951,8 @@ mod remote_extension_shells_probe;
 mod remote_extensions_probe;
 #[path = "smoke/remote_folder.rs"]
 mod remote_folder_probe;
+#[path = "smoke/remote_git.rs"]
+mod remote_git_probe;
 #[path = "smoke/remote_installs.rs"]
 mod remote_installs_probe;
 #[path = "smoke/remote_ports.rs"]
@@ -4177,6 +4183,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REMOTE_INSTALLS_PROBE").is_some() {
         remote_installs_probe::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REMOTE_GIT_PROBE").is_some() {
+        remote_git_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REMOTE_FOLDER_PROBE").is_some() {

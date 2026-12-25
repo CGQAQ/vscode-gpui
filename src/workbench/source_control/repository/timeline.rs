@@ -31,18 +31,20 @@ impl Repository {
         limit: usize,
         authored: bool,
     ) -> Result<Vec<Revision>> {
-        let Some(repo) = Self::worktree(root) else {
-            return Ok(vec![]);
-        };
-        ensure!(
-            path.starts_with(root)
-                && fs::symlink_metadata(path)?.is_file()
-                && crate::workspace::canonicalize(path)? == path
-                && !fs::symlink_metadata(repo.join(".git"))?.is_symlink(),
-            "Unsafe Git path"
-        );
-        let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
-        Self::file_history(repo, relative, "HEAD", limit, authored)
+        ahead::reading("history", path, || {
+            let Some(repo) = Self::worktree(root) else {
+                return Ok(vec![]);
+            };
+            ensure!(
+                path.starts_with(root)
+                    && files::symlink_metadata(path)?.is_file()
+                    && files::canonicalize(path)? == path
+                    && !files::symlink_metadata(repo.join(".git"))?.is_symlink(),
+                "Unsafe Git path"
+            );
+            let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
+            Self::file_history(repo, relative, "HEAD", limit, authored)
+        })
     }
 
     // A blame entry can refer to a path that has since been renamed, removed
@@ -54,8 +56,8 @@ impl Repository {
         };
         let repo = Self::worktree(root).context("No Git worktree")?;
         ensure!(
-            crate::workspace::canonicalize(repo)? == repo
-                && !fs::symlink_metadata(repo.join(".git"))?.is_symlink(),
+            files::canonicalize(repo)? == repo
+                && !files::symlink_metadata(repo.join(".git"))?.is_symlink(),
             "Git worktree moved"
         );
         let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
@@ -95,7 +97,7 @@ impl Repository {
                 ))
                 .arg(format!("--max-count={limit}"))
                 .args([start, "--"])
-                .arg(relative),
+                .file(relative),
             LIMIT,
         )?;
         history(repo, relative, &data)
@@ -143,7 +145,7 @@ fn history(repo: &Path, relative: &Path, data: &[u8]) -> Result<Vec<Revision>> {
         let mut previous = path.clone();
         while let Some(status) = fields.next_if(|s| !s.is_empty() && !s.starts_with(b"commit:")) {
             let code = status.strip_prefix(b"\n").unwrap_or(status);
-            let mut read_path = || file_path(fields.next().context("Missing Git history path")?);
+            let mut read_path = || told(fields.next().context("Missing Git history path")?);
             let first = read_path()?;
             if matches!(code.first(), Some(b'R' | b'C')) {
                 let new = read_path()?;
@@ -216,7 +218,7 @@ impl Revision {
         let data = output(
             git(repo)
                 .args(["ls-tree", "-z", "--full-tree", hash, "--"])
-                .arg(path),
+                .file(path),
             65536,
         )?;
         if data.is_empty() {
@@ -248,18 +250,20 @@ impl Revision {
     }
 
     pub(in crate::workbench) fn compare_as(&self, fallback: Encoding) -> Result<(String, String)> {
-        ensure!(
-            crate::workspace::canonicalize(&self.repo)? == self.repo.as_ref()
-                && !fs::symlink_metadata(self.repo.join(".git"))?.is_symlink(),
-            "Git worktree moved"
-        );
-        let before = self
-            .parent
-            .as_deref()
-            .map(|hash| self.snapshot(hash, &self.previous, fallback))
-            .transpose()?
-            .unwrap_or_default();
-        Ok((before, self.snapshot(&self.hash, &self.relative, fallback)?))
+        ahead::reading("revision", &self.repo, || {
+            ensure!(
+                files::canonicalize(&self.repo)? == self.repo.as_ref()
+                    && !files::symlink_metadata(self.repo.join(".git"))?.is_symlink(),
+                "Git worktree moved"
+            );
+            let before = self
+                .parent
+                .as_deref()
+                .map(|hash| self.snapshot(hash, &self.previous, fallback))
+                .transpose()?
+                .unwrap_or_default();
+            Ok((before, self.snapshot(&self.hash, &self.relative, fallback)?))
+        })
     }
 }
 
@@ -267,8 +271,8 @@ impl Revision {
     /// The picture before and after this commit.
     pub(in crate::workbench) fn pictures(&self) -> Result<[Option<Source>; 2]> {
         ensure!(
-            crate::workspace::canonicalize(&self.repo)? == self.repo.as_ref()
-                && !fs::symlink_metadata(self.repo.join(".git"))?.is_symlink(),
+            files::canonicalize(&self.repo)? == self.repo.as_ref()
+                && !files::symlink_metadata(self.repo.join(".git"))?.is_symlink(),
             "Git worktree moved"
         );
         let read = |hash: &str, path: &Path| {
@@ -302,6 +306,7 @@ fn git_history_parses_raw_paths_separately_from_display_fields() -> Result<()> {
 impl Repository {
     /// The smoke harness owns this disposable directory and its notes.txt.
     pub(in crate::workbench) fn timeline_fixture(root: &Path) {
+        use std::fs;
         assert!(!root.join(".git").exists());
         Self::init_fixture(root);
         fs::write(root.join("before.txt"), "abc 😀  \nold\n").unwrap();

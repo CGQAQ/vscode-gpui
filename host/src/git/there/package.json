@@ -1,0 +1,12 @@
+{
+  "name": "git-there",
+  "publisher": "code-gpui",
+  "version": "1.0.0",
+  "displayName": "Code GPUI Git",
+  "description": "Runs Git where the folder of a window is.",
+  "author": "Code GPUI",
+  "engines": { "vscode": "^1.100.0" },
+  "capabilities": { "untrustedWorkspaces": { "supported": false } },
+  "activationEvents": ["*"],
+  "main": "./extension.cjs"
+}

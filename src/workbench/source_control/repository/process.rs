@@ -2,8 +2,7 @@
 //! says on its own.
 use super::{create::end, tool::*, *};
 use std::{
-    io::Write,
-    process::{Child, Output},
+    process::Output,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, RecvTimeoutError},
@@ -129,15 +128,10 @@ impl Tool {
         git.args(args);
         git.envs(env.into_iter().filter(|(name, value)| may_set(name, value)));
         git.stdout(Stdio::piped()).stderr(Stdio::piped());
-        if input.is_some() {
-            git.stdin(Stdio::piped());
+        if let Some(input) = input {
+            git.input(&input);
         }
-        let mut child = git.spawn()?;
-        if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
-            // Git can write before it has read all.
-            std::thread::spawn(move || stdin.write_all(&input));
-        }
-        let said = follow(child, stop, hear)?.map(|output| Said {
+        let said = follow(git.spawn()?, stop, hear)?.map(|output| Said {
             code: output.status.code(),
             stdout: output.stdout,
             stderr: output.stderr,

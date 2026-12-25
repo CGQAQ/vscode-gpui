@@ -40,10 +40,7 @@ type Last = Option<(Arc<Source>, Arc<Source>)>;
 
 /// Whether a file has something that is no text.
 fn is_binary(path: &Path) -> bool {
-    use std::io::Read as _;
-    let mut start = Vec::new();
-    let file = std::fs::File::open(path);
-    file.is_ok_and(|file| file.take(8192).read_to_end(&mut start).is_ok()) && start.contains(&0)
+    crate::disk::read(path, 8192).is_ok_and(|start| start.contains(&0))
 }
 
 /// Where the text of a side is.

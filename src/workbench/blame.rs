@@ -160,7 +160,7 @@ impl LineBlame {
 
 impl Workbench {
     fn blame_target(&self) -> Option<Target> {
-        if !self.trust.trusted {
+        if !self.git_may_run() {
             return None;
         }
         let Tab::Doc(doc) = self.tabs.get(self.active)? else {
@@ -251,7 +251,9 @@ impl Workbench {
                 .await;
             if !owner
                 .update(cx, |app, cx| {
-                    app.blame_target().as_ref() == Some(&target) && app.require_trust(cx)
+                    app.blame_target().as_ref() == Some(&target)
+                        && app.git_may_run()
+                        && app.require_git(cx)
                 })
                 .unwrap_or(false)
             {
@@ -304,9 +306,9 @@ impl Workbench {
             loop {
                 cx.background_executor().timer(Duration::from_secs(3)).await;
                 let probe = dir.clone();
-                let changed = cx
-                    .background_spawn(async move { stamps(&probe) != before })
-                    .await;
+                // Another computer says by itself when something changes.
+                let changed = !crate::remote::is(&dir)
+                    && (cx.background_spawn(async move { stamps(&probe) != before })).await;
                 let keep = owner.update(cx, |app, cx| {
                     if app.blame_target().as_ref() != Some(&target) {
                         return false;

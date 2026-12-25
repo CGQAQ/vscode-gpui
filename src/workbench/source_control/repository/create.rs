@@ -1,7 +1,6 @@
 //! New repositories: in a folder that is there, or as a copy of another one.
 use super::{tool::*, *};
 use std::{
-    process::Child,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, RecvTimeoutError},
@@ -28,7 +27,7 @@ fn folder_name(url: &str) -> String {
 fn free_folder(parent: &Path, name: &str) -> PathBuf {
     let mut path = parent.join(name);
     for count in 1..20 {
-        if !path.exists() {
+        if !files::exists(&path) {
             break;
         }
         path = parent.join(format!("{name}-{count}"));
@@ -54,14 +53,24 @@ fn percent(line: &str) -> Option<u32> {
 
 /// End a program with all that it has started.
 pub(super) fn end(child: &mut Child) {
+    match child.here() {
+        Some(child) => end_here(child),
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+fn end_here(child: &mut std::process::Child) {
     #[cfg(windows)]
     if let Some(root) = std::env::var_os("SystemRoot") {
         use std::os::windows::process::CommandExt;
         let kill = PathBuf::from(root).join("System32").join("taskkill.exe");
-        let _ = Command::new(kill)
+        let _ = std::process::Command::new(kill)
             .args(["/PID", &child.id().to_string(), "/T", "/F"])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .creation_flags(0x08000000)
             .status();
     }
@@ -113,8 +122,9 @@ impl Copying {
     /// Returns where the copy is, or nothing if somebody has stopped it.
     pub fn run(self, stop: &AtomicBool, report: impl Fn(u32)) -> Done<Option<PathBuf>> {
         let parent = self.to.parent().unwrap_or(&self.to);
-        fs::create_dir_all(parent).map_err(|error| failed("Could not make the folder.", error))?;
-        let is_new = !self.to.exists();
+        files::create_dir_all(parent)
+            .map_err(|error| failed("Could not make the folder.", error))?;
+        let is_new = !files::exists(&self.to);
         let mut git = Tool::outside(parent).asking(self.env.clone()).command();
         git.args(["clone", "--progress"]);
         if self.recursive {
@@ -155,7 +165,7 @@ impl Copying {
                 end(&mut child);
                 if is_new {
                     // Nobody but Git has put something there.
-                    let _ = fs::remove_dir_all(&self.to);
+                    let _ = files::remove_dir_all(&self.to);
                 }
                 return Ok(None);
             }
@@ -193,6 +203,7 @@ impl Tool {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use std::fs;
 
     #[test]
     fn folders_have_the_name_of_the_repository() {

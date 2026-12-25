@@ -56,7 +56,7 @@ impl Workbench {
             || self.search.applying
             || self.changing_files()
             || self.git_commit.running
-            || !self.trust.trusted
+            || !self.git_may_run()
             || self.git_root() != review.root()
             || self.git_update.as_deref() != Some(review.group.primary())
         {
@@ -128,7 +128,7 @@ impl Workbench {
                         "{}\nPermanently remove {} from the working tree, keep the other destination unchanged \
                          and resolve all three paths in the Git index. No commit will be created.",
                         review.group.detail(),
-                        path.to_string_lossy().escape_debug(),
+                        crate::remote::label(path).escape_debug(),
                     );
                     Some(w.ask(PromptLevel::Warning, "Delete the other destination?", Some(&detail), &["Cancel", "Delete and Stage"], cx))
                 }) else {
@@ -147,13 +147,29 @@ impl Workbench {
             }
             let worker = review.clone();
             let update = cx.background_spawn(async move { worker.prepare(keep) }).await;
+            let mut update = Some(update);
+            let mut published = None;
+            if crate::remote::is(review.root()) {
+                // The window can't wait for another computer.
+                let ready = this.update(cx, |app, cx| app.pair_ready(&review, cx));
+                if let Some(update) = update.take_if(|_| matches!(ready, Ok(true))) {
+                    let worker = review.clone();
+                    let publish = async move { update.and_then(|update| worker.publish(update)) };
+                    published = Some(cx.background_spawn(publish).await);
+                }
+            }
             let _ = this.update_here(cx, |app, w, cx| {
-                if !app.pair_ready(&review, cx) {
+                let is_there = crate::remote::is(review.root());
+                if published.is_none() && (is_there || !app.pair_ready(&review, cx)) {
                     return;
                 }
                 app.git_update = None;
                 let removed = review.removed(keep).map(|(path, stamp)| (path, app.deleted_snapshot(path, stamp)));
-                if let Err(e) = update.and_then(|u| review.publish(u)) {
+                let publish = || update.map(|update| update.and_then(|update| review.publish(update)));
+                let Some(done) = published.or_else(publish) else {
+                    return;
+                };
+                if let Err(e) = done {
                     app.read_git(cx);
                     return app.message("warn", format!("Rename not resolved. {e}"), cx);
                 }
@@ -258,7 +274,7 @@ impl Flow {
                 "Delete the other destination?\n\n{}\nPermanently remove {} from the working tree, stage the other \
                  file as it is now and resolve all three paths in the Git index. No commit will be created.",
                 files.group.detail(),
-                path.to_string_lossy().escape_debug(),
+                crate::remote::label(path).escape_debug(),
             );
             self.ask(&text, &["Delete and Stage"]).await?;
             history = self.app(|app, _, _| {

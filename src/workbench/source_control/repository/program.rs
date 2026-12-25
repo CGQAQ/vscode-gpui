@@ -1,7 +1,7 @@
 //! Which Git runs. Only the user can say so, never a folder that is open.
 use crate::shell_env;
 use serde_json::Value;
-use std::{path::PathBuf, process::Command, sync::RwLock};
+use std::{path::PathBuf, sync::RwLock};
 
 /// Nothing means the one that the system finds.
 static CHOSEN: RwLock<Option<PathBuf>> = RwLock::new(None);
@@ -32,7 +32,8 @@ fn chosen() -> Option<PathBuf> {
     chosen.clone()
 }
 
-pub(super) fn git() -> Command {
+/// What to start on this computer.
+pub(in super::super) fn name() -> PathBuf {
     let name = chosen().unwrap_or_else(|| "git".into());
     #[cfg(target_os = "macos")]
     let name = if name.is_absolute() {
@@ -41,9 +42,7 @@ pub(super) fn git() -> Command {
         // Nothing has this name, so Git is missing.
         path().unwrap_or_else(|| "/usr/bin/git/missing".into())
     };
-    let mut git = Command::new(name);
-    git.envs(shell_env::vars());
-    git
+    name
 }
 
 /// Without the developer tools, the Git of macOS only opens a dialog that
@@ -55,7 +54,9 @@ fn is_placeholder(path: &std::path::Path) -> bool {
     if path != "/usr/bin/git" || INSTALLED.load(Ordering::Relaxed) {
         return false;
     }
-    let tools = Command::new("/usr/bin/xcode-select").arg("-p").output();
+    let tools = std::process::Command::new("/usr/bin/xcode-select")
+        .arg("-p")
+        .output();
     let installed = tools.is_ok_and(|tools| tools.status.success());
     INSTALLED.store(installed, Ordering::Relaxed);
     !installed

@@ -801,7 +801,7 @@ impl Workbench {
         cx: &gpui::App,
     ) -> Stateful<Div> {
         let open = row.open == Some(true);
-        let tip = path.to_string_lossy().into_owned();
+        let tip = crate::workbench::source_control::ground::part(&self.graph.refs().repo, path);
         line.says(row.names.clone())
             .child(self.chevron(row.open, cx))
             .children(self.file_icons.folder(path, false, open, cx))
@@ -820,7 +820,7 @@ impl Workbench {
         let repo = &self.graph.refs().repo;
         let inside = |path: &Path| {
             let path = path.strip_prefix(repo).unwrap_or(path);
-            path.to_string_lossy().into_owned()
+            crate::workbench::source_control::ground::part(repo, path)
         };
         let path = &file.path;
         let folder = path.parent().map_or_else(String::new, &inside);

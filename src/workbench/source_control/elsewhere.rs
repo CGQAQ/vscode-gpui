@@ -1,5 +1,6 @@
 //! A changed file of a worktree beside the same file in the main one.
 use super::*;
+use crate::remote;
 use crate::{
     document::TextEncoding,
     workbench::{
@@ -46,7 +47,7 @@ impl Workbench {
             return self.message("info", text, cx);
         };
         let main = self.file_in_main(&change.path);
-        let Some(main) = main.filter(|file| file.is_file()) else {
+        let Some(main) = main.filter(|file| remote::is(file) || file.is_file()) else {
             return self.open_change(&change, w, cx);
         };
         let side = Side::File(main.clone());
@@ -65,10 +66,14 @@ impl Workbench {
         // Pictures have no lines to compare.
         type Kept = ([Option<Source>; 2], Option<String>);
         type Read = std::result::Result<(Prepared, TextEncoding), Kept>;
-        let read: Task<anyhow::Result<Read>> = cx.background_spawn(async move {
+        let own = change.clone();
+        let read: Task<anyhow::Result<Option<Read>>> = cx.background_spawn(async move {
+            if remote::is(&main) && !ground::files::is_file(&main) {
+                return Ok(None);
+            }
             let kept = |editor| {
                 let [_, after] = change.pictures()?;
-                anyhow::Ok(Err(([Some(Source::File(main)), after], editor)))
+                anyhow::Ok(Some(Err(([Some(Source::File(main)), after], editor))))
             };
             if pictures || editors.usual.is_some() {
                 return kept(editors.usual);
@@ -80,18 +85,19 @@ impl Workbench {
             };
             match texts() {
                 Err(error) if editors.binary.is_some() && is_binary(&error) => kept(editors.binary),
-                texts => Ok(Ok(texts?)),
+                texts => Ok(Some(Ok(texts?))),
             }
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = read.await;
             let _ = this.update_here(cx, |app, w, cx| match result {
-                Ok(Ok((prepared, encoding))) => {
+                Ok(None) => app.open_change(&own, w, cx),
+                Ok(Some(Ok((prepared, encoding)))) => {
                     let mut editor = DiffEditor::new(title, original, modified, prepared);
                     editor.encoding = encoding;
                     app.show_diff(editor, Default::default(), w, cx);
                 }
-                Ok(Err((sources, editor))) => {
+                Ok(Some(Err((sources, editor)))) => {
                     let versions = Versions {
                         title,
                         addresses: [original, modified],

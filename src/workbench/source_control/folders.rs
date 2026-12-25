@@ -189,7 +189,7 @@ impl Workbench {
     }
 
     pub(super) fn can_select_repository(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.repositories.all.len() <= 1 || !self.require_trust(cx) {
+        if self.repositories.all.len() <= 1 || !self.require_git(cx) {
             return false;
         }
         if self.git_is_busy(cx) {

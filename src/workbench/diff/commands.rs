@@ -75,18 +75,12 @@ pub(crate) fn key_context(id: &str) -> Option<&'static str> {
 }
 
 pub(in crate::workbench) fn file_uri(uri: &str) -> Option<PathBuf> {
-    let url = url::Url::parse(uri).ok()?;
-    (url.scheme() == "file" && url.query().is_none() && url.fragment().is_none())
-        .then(|| url.to_file_path().ok())?
+    crate::address::file(uri)
 }
 
 /// The file that a side stands for, also when its text is from elsewhere.
 pub(in crate::workbench) fn place(uri: &str) -> Option<PathBuf> {
-    let (_, rest) = uri.split_once(':')?;
-    let mut url = url::Url::parse(&format!("file:{rest}")).ok()?;
-    url.set_query(None);
-    url.set_fragment(None);
-    url.to_file_path().ok()
+    crate::address::place(uri)
 }
 
 impl DiffEditor {
@@ -239,7 +233,7 @@ impl Workbench {
 
     /// What counts as a change in this file.
     pub(in crate::workbench) fn diff_rules(&self, path: &Path) -> Rules {
-        let uri = url::Url::from_file_path(path).map_or_else(|()| String::new(), String::from);
+        let uri = crate::address::of(path).unwrap_or_default();
         self.diff_options(&uri).rules
     }
 

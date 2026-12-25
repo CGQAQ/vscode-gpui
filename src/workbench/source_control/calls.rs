@@ -1,6 +1,7 @@
 //! Commands of Git that extensions run. They can name a file or a repository,
 //! and they are done when Git is.
 use super::*;
+use crate::remote;
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     branches::handles(id)
@@ -14,20 +15,42 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
         || worktrees::of_row(id).is_some()
 }
 
-/// The file or folder that a call names.
-fn place(arg: &Value) -> Option<PathBuf> {
+/// A path as an extension writes it. In a folder of another computer it is one
+/// over there, and never one of this computer.
+fn named(text: &str, authority: Option<&str>) -> Option<PathBuf> {
+    let Some(authority) = authority else {
+        return Some(text.into());
+    };
+    let drive = matches!(text.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
+    remote::parse(text).or_else(|| match drive {
+        true => remote::path(authority, &format!("/{}", text.replace('\\', "/"))),
+        false => remote::path(authority, text),
+    })
+}
+
+/// The file or folder that a call names. An error if that isn't where Git runs.
+fn place(arg: &Value, authority: Option<&str>) -> Result<Option<PathBuf>, ()> {
     let arg = arg.get(0).unwrap_or(arg);
-    if let Some(path) = arg.as_str() {
-        return Some(path.into());
-    }
-    let named = [arg, &arg["resourceUri"], &arg["rootUri"]];
-    let path = named.iter().find_map(|uri| uri["fsPath"].as_str())?;
-    Some(path.into())
+    let path = if let Some(path) = arg.as_str() {
+        named(path, authority)
+    } else {
+        let all = [arg, &arg["resourceUri"], &arg["rootUri"]];
+        let Some(uri) = all.into_iter().find(|uri| uri["fsPath"].is_string()) else {
+            return Ok(None);
+        };
+        let field = |name: &str| uri[name].as_str();
+        match authority {
+            Some(_) if field("scheme") == Some("file") => None,
+            Some(authority) => field("path").and_then(|path| remote::path(authority, path)),
+            None => field("fsPath").map(PathBuf::from),
+        }
+    };
+    path.map(Some).ok_or(())
 }
 
 /// The worktree below a repository that a call names.
-fn row(arg: &Value) -> Option<PathBuf> {
-    Some(arg.get(1)?["id"].as_str()?.into())
+fn row(arg: &Value, authority: Option<&str>) -> Option<PathBuf> {
+    named(arg.get(1)?["id"].as_str()?, authority)
 }
 
 impl Workbench {
@@ -42,8 +65,14 @@ impl Workbench {
     ) {
         let is_new = start::handles(&id);
         // What comes from somewhere else is no place here.
-        let path = place(arg).filter(|_| !is_new);
-        let row = row(arg);
+        let place = match is_new {
+            true => Ok(None),
+            false => place(arg, self.authority()),
+        };
+        let Ok(path) = place else {
+            return self.reply(request, false, Value::Null);
+        };
+        let row = row(arg, self.authority());
         let arg = if is_new { arg.clone() } else { Value::Null };
         cx.spawn_in(w, async move |this, cx| {
             let started = loop {
@@ -143,16 +172,38 @@ fn calls_name_a_file_or_a_repository() {
         &json!([resource]),
         &json!({"rootUri": uri}),
     ] {
-        assert_eq!(place(arg), Some("/a".into()), "{arg}");
+        assert_eq!(place(arg, None), Ok(Some("/a".into())), "{arg}");
     }
-    assert_eq!(place(&json!("/a")), Some("/a".into()));
-    assert_eq!(place(&Value::Null), None);
-    assert_eq!(place(&json!({"command": "x"})), None);
+    assert_eq!(place(&json!("/a"), None), Ok(Some("/a".into())));
+    assert_eq!(place(&Value::Null, None), Ok(None));
+    assert_eq!(place(&json!({"command": "x"}), None), Ok(None));
     let tree = json!([uri, {"id": "/b"}]);
-    assert_eq!(
-        (place(&tree), row(&tree)),
-        (Some("/a".into()), Some("/b".into()))
-    );
-    assert_eq!(row(&json!([uri])), None);
-    assert_eq!(row(&json!("/a")), None);
+    assert_eq!(place(&tree, None), Ok(Some("/a".into())));
+    assert_eq!(row(&tree, None), Some("/b".into()));
+    assert_eq!(row(&json!([uri]), None), None);
+    assert_eq!(row(&json!("/a"), None), None);
+}
+
+#[test]
+fn calls_never_lead_from_another_computer_to_this_one() {
+    let box_ = Some("ssh+box");
+    let at = |path| remote::path("ssh+box", path);
+    let far = json!({"scheme": "vscode-remote", "path": "/a/b", "fsPath": "\\a\\b"});
+    let git = json!({"scheme": "git", "path": "/a/b", "fsPath": "\\a\\b"});
+    for arg in [&far, &git, &json!([far]), &json!({"rootUri": far})] {
+        assert_eq!(place(arg, box_), Ok(at("/a/b")), "{arg}");
+    }
+    for (text, path) in [
+        ("/a/b", "/a/b"),
+        ("C:\\a\\b", "/c:/a/b"),
+        ("vscode-remote://ssh%2Bbox/a/b", "/a/b"),
+    ] {
+        assert_eq!(place(&json!(text), box_), Ok(at(path)), "{text}");
+        assert_eq!(row(&json!([far, {"id": text}]), box_), at(path), "{text}");
+    }
+    let here = json!({"scheme": "file", "path": "/a", "fsPath": "/a"});
+    for arg in [here, json!("a/b"), json!("main")] {
+        assert_eq!(place(&arg, box_), Err(()), "{arg}");
+    }
+    assert_eq!(place(&Value::Null, box_), Ok(None));
 }

@@ -52,7 +52,7 @@ impl Workbench {
     pub(in crate::workbench) fn can_stage_change(&self) -> bool {
         let quick = self.quick_diff.as_ref();
         let session = quick.and_then(|quick| self.gutters.of(quick.file()));
-        self.trust.trusted && session.is_some_and(|session| session.is_git())
+        self.git_may_run() && session.is_some_and(|session| session.is_git())
     }
 
     fn stage_request(&self) -> std::result::Result<Request, &'static str> {
@@ -88,7 +88,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if !self.can_stage_change()
-            || !self.require_trust(cx)
+            || !self.require_git(cx)
             || self.git_update.is_some()
             || self.git_commit.running
         {
@@ -123,7 +123,7 @@ impl Workbench {
             let _ = this.update(cx, |app, cx| {
                 app.git_update = None;
                 cx.notify();
-                if !app.require_trust(cx) {
+                if !app.require_git(cx) {
                     return;
                 }
                 if request.root == app.git_root() {

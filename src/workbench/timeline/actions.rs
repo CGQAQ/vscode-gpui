@@ -221,7 +221,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) || self.timeline_target() != self.timeline.target {
+        if !self.require_trust_there(cx) || self.timeline_target() != self.timeline.target {
             return;
         }
         self.sync_timeline_context(w);

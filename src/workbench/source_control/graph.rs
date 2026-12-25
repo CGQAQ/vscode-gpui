@@ -398,7 +398,7 @@ impl Workbench {
 
     /// Called for each frame, to notice another repository or setting.
     pub(in crate::workbench) fn sync_graph(&mut self, cx: &mut Context<Self>) {
-        let visible = self.trust.trusted && self.shows_graph() && self.inner_open(Inner::Graph);
+        let visible = self.git_may_run() && self.shows_graph() && self.inner_open(Inner::Graph);
         let appears = visible && !self.graph.visible;
         self.graph.visible = visible;
         if !visible {
@@ -443,7 +443,7 @@ impl Workbench {
         if !self.graph.visible
             || self.graph.looking.is_some()
             || self.graph.loading.is_some()
-            || !self.trust.trusted
+            || !self.git_may_run()
         {
             return;
         }
@@ -452,7 +452,7 @@ impl Workbench {
             let refs = load.await;
             let _ = this.update(cx, |app, cx| {
                 app.graph.looking = None;
-                if !app.trust.trusted {
+                if !app.git_may_run() {
                     return;
                 }
                 match refs {
@@ -697,7 +697,7 @@ impl Workbench {
                 else {
                     return;
                 };
-                if !self.require_trust(cx) {
+                if !self.require_git(cx) {
                     return;
                 }
                 let shown = root.clone();
@@ -796,7 +796,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if id == FOCUS {
-            if !self.require_trust(cx) {
+            if !self.require_git(cx) {
                 return;
             }
             if self.scm.active.is_some() && self.graph_repository().is_none() {

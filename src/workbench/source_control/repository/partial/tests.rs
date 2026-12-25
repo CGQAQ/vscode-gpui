@@ -1,6 +1,7 @@
 use super::super::fixture::run;
 use super::*;
 use crate::workbench::diff::{DiffEditor, Prepared};
+use std::fs;
 
 struct Repo {
     _dir: tempfile::TempDir,

@@ -32,11 +32,15 @@ function translate(rpc, handles) {
   };
 }
 
+/** One more extension, which nobody here knows as one of the window. */
+const added = ({ allExtensions, activationEvents, ...rest }, extension) => ({ ...rest, allExtensions: [...allExtensions, extension],
+  activationEvents: { ...activationEvents, [extension.identifier.value]: extension.activationEvents } });
+
 /** What the server says about itself takes the place of what is true here. */
-function dataFor({ commit, version, environment }, authority, init) {
+function dataFor({ commit, version, environment, extension }, authority, init) {
   const { appRoot, globalStorageHome, workspaceStorageHome } = environment;
   return {
-    ...init, commit, version, parentPid: environment.pid, logsLocation: environment.extensionHostLogsPath,
+    ...init, ...extension && { extensions: added(init.extensions, extension) }, commit, version, parentPid: environment.pid, logsLocation: environment.extensionHostLogsPath,
     environment: { ...init.environment, appRoot, globalStorageHome, workspaceStorageHome },
     remote: { isRemote: true, authority, connectionData: null },
   };
@@ -112,7 +116,7 @@ export function startThere(number, place, { name, authority, address, language, 
     begun: patience.begun,
     wait: patience.wait,
     begin(data) { init = JSON.parse(data.init); },
-    /** `server` has the `commit`, the `version` and the `environment` of the other side. */
+    /** `server` has the `commit`, the `version` and the `environment` of the other side, and an `extension` of ours for it. */
     connect: server => starting ??= connect(server),
     stop() {
       stopping = true;

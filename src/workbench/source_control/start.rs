@@ -1,6 +1,12 @@
 //! Where repositories come from: made in a folder, or cloned.
 use super::*;
-use crate::workbench::windows::Place;
+use crate::{
+    remote,
+    workbench::{
+        file_dialogs::{Ask, Kind},
+        windows::Place,
+    },
+};
 use flow::{Flow, Step, Stop};
 use repository::{create::Copying, remotes::without_password, tool::Tool};
 use std::sync::{
@@ -38,10 +44,10 @@ fn address(typed: &str) -> &str {
 }
 
 /// A folder of the settings, where `~` is the home of the user.
-fn at_home(path: &str, home: Option<PathBuf>) -> PathBuf {
+fn at_home(root: &Path, path: &str, home: Option<PathBuf>) -> PathBuf {
     match path.strip_prefix('~').zip(home) {
         Some((rest, home)) => home.join(rest.trim_start_matches(['/', '\\'])),
-        None => path.into(),
+        None => ground::named(root, path),
     }
 }
 
@@ -57,6 +63,18 @@ fn place_after_clone(setting: &Value, has_folders: bool) -> Option<Place> {
 
 impl Flow {
     pub(super) async fn pick_folder(&mut self, label: &str) -> Step<PathBuf> {
+        let there = self.app(|app, w, cx| {
+            app.authority()?;
+            let ask = Ask::new(Kind::Folder, app.folder_folder()).title(label);
+            Some(app.ask_path(ask.there(), w, cx))
+        })?;
+        if let Some(there) = there {
+            return match there.await {
+                Some(path) if remote::is(&path) => Ok(path),
+                Some(_) => Stop::info("Choose a folder of the other computer. Git runs there."),
+                None => Err(Stop::Quiet),
+            };
+        }
         let label = SharedString::from(label.to_owned());
         let picked = self.app(|_, _, cx| {
             cx.prompt_for_paths(PathPromptOptions {
@@ -84,7 +102,7 @@ impl Flow {
             .map(|(handle, (name, path))| host::PickItem {
                 handle,
                 label: name.clone(),
-                description: Some(path.display().to_string()),
+                description: Some(remote::label(path)),
                 ..Default::default()
             })
             .collect();
@@ -122,11 +140,11 @@ impl Flow {
             }
         };
         let is_open = known.iter().any(|(_, path)| *path == folder);
-        let home = std::env::home_dir();
+        let home = ground::home(&self.root);
         if !is_open && home.is_some_and(|home| home.starts_with(&folder)) {
             let text = format!(
                 "This will create a Git repository in \"{}\". Are you sure you want to continue?",
-                folder.display()
+                remote::label(&folder)
             );
             self.ask(&text, &[LABEL]).await?;
         }
@@ -194,11 +212,16 @@ impl Flow {
             Some(parent) => parent,
             None => {
                 let label = "Select as Repository Destination";
+                let root = self.root.clone();
                 let usual = self.app(|app, _, _| {
+                    if app.authority().is_some() {
+                        // The setting of this window is about this computer.
+                        return ground::clones(&root);
+                    }
                     let path = app.git_setting("defaultCloneDirectory").as_str();
                     path.filter(|path| !path.is_empty()).map(str::to_owned)
                 })?;
-                match usual.map(|path| at_home(&path, std::env::home_dir())) {
+                match usual.map(|path| at_home(&root, &path, ground::home(&root))) {
                     // The dialog of the system starts where it likes.
                     Some(path) => {
                         let known = [("Default Clone Directory".to_owned(), path)];
@@ -266,7 +289,7 @@ impl Workbench {
             return true;
         }
         let url = arg.as_str().map(str::to_owned);
-        let parent = text.map(PathBuf::from);
+        let parent = text.map(|text| ground::named(self.git_root(), &text));
         let recursive = id == "git.cloneRecursive";
         self.free_flow(w, cx, async move |flow| {
             flow.clone_repository(url, parent, recursive).await
@@ -360,9 +383,10 @@ mod tests {
     #[test]
     fn a_folder_can_start_at_home() {
         let home = || Some(PathBuf::from("/home/me"));
-        assert_eq!(at_home("~/src", home()), Path::new("/home/me/src"));
-        assert_eq!(at_home("~", home()), Path::new("/home/me"));
-        assert_eq!(at_home("/a/~b", home()), Path::new("/a/~b"));
+        let at_home = |path| at_home(Path::new("/work"), path, home());
+        assert_eq!(at_home("~/src"), Path::new("/home/me/src"));
+        assert_eq!(at_home("~"), Path::new("/home/me"));
+        assert_eq!(at_home("/a/~b"), Path::new("/a/~b"));
     }
 
     #[test]

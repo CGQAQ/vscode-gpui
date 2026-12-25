@@ -1,5 +1,6 @@
 //! Disposable worktrees and a bare local transport shared by unit and GPUI probes.
 use super::*;
+use std::fs;
 pub(in crate::workbench) fn run(root: &Path, args: &[&str]) -> String {
     run_at(root, None, args)
 }
@@ -87,9 +88,11 @@ pub(in crate::workbench) fn start(
         .envs(env)
         .args(["-c", "credential.helper=", "-c", "core.askPass="])
         .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .here()
+        .unwrap()
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     let mut pipe = child.stdin.take().unwrap();

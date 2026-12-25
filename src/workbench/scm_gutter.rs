@@ -253,7 +253,7 @@ impl Workbench {
 
     fn shown_files(&self) -> Vec<Shown<'_>> {
         let mut files = Vec::<Shown>::new();
-        if !self.trust.trusted {
+        if !self.is_trusted() {
             return files;
         }
         let tabs = (0..self.groups.len()).filter_map(|group| self.groups.selected(group));
@@ -422,7 +422,7 @@ impl Workbench {
             return;
         };
         let root = self.repository_of(&s.path).map(Path::to_owned);
-        if !self.trust.trusted {
+        if !self.git_may_run() {
             return;
         }
         let root = root.filter(|root| self.git_enabled(root));
@@ -449,7 +449,10 @@ impl Workbench {
                 .timer(Duration::from_millis(180))
                 .await;
             // This asks the disk, so not for every key.
-            if !matches!(owner.update(cx, |app, cx| app.require_trust(cx)), Ok(true)) {
+            if !matches!(
+                owner.update(cx, |app, cx| app.git_may_run() && app.require_git(cx)),
+                Ok(true)
+            ) {
                 return;
             }
             let found = cx
@@ -481,7 +484,7 @@ impl Workbench {
         let root = self.repository_of(&path).map(Path::to_owned);
         let doc = self.index(&path).and_then(|ix| self.tabs[ix].doc());
         let fallback = doc.map(|doc| doc.saved.format().fallback());
-        let trusted = self.trust.trusted;
+        let trusted = self.git_may_run();
         let root = root.filter(|root| self.git_enabled(root));
         cx.background_spawn(async move {
             let text = root

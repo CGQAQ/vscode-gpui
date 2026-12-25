@@ -60,6 +60,9 @@ export function createPipes({ sockets, log }) {
   return {
     /** The name of a pipe that leads to what this factory opens. */
     serve(id) {
+      // It is a new one each time, with the number of the attempt. VS Code
+      // forgets the connections of the last one and tells nobody.
+      for (const socket of open.values()) socket.destroy();
       factory = id;
       return listening ??= new Promise((resolve, reject) => {
         const path = place(), server = createServer(carry);

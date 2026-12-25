@@ -263,7 +263,7 @@ impl Workbench {
             _ => None,
         };
         parse(id).is_some()
-            && self.trust.trusted
+            && self.git_may_run()
             && path.is_some_and(|path| self.reaches(path))
             && !self.git.branch.is_empty()
     }

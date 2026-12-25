@@ -354,6 +354,7 @@ impl Tool {
 mod tests {
     use super::{super::*, *};
     use fixture::{run, write};
+    use std::fs;
 
     fn names(refs: &[Ref]) -> Vec<&str> {
         refs.iter().map(|item| item.name.as_str()).collect()

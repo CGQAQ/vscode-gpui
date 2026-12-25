@@ -82,7 +82,7 @@ impl Workbench {
     }
 
     fn look_for_conflict(&self, kept: &Kept) -> Look {
-        if !self.trust.trusted {
+        if !self.git_may_run() {
             return Look::Later;
         }
         let known = self.repositories.around(&kept.path);

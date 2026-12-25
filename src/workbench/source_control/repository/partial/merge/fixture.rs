@@ -1,5 +1,6 @@
 use super::super::super::fixture::run;
 use super::*;
+use std::fs;
 
 pub(in crate::workbench) fn seed(root: &Path, file: &Path, style: &str) {
     run(root, &["init", "--template=", "-b", "main"]);

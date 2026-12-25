@@ -337,7 +337,7 @@ impl Workbench {
     /// Called for each frame, so that no change is missed.
     pub(in crate::workbench) fn sync_changes(&mut self, cx: &mut Context<Self>) {
         self.sync_message_lines(cx);
-        if !self.side_visible(Sidebar::Git) || !self.trust.trusted {
+        if !self.side_visible(Sidebar::Git) || !self.is_trusted() {
             self.changes.followed = None;
             return;
         }
@@ -456,10 +456,7 @@ impl Workbench {
         match self.front_tab()? {
             Tab::Diff(editor, _) => match &editor.git {
                 Some((path, staged)) => Some((path.clone(), *staged)),
-                None => {
-                    let uri = url::Url::parse(&editor.modified).ok()?;
-                    Some((uri.to_file_path().ok()?, false))
-                }
+                None => Some((crate::address::file(&editor.modified)?, false)),
             },
             Tab::Images(pair) => (pair.origin.git.clone()).or_else(|| Some((pair.file()?, false))),
             tab => Some((tab.path()?.to_owned(), false)),

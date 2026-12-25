@@ -76,7 +76,7 @@ impl Workbench {
             resource,
             ..
         } = action.target;
-        if self.scm.active == Some(handle) && self.require_trust(cx) {
+        if self.scm.active == Some(handle) && self.require_trust_there(cx) {
             self.send(
                 json!({"type":"scm", "op":"diff", "handle":handle, "group":group,
                 "resource":resource, "secondary":action.secondary, "diffVersion":action.version}),
@@ -148,7 +148,7 @@ impl Workbench {
             let inside = all.filter(|resource| resource.path.starts_with(folder));
             inside.map(|resource| resource.handle).collect::<Vec<_>>()
         });
-        if self.require_trust(cx) {
+        if self.require_trust_there(cx) {
             self.send(
                 json!({"type":"scm", "op":"menu", "handle":handle, "group":group,
                 "resource":resource, "resources":files, "command":action.id}),

@@ -23,8 +23,10 @@ pub(super) mod tool;
 pub(super) mod tracking;
 pub(in crate::workbench) mod versions;
 pub(super) mod worktrees;
+use super::ground::{self, Child, Command, Stdio, Temp, ahead, files};
 use crate::{
-    document::{self, Encoding, TextEncoding},
+    document::{self, Encoding, Stamp, TextEncoding},
+    remote,
     workbench::media::{compare, viewer::Source},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -34,10 +36,8 @@ pub(in crate::workbench) use status::{Reading, ignored, ignores};
 use std::{
     collections::BTreeSet,
     ffi::OsString,
-    fs::{self, File},
     io::Read,
     path::{Component, Path, PathBuf},
-    process::{Command, Stdio},
     sync::Arc,
 };
 pub(in crate::workbench) use timeline::Revision;
@@ -86,7 +86,7 @@ fn git_process(root: &Path) -> Command {
 }
 
 fn process(root: &Path, literal_paths: bool) -> Command {
-    let mut git = program::git();
+    let mut git = Command::new();
     // An inherited GIT_DIR, GIT_INDEX_FILE or pathspec setting could redirect
     // a mutation into a different checkout than the one the user selected.
     let set = crate::shell_env::vars().map(|(name, _)| name.to_owned());
@@ -96,7 +96,6 @@ fn process(root: &Path, literal_paths: bool) -> Command {
         }
     }
     git.current_dir(root)
-        .stdin(Stdio::null())
         .env("LC_ALL", "C")
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_ALLOW_PROTOCOL", "")
@@ -133,7 +132,7 @@ fn only_for_tests(git: &mut Command, root: &Path) {
             .env("XDG_CONFIG_HOME", "/dev/null");
         #[cfg(any(test, feature = "smoke"))]
         if let config = root.with_file_name(FOREIGN)
-            && config.is_file()
+            && files::is_file(&config)
         {
             git.env("GIT_CONFIG_GLOBAL", config)
                 .env("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
@@ -152,6 +151,7 @@ fn git(root: &Path) -> Command {
 // Bound output while the child is running, including for compressed blobs.
 fn output(git: &mut Command, limit: usize) -> Result<Vec<u8>> {
     let mut child = git
+        .most(limit)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -176,10 +176,9 @@ fn output(git: &mut Command, limit: usize) -> Result<Vec<u8>> {
 // Git can invoke an arbitrary configured clean/process filter even for status.
 // Never run such helpers during a refresh, and refuse to stage filtered files.
 fn local_git(root: &Path) -> Result<Command> {
-    let names = output(
-        git(root).args(["config", "--null", "--name-only", "--list"]),
-        128 * 1024,
-    )?;
+    let mut list = git(root);
+    list.args(["config", "--null", "--name-only", "--list"]);
+    let names = output(&mut list, 128 * 1024)?;
     let mut filters = BTreeSet::new();
     for key in names.split(|&b| b == 0) {
         if let Some(key) = key.strip_prefix(b"filter.")
@@ -199,6 +198,8 @@ fn local_git(root: &Path) -> Result<Command> {
             cmd.arg("-c").arg(format!("filter.{name}.{setting}"));
         }
     }
+    // Another filter since the last time would run otherwise.
+    cmd.only_after(&list, &names);
     Ok(cmd)
 }
 
@@ -215,6 +216,20 @@ fn file_path(bytes: &[u8]) -> Result<&Path> {
         "Unsafe Git path"
     );
     Ok(path)
+}
+
+/// A path that Git tells. On Linux it can have names that would lead to
+/// another place on Windows.
+fn told(bytes: &[u8]) -> Result<&Path> {
+    let is_other = cfg!(windows) && bytes.contains(&b'\\');
+    ensure!(!is_other, "Unsafe Git path");
+    file_path(bytes)
+}
+
+/// Whether some files of a repository can't have a path here at all. Lists
+/// leave them out then.
+fn lacks_names(repo: &Path) -> bool {
+    cfg!(windows) && remote::is(repo)
 }
 
 fn blob(mode: &[u8], oid: &[u8]) -> Result<Option<Blob>> {
@@ -250,9 +265,8 @@ impl Repository {
     // must not reveal paths outside an explicitly trusted workspace root.
     pub(super) fn extension_snapshot(root: &Path, reading: Reading) -> Option<serde_json::Value> {
         use std::hash::{DefaultHasher, Hash, Hasher};
-        let meta = fs::symlink_metadata(root.join(".git")).ok()?;
-        if (!meta.is_file() && !meta.is_dir()) || crate::workspace::canonicalize(root).ok()? != root
-        {
+        let meta = files::symlink_metadata(root.join(".git")).ok()?;
+        if (!meta.is_file() && !meta.is_dir()) || files::canonicalize(root).ok()? != root {
             return None;
         }
         let mut repo = Self::status(root, &[Path::new(".")], reading).ok()?;
@@ -269,7 +283,7 @@ impl Repository {
         // Extensions also see worktrees, and the commit where a rebase waits.
         let own = Self::blame_directory(root)?;
         for name in ["config", "worktrees", "rebase-merge", "rebase-apply"] {
-            let time = fs::metadata(own.join(name)).and_then(|meta| meta.modified());
+            let time = files::metadata(own.join(name)).and_then(|meta| meta.modified());
             time.ok().hash(&mut stamp);
         }
         let changes = repo
@@ -281,7 +295,7 @@ impl Repository {
                 // edited or staged again. Send an opaque revision, never bytes.
                 if change.staged {
                     change.index.as_ref().map(|blob| &blob.oid).hash(&mut stamp);
-                } else if let Ok(meta) = fs::symlink_metadata(&change.path) {
+                } else if let Ok(meta) = files::symlink_metadata(&change.path) {
                     meta.len().hash(&mut stamp);
                     meta.modified().ok().hash(&mut stamp);
                 }
@@ -321,11 +335,13 @@ impl Repository {
     }
 
     pub fn load_as(root: &Path, reading: Reading) -> Self {
-        let git = Self::discover(root, reading).unwrap_or_else(|err| Self {
-            error: Some(format!("{err:#}")),
-            ..Self::default()
-        });
-        Self { reading, ..git }
+        ahead::reading("status", root, || {
+            let git = Self::discover(root, reading).unwrap_or_else(|err| Self {
+                error: Some(format!("{err:#}")),
+                ..Self::default()
+            });
+            Self { reading, ..git }
+        })
     }
 
     #[cfg(feature = "smoke")]
@@ -334,22 +350,26 @@ impl Repository {
     }
 
     fn worktree(root: &Path) -> Option<&Path> {
-        root.ancestors().find(|dir| dir.join(".git").exists())
+        // Above the name of another computer comes nothing.
+        let mut folders = (root.ancestors()).take_while(|dir| !dir.as_os_str().is_empty());
+        folders.find(|dir| files::exists(dir.join(".git")))
     }
 
     // Read one literal stage-zero entry. This also covers an unsaved editor
     // whose on-disk file is clean and therefore absent from porcelain status.
     pub fn gutter_base(root: &Path, path: &Path, fallback: Encoding) -> Result<String> {
-        let repo = Self::worktree(root).context("No Git worktree")?;
-        ensure!(
-            path.starts_with(root)
-                && crate::workspace::canonicalize(path)? == path
-                && !fs::symlink_metadata(repo.join(".git"))?.is_symlink(),
-            "Unsafe Git path"
-        );
-        let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
-        let base = Self::index_entry(repo, relative)?.context("Not tracked")?;
-        read_blob(repo, Some(&base), fallback)
+        ahead::reading("lines", path, || {
+            let repo = Self::worktree(root).context("No Git worktree")?;
+            ensure!(
+                path.starts_with(root)
+                    && files::canonicalize(path)? == path
+                    && !files::symlink_metadata(repo.join(".git"))?.is_symlink(),
+                "Unsafe Git path"
+            );
+            let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
+            let base = Self::index_entry(repo, relative)?.context("Not tracked")?;
+            read_blob(repo, Some(&base), fallback)
+        })
     }
 
     fn index_entry(repo: &Path, relative: &Path) -> Result<Option<Blob>> {
@@ -358,7 +378,7 @@ impl Repository {
 
     fn read_index_entry(cmd: &mut Command, relative: &Path) -> Result<Option<Blob>> {
         let raw = output(
-            cmd.args(["ls-files", "--stage", "-z", "--"]).arg(relative),
+            cmd.args(["ls-files", "--stage", "-z", "--"]).file(relative),
             65536,
         )?;
         if raw.is_empty() {
@@ -379,7 +399,7 @@ impl Repository {
     }
 
     fn discover(root: &Path, reading: Reading) -> Result<Self> {
-        let root = crate::workspace::canonicalize(root)?;
+        let root = files::canonicalize(root)?;
         let Some(repo) = Self::worktree(&root) else {
             return Ok(Self::default());
         };
@@ -406,37 +426,40 @@ impl Repository {
 
     fn status(repo: &Path, scope: &[&Path], reading: Reading) -> Result<Self> {
         ensure!(
-            !fs::symlink_metadata(repo.join(".git"))?.is_symlink(),
+            !files::symlink_metadata(repo.join(".git"))?.is_symlink(),
             "Unsafe Git directory"
         );
         // A nested workspace limits status, but porcelain paths and the index
         // are always relative to the checkout root, including linked worktrees.
         let top = output(git(repo).args(["rev-parse", "--show-toplevel"]), 64 * 1024)?;
         let top = top.strip_suffix(b"\n").context("Missing Git worktree")?;
-        // Git for Windows prints forward slashes even for native paths.
-        #[cfg(windows)]
-        let same = Path::new(std::str::from_utf8(top)?) == repo;
-        #[cfg(not(windows))]
-        let same = top == repo.as_os_str().as_encoded_bytes();
+        let same = if remote::is(repo) {
+            let top = ground::named(repo, std::str::from_utf8(top)?);
+            top == repo || files::canonicalize(top)? == repo
+        } else if cfg!(windows) {
+            // Git for Windows prints forward slashes even for native paths.
+            Path::new(std::str::from_utf8(top)?) == repo
+        } else {
+            top == repo.as_os_str().as_encoded_bytes()
+        };
         ensure!(same, "Git worktree changed");
         let locked = Self::is_locked(repo);
-        let (data, more) = status::records(
-            local_git(repo)?
-                .args([
-                    "status",
-                    "--porcelain=v2",
-                    "-z",
-                    "--branch",
-                    "--ahead-behind",
-                    "--untracked-files=all",
-                    "--ignore-submodules=all",
-                ])
-                .args(reading.renames())
-                .arg("--")
-                .args(scope),
-            reading.most,
-        )
-        .context("Unable to read Git status")?;
+        let mut list = local_git(repo)?;
+        list.args([
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--branch",
+            "--ahead-behind",
+            "--untracked-files=all",
+            "--ignore-submodules=all",
+        ]);
+        list.args(reading.renames()).arg("--");
+        for path in scope {
+            list.file(path);
+        }
+        let (data, more) =
+            status::records(&mut list, reading.most).context("Unable to read Git status")?;
         let mut result = Self::default();
         if more && !locked && !Self::is_locked(repo) {
             result.limited = Some(reading.most);
@@ -476,12 +499,15 @@ impl Repository {
                 // An untracked nested repository is a directory, not a file.
                 continue;
             }
-            let path = repo.join(file_path(fields[n - 1])?);
-            let from = if renamed {
-                let old = entries.next().context("Missing old name")?;
-                Some(repo.join(file_path(old)?))
-            } else {
-                None
+            let old = match renamed {
+                true => Some(entries.next().context("Missing old name")?),
+                false => None,
+            };
+            let from = old.map(told).transpose();
+            let (path, from) = match (told(fields[n - 1]), from) {
+                (Ok(path), Ok(from)) => (repo.join(path), from.map(|from| repo.join(from))),
+                _ if lacks_names(&repo) => continue,
+                (path, from) => (repo.join(path?), from?.map(|from| repo.join(from))),
             };
             let (head, index) = match fields[0] {
                 b"?" => (None, None),
@@ -589,14 +615,14 @@ impl Change {
         let relative = self.path.strip_prefix(self.repo.as_ref())?;
         let path = file_path(relative.as_os_str().as_encoded_bytes())?;
         ensure!(
-            crate::workspace::canonicalize(&self.repo)? == self.repo.as_ref()
-                && !fs::symlink_metadata(self.repo.join(".git"))?.is_symlink(),
+            files::canonicalize(&self.repo)? == self.repo.as_ref()
+                && !files::symlink_metadata(self.repo.join(".git"))?.is_symlink(),
             "Git worktree moved"
         );
         let mut at = self.repo.to_path_buf();
         for part in path.components() {
             at.push(part);
-            match fs::symlink_metadata(&at) {
+            match files::symlink_metadata(&at) {
                 Ok(meta) => ensure!(
                     if at == self.path {
                         meta.is_file()
@@ -615,7 +641,7 @@ impl Change {
     /// Recheck the live path on click, since status may predate a rename or link.
     pub fn open_path(&self) -> Result<&Path> {
         self.relative()?;
-        let meta = fs::symlink_metadata(&self.path).context("File no longer exists")?;
+        let meta = files::symlink_metadata(&self.path).context("File no longer exists")?;
         ensure!(meta.is_file(), "Expected a regular file");
         ensure!(
             meta.len() <= document::MOST as u64,
@@ -626,10 +652,12 @@ impl Change {
 
     /// The file as the last commit has it, or nothing if it is a new one.
     pub fn head_text(&self, fallback: Encoding) -> Result<Option<String>> {
-        self.relative()?;
-        let blob = self.head.as_ref();
-        blob.map(|blob| read_blob(&self.repo, Some(blob), fallback))
-            .transpose()
+        ahead::reading("head", &self.path, || {
+            self.relative()?;
+            let blob = self.head.as_ref();
+            blob.map(|blob| read_blob(&self.repo, Some(blob), fallback))
+                .transpose()
+        })
     }
 
     #[cfg(test)]
@@ -646,61 +674,52 @@ impl Change {
         buffer: Option<(String, TextEncoding)>,
         fallback: Encoding,
     ) -> Result<(String, String, TextEncoding)> {
-        self.relative()?;
-        let (indexed, encoding) = read_encoded_blob(&self.repo, self.index.as_ref(), fallback)?;
-        if self.staged {
-            return Ok((
-                read_blob(&self.repo, self.head.as_ref(), fallback)?,
-                indexed,
-                encoding,
-            ));
-        }
-        let (after, encoding) = if let Some((text, encoding)) = buffer {
-            ensure!(
-                text.len() <= document::MOST && !text.contains('\0'),
-                "Unsupported editor content"
-            );
-            (text, encoding)
-        } else if self.status == "D" || (self.conflict && !self.path.try_exists()?) {
-            (String::new(), encoding)
-        } else {
-            let mut file = File::open(self.open_path()?)?;
-            let meta = file.metadata()?;
-            ensure!(
-                meta.is_file()
-                    && crate::workspace::canonicalize(&self.path)?.starts_with(&self.repo),
-                "File moved outside the Git worktree"
-            );
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                let now = fs::symlink_metadata(&self.path)?;
-                ensure!(
-                    (now.dev(), now.ino()) == (meta.dev(), meta.ino()),
-                    "File changed while opening"
-                );
+        ahead::reading("compare", &self.path, || {
+            self.relative()?;
+            let (indexed, encoding) = read_encoded_blob(&self.repo, self.index.as_ref(), fallback)?;
+            if self.staged {
+                return Ok((
+                    read_blob(&self.repo, self.head.as_ref(), fallback)?,
+                    indexed,
+                    encoding,
+                ));
             }
-            let mut raw = Vec::new();
-            file.by_ref()
-                .take(document::MOST as u64 + 1)
-                .read_to_end(&mut raw)?;
-            text(raw, fallback)?
-        };
-        Ok((indexed, after, encoding))
+            let (after, encoding) = if let Some((text, encoding)) = buffer {
+                ensure!(
+                    text.len() <= document::MOST && !text.contains('\0'),
+                    "Unsupported editor content"
+                );
+                (text, encoding)
+            } else if self.status == "D" || (self.conflict && !files::try_exists(&self.path)?) {
+                (String::new(), encoding)
+            } else {
+                let (meta, raw) = files::open(self.open_path()?, document::MOST as u64 + 1)?;
+                ensure!(
+                    meta.is_file() && files::canonicalize(&self.path)?.starts_with(&self.repo),
+                    "File moved outside the Git worktree"
+                );
+                let now = files::symlink_metadata(&self.path)?;
+                ensure!(now.place() == meta.place(), "File changed while opening");
+                text(raw, fallback)?
+            };
+            Ok((indexed, after, encoding))
+        })
     }
 
     /// Both sides of a changed picture.
     pub fn pictures(&self) -> Result<[Option<Source>; 2]> {
-        self.relative()?;
-        let read = |blob: &Option<Blob>| read_picture(&self.repo, &self.path, blob.as_ref());
-        if self.staged {
-            return Ok([read(&self.head)?, read(&self.index)?]);
-        }
-        let after = self.status != "D" && self.path.try_exists()?;
-        Ok([
-            read(&self.index)?,
-            after.then(|| Source::File(self.path.clone())),
-        ])
+        ahead::reading("pictures", &self.path, || {
+            self.relative()?;
+            let read = |blob: &Option<Blob>| read_picture(&self.repo, &self.path, blob.as_ref());
+            if self.staged {
+                return Ok([read(&self.head)?, read(&self.index)?]);
+            }
+            let after = self.status != "D" && files::try_exists(&self.path)?;
+            Ok([
+                read(&self.index)?,
+                after.then(|| Source::File(self.path.clone())),
+            ])
+        })
     }
 
     #[cfg(test)]
@@ -719,6 +738,7 @@ impl Change {
 mod tests {
     mod blame_cases;
     use super::*;
+    use std::fs;
 
     // All index writes and commits below happen in fresh, throwaway repositories.
     struct Fixture {
@@ -1189,7 +1209,7 @@ mod tests {
     fn binary_oversized_and_filtered_files_fail_safely() -> Result<()> {
         let f = Fixture::new();
         f.write("binary", "data\0");
-        let file = File::create(f.root.join("large"))?;
+        let file = fs::File::create(f.root.join("large"))?;
         file.set_len(document::MOST as u64 + 1)?;
         f.write("filtered", "raw");
         f.commit("base");

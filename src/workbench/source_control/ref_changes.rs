@@ -13,11 +13,9 @@ pub(super) struct End {
 }
 
 fn address(root: &Path, ends: &[End; 2]) -> String {
-    let root = url::Url::from_file_path(root).map(String::from);
-    let root = root.unwrap_or_default();
-    let root = root.trim_start_matches("file://");
+    let root = crate::address::with("git-ref-compare:", root).unwrap_or_default();
     let [one, other] = ends.each_ref().map(|end| &end.commit);
-    format!("git-ref-compare:{root}/{one}..{other}")
+    format!("{}/{one}..{other}", root.replacen(":///", ":/", 1))
 }
 
 impl Workbench {
@@ -29,7 +27,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) {
+        if !self.require_git(cx) {
             return;
         }
         let similarity = self.reading(&root).similarity;

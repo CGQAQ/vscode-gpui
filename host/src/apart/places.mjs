@@ -55,11 +55,12 @@ function numbers(extensions, wanted, first, log) {
  * Without a host for web extensions, these have no place. Those that `far` has
  * by their ID run on another computer, in the last host. That one also looks
  * for files and starts tasks there, so with `runsThere` it's there without them.
+ * `own` has extensions of the app for that host.
  */
-export function placeExtensions(extensions, { webWorker = 'auto', affinity, far, runsThere = false } = {}, log = () => {}) {
+export function placeExtensions(extensions, { webWorker = 'auto', affinity, far, runsThere = false, own = [] } = {}, log = () => {}) {
   const wanted = affinity && typeof affinity === 'object' ? affinity : {};
   const hosts = [{ web: false, affinity: 0, extensions: [] }];
-  const left = [], runs = [], there = [];
+  const left = [], runs = [], there = [...own];
   for (const extension of extensions) {
     if (far?.has(idOf(extension))) {
       there.push(extension);

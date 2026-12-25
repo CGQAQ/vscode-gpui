@@ -1,5 +1,6 @@
 use super::super::super::fixture::run;
 use super::*;
+use std::fs;
 
 fn sample(style: &str) -> (tempfile::TempDir, PathBuf, MergeReview) {
     let temp = tempfile::tempdir().unwrap();
@@ -138,14 +139,12 @@ fn conflict_preexisting_manual_edits_can_be_staged_without_rewriting_disk() -> R
 #[test]
 fn conflict_incoming_stage_changed_without_touching_worktree_or_current() -> Result<()> {
     let (_temp, root, merge) = sample("merge");
-    let mut file = tempfile::tempfile()?;
     let current = merge.stages[1].as_ref().unwrap();
-    writeln!(file, "{} {} 3\tnotes[1].txt", current.mode, current.oid)?;
-    file.rewind()?;
+    let entry = format!("{} {} 3\tnotes[1].txt\n", current.mode, current.oid);
     output(
         git(&root)
             .args(["update-index", "--index-info"])
-            .stdin(file),
+            .input(entry.as_bytes()),
         4096,
     )?;
     let (stages, _) = unmerged(&merge.snapshot.change)?;

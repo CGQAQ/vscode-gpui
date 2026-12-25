@@ -2,8 +2,12 @@
 //! if `scm.repositories.explorer` is on.
 mod actions;
 use super::*;
-use crate::workspace::tree::{NameKey, name_key};
+use crate::{
+    remote,
+    workspace::tree::{NameKey, name_key},
+};
 pub(in crate::workbench) use actions::handles;
+use ground::{ahead, files};
 use ref_rows::Look;
 use repositories::{Id, Repo};
 use repository::{
@@ -212,7 +216,7 @@ fn read_group(git: &Tool, group: Group) -> std::result::Result<Vec<Item>, Failur
         }
         Group::Worktrees => {
             let new = |tree: Worktree| Item {
-                id: tree.path.to_string_lossy().into_owned(),
+                id: remote::full_label(&tree.path),
                 name: tree.name(),
                 what: What::Tree(tree),
             };
@@ -226,27 +230,23 @@ fn read_group(git: &Tool, group: Group) -> std::result::Result<Vec<Item>, Failur
 /// Git writes a new file for each branch or tag that moves, so the folders tell
 /// whether something has happened. Looking at them is much faster than Git.
 fn stamp(own: &Path) -> Stamp {
-    let common = std::fs::read_to_string(own.join("commondir"));
-    let common = common.map_or_else(|_| own.to_owned(), |path| own.join(path.trim()));
-    let time = |path: &Path| {
-        std::fs::metadata(path)
-            .and_then(|meta| meta.modified())
-            .ok()
-    };
+    let common = files::read_to_string(own.join("commondir"));
+    let common = common.map_or_else(|_| own.to_owned(), |path: String| ground::typed(own, &path));
+    let time = |path: &Path| files::metadata(path).ok()?.modified().ok();
     let mut all = vec![];
     let mut folders = ["refs/heads", "refs/tags", "worktrees"]
         .map(|name| common.join(name))
         .to_vec();
     while let Some(folder) = folders.pop() {
-        let entries = std::fs::read_dir(&folder).into_iter().flatten().flatten();
-        let inside = entries.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()));
+        let entries = files::read_dir(&folder).into_iter().flatten();
+        let inside = entries.filter(|entry| entry.is_dir());
         if folder
             .parent()
             .is_some_and(|parent| parent.ends_with("worktrees"))
         {
             all.push(folder.join("HEAD"));
         } else {
-            folders.extend(inside.map(|entry| entry.path()));
+            folders.extend(inside.map(|entry| entry.path().to_owned()));
         }
         all.push(folder);
     }
@@ -266,8 +266,10 @@ fn stamp(own: &Path) -> Stamp {
 
 /// Read what is open. Groups that are known stay if nothing has happened.
 fn read(root: &Path, old: &Stamp, mut known: Vec<Group>, open: &[Group]) -> Read {
-    let own = Repository::blame_directory(root).unwrap_or_else(|| root.join(".git"));
-    let stamp = stamp(&own);
+    let stamp = ahead::reading("artifacts", root, || {
+        let own = Repository::blame_directory(root).unwrap_or_else(|| root.join(".git"));
+        stamp(&own)
+    });
     let moved = *old != stamp;
     if moved {
         known.clear();
@@ -494,7 +496,7 @@ impl Workbench {
 
     /// Called for each frame, to read what is open.
     pub(in crate::workbench) fn sync_artifacts(&mut self, cx: &mut Context<Self>) {
-        let visible = self.inner_open(view_locations::Inner::Repositories) && self.trust.trusted;
+        let visible = self.inner_open(view_locations::Inner::Repositories) && self.git_may_run();
         if !self.shows_artifacts() {
             self.repositories.artifacts.shelves.clear();
             return;

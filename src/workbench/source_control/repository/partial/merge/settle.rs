@@ -14,35 +14,8 @@ pub(in crate::workbench) struct Settling {
 
 /// Links count themselves, not what they lead to.
 fn stamp(path: &Path) -> Option<Stamp> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    Stamp::new(&meta).filter(|_| !meta.is_dir())
-}
-
-/// A file out of the way until Git has agreed.
-struct Aside {
-    folder: tempfile::TempDir,
-    path: PathBuf,
-}
-
-impl Aside {
-    fn new(path: &Path) -> std::io::Result<Self> {
-        let parent = path.parent().unwrap_or(path);
-        let folder = tempfile::Builder::new()
-            .prefix(".code-gpui-")
-            .tempdir_in(parent)?;
-        fs::rename(path, folder.path().join("file"))?;
-        let path = path.to_owned();
-        Ok(Self { folder, path })
-    }
-
-    fn back(self) -> std::io::Result<()> {
-        let done = fs::rename(self.folder.path().join("file"), &self.path);
-        if done.is_err() {
-            // The only copy stays where it is.
-            let _ = self.folder.keep();
-        }
-        done
-    }
+    let meta = files::symlink_metadata(path).ok()?;
+    meta.stamp().filter(|_| !meta.is_dir())
 }
 
 impl Settling {
@@ -83,19 +56,33 @@ impl Settling {
         };
         let (stays, mut gone) = (some(true), some(false));
         // Two spellings of a name can be the same file.
-        let [left, right] = self.files.each_ref().map(crate::workspace::canonicalize);
+        let [left, right] = self.files.each_ref().map(files::canonicalize);
         let shared = matches!((left, right), (Ok(left), Ok(right)) if left == right);
         let aside = match gone.first().filter(|_| !shared) {
-            Some(path) => Some(Aside::new(path).map_err(|error| failed(error.to_string()))?),
+            // Out of the way until Git has agreed.
+            Some(path) => {
+                let aside = Temp::aside(path).map_err(|error| failed(error.to_string()))?;
+                Some((aside, path.clone()))
+            }
             None => None,
         };
         gone.push(self.group.source.clone());
         let done = git.add(&stays, false).and_then(|()| git.forget(&gone));
-        if let (Err(error), Some(aside)) = (&done, aside)
-            && let Err(lost) = aside.back()
-        {
-            let text = format!("{}\nCould not bring the file back. {lost}", error.stderr);
-            return Err(failed(text));
+        let Some((aside, path)) = aside else {
+            return done;
+        };
+        if let Err(error) = &done {
+            // The only copy stays where it is if its name is taken.
+            if let Err(place) = aside.back(&path) {
+                let place = remote::label(&place);
+                let text = format!(
+                    "{}\nCould not bring the file back. It is in {place} now.",
+                    error.stderr
+                );
+                return Err(failed(text));
+            }
+        } else {
+            aside.discard();
         }
         done
     }
@@ -106,6 +93,7 @@ mod tests {
     use super::*;
     use crate::workbench::source_control::staging::{RENAMED_MARKER, has_markers};
     use fixture::{list, renamed};
+    use std::fs;
 
     /// The files of the conflict that the renamed `name` belongs to.
     fn look(root: &Path, name: &str) -> Settling {

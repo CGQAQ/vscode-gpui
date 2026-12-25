@@ -47,6 +47,7 @@ pub(super) struct State {
     watched: Option<Vec<link::Watched>>,
     /// The Explorer has to read some folders again.
     stale: bool,
+    pub git: source_control::GitChanges,
     /// Which settings of the folder count here.
     settings: u64,
     /// They are on their way to the other computer.
@@ -104,13 +105,11 @@ impl State {
 /// What a command needs that doesn't work in such a window yet.
 fn lacks(id: &str) -> Option<&'static str> {
     use file_commands as files;
-    let starts = |starts: &[&str]| starts.iter().any(|start| id.starts_with(start));
     Some(match id {
         files::REVEAL | files::REVEAL_ACTIVE => files::REVEAL_TITLE,
         files::NEW_WINDOW => "A window for one file",
-        files::COMPARE_WITH | files::COMPARE | files::COMPARE_BOTH | files::SELECT => {
-            "Comparing files"
-        }
+        // The list of files is missing.
+        files::COMPARE_WITH => "Comparing with a file from a list",
         files::OPEN_WITH | "openWith" => "Another editor",
         files::TERMINAL | files::CONSOLE => "A window with another terminal app",
         "workbench.action.terminal.attachToSession" | "workbench.action.terminal.detachSession" => {
@@ -122,7 +121,6 @@ fn lacks(id: &str) -> Option<&'static str> {
         id if local_history::handles(id) => "Local history",
         tasks::MANAGE => "Tasks that run when a folder opens",
         tasks::DEFAULT_BUILD | tasks::DEFAULT_TEST => "A dialog for the default task",
-        _ if starts(&["git."]) => "Git",
         _ => return None,
     })
 }
@@ -145,6 +143,7 @@ fn lacks_virtual(id: &str) -> Option<&'static str> {
         }
         _ if starts(&["workbench.action.debug.", "debug.", "editor.debug."]) => "A debugger",
         _ if starts(&["testing."]) => "Testing",
+        _ if starts(&["git."]) => "Git",
         _ if starts(&[
             "search.",
             "workbench.action.findInFiles",
@@ -265,6 +264,7 @@ impl Workbench {
         self.distant.state = Some(state);
         if connected {
             self.ask_for_shells(w, cx);
+            self.ask_git_again(cx);
         }
     }
 
@@ -476,12 +476,13 @@ mod tests {
             (file_commands::REVEAL, file_commands::REVEAL_TITLE),
             (file_commands::CONSOLE, "A window with another terminal app"),
             (tasks::DEFAULT_BUILD, "A dialog for the default task"),
-            ("git.commit", "Git"),
         ] {
             assert_eq!(lacks(id), Some(what), "{id}");
         }
         for id in [
             file_commands::COPY_PATH,
+            file_commands::COMPARE,
+            "git.commit",
             "save",
             "explorer.file",
             "new",

@@ -43,15 +43,11 @@ impl Candidate {
             text == snapshot.read_blob(entry)?,
             "This destination includes changes or converted content. Review and resolve these paths with Git."
         );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            ensure!(
-                (fs::metadata(&snapshot.change.path)?.permissions().mode() & 0o100 != 0)
-                    == (entry.mode == "100755"),
-                "A destination's executable bit changed."
-            );
-        }
+        let runs = files::metadata(&snapshot.change.path)?.rights().runs();
+        ensure!(
+            runs.is_none_or(|runs| runs == (entry.mode == "100755")),
+            "A destination's executable bit changed."
+        );
         Ok(Self {
             snapshot,
             original,
@@ -122,19 +118,14 @@ impl Pair {
         let left = &self.current.snapshot.change.path;
         let right = &self.incoming.snapshot.change.path;
         ensure!(
-            crate::workspace::canonicalize(left)? == *left
-                && crate::workspace::canonicalize(right)? == *right,
+            files::canonicalize(left)? == *left && files::canonicalize(right)? == *right,
             "Expected distinct destinations with exact names."
         );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let (a, b) = (fs::metadata(left)?, fs::metadata(right)?);
-            ensure!(
-                (a.dev(), a.ino()) != (b.dev(), b.ino()),
-                "The destinations share one working file."
-            );
-        }
+        let (a, b) = (files::metadata(left)?, files::metadata(right)?);
+        ensure!(
+            a.place().is_none() || a.place() != b.place(),
+            "The destinations share one working file."
+        );
         ensure!(
             crate::installed::for_workspace(self.root())? == self.base.identities[0]
                 && crate::installed::for_workspace(&self.base.git_dir)? == self.base.identities[1]
@@ -190,26 +181,25 @@ impl Pair {
                 (keep != Keep::Current).then_some(&right.blob),
             ),
         ];
-        let mut input = tempfile::tempfile()?;
+        let mut input = String::new();
         let zero = "0".repeat(self.group.base.oid.len());
         for (p, entry) in edits {
             let path = p.to_str().context(STALE)?;
             #[cfg(windows)]
             let path = path.replace('\\', "/");
             // --index-info requires removing the higher stages first.
-            write!(input, "0 {zero}\t{path}\0")?;
+            input += &format!("0 {zero}\t{path}\0");
             if let Some(entry) = entry {
-                write!(input, "{} {}\t{path}\0", entry.mode, entry.oid)?;
+                input += &format!("{} {}\t{path}\0", entry.mode, entry.oid);
             }
         }
-        input.rewind()?;
         let mut cmd = local_git(self.root())?;
         cmd.args(["update-index", "-z", "--index-info"])
-            .stdin(input);
+            .input(input.as_bytes());
         update.edit_index_copy(cmd)?;
         for (path, entry) in edits {
             let staged = Repository::read_index_entry(
-                git(self.root()).env("GIT_INDEX_FILE", update.lock.as_os_str()),
+                git(self.root()).env("GIT_INDEX_FILE", update.lock.path()),
                 path,
             )?;
             ensure!(

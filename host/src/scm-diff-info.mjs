@@ -3,7 +3,7 @@
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { DefaultLinesDiffComputer } from 'vs/editor/common/diff/defaultLinesDiffComputer/defaultLinesDiffComputer.js';
-import { keyOf, resourceOf } from './texts.mjs';
+import { fileUri, isAnyFile, keyOf, resourceOf } from './texts.mjs';
 
 function legacy([a, b, c, d]) {
   return {
@@ -111,7 +111,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
       if (doc) request(resource(doc), editor).editors.push(editor);
     }
     for (const [path, gutter] of gutters) {
-      if (docs.editorDocument(path)?.version === gutter.version) request(URI.file(path)).gutter = gutter;
+      if (docs.editorDocument(path)?.version === gutter.version) request(fileUri(path)).gutter = gutter;
     }
     for (const key of jobs.keys()) if (!requested.has(key)) stop(key);
     for (const [key, { uri, handles, editors, gutter }] of requested) {
@@ -201,8 +201,8 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
       if (original && valid()) before = await diff.source(original);
       if (before !== undefined) break;
     }
-    if (before === undefined && uri.scheme === 'file') {
-      const { ok, value } = await request({ type: 'gitOriginal', path: uri.fsPath }, token);
+    if (before === undefined && isAnyFile(keyOf(uri))) {
+      const { ok, value } = await request({ type: 'gitOriginal', path: keyOf(uri) }, token);
       if (ok && typeof value === 'string') before = value;
     }
     return before === undefined ? null : changes(before, doc.text) ?? [];

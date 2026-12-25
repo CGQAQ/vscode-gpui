@@ -23,7 +23,7 @@ Each folder has its own extensions. A new window for another computer takes the 
 
 ## Trust
 
-Code GPUI asks once whether you trust the folder, as soon as the computer answers. If you do, the settings in its `.vscode/settings.json` count in this window, and all extensions run. Without trust, only the extension that finds the computer runs, and those that say that they can do without trust. Programs of the folder never run on your own computer, no matter what you answer.
+Code GPUI asks once whether you trust the folder, as soon as the computer answers. If you do, the settings in its `.vscode/settings.json` count in this window, and all extensions run. Without trust, only the extension that finds the computer runs, and those that say that they can do without trust. Git over there needs your trust, too. Programs of the folder never run on your own computer, no matter what you answer.
 
 The extensions start again after your answer. If one of them carries the connection, it's gone for a moment.
 
@@ -116,6 +116,22 @@ Ports come by themselves, too, once you trust the folder:
 
 `remote.localPortHost` decides who can reach the addresses: `localhost` is only your own computer, and `allInterfaces` is everybody in your network. The ports that you have forwarded come back with the folder, unless `remote.restoreForwardedPorts` is off.
 
+## Git
+
+Source Control shows the repositories over there, and Git runs next to them. This works as in a folder of your own: [commits](commits.md), [branches](branches.md), the [graph](graph.md), [conflicts](merging.md), the [Timeline](timeline.md) and the [changed lines](changed-lines.md) in the editor.
+
+It needs Git on the other computer, and a server on which [extensions can run](#extensions-on-the-other-computer). If Git is missing, Source Control says so.
+
+The name in new commits, the login, the hooks and the keys are those of the other computer. If Git asks for a password there, [this window shows the question](git.md#names-and-passwords). A commit without a message opens its editor here.
+
+`git.path` and `git.defaultCloneDirectory` come from the settings file that the server has for its computer, not from yours. The other settings for Git are yours, or those of the folder.
+
+The lists follow changes that other programs make. Each command waits for the connection, so a slow one makes Git slower. While the connection is lost, Source Control keeps what it knew, and commands say that they wait for Git. If the connection breaks off during a command, look at the repository afterwards: Git may have ended early or finished its work.
+
+There is no Trash over there. A new file that you discard is deleted for good, and the question says so.
+
+Extensions can't use Git of the other computer yet.
+
 ## A lost connection
 
 If the connection is lost, the app tries to get it back by itself, at first after a few seconds and then less often. After 40 seconds without an answer, a message says when the next try comes. **Reconnect Now** doesn't wait for it. Your text stays in the editors, and a save waits for the connection.
@@ -138,7 +154,6 @@ Open files and unsaved text come back at the next start, as soon as the computer
 
 These parts say in the window that they don't work there yet:
 
-- Git
 - Suggestions in terminals, from extensions and from the history of a shell, and terminals that go on without their window
 - Sound, videos, PDF files and other files that are no text
 - Workspaces with several folders

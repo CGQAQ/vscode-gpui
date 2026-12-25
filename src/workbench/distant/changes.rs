@@ -80,6 +80,11 @@ impl Workbench {
                 self::folders(root, rules, more)
             })
             .collect();
+        for one in self.watched_for_git() {
+            if !all.iter().any(|other| other.path == one.path) {
+                all.push(one);
+            }
+        }
         let files = self.tabs.iter().filter_map(Tab::path);
         let outside = files.filter(|path| way(path) && project.folder(path).is_none());
         for path in outside.filter_map(link::name) {
@@ -111,11 +116,13 @@ impl Workbench {
                         cx.notify();
                     }
                     app.watch_mounts();
+                    app.follow_git_there(cx);
                     let wanted = app.watched_there(|path| remote::authority(path).is_some());
                     if let Some(link) = &app.distant.link
                         && app.distant.watched.as_ref() != Some(&wanted)
                     {
                         link.watch(&wanted);
+                        app.distant.git.blind = false;
                         app.distant.watched = Some(wanted);
                     }
                 });
@@ -141,6 +148,7 @@ impl Workbench {
                 })
             }
         };
+        self.hear_changes_there(changes);
         // An open name field keeps its place.
         self.distant.stale |= touched.1.iter().filter(|path| known::changed(path)).count() > 0;
         if self.distant.stale && !self.explorer.busy() {
@@ -179,6 +187,7 @@ impl Workbench {
 
     pub(super) fn unwatched_there(&mut self, text: &str, cx: &mut Context<Self>) {
         self.log(format!("The other computer can't watch files. {text}"));
+        self.distant.git.blind = true;
         if text.contains("ENOSPC") {
             let mut notice = Notice::new(Level::Warning, Text::plain(say(NO_SPACE)));
             notice.sticky = true;

@@ -38,7 +38,7 @@ impl Repository {
     pub(in crate::workbench) fn blame_directory(root: &Path) -> Option<PathBuf> {
         let repo = Self::worktree(root)?;
         let dir = repo.join(".git");
-        let meta = fs::symlink_metadata(&dir).ok()?;
+        let meta = files::symlink_metadata(&dir).ok()?;
         if meta.is_dir() {
             return Some(dir);
         }
@@ -51,8 +51,8 @@ impl Repository {
             64 * 1024,
         )
         .ok()?;
-        let dir = PathBuf::from(std::str::from_utf8(raw.strip_suffix(b"\n")?).ok()?);
-        dir.is_absolute().then_some(dir)
+        let dir = ground::named(repo, std::str::from_utf8(raw.strip_suffix(b"\n")?).ok()?);
+        (dir.is_absolute() || remote::is(&dir)).then_some(dir)
     }
 
     #[cfg(test)]
@@ -76,79 +76,82 @@ impl Repository {
         ignore_whitespace: bool,
         fallback: Encoding,
     ) -> Result<Option<Blame>> {
-        let Some(repo) = Self::worktree(root) else {
-            return Ok(None);
-        };
-        ensure!(
-            text.len() <= LIMIT && !text.contains('\0'),
-            "Unsupported editor content"
-        );
-        if line == 0 || text.lines().nth(line - 1).is_none() {
-            return Ok(None);
-        }
-        ensure!(
-            path.starts_with(root)
-                && fs::symlink_metadata(path)?.is_file()
-                && crate::workspace::canonicalize(path)? == path
-                && !fs::symlink_metadata(repo.join(".git"))?.is_symlink(),
-            "Unsafe Git path"
-        );
-        let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
-        let Some(index) = Self::index_entry(repo, relative)? else {
-            return Ok(None);
-        };
-        let indexed = read_blob(repo, Some(&index), fallback)?;
-        let Some(mut line) = map_line(&indexed, text, line, ignore_whitespace)? else {
-            return Ok(Some(Blame::Uncommitted { staged: false }));
-        };
-
-        // Pin HEAD so that a concurrent checkout cannot change the line
-        // mapping between tree lookup and the one-line blame request.
-        let raw = output(git(repo).args(["rev-parse", "--revs-only", "HEAD"]), 128)?;
-        if raw.is_empty() {
-            return Ok(Some(Blame::Uncommitted { staged: true })); // Unborn branch.
-        }
-        let head = timeline::oid(std::str::from_utf8(&raw)?.trim())?;
-        let (path, committed) = if let Some(entry) = Revision::tree_entry(repo, &head, relative)? {
-            (relative.to_owned(), entry)
-        } else if let Some(old) = staged_rename(repo, &head, relative)? {
-            let entry =
-                Revision::tree_entry(repo, &head, &old)?.context("Missing rename source")?;
-            (old, entry)
-        } else {
-            return Ok(Some(Blame::Uncommitted { staged: true }));
-        };
-        if committed.oid != index.oid {
-            let base = read_blob(repo, Some(&committed), fallback)?;
-            let Some(mapped) = map_line(&base, &indexed, line, ignore_whitespace)? else {
-                return Ok(Some(Blame::Uncommitted { staged: true }));
+        ahead::reading("blame", path, || {
+            let Some(repo) = Self::worktree(root) else {
+                return Ok(None);
             };
-            line = mapped;
-        }
+            ensure!(
+                text.len() <= LIMIT && !text.contains('\0'),
+                "Unsupported editor content"
+            );
+            if line == 0 || text.lines().nth(line - 1).is_none() {
+                return Ok(None);
+            }
+            ensure!(
+                path.starts_with(root)
+                    && files::symlink_metadata(path)?.is_file()
+                    && files::canonicalize(path)? == path
+                    && !files::symlink_metadata(repo.join(".git"))?.is_symlink(),
+                "Unsafe Git path"
+            );
+            let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
+            let Some(index) = Self::index_entry(repo, relative)? else {
+                return Ok(None);
+            };
+            let indexed = read_blob(repo, Some(&index), fallback)?;
+            let Some(mut line) = map_line(&indexed, text, line, ignore_whitespace)? else {
+                return Ok(Some(Blame::Uncommitted { staged: false }));
+            };
 
-        // Incremental output is porcelain metadata without the source line,
-        // which itself could be many MiB. Only follow the requested range.
-        let mut cmd = git(repo);
-        cmd.args([
-            "blame",
-            "--incremental",
-            "--no-progress",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--ignore-revs-file=",
-            "--encoding=UTF-8",
-        ]);
-        if ignore_whitespace {
-            cmd.arg("-w");
-        }
-        let data = output(
-            cmd.arg("-L")
-                .arg(format!("{line},{line}"))
-                .args([&head, "--"])
-                .arg(path),
-            256 * 1024,
-        )?;
-        Ok(Some(parse(repo, line, &data)?))
+            // Pin HEAD so that a concurrent checkout cannot change the line
+            // mapping between tree lookup and the one-line blame request.
+            let raw = output(git(repo).args(["rev-parse", "--revs-only", "HEAD"]), 128)?;
+            if raw.is_empty() {
+                return Ok(Some(Blame::Uncommitted { staged: true })); // Unborn branch.
+            }
+            let head = timeline::oid(std::str::from_utf8(&raw)?.trim())?;
+            let (path, committed) =
+                if let Some(entry) = Revision::tree_entry(repo, &head, relative)? {
+                    (relative.to_owned(), entry)
+                } else if let Some(old) = staged_rename(repo, &head, relative)? {
+                    let entry = Revision::tree_entry(repo, &head, &old)?
+                        .context("Missing rename source")?;
+                    (old, entry)
+                } else {
+                    return Ok(Some(Blame::Uncommitted { staged: true }));
+                };
+            if committed.oid != index.oid {
+                let base = read_blob(repo, Some(&committed), fallback)?;
+                let Some(mapped) = map_line(&base, &indexed, line, ignore_whitespace)? else {
+                    return Ok(Some(Blame::Uncommitted { staged: true }));
+                };
+                line = mapped;
+            }
+
+            // Incremental output is porcelain metadata without the source line,
+            // which itself could be many MiB. Only follow the requested range.
+            let mut cmd = git(repo);
+            cmd.args([
+                "blame",
+                "--incremental",
+                "--no-progress",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--ignore-revs-file=",
+                "--encoding=UTF-8",
+            ]);
+            if ignore_whitespace {
+                cmd.arg("-w");
+            }
+            let data = output(
+                cmd.arg("-L")
+                    .arg(format!("{line},{line}"))
+                    .args([&head, "--"])
+                    .arg(path),
+                256 * 1024,
+            )?;
+            Ok(Some(parse(repo, line, &data)?))
+        })
     }
 }
 
@@ -215,8 +218,8 @@ fn staged_rename(repo: &Path, head: &str, relative: &Path) -> Result<Option<Path
     let mut fields = data.split(|&b| b == 0);
     while let Some(code) = fields.next().filter(|c| !c.is_empty()) {
         ensure!(code.starts_with(b"R"), "Unexpected Git rename status");
-        let old = file_path(fields.next().context("Missing rename source")?)?;
-        let new = file_path(fields.next().context("Missing rename destination")?)?;
+        let old = told(fields.next().context("Missing rename source")?)?;
+        let new = told(fields.next().context("Missing rename destination")?)?;
         if new == relative {
             return Ok(Some(old.to_owned()));
         }
@@ -277,7 +280,7 @@ fn parse(repo: &Path, requested: usize, data: &[u8]) -> Result<Blame> {
 // or non-ASCII bytes. Decode octal bytes before interpreting the native path.
 fn filename(raw: &[u8]) -> Result<PathBuf> {
     let Some(quoted) = raw.strip_prefix(b"\"") else {
-        return Ok(file_path(raw)?.to_owned());
+        return Ok(told(raw)?.to_owned());
     };
     let quoted = quoted
         .strip_suffix(b"\"")
@@ -313,7 +316,7 @@ fn filename(raw: &[u8]) -> Result<PathBuf> {
         });
     }
     ensure!(!bytes.contains(&0), "Invalid Git path");
-    Ok(file_path(&bytes)?.to_owned())
+    Ok(told(&bytes)?.to_owned())
 }
 
 #[cfg(test)]

@@ -1,11 +1,10 @@
-import { isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { basename } from 'vs/base/common/resources.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { TimelineTriggerKind } from 'vs/workbench/contrib/timeline/common/timeline.js';
 import { timelineMenus } from './timeline-menus.mjs';
 import { codicon } from './extensions.mjs';
-import { keyOf } from './texts.mjs';
+import { fileUri, isAnyFile, keyOf } from './texts.mjs';
 
 export const timelineCommands = new Set(['timeline.focus', 'files.openTimeline', 'timeline.refresh',
   'timeline.toggleFollowActiveEditor', 'timeline.showWorkspaceTimeline']);
@@ -203,11 +202,11 @@ export function createTimeline({ ext, send, activate, execute, read, dispatch, l
       const { op, id, path, forWorkspace, action } = event;
       if (op === 'observe') {
         clear();
-        if (!forWorkspace && !(path && isAbsolute(path))) return;
+        if (!forWorkspace && !isAnyFile(path)) return;
         const registry = forWorkspace ? workspace : files;
         excluded = new Set(event.excluded);
         const pageSize = Number.isSafeInteger(event.pageSize) && event.pageSize > 0 ? Math.min(event.pageSize, MAX) : 50;
-        current = { id, pageSize, uri: forWorkspace ? undefined : URI.file(path), registry, sources: new Map() };
+        current = { id, pageSize, uri: forWorkspace ? undefined : fileUri(path), registry, sources: new Map() };
         if (menus.hasTimeline) {
           current.pinned = !!forWorkspace || !!event.pinned;
           current.focused = !!event.focused;

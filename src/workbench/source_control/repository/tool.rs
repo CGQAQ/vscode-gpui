@@ -3,7 +3,6 @@
 use super::*;
 use std::{
     ffi::OsStr,
-    io::{Seek, Write},
     sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
@@ -202,10 +201,10 @@ pub(in crate::workbench) struct Tool {
 impl Tool {
     pub fn new(root: &Path) -> Done<Self> {
         let found = || {
-            let root = crate::workspace::canonicalize(root)?;
+            let root = files::canonicalize(root)?;
             let top = Repository::worktree(&root).context("No Git repository found.")?;
             ensure!(
-                !fs::symlink_metadata(top.join(".git"))?.is_symlink(),
+                !files::symlink_metadata(top.join(".git"))?.is_symlink(),
                 "Unsafe Git directory"
             );
             let scope = root.strip_prefix(top)?.to_owned();
@@ -260,13 +259,12 @@ impl Tool {
     }
 
     pub(super) fn command(&self) -> Command {
-        let mut git = program::git();
+        let mut git = Command::new();
         for name in REDIRECTS {
             git.env_remove(name);
         }
         only_for_tests(&mut git, &self.top);
         git.current_dir(&self.top)
-            .stdin(Stdio::null())
             .env("LANGUAGE", "en")
             .env("LC_ALL", "en_US.UTF-8")
             .env("LANG", "en_US.UTF-8")
@@ -286,11 +284,7 @@ impl Tool {
                 git.env("GIT_EDITOR", "true");
             }
             if let Some(input) = input {
-                // Not an argument, which other processes could read.
-                let mut file = tempfile::tempfile()?;
-                file.write_all(input)?;
-                file.rewind()?;
-                git.stdin(file);
+                git.input(input);
             }
             match &self.stop {
                 Some(stop) => process::output(git, stop),
@@ -425,7 +419,7 @@ impl Tool {
         let names = self.bytes(&args.map(OsStr::new), None, false)?;
         let paths = names.split(|&byte| byte == 0).filter(|p| !p.is_empty());
         Ok(paths
-            .filter_map(|path| Some(self.top.join(file_path(path).ok()?)))
+            .filter_map(|path| Some(self.top.join(told(path).ok()?)))
             .collect())
     }
 
@@ -565,6 +559,7 @@ impl Tool {
 pub(super) mod tests {
     use super::*;
     use fixture::run;
+    use std::fs;
 
     pub(in super::super) fn repo() -> (tempfile::TempDir, PathBuf, Tool) {
         let dir = tempfile::tempdir().unwrap();
