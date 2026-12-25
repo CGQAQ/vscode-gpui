@@ -350,6 +350,55 @@ pub(super) fn follow_all(parts: &mut Vec<Part>, own: &[Part]) {
 }
 
 impl Cell {
+    /// Show one output in another way. It keeps its number, so that the other
+    /// editors of the notebook leave theirs as it is.
+    pub(super) fn present(
+        &mut self,
+        mut item: Preview,
+        view: String,
+        budget: Budget,
+        cx: &mut Context<Workbench>,
+    ) {
+        let Some(old) = self.rendered.iter().find(|part| part.id == item.id) else {
+            return;
+        };
+        let number = old.number;
+        let data = match item.renderer {
+            Some(_) => String::new(),
+            None => std::mem::take(&mut item.data),
+        };
+        let mut part = Part::new(&mut item);
+        part.number = number;
+        if data.is_empty() {
+            return self.replace(part);
+        }
+        let handle = self.handle;
+        let load = cx.background_spawn(async move { draw(&item.mime, &data, &budget) });
+        cx.spawn(async move |this, cx| {
+            if let Some(drawing) = load.await {
+                part.draw(drawing);
+            }
+            let _ = this.update(cx, |app, cx| {
+                let book = app.view_mut(&view);
+                let mut cells = book.into_iter().flat_map(|book| &mut book.cells);
+                if let Some(cell) = cells.find(|cell| cell.handle == handle) {
+                    cell.replace(part);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The output can be gone by now.
+    fn replace(&mut self, mut part: Part) {
+        let is_it = |old: &&mut Part| old.number == part.number;
+        if let Some(old) = self.rendered.iter_mut().find(is_it) {
+            part.follow(old);
+            *old = part;
+        }
+    }
+
     pub(super) fn update_previews(
         &mut self,
         mut items: Vec<Preview>,

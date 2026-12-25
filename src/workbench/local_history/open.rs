@@ -221,7 +221,7 @@ impl Workbench {
                         model: 0,
                         uri: uri.clone(),
                         title: shown.entry.titled(),
-                        resource_label: Some(path.display().to_string()),
+                        resource_label: Some(workspace::full_label(&path)),
                         description: None,
                     },
                     language_id: language,

@@ -229,7 +229,8 @@ impl Workbench {
     /// Where the notebook of this tab was when it closed in a group.
     pub(super) fn known_place(&self, ix: usize, group: usize) -> Option<notebook::Place> {
         let group = self.groups.id(group);
-        let path = self.tabs[ix].book()?.path.as_deref()?;
+        let book = self.tabs[ix].book().filter(|book| !book.is_interactive())?;
+        let path = book.path.as_deref()?;
         let books = &self.view_states.books;
         books.find(path, group, self.shares_views()).cloned()
     }

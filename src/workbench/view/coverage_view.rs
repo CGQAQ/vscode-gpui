@@ -292,13 +292,13 @@ impl Workbench {
         let mut faint = false;
         let glyph = match kind {
             Kind::Folder(path) => {
-                tip = vec![path.display().to_string()];
+                tip = vec![workspace::full_label(path)];
                 (self.file_icons.folder(path, false, *open == Some(true), cx))
                     .map(IntoElement::into_any_element)
             }
             Kind::File(file) => {
                 let file = &self.coverage.files[*file].file;
-                tip = vec![file.path.display().to_string()];
+                tip = vec![workspace::full_label(&file.path)];
                 detail = (self.coverage.tree.several_tasks).then(|| file.task.clone());
                 let language = document::language(&file.path);
                 let icon = self.file_icons.file(&file.path, language, cx);

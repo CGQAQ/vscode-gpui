@@ -72,7 +72,7 @@ Move the mouse over an output and click **…**, or right-click it, for its acti
 
 | Action | What it does |
 | --- | --- |
-| **Change Presentation** | Show the output in another form, if it has several. The app remembers the choice until the notebook closes. |
+| **Change Presentation** | Show the output in another form, if it has several. Outputs that come later take this form too, until the notebook closes. |
 | **Copy Cell Output** | Copy its text or image |
 | **Open Cell Output in Text Editor** | Open all of its text in a new editor |
 | **Save Image** | Save a PNG, JPEG or SVG image as a file |
@@ -99,6 +99,7 @@ Each editor has these for itself:
 - Markdown cells that are open for editing
 - **Find**
 - the web pages of outputs. What you fill in on such a page stays in that editor.
+- the form of an output, if you change it with **Change Presentation**. The output can be a table in one editor and plain text in the other. When the cell runs again, both show the form that you chose last.
 
 A new editor starts at the place of the one that you split. A new cell, or cells that you move, are selected in all editors.
 
@@ -370,7 +371,9 @@ You can run more code while a cell is still running. The kernel decides what run
 
 Code that ran can be selected, copied, collapsed and deleted, but not changed. **Undo** in the list brings a deleted cell back.
 
-The window closes without a question, and its cells are gone then. Set `interactiveWindow.promptToSaveOnClose` to be asked. **Save As…** makes a notebook of the cells. The end of the file name chooses the type of the notebook. After a restart of the editor or the extension host, the window opens again with its cells, their output and the text in the box. The kernel starts from the beginning.
+**Split Editor** gives the window one more editor, as for [other notebooks](#a-notebook-in-several-editors). Both show the same cells and the same text in the box, and **Up** goes through the same code. Each has its own cursor in the box and its own place in the list, so you can read an old output in one and run code in the other. The window stays open until its last editor closes.
+
+The window closes without a question, and its cells are gone then. Set `interactiveWindow.promptToSaveOnClose` to be asked. **Save As…** makes a notebook of the cells. The end of the file name chooses the type of the notebook. After a restart of the editor or the extension host, the window opens again with its cells, their output and the text in the box, in all of its editors. The kernel starts from the beginning.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -382,7 +385,7 @@ The window closes without a question, and its cells are gone then. Set `interact
 
 ## REPLs
 
-An extension can show a notebook as a REPL, as the Python extension does for its native REPL. It looks and works like an interactive window: the cells above are what ran, and the box below them takes the code that runs next. The box is the last cell of the notebook. The language is that of this cell.
+An extension can show a notebook as a REPL, as the Python extension does for its native REPL. It looks and works like an interactive window: the cells above are what ran, and the box below them takes the code that runs next. The box is the last cell of the notebook. The language is that of this cell. It can have several editors, too.
 
 The keys of the box are those of interactive windows, and `interactiveWindow.executeWithShiftEnter` counts here too. In the cells, **⌘↓** goes to the box on macOS. Two commands find the REPL that ran last from anywhere:
 

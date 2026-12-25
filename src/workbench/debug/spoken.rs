@@ -8,12 +8,12 @@ use crate::{host::debug::Session, workbench::view::roles};
 const MANY: usize = 3;
 
 fn added(point: &Breakpoint) -> String {
-    let (line, file) = (point.line, point.path.display());
+    let (line, file) = (point.line, crate::remote::label(&point.path));
     format!("Added breakpoint, line {line}, file {file}")
 }
 
 fn removed(point: &Breakpoint) -> String {
-    let (line, file) = (point.line, point.path.display());
+    let (line, file) = (point.line, crate::remote::label(&point.path));
     format!("Removed breakpoint, line {line}, file {file}")
 }
 

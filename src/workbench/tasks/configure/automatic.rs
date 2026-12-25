@@ -239,7 +239,7 @@ impl Workbench {
                 "{} · {} · {}",
                 scope,
                 offer.kind,
-                offer.target.path.display()
+                workspace::full_label(&offer.target.path)
             );
             items.push((
                 format!("Review {}", offer.label),

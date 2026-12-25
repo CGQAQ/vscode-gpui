@@ -1,5 +1,6 @@
 //! Snippets without an extension: the list that opens and creates files, a
-//! snippet around a selection and in Quick Fix, and one that starts a file.
+//! snippet around a selection and in Quick Fix, one that starts a file, and one
+//! that is not suggested any more.
 use super::*;
 use gpui::AsyncApp;
 
@@ -238,17 +239,20 @@ pub(super) async fn exercise(
         assert_ne!(view.read_with(cx, text), before);
     }
 
-    // Quick Fix has the same snippets.
+    // Quick Fix has the same snippets, and the one used last comes first.
     key(cx, "cmd-a");
     key(cx, "cmd-.");
     wait_for!(|app: &Workbench, _: &App| app.action_list.is_about("Quick Fix"));
     draw(cx, "snippet-quick-fix");
     view.read_with(cx, |app, _| {
         let titles = app.action_list.titles();
-        assert_eq!(titles[..2], ["Log", "Only if"]);
+        assert_eq!(titles[..2], ["Only if", "Log"]);
         assert_eq!(titles[4..], ["More..."]);
     });
-    key(cx, "enter");
+    for letter in ["l", "o", "g", "enter"] {
+        key(cx, letter);
+        draw(cx, "");
+    }
     wait_for!(|app: &Workbench, cx: &App| text(app, cx) == "log(run(););");
 
     // Typing the name of an own snippet suggests it.
@@ -269,7 +273,7 @@ pub(super) async fn exercise(
     draw(cx, "snippet-more");
     view.read_with(cx, |app, _| {
         let titles = app.action_list.titles();
-        assert_eq!(titles, ["Log", "Only if", "a", "b", "More..."]);
+        assert_eq!(titles, ["Only if", "Log", "a", "b", "More..."]);
     });
     for letter in ["m", "o", "r", "e"] {
         key(cx, letter);
@@ -307,7 +311,64 @@ pub(super) async fn exercise(
     });
     key(cx, "enter");
     wait_for!(|app: &Workbench, cx: &App| text(app, cx) == "<h1>Title</h1>\n");
+
+    // A snippet of an extension can stay out of the suggestions.
+    show(cx, "app.js");
+    let write = |cx: &mut AsyncApp| {
+        key(cx, "cmd-a");
+        for letter in ["t", "r", "y", "c"] {
+            key(cx, letter);
+        }
+        draw(cx, "");
+    };
+    let press = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, _| {
+            let live = app.live_input().unwrap();
+            app.send(
+                json!({"type":"quickInput","session":live.session,"revision":live.revision,
+                "action":"button","item":app.choices[0].index,"handle":0}),
+            );
+        });
+    };
+    const TRY: (&str, &str) = ("trycatch", "Try-Catch Statement");
+    write(cx);
+    wait_for!(|app: &Workbench, _: &App| suggested(app).first() == Some(&TRY.0));
+    key(cx, "escape");
+    command(cx, snippet_files::INSERT);
+    wait_for!(|app: &Workbench, _: &App| choosing(app, "Insert Snippet"));
+    let place = |app: &Workbench, name| rows(app).iter().position(|row| row.0 == name);
+    view.read_with(cx, |app, _| {
+        assert!(place(app, "class") < place(app, TRY.0))
+    });
+    typed(cx, "try-catch");
+    view.read_with(cx, |app, _| assert_eq!(rows(app)[0], TRY));
+    press(cx);
+    let hidden = "Try-Catch Statement (hidden from IntelliSense)";
+    wait_for!(|app: &Workbench, _: &App| rows(app).first() == Some(&(TRY.0, hidden)));
+    draw(cx, "snippet-hidden");
+    key(cx, "enter");
+    wait_for!(|app: &Workbench, cx: &App| text(app, cx).contains("} catch (error) {"));
+    key(cx, "escape");
+    write(cx);
+    for _ in 0..20 {
+        let pause = Duration::from_millis(40);
+        cx.background_executor().timer(pause).await;
+        draw(cx, "");
+        view.read_with(cx, |app, _| assert!(!suggested(app).contains(&TRY.0)));
+    }
+    command(cx, snippet_files::INSERT);
+    wait_for!(|app: &Workbench, _: &App| choosing(app, "Insert Snippet"));
+    view.read_with(cx, |app, _| {
+        assert!(place(app, TRY.0) < place(app, "class"))
+    });
+    draw(cx, "snippet-used");
+    typed(cx, "try-catch");
+    press(cx);
+    wait_for!(|app: &Workbench, _: &App| rows(app).first() == Some(&TRY));
+    key(cx, "escape");
+    write(cx);
+    wait_for!(|app: &Workbench, _: &App| suggested(app).first() == Some(&TRY.0));
     println!(
-        "Verified own snippet files, snippets around a selection and in Quick Fix, and files that start with a snippet."
+        "Verified own snippet files, snippets around a selection and in Quick Fix, files that start with a snippet, and snippets that are not suggested any more."
     );
 }

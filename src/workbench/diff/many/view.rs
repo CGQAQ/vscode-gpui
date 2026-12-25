@@ -1140,11 +1140,10 @@ impl Workbench {
             let folder = folder.unwrap_or_default().into_owned();
             return (path, folder);
         };
-        let root = self.workspace.project.folder(&path);
-        let inside = root.and_then(|root| path.strip_prefix(&root.path).ok());
-        let folder = inside.unwrap_or(&path).parent();
-        let folder = folder.map(|folder| folder.to_string_lossy().into_owned());
-        (path.clone(), folder.unwrap_or_default())
+        let folder = path.parent();
+        let folder = folder.map(|folder| self.workspace.project.label(folder));
+        let folder = folder.unwrap_or_default();
+        (path, folder)
     }
 }
 

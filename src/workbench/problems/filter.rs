@@ -197,9 +197,8 @@ impl Query {
                 .into_owned()
         };
         if table {
-            let label = project.relative(path);
-            let found = text.matches(problem, true)
-                || !text.in_message(&label.to_string_lossy()).is_empty();
+            let label = project.label(path);
+            let found = text.matches(problem, true) || !text.in_message(&label).is_empty();
             return shows(found != text.negated);
         }
         if text.negated {

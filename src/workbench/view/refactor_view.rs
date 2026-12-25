@@ -338,8 +338,12 @@ impl Workbench {
         let (title, folder) = match target {
             Some(target) => (format!("{} → {}", shown(&file.place), shown(target)), None),
             None => {
-                let label = PathBuf::from(shown(&file.place));
-                let folder = label.parent().map(|path| path.display().to_string());
+                let folder = match &file.place.path {
+                    Some(path) => path.parent().map(|dir| self.workspace.project.label(dir)),
+                    None => Path::new(&file.place.uri)
+                        .parent()
+                        .map(crate::remote::label),
+                };
                 (file.name(), folder)
             }
         };

@@ -265,7 +265,9 @@ impl Workbench {
         let file = shown
             .map(|place| self.text_name(&place.path))
             .unwrap_or_default();
-        let folder = shown.and_then(|place| self.folder_label(self.text_file(&place.path)));
+        let folder = shown.and_then(|place| self.text_file(&place.path).parent());
+        let folder = folder.map(workspace::full_label);
+        let folder = folder.filter(|folder| !folder.is_empty());
         let count = peek.places.list.len();
         let info = theme::ink(
             cx,
@@ -505,7 +507,7 @@ impl Workbench {
                 } else {
                     icons::CHEVRON_RIGHT
                 };
-                let tip = path.display().to_string();
+                let tip = workspace::full_label(path);
                 line.pl(px(4.))
                     .child(icon(glyph, 16., colors.text))
                     .child(self.file_icons.file(path, self.key_language(path), cx))

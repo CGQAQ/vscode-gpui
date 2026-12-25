@@ -23,7 +23,7 @@ async function userFiles(home) {
     if (extension !== '.json' && extension !== '.code-snippets') continue;
     const path = await realpath(join(home, name)).catch(() => undefined);
     if (!path) continue;
-    const place = { root: dirname(path), parts: [basename(path)], path, kind: SnippetSource.User };
+    const place = { id: name, root: dirname(path), parts: [basename(path)], path, kind: SnippetSource.User };
     files.push(extension === '.json'
       ? { ...place, source: 'User Snippet', languages: new Set([basename(name, extension)]) }
       : { ...place, source: 'Global User Snippet', languages: new Set(), global: true });
@@ -35,7 +35,7 @@ async function folderFiles(folder) {
   const root = await realpath(folder).catch(() => undefined);
   if (!root) return [];
   return (await names(join(root, '.vscode'))).filter(name => extname(name) === '.code-snippets').map(name => ({
-    root, parts: ['.vscode', name], path: join(root, '.vscode', name),
+    id: name, root, parts: ['.vscode', name], path: join(root, '.vscode', name),
     kind: SnippetSource.Workspace, source: 'Workspace Snippet', languages: new Set(), global: true,
   }));
 }

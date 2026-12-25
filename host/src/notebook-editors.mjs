@@ -2,6 +2,7 @@
 // look of its own. The first one has the id of the notebook, the others have
 // that id with a number.
 import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
+import { REPL } from './repl.mjs';
 
 const own = ['selections', 'viewport', 'looks', 'column'];
 
@@ -25,8 +26,8 @@ export function firstEditor(book, selections) {
 }
 
 /** What extensions learn about the editors of a notebook. */
-export function describeEditors({ uri, viewType, cells, editors }, wanted = [...editors.values()]) {
-  return wanted.map(({ id, selections, viewport, column }) => ({ id, documentUri: uri, viewType, selections,
+export function describeEditors({ uri, viewType, repl, cells, editors }, wanted = [...editors.values()]) {
+  return wanted.map(({ id, selections, viewport, column }) => ({ id, documentUri: uri, viewType: repl ? REPL : viewType, selections,
     visibleRanges: [viewport ?? { start: 0, end: cells.length }], viewColumn: column }));
 }
 

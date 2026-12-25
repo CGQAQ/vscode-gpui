@@ -40,7 +40,7 @@ impl Frame {
     }
 
     pub(in crate::workbench) fn tip(&self) -> String {
-        let path = self.path.as_ref().map(|path| path.display().to_string());
+        let path = self.path.as_deref().map(workspace::full_label);
         let place = path.or_else(|| self.source().map(Cow::into_owned));
         let lines = [place, self.origin.clone()];
         lines.into_iter().flatten().collect::<Vec<_>>().join("\n")

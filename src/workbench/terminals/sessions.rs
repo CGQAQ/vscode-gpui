@@ -393,7 +393,7 @@ impl Workbench {
                 let folder = term.about().folder.unwrap_or_else(|| shell.root.clone());
                 rows.push(Row {
                     title: shell.face.label.title.clone(),
-                    detail: format!("{pid} · {}", folder.display()),
+                    detail: format!("{pid} · {}", workspace::full_label(&folder)),
                     group: None,
                     text: String::new(),
                     other: Some(Id::Shell(number(shell))),

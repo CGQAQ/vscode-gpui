@@ -142,7 +142,7 @@ impl Config {
     fn select(&mut self, target: Target, app: &Workbench, cx: &App) -> Result<()> {
         self.items.clear();
         let source = Source::open(target, app, cx)?;
-        let path = source.target.path.display().to_string();
+        let path = workspace::full_label(&source.target.path);
         self.prompt = match self.group {
             Some(kind) => format!("Select the default {kind} task"),
             None => "Select a task to configure".to_owned(),
@@ -223,7 +223,7 @@ impl Config {
         };
         self.prompt = format!(
             "{action}\n{}\nOnly this configuration will change. No task will run.",
-            source.target.path.display()
+            workspace::full_label(&source.target.path)
         );
         self.step = Step::Confirm(change, position);
         self.items.clear();
@@ -358,14 +358,14 @@ impl Workbench {
             for (i, folder) in folders {
                 menu.add(
                     &folder.name,
-                    folder.path.display().to_string(),
+                    workspace::full_label(&folder.path),
                     Choice::Target(Target::new(&project, Some(i))),
                 );
             }
             if let Some(path) = &project.file {
                 menu.add(
                     "Workspace",
-                    path.display().to_string(),
+                    workspace::full_label(path),
                     Choice::Target(Target::new(&project, None)),
                 );
             }

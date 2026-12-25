@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.703.0
+
+**Interactive windows and REPLs can be split.** All editors show the same cells and the same text in the box, and each has its own cursor, selection and place in the list.
+
+**Change Presentation** changes an output only in the editor where you use it, so a table can stay beside its plain text. Later outputs take the form that was chosen last.
+
+**Snippets of extensions can be hidden.** The lists of **Insert Snippet** and **Surround with Snippet** have the buttons **Hide from IntelliSense** and **Show in IntelliSense**. Suggestions, Tab and Quick Fix leave a hidden snippet out. Snippets that you used last come first, and each profile remembers its own.
+
+- Tips, lists and questions name files as VS Code does: with `~` for the home folder on macOS and Linux, and with the name of the folder if a workspace has several.
+- All editors of a notebook come back when extensions start again.
+
 ## 0.702.0
 
 **Extensions can use terminals in a folder of another computer** once you trust the folder. The programs run on that computer, also for extensions that run on yours. An extension that asks for a terminal on your own computer in such a window gets an error.

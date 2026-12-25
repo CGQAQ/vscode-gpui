@@ -81,6 +81,54 @@ test('Insert Snippet lists prefixless entries and replaces a reversed selection'
   await h.stop();
 });
 
+test('a snippet hidden in the list is not suggested any more, and the one used last comes first', async t => {
+  const { h, doc, suggest, accept } = await setup(t, 'l');
+  const own = ['logpair', 'loglevel', 'loop', 'for-of'];
+  const suggested = async () => (await suggest()).map(item => item.label).filter(label => own.includes(label)).sort();
+  const listed = pick => pick.items.filter(item => own.includes(item.label)).map(item => item.label);
+  assert.deepEqual(await suggested(), ['loglevel', 'logpair', 'loop']);
+  h.command(action);
+  let pick = await h.next('pick');
+  assert.deepEqual(listed(pick), ['logpair', 'loglevel', 'for-of', 'loop']);
+  const press = async label => {
+    const { handle } = pick.items.find(item => item.label === label);
+    h.send({ type: 'quickInput', ...pick.options.live, action: 'button', item: handle, handle: 0 });
+    return pick = await h.next('pick');
+  };
+  const row = label => {
+    const { description, buttons: [{ tooltip }] } = pick.items.find(item => item.label === label);
+    return [description, tooltip];
+  };
+  assert.deepEqual(row('loop'), ['Loop', 'Hide from IntelliSense']);
+  // It has two names, and both are hidden.
+  await press('loop');
+  const hidden = ['Loop (hidden from IntelliSense)', 'Show in IntelliSense'];
+  assert.deepEqual([row('loop'), row('for-of')], [hidden, hidden]);
+  assert.ok(pick.options.keepScroll);
+  assert.ok(!(await h.next('snippetPrefixes')).prefixes.includes('loop'));
+  await press('logpair');
+  await press('logpair');
+  assert.deepEqual(row('logpair'), ['Log a named value', 'Hide from IntelliSense']);
+  // It can still be chosen in the list.
+  h.result(pick, pick.items.find(item => item.label === 'loop').handle);
+  h.result(await h.next('edit'));
+  assert.deepEqual(await suggested(), ['loglevel', 'logpair']);
+  const items = await suggest();
+  accept(items.find(item => item.label === 'loglevel'));
+  h.result(await h.next('completionEdit'));
+  h.send({ ...doc, version: 2 });
+  h.command(action);
+  pick = await h.next('pick');
+  assert.deepEqual(listed(pick), ['loglevel', 'for-of', 'loop', 'logpair']);
+  await press('for-of');
+  assert.deepEqual(row('loop'), ['Loop', 'Hide from IntelliSense']);
+  h.result(pick, 0, false);
+  h.send({ ...doc, version: 3 });
+  h.send({ type: 'complete', path: doc.path, session: 2, version: 3, position: pos(1), anchor: pos(1) });
+  assert.ok((await h.next('completions')).items.some(item => item.label === 'loop'));
+  await h.stop();
+});
+
 test('picker cancellation and selection changes discard the pending edit', async t => {
   const { h, doc, insert } = await setup(t, 'abc');
   h.command(action);

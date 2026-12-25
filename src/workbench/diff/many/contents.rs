@@ -53,7 +53,7 @@ impl Choices {
         let mut choices = Self::read(dir);
         change(&mut choices);
         let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(file.as_file_mut(), &choices)?;
+        crate::small_file::write(file.as_file_mut(), &choices)?;
         document::replace(file, &dir.join(FILE))?;
         Ok(choices)
     }
@@ -378,16 +378,15 @@ impl Workbench {
         let kind = entry.kind();
         let (path, folder) = self.change_label(entry.uri());
         let (letter, word) = kind.letter();
-        let name = |uri: &str| {
-            let (path, folder) = self.change_label(uri);
-            let path = Path::new(&folder).join(document::name(&path));
-            path.display().to_string()
+        let name = |uri: &str| match super::super::commands::place(uri) {
+            Some(path) => self.workspace.project.label(&path),
+            None => path_of(uri).to_owned(),
         };
         let tip = match &entry.original {
             Some(old) if kind == Kind::Renamed => {
                 format!("{} (renamed from {})", name(entry.uri()), name(old))
             }
-            _ => path.display().to_string(),
+            _ => crate::workspace::full_label(&path),
         };
         Some(Label {
             path,

@@ -124,6 +124,32 @@ test('code from the box runs below the cells before it, also while one of them r
   await h.stop();
 });
 
+test('a window in two editors is one window, which shows where the user was', async t => {
+  const { h, open, run, state, send } = await setup(t);
+  const { id, title, untitledUri: uri, input } = await open(undefined, 'adder');
+  await h.message();
+  const views = [id, id + ':1'];
+  send('editor', { view: views[1], selections: [], like: id });
+  h.send({ type: 'tabs', active: 1, groups: views.map((_, i) => ({ id: i + 1, active: i, indices: [i] })),
+    tabs: views.map(view => ({ id: 'notebook:' + view, notebookId: id, view, kind: 'notebook', title, uri, inputUri: input.uri,
+      viewType: 'interactive', cell: input.uri })) });
+  send('text', { handle: input.handle, text: '1+2', version: 2 });
+  const now = await state();
+  assert.deepEqual([now.text, now.visible, now.active], ['1+2', [INPUT, INPUT], INPUT]);
+  assert.deepEqual(now.tab, ['InteractiveWindowInput', NOTEBOOK, INPUT]);
+  for (const [i, view] of views.entries()) {
+    run('show', { preserveFocus: false });
+    const shown = await h.next('notebook');
+    assert.deepEqual([shown.event.op, shown.event.id], ['reveal', id]);
+    h.result(shown, { view });
+    assert.equal((await h.message()).column, i + 1);
+  }
+  // The other editor still has the window.
+  send('editorGone', { view: id });
+  assert.equal((await state()).seen.some(line => line.startsWith('close')), false);
+  await h.stop();
+});
+
 test('languages, edits and menus work in the box', async t => {
   const { h, open, run, state, send, add, output } = await setup(t);
   const { input, id } = await open(undefined, 'adder');

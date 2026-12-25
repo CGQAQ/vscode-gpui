@@ -32,6 +32,9 @@ pub(in crate::workbench) struct Place {
     top: (usize, f32),
     /// Those that aren't like new ones.
     cells: Vec<CellPlace>,
+    /// The cursors in the box of an interactive window.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    asks: Vec<(Pos, Pos)>,
 }
 
 /// The list scrolls to a cell. That stays in place while the outputs above it
@@ -43,14 +46,28 @@ pub(super) struct Going {
     until: Instant,
 }
 
-impl CellPlace {
-    fn of(index: usize, cell: &Cell, folded: bool, cx: &App) -> Self {
-        let (first, others) = document::selections(cell.editor.read(cx));
+impl Cell {
+    /// None if there is only one, at the start.
+    fn cursors(&self, cx: &App) -> Vec<(Pos, Pos)> {
+        let (first, others) = document::selections(self.editor.read(cx));
         let mut cursors = vec![first];
         cursors.extend(others);
         if cursors == [Default::default()] {
             cursors.clear();
         }
+        cursors
+    }
+
+    fn set_cursors(&mut self, cursors: &[(Pos, Pos)], cx: &mut Context<Workbench>) {
+        if let Some((first, others)) = cursors.split_first() {
+            multi_cursor::set(&self.editor, *first, others, cx);
+            self.doc.capture_selections(cx);
+        }
+    }
+}
+
+impl CellPlace {
+    fn of(index: usize, cell: &Cell, folded: bool, cx: &App) -> Self {
         let look = &cell.look;
         Self {
             index,
@@ -60,7 +77,7 @@ impl CellPlace {
             output: look.output,
             lines: look.lines,
             scrolls: look.scrolls,
-            cursors,
+            cursors: cell.cursors(cx),
         }
     }
 
@@ -89,11 +106,13 @@ impl Notebook {
             let folded = self.folded.contains(&cell.handle);
             CellPlace::of(index, cell, folded, cx)
         });
+        let asks = self.prompt.as_ref().map(|prompt| prompt.cell.cursors(cx));
         Place {
             focus: self.selection.focus,
-            typing: self.in_text,
+            typing: self.in_text && !self.asks(),
             top,
             cells: cells.filter(|cell| !cell.is_new()).collect(),
+            asks: asks.unwrap_or_default(),
         }
     }
 
@@ -107,6 +126,13 @@ impl Notebook {
         let len = self.cells.len();
         self.selection = Selection::single(place.focus, len);
         self.in_text = place.typing;
+        // The keyboard starts in the box, as it does in a new window.
+        if self.is_interactive() {
+            self.ask(true);
+        }
+        if let Some(prompt) = &mut self.prompt {
+            prompt.cell.set_cursors(&place.asks, cx);
+        }
         self.folded.clear();
         for cell in &mut self.cells {
             cell.look = look::Look::default();
@@ -126,10 +152,7 @@ impl Notebook {
             if kept.folded && cell.level.is_some() {
                 self.folded.insert(cell.handle);
             }
-            if let Some((first, others)) = kept.cursors.split_first() {
-                multi_cursor::set(&cell.editor, *first, others, cx);
-                cell.doc.capture_selections(cx);
-            }
+            cell.set_cursors(&kept.cursors, cx);
         }
         self.unfold_to(self.selection.focus);
         self.last_place = None;
@@ -195,9 +218,7 @@ impl Workbench {
         if book.arrive() {
             cx.defer_here(w, |_, _, cx| cx.notify());
         }
-        if book.can_have_twins() {
-            book.last_place = Some(book.place_now(cx));
-        }
+        book.last_place = Some(book.place_now(cx));
     }
 
     /// The place to remember of an editor that closes.
@@ -207,7 +228,7 @@ impl Workbench {
         cx: &App,
     ) -> Option<(PathBuf, Place)> {
         let book = self.tabs[ix].book()?;
-        let shows = book.can_have_twins() && book.was_drawn();
+        let shows = !book.is_interactive() && book.was_drawn();
         Some((book.path.clone().filter(|_| shows)?, book.place_now(cx)))
     }
 
@@ -229,6 +250,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let is_active = ix == self.active;
+        let to_end = self.settings.get(interactive::ALWAYS_SCROLL, "") != false;
         let fallback = self.focus.clone();
         let Some(book) = self.tabs[ix].book_mut() else {
             return;
@@ -236,9 +258,13 @@ impl Workbench {
         let selection = book.selection.clone();
         let list = book.list.as_ref().is_some_and(|list| list.is_focused(w));
         book.go_to(place, cx);
+        if book.is_interactive() && to_end {
+            book.going = None;
+            book.follow();
+        }
         if stays {
             book.selection = selection;
-            book.in_text = false;
+            book.in_text = book.asks();
             book.going = None;
             book.unfold_to(book.selection.focus);
         }
@@ -311,6 +337,7 @@ mod tests {
                 lines: Some(false),
                 ..Default::default()
             }],
+            asks: vec![Default::default()],
         };
         let text = serde_json::to_string(&place).unwrap();
         assert_eq!(serde_json::from_str::<Place>(&text).unwrap(), place);

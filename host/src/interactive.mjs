@@ -78,7 +78,7 @@ export function createInteractive({ ext, books, serializers, register, reopen, s
     return book;
   }
 
-  const ids = book => ({ notebookUri: book.uri, inputUri: book.input.uri, notebookEditorId: book.id });
+  const ids = (book, editor) => ({ notebookUri: book.uri, inputUri: book.input.uri, notebookEditorId: editor });
 
   /** Two windows can be about to open, and also one of the last time. */
   async function take(name) {
@@ -102,20 +102,18 @@ export function createInteractive({ ext, books, serializers, register, reopen, s
     const uri = resource && URI.revive(resource);
     const shown = isInteractive(uri) && at(uri);
     if (shown) {
-      await show(shown.uri, INTERACTIVE, { preserveFocus });
-      return ids(shown);
+      return ids(shown, await show(shown.uri, INTERACTIVE, { preserveFocus }));
     }
     const kept = await freeName('Interactive');
     const book = await create({ kept, name: title || undefined }).finally(() => taken.delete(kept));
     try {
       if (controllerId) await kernels().select(book, { id: controllerId });
       await followKernel(book);
-      await show(book.uri, INTERACTIVE, { position: column, preserveFocus });
+      return ids(book, await show(book.uri, INTERACTIVE, { position: column, preserveFocus }));
     } catch (error) {
       if (!book.closed) await close(book);
       throw error;
     }
-    return ids(book);
   }
 
   /** Open a window again from the file about it. */

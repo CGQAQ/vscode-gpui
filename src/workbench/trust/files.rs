@@ -148,7 +148,7 @@ fn names(files: &[PathBuf]) -> String {
     let mut lines: Vec<_> = files
         .iter()
         .take(MOST)
-        .map(|file| file.display().to_string())
+        .map(|file| workspace::full_label(file))
         .collect();
     match files.len().saturating_sub(MOST) {
         0 => {}

@@ -1167,7 +1167,7 @@ impl Workbench {
                 colors.link,
             )
             .into_any_element(),
-            Tab::Notebook(book) if book.is_repl() => icon(
+            Tab::Notebook(book) | Tab::Twin(book) if book.is_repl() => icon(
                 (self.product_icons).get("debug-line-by-line", icons::drawn('\u{ebd0}')),
                 16.,
                 colors.link,

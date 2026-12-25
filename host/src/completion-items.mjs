@@ -117,8 +117,8 @@ export function createSuggestionSources({ features, docs, providers, registry, s
   const provider = new SnippetCompletionProvider(
     { getLanguageName: languageId => languageId },
     { getSnippets: async (languageId, { path }) => (await snippetFiles(languageId, path)).filter(snippet => snippet.prefix)
-      .map(({ name, prefix, body, code = body, description, source, kind = SnippetSource.Extension }) => ({
-        name, prefix, prefixLow: prefix.toLowerCase(), codeSnippet: code, description, source, snippetSource: kind,
+      .map(({ id, name, prefix, body, code = body, description, source, kind = SnippetSource.Extension }) => ({
+        snippetIdentifier: id, name, prefix, prefixLow: prefix.toLowerCase(), codeSnippet: code, description, source, snippetSource: kind,
       })) },
     configurations,
   );
@@ -133,8 +133,8 @@ export function createSuggestionSources({ features, docs, providers, registry, s
       },
     };
     const { suggestions } = await provider.provideCompletionItems(model, position, context, token);
-    return suggestions.map(({ label, detail, insertText, range, sortText, kind, insertTextRules }) =>
-      template({ label, detail, insertText, range, sortText, kind, insertTextRules }));
+    return suggestions.map(({ label, detail, insertText, range, sortText, kind, insertTextRules, snippet }) =>
+      template({ label, detail, insertText, range, sortText, kind, insertTextRules, snippet: snippet.snippetIdentifier }));
   }
 
   // With tabCompletion set to onlySnippets, Tab inserts the snippet whose
@@ -146,10 +146,10 @@ export function createSuggestionSources({ features, docs, providers, registry, s
     const typed = selected || line.slice(0, position.character).slice(-100).match(/\S*$/)[0];
     const matching = (await snippetFiles(doc.languageId, doc.path))
       .filter(({ prefix }) => prefix && (selected ? selected === prefix : typed.endsWith(prefix)));
-    return matching.map(({ name, prefix, body, code = body, description, source }) => ({
+    return matching.map(({ id, name, prefix, body, code = body, description, source }) => ({
       source: SNIPPETS, asked: position.character, incomplete: false,
       item: template({
-        label: { label: prefix, description: name }, detail: (description || name) + ' (' + source + ')', insertText: code,
+        snippet: id, label: { label: prefix, description: name }, detail: (description || name) + ' (' + source + ')', insertText: code,
         sortText: prefix, kind: Kind.Snippet, insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
         range: { startLineNumber: position.line + 1, startColumn: position.character - (selected ? 0 : prefix.length) + 1,
           endLineNumber: position.line + 1, endColumn: position.character + 1 },

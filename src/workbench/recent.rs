@@ -74,7 +74,7 @@ impl Entry {
         let paths = self
             .paths()
             .iter()
-            .map(|p| remote::label(p))
+            .map(|p| workspace::full_label(p))
             .collect::<Vec<_>>()
             .join(" · ");
         format!("{kind} · {paths}")

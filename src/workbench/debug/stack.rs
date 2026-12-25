@@ -99,7 +99,7 @@ impl Debugger {
 
     pub(super) fn frame_text(&self, frame: &Frame) -> String {
         let source = match (&frame.path, &frame.source_name) {
-            (Some(path), _) => path.display().to_string(),
+            (Some(path), _) => crate::remote::label(path),
             (None, Some(name)) => name.clone(),
             (None, None) => return frame.name.clone(),
         };

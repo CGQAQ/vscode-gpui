@@ -66,7 +66,7 @@ pub(in crate::workbench) struct Repo {
 impl Repo {
     pub fn title(&self) -> String {
         match &self.root {
-            Some(root) => format!("{}: {}", self.label, root.display()),
+            Some(root) => format!("{}: {}", self.label, workspace::full_label(root)),
             None => self.label.clone(),
         }
     }

@@ -278,6 +278,7 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
       const { command, additionalTextEdits } = item;
       const { ok } = await request({ type: 'completionEdit', session, path, version, ...edit });
       if (!ok) return;
+      if (item.snippet) snippetFiles.use(item.snippet);
       if (additionalTextEdits?.length) {
         const count = additionalTextEdits.length;
         send({ type: 'announce', text: `Accepting '${labelOf(item)}' made ${count} additional edit${count === 1 ? '' : 's'}` });

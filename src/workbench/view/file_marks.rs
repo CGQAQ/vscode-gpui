@@ -103,7 +103,7 @@ impl Workbench {
 
     /// The path of a file, and what its marks say.
     pub(in crate::workbench) fn path_tip(&self, path: &Path) -> String {
-        self.tip_with_marks(crate::remote::label(path), path)
+        self.tip_with_marks(workspace::full_label(path), path)
     }
 
     pub(in crate::workbench) fn tip_with_marks(&self, tip: String, path: &Path) -> String {

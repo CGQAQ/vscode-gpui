@@ -147,7 +147,7 @@ impl Workbench {
                 .on_click(cx.listener(|app, _, w, cx| app.switch_trust(w, cx)));
             let parent = (self.parent_folder().filter(|_| trusted)).map(|folder| {
                 let folder = folder.to_owned();
-                let tip = format!("Trust everything in {}", folder.display());
+                let tip = format!("Trust everything in {}", workspace::full_label(&folder));
                 let button = button_base("trust-parent", "Trust Parent", cx)
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                     .tooltip_show_delay(tip_delay::delay())

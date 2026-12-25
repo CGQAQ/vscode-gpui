@@ -265,7 +265,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
 }
 
 export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, shownCells, openCell, saveNotebook, setCellLanguage, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels,
-  confirm, setFormatters, updateSetting, fileChoice, trusted, encodingOf, schemaText }) {
+  confirm, openList, setFormatters, updateSetting, fileChoice, trusted, encodingOf, schemaText }) {
   const { folders } = workspace;
   const docs = new Map();
   const quiet = createQuietDocuments({
@@ -1012,8 +1012,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   }
 
   const snippetCommands = createSnippetCommands({
-    docs: texts, languages, selections, sameSelections, snippetFiles, request, send, editEditor, setLanguage,
-    focused: () => ({ path: editorKey(active), editor: activeEditor }),
+    docs: texts, languages, selections, sameSelections, snippetFiles, open: openList, send, editEditor, setLanguage,
+    hidden: path => completions.prefixes({ path }), focused: () => ({ path: editorKey(active), editor: activeEditor }),
   });
 
   function providers(registry, doc, recursive = false) {

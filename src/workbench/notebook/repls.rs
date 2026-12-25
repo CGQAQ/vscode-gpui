@@ -103,20 +103,23 @@ impl Workbench {
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
             return;
         };
-        if !book.note_growth() || !self.reader_optimized() || !self.groups.visible(ix) {
+        if !book.note_growth() || !self.reader_optimized() {
             return;
         }
+        let shown = [Some(ix), self.other_book(ix)].into_iter().flatten();
+        let Some(ix) = { shown }.find(|ix| self.groups.visible(*ix)) else {
+            return;
+        };
         let goes = Goes::new(self.settings.get(GOES, "").as_str());
         if goes == Goes::Nowhere {
             return;
         }
-        let Tab::Notebook(book) = &self.tabs[ix] else {
+        let Some(view) = self.tabs[ix].book().map(|book| book.view.clone()) else {
             return;
         };
-        let id = book.id.clone();
         // The cell is about to be drawn and to run.
         cx.defer_here(w, move |app, w, cx| {
-            if let Some(ix) = app.notebook_by_id(&id) {
+            if let Some(ix) = app.notebook_view(&view) {
                 app.go_to_repl(ix, goes == Goes::Last, w, cx);
             }
         });

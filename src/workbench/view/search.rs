@@ -627,13 +627,8 @@ impl Workbench {
 
     /// The folder of a file, short enough to tell it from others.
     pub(super) fn folder_label(&self, path: &Path) -> Option<String> {
-        let project = &self.workspace.project;
-        let short = match project.folder(path) {
-            Some(folder) => path.strip_prefix(&folder.path).unwrap_or(path),
-            None => path,
-        };
-        let folder = short.parent()?.to_string_lossy();
-        (!folder.is_empty()).then(|| folder.into_owned())
+        let folder = self.workspace.project.label(path.parent()?);
+        (!folder.is_empty()).then_some(folder)
     }
 
     fn search_actions(

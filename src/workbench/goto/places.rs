@@ -26,7 +26,7 @@ impl Places {
 
     /// How many there are, for a screen reader.
     pub fn words(&self) -> String {
-        let path = |ix: usize| self.list[ix].path.display();
+        let path = |ix: usize| crate::remote::label(&self.list[ix].path);
         match (self.list.len(), self.files().len()) {
             (0, _) => "No results found".into(),
             (1, _) => format!("Found 1 symbol in {}", path(0)),

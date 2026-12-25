@@ -240,7 +240,7 @@ impl Menu {
                         let folder = &self.project.folders[i];
                         Row {
                             label: folder.name.clone(),
-                            detail: folder.path.display().to_string(),
+                            detail: workspace::full_label(&folder.path),
                             target: Target::Folder(i, choice.clone()),
                         }
                     })

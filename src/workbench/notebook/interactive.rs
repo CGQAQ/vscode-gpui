@@ -170,6 +170,32 @@ pub(super) struct Prompt {
     extent: Pixels,
 }
 
+impl Prompt {
+    /// The box of another editor, which starts like the one that is shown.
+    /// What ran belongs to the leader.
+    pub(super) fn twin(&self, shown: &Self, cell: Cell) -> Self {
+        Self {
+            cell,
+            asks: shown.asks,
+            scratch: self.scratch,
+            repl: self.repl,
+            grew: None,
+            past: Past::new(""),
+            backup: self.backup.clone(),
+            follows: shown.follows,
+            extent: shown.extent,
+        }
+    }
+
+    /// Swap what belongs to the editor.
+    pub(super) fn exchange(&mut self, other: &mut Self) {
+        use std::mem::swap;
+        swap(&mut self.asks, &mut other.asks);
+        swap(&mut self.follows, &mut other.follows);
+        swap(&mut self.extent, &mut other.extent);
+    }
+}
+
 impl Notebook {
     pub(in crate::workbench) fn is_interactive(&self) -> bool {
         self.prompt.is_some()
@@ -347,7 +373,8 @@ impl Notebook {
         let colors = crate::theme::palette(cx);
         let cell = &self.prompt.as_ref()?.cell;
         let settings = &app.settings;
-        let border = if self.asks() {
+        let front = app.tabs.get(app.active).and_then(Tab::book);
+        let border = if self.asks() && front.is_some_and(|book| book.view == self.view) {
             crate::theme::tint(cx, ACTIVE, colors.accent, colors.accent)
         } else {
             crate::theme::tint(cx, INACTIVE, colors.border, colors.border)
@@ -441,12 +468,12 @@ impl Notebook {
 impl Tab {
     /// Whether it is an interactive window or a REPL.
     pub(in crate::workbench) fn has_box(&self) -> bool {
-        matches!(self, Self::Notebook(book) if book.is_interactive())
+        self.book().is_some_and(Notebook::is_interactive)
     }
 
     /// Whether the host keeps all of this window for the next start.
     pub(in crate::workbench) fn is_kept(&self) -> bool {
-        matches!(self, Self::Notebook(book) if book.backup().is_some())
+        self.book().is_some_and(|book| book.backup().is_some())
     }
 
     /// Whether this window is lost when the user discards all changes.
@@ -643,6 +670,9 @@ impl Workbench {
         };
         // What ran can't be undone.
         book.history = Default::default();
+        // Other editors stay where they are, or go to the end.
+        book.aims = false;
+        let id = book.id.clone();
         let handles: Vec<_> = book.cell_handle(at).into_iter().collect();
         book.collapse_new(&handles, true, collapse.as_deref());
         book.follow();
@@ -651,6 +681,7 @@ impl Workbench {
         for event in events {
             self.send(event);
         }
+        self.window_grew(&id);
         self.run_cells(ix, handles, cx);
         self.repl_ran(ix, w, cx);
         self.title(w);
@@ -675,13 +706,39 @@ impl Workbench {
             return;
         }
         book.collapse_new(&new, false, collapse.as_deref());
-        if let Tab::Notebook(book) = &mut self.tabs[ix] {
-            book.grew(&self.settings);
-            for event in book.look_events() {
-                self.send(event);
-            }
-        }
+        let (id, events) = (book.id.clone(), book.look_events());
+        events.into_iter().for_each(|event| self.send(event));
+        self.window_grew(&id);
         self.repl_ran(ix, w, cx);
+    }
+
+    /// The last cell has more to show, in every editor of the window.
+    pub(super) fn window_grew(&mut self, id: &str) {
+        let books = self.tabs.iter_mut().filter_map(Tab::book_mut);
+        for book in books.filter(|book| book.id == id) {
+            book.grew(&self.settings);
+        }
+    }
+
+    /// The editor of a window that shows it for an extension. Only the user
+    /// makes more of them.
+    pub(super) fn box_to_show(&self, ix: usize, placement: &host::Placement) -> usize {
+        let is_it = |slot: &usize| self.own_index(*slot) == Some(ix);
+        let chosen = placement.column.filter(|&col| col >= 0 || col == -2);
+        let Some(column) = chosen else { return ix };
+        let down = self
+            .settings
+            .get("workbench.editor.openSideBySideDirection", "")
+            == "down";
+        let group = self.groups.existing_column(column, down);
+        let mut there = group
+            .into_iter()
+            .flat_map(|group| self.groups.indices(group));
+        let there = there.find(|slot| is_it(slot)).copied();
+        let mut all = (0..self.groups.len()).flat_map(|group| self.groups.indices(group));
+        there
+            .or_else(|| all.find(|slot| is_it(slot)).copied())
+            .unwrap_or(ix)
     }
 
     /// Nothing brings these windows back.
@@ -721,15 +778,25 @@ impl Workbench {
         let Tab::Notebook(book) = &self.tabs[ix] else {
             return;
         };
-        let had_keys = book.has_keys(w, cx);
+        let (had_keys, id) = (book.has_keys(w, cx), book.id.clone());
         // The page comes last, and takes the place of the notebook.
-        let page = self.add_unopened(path, unopened::Why::Notebook(None), w, cx);
+        let page = self.add_unopened(path.clone(), unopened::Why::Notebook(None), w, cx);
         if page + 1 == self.tabs.len() {
             let old = self.tabs.swap_remove(ix);
+            self.keep_place(ix, old.last_place());
             old.release_preview_images(w, cx);
             if let Tab::Notebook(book) = old {
                 self.keep_notebook(*book, w, cx);
             }
+        }
+        // The other editors wait as well.
+        let is_twin = |tab: &Tab| matches!(tab, Tab::Twin(book) if book.id == id);
+        while let Some(ix) = self.tabs.iter().position(is_twin)
+            && self.add_waiting_page(&path).is_some()
+        {
+            let old = self.tabs.swap_remove(ix);
+            self.keep_place(ix, old.last_place());
+            old.release_preview_images(w, cx);
         }
         if had_keys {
             w.focus(&self.focus, cx);
@@ -737,11 +804,8 @@ impl Workbench {
     }
 
     /// Outputs and pages of a window can get taller at any time.
-    pub(super) fn follow_cells(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(ix) = self.notebook_by_id(id) else {
-            return;
-        };
-        if self.window_mut(ix).is_some_and(Notebook::settle) {
+    pub(super) fn follow_cells(&mut self, view: &str, cx: &mut Context<Self>) {
+        if self.view_mut(view).is_some_and(Notebook::settle) {
             cx.notify();
         }
     }

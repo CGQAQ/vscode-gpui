@@ -113,7 +113,7 @@ pub(super) async fn exercise(
         }
         assert_eq!(
             app.path_tip(&one),
-            format!("{} • Two notes • Modified", one.display())
+            format!("{} • Two notes • Modified", workspace::full_label(&one))
         );
     });
     draw(cx, "file-marks-explorer");

@@ -960,27 +960,28 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   /** What the menu of an output does. The workbench has the text of an
    * output only as far as it is shown. */
-  async function outputAction(book, { handle, output, action }) {
+  async function outputAction(book, { handle, output, action, view: name }) {
     const cell = book.cells.find(cell => cell.handle === handle);
     if (!cell) return;
+    const view = editors.named(book, name).id;
     const reply = fields => fields && notify(book, 'outputData', { action, ...fields });
-    if (action === 'open') return reply({ text: outputs.whole(book, cell, output) ?? '' });
-    if (action === 'copyAll') return reply(outputs.copyAll(book, cell));
+    if (action === 'open') return reply({ text: outputs.whole(book, cell, view, output) ?? '' });
+    if (action === 'copyAll') return reply(outputs.copyAll(book, cell, view));
     const group = outputs.find(cell, output);
     if (!group) return;
-    if (action === 'copy') return reply(outputs.copy(book, group));
-    if (action === 'save') return reply(outputs.image(book, group));
-    if (action === 'preview') return reply({ part: outputs.alone(book, group, { bytes: richBudget }) });
+    if (action === 'copy') return reply(outputs.copy(book, cell, view, group));
+    if (action === 'save') return reply(outputs.image(book, cell, view, group));
+    if (action === 'preview') return reply({ part: outputs.alone(book, cell, view, group, { bytes: richBudget }) });
     if (action !== 'pick') return;
-    const { ways, current } = outputs.ways(book, group);
+    const { ways, current } = outputs.ways(book, cell, view, group);
     const result = await request({ type: 'pick', placeholder: 'Select mimetype to render for current output',
       items: ways.map((way, i) => ({ handle: i, label: way.mime, picked: way === current,
         description: way === current ? 'Currently Active' : undefined,
         detail: way.missing ? 'renderer not available' : way.name ?? 'Built-in' })) });
-    const way = ways[result.value];
-    if (!result.ok || !way || way === current || book.closed || !book.cells.includes(cell)) return;
-    outputs.prefer(book, group, way);
-    showOutputs(book, [cell], false);
+    const way = ways[result.value], now = outputs.find(cell, group.id);
+    if (!result.ok || !way || way === current || book.closed || !book.cells.includes(cell) || !now) return;
+    if (!book.editors.has(view)) return;
+    notify(book, 'presented', { view, handle, part: outputs.pick(book, cell, view, now, way, { bytes: richBudget }) });
   }
 
   async function saveOrder() {
@@ -1091,7 +1092,9 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         case 'select':
           return acceptSelections(book, Array.isArray(event.selections)
             ? selection(book, event.selections) : single(book, event.index ?? 0), editors.named(book, event.view));
-        case 'editor': return editors.opened(book, event);
+        case 'editor':
+          outputs.copyLooks(book, event.view, event.like);
+          return editors.opened(book, event);
         case 'editorGone': return editors.left(book, event.view);
         case 'text': return (event.handle === book.input?.handle ? interactive.edit : edit)(book, event);
         case 'clean': return !book.lasting && !book.saving && book.revision === event.revision && cleaned(book);

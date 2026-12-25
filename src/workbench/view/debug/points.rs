@@ -187,19 +187,18 @@ impl Workbench {
                 continue;
             };
             let (marker, tone) = point.mark(self.debug.is_inactive);
-            let relative = |path: &Path| self.workspace.project.relative(path);
             // The row above has the name of the file.
             let (title, folder) = match self.debug.is_tree {
                 true => (self.point_text(point, cx), String::new()),
                 false => {
-                    let folder = relative(&point.path);
-                    let folder = folder.parent().unwrap_or(Path::new(""));
-                    (name(&point.path), folder.display().to_string())
+                    let folder = point.path.parent();
+                    let folder = folder.map(|folder| self.workspace.project.label(folder));
+                    (name(&point.path), folder.unwrap_or_default())
                 }
             };
             let words = self.point_words(point);
             let summary = words.summary();
-            let tip = words.tip(self.debug.is_inactive, &point.path.display().to_string());
+            let tip = words.tip(self.debug.is_inactive, &workspace::full_label(&point.path));
             let mode = self.debug.mode_label(point.mode.as_deref());
             let place = place_words(point.line, point.column);
             let spoken = match self.debug.is_tree {

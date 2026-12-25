@@ -299,7 +299,7 @@ impl Workbench {
                     let at = position(place.line, place.character);
                     let tooltip = format!(
                         "{} {at}\n{}",
-                        crate::remote::label(&place.path),
+                        self.workspace.project.label(&place.path),
                         place.message
                     );
                     let line =
@@ -416,7 +416,7 @@ impl Workbench {
                     .child(directory),
             )
             .child(count_badge(count as u64, colors));
-        (line, format!("{} · {count}", crate::remote::label(path)))
+        (line, format!("{} · {count}", workspace::full_label(path)))
     }
 
     fn problem_arrow(&self, open: bool, colors: theme::Palette) -> gpui::Svg {
@@ -635,7 +635,7 @@ impl Workbench {
         let at = position(problem.line, problem.character);
         let tooltip = format!(
             "{} {at}\n{}",
-            crate::remote::label(&problem.path),
+            workspace::full_label(&problem.path),
             problem.message
         );
         (line, tooltip)

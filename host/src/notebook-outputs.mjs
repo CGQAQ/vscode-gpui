@@ -81,8 +81,17 @@ export function clip(text, most) {
   return { text: (head + '\n...\n' + tail).toWellFormed(), cut: true };
 }
 
+/** The ways to show an output, with the wanted one first. */
+function putFirst(ways, wanted) {
+  const index = wanted ? ways.findIndex(({ mime, id }) => mime === wanted.mime && id === wanted.id) : -1;
+  return index > 0 ? [ways[index], ...ways.toSpliced(index, 1)] : ways;
+}
+
 export function createOutputs({ renderers, displayOrder }) {
   let order = new MimeTypeDisplayOrder(displayOrder());
+  // How editors show the outputs of a cell since it was drawn: all of them,
+  // and those where the user has chosen another way.
+  const looks = new WeakMap();
 
   /** Every way to show an output, best first. */
   function choices(book, { items, stream }) {
@@ -94,25 +103,32 @@ export function createOutputs({ renderers, displayOrder }) {
     return [...found.filter(way => !way.missing), ...found.filter(way => way.missing)];
   }
 
-  function pickFirst(book, group, ways) {
-    const picked = book.picks.get(group.id);
-    const index = picked ? ways.findIndex(({ mime, id }) => mime === picked.mime && id === picked.id) : -1;
-    return index > 0 ? [ways[index], ...ways.toSpliced(index, 1)] : ways;
+  function lookOf(cell) {
+    if (!looks.has(cell)) looks.set(cell, { all: new Map(), apart: new Map() });
+    return looks.get(cell);
   }
+
+  /** The way in which an editor shows an output, and its token if it is a page. */
+  function lookIn(cell, view, { id }) {
+    const { all, apart } = lookOf(cell);
+    return apart.get(view)?.get(id) ?? all.get(id);
+  }
+
+  const best = (book, group) => putFirst(choices(book, group), book.picks.get(group.id));
+  const waysIn = (book, cell, view, group) => putFirst(best(book, group), lookIn(cell, view, group)?.way);
 
   function fallback({ items }) {
     const plain = items.find(item => item.mime === 'text/plain') ?? items.find(item => item.mime.startsWith('text/x-'));
     return plain ? decode(plain) : '[' + items[0].mime.slice(0, 96) + ']';
   }
 
-  function show(book, handle, group, budget) {
+  function show(book, handle, group, budget, ways) {
     const { id, output, items, stream } = group;
-    const ways = choices(book, group);
     const part = { id };
     if (ways.length > 1) part.choices = ways.length;
     if (typeof output.metadata?.scrollable === 'boolean') part.scrolls = output.metadata.scrollable;
     if (stream) return { ...part, text: items.map(decode).join('') };
-    for (const way of pickFirst(book, group, ways)) {
+    for (const way of ways) {
       const item = items.find(({ mime }) => mime === way.mime);
       const size = item.valueBytes.byteLength;
       if (way.missing) {
@@ -143,8 +159,11 @@ export function createOutputs({ renderers, displayOrder }) {
     const all = groups(cell);
     const parts = [];
     let room = maxCell;
+    looks.delete(cell);
     for (const group of all.slice(0, maxOutputs)) {
-      const part = show(book, cell.handle, group, budget);
+      const ways = best(book, group);
+      const part = show(book, cell.handle, group, budget, ways);
+      lookOf(cell).all.set(group.id, { way: ways[0], token: part.renderer?.token });
       Object.assign(part, clip(part.text, Math.max(1024, Math.min(room, maxText))));
       room -= part.text.length;
       parts.push(part);
@@ -169,10 +188,6 @@ export function createOutputs({ renderers, displayOrder }) {
   /** The output that a command is for, or the first one of the cell. */
   const find = (cell, id) => groups(cell).find(group => id === undefined || group.id === id);
 
-  function shown(book, group) {
-    return pickFirst(book, group, choices(book, group))[0];
-  }
-
   function itemText(item, whole) {
     let data = bytes(item);
     const cut = !whole && data.length > maxCopy;
@@ -186,9 +201,9 @@ export function createOutputs({ renderers, displayOrder }) {
     return text.trim();
   }
 
-  function textOf(book, group, whole = false) {
+  function textOf(book, cell, view, group, whole = false) {
     if (group.stream) return group.items.map(decode).join('').trim();
-    const { mime } = shown(book, group);
+    const [{ mime }] = waysIn(book, cell, view, group);
     const item = group.items.find(item => item.mime === mime && copied.includes(mime))
       ?? group.items.find(item => copied.includes(item.mime));
     return item && itemText(item, whole);
@@ -206,47 +221,63 @@ export function createOutputs({ renderers, displayOrder }) {
     order: () => order.toArray(),
 
     /** Copying a picture copies the picture. */
-    copy(book, group) {
-      const { mime } = group.stream ? {} : shown(book, group);
+    copy(book, cell, view, group) {
+      const { mime } = group.stream ? {} : waysIn(book, cell, view, group)[0];
       if (mime === 'image/png' || mime === 'image/jpeg') {
         return { mime, data: base64(group.items.find(item => item.mime === mime)) };
       }
-      const text = textOf(book, group);
+      const text = textOf(book, cell, view, group);
       return text === undefined ? undefined : { text };
     },
     /** What selecting all outputs of a cell copies. */
-    copyAll(book, cell) {
+    copyAll(book, cell, view) {
       const all = groups(cell);
-      if (all.length < 2) return all.length ? this.copy(book, all[0]) : undefined;
-      return { text: all.map(group => textOf(book, group)).filter(text => text !== undefined).join('\n') };
+      if (all.length < 2) return all.length ? this.copy(book, cell, view, all[0]) : undefined;
+      return { text: all.map(group => textOf(book, cell, view, group)).filter(text => text !== undefined).join('\n') };
     },
     /** One output for an editor of its own. There is one such editor. */
-    alone(book, group, budget) {
+    alone(book, cell, view, group, budget) {
       renderers.clear(book, ALONE);
-      const part = show(book, ALONE, group, budget);
+      const part = show(book, ALONE, group, budget, waysIn(book, cell, view, group));
       return Object.assign(part, clip(part.text, maxText));
     },
     /** All outputs of a cell, or one of them, as a file. */
-    whole(book, cell, id) {
+    whole(book, cell, view, id) {
       const wanted = id === undefined ? groups(cell) : [find(cell, id)].filter(Boolean);
-      const texts = wanted.map(group => textOf(book, group, true)).filter(text => text !== undefined);
+      const texts = wanted.map(group => textOf(book, cell, view, group, true)).filter(text => text !== undefined);
       if (texts.length < 2) return texts[0];
       return texts.map((text, i) => `Cell output ${i + 1} of ${texts.length}\n${text}`).join('\n');
     },
-    image(book, group) {
-      const { mime } = shown(book, group);
+    image(book, cell, view, group) {
+      const [{ mime }] = waysIn(book, cell, view, group);
       if (!mime.startsWith('image/')) return;
       return { name: 'image.' + (endings[mime] ?? 'png'), data: base64(group.items.find(item => item.mime === mime)) };
     },
-    ways(book, group) {
+    ways(book, cell, view, group) {
       const ways = choices(book, group);
-      return { ways, current: pickFirst(book, group, ways)[0] };
+      const [{ mime, id }] = waysIn(book, cell, view, group);
+      return { ways, current: ways.find(way => way.mime === mime && way.id === id) };
     },
-    /** Outputs of this kind are shown the same way from now on. */
-    prefer(book, group, way) {
+    /** Outputs of this kind are shown the same way from now on. Until they
+     * change, only the editor of the user shows this one differently. */
+    pick(book, cell, view, group, way, budget) {
       book.picks.set(group.id, way);
       order.prioritize(way.mime, choices(book, group).map(({ mime }) => mime));
       renderers.prefer(book, way);
+      const { apart } = lookOf(cell), last = lookIn(cell, view, group)?.token;
+      const part = show(book, cell.handle, group, budget, best(book, group));
+      if (!apart.has(view)) apart.set(view, new Map());
+      apart.get(view).set(group.id, { way, token: part.renderer?.token });
+      const used = [...book.editors.keys()].some(id => lookIn(cell, id, group)?.token === last);
+      if (last && !used) book.renderers.delete(last);
+      return Object.assign(part, clip(part.text, maxText));
+    },
+    /** A new editor shows outputs like the one next to it. */
+    copyLooks({ cells }, view, from) {
+      for (const cell of cells) {
+        const found = looks.get(cell)?.apart;
+        if (found?.has(from)) found.set(view, new Map(found.get(from)));
+      }
     },
   };
 }

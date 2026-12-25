@@ -154,7 +154,7 @@ impl Workbench {
     pub(super) fn line_place(&self, place: &Place, cx: &mut Context<Self>) -> Stateful<Div> {
         let surface = theme::palette(cx).panel;
         let whole = match &place.path {
-            Some(path) => path.display().to_string(),
+            Some(path) => workspace::full_label(path),
             None => place.name.clone(),
         };
         let tip = format!("{whole}:{}", place.line);

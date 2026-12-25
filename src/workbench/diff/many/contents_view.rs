@@ -173,7 +173,7 @@ impl Workbench {
                     .child(
                         (div().min_w_0().truncate()).child(self.found_text(at.0, &row.names, cx)),
                     );
-                self.tip(line, at, path.display().to_string(), cx)
+                self.tip(line, at, crate::workspace::full_label(path), cx)
             }
             Place::File(_) => {
                 let label = self.contents_label(page, row, cx)?;

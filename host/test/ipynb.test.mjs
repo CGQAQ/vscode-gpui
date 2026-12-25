@@ -115,14 +115,16 @@ test('outputs show their best form, and the text of printed pieces is one', asyn
   assert.equal((await ask('copy', parts[2].id)).text, '<b>frame</b>');
   assert.match((await ask('open')).text, /^Cell output 1 of 6\n.*green/);
 
-  // The choice counts for this output, and for others of its kind.
+  // The choice counts for this output here, and for others of its kind that come later.
   send('output', { handle: 0, action: 'pick', output: parts[2].id });
   const pick = await h.next('pick');
   assert.deepEqual(pick.items.map(item => [item.label, item.description, item.picked]),
     [['text/html', 'Currently Active', true], ['text/plain', undefined, false]]);
   h.result(pick, 1);
-  const { previews } = await until('output');
-  assert.deepEqual([previews[2].mime, previews[2].text, previews[2].renderer], ['text/plain', 'frame', undefined]);
+  const { view, handle, part } = await until('presented');
+  assert.deepEqual([view, handle, part.id], [book.id, 0, parts[2].id]);
+  assert.deepEqual([part.mime, part.text, part.renderer], ['text/plain', 'frame', undefined]);
+  assert.equal((await ask('copy', parts[2].id)).text, 'frame');
   h.send({ type: 'notebook', op: 'saveOrder' });
   h.result(await h.next('pick'), 1);
   const settings = join(p.root, '.vscode', 'settings.json');

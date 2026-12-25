@@ -633,7 +633,7 @@ impl Workbench {
             return;
         };
         let mut event = json!({"type":"notebook", "op":"output", "id":book.id,
-            "handle":cell.handle, "action":action});
+            "view":book.view, "handle":cell.handle, "action":action});
         if !part.id.is_empty() {
             event["output"] = json!(part.id);
         }

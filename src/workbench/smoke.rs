@@ -696,6 +696,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_editors_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_WINDOWS_PROBE").is_some() {
+        let launch = notebook_windows_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_LOOK_PROBE").is_some() {
         let launch = notebook_look_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2795,6 +2799,8 @@ mod notebook_undo_probe;
 #[cfg(feature = "smoke")]
 #[path = "smoke/notebook_variables.rs"]
 mod notebook_variables_probe;
+#[path = "smoke/notebook_windows.rs"]
+mod notebook_windows_probe;
 #[path = "smoke/notifications.rs"]
 mod notifications_probe;
 #[path = "smoke/npm_scripts.rs"]
@@ -3995,6 +4001,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_EDITORS_PROBE").is_some() {
         notebook_editors_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_WINDOWS_PROBE").is_some() {
+        notebook_windows_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_LOOK_PROBE").is_some() {

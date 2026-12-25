@@ -33,7 +33,11 @@ Use `include` and `exclude` to offer a snippet only in files with certain names,
 
 ## Insert a snippet
 
-Run **Snippets: Insert Snippet** to see all snippets for the file. Your own come first, then those of the folder and of extensions. You can search for the prefix, the name or the description.
+Run **Snippets: Insert Snippet** to see all snippets for the file. Your own come first, then those of the folder and of extensions. In each of these parts, the ones that you used last are at the top. You can search for the prefix, the name or the description.
+
+### Hide snippets of extensions
+
+Do you never use a snippet of an extension? Point at it in this list and click **Hide from IntelliSense** at the end of the row. From then on it is not in the suggestions any more, and neither **Tab** nor **Quick Fix** offers it. It stays in the list, so you can still insert it there. **Show in IntelliSense** brings it back. If a snippet has several prefixes, this counts for all of them. Each [profile](profiles.md) remembers it for itself.
 
 ### Go through the fields
 

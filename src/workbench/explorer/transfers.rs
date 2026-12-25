@@ -59,7 +59,7 @@ impl Review {
             add(
                 0,
                 &format!("{verb} {}{suffix}", plural(count, "item", "items")),
-                &plan.folder().display().to_string(),
+                &workspace::full_label(plan.folder()),
             );
         }
         add(1, "Cancel", "Leave all files unchanged");

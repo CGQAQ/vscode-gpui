@@ -342,6 +342,12 @@ pub enum Action {
         #[serde(flatten)]
         last: LastRun,
     },
+    /// One output looks different in one editor.
+    Presented {
+        view: String,
+        handle: u64,
+        part: Box<Preview>,
+    },
     /// An output for the clipboard, an editor or a file.
     OutputData {
         action: String,

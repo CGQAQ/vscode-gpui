@@ -409,7 +409,7 @@ impl Workbench {
         let new = matches!(&self.tabs[ix], Tab::Doc(doc) if existing.is_none() || doc.preloaded);
         let opens = |tab: &Tab| match tab {
             Tab::Doc(_) | Tab::Custom(_) => tab.doc().is_some_and(|doc| !doc.preloaded),
-            Tab::Notebook(book) => book.can_have_twins(),
+            Tab::Notebook(book) => !book.is_interactive(),
             _ => false,
         };
         if existing.is_some()

@@ -321,7 +321,7 @@ impl Workbench {
                 model: 0,
                 uri,
                 title,
-                resource_label: Some(path.display().to_string()),
+                resource_label: Some(workspace::full_label(path)),
                 description: None,
             },
             language_id: document::language(path).to_owned(),

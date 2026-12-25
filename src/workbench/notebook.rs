@@ -852,7 +852,7 @@ impl Workbench {
                 self.record_recent(recent::Entry::File(path.clone()), cx);
                 if replace.is_none() {
                     self.send(json!({"type":"notebook","op":"close","id":id}));
-                    self.message("warn", format!("Saved a copy at {}. The original editor was kept because the notebook or destination changed.",path.display()),cx);
+                    self.message("warn", format!("Saved a copy at {}. The original editor was kept because the notebook or destination changed.",workspace::full_label(path)),cx);
                     return;
                 }
                 others = self.leave_source(&source.id, window, cx);
@@ -1080,9 +1080,6 @@ impl Workbench {
                         book.last_failed = Some(handle);
                     }
                     let is_last = book.cells.last().is_some_and(|cell| cell.handle == handle);
-                    if is_last && !preserve_preview {
-                        book.grew(&self.settings);
-                    }
                     if dirty {
                         book.changed_for_good();
                     }
@@ -1096,6 +1093,17 @@ impl Workbench {
                     if let Some(text) = read {
                         self.read_output(text, cx);
                     }
+                    if is_last && !preserve_preview {
+                        self.window_grew(&id);
+                    }
+                }
+            }
+            Action::Presented { view, handle, part } => {
+                let budget = book.budget.clone();
+                let book = self.view_mut(&view);
+                let mut cells = book.into_iter().flat_map(|book| &mut book.cells);
+                if let Some(cell) = cells.find(|cell| cell.handle == handle) {
+                    cell.present(*part, view, budget, cx);
                 }
             }
             Action::OutputData {

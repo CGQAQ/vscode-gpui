@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
@@ -157,5 +157,58 @@ test('an output has a page in each editor, and messages know which one', async t
   send('rendererMessage', other, 'gone');
   send('rendererMessage', id, 'stays');
   assert.equal((await h.next('notebook')).event.message.echo, 'stays');
+  await h.stop();
+});
+
+test('another form of an output only shows in the editor where it was chosen', async t => {
+  const p = project(t);
+  const h = await launch(t, p, examples, resolve('test/notebook-renderer-fixture'));
+  const path = join(p.root, 'forms.gpnb');
+  const item = (mime, text) => ({ mime, base64: Buffer.from(text).toString('base64') });
+  const output = [item('application/vnd.test.chart', '{"title":"a","value":1}'), item('text/markdown', '**bold**'), item('text/plain', 'plain')];
+  writeFileSync(path, JSON.stringify({ cells: [{ language: 'plaintext', text: 'a', outputs: [output] }] }));
+  h.send({ type: 'notebook', op: 'open', path });
+  const { event: { id, cells: [cell] } } = await h.next('notebook');
+  const [{ id: name, choices, mime, renderer }] = cell.previews;
+  assert.deepEqual([choices, mime], [3, 'application/vnd.test.chart']);
+  const left = id, right = id + ':1', third = id + ':2';
+  const send = (op, view, data) => h.send({ type: 'notebook', op, id, view, ...data });
+  const open = (view, like) => send('editor', view, { selections: ranges(0), like });
+  const act = (view, action) => send('output', view, { handle: 0, action, output: name });
+  const copy = async view => {
+    act(view, 'copy');
+    return (await h.next('notebook')).event.text;
+  };
+  /** Choose a form, and tell which one was active before. */
+  const pick = async (view, label) => {
+    act(view, 'pick');
+    const menu = await h.next('pick');
+    h.result(menu, menu.items.find(item => item.label === label).handle);
+    const { event } = await h.next('notebook');
+    assert.deepEqual([event.op, event.view, event.handle, event.part.id], ['presented', view, 0, name]);
+    return [menu.items.filter(item => item.picked).map(item => item.label), event.part];
+  };
+  open(right, left);
+  let [before, part] = await pick(right, 'text/plain');
+  assert.deepEqual([before, part.mime, part.text, part.choices], [[mime], 'text/plain', 'plain', 3]);
+  assert.equal(part.renderer, undefined);
+  [before, part] = await pick(left, 'text/markdown');
+  assert.deepEqual([before, part.mime, part.data], [[mime], 'text/markdown', output[1].base64]);
+  // Nobody shows the page any more.
+  send('rendererReady', left, { token: renderer.token, rendererId: 'test.chart' });
+  send('rendererMessage', left, { token: renderer.token, rendererId: 'test.chart', message: 'gone' });
+  // A new editor looks like the one that it comes from.
+  open(third, right);
+  assert.deepEqual([await copy(left), await copy(right), await copy(third)], ['**bold**', 'plain', 'plain']);
+  [before] = await pick(third, mime);
+  assert.deepEqual(before, ['text/plain']);
+
+  // When the output is drawn again, all editors show what was chosen last.
+  mkdirSync(join(p.dir, 'state'), { recursive: true });
+  writeFileSync(join(p.dir, 'state', 'settings.json'), JSON.stringify({ 'notebook.displayOrder': ['text/latex'] }));
+  let event;
+  do ({ event } = await h.next('notebook')); while (event.op !== 'output');
+  assert.equal(event.previews[0].mime, mime);
+  assert.deepEqual([await copy(left), await copy(right), await copy(third)], Array(3).fill('**bold**'));
   await h.stop();
 });

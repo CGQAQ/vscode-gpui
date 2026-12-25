@@ -37,7 +37,8 @@ function contributions(extensions) {
       // Multiple language declarations can share a single file and read promise.
       if (!files.has(path)) {
         if (files.size >= 256) continue;
-        files.set(path, { root, parts, path, source, languages: new Set() });
+        const id = [ext.identifier?.value ?? ext.name, ...parts].join('/');
+        files.set(path, { id, root, parts, path, source, languages: new Set() });
       }
       const file = files.get(path);
       if (language) file.languages.add(language);
@@ -103,7 +104,7 @@ function collect(file, data, budget) {
       if (!budget.count || size > budget.output) continue;
       budget.output -= size;
       budget.count--;
-      items.push({ scopes, include, exclude, snippet: { name, prefix, body, description, source: file.source,
+      items.push({ scopes, include, exclude, snippet: { id: file.id + '/' + name, name, prefix, body, description, source: file.source,
         ...(code !== body && { code }),
         ...(file.kind && { kind: file.kind }), ...(entry.isFileTemplate && { isFileTemplate: true }) } });
     }
@@ -124,15 +125,17 @@ const rank = ({ kind = SnippetSource.Extension }) => kind;
 /**
  * Finds the snippets for a language. `own` names the folder of the user's
  * snippets and the folders of the workspace. `bundled` has those of VS Code.
+ * `memory` knows those that somebody hid, and those used last.
  */
-export function createSnippetFiles(extensions, own, bundled = []) {
-  const contributed = [...bundled.map(item => ({ ...item, languages: new Set(item.languages) })),
+export function createSnippetFiles(extensions, own, bundled = [], memory) {
+  const contributed = [...bundled.map(item => ({ ...item, id: item.source + '/' + item.languages, languages: new Set(item.languages) })),
     ...contributions(extensions).values()];
   const budget = allowance();
   const ownFiles = own && createOwnSnippets(own, file => load(file, allowance()));
 
   // The snippets that fit a file, of all languages or those that `accepts`.
-  async function find(path, accepts, visit) {
+  async function find(path, accepts, visit, { all = false, recent = true } = {}) {
+    const { hidden, used } = memory?.read() ?? { hidden: [], used: [] };
     const filename = basename(path);
     const matchesFile = pattern => match(pattern, pattern.includes('/') ? path : filename, { ignoreCase: true });
     const result = [];
@@ -143,20 +146,26 @@ export function createSnippetFiles(extensions, own, bundled = []) {
       for (const { scopes, include, exclude, snippet } of await file.loaded) {
         if (scopes.length && !accepts(scopes)) continue;
         if (exclude.some(matchesFile) || (include.length && !include.some(matchesFile))) continue;
-        result.push(...visit(snippet, file.global ? scopes : [...file.languages]));
+        const isHidden = hidden.includes(snippet.id);
+        if (isHidden && !all) continue;
+        result.push(...visit(isHidden ? { ...snippet, hidden: true } : snippet, file.global ? scopes : [...file.languages]));
       }
     }
-    return result.sort((a, b) => rank(a) - rank(b) || order(a.source, b.source) || order(a.name, b.name));
+    const last = ({ id }) => recent ? used.indexOf(id) : -1;
+    return result.sort((a, b) => last(b) - last(a) || rank(a) - rank(b) || order(a.source, b.source) || order(a.name, b.name));
   }
 
-  async function get(languageId, path = '') {
+  // Those used last come first. `all` also asks for hidden ones.
+  async function get(languageId, path = '', { all } = {}) {
     if (!valid(languageId, 128) || !languageId) return [];
-    return find(path, languages => matches(languages, languageId), snippet => [{ ...snippet }]);
+    return find(path, languages => matches(languages, languageId), snippet => [{ ...snippet }], { all });
   }
+  get.hide = (id, on) => memory?.hide(id, on);
+  get.use = id => memory?.use(id);
   // What a file can start with, once for each language of a snippet.
   get.templates = async (path = '') => {
     const all = await find(path, () => true, (snippet, languages) => !snippet.isFileTemplate ? []
-      : (languages.length ? languages : ['']).map(language => ({ ...snippet, language })));
+      : (languages.length ? languages : ['']).map(language => ({ ...snippet, language })), { recent: false });
     return all.sort((a, b) => order(a.language, b.language));
   };
   return get;

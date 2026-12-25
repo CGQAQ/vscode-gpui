@@ -264,7 +264,11 @@ pub(super) async fn exercise(
             .is_some_and(|peek| peek.places.list.len() == 3)
     });
     let found = row(cx, "reader-peek", "Places", "start, main.steps, line 1");
-    found.find("Button", "main.steps, References (3)");
+    let place = view.read_with(cx, |app, _| {
+        workspace::full_label(&app.workspace.project.folders[0].path)
+    });
+    let title = format!("main.steps, {place}, References (3)");
+    found.find("Button", &title);
     found.find("TreeItem", "main.steps, 2 places");
     press(cx, &["escape", "escape"]);
     ask!(

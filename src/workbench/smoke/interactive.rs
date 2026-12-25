@@ -349,7 +349,7 @@ pub(super) async fn exercise(
         .is_some_and(|book| book.is_interactive()));
     again.read_with(cx, |app, cx| {
         assert_eq!(app.tabs[app.active].title(), "Numbers");
-        assert_eq!(cells(app), ["> code 1+2", "  code 123"]);
+        assert_eq!(cells(app), ["  code 1+2", "> code 123"]);
         assert_eq!(printed(app), ["text: sum 3", "text: sum 123"]);
         assert_eq!(written(app, cx).replace('|', ""), "98");
         assert!(!app.awaits_notebooks());

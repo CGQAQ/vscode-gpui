@@ -32,7 +32,7 @@ impl Entry {
             .former()
             .iter()
             .filter(|path| *path != &self.path)
-            .map(|path| project.relative(path).display().to_string())
+            .map(|path| project.label(path))
             .collect::<Vec<_>>();
         if names.is_empty() {
             String::new()
@@ -124,7 +124,7 @@ impl Store {
                     time,
                     event,
                     name: None,
-                    note: Some(from.display().to_string()),
+                    note: Some(crate::workspace::full_label(from)),
                     ..row
                 },
             );

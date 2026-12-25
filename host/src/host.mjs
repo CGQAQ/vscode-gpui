@@ -87,6 +87,8 @@ import { createDocuments, filePath } from './documents.mjs';
 import { createResourceLabels } from './resource-labels.mjs';
 import { transformPlaceholders } from './snippet-transforms.mjs';
 import { createSnippetFiles } from './snippet-files.mjs';
+import { createSnippetMemory } from './snippet-memory.mjs';
+import { sharedState } from './extension-storage.mjs';
 import { createPageMenus } from './page-menus.mjs';
 import languageSnippets from './language-snippets.json' with { type: 'json' };
 import { associate } from './modes.mjs';
@@ -223,7 +225,7 @@ const profiler = createProfiler({ extensions: init.extensions.allExtensions, sen
   folder: URI.revive(init.logsLocation).fsPath });
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions, {
   home: process.env.CODE_GPUI_USER_SNIPPETS || join(dataDir, 'snippets'), folders: () => mode.trusted ? init.workspace.folders.map(folder => folder.uri.fsPath) : [],
-}, languageSnippets);
+}, languageSnippets, createSnippetMemory(join(sharedState(dataDir, process.env.CODE_GPUI_USER_STATE), 'snippets.json')));
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send, language => lookup.changed(language));
 const lookup = createLanguageLookup(syntax, ext.ExtHostLanguageFeatures);
@@ -238,6 +240,7 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
   saveAsPrompt: target => ui.saveAsPrompt(target),
   confirm: (...args) => ui.modalMessage(...args),
   setFormatters: values => menus.setFormatters(values),
+  openList: (...args) => ui.open(...args),
   updateSetting: settings.service.$updateConfigurationOption,
   encodingOf: (...args) => encodings.read(...args), schemaText: name => schemas.text(name),
   openLink: (uri, beside, token) => uri.scheme === 'mailto' ? ui.openExternal(uri, encodeURI(uri.toString(true)), true)

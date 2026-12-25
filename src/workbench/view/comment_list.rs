@@ -199,7 +199,7 @@ impl Workbench {
             .and_then(Path::parent)
             .map(|folder| self.workspace.project.label(folder));
         let tip = match &thread.path {
-            Some(path) => crate::remote::label(path),
+            Some(path) => workspace::full_label(path),
             None => thread.uri.clone(),
         };
         let glyph = if open {

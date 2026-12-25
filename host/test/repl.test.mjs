@@ -115,6 +115,20 @@ test('an extension runs code above the box, and what is in it', async t => {
   await h.stop();
 });
 
+test('extensions know every editor of a REPL as one', async t => {
+  const { h, open, state, send } = await setup(t);
+  const { id, title, untitledUri: uri, viewType, input } = await open('Sum REPL');
+  await h.message();
+  const views = [id, id + ':1'];
+  send('editor', { view: views[1], selections: [], like: id });
+  h.send({ type: 'tabs', active: 1, groups: views.map((_, i) => ({ id: i + 1, active: i, indices: [i] })),
+    tabs: views.map(view => ({ id: 'notebook:' + view, notebookId: id, view, kind: 'notebook', title, uri, viewType, cell: input.uri })) });
+  const { editor, visible, active } = await state();
+  assert.deepEqual([editor, visible], [{ appendIndex: 0 }, ['', '']]);
+  assert.match(active, /^vscode-notebook-cell:/);
+  await h.stop();
+});
+
 test('a REPL comes back after a restart, and leaves nothing when it closes', async t => {
   const first = await setup(t);
   const { input } = await first.open('Sums');

@@ -100,13 +100,8 @@ impl Cell {
 }
 
 impl Notebook {
-    /// Interactive windows and REPLs have one editor.
-    pub(in crate::workbench) fn can_have_twins(&self) -> bool {
-        !self.is_interactive()
-    }
-
     pub(in crate::workbench) fn has_editor(&self, editor: &Entity<EditorState>) -> bool {
-        self.cells.iter().any(|cell| cell.editor == *editor)
+        self.faces().any(|cell| cell.editor == *editor)
     }
 
     fn has_cells_of(&self, other: &Self) -> bool {
@@ -147,10 +142,10 @@ impl Notebook {
                 true => own.selection.clone(),
                 false => self.selection.remap(&before, order),
             };
-            self.in_text &= old == self.cell_handle(self.selection.focus);
+            self.in_text &= self.asks() || old == self.cell_handle(self.selection.focus);
         }
         self.outline.follow(&own.outline);
-        let cells = self.cells.iter_mut().zip(&own.cells);
+        let cells = self.faces_mut().zip(own.faces());
         let changes = cells
             .filter_map(|(cell, own)| cell.follow(own, cx))
             .collect();
@@ -160,10 +155,10 @@ impl Notebook {
         changes
     }
 
-    /// What the host learns about a new editor.
-    fn arrival_events(&mut self) -> Vec<Value> {
+    /// What the host learns about a new editor, which starts like another one.
+    fn arrival_events(&mut self, like: &str) -> Vec<Value> {
         let editor = json!({"type":"notebook", "op":"editor", "id":self.id, "view":self.view,
-            "selections":self.selection.ranges});
+            "selections":self.selection.ranges, "like":like});
         std::iter::once(editor).chain(self.look_events()).collect()
     }
 
@@ -187,7 +182,10 @@ impl Notebook {
         swap(&mut self.viewport, &mut twin.viewport);
         swap(&mut self.clock, &mut twin.clock);
         swap(&mut self.outline.pointed, &mut twin.outline.pointed);
-        for (cell, other) in self.cells.iter_mut().zip(&mut twin.cells) {
+        if let (Some(prompt), Some(other)) = (&mut self.prompt, &mut twin.prompt) {
+            prompt.exchange(other);
+        }
+        for (cell, other) in self.faces_mut().zip(twin.faces_mut()) {
             swap(&mut cell.look, &mut other.look);
             swap(&mut cell.told, &mut other.told);
             swap(&mut cell.formatted, &mut other.formatted);
@@ -198,11 +196,10 @@ impl Notebook {
 
     /// Whether a press here is on the text of a cell.
     fn has_text_at(&self, at: Point<Pixels>, cx: &App) -> bool {
-        self.scroll.bounds().contains(&at)
-            && self
-                .cells
-                .iter()
-                .any(|cell| cell.shows_text() && cell.editor.read(cx).input_bounds().contains(&at))
+        let is_at =
+            |cell: &Cell| cell.shows_text() && cell.editor.read(cx).input_bounds().contains(&at);
+        let in_list = self.scroll.bounds().contains(&at) && self.cells.iter().any(is_at);
+        in_list || self.prompt.iter().any(|prompt| is_at(&prompt.cell))
     }
 }
 
@@ -234,7 +231,7 @@ impl Workbench {
             Tab::Twin(book) => Some(book),
             _ => None,
         });
-        let cells = twins.flat_map(|book| &book.cells);
+        let cells = twins.flat_map(|book| book.faces());
         cells.filter_map(|cell| Some((&cell.source.as_ref()?.editor, &cell.doc)))
     }
 
@@ -328,7 +325,6 @@ impl Workbench {
             _focus: focus,
         };
         cell.set_text(doc.text.clone());
-        preview::follow_all(&mut cell.rendered, &own.rendered);
         cell
     }
 
@@ -345,7 +341,7 @@ impl Workbench {
             unreachable!("only notebooks have twins")
         };
         let mut twin = self.make_twin(own, shown, w, cx);
-        twin.arrival_events()
+        twin.arrival_events(&shown.view)
             .into_iter()
             .for_each(|event| self.send(event));
         self.tabs.push(Tab::Twin(Box::new(twin)));
@@ -362,8 +358,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Notebook {
         let cells = own.cells.iter().zip(&shown.cells);
+        let same = own.id == shown.id;
         let cells = cells.map(|(cell, shown)| {
             let mut twin = self.twin_cell(cell, shown, w, cx);
+            // The user may have chosen how the outputs look there.
+            let outputs = if same { shown } else { cell };
+            preview::follow_all(&mut twin.rendered, &outputs.rendered);
             // Only the leader of a search shows the source for it.
             twin.look = look::Look {
                 editing: shown.look.editing && !shown.look.by_find,
@@ -373,6 +373,10 @@ impl Workbench {
             twin
         });
         let cells: Vec<_> = cells.collect();
+        let prompt = own.prompt.as_ref().map(|prompt| {
+            let shown = shown.prompt.as_ref().unwrap_or(prompt);
+            Box::new(prompt.twin(shown, self.twin_cell(&prompt.cell, &shown.cell, w, cx)))
+        });
         let focus = shown.selection.focus;
         let scroll = ScrollHandle::default();
         scroll.set_offset(shown.scroll.offset());
@@ -394,7 +398,7 @@ impl Workbench {
             address: own.address.clone(),
             selection: Selection::single(focus, cells.len()),
             cells,
-            prompt: None,
+            prompt,
             turn: None,
             budget: Default::default(),
             next_handle: own.next_handle,
@@ -448,8 +452,11 @@ impl Workbench {
         };
         let mut ix = self.notebook_by_id(&id)?;
         let mut is_new = false;
-        if !placement.background && self.tabs[ix].book()?.can_have_twins() {
-            (ix, is_new) = self.view_to_open(ix, &mut placement, w, cx);
+        if !placement.background {
+            (ix, is_new) = match self.tabs[ix].has_box() {
+                true => (self.box_to_show(ix, &placement), false),
+                false => self.view_to_open(ix, &mut placement, w, cx),
+            };
         }
         // The group may know where the notebook was in it.
         let group = placement.column.filter(|_| is_new);
@@ -514,7 +521,7 @@ impl Workbench {
                 continue;
             };
             let mut twin = self.make_twin(book, shown, w, cx);
-            twin.arrival_events()
+            twin.arrival_events(&shown.view)
                 .into_iter()
                 .for_each(|event| self.send(event));
             self.tabs[ix] = Tab::Twin(Box::new(twin));
@@ -545,7 +552,12 @@ impl Workbench {
                 .cells
                 .iter()
                 .filter(|cell| !known.contains(&cell.handle));
-            fresh.extend(new.map(|cell| self.twin_cell(cell, cell, w, cx)));
+            fresh.extend(new.map(|cell| {
+                let mut twin = self.twin_cell(cell, cell, w, cx);
+                // The code of what an extension ran is hidden everywhere.
+                twin.look.input = own.is_interactive() && cell.look.input;
+                twin
+            }));
         }
         let adds = !fresh.is_empty();
         let selected = twin.selection.ranges.clone();
@@ -601,7 +613,7 @@ impl Workbench {
             return;
         };
         own.exchange(twin);
-        for (cell, other) in own.cells.iter_mut().zip(&mut twin.cells) {
+        for (cell, other) in own.faces_mut().zip(twin.faces_mut()) {
             let (old, next) = (cell.position(cx), other.position(cx));
             if let Some(source) = &mut other.source {
                 source.start = old.clone();
@@ -626,13 +638,20 @@ impl Workbench {
             Tab::Twin(book) => Some(book),
             _ => None,
         });
-        let found = twins.find_map(|book| Some((book.cells.iter().position(is)?, book)));
+        let found = twins.find_map(|book| {
+            let index = book.faces().position(is)?;
+            Some((index, book))
+        });
         let Some((index, book)) = found else { return };
+        if index == book.cells.len() {
+            book.ask(true);
+            return cx.notify();
+        }
         let old = book.selection.ranges.clone();
         if !book.in_text || book.selection.focus != index {
             book.selection = Selection::single(index, book.cells.len());
         }
-        book.in_text = true;
+        book.ask(false);
         let look = &mut book.cells[index].look;
         look.by_find = false;
         let mut events = book.look_events();

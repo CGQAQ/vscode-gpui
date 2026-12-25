@@ -87,8 +87,8 @@ impl Workbench {
         let other = point.triggered_by.as_deref();
         let other = other.and_then(|id| self.debug.point(id));
         let place = |other: &Breakpoint| {
-            let path = self.workspace.project.relative(&other.path);
-            format!("{}: {}", path.display(), other.line)
+            let path = self.workspace.project.label(&other.path);
+            format!("{path}: {}", other.line)
         };
         Words {
             after: other.map(place),
@@ -103,7 +103,7 @@ impl Workbench {
         let doc = tab.open_text()?;
         Some(match Target::of(tab, self)? {
             Target::File(path) => {
-                let place = crate::remote::label(&path);
+                let place = workspace::full_label(&path);
                 let points = self.debug.points.iter();
                 let points = points.filter(|point| point.path == path);
                 let tips = points.map(|point| {

@@ -566,7 +566,7 @@ impl Workbench {
                 // One side alone is no comparison.
                 !page.single && self.host.is_some() && !self.groups.is_inner(ix)
             }
-            Some(Tab::Notebook(book) | Tab::Twin(book)) => book.can_have_twins(),
+            Some(Tab::Notebook(_) | Tab::Twin(_)) => true,
             _ => self.model_index(ix).is_some(),
         }
     }

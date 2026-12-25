@@ -50,7 +50,7 @@ fn overview(project: &Project) -> String {
     project
         .folders
         .iter()
-        .map(|f| format!("{}   {}", f.name, f.path.display()))
+        .map(|f| format!("{}   {}", f.name, workspace::full_label(&f.path)))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -225,7 +225,7 @@ impl Workbench {
             overview(&plan.project)
         );
         if let Some(file) = &plan.project.file {
-            detail.push_str(&format!("\n\nThis updates {}", file.display()));
+            detail.push_str(&format!("\n\nThis updates {}", workspace::full_label(file)));
         }
         if trusted {
             detail.push_str("\n\nTrust allows settings, Git, tasks and extensions to run code from these folders. Loaded extensions stay active until reload.");

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { project } from './helpers.mjs';
 import { createSnippetFiles } from '../dist/snippet-files.mjs';
+import { createSnippetMemory } from '../src/snippet-memory.mjs';
 
 function extension(root, snippets) {
   return {
@@ -20,10 +21,10 @@ test('the declarative example provides linked JavaScript placeholders without co
   const get = createSnippetFiles([{ ...manifest, extensionLocation: { fsPath: root } }]);
   assert.deepEqual(await get('typescript'), []);
   assert.deepEqual(await get('javascript'), [{
-    name: 'Log a named value', prefix: 'logpair', body: 'console.log("${1:value}", $1);$0',
+    id: 'javascript-snippets/snippets.code-snippets/Log a named value', name: 'Log a named value', prefix: 'logpair', body: 'console.log("${1:value}", $1);$0',
     description: 'Log a variable alongside its name.', source: 'JavaScript Snippets',
   }, {
-    name: 'Log with level', prefix: 'loglevel', body: 'console.${1|log,info,warn,error|}(${2:value});$0',
+    id: 'javascript-snippets/snippets.code-snippets/Log with level', name: 'Log with level', prefix: 'loglevel', body: 'console.${1|log,info,warn,error|}(${2:value});$0',
     description: 'Choose a console method and enter a value.', source: 'JavaScript Snippets',
   }]);
 });
@@ -39,7 +40,7 @@ test('manifest languages share one lazy cached read and override per-snippet sco
   const path = join(root, 'shared.json');
   writeFileSync(path, JSON.stringify({ Pair: { scope: 'python', prefix: 'p', body: 'pair' } }));
   const [js, ts] = await Promise.all([get('javascript'), get('typescript')]);
-  assert.deepEqual(js, [{ name: 'Pair', prefix: 'p', body: 'pair', description: '', source: 'demo' }]);
+  assert.deepEqual(js, [{ id: 'test.demo/shared.json/Pair', name: 'Pair', prefix: 'p', body: 'pair', description: '', source: 'demo' }]);
   assert.deepEqual(ts, js);
   writeFileSync(path, '{}');
   js[0].body = 'changed by consumer';
@@ -56,8 +57,8 @@ test('JSONC, legacy groups, aliases, multiline bodies, dotted languages and pick
     '    "body":["for (;;) {","\\t$0","}"], "description":["Make","loop"], }, },\n' +
     '  "Picker": { "body":"global" },\n}');
   const get = createSnippetFiles([extension(root, [{ path }])]);
-  const picker = { name: 'Picker', prefix: '', body: 'global', description: '', source: 'demo' };
-  const loop = { name: 'Loop', body: 'for (;;) {\n\t$0\n}', description: 'Make\nloop', source: 'demo' };
+  const picker = { id: 'test.demo/shared.code-snippets/Picker', name: 'Picker', prefix: '', body: 'global', description: '', source: 'demo' };
+  const loop = { id: 'test.demo/shared.code-snippets/Loop', name: 'Loop', body: 'for (;;) {\n\t$0\n}', description: 'Make\nloop', source: 'demo' };
   assert.deepEqual(await get('python'), [picker]);
   for (const id of ['javascript', 'typescript', 'javascript.embedded']) {
     assert.deepEqual(await get(id), [{ ...loop, prefix: 'loop' }, { ...loop, prefix: 'each' }, picker]);
@@ -97,7 +98,7 @@ test('malformed and oversized files or entries never prevent a valid sibling fro
   const get = createSnippetFiles([{}, extension(root, [null, {}, { path: 123 },
     ...['bad.json', 'large.json', 'entries.json'].map(path => ({ language: 'go', path })),
   ])]);
-  assert.deepEqual(await get('go'), [{ name: 'Good', prefix: 'ok', body: 'kept', description: '', source: 'demo' }]);
+  assert.deepEqual(await get('go'), [{ id: 'test.demo/entries.json/Good', name: 'Good', prefix: 'ok', body: 'kept', description: '', source: 'demo' }]);
 });
 
 test('total entry counts stay bounded across repeated lookups', async t => {
@@ -136,4 +137,32 @@ test('snippet filenames and full paths honor include and exclude globs independe
   assert.deepEqual(await names('app/skip.spec.js'), ['App']);
   assert.deepEqual(await names('vendor/task.spec.js'), []);
   assert.deepEqual(await names('app/other.ts'), []);
+});
+
+test('hidden snippets stay out of answers, and those that were used last come first', async t => {
+  const { dir, root } = project(t);
+  const snippets = Object.fromEntries(['One', 'Two', 'Three'].map(name => [name, { isFileTemplate: true, prefix: [name, name + '2'], body: name }]));
+  writeFileSync(join(root, 'a.json'), JSON.stringify(snippets));
+  const file = join(dir, 'snippets.json'), memory = createSnippetMemory(file);
+  const get = createSnippetFiles([extension(root, [{ language: 'go', path: 'a.json' }])], undefined, [], memory);
+  const names = async options => (await get('go', '', options)).map(({ name, hidden }) => name + (hidden ? ' hidden' : ''));
+  const all = ['One', 'One', 'Three', 'Three', 'Two', 'Two'];
+  assert.deepEqual(await names(), all);
+  get.hide('test.demo/a.json/One', true);
+  assert.deepEqual(await names(), all.slice(2));
+  assert.deepEqual(await names({ all: true }), ['One hidden', 'One hidden', ...all.slice(2)]);
+  // Another window can write it.
+  createSnippetMemory(file).use('test.demo/a.json/Three');
+  get.use('test.demo/a.json/Two');
+  assert.deepEqual(await names({ all: true }), ['Two', 'Two', 'Three', 'Three', 'One hidden', 'One hidden']);
+  // What a file can start with keeps its order.
+  assert.deepEqual((await get.templates()).map(({ name }) => name), all.slice(2));
+  get.hide('test.demo/a.json/One', false);
+  assert.deepEqual(await names(), ['Two', 'Two', 'Three', 'Three', 'One', 'One']);
+  for (let i = 0; i < 101; i++) memory.use('other' + i);
+  assert.equal(memory.read().used.length, 100);
+  assert.deepEqual(await names(), all);
+  // A damaged file does no harm.
+  writeFileSync(file, '{"hidden": [1, "test.demo/a.json/Two"], "used": ');
+  assert.deepEqual(await names(), all);
 });

@@ -850,7 +850,8 @@ fn moved_files_tell_where_they_were() -> Result<()> {
     let rows = step(&source, &renamed)?;
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0].event, Event::Renamed);
-    assert_eq!(rows[0].note.as_deref(), source.to_str());
+    let place = crate::workspace::full_label(&source);
+    assert_eq!(rows[0].note.as_ref(), Some(&place));
     assert_eq!(store.contents(&rows[0])?, "live");
     let folder = source.with_file_name("folder");
     fs::create_dir(&folder)?;

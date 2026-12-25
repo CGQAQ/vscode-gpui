@@ -36,10 +36,11 @@ function groupOf({ kind, source }) {
 
 // A file with a snippet gets the text as it is written, as in Code OSS.
 const fieldsOf = snippet => snippet && (snippet.code ?? snippet.body);
+const kindOf = ({ kind = SnippetSource.Extension }) => kind;
 const empty = s => s.positionLineNumber === s.selectionStartLineNumber && s.positionColumn === s.selectionStartColumn;
 
 export function createSnippetCommands({
-  docs, languages, focused, selections, sameSelections, snippetFiles, request, send, editEditor, setLanguage,
+  docs, languages, focused, selections, sameSelections, snippetFiles, open, send, editEditor, setLanguage, hidden,
 }) {
   // The editor in front, and whether it is still as it was. Never apply an
   // old choice to a newer selection, even if the text is the same.
@@ -56,16 +57,52 @@ export function createSnippetCommands({
     return { path, editor, version, text, languageId, readonly: doc.readonly, before, current };
   }
 
-  async function choose(title, snippets, group = groupOf) {
-    const items = snippets.map((snippet, handle) => ({
-      handle, label: snippet.prefix || snippet.name, description: snippet.prefix ? snippet.name : undefined,
-      detail: (snippet.description || snippet.body).replace(/\s+/g, ' '), group: group(snippet) || undefined,
-    }));
-    const { ok, value } = await request({
-      type: 'pick', title, placeholder: 'Select a snippet', items, options: { matchDetail: true },
+  // The rows, below the names of their groups. Those of extensions can have
+  // a button that decides about suggestions.
+  function rowsOf(snippets, group, buttons) {
+    let last;
+    return snippets.flatMap((snippet, handle) => {
+      const { name, prefix, description, body, hidden } = snippet, label = group(snippet) || undefined;
+      const isFirst = label !== last;
+      last = label;
+      return [...isFirst ? [{ type: 'separator', label }] : [], {
+        handle, label: prefix || name,
+        description: [prefix && name, hidden && '(hidden from IntelliSense)'].filter(Boolean).join(' ') || undefined,
+        detail: (description || body).replace(/\s+/g, ' '),
+        buttons: buttons && kindOf(snippet) === SnippetSource.Extension
+          ? [hidden ? { handle: 0, tooltip: 'Show in IntelliSense', iconPathDto: { id: 'eye' } }
+            : { handle: 0, tooltip: 'Hide from IntelliSense', iconPathDto: { id: 'eye-closed' } }] : undefined,
+      }];
     });
-    return ok && Number.isInteger(value) ? snippets[value] : undefined;
   }
+
+  function choose(title, snippets, { group = groupOf, path } = {}) {
+    const items = () => rowsOf(snippets, group, !!path);
+    return new Promise(resolve => {
+      const finish = snippet => { if (list.close()) resolve(snippet); };
+      const list = open({
+        type: 'quickPick', title, placeholder: 'Select a snippet', items: items(),
+        matchOnDescription: true, matchOnDetail: true, keepScrollPosition: true,
+      }, {
+        $onDidHide: () => finish(),
+        $onDidAccept() {
+          const { activeItems: [active], selectedItems: [chosen = active] } = list.state;
+          if (chosen !== undefined) finish(snippets[chosen]);
+        },
+        // Each prefix of a snippet has a row.
+        $onDidTriggerItemButton(_, item) {
+          const { id, hidden: was } = snippets[item];
+          for (const snippet of snippets) if (snippet.id === id) snippet.hidden = !was;
+          snippetFiles.hide(id, !was);
+          list.set({ items: items() });
+          hidden(path);
+        },
+      });
+    });
+  }
+
+  /** In the order of their sources, with those that were used last first. */
+  const chooseAny = (title, snippets, path) => choose(title, snippets.sort((a, b) => kindOf(a) - kindOf(b)), { path });
 
   function replace({ editor, version, before }, template) {
     // Range normalizes reversed selections.
@@ -79,30 +116,34 @@ export function createSnippetCommands({
   async function insert(options) {
     const at = target();
     if (!at) return;
-    let template = options?.snippet;
+    let template = options?.snippet, chosen;
     if (typeof template === 'string') {
       template = withFields(template);
     } else {
       const language = typeof options?.langId === 'string' ? options.langId : at.languageId;
-      const snippets = await snippetFiles(language, at.path);
+      const byName = typeof options?.name === 'string';
+      const snippets = await snippetFiles(language, at.path, { all: !byName });
       if (!at.current()) return;
-      if (typeof options?.name === 'string') {
-        template = fieldsOf(snippets.find(item => item.name === options.name));
+      if (byName) {
+        chosen = snippets.find(item => item.name === options.name);
       } else {
         if (!snippets.length) return send({ type: 'message', level: 'info', text: 'No snippets available for ' + language + '.' });
-        template = fieldsOf(await choose('Insert Snippet', snippets));
+        chosen = await chooseAny('Insert Snippet', snippets, at.path);
       }
+      template = fieldsOf(chosen);
     }
-    if (typeof template === 'string' && at.current()) return replace(at, template);
+    if (typeof template !== 'string' || !at.current()) return;
+    if (await replace(at, template) && chosen) snippetFiles.use(chosen.id);
   }
 
   async function surround() {
     const at = target();
     if (!at || at.readonly || at.before.every(empty)) return;
-    const snippets = (await snippetFiles(at.languageId, at.path)).filter(surrounds);
+    const snippets = (await snippetFiles(at.languageId, at.path, { all: true })).filter(surrounds);
     if (!snippets.length || !at.current()) return;
-    const snippet = await choose('Surround with Snippet', snippets);
-    if (snippet && at.current()) return replace(at, fieldsOf(snippet));
+    const snippet = await chooseAny('Surround with Snippet', snippets, at.path);
+    if (!snippet || !at.current()) return;
+    if (await replace(at, fieldsOf(snippet))) snippetFiles.use(snippet.id);
   }
 
   async function fill() {
@@ -110,7 +151,8 @@ export function createSnippetCommands({
     if (!at || at.readonly) return;
     const templates = await snippetFiles.templates(at.path);
     if (!templates.length || !at.current()) return;
-    const snippet = await choose('Fill File with Snippet', templates, ({ language }) => language && languageName(language));
+    const snippet = await choose('Fill File with Snippet', templates,
+      { group: ({ language }) => language && languageName(language) });
     if (!snippet || !at.current()) return;
     // First, because a snippet can use the comments of its language. One for
     // all languages leaves the file as it is.
