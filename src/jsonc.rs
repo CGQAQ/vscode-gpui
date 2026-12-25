@@ -2,16 +2,24 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::{fs, ops::Range, path::Path};
 
+pub mod edit;
+mod scan;
+pub mod tolerant;
+
 // Strip JSONC comments and trailing commas outside strings. Preserve offsets so
 // that a syntax error still identifies the original location.
 pub fn stripped(raw: &str) -> Result<Vec<u8>> {
-    let mut text = raw.trim_start_matches('\u{feff}').as_bytes().to_vec();
+    let raw = raw.trim_start_matches('\u{feff}');
+    let mut text = raw.as_bytes().to_vec();
     let mut i = 0;
     let mut comma = None;
+    // Whether a comma can be too much here, which is so behind a value.
+    let mut value = false;
     while i < text.len() {
         match text[i] {
             b'"' => {
                 comma = None;
+                value = true;
                 i += 1;
                 while i < text.len() && text[i] != b'"' {
                     i += if text[i] == b'\\' { 2 } else { 1 };
@@ -39,20 +47,29 @@ pub fn stripped(raw: &str) -> Result<Vec<u8>> {
                 }
             }
             b',' => {
-                comma = Some(i);
+                comma = value.then_some(i);
+                value = false;
                 i += 1;
             }
             b'}' | b']' => {
                 if let Some(at) = comma.take() {
                     text[at] = b' ';
                 }
+                value = true;
                 i += 1;
             }
+            b' ' | b'\t' | b'\r' | b'\n' => i += 1,
             c => {
-                if !c.is_ascii_whitespace() {
+                // Other blanks count as spaces.
+                let letter = raw[i..].chars().next().unwrap_or_default();
+                let next = i + letter.len_utf8();
+                if scan::is_blank(letter) {
+                    text[i..next].fill(b' ');
+                } else {
                     comma = None;
+                    value = !matches!(c, b'{' | b'[' | b':');
                 }
-                i += 1;
+                i = next;
             }
         }
     }
@@ -63,9 +80,10 @@ pub fn jsonc(raw: &str) -> Result<Value> {
     Ok(serde_json::from_slice(&stripped(raw)?)?)
 }
 
-pub fn read(path: &Path, default: Value) -> Result<Value> {
+/// The text of a file, if there is more than comments in it.
+fn text_of(path: &Path) -> Result<Option<String>> {
     if !path.try_exists()? {
-        return Ok(default);
+        return Ok(None);
     }
     let meta = fs::metadata(path)?;
     ensure!(
@@ -73,10 +91,28 @@ pub fn read(path: &Path, default: Value) -> Result<Value> {
         "Expected a JSON file under 2 MiB"
     );
     let raw = fs::read_to_string(path)?;
-    if raw.trim().is_empty() {
-        return Ok(default);
-    }
-    jsonc(&raw).with_context(|| format!("Invalid JSONC in {}", path.display()))
+    let empty = stripped(&raw).is_ok_and(|plain| plain.trim_ascii().is_empty());
+    Ok((!empty).then_some(raw))
+}
+
+pub fn read(path: &Path, default: Value) -> Result<Value> {
+    let (value, fault) = readable(path, default)?;
+    fault.map_or(Ok(value), Err)
+}
+
+/// What can be read of a file. If it has mistakes, the first one comes along.
+pub fn readable(path: &Path, default: Value) -> Result<(Value, Option<anyhow::Error>)> {
+    let Some(raw) = text_of(path)? else {
+        return Ok((default, None));
+    };
+    Ok(match jsonc(&raw) {
+        Ok(value) => (value, None),
+        Err(fault) => {
+            let value = tolerant::parse(&raw).0.unwrap_or(default);
+            let context = format!("Invalid JSONC in {}", path.display());
+            (value, Some(fault.context(context)))
+        }
+    })
 }
 
 // Decode only keys. serde_json walks values, so quotes, escapes, nested

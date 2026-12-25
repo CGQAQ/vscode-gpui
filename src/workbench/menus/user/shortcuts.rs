@@ -3,18 +3,20 @@
 use super::*;
 use crate::workbench::page_searches::Field;
 use anyhow::{Context as _, Result, ensure};
-use defaults::json_keys;
 use filter::Filter;
 use profile::Profile;
 use rows::{Row, catalog, key_text, recorded};
 use std::collections::HashMap;
 
 mod commands;
+#[cfg(test)]
+mod conform;
 mod defaults;
 mod define;
 mod filter;
 mod insert;
 pub(in crate::workbench) mod inspect;
+mod key_words;
 #[cfg(test)]
 mod parity;
 #[cfg(feature = "smoke")]
@@ -246,7 +248,7 @@ impl Page {
                     self.target().is_some_and(|r| r.strokes != self.draft),
                     "This is already the assigned shortcut."
                 );
-                let key = json_keys(&self.draft, os);
+                let key = key_text(&self.draft, os);
                 self.mode = Mode::Review(match add {
                     true => Edit::Add(key),
                     false => Edit::Assign(key),

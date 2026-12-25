@@ -114,7 +114,7 @@ impl Workbench {
         if define.keys.is_empty() || doc.editor != define.editor || doc.readonly.is_some() {
             return;
         }
-        let key = defaults::json_keys(&define.keys, cx.platform_info().os);
+        let key = key_text(&define.keys, cx.platform_info().os);
         let cursor = doc.editor.read(cx).cursor();
         let (text, stops) = insert::rule(&doc.text, cursor, &key, doc.indent);
         self.insert_suggestion(text, None, stops, w, cx);
@@ -153,7 +153,7 @@ impl Workbench {
             }
             output = output.child(view::keycaps(std::slice::from_ref(key), cx));
         }
-        let text = defaults::json_keys(&define.keys, os);
+        let text = key_text(&define.keys, os);
         Some(
             layer.inset_0().items_center().justify_center().child(
                 div()

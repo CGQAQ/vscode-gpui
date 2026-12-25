@@ -1,182 +1,132 @@
 //! Saved workspaces and language overrides are nested JSONC objects. A
 //! property edit must not rewrite sibling entries, comments or other scopes.
 use super::*;
+use crate::jsonc::edit::{self, Step, Style};
 
-// Preserve opaque siblings, comments and ordering when a map is edited.
-// Avoid reassigning comments to different entries when a list changes length.
-fn replace_value(raw: &str, before: &Value, after: &Value) -> Result<String> {
-    if let (Some(old), Some(new)) = (before.as_object(), after.as_object()) {
-        let mut result = raw.to_owned();
-        for (name, was) in old {
-            if new.get(name) != Some(was) {
-                result = change(&result, &[name], new.get(name))?;
-            }
-        }
-        for (name, value) in new {
-            if !old.contains_key(name) {
-                result = change(&result, &[name], Some(value))?;
-            }
-        }
-        ensure!(
-            jsonc(&result)? == *after,
-            "Could not update this object safely."
-        );
-        return Ok(result);
+/// New lines get the indentation of the others.
+fn style(text: &str) -> Style<'static> {
+    let four = document::indentation::Indent {
+        tab_size: 4,
+        insert_spaces: true,
+        indent_size: None,
+    };
+    let found = four.detect(text);
+    Style {
+        tab: found.tab_size,
+        spaces: found.insert_spaces,
+        eol: "\n",
     }
-    if let (Some(old), Some(new)) = (before.as_array(), after.as_array()) {
-        let plain = stripped(raw)?;
-        if old.len() == new.len() {
-            let mut next = String::new();
-            let mut last = 0;
-            for (was, value) in old.iter().zip(new) {
-                let start = crate::jsonc::skip(&plain, crate::jsonc::skip(&plain, last) + 1);
-                let end = crate::jsonc::end(&plain, start)?;
-                next.push_str(&raw[last..start]);
-                if was == value {
-                    next.push_str(&raw[start..end]);
-                } else {
-                    next.push_str(&value.to_string());
-                }
-                last = end;
-            }
-            next.push_str(&raw[last..]);
+}
+
+fn commented(text: &str) -> Result<bool> {
+    let mut both = text.bytes().zip(stripped(text)?);
+    Ok(both.any(|(a, b)| a == b'/' && b == b' '))
+}
+
+/// Replaces only the parts that change, so that comments and the order of
+/// everything else stay.
+pub(in crate::workbench) fn write(
+    text: &str,
+    path: &[Step],
+    old: Option<&Value>,
+    new: Option<&Value>,
+) -> Result<String> {
+    if old == new {
+        return Ok(text.to_owned());
+    }
+    let inside = |step| [path, &[step]].concat();
+    match (old, new) {
+        (Some(Value::Object(old)), Some(Value::Object(new))) => {
+            let added = new.keys().filter(|name| !old.contains_key(*name));
+            let mut names = old.keys().chain(added);
+            names.try_fold(text.to_owned(), |text, name| {
+                let path = inside(Step::Key(name));
+                write(&text, &path, old.get(name), new.get(name))
+            })
+        }
+        (Some(Value::Array(old)), Some(Value::Array(new))) if old.len() == new.len() => {
+            (0..old.len()).try_fold(text.to_owned(), |text, at| {
+                let path = inside(Step::At(at));
+                write(&text, &path, old.get(at), new.get(at))
+            })
+        }
+        _ => {
             ensure!(
-                jsonc(&next)? == *after,
-                "Could not update this list safely."
+                !edit::twice(text, path)?,
+                "Duplicate key. Edit settings.json directly."
             );
-            return Ok(next);
+            let place = edit::find(text, path)?.unwrap_or(0..0);
+            if let (Some(Value::Array(_)), Some(Value::Array(_))) = (old, new) {
+                ensure!(
+                    !commented(&text[place.clone()])?,
+                    "Use Open JSON to add or remove entries in a commented list."
+                );
+            }
+            match new {
+                Some(new) if !place.is_empty() => Ok(edit::replaced(text, place, new, style(text))),
+                Some(new) => edit::set(text, path, Some(new), style(text)),
+                None => {
+                    // Code - OSS also removes the comments before and behind it.
+                    let short = edit::set(text, path, None, style(text))?;
+                    let long = edit::without(text, path)?;
+                    let same = edit::comments(&short) == edit::comments(&long);
+                    Ok(if same { short } else { long })
+                }
+            }
         }
-        ensure!(
-            !raw.bytes().zip(plain).any(|(a, b)| a == b'/' && b == b' '),
-            "Use Open JSON to add or remove entries in a commented list."
-        );
     }
-    Ok(after.to_string())
 }
 
 pub(super) fn change(raw: &str, keys: &[&str], value: Option<&Value>) -> Result<String> {
     if let Some(rest) = raw.strip_prefix('\u{feff}') {
         return Ok(format!("\u{feff}{}", change(rest, keys, value)?));
     }
-    let (key, rest) = keys.split_first().context("Missing setting name")?;
-    let raw = if raw.trim().is_empty() { "{}\n" } else { raw };
-    let mut expected = jsonc(raw)?;
-    let object = expected
-        .as_object_mut()
-        .context("Expected a settings object")?;
-    let mut plain = stripped(raw)?;
-    let close = plain
-        .iter()
-        .rposition(|&x| x == b'}')
-        .context("Expected object end")?;
-    // Keep a trailing comma visible to the scanner, even with a comment
-    // after it. Inserting a sentinel property prevents stripped masking it.
-    let mut probe = raw[..close].to_owned();
-    probe.push_str(" \"_\":null}");
-    plain = stripped(&probe)?;
-    let skip = |i: &mut usize| {
-        while plain.get(*i).is_some_and(u8::is_ascii_whitespace) {
-            *i += 1;
-        }
-    };
-    let mut i = plain
-        .iter()
-        .position(|&x| x == b'{')
-        .context("Expected an object")?
-        + 1;
-    let mut found = None;
-    let mut previous = None;
-    let mut last = i;
-    for _ in 0..=object.len() {
-        skip(&mut i);
-        if i >= close {
-            break;
-        }
-        let start = i;
-        let mut names = serde_json::Deserializer::from_slice(&plain[i..]).into_iter::<String>();
-        let name = names.next().context("Missing setting name")??;
-        i += names.byte_offset();
-        skip(&mut i);
-        i += 1;
-        skip(&mut i);
-        let begin = i;
-        let mut values =
-            serde_json::Deserializer::from_slice(&plain[i..]).into_iter::<serde::de::IgnoredAny>();
-        values.next().context("Missing value")??;
-        i += values.byte_offset();
-        last = i;
-        skip(&mut i);
-        let comma = (plain.get(i) == Some(&b',')).then_some(i);
-        if name == *key {
-            ensure!(
-                found.is_none(),
-                "Duplicate key. Edit settings.json directly."
-            );
-            found = Some((start, begin..last, comma.or(previous)));
-        }
-        previous = comma;
-        i += usize::from(comma.is_some());
-    }
-    ensure!(
-        i >= close || plain[i..close].iter().all(u8::is_ascii_whitespace),
-        "Duplicate settings. Edit JSON directly."
-    );
-    let mut result = raw.to_string();
-    if let Some((start, span, separator)) = found {
-        if rest.is_empty() && value.is_none() {
-            // Removing the final map override removes its parent. Check the
-            // member in the original JSONC first, since parsing can collapse
-            // duplicate property names and erase comments.
-            if let Some(map) = object[*key].as_object()
-                && map.len() == 1
-                && let Some((name, entry)) = map.iter().next()
-            {
-                let member = &raw[span.clone()];
-                change(member, &[name], Some(entry))?;
-                ensure!(
-                    !member
-                        .bytes()
-                        .zip(stripped(member)?)
-                        .any(|(a, b)| a == b'/' && b == b' '),
-                    "Use Open JSON to remove the last entry in a commented map."
-                );
-            }
-            object.remove(*key);
-            if let Some(comma) = separator.filter(|&pos| pos >= span.end) {
-                result.remove(comma);
-            }
-            result.replace_range(start..span.end, "");
-            if let Some(comma) = separator.filter(|&pos| pos < start) {
-                result.remove(comma);
-            }
-        } else {
-            let text = if rest.is_empty() {
-                replace_value(&raw[span.clone()], &object[*key], value.unwrap())?
-            } else {
-                change(&raw[span.clone()], rest, value)?
-            };
-            object.insert(key.to_string(), jsonc(&text)?);
-            result.replace_range(span, &text);
-        }
-    } else if let Some(value) = value {
-        let mut nested = value.clone();
-        for key in rest.iter().rev() {
-            nested = json!({(*key):nested});
-        }
-        let prefix = if object.is_empty() { "" } else { "," };
-        let nl = if raw.contains("\r\n") { "\r\n" } else { "\n" };
-        let suffix = if raw[last..].starts_with('}') { nl } else { "" };
-        result.insert_str(
-            last,
-            &format!("{prefix}{nl}    {}: {nested}{suffix}", json!(key)),
+    let raw = if raw.trim().is_empty() { "{}" } else { raw };
+    let before = jsonc(raw)?;
+    ensure!(before.is_object(), "Expected a settings object");
+    let path: Vec<_> = keys.iter().map(|key| Step::Key(key)).collect();
+    let old = keys.iter().try_fold(&before, |value, key| value.get(key));
+    // Removing the final map override removes its parent. Parsing can collapse
+    // duplicate property names and erase comments.
+    if let (Some(Value::Object(map)), None) = (old, value)
+        && map.len() == 1
+        && let Some(place) = edit::find(raw, &path)?
+    {
+        let name = map.keys().next().map(|name| Step::Key(name));
+        let path = path.iter().copied().chain(name).collect::<Vec<_>>();
+        ensure!(
+            !edit::twice(raw, &path)? && !commented(&raw[place])?,
+            "Use Open JSON to remove the last entry in a commented map."
         );
-        object.insert(key.to_string(), nested);
     }
+    let result = write(raw, &path, old, value)?;
+    let after = jsonc(&result)?;
+    let new = keys.iter().try_fold(&after, |value, key| value.get(key));
     ensure!(
-        jsonc(&result)? == expected,
+        new == value && others(&before, keys) == others(&after, keys),
         "Could not update settings safely"
     );
     Ok(result)
+}
+
+/// Everything but the setting.
+fn others(all: &Value, keys: &[&str]) -> Value {
+    let mut rest = all.clone();
+    let Some((key, outer)) = keys.split_last() else {
+        return Value::Null;
+    };
+    let mut at = &mut rest;
+    for name in outer {
+        // The change can make an object on the way.
+        at = match at.as_object_mut() {
+            Some(object) => object.entry(*name).or_insert_with(|| json!({})),
+            None => return rest,
+        };
+    }
+    if let Some(object) = at.as_object_mut() {
+        object.shift_remove(*key);
+    }
+    rest
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
@@ -449,7 +399,13 @@ impl Scope {
             keys.push(tag.as_str());
         }
         keys.push(key);
-        let current = keys.iter().try_fold(&existing, |obj, name| obj.get(*name));
+        let known = |mut all: Value| match workspace_file {
+            true => all["settings"].take(),
+            false => all,
+        };
+        let before = known(existing);
+        let own = &keys[usize::from(workspace_file)..];
+        let current = own.iter().try_fold(&before, |all, name| all.get(*name));
         ensure!(
             current == expected,
             "The value changed on disk. Review the latest value before editing."
@@ -459,12 +415,7 @@ impl Scope {
             next.len() + 3 * usize::from(file.bom) <= 2 * 1024 * 1024,
             "Settings would exceed 2 MiB"
         );
-        let parsed = jsonc(&next)?;
-        let snapshot = if workspace_file {
-            parsed["settings"].clone()
-        } else {
-            parsed
-        };
+        let snapshot = known(jsonc(&next)?);
         fs::create_dir_all(path.parent().context("Missing settings folder")?)?;
         document::save_eol(path, &next, &file, new, false)?;
         Ok(snapshot)
@@ -484,7 +435,16 @@ mod tests {
             &["layout"],
             Some(&json!({"width":9,"private":{"a":1},"compact":true})),
         )?;
-        assert!(changed.contains(r#""width" : 9, /* keep */ "private": {"a":1,}"#));
+        let parts = [
+            "\"width\"",
+            "9,",
+            "/* keep */",
+            "\"private\"",
+            "\"compact\"",
+            "/* first */",
+        ];
+        let places = parts.map(|part| changed.find(part));
+        assert!(places.is_sorted() && places[0].is_some(), "{changed}");
         assert!(!changed.contains("visible"));
         let next = change(&changed, &["colors"], Some(&json!(["red", "green"])))?;
         assert_eq!(next, changed.replace("🦀", "green"));

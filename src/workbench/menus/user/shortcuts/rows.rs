@@ -164,30 +164,23 @@ pub(super) fn key_text(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> 
         .map(|s| {
             let key = s.inner();
             let m = key.modifiers;
+            let meta = match os {
+                OperatingSystem::Mac => "cmd+",
+                OperatingSystem::Windows => "win+",
+                _ => "meta+",
+            };
             let mut out = String::new();
-            if m.control {
-                out.push_str("ctrl+");
+            for (held, name) in [
+                (m.control, "ctrl+"),
+                (m.shift, "shift+"),
+                (m.alt, "alt+"),
+                (m.platform, meta),
+            ] {
+                if held {
+                    out.push_str(name);
+                }
             }
-            if m.platform {
-                out.push_str(if os == OperatingSystem::Mac {
-                    "cmd+"
-                } else {
-                    "win+"
-                });
-            }
-            if m.alt {
-                out.push_str("alt+");
-            }
-            if m.shift {
-                out.push_str("shift+");
-            }
-            // The names of `keybindings.json`.
-            out.push_str(match key.key.as_str() {
-                "back" => "browserback",
-                "forward" => "browserforward",
-                key => key,
-            });
-            out
+            out + key_names::written(&key.key)
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -253,7 +246,7 @@ pub(super) struct Row {
     pub rank: usize,
 }
 
-const NATIVE: &str = "Default";
+const NATIVE: &str = "System";
 const BUILT_IN: &str = "Built-in";
 
 impl Row {
@@ -299,7 +292,7 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
             bound.insert(id);
         }
     }
-    let mut removed = HashSet::new();
+    let mut removed = vec![];
     if let Some(profile) = profile {
         for (i, value) in profile.entries.iter().enumerate() {
             let Some(rule) = Rule::parse(value, os) else {
@@ -309,7 +302,7 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
             let id = canonical(&binding.id);
             let when = value["when"].as_str().unwrap_or_default().to_owned();
             if rule.remove {
-                removed.insert((id.to_owned(), rule.shortcut.strokes.clone(), when.clone()));
+                removed.push((id.to_owned(), rule.shortcut.strokes.clone(), when.clone()));
             }
             rows.push(Row {
                 title: titles.get(id).map_or(id, |pair| pair.0).to_owned(),
@@ -330,10 +323,11 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
         }
     }
     let own = rows.len();
-    let disabled = |id: &str, keys: &Vec<KeybindingKeystroke>, when: &str| {
-        removed.contains(&(canonical(id).to_owned(), keys.clone(), String::new()))
-            || (!when.is_empty()
-                && removed.contains(&(canonical(id).to_owned(), keys.clone(), when.to_owned())))
+    let disabled = |id: &str, keys: &[KeybindingKeystroke], when: &str| {
+        let mut removed = removed.iter();
+        removed.any(|(gone, first, only)| {
+            gone == canonical(id) && keys.starts_with(first) && (only.is_empty() || only == when)
+        })
     };
     for item in &app.contributions.shortcuts {
         let b = &item.binding;

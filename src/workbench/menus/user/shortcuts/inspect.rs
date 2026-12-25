@@ -146,7 +146,7 @@ impl Workbench {
                 .iter()
                 .map(|stroke| mapper.map_key_equivalent(stroke.inner().clone(), false))
                 .collect();
-            (defaults::json_keys(strokes, os), key_label(&here, os))
+            (key_text(strokes, os), key_label(&here, os))
         };
         let lines = |rows: Vec<Row>, own: bool| -> Vec<_> {
             let rows = rows.iter().filter(|row| row.slot.is_some() == own);
@@ -214,10 +214,10 @@ mod tests {
         let key = |written: &str, here: &str| (written.to_owned(), here.to_owned());
         let mut seen = HashSet::new();
         let keys = [key("ctrl+b", "Ctrl+B"), key("ctrl+b", "Ctrl+B")];
-        let text = table("Default", &keys, &mut seen);
+        let text = table("System", &keys, &mut seen);
         let lines: Vec<_> = text.lines().collect();
         assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0], "Default (unique only):");
+        assert_eq!(lines[0], "System (unique only):");
         assert_eq!(lines[1].len(), 35 + 4 + 35);
         assert!(lines[1].starts_with("    ") && lines[1].contains("ctrl+b =>  "));
         assert_eq!(table("User", &keys, &mut seen), "User (unique only):");

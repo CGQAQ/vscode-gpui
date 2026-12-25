@@ -6,6 +6,7 @@ mod editor;
 mod explorer;
 mod group_titles;
 pub(super) mod items;
+mod key_names;
 mod line;
 mod notebook_toolbar;
 mod page;
@@ -91,46 +92,27 @@ impl Shortcut {
 
 /// Keys as VS Code writes them in menus and lists: "Ctrl+Shift+P" or "⇧⌘P".
 pub(super) fn key_label(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {
+    let mac = os == OperatingSystem::Mac;
+    let meta = match os {
+        OperatingSystem::Mac => "⌘",
+        OperatingSystem::Windows => "Windows+",
+        _ => "Super+",
+    };
     let one = |stroke: &KeybindingKeystroke| {
         let stroke = stroke.inner();
-        if os == OperatingSystem::Mac {
-            return stroke.display(os).to_string();
-        }
         let held = stroke.modifiers;
         let mut text = String::new();
-        for (held, name) in [
-            (held.control, "Ctrl+"),
-            (held.shift, "Shift+"),
-            (held.alt, "Alt+"),
-            (
-                held.platform,
-                if os == OperatingSystem::Windows {
-                    "Windows+"
-                } else {
-                    "Super+"
-                },
-            ),
+        for (held, name, sign) in [
+            (held.control, "Ctrl+", "⌃"),
+            (held.shift, "Shift+", "⇧"),
+            (held.alt, "Alt+", "⌥"),
+            (held.platform, meta, meta),
         ] {
             if held {
-                text.push_str(name);
+                text.push_str(if mac { sign } else { name });
             }
         }
-        match stroke.key.as_str() {
-            "left" => text.push_str("LeftArrow"),
-            "right" => text.push_str("RightArrow"),
-            "up" => text.push_str("UpArrow"),
-            "down" => text.push_str("DownArrow"),
-            "pageup" => text.push_str("PageUp"),
-            "pagedown" => text.push_str("PageDown"),
-            "back" => text.push_str("BrowserBack"),
-            "forward" => text.push_str("BrowserForward"),
-            key => {
-                let mut rest = key.chars();
-                text.extend(rest.next().into_iter().flat_map(char::to_uppercase));
-                text.push_str(rest.as_str());
-            }
-        }
-        text
+        text + &key_names::shown(&stroke.key, os)
     };
     strokes.iter().map(one).collect::<Vec<_>>().join(" ")
 }
@@ -138,9 +120,9 @@ pub(super) fn key_label(strokes: &[KeybindingKeystroke], os: OperatingSystem) ->
 fn parse_strokes(key: &str, os: OperatingSystem) -> Option<Vec<KeybindingKeystroke>> {
     key.split_whitespace()
         .map(|part| {
-            Keystroke::parse_with_os(part, os)
-                .ok()
-                .map(KeybindingKeystroke::from_keystroke)
+            let mut stroke = Keystroke::parse_with_os(part, os).ok()?;
+            stroke.key = key_names::reported(&stroke.key, os).to_owned();
+            Some(KeybindingKeystroke::from_keystroke(stroke))
         })
         .collect::<Option<Vec<_>>>()
         .filter(|v| !v.is_empty())
@@ -1271,7 +1253,14 @@ impl Workbench {
                     return true;
                 }
             }
-            self.message("info", "No command is bound to this key combination.", cx);
+            let os = cx.platform_info().os;
+            let keys = pressed.into_iter().map(|(key, written)| {
+                let key = KeybindingKeystroke::from_keystroke(written.unwrap_or(key));
+                key_label(&[key], os)
+            });
+            let keys = keys.collect::<Vec<_>>().join(", ");
+            let text = format!("The key combination ({keys}) is not a command.");
+            self.message("info", text, cx);
             return true;
         }
         // Ctrl+Right moves by word on Windows and Linux, but can also finish a

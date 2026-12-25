@@ -65,28 +65,6 @@ const NAMES: &str = "\
     editor.action.goToImplementation workbench.action.editor.changeLanguageMode \
     workbench.actions.view.problems workbench.action.output.toggleOutput";
 
-/// Keys as VS Code writes them, with Ctrl, Shift, Alt and Cmd in this order.
-pub(super) fn json_keys(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {
-    let ordered = |text: &str| {
-        let mut held = vec![];
-        let mut key = text;
-        while let Some((name, rest)) = key.split_once('+').filter(|(_, rest)| !rest.is_empty()) {
-            held.push(name);
-            key = rest;
-        }
-        held.sort_by_key(|name| {
-            ["ctrl", "shift", "alt"]
-                .iter()
-                .position(|m| m == name)
-                .unwrap_or(3)
-        });
-        held.push(key);
-        held.join("+")
-    };
-    let text = key_text(strokes, os);
-    text.split(' ').map(ordered).collect::<Vec<_>>().join(" ")
-}
-
 fn padded(key: &str) -> String {
     format!("{:<24}", json!(key).to_string() + ",")
 }
@@ -110,7 +88,7 @@ fn document(rows: &[Row], os: OperatingSystem) -> String {
         let id = name(&row.id);
         let mut line = format!(
             "{{ \"key\": {} \"command\": {}",
-            padded(&json_keys(&row.strokes, os)),
+            padded(&key_text(&row.strokes, os)),
             json!(id)
         );
         if !row.when.is_empty() {
@@ -180,7 +158,7 @@ mod tests {
             let strokes: Vec<_> = (keys.split(' '))
                 .map(|key| KeybindingKeystroke::from_keystroke(Keystroke::parse(key).unwrap()))
                 .collect();
-            assert_eq!(json_keys(&strokes, os), text);
+            assert_eq!(key_text(&strokes, os), text);
         }
     }
 

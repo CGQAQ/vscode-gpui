@@ -3,6 +3,7 @@
 //! extensions stand between them. `npm run menus --prefix host` compares the
 //! table with Code OSS.
 use super::*;
+use crate::workspace::tree::loose_key;
 use host::conditions::Condition;
 use std::{borrow::Cow, cmp::Ordering, collections::HashMap, sync::LazyLock};
 
@@ -364,7 +365,7 @@ impl Items {
             (rank(a).cmp(&rank(b)))
                 .then_with(|| by_name(&a.group, &b.group))
                 .then_with(|| a.order.total_cmp(&b.order))
-                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                .then_with(|| loose_key(&a.title).cmp(&loose_key(&b.title)))
         });
     }
 

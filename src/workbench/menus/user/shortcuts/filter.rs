@@ -1,13 +1,14 @@
 //! What the search field of Keyboard Shortcuts understands.
 use super::*;
+use crate::workbench::{quick_input::matching::Query, words};
 
 #[derive(Debug, PartialEq)]
 enum Wanted {
     Any,
     /// These keys, more of them, or only the first ones.
     Near(Vec<KeybindingKeystroke>),
-    /// Shortcuts that begin with these keys, if they are keys.
-    Exact(Option<Vec<KeybindingKeystroke>>),
+    /// Shortcuts that begin with these keys.
+    Exact(String),
 }
 
 pub(super) struct Filter {
@@ -16,7 +17,9 @@ pub(super) struct Filter {
     source: Option<String>,
     owner: Option<String>,
     keys: Wanted,
-    words: Vec<(String, Vec<KeybindingKeystroke>)>,
+    text: String,
+    /// The words without accents, and as they are.
+    words: Vec<(String, Query)>,
 }
 
 /// Take a part such as `@ext:name` or `@ext:"two words"` out of the text.
@@ -52,6 +55,7 @@ impl Filter {
             source: None,
             owner: None,
             keys: Wanted::Any,
+            text: String::new(),
             words: vec![],
         };
         if let Some(keys) = rest.strip_prefix("@key:") {
@@ -69,21 +73,18 @@ impl Filter {
         filter.owner = take(&mut rest, "@ext:", &[])
             .map(|name| name.to_lowercase())
             .map(|name| titles.get(&name).cloned().unwrap_or(name));
-        if let Some(keys) = take(&mut rest, "@keybinding:", &[]) {
-            filter.keys = Wanted::Exact(strokes(&keys, os));
-        }
+        let keys = take(&mut rest, "@keybinding:", &[]);
         let rest = rest.trim();
         let quoted = rest.strip_prefix('"').and_then(|s| s.strip_suffix('"'));
-        if let Some(keys) = quoted {
-            filter.keys = Wanted::Exact(strokes(keys, os));
+        // Nothing else counts beside them.
+        if let Some(keys) = keys.as_deref().or(quoted) {
+            filter.keys = Wanted::Exact(keys.trim().to_lowercase());
             return filter;
         }
-        let words = rest.trim_matches('"').split_whitespace();
+        filter.text = rest.trim_matches('"').trim().to_lowercase();
+        let words = filter.text.split_whitespace();
         filter.words = words
-            .map(|word| {
-                let keys = word.contains('+').then(|| strokes(word, os)).flatten();
-                (word.to_lowercase(), keys.unwrap_or_default())
-            })
+            .map(|word| (words::base(word), Query::new(word)))
             .collect();
         filter
     }
@@ -106,24 +107,34 @@ impl Filter {
             && match &self.keys {
                 Wanted::Any => true,
                 Wanted::Near(keys) => row.conflict(keys).is_some(),
-                Wanted::Exact(None) => false,
-                Wanted::Exact(Some(keys)) => !row.removed && row.strokes.starts_with(keys),
+                Wanted::Exact(keys) => !row.removed && key_words::fit(&row.strokes, keys, true, os),
             }
-            && self.has_words(row, os)
+            && (self.text.is_empty() || self.has_words(row, os))
     }
 
+    /// One column has all words, or they name keys.
     fn has_words(&self, row: &Row, os: OperatingSystem) -> bool {
-        if self.words.is_empty() {
-            return true;
-        }
-        let known = known_name(&row.id);
-        let keys = key_text(&row.strokes, os);
-        let parts = [&row.id, known, &row.title, &row.when, &row.source, &keys];
-        let all = parts.join(" ").to_lowercase();
-        self.words.iter().all(|(word, keys)| {
-            all.contains(word)
-                || (!keys.is_empty() && row.strokes.iter().any(|key| *key == keys[0]))
-        })
+        let text = words::base(&self.text);
+        let all = |name: &str, first_letters: bool| {
+            let lower = words::base(name);
+            self.words.iter().all(|(word, query)| {
+                words::begins(word, &lower, !first_letters)
+                    || first_letters && query.initials(name).is_some()
+            })
+        };
+        let within = |name: &str| {
+            let name = words::base(name);
+            name.contains(&text) || words::begins(&text, &name, false)
+        };
+        let id = known_name(&row.id);
+        within(id)
+            || all(id, true)
+            || [&row.title, &row.source]
+                .map(String::as_str)
+                .into_iter()
+                .any(|name| within(name) || all(name, false))
+            || !row.when.is_empty() && all(&row.when, true)
+            || key_words::fit(&row.strokes, &self.text, false, os)
     }
 
     /// The same without a condition that no shortcut has.
@@ -155,7 +166,7 @@ mod tests {
 
     #[test]
     fn names_find_commands_sources_and_extensions() {
-        let own = row("saveAll", "ctrl-k s", "Default");
+        let own = row("saveAll", "ctrl-k s", "System");
         for text in [
             "",
             "@command:saveAll",
@@ -199,7 +210,7 @@ mod tests {
 
     #[test]
     fn quotes_ask_for_the_keys_from_the_first_one() {
-        let row = row("saveAll", "ctrl-k ctrl-shift-s", "Default");
+        let row = row("saveAll", "ctrl-k ctrl-shift-s", "System");
         for text in [
             "\"ctrl+k ctrl+shift+s\"",
             "\"Ctrl+K\"",

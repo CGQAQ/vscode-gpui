@@ -101,6 +101,11 @@ impl Query {
         if let Some(found) = self.simple.as_ref().and_then(|simple| simple.find(text)) {
             return Some(vec![found.range()]);
         }
+        self.initials(text)
+    }
+
+    /// The same for the first letters of words only.
+    pub fn initials(&self, text: &str) -> Option<Marks> {
         let typed = self.letters.as_ref()?;
         let front = text.len() - text.trim_start().len();
         let spots: Vec<_> = (text.trim().char_indices())

@@ -91,7 +91,7 @@ fn copied(row: &Row, part: Part, os: OperatingSystem) -> String {
         Part::Command => command.into(),
         Part::Title => row.title.clone(),
         Part::All => serde_json::to_string_pretty(&Copied {
-            key: json_keys(&row.strokes, os),
+            key: key_text(&row.strokes, os),
             command,
             when: &row.when,
         })
@@ -304,7 +304,7 @@ impl Workbench {
                 self.tell_shortcuts(w, cx);
             }
             Action::Same => {
-                let keys = page.target().map(|row| json_keys(&row.strokes, os));
+                let keys = page.target().map(|row| key_text(&row.strokes, os));
                 if let Some(keys) = keys.filter(|keys| !keys.is_empty()) {
                     let text = format!("\"{keys}\"");
                     search(text.clone(), w, cx);
@@ -378,7 +378,7 @@ impl Workbench {
                 }
                 page.draft.push(key);
                 page.notice.clear();
-                let text = format!("\"{}\"", json_keys(&page.draft, os));
+                let text = format!("\"{}\"", key_text(&page.draft, os));
                 let query = page.query.clone();
                 query.update(cx, |field, cx| field.set_value(text, w, cx));
                 page.filter(None, cx);

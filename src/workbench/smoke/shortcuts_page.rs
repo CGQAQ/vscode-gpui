@@ -87,7 +87,7 @@ pub(super) async fn exercise(
     let rules = || {
         let path = settings::profile().unwrap().join("keybindings.json");
         let text = fs::read_to_string(path).unwrap_or_default();
-        serde_json::from_str::<Value>(&text).unwrap_or_default()
+        crate::jsonc::jsonc(&text).unwrap_or_default()
     };
 
     wait_for!(|app: &Workbench, _: &App| app.is_loaded("fixture.tea"));
@@ -235,7 +235,7 @@ pub(super) async fn exercise(
     let removal = serde_json::json!({
         "command": "-tea.boil", "key": f9, "when": "editorTextFocus"
     });
-    assert_eq!(rules(), serde_json::json!([removal, expected(f9, "isMac")]));
+    assert_eq!(rules(), serde_json::json!([expected(f9, "isMac"), removal]));
     draw(cx, "shortcuts-page-changed");
     press(cx, "shift-delete");
     press(cx, "cmd-enter");

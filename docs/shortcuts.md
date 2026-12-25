@@ -4,14 +4,14 @@ Press Ctrl+K Ctrl+S on Windows and Linux or ⌘K ⌘S on macOS to open **Keyboar
 
 ## Find a command
 
-Type into the field at the top. All words must be there, in any order: in the title, the command, the key or the condition.
+Type into the field at the top. One column of a row must have all words, in any order. The first letters of words are enough: `sa al` finds **File: Save All**, and in commands and conditions `fsa` finds `files.saveAll`. Words can also name keys, as in `ctrl shift f`.
 
 | Search | What it finds |
 | --- | --- |
 | `"ctrl+k"` | Shortcuts that begin with these keys |
 | `@command:workbench.action.files.save` | One command |
 | `@command:tab+when:editorTextFocus` | One command with one condition. Without a match, the condition doesn't count |
-| `@keybinding:ctrl+s` | The same as `"ctrl+s"`, and other words can follow |
+| `@keybinding:ctrl+s` | The same as `"ctrl+s"`. Other words beside it don't count |
 | `@source:user`, `@source:extension`, `@source:system` | Your own shortcuts, those of extensions, or the defaults |
 | `@ext:publisher.name`, `@ext:"Title"` | Shortcuts and commands of one extension |
 
@@ -33,6 +33,10 @@ Press Alt+P, or ⌥⌘P on macOS, to sort by precedence. If several shortcuts ha
 | Ctrl+C | Copies the shortcut in the way of `keybindings.json` |
 
 On macOS, use ⌘ instead of Ctrl. A right click on a row, or Shift+F10, shows a menu with all of this. It also copies the ID or the title of the command and shows other shortcuts with the same keys.
+
+A change stays where the shortcut is in `keybindings.json`, with your comments around it. Changing a default shortcut adds one rule for the new key and one that takes the old key away.
+
+If `keybindings.json` has a mistake, a message names it. All rules around the mistake still apply, but the page can only write to the file again after you correct it.
 
 Before a key is saved, you see which other shortcuts it may collide with. Press Ctrl+Enter or ⌘Enter to save, or Escape to leave everything as it was.
 

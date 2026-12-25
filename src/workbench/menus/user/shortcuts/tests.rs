@@ -6,7 +6,7 @@ fn row(id: &str, keys: &str) -> Row {
     Row {
         title: "Example".into(),
         id: id.into(),
-        source: "Default".into(),
+        source: "System".into(),
         strokes: parse_strokes(keys, MAC).unwrap_or_default(),
         ..Default::default()
     }
@@ -19,7 +19,7 @@ fn recorder_round_trips_modifiers_chords_and_punctuation() {
         (MAC, "alt-z", "alt+z"),
         (MAC, "cmd--", "cmd+-"),
         (MAC, "ctrl-+", "ctrl++"),
-        (MAC, "cmd-shift-[", "cmd+shift+["),
+        (MAC, "cmd-shift-[", "shift+cmd+["),
         (OperatingSystem::Windows, "ctrl-k", "ctrl+k"),
         (OperatingSystem::Linux, "ctrl-alt-r", "ctrl+alt+r"),
         (MAC, "f12", "f12"),
@@ -64,7 +64,7 @@ fn detects_both_prefix_directions_and_excludes_unrelated_or_disabled_keys() {
 }
 
 #[test]
-fn rebinding_moves_only_selected_user_rule_to_last_preserving_bytes() -> Result<()> {
+fn rebinding_changes_only_the_key_of_the_rule() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("keybindings.json");
     let text = "\u{feff}[\r\n// lead,\r\n {\"command\":\"demo\",\"key\":\"cmd+d\",/* nested */\"args\":{\"q\":\"🦀\",},\"when\":\"editorFocus\"},\r\n {\"command\":\"x\", \"key\":\"cmd+k x\"}, /* comma, */\r\n]\r\n";
@@ -72,16 +72,14 @@ fn rebinding_moves_only_selected_user_rule_to_last_preserving_bytes() -> Result<
     let file = Profile::read(path.clone())?;
     let mut target = row("demo", "cmd-d");
     target.slot = Some(0);
-    let map = file.save(&target, &Edit::Assign("cmd+k x".into()), MAC)?;
+    let map = file.save(&target, &Edit::Assign("cmd+j".into()), MAC)?;
     let output = fs::read_to_string(&path)?;
-    assert!(output.starts_with("\u{feff}[\r\n// lead,"));
-    assert!(output.contains("/* nested */") && output.contains("/* comma, */"));
-    assert!(output.contains("{\"command\":\"x\", \"key\":\"cmd+k x\"}"));
-    assert!(!output.replace("\r\n", "").contains('\n'));
-    let winner = map.matched(&Keys::default(), |_| true).unwrap();
-    assert_eq!(winner.binding.id, "demo");
-    assert_eq!(winner.binding.args, Some(json!({"q":"🦀"})));
-    assert_eq!(winner.strokes, parse_strokes("cmd-k x", MAC).unwrap());
+    assert_eq!(output, text.replace("cmd+d", "cmd+j"));
+    let moved = |keys: &[KeybindingKeystroke]| keys.len() == 1;
+    let found = map.matched(&Keys::default(), moved).unwrap();
+    assert_eq!(found.binding.id, "demo");
+    assert_eq!(found.binding.args, Some(json!({"q":"🦀"})));
+    assert_eq!(found.strokes, parse_strokes("cmd-j", MAC).unwrap());
     Ok(())
 }
 
@@ -101,7 +99,21 @@ fn native_edit_creates_scoped_removal_then_reset_restores_defaults() -> Result<(
             .unwrap()
             .binding
             .id,
-        "wrap"
+        "editor.action.toggleWordWrap"
+    );
+    assert_eq!(
+        fs::read_to_string(&path)?,
+        r#"// Place your key bindings in this file to override the defaults
+[
+    {
+        "key": "cmd+k cmd+t",
+        "command": "editor.action.toggleWordWrap"
+    },
+    {
+        "key": "alt+z",
+        "command": "-editor.action.toggleWordWrap"
+    }
+]"#
     );
     let file = Profile::read(path.clone())?;
     assert_eq!(file.for_command("wrap"), vec![0, 1]);
@@ -140,8 +152,8 @@ fn scoped_extension_arguments_survive_and_broken_conditions_are_refused() -> Res
         ext.args
     );
     let file = Profile::read(path)?;
-    assert_eq!(file.entries[0]["command"], "-demo.command");
-    assert_eq!(file.entries[0]["when"], ext.when);
+    assert_eq!(file.entries[1]["command"], "-demo.command");
+    assert_eq!(file.entries[1]["when"], ext.when);
     Ok(())
 }
 
@@ -185,10 +197,11 @@ fn another_key_and_another_condition_keep_the_rest_of_a_rule() -> Result<()> {
     // A default shortcut gets a rule, and one that takes the old one away.
     fs::write(&path, "[]")?;
     let found = edit(&row("wrap", "alt-z"), Edit::When("isMac".into()))?;
-    let removal = json!({"command":"-wrap","key":"alt+z"});
+    let wrap = "editor.action.toggleWordWrap";
+    let removal = json!({"command":format!("-{wrap}"),"key":"alt+z"});
     assert_eq!(
         found,
-        json!([removal, {"command":"wrap","key":"alt+z","when":"isMac"}])
+        json!([{"command":wrap,"key":"alt+z","when":"isMac"}, removal])
     );
     Ok(())
 }

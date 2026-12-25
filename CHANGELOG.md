@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.670.0
+
+A mistake in `keybindings.json` only touches what is around it. Everything else in the file applies, and a message names the file and the mistake. The app doesn't write to such a file until you have corrected it.
+
+What the app writes to `settings.json` and `keybindings.json` looks as if VS Code had written it: the indentation of the file, line breaks, commas and comments. A shortcut that you change is edited where its rule is.
+
+The search in **Keyboard Shortcuts** follows VS Code. First letters such as `fsa` are enough for a command, words can name keys, as in `ctrl shift f`, and accents don't matter.
+
+Keys have VS Code's names and order everywhere, such as `Ctrl+Shift+Alt+F8` and `Ctrl+LeftArrow`. `keybindings.json` takes all names that VS Code writes, and `"command": "-id"` without a key removes every key of a command.
+
 ## 0.669.0
 
 The buttons of a notebook cell change only that cell. Other selected cells stay selected, and the cursor stays in the text that you edit. **Split Cell** on the toolbar of a cell splits at the cursor, and a new, pasted or copied cell below a folded heading is shown. Folded sections stay folded when you drag them.

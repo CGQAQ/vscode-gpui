@@ -1,14 +1,47 @@
-//! Byte-preserving edits to the profile array. Unknown rules, comments and
-//! extension arguments must not be normalized or silently dropped.
+//! Edits of the profile array, laid out as in VS Code. Unknown rules, comments
+//! and extension arguments must not be normalized or silently dropped.
 use super::*;
-use crate::jsonc::{jsonc, stripped};
-use std::{fs, ops::Range};
+use crate::jsonc::{edit::Step, jsonc, stripped};
+use settings::write;
+use std::fs;
 
 const LIMIT: usize = 2 * 1024 * 1024;
+const EMPTY: &str = "// Place your key bindings in this file to override the defaults\n[\n]";
 
-struct Slot {
-    span: Range<usize>,
-    comma: Option<usize>,
+/// The array while it changes, as text and as values.
+struct Draft {
+    text: String,
+    entries: Vec<Value>,
+}
+
+impl Draft {
+    /// Changes a rule or a part of it. Without a value it goes away.
+    fn set(&mut self, at: usize, part: Option<&str>, value: Option<Value>) -> Result<()> {
+        let path = [Some(Step::At(at)), part.map(Step::Key)];
+        let path: Vec<_> = path.into_iter().flatten().collect();
+        let old = self.entries.get(at);
+        let old = part.map_or(old, |name| old?.get(name)).cloned();
+        self.text = write(&self.text, &path, old.as_ref(), value.as_ref())?;
+        match (part, value) {
+            (Some(name), Some(value)) => self.entries[at][name] = value,
+            (Some(name), None) => {
+                let rule = self.entries[at].as_object_mut();
+                rule.context("Expected a shortcut")?.shift_remove(name);
+            }
+            (None, Some(value)) => self.entries.push(value),
+            (None, None) => {
+                self.entries.remove(at);
+            }
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, value: Value) -> Result<()> {
+        match self.entries.contains(&value) {
+            true => Ok(()),
+            false => self.set(self.entries.len(), None, Some(value)),
+        }
+    }
 }
 
 pub(super) struct Profile {
@@ -17,8 +50,6 @@ pub(super) struct Profile {
     saved: document::FileContents,
     new_file: bool,
     text: String,
-    slots: Vec<Slot>,
-    end: usize,
 }
 
 impl Profile {
@@ -41,53 +72,22 @@ impl Profile {
             saved.original.len() - raw.len() <= 3,
             "Invalid byte order mark"
         );
-        let text = if raw.trim().is_empty() { "[\n]\n" } else { raw }.to_owned();
-        let mut plain = stripped(&text)?;
-        let entries: Vec<Value> =
-            serde_json::from_slice(&plain).context("Expected an array in keybindings.json")?;
-        let end = plain
-            .iter()
-            .rposition(|c| *c == b']')
-            .context("Missing array end")?;
-        // stripped() masks trailing commas. A sentinel keeps the final separator
-        // visible even when followed by an inline comment containing commas.
-        if !entries.is_empty() {
-            let mut probe = text[..end].to_owned();
-            probe.push_str(" 0");
-            plain = stripped(&probe)?;
-        }
-        let mut at = plain
-            .iter()
-            .position(|c| *c == b'[')
-            .context("Missing array start")?
-            + 1;
-        let mut slots = Vec::with_capacity(entries.len());
-        let skip = |at: &mut usize| {
-            while plain.get(*at).is_some_and(u8::is_ascii_whitespace) {
-                *at += 1;
-            }
+        let plain = stripped(raw)?;
+        let (text, entries) = if raw.is_empty() {
+            (EMPTY.to_owned(), vec![])
+        } else if plain.trim_ascii().is_empty() {
+            (format!("{raw}\n[]"), vec![])
+        } else {
+            let entries = serde_json::from_slice(&plain);
+            let entries = entries.context("Expected an array in keybindings.json")?;
+            (raw.to_owned(), entries)
         };
-        for _ in &entries {
-            skip(&mut at);
-            let mut deserializer = serde_json::Deserializer::from_slice(&plain[at..])
-                .into_iter::<serde::de::IgnoredAny>();
-            deserializer.next().context("Missing shortcut")??;
-            let start = at;
-            at += deserializer.byte_offset();
-            let span = start..at;
-            skip(&mut at);
-            let comma = (plain.get(at) == Some(&b',')).then_some(at);
-            at += usize::from(comma.is_some());
-            slots.push(Slot { span, comma });
-        }
         Ok(Self {
             path,
             entries,
             saved,
             new_file,
             text,
-            slots,
-            end,
         })
     }
 
@@ -108,147 +108,83 @@ impl Profile {
                 || matches!(edit, Edit::Remove | Edit::Reset),
             "This rule can only be edited in JSON."
         );
-        let mut replace = None;
-        let mut delete = Vec::new();
-        let mut append = Vec::new();
-        let binding = |key: &str, when: &str| {
-            let mut binding = json!({"command": row.id, "key": key});
-            if !when.is_empty() {
-                binding["when"] = json!(when);
-            }
-            if let Some(args) = &row.args {
-                binding["args"] = args.clone();
-            }
-            binding
+        let mut draft = Draft {
+            text: self.text.clone(),
+            entries: self.entries.clone(),
         };
-        let check = |value: &Value| -> Result<()> {
+        let rule = |key: &str, when: &str, gone: bool| {
+            let sign = if gone { "-" } else { "" };
+            let command = format!("{sign}{}", known_name(&row.id));
+            let mut rule = json!({"key": key, "command": command});
+            if !when.is_empty() {
+                rule["when"] = json!(when);
+            }
+            if let Some(args) = row.args.as_ref().filter(|_| !gone) {
+                rule["args"] = args.clone();
+            }
+            rule
+        };
+        let check = |value: &Value| -> Result<Rule> {
             let rule = Rule::parse(value, os)
                 .context("Unsupported shortcut or condition. Edit in JSON.")?;
             ensure!(
                 rule.when.as_ref().is_none_or(Clause::is_plain),
                 "Unsupported condition. Edit in JSON."
             );
-            Ok(())
+            Ok(rule)
         };
-        let mut add_binding = |value: Value| -> Result<()> {
-            check(&value)?;
-            append.push(value.to_string());
-            Ok(())
-        };
+        let old = key_text(&row.strokes, os);
         match (edit, row.slot) {
             (Edit::Reset, _) => {
-                delete = self.for_command(&row.id);
+                let rules = self.for_command(&row.id);
                 ensure!(
-                    delete
-                        .iter()
-                        .all(|&i| Rule::parse(&self.entries[i], os).is_some()),
+                    (rules.iter()).all(|&i| Rule::parse(&self.entries[i], os).is_some()),
                     "Some rules for this command are only available in JSON. Edit them there."
                 );
+                ensure!(!rules.is_empty(), "No changes to save");
+                for at in rules.into_iter().rev() {
+                    draft.set(at, None, None)?;
+                }
             }
-            (Edit::Remove, Some(index)) => delete.push(index),
-            (Edit::When(when), Some(index)) => {
-                let entry = &self.text[self.slots[index].span.clone()];
-                let updated = match when.is_empty() {
-                    true => settings::without(entry, "when")?,
-                    false => settings::updated(entry, "when", &json!(when))?,
-                };
-                check(&jsonc(&updated)?)?;
-                replace = Some((index, updated));
+            (Edit::Remove, Some(at)) => draft.set(at, None, None)?,
+            (Edit::When(when), Some(at)) => {
+                let when = (!when.is_empty()).then(|| json!(when));
+                draft.set(at, Some("when"), when)?;
+                check(&draft.entries[at])?;
             }
-            (Edit::Add(key), _) => add_binding(binding(key, &row.when))?,
-            (Edit::Assign(key), Some(index)) => {
-                let entry = &self.text[self.slots[index].span.clone()];
-                let updated = settings::updated(entry, "key", &json!(key))?;
-                ensure!(
-                    Rule::parse(&jsonc(&updated)?, os).is_some(),
-                    "Unsupported shortcut"
-                );
-                delete.push(index);
-                append.push(updated);
+            (Edit::Assign(key), Some(at)) => {
+                draft.set(at, Some("key"), Some(json!(key)))?;
+                Rule::parse(&draft.entries[at], os).context("Unsupported shortcut")?;
+            }
+            (Edit::Add(key), _) => {
+                let rule = rule(key, &row.when, false);
+                check(&rule)?;
+                draft.add(rule)?;
             }
             (Edit::Remove | Edit::Assign(_) | Edit::When(_), None) => {
+                let new = match edit {
+                    Edit::Assign(key) => Some(rule(key, &row.when, false)),
+                    Edit::When(when) => Some(rule(&old, when, false)),
+                    _ => None,
+                };
+                if let Some(rule) = new {
+                    check(&rule)?;
+                    draft.add(rule)?;
+                }
                 if !row.strokes.is_empty() {
-                    let mut removal = json!({"command": format!("-{}", row.id)});
-                    if !row.when.is_empty() {
-                        removal["when"] = json!(row.when);
-                    }
-                    removal["key"] = json!(json_keys(&row.strokes, os));
-                    let parsed = Rule::parse(&removal, os)
-                        .context("Cannot disable this shortcut automatically. Edit in JSON.")?;
+                    let removal = rule(&old, &row.when, true);
                     ensure!(
-                        parsed.shortcut.strokes == row.strokes,
-                        "Unsupported default shortcut"
+                        check(&removal)?.shortcut.strokes == row.strokes,
+                        "Cannot disable this shortcut automatically. Edit in JSON."
                     );
-                    add_binding(removal)?;
-                }
-                match edit {
-                    Edit::Assign(key) => add_binding(binding(key, &row.when))?,
-                    Edit::When(when) => {
-                        add_binding(binding(&json_keys(&row.strokes, os), when))?;
-                    }
-                    _ => {}
+                    draft.add(removal)?;
                 }
             }
         }
+        let next = draft.text;
+        ensure!(next != self.text, "No changes to save");
         ensure!(
-            !append.is_empty() || !delete.is_empty() || replace.is_some(),
-            "No changes to save"
-        );
-        let mut changes = Vec::new();
-        let mut expected = Vec::new();
-        let mut last = None;
-        let mut removed = delete.into_iter().peekable();
-        for (index, slot) in self.slots.iter().enumerate() {
-            if removed.next_if_eq(&index).is_some() {
-                changes.push((slot.span.clone(), String::new()));
-                if let Some(i) = slot.comma {
-                    changes.push((i..i + 1, String::new()));
-                }
-            } else {
-                last = Some(slot);
-                expected.push(match &replace {
-                    Some((at, updated)) if *at == index => {
-                        changes.push((slot.span.clone(), updated.clone()));
-                        jsonc(updated)?
-                    }
-                    _ => self.entries[index].clone(),
-                });
-            }
-        }
-        ensure!(
-            removed.peek().is_none(),
-            "Shortcut missing. Refresh before editing."
-        );
-        if !append.is_empty() {
-            if let Some(slot) = last.filter(|slot| slot.comma.is_none()) {
-                changes.push((slot.span.end..slot.span.end, ",".into()));
-            }
-            let nl = if self.saved.crlf { "\r\n" } else { "\n" };
-            let mut addition = String::new();
-            if !self.text[..self.end].ends_with('\n') {
-                addition.push_str(nl);
-            }
-            for (i, raw) in append.iter().enumerate() {
-                expected.push(jsonc(raw)?);
-                addition.push_str("    ");
-                addition.push_str(raw);
-                if i + 1 != append.len() {
-                    addition.push(',');
-                }
-                addition.push_str(nl);
-            }
-            changes.push((self.end..self.end, addition));
-        }
-        let mut next = String::with_capacity(self.text.len());
-        let mut start = 0;
-        for (span, value) in changes {
-            next.push_str(&self.text[start..span.start]);
-            next.push_str(&value);
-            start = span.end;
-        }
-        next.push_str(&self.text[start..]);
-        ensure!(
-            jsonc(&next)? == Value::Array(expected),
+            jsonc(&next)? == Value::Array(draft.entries),
             "Could not update shortcuts safely"
         );
         ensure!(

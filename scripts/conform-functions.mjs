@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..'), host = join(root, 'host');
-const groups = { names: 'src/workspace/conform/names.json', terminal: 'src/terminal/conform/terminal.json' };
+const groups = { names: 'src/workspace/conform/names.json', terminal: 'src/terminal/conform/terminal.json', shortcuts: 'src/workbench/menus/user/shortcuts/conform/shortcuts.json' };
 const notice = 'Results of functions of Code - OSS, Copyright (c) Microsoft Corporation, MIT License. See host/CODE-OSS-LICENSE.txt.';
 const require = createRequire(import.meta.url);
 const [first, ...rest] = process.argv.slice(2);

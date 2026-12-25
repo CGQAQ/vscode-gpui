@@ -19,7 +19,8 @@ struct Rule {
     shortcut: Shortcut,
     when: Option<Clause>,
     remove: bool,
-    removes_default: bool,
+    /// The shortcuts of the app that it removes.
+    removes_default: Vec<Vec<KeybindingKeystroke>>,
 }
 
 /// The extension host understands every condition. The window knows the simple
@@ -29,13 +30,15 @@ struct Clause {
     simple: Option<Predicate>,
 }
 
+/// The keys of `keybindings.json` for GPUI. As in VS Code, a plus or a dash is
+/// behind a modifier, in any case.
 fn chord(key: &str) -> Option<String> {
     let mut strokes = Vec::new();
-    for part in key.split_whitespace() {
+    for part in key.to_lowercase().split_whitespace() {
         let mut rest = part;
         let mut stroke = String::new();
-        while let Some((modifier, next)) = rest.split_once('+') {
-            if rest == "+" {
+        while let Some((modifier, next)) = rest.split_once(['+', '-']) {
+            if modifier.is_empty() {
                 break;
             }
             stroke.push_str(match modifier {
@@ -47,19 +50,11 @@ fn chord(key: &str) -> Option<String> {
             });
             rest = next;
         }
-        stroke.push_str(match rest {
-            "" | "ctrl" | "cmd" | "shift" | "alt" => return None,
-            "esc" => "escape",
-            "return" => "enter",
-            "arrowleft" => "left",
-            "arrowright" => "right",
-            "arrowup" => "up",
-            "arrowdown" => "down",
-            "browserback" => "back",
-            "browserforward" => "forward",
+        match rest {
+            "" | "ctrl" | "cmd" | "win" | "meta" | "shift" | "alt" => return None,
             _ if rest.starts_with('[') && rest.len() > 1 => return None,
-            _ => rest,
-        });
+            _ => stroke.push_str(rest),
+        }
         strokes.push(stroke);
     }
     (!strokes.is_empty()).then(|| strokes.join(" "))
@@ -99,17 +94,31 @@ pub(super) fn word_key(key: &Keystroke, os: OperatingSystem) -> Option<&'static 
     })
 }
 
-fn default_matches(shortcut: &Shortcut, os: OperatingSystem) -> bool {
-    let id = canonical(&shortcut.binding.id);
-    let matches = |keys: &str| {
-        parse_strokes(&native_keys(keys, os), os).is_some_and(|keys| keys == shortcut.strokes)
-    };
-    matches!(shortcut.strokes.as_slice(), [key] if word_key(key.inner(), os) == Some(id))
-        || (id == "commands" && matches("f1"))
-        || COMMANDS
-            .iter()
-            .any(|(command, _, keys)| *command == id && matches(keys))
-        || shortcuts::extra_keys(os).any(|(command, key)| id == command && matches(key))
+/// The shortcuts that a command of the app has by itself.
+fn default_strokes(id: &str, os: OperatingSystem) -> Vec<Vec<KeybindingKeystroke>> {
+    let id = canonical(id);
+    let words = ["left", "right"].into_iter().flat_map(|key| {
+        [
+            "ctrl-",
+            "ctrl-shift-",
+            "alt-",
+            "alt-shift-",
+            "ctrl-alt-",
+            "ctrl-alt-shift-",
+        ]
+        .map(|held| parse_strokes(&format!("{held}{key}"), os).unwrap_or_default())
+    });
+    let words = words.filter(|keys| {
+        let one = keys.first().filter(|_| keys.len() == 1);
+        one.is_some_and(|key| word_key(key.inner(), os) == Some(id))
+    });
+    (COMMANDS.iter().map(|(command, _, keys)| (*command, *keys)))
+        .chain(shortcuts::extra_keys(os))
+        .chain([("commands", "f1")])
+        .filter(|(command, _)| *command == id)
+        .filter_map(|(_, keys)| parse_strokes(&native_keys(keys, os), os))
+        .chain(words)
+        .collect()
 }
 
 fn normalized(value: &str) -> String {
@@ -130,17 +139,24 @@ impl Rule {
     fn parse(value: &Value, os: OperatingSystem) -> Option<Self> {
         let id = value.get("command")?.as_str()?;
         let remove = id.starts_with('-');
-        let key = chord(&value.get("key")?.as_str()?.to_ascii_lowercase())?;
-        let shortcut = Shortcut::parse(
-            Binding {
-                id: id.strip_prefix('-').unwrap_or(id).to_owned(),
-                args: value.get("args").cloned(),
-                key,
-                enabled: u32::MAX,
-                ..Default::default()
+        let binding = Binding {
+            id: id.strip_prefix('-').unwrap_or(id).to_owned(),
+            args: value.get("args").cloned(),
+            enabled: u32::MAX,
+            ..Default::default()
+        };
+        let shortcut = match value.get("key") {
+            // Without a key, a command loses all of them.
+            None if remove => Shortcut {
+                binding,
+                strokes: vec![],
+                label: String::new(),
             },
-            os,
-        )?;
+            key => {
+                let key = chord(key?.as_str()?)?;
+                Shortcut::parse(Binding { key, ..binding }, os)?
+            }
+        };
         let when = match value.get("when") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) if s.trim().is_empty() => None,
@@ -150,13 +166,26 @@ impl Rule {
             }),
             _ => return None,
         };
-        let removes_default = remove && default_matches(&shortcut, os);
-        Some(Self {
+        Some(Self::new(shortcut, when, remove, os))
+    }
+
+    fn new(shortcut: Shortcut, when: Option<Clause>, remove: bool, os: OperatingSystem) -> Self {
+        let mut own = default_strokes(&shortcut.binding.id, os);
+        own.retain(|keys| remove && keys.starts_with(&shortcut.strokes));
+        Self {
             shortcut,
             when,
             remove,
-            removes_default,
-        })
+            removes_default: own,
+        }
+    }
+
+    /// Whether it takes these keys from this command. The first keys of a
+    /// shortcut are enough, as in VS Code.
+    fn takes(&self, id: &str, strokes: &[KeybindingKeystroke]) -> bool {
+        self.remove
+            && canonical(&self.shortcut.binding.id) == canonical(id)
+            && strokes.starts_with(&self.shortcut.strokes)
     }
 
     fn applies(&self, ctx: &Keys) -> bool {
@@ -800,23 +829,28 @@ impl Keys {
 impl Bindings {
     /// What extensions take away from commands of the app.
     pub(super) fn removing(shortcuts: Vec<Shortcut>, os: OperatingSystem) -> Self {
-        let rule = |shortcut| Rule {
-            removes_default: default_matches(&shortcut, os),
-            remove: true,
-            when: None,
-            shortcut,
-        };
-        Self(shortcuts.into_iter().map(rule).collect())
+        let rules = shortcuts.into_iter();
+        Self(
+            rules
+                .map(|shortcut| Rule::new(shortcut, None, true, os))
+                .collect(),
+        )
     }
 
+    #[cfg(test)]
     fn load(path: &Path, os: OperatingSystem) -> anyhow::Result<Self> {
-        let value = settings::read(path, json!([]))?;
+        let (rules, fault) = Self::read(path, os)?;
+        fault.map_or(Ok(rules), Err)
+    }
+
+    /// All rules that can be read. A mistake only touches what is around it.
+    fn read(path: &Path, os: OperatingSystem) -> anyhow::Result<(Self, Option<anyhow::Error>)> {
+        let (value, fault) = crate::jsonc::readable(path, json!([]))?;
         let entries = value
             .as_array()
             .ok_or_else(|| anyhow::anyhow!("Expected an array in keybindings.json"))?;
-        Ok(Self(
-            entries.iter().filter_map(|v| Rule::parse(v, os)).collect(),
-        ))
+        let rules = entries.iter().filter_map(|v| Rule::parse(v, os)).collect();
+        Ok((Self(rules), fault))
     }
 
     /// `path` is where the profile of the window keeps its shortcuts.
@@ -831,12 +865,11 @@ impl Bindings {
         };
         let os = cx.platform_info().os;
         let mut stamp = document::Stamp::read(&path);
-        let initial = Self::load(&path, os).unwrap_or_else(|e| {
-            cx.defer_here(window, move |wb, _, cx| {
-                wb.message("warn", format!("Keyboard shortcuts ignored. {e:#}"), cx)
-            });
-            Self::default()
-        });
+        let (initial, fault) =
+            Self::read(&path, os).unwrap_or_else(|error| (Self::default(), Some(error)));
+        if let Some(error) = fault {
+            cx.defer_here(window, move |wb, _, cx| wb.shortcut_fault(&error, cx));
+        }
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -846,7 +879,7 @@ impl Bindings {
                 let (next, update) = cx
                     .background_spawn(async move {
                         let next = document::Stamp::read(&file);
-                        (next, (next != stamp).then(|| Self::load(&file, os)))
+                        (next, (next != stamp).then(|| Self::read(&file, os)))
                     })
                     .await;
                 stamp = next;
@@ -856,7 +889,10 @@ impl Bindings {
                         return false;
                     }
                     match update {
-                        Some(Ok(bindings)) => {
+                        Some(Ok((bindings, fault))) => {
+                            if let Some(error) = fault {
+                                wb.shortcut_fault(&error, cx);
+                            }
                             wb.contributions.pending = None;
                             if !wb.developer.is_plain() {
                                 wb.contributions.user = bindings;
@@ -921,12 +957,9 @@ impl Bindings {
     }
 
     pub(super) fn removed(&self, ctx: &Keys, shortcut: &Shortcut) -> bool {
-        self.0.iter().any(|r| {
-            r.remove
-                && r.shortcut.binding.id == shortcut.binding.id
-                && r.shortcut.strokes == shortcut.strokes
-                && r.applies(ctx)
-        })
+        self.0
+            .iter()
+            .any(|r| r.takes(&shortcut.binding.id, &shortcut.strokes) && r.applies(ctx))
     }
 
     /// Whether a rule removes a key from this command only.
@@ -937,10 +970,9 @@ impl Bindings {
         matches: impl Fn(&[KeybindingKeystroke]) -> bool,
     ) -> bool {
         self.0.iter().any(|r| {
-            r.remove
-                && canonical(&r.shortcut.binding.id) == canonical(id)
-                && r.shortcut.strokes.len() == 1
-                && matches(&r.shortcut.strokes)
+            let keys = &r.shortcut.strokes;
+            r.takes(id, keys)
+                && (keys.is_empty() || keys.len() == 1 && matches(keys))
                 && r.applies(ctx)
         })
     }
@@ -953,12 +985,9 @@ impl Bindings {
         id: &str,
         strokes: &[KeybindingKeystroke],
     ) -> bool {
-        self.0.iter().any(|r| {
-            r.remove
-                && canonical(&r.shortcut.binding.id) == canonical(id)
-                && r.shortcut.strokes == strokes
-                && r.applies(ctx)
-        })
+        self.0
+            .iter()
+            .any(|r| r.takes(id, strokes) && r.applies(ctx))
     }
 
     pub(super) fn blocked(
@@ -966,10 +995,10 @@ impl Bindings {
         ctx: &Keys,
         matches: impl Fn(&[KeybindingKeystroke]) -> bool,
     ) -> Option<usize> {
-        self.0
-            .iter()
-            .find(|r| r.removes_default && matches(&r.shortcut.strokes) && r.applies(ctx))
-            .map(|r| r.shortcut.strokes.len())
+        self.0.iter().find_map(|r| {
+            let keys = r.removes_default.iter().find(|keys| matches(keys))?;
+            r.applies(ctx).then_some(keys.len())
+        })
     }
 
     pub(super) fn shortcuts(&self) -> impl Iterator<Item = &Shortcut> {
@@ -1003,13 +1032,19 @@ impl Bindings {
 }
 
 impl Workbench {
+    fn shortcut_fault(&mut self, error: &anyhow::Error, cx: &mut Context<Self>) {
+        let text = format!("Some keyboard shortcuts don't apply. {error:#}");
+        self.message("warn", text, cx);
+    }
+
     /// Reads the own shortcuts again, or drops them for a while.
     pub(in crate::workbench) fn reload_user_keys(&mut self, cx: &mut Context<Self>) {
         let file = settings::profile().map(|dir| dir.join("keybindings.json"));
         self.contributions.pending = None;
         self.contributions.user = match file {
             Ok(file) if !self.developer.is_plain() => {
-                Bindings::load(&file, cx.platform_info().os).unwrap_or_default()
+                let read = Bindings::read(&file, cx.platform_info().os);
+                read.map(|(rules, _)| rules).unwrap_or_default()
             }
             _ => Bindings::default(),
         };
@@ -1724,19 +1759,16 @@ mod tests {
     #[test]
     fn punctuation_and_os_variants_follow_the_gpui_keymap() {
         assert_eq!(chord("ctrl+- alt++").as_deref(), Some("ctrl-- alt-+"));
+        let strokes = |keys: &str| parse_strokes(&chord(keys).unwrap(), MAC).unwrap();
         assert_eq!(
-            chord("cmd+shift+[ option+arrowleft").as_deref(),
-            Some("cmd-shift-[ alt-left")
+            strokes("cmd+shift+[ option+arrowleft"),
+            strokes("Cmd-Shift-[ alt+left")
         );
         assert!(chord("meta+").is_none());
         assert!(chord("cmd+[KeyB]").is_none());
         let value = json!({"command":"-workbench.action.files.save","key":"ctrl+s"});
-        assert!(!Rule::parse(&value, MAC).unwrap().removes_default);
-        assert!(
-            Rule::parse(&value, OperatingSystem::Linux)
-                .unwrap()
-                .removes_default
-        );
+        let removed = |os| Rule::parse(&value, os).unwrap().removes_default.len();
+        assert_eq!([removed(MAC), removed(OperatingSystem::Linux)], [0, 1]);
         assert_eq!(alias("workbench.action.openSettings"), Some("settings"));
         assert_eq!(
             alias("workbench.action.openGlobalKeybindingsFile"),

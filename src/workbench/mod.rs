@@ -254,6 +254,7 @@ mod window_focus;
 pub(crate) mod windows;
 mod word_locales;
 mod word_wrap;
+mod words;
 
 use crate::{
     Launch,

@@ -124,7 +124,7 @@ fn keys_for_the_comparison_with_code_oss() {
             };
             rows.push(json!({
                 "id": canonical(id),
-                "key": defaults::json_keys(&strokes, os),
+                "key": key_text(&strokes, os),
                 sort: place,
             }));
         };

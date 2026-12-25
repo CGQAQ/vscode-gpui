@@ -30,7 +30,7 @@ impl Page {
     pub(in crate::workbench) fn lines(&self, cx: &App) -> Vec<String> {
         let os = cx.platform_info().os;
         let line = |row: &Row| {
-            let keys = json_keys(&row.strokes, os);
+            let keys = key_text(&row.strokes, os);
             let line = [&*keys, &*row.id, &*row.when, &*row.source].join(" ");
             line.split_whitespace().collect::<Vec<_>>().join(" ")
         };
@@ -105,8 +105,9 @@ pub(in crate::workbench) fn exercise(
     review(cx);
     key(cx, "cmd-enter");
     let profile = Profile::read(path.clone()).unwrap();
-    assert_eq!(profile.entries[0]["command"], "-wrap");
-    assert_eq!(profile.entries[1]["command"], "wrap");
+    let command = "editor.action.toggleWordWrap";
+    assert_eq!(profile.entries[0]["command"], command);
+    assert_eq!(profile.entries[1]["command"], format!("-{command}"));
     key(cx, "cmd-w");
     key(cx, "cmd-k");
     key(cx, "cmd-t");
@@ -130,12 +131,13 @@ pub(in crate::workbench) fn exercise(
     key(cx, "enter");
     key(cx, "cmd-enter");
     let quote = if cfg!(target_os = "macos") {
-        "cmd+shift+'"
+        "shift+cmd+'"
     } else {
         "ctrl+shift+'"
     };
     let profile = Profile::read(path.clone()).unwrap();
-    assert_eq!(profile.entries.last().unwrap()["key"], quote);
+    assert_eq!(profile.entries[0]["command"], command);
+    assert_eq!(profile.entries[0]["key"], quote);
     key(cx, "cmd-w");
     for toggled in [original, original.map(|on| !on)] {
         key(cx, "cmd-shift-'");
