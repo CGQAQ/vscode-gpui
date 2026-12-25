@@ -128,6 +128,7 @@ export function createGitExtension({ workspace, extensions, ext, trust, request,
       },
       async branchName(root) { return (await ask({ op: 'branchName', root })).value ?? undefined; },
       async trash(root, paths) { return (await ask({ op: 'trash', root, paths })).ok; },
+      worktreeCreated(root, path) { send({ type: 'git', call: { op: 'worktreeCreated', root, path } }); },
       setMessage(root, text) { send({ type: 'git', call: { op: 'message', root, text } }); },
       offer: createOffers(offer => send({ type: 'git', call: { op: 'offer', ...offer } })),
     };

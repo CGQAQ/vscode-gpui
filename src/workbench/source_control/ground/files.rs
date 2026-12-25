@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, SystemTime},
 };
 
@@ -290,6 +291,10 @@ impl Entry {
     pub fn is_dir(&self) -> bool {
         self.kind == Kind::Folder
     }
+
+    pub fn is_link(&self) -> bool {
+        self.kind == Kind::Link
+    }
 }
 
 pub fn read_dir(folder: impl AsRef<Path>) -> io::Result<Vec<Entry>> {
@@ -448,11 +453,79 @@ pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
     ask(from, "copy", json!({"to": to})).map(drop)
 }
 
+/// Make a link that leads to a folder of the same computer.
+pub fn link_folder(folder: &Path, at: &Path) -> io::Result<()> {
+    if !remote::is(folder) && !remote::is(at) {
+        return super::links::to_folder(folder, at);
+    }
+    let at = target(folder, at)?;
+    ask(folder, "link", json!({"to": at})).map(drop)
+}
+
+/// Copy files and whole folders from one folder to another one of the same
+/// computer, unless something is there. Says which could not be copied.
+pub fn bring(from: &Path, to: &Path, names: &[String]) -> io::Result<Vec<String>> {
+    if names.is_empty() {
+        return Ok(vec![]);
+    }
+    if remote::is(from) || remote::is(to) {
+        let to = target(from, to)?;
+        let missed = ask(from, "bring", json!({"to": to, "names": names}))?;
+        return serde_json::from_value(missed).map_err(|_| unreadable());
+    }
+    let one = |name: &String| -> io::Result<()> {
+        let (from, to) = (from.join(name), to.join(name));
+        match fs::symlink_metadata(&to) {
+            Ok(_) => return Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        fs::create_dir_all(to.parent().unwrap_or(&to))?;
+        super::links::copy(&from, &to)
+    };
+    // Many small files take most of their time to open.
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut missed = vec![];
+        while let Some(name) = names.get(next.fetch_add(1, Ordering::Relaxed)) {
+            if let Err(error) = one(name) {
+                missed.push(format!("{name}: {error}"));
+            }
+        }
+        missed
+    };
+    Ok(std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..names.len().min(8)).map(|_| scope.spawn(work)).collect();
+        let missed = workers.into_iter().map(|worker| worker.join());
+        missed
+            .flat_map(|missed| missed.unwrap_or_default())
+            .collect()
+    }))
+}
+
 pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
     let path = path.as_ref();
     match remote::is(path) {
         true => ask(path, "remove", Value::Null).map(drop),
         false => fs::remove_file(path),
+    }
+}
+
+/// Remove a link to a folder, and not what is in that folder.
+pub fn remove_link(path: impl AsRef<Path>) -> io::Result<()> {
+    let path = path.as_ref();
+    match cfg!(windows) && !remote::is(path) {
+        true => fs::remove_dir(path),
+        false => remove_file(path),
+    }
+}
+
+/// Remove a folder if nothing is in it.
+pub fn remove_dir(path: impl AsRef<Path>) -> io::Result<()> {
+    let path = path.as_ref();
+    match remote::is(path) {
+        true => ask(path, "rmdir", Value::Null).map(drop),
+        false => fs::remove_dir(path),
     }
 }
 
@@ -504,6 +577,8 @@ mod tests {
             remove_dir_all(&path).unwrap_err(),
             write(&path, "x").unwrap_err(),
             create(&path, b"x").unwrap_err(),
+            link_folder(&path, &path.join("to")).unwrap_err(),
+            bring(&path, &path.join("to"), &["a".into()]).unwrap_err(),
         ] {
             assert_eq!(error.kind(), io::ErrorKind::NotConnected);
         }
@@ -511,6 +586,7 @@ mod tests {
         let here = tempfile::tempdir().unwrap();
         for (from, to) in [(path.as_path(), here.path()), (here.path(), &path)] {
             assert!(rename(from, to).is_err() && copy(from, to).is_err());
+            assert!(link_folder(from, to).is_err() && bring(from, to, &["a".into()]).is_err());
         }
     }
 }

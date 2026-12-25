@@ -68,6 +68,23 @@ Choosing **Review** shows the normal execution approval for the selected task. C
 
 Set `"task.allowAutomaticTasks": "off"` in user settings to suppress prompts globally. The `"on"` setting enables prompts and still requires approval. Discovery offers up to 256 tasks. Provider tasks need a local configuration entry.
 
+## Tasks for a new worktree
+
+Set `"runOptions": { "runOn": "worktreeCreated" }` on a task that prepares a new [worktree](git.md#worktrees), such as one that installs packages:
+
+```json
+{
+  "label": "Install",
+  "type": "shell",
+  "command": "npm ci",
+  "runOptions": { "runOn": "worktreeCreated" }
+}
+```
+
+After **Git: Create Worktree…** each of these tasks asks with its command and folder before it runs. It runs in the folder of the worktree, once the [ignored files](git.md#worktrees) are there. `${workspaceFolder}` still means the folder that is open. The tasks it depends on don't run, and a task that only has `dependsOn` is left out.
+
+With `"task.allowAutomaticTasks": "off"` nothing is offered.
+
 ## Decide how the terminal of a task looks
 
 A terminal begins with the command that it runs. Once the task is done, it says how a task failed and stays until you press a key in it. The next task goes on below the text of the last one. Change this with `presentation` in a task, or at the top of the file for all of them.

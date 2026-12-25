@@ -27,8 +27,6 @@ export const settingReasons = [
     names: ['workbench.iconTheme', 'workbench.productIconTheme', 'terminal.integrated.tabs.defaultIcon'] },
   { what: 'values', why: 'The library that breaks lines knows only `none` and `same`.', names: ['editor.wrappingIndent'] },
   { what: 'values', why: 'GPUI draws letters with colored or with grey edges, never without smooth ones.', names: ['workbench.fontAliasing'] },
-  { what: 'type', why: 'It counts ports, and half a port would do nothing.', names: ['remote.autoForwardPortsFallback'] },
-  { what: 'limits', why: 'No computer has fewer or more ports.', names: ['remote.autoForwardPortsFallback'] },
   { what: 'default', why: 'VS Code writes down the name of its own browser. Here an empty field stands for that of the system’s web view.', names: ['workbench.browser.userAgent'] },
   { what: 'default type', why: 'Cells of notebooks have no hint for their language yet.', names: ['workbench.editor.languageDetectionHints'] },
   { what: 'values', why: 'The other value is for agents.', names: ['workbench.browser.dataStorage'] },

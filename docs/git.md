@@ -46,6 +46,20 @@ A worktree is another folder with a checkout of the same repository. Use it to w
 | **Delete Worktree…** | Removes the folder of a worktree. A question comes first if it has changed or new files. |
 | **Migrate Worktree Changes…** | Takes the changes of a worktree to the main folder |
 
+A new worktree only has the files that Git knows. Two settings bring more to it, both with the patterns of a `.gitignore` file and both only for what Git ignores:
+
+```json
+"git.worktreeIncludeFiles": [".env", "config/*.local.json"],
+"git.worktreeSymlinkFolders": ["node_modules/"]
+```
+
+- `git.worktreeIncludeFiles` copies files and folders. A file that is already there stays.
+- `git.worktreeSymlinkFolders` shares folders through a link, so that nothing is copied. A change in one worktree is then in all of them. On Windows this works without administrator rights, but only for folders on a disk of the computer.
+
+This also happens for worktrees that extensions make. If something can't be copied or shared, a message says how much and why, and the worktree stays. **Delete Worktree…** removes the links and leaves the shared folders alone.
+
+A [task for new worktrees](tasks.md#tasks-for-a-new-worktree) can do the rest, such as installing packages.
+
 A branch can only be in one worktree. If you choose one that is somewhere else already, a question offers to open that folder.
 
 If Source Control shows a worktree, the menu of a changed file has **Compare with Workspace**. It shows the file of the main folder on the left and the one of the worktree on the right.
@@ -111,6 +125,8 @@ If you install another extension with the ID `vscode.git`, extensions use that o
 | `git.defaultCloneDirectory` | `null` | The folder that a clone offers first. `~` is your home folder. |
 | `git.statusLimit` | `10000` | How many changes the list can have. `0` has no limit. |
 | `git.ignoreLimitWarning` | `false` | Says nothing if there are more |
+| `git.worktreeIncludeFiles` | `[]` | Ignored files that a [new worktree](#worktrees) gets as copies |
+| `git.worktreeSymlinkFolders` | `[]` | Ignored folders that a new worktree shares |
 | `git.ignoreSubmodules` | `false` | Leaves [submodules](repositories.md#changes-of-submodules) out of the changes of the repository around them |
 | `git.similarityThreshold` | `50` | How much of a file has to stay the same, in percent, to be a renamed one |
 | `git.optimisticUpdate` | `true` | Changes the list right after a command, before Git has read all files again |

@@ -103,7 +103,25 @@ const calls = {
   async mkdir({ path }) { await fs.mkdir(path, { recursive: true }); },
   async rename({ path, to, over }) { await (over ? fs.rename : renameNew)(path, pathHere(to)); },
   async copy({ path, to }) { await fs.copyFile(path, pathHere(to)); },
+  async link({ path, to }) { await fs.symlink(path, pathHere(to), isWindows ? 'junction' : 'dir'); },
+  /** Copy files and folders that are not in the other folder yet. The answer is what did not work. */
+  async bring({ path: from, to: there, names }) {
+    const to = pathHere(there), rest = names.values(), missed = [];
+    const work = async () => {
+      for (const name of rest) {
+        const target = join(to, name);
+        try {
+          if (await fs.lstat(target).then(() => true, error => { if (error.code !== 'ENOENT') throw error; })) continue;
+          await fs.mkdir(dirname(target), { recursive: true });
+          await fs.cp(join(from, name), target, { recursive: true, verbatimSymlinks: true });
+        } catch (error) { missed.push(`${name}: ${error.message}`); }
+      }
+    };
+    await Promise.all(Array.from({ length: 15 }, work));
+    return missed;
+  },
   async remove({ path }) { await fs.unlink(path); },
+  async rmdir({ path }) { await fs.rmdir(path); },
   async removeAll({ path }) { await fs.rm(path, { recursive: true, maxRetries: 3 }); },
 };
 // These change nothing, so they need no turn.

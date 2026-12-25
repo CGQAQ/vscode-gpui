@@ -35,6 +35,7 @@ async function open(t, options) {
     }),
     branchName: () => 'quick-fox',
     message({ text }) { seen.message = text ?? 'template'; },
+    worktreeCreated({ root, path }) { seen.worktree = [root, path]; },
     offer({ op, ...offer }) { seen.offers.push(offer); },
     answer({ id, value }) { seen.answers.get(id)(value); },
   };
@@ -65,10 +66,18 @@ async function open(t, options) {
   git('commit', '-qm', 'first');
   await w.hear(message => message.ready);
   wake();
+  async function run(work, args) {
+    w.h.send({ type: 'command', id: 'fixture.git.run', args: [String(work), args] });
+    return w.h.message();
+  }
   return { ...w, seen, git,
-    async run(work, args) {
-      w.h.send({ type: 'command', id: 'fixture.git.run', args: [String(work), args] });
-      return w.h.message();
+    run,
+    /** Events only arrive while somebody waits for one. */
+    async until(fits) {
+      for (let tries = 0; !fits(); tries++) {
+        assert.ok(tries < 200, String(fits));
+        await run(() => new Promise(resolve => setTimeout(resolve, 20)));
+      }
     } };
 }
 
@@ -119,6 +128,12 @@ test('extensions over there use the API of Git', async t => {
   assert.equal(w.seen.message, 'template');
   assert.equal(at(w.seen.calls.find(({ op, text }) => op === 'message' && text === 'A text').root), at(w.address(w.files)));
 
+  // The window brings files to a new worktree, so it has to know about it.
+  const tree = await w.run(async ({ kept: { repository } }) => (await repository.createWorktree({ branch: 'tree' })).toString());
+  await w.until(() => w.seen.worktree);
+  assert.deepEqual(w.seen.worktree.map(at), [at(w.address(w.files)), at(w.address(tree))]);
+  assert.ok(w.seen.worktree.every(address => address.startsWith('vscode-remote:')), String(w.seen.worktree));
+
   // There is no Trash, so somebody has to agree.
   writeFileSync(join(w.files, 'later.txt'), 'later\n');
   w.h.send({ type: 'command', id: 'fixture.git.run', args: [String(async ({ kept: { repository }, vscode }) => {
@@ -144,22 +159,15 @@ test('extensions over there answer the window, and depend on Git', async t => {
       provideBranchProtection: () => [{ remote: 'origin', rules: [{ include: ['main'] }] }] });
   });
   await w.run(async ({ api, kept, vscode: { workspace } }) => { kept.repository = await api.openRepository(workspace.workspaceFolders[0].uri); });
-  await until(() => w.seen.offers.at(-1)?.repositories[0]?.protection.length);
+  await w.until(() => w.seen.offers.at(-1)?.repositories[0]?.protection.length);
   const offer = w.seen.offers.at(-1);
   assert.deepEqual([offer.sources, offer.credentials, offer.pushErrors, at(offer.repositories[0].root), offer.repositories[0].protection],
     [true, true, true, at(w.address(w.files)), [{ remote: 'origin', rules: [{ include: ['main'], exclude: [] }] }]]);
-  // Events only arrive while somebody waits for one.
-  async function until(fits) {
-    for (let tries = 0; !fits(); tries++) {
-      assert.ok(tries < 200, String(fits));
-      await w.run(() => new Promise(resolve => setTimeout(resolve, 20)));
-    }
-  }
   const ask = async (id, what, question) => {
     let answer;
     w.seen.answers.set(id, value => { answer = { value }; });
     w.h.send({ type: 'gitAsk', id, what, ...question });
-    await until(() => answer);
+    await w.until(() => answer);
     return answer.value;
   };
   assert.deepEqual(await ask(1, 'credentials', { address: 'https://example.invalid' }), { username: 'me', password: 'example.invalid' });

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.730.0
+
+A new worktree can get more than the files that Git knows. List ignored files such as `.env` in `git.worktreeIncludeFiles` and it gets copies of them. List ignored folders such as `node_modules/` in `git.worktreeSymlinkFolders` and it shares them with the repository instead of having its own. Both take the patterns of a `.gitignore` file, and both are empty until you set them.
+
+A task with `"runOn": "worktreeCreated"` prepares a new worktree, for example with `npm ci`. It is offered after the files are there, shows its command and folder and waits for your answer, as other tasks that start by themselves do.
+
+All of this works for **Create Worktree…**, for worktrees that extensions make, and for folders on another computer, where everything stays on that computer.
+
+Deleting a worktree removes its links to shared folders. The shared folders stay.
+
 ## 0.729.0
 
 A changed submodule is in the list of changes of the repository around it: when another commit is checked out in it, and when it has changes that aren't in a commit yet. The row opens a comparison of the two commits.

@@ -6,14 +6,11 @@ Many settings only count in a trusted folder in VS Code. Here no setting of a fo
 
 | Code OSS 1.150.0 | Settings | Not on the page | Default | Values | Type | Scope | Limits | Only here | On purpose |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| | 1141 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 85 |
+| | 1141 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 85 |
 
 ## Not on the page
 
 The page has no row for it.
-
-- `git.worktreeIncludeFiles`: `[]`
-- `git.worktreeSymlinkFolders`: `[]`
 
 ## Default
 
@@ -62,8 +59,6 @@ VS Code does not register it while it starts.
 - `workbench.iconTheme`, `workbench.productIconTheme`, `terminal.integrated.tabs.defaultIcon` (values): The page has a list of its own for it, or takes the name as a text.
 - `editor.wrappingIndent` (values): The library that breaks lines knows only `none` and `same`.
 - `workbench.fontAliasing` (values): GPUI draws letters with colored or with grey edges, never without smooth ones.
-- `remote.autoForwardPortsFallback` (type): It counts ports, and half a port would do nothing.
-- `remote.autoForwardPortsFallback` (limits): No computer has fewer or more ports.
 - `workbench.browser.userAgent` (default): VS Code writes down the name of its own browser. Here an empty field stands for that of the system’s web view.
 - `workbench.editor.languageDetectionHints` (default, type): Cells of notebooks have no hint for their language yet.
 - `workbench.browser.dataStorage` (values): The other value is for agents.

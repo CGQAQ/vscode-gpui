@@ -7,6 +7,7 @@ pub(in crate::workbench) mod facts;
 #[cfg(any(test, feature = "smoke"))]
 pub(in crate::workbench) mod fixture;
 pub(super) mod foresee;
+pub(super) mod furnish;
 pub(in crate::workbench) mod graph;
 pub(super) mod journal;
 mod migrating;

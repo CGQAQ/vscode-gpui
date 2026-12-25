@@ -4,8 +4,9 @@ use crate::remote;
 use crate::workbench::windows::Place;
 use flow::{Flow, Step, Stop};
 use repository::{
+    furnish::Wanted,
     refs::Kind,
-    tool::{Failure, Reason},
+    tool::{Failure, Reason, Tool},
     worktrees::{Worktree, used_by},
 };
 
@@ -174,7 +175,11 @@ impl Flow {
         let done = self.git(move |git| git.add_worktree(&to, branch.as_deref(), &from));
         match done.await {
             Ok(()) => {
-                self.app(|app, _, cx| app.look_again(cx))?;
+                let (root, tree) = (self.root.clone(), path.clone());
+                self.app(|app, _, cx| {
+                    app.look_again(cx);
+                    app.furnish_worktree(&root, tree, cx);
+                })?;
                 // Mostly nothing else on screen shows it.
                 Stop::info(format!(
                     "Created a worktree at \"{}\".",
@@ -275,7 +280,54 @@ impl Flow {
     }
 }
 
+/// What a new worktree could not get. The first reason is enough to go on.
+fn missed(reasons: &[String], what: impl FnOnce(usize) -> String) -> Option<String> {
+    let first = reasons.first()?;
+    Some(format!("Failed to {}. {first}", what(reasons.len())))
+}
+
 impl Workbench {
+    /// Bring what the settings want a new worktree to have, and then offer the
+    /// tasks for it. Nobody waits for that.
+    pub(super) fn furnish_worktree(&mut self, root: &Path, tree: PathBuf, cx: &mut Context<Self>) {
+        let patterns = |name: &str| {
+            let list = self.settings.at(Some(root), &format!("git.{name}"), "");
+            let list = list.as_array().into_iter().flatten();
+            list.filter_map(|line| line.as_str().map(str::to_owned))
+                .collect::<Vec<_>>()
+        };
+        let wanted = Wanted {
+            copied: patterns("worktreeIncludeFiles"),
+            shared: patterns("worktreeSymlinkFolders"),
+        };
+        let (from, to) = (root.to_owned(), tree.clone());
+        let work = cx.background_spawn(async move { Tool::new(&from)?.furnish(&to, &wanted) });
+        cx.spawn(async move |this, cx| {
+            let done = work.await;
+            let _ = this.update(cx, |app, cx| {
+                let texts = match done {
+                    Ok(done) => [
+                        missed(&done.links, |count| {
+                            format!("create {count} worktree folder symlink(s)")
+                        }),
+                        missed(&done.copies, |count| {
+                            format!("copy {count} folder(s)/file(s) to the worktree")
+                        }),
+                    ],
+                    Err(error) => {
+                        let what = |_| "set up the worktree".into();
+                        [missed(&[error.text()], what), None]
+                    }
+                };
+                for text in texts.into_iter().flatten() {
+                    app.message("warn", text, cx);
+                }
+                app.offer_worktree_tasks(tree, cx);
+            });
+        })
+        .detach();
+    }
+
     /// Extensions can name a worktree that is not open.
     pub(super) fn worktree_command(
         &mut self,

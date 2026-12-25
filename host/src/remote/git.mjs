@@ -92,6 +92,7 @@ export function createGitThere({ wanted, source, authority, call, request, send,
     }
     const message = asked.op === 'repositories' ? { type: 'gitRepositories' } : { type: 'git', call: {
       ...asked, ...asked.root && { root: address(asked.root) }, ...asked.cwd && { cwd: address(asked.cwd) },
+      ...asked.op === 'worktreeCreated' && { path: address(asked.path) },
       ...asked.repositories && { repositories: asked.repositories.map(one => ({ ...one, root: address(one.root) })) },
     } };
     if (id === undefined) return send(message);

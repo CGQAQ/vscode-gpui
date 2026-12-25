@@ -25,6 +25,7 @@ import { raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
+import { PanelKind, RevealKind } from 'vs/workbench/contrib/tasks/common/tasks.js';
 import { localProgressId } from '../ui-native.mjs';
 import { finishWatchers, matchTask, prepareGroup, preparePlans, runGroup, stopGroup } from './dependencies.mjs';
 
@@ -617,6 +618,29 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     }
   }
 
+  /** The same task for another folder. It has none if VS Code couldn't move it either. */
+  function moved(task, cwd) {
+    const { execution } = task;
+    if (!execution || execution.customExecution) return;
+    return { ...task, dependencies: undefined, execution: { ...execution, options: { ...execution.options, cwd } },
+      // The panel stays as it is, and each worktree has its own run.
+      presentationOptions: { ...task.presentationOptions, reveal: RevealKind.Never, panel: PanelKind.New },
+      runOptions: { ...task.runOptions, instanceLimit: Infinity } };
+  }
+
+  // Somebody has made a worktree. Its tasks come one after the other, because each asks first.
+  async function worktreeCreated({ path }) {
+    const start = generation;
+    for (const task of await fetchTasks()) {
+      if (task.runOptions?.runOn !== 'worktreeCreated') continue;
+      const own = moved(task, path);
+      if (!own) emit({ op: 'log', level: 'warning', text: `Skipped task '${task.name}' because it could not be retargeted to worktree '${path}'.` });
+      const group = own && await prepare(own).catch(warn);
+      if (disconnected || start !== generation) return;
+      if (group) dispatch(begin(group).done);
+    }
+  }
+
   // Discovery is opt-in. Return provider definitions, never the execution
   // object, and let the trusted native picker validate and review each edit.
   async function detect({ token, folder }) {
@@ -727,6 +751,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       if (event.op === 'pick') dispatch(choose(event.group));
       if (event.op === 'detect') dispatch(detect(event));
       if (event.op === 'folderOpen') dispatch(folderOpen(event));
+      if (event.op === 'worktreeCreated') dispatch(worktreeCreated(event));
     },
     shutdown() {
       disconnected = true;

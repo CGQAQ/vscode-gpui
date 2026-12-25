@@ -94,6 +94,9 @@ const filled = value => Object.fromEntries(Object.entries(value ?? {}).filter(([
 const without = (value, keys) => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.has(key)));
 const plain = word => word?.value ?? word;
 
+/** What starts a task without somebody who picks it. */
+const starts = { [RunOnOptions.folderOpen]: 'folderOpen', [RunOnOptions.worktreeCreated]: 'worktreeCreated' };
+
 /** What the parser made of one task. */
 function converted(task, element, source, inputs, platform) {
   const { configurationProperties: properties, command, runOptions, configures } = task;
@@ -106,7 +109,7 @@ function converted(task, element, source, inputs, platform) {
     name, source, [inputDefinitions]: inputs, [fileScope]: source.scope, group: group && { _id: group._id, isDefault: group.isDefault }, isBackground, detail,
     // Only matcher names belong in the upstream Task API's string array.
     problemMatchers: list(element[platform]?.problemMatcher ?? element.problemMatcher).filter(matcher => typeof matcher === 'string'),
-    runOptions: { ...runOptions, runOn: runOptions.runOn === RunOnOptions.folderOpen ? 'folderOpen' : 'default' },
+    runOptions: { ...runOptions, runOn: starts[runOptions.runOn] ?? 'default' },
     presentationOptions: filled(configures ? properties.presentation : command?.presentation),
   };
   if (icon) dto.icon = { id: icon.id || undefined, color: icon.color || undefined };

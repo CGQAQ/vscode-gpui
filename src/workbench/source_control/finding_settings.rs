@@ -66,6 +66,18 @@ pub(super) fn preferences() -> impl Iterator<Item = Preference> {
             "More folders with repositories, as paths from the folder of the window.",
             &[],
         ),
+        list(
+            "worktreeIncludeFiles",
+            "Worktree Include Files",
+            "Files that a new worktree gets as copies, such as .env, with the patterns of a .gitignore file. Only files that Git ignores count.",
+            &[],
+        ),
+        list(
+            "worktreeSymlinkFolders",
+            "Worktree Symlink Folders",
+            "Folders that a new worktree shares with the repository, such as node_modules/, with the patterns of a .gitignore file. Only folders that Git ignores count.",
+            &[],
+        ),
         everywhere(list(
             "ignoredRepositories",
             "Ignored Repositories",

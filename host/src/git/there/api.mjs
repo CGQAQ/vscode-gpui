@@ -85,6 +85,7 @@ export function createApi({ tell, program, log }) {
     async branchName(root) { return (await ask({ op: 'branchName', root: pathThere(root) })).value ?? undefined; },
     // There is none over there.
     async trash() { return false; },
+    worktreeCreated(root, path) { say({ op: 'worktreeCreated', root: pathThere(root), path: pathThere(path) }); },
     setMessage(root, text) { say({ op: 'message', root: pathThere(root), text }); },
     offer: createOffers(offer => say({ op: 'offer', ...offer, repositories: offer.repositories.map(one => ({ ...one, root: pathThere(one.root) })) })),
   };

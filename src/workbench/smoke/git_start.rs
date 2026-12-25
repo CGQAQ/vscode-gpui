@@ -205,8 +205,30 @@ pub(super) async fn exercise(
     assert!(!moved.exists() && !is_open(cx, &moved));
     assert_eq!(git(&["status", "--porcelain"]), "D  2.txt");
 
-    // Another folder for another branch.
+    // Another folder for another branch. It gets what Git ignores, and a task.
     let place = base.join("plain.worktrees").join("fix-it");
+    fs::write(
+        own.join(".git/info/exclude"),
+        ".env\nnode_modules/\n.vscode/\n",
+    )
+    .unwrap();
+    fs::write(own.join(".env"), "KEY=1\n").unwrap();
+    for folder in ["node_modules/left", ".vscode"] {
+        fs::create_dir_all(own.join(folder)).unwrap();
+    }
+    let shared = own.join("node_modules/left/index.js");
+    fs::write(&shared, "left\n").unwrap();
+    fs::write(
+        own.join(".vscode/tasks.json"),
+        json!({"version": "2.0.0", "tasks": [{
+            "label": "Set up", "type": "process", "command": "git", "args": ["init", "-q", "made"],
+            "runOptions": {"runOn": "worktreeCreated"},
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    set(cx, "git.worktreeIncludeFiles", json!([".env"]));
+    set(cx, "git.worktreeSymlinkFolders", json!(["node_modules/"]));
     command(cx, "git.createWorktree");
     let source = "Select a branch or tag to create the new worktree from";
     answer!(source, typed("Create new branch"), "git-worktree");
@@ -219,6 +241,16 @@ pub(super) async fn exercise(
     done!();
     assert!(toast(cx).starts_with("Created a worktree at "));
     assert_eq!(run(&place, &["branch", "--show-current"]), "fix/it");
+    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
+    assert_eq!(fs::read_to_string(place.join(".env")).unwrap(), "KEY=1\n");
+    let there = place.join("node_modules");
+    assert!(there.symlink_metadata().unwrap().file_type().is_symlink());
+    assert_eq!(fs::read(there.join("left/index.js")).unwrap(), b"left\n");
+    draw(cx, "git-worktree-task");
+    view.update(cx, |app, cx| {
+        app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
+    });
+    wait_for!(|app: &Workbench, _: &App| !app.tasks.busy() && place.join("made/.git").exists());
     let taken = format!(
         "Branch \"fix/it\" is already checked out in the worktree at \"{}\".",
         place.display()
@@ -243,7 +275,7 @@ pub(super) async fn exercise(
         "git-worktrees"
     );
     done!();
-    assert!(!place.exists());
+    assert!(!place.exists() && shared.exists());
 
     // Settings that turn a part of it off, and all of it.
     set(cx, "git.autorefresh", json!(false));

@@ -3,7 +3,7 @@
 //! a specific native selection may enter the host's normal review workflow.
 use super::*;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fs};
 
 pub(in crate::workbench) const MANAGE: &str = "workbench.action.tasks.manageAutomaticRunning";
 const SETTING: &str = "task.allowAutomaticTasks";
@@ -57,6 +57,13 @@ fn digest(text: &str) -> String {
 fn enabled(settings: &settings::Settings, target: &Target) -> bool {
     let path = target.folder.map(|_| target.path.as_path());
     settings.user[SETTING] != "off" && settings.at(path, SETTING, "") != "off"
+}
+
+/// Whether a file could have a task for new worktrees. The host knows for sure.
+fn is_for_worktrees(text: Vec<u8>) -> bool {
+    let name = b"worktreeCreated";
+    let mut parts = text.windows(name.len());
+    parts.any(|part| part.eq_ignore_ascii_case(name))
 }
 
 fn scan(target: Target) -> Result<Vec<Offer>> {
@@ -299,6 +306,45 @@ impl Workbench {
             return false;
         }
         true
+    }
+
+    /// Offer the tasks that are meant for a new worktree. As others that
+    /// start by themselves, each asks before it runs.
+    pub(in crate::workbench) fn offer_worktree_tasks(
+        &mut self,
+        tree: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.trust.trusted || self.settings.user[SETTING] == "off" {
+            return;
+        }
+        let project = &self.workspace.project;
+        let folders = (0..project.folders.len()).map(Some);
+        let mut targets: Vec<_> = folders.map(|ix| Target::new(project, ix)).collect();
+        targets.extend(project.file.is_some().then(|| Target::new(project, None)));
+        targets.retain(|target| enabled(&self.settings, target));
+        let mut files: Vec<_> = targets.into_iter().map(|target| target.path).collect();
+        files.extend(settings::profile().map(|own| own.join("tasks.json")));
+        // Only the host over there reads the files of that computer.
+        let is_far = self.is_off_disk();
+        let look = cx.background_spawn(async move {
+            is_far
+                || files
+                    .iter()
+                    .any(|path| fs::read(path).is_ok_and(is_for_worktrees))
+        });
+        cx.spawn(async move |this, cx| {
+            if !look.await {
+                return;
+            }
+            let _ = this.update_here(cx, |app, w, cx| {
+                if app.trust.trusted && (app.host.is_some() || app.start_host(w, cx)) {
+                    let path = crate::remote::label(&tree);
+                    app.send(json!({"type":"task","op":"worktreeCreated","path":path}));
+                }
+            });
+        })
+        .detach();
     }
 
     pub(in crate::workbench) fn refresh_folder_tasks(&mut self, cx: &mut Context<Self>) {

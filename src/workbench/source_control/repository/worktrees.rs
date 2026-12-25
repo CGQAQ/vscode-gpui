@@ -1,6 +1,6 @@
 //! Other folders with a checkout of the same repository.
 use super::{tool::*, *};
-use std::ffi::OsStr;
+use std::{ffi::OsStr, io};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::workbench) struct Worktree {
@@ -117,14 +117,30 @@ impl Tool {
             args.push(OsStr::new("--force"));
         }
         args.extend([OsStr::new("--"), path.as_os_str()]);
-        self.bytes(&args, None, false).map(|_| ()).map_err(|error| {
+        self.bytes(&args, None, false).map_err(|error| {
             if (error.stderr).contains("contains modified or untracked files, use --force") {
                 error.because(Reason::HasChanges)
             } else {
                 error
             }
-        })
+        })?;
+        let _ = clear(path);
+        Ok(())
     }
+}
+
+/// On Windows Git leaves links to folders where they are. Whatever they lead
+/// to stays, and so does a folder with a file in it.
+fn clear(folder: &Path) -> io::Result<()> {
+    for entry in files::read_dir(folder)? {
+        let path = entry.path();
+        if entry.is_link() {
+            files::remove_link(&path)?;
+        } else if entry.is_dir() {
+            clear(&path)?;
+        }
+    }
+    files::remove_dir(folder)
 }
 
 #[cfg(test)]

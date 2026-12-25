@@ -133,6 +133,23 @@ test('files of a repository can be read and changed', async t => {
   assert.deepEqual(half.map(answer => answer.error.code), ['EEXIST']);
   await ask({ do: 'removeAll', path: at('a') });
   assert.equal(existsSync(join(files, 'a')), false);
+
+  // What a new worktree gets. Whatever is there stays.
+  await ask({ do: 'mkdir', path: at('from/deep') }, { do: 'write', path: at('from/deep/one'), data: data('one'), fresh: true },
+    { do: 'write', path: at('from/two'), data: data('two'), fresh: true }, { do: 'mkdir', path: at('to') },
+    { do: 'write', path: at('to/two'), data: data('mine'), fresh: true });
+  const names = ['deep', 'two', 'none'];
+  const [brought] = await ask({ do: 'bring', path: at('from'), to: at('to'), names });
+  assert.equal(brought.value.length, 1);
+  assert.match(brought.value[0], /^none: ENOENT/);
+  assert.deepEqual(['deep/one', 'two'].map(name => readFileSync(join(files, 'to', name), 'utf8')), ['one', 'mine']);
+  const [linked] = await ask({ do: 'link', path: at('from'), to: at('to/shared') });
+  assert.equal(linked.error, undefined);
+  assert.equal(readFileSync(join(files, 'to/shared/two'), 'utf8'), 'two');
+  assert.deepEqual((await ask({ do: 'list', path: at('to') }))[0].value.find(([name]) => name === 'shared'), ['shared', 'link']);
+  assert.equal((await ask({ do: 'rmdir', path: at('to') }))[0].error.code, 'ENOTEMPTY');
+  await ask({ do: 'remove', path: at('to/shared') });
+  assert.equal(readFileSync(join(files, 'from/two'), 'utf8'), 'two');
   await h.stop();
 });
 

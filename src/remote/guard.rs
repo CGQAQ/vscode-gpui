@@ -51,7 +51,7 @@ const LOOKED_AT: &[(&str, usize)] = &[
     ("src/workbench/source_control/flow.rs", 0),
     ("src/workbench/source_control/ground.rs", 0),
     ("src/workbench/source_control/ground/ahead.rs", 0),
-    ("src/workbench/source_control/ground/files.rs", 26),
+    ("src/workbench/source_control/ground/files.rs", 30),
     ("src/workbench/source_control/ground/program.rs", 1),
     ("src/workbench/source_control/ground/temp.rs", 1),
     ("src/workbench/source_control/helper.rs", 1),

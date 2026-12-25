@@ -19,7 +19,7 @@ export async function gitWindow(t, { settings = {}, env, files = ['test/git-api-
   git('init', '--template=');
 
   // Everything that the window would know or keep.
-  const seen = { roots: [p.root], messages: {}, offers: [], runs: [], trashed: [], selected: p.root, trash: true, open: [] };
+  const seen = { roots: [p.root], messages: {}, offers: [], runs: [], trashed: [], worktrees: [], selected: p.root, trash: true, open: [] };
   const answers = new Map();
   const row = root => ({
     root, selected: root === seen.selected, message: seen.messages[root] ?? '',
@@ -36,6 +36,7 @@ export async function gitWindow(t, { settings = {}, env, files = ['test/git-api-
       return true;
     },
     message({ root, text }) { seen.messages[root] = text ?? 'template'; },
+    worktreeCreated({ root, path }) { seen.worktrees.push([root, path]); },
     offer({ op, ...offer }) { seen.offers.push(offer); },
     stop({ id }) { children.get(id)?.kill(); },
     answer({ id, value }) { answers.get(id)(value); },

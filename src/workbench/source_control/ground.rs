@@ -3,6 +3,7 @@
 //! Nothing that has a marked path ever uses this one instead.
 pub mod ahead;
 pub mod files;
+mod links;
 mod program;
 mod temp;
 

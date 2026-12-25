@@ -256,6 +256,7 @@ test('fetch, pull and push reach a remote, and worktrees get a free folder', asy
   assert.deepEqual(worktrees.slice(0, 2).map(fsPath), [place, place + '-1']);
   assert.equal(worktrees[2] - worktrees[3], 1);
   assert.ok(existsSync(place) && !existsSync(place + '-1'));
+  assert.deepEqual(w.seen.worktrees, [[w.root, place], [w.root, place + '-1']]);
   await w.h.stop();
 });
 

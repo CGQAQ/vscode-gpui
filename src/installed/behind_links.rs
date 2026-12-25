@@ -35,7 +35,8 @@ pub(super) mod tests {
         {
             let made = std::process::Command::new("cmd")
                 .args(["/c", "mklink", "/J"])
-                .args([at, target])
+                // A slash begins an option there.
+                .args([at, target].map(|path| path.to_string_lossy().replace('/', "\\")))
                 .output()
                 .unwrap();
             assert!(made.status.success(), "{made:?}");

@@ -35,6 +35,11 @@ pub(crate) enum Call {
         root: PathBuf,
         text: Option<String>,
     },
+    /// An extension has made a worktree.
+    WorktreeCreated {
+        root: PathBuf,
+        path: PathBuf,
+    },
     /// Move new files to the Trash.
     Trash {
         root: PathBuf,
@@ -385,6 +390,11 @@ impl Workbench {
                 self.reply_later(request, cx, async move |_| delete.await);
             }
             Call::Message { root, text } => self.set_message(&root, text, w, cx),
+            Call::WorktreeCreated { root, path } => {
+                if self.known_roots().contains(&root) {
+                    self.furnish_worktree(&root, path, cx);
+                }
+            }
             Call::Offer(offer) => {
                 self.git_api.offer = offer;
                 self.git_api.cards.forget_extensions();

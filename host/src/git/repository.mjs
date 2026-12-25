@@ -380,6 +380,7 @@ export class Repository {
       let place = path;
       for (let count = 1; known(place); count++) place = `${path}-${count}`;
       await git.addWorktree({ path: place, commitish, branch, noTrack });
+      bridge.host.worktreeCreated(this.root, place);
       return place;
     });
   }
