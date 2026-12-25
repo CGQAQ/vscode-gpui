@@ -56,14 +56,6 @@ fn parse(text: &str) -> Result<Span, String> {
     })
 }
 
-impl Debugger {
-    pub(in crate::workbench) fn has_address(&self, row: &Row) -> bool {
-        let mut points = self.data.iter();
-        matches!(row, Row::Data(id)
-            if points.any(|point| &point.id == id && point.address.is_some()))
-    }
-}
-
 impl Workbench {
     /// Ask for the memory of a new breakpoint or of an old one.
     pub(super) fn ask_memory(

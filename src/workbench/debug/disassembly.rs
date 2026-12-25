@@ -1,6 +1,5 @@
 //! The instructions of a program, with the lines of code that they belong to.
 use super::*;
-use crate::workbench::locale::NativeMenu;
 use developer::tool::Kind;
 use gpui::ScrollStrategy;
 use host::debug::Instruction;
@@ -180,10 +179,6 @@ impl Debugger {
         self.supports_disassembly
             && self.status == Status::Paused
             && (self.active_frame()).is_some_and(|frame| frame.instruction.is_some())
-    }
-
-    pub(in crate::workbench) fn frame_disassembles(&self, frame: &Frame) -> bool {
-        self.supports_disassembly && frame.instruction.is_some()
     }
 
     pub(super) fn offers_disassembly(&self) -> bool {
@@ -486,11 +481,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        NativeMenu::new()
-            .menu("Toggle Breakpoint", Box::new(Cmd("debug.toggle")))
-            .separator()
-            .menu("Copy Address", Box::new(Cmd(COPY)))
-            .show(position, window, cx);
+        let menu = menus::rows::RowMenu::new("DebugDisassemblyContext");
+        let menu = self.menu_of(menu, None, window, cx);
+        menu_key::show("instruction", menu, position, window, cx);
     }
 
     /// Open the code of an instruction in an editor.

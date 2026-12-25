@@ -171,12 +171,7 @@ impl Workbench {
         let language = doc.map_or("", |doc| doc.language());
         let languages = debug.languages.as_deref();
         let point = debug.list.chosen.as_ref();
-        let conditional = match point {
-            Some(Point::Exception(filter)) => (debug.exceptions.iter())
-                .any(|point| point.filter == *filter && point.supports_condition),
-            Some(Point::File(_)) | None => false,
-            Some(_) => true,
-        };
+        let conditional = point.is_some_and(|point| debug.takes_condition(point));
         let kind = match point {
             Some(Point::Exception(_)) => "exception",
             Some(Point::Data(_)) => "data",

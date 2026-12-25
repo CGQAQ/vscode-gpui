@@ -65,6 +65,7 @@ export function debugMenus(places, sessions) {
     if (!row) return;
     const { value, container, readsMemory } = row;
     return {
+      says: () => session.dataAccess({ context, parent, name: value.name ?? expression }),
       values: isWatch ? watchKeys(session, value, container ? 'variable' : 'expression', readsMemory) : variableKeys(session, value, readsMemory),
       args: [{ sessionId: session.id, container, variable: plain(value) }],
     };
@@ -74,17 +75,19 @@ export function debugMenus(places, sessions) {
   const tools = places.add('debug/toolBar', () => sessions.size ? { values: {}, args: [] } : undefined);
   tools.fix([{}]);
   const shown = new WeakMap();
+  /** `single` and `deep` say which buttons of a thread the row has, and whether it can step out. */
   function rowOf(session) {
-    const menu = stack.number(sessionKeys(session));
-    shown.set(session, menu);
-    return menu;
+    const values = sessionKeys(session);
+    const row = { menu: stack.number(values), single: values.callStackSessionHasOneThread, deep: values.threadHasMultipleStackFrames };
+    shown.set(session, JSON.stringify(row));
+    return row;
   }
 
   return {
     begin() { variables.begin(); watch.begin(); },
     session: rowOf,
-    /** Whether the row of a session has another menu now. */
-    changes(session) { return shown.has(session) && shown.get(session) !== rowOf(session); },
+    /** Whether the row of a session has another menu or other buttons now. */
+    changes(session) { return shown.has(session) && shown.get(session) !== JSON.stringify(rowOf(session)); },
     thread: stopped => stack.number(threadKeys(stopped)),
     frame: frame => stack.number(frameKeys(frame)),
     variable: (session, value, readsMemory) => value.value ? variables.number(variableKeys(session, value, readsMemory)) : undefined,

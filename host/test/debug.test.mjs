@@ -380,7 +380,7 @@ test('restored function breakpoint survives file remaps, verifies live edits and
   await until('points', u => !u.functions[0].enabled);
   edit('enabled');
   await until('points', u => u.functions[0].verified && !u.functions[0].hitCondition);
-  edit('remove');
+  action('points', { removed: [bp.id] });
   await until('points', u => u.functions.length === 0 && u.points.length === 1);
   action('stop');
   await until('state', u => u.status === 'idle');
@@ -496,7 +496,7 @@ test('data breakpoints use the adapter access types, bind independently of funct
   await until('state', u => u.reason === 'data breakpoint');
   assert.equal((await until('stack')).frames[0].line, 3);
   assert.equal((await until('variables', u => u.parent === 1)).items[0].value, '7');
-  edit('remove');
+  action('points', { removed: [point.id] });
   await until('points', u => !u.data.length && u.functions[0]?.verified);
   action('continue');
   await until('state', u => u.reason === 'function breakpoint');

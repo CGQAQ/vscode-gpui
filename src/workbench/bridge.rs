@@ -790,7 +790,7 @@ impl Workbench {
                 }
             }
             Event::RowMenus { place, menus } => self.contributions.spots.set(place, menus),
-            Event::RowMenu { id, items } => self.spot_reply(id, items, window, cx),
+            Event::RowMenu { id, items, says } => self.spot_reply(id, items, says, window, cx),
             Event::MessageAction { handle, running } => {
                 self.contributions.spots.message_runs(handle, running);
             }

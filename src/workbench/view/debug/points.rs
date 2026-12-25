@@ -1,6 +1,6 @@
 //! The breakpoints in Run and Debug.
 use super::*;
-use crate::workbench::debug::{glyph, list, list::Row, memory_range, tree};
+use crate::workbench::debug::{glyph, list::Row, memory_range, tree};
 use crate::workbench::list_commands::List;
 use gpui::ClickEvent;
 use view_locations::Builtin;
@@ -15,71 +15,6 @@ fn badge(mode: Option<&str>, place: String) -> String {
         Some(mode) => format!("{mode}: {place}"),
         None => place,
     }
-}
-
-/// The entries for one breakpoint, and then the ones for all of them.
-fn row_menu(row: &Row, has_modes: bool, has_address: bool) -> NativeMenu {
-    let edits: &[(&str, &'static str)] = match row {
-        Row::Data(_) if has_address => &[
-            ("Edit Address…", memory_range::EDIT),
-            ("Edit Condition…", "debug.editBreakpoint"),
-            ("Edit Hit Count…", "debug.editFunctionBreakpointHitCount"),
-        ],
-        Row::Function(_) => &[
-            ("Edit Function Condition…", "debug.editFunctionBreakpoint"),
-            ("Edit Hit Count…", "debug.editFunctionBreakpointHitCount"),
-        ],
-        Row::Data(_) => &[
-            ("Edit Condition…", "debug.editBreakpoint"),
-            ("Edit Hit Count…", "debug.editFunctionBreakpointHitCount"),
-        ],
-        Row::Source(_) | Row::Exception(_) => &[("Edit Condition…", "debug.editBreakpoint")],
-        Row::Generated(_) | Row::Instruction(_) | Row::File(_) => &[],
-    };
-    let mut menu = NativeMenu::new();
-    let removes;
-    let modes: &[(&str, &'static str)] = &[("Edit Mode…", list::MODE)];
-    let mut groups = vec![edits];
-    if has_modes {
-        groups.push(modes);
-    }
-    if !matches!(row, Row::Exception(_)) {
-        let remove = match row {
-            Row::File(_) => "Remove Breakpoints in File",
-            _ => "Remove Breakpoint",
-        };
-        removes = [
-            (remove, "debug.removeBreakpoint"),
-            (
-                "Remove All Breakpoints",
-                "workbench.debug.viewlet.action.removeAllBreakpoints",
-            ),
-        ];
-        groups.push(&removes);
-        groups.push(&[
-            (
-                "Enable All Breakpoints",
-                "workbench.debug.viewlet.action.enableAllBreakpoints",
-            ),
-            (
-                "Disable All Breakpoints",
-                "workbench.debug.viewlet.action.disableAllBreakpoints",
-            ),
-            (
-                "Reapply All Breakpoints",
-                "workbench.debug.viewlet.action.reapplyBreakpointsAction",
-            ),
-        ]);
-    }
-    for group in groups.into_iter().filter(|group| !group.is_empty()) {
-        if !menu.is_empty() {
-            menu = menu.separator();
-        }
-        for (title, id) in group {
-            menu = menu.menu(*title, Box::new(Cmd(id)));
-        }
-    }
-    menu
 }
 
 impl Workbench {
@@ -324,13 +259,12 @@ impl Workbench {
     fn file_row(&self, path: &Path, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let is_open = self.debug.is_open(path);
-        let is_chosen = (self.debug.list.chosen.as_ref())
-            .is_some_and(|row| matches!(row, Row::File(other) if other == path));
         let state = tree::state(&self.debug.points_in(path));
         let relative = self.workspace.project.label(path);
         let folder = path.parent().map(|dir| self.workspace.project.label(dir));
         let folder = folder.unwrap_or_default();
-        let (switched, removed) = (Row::File(path.to_owned()), Row::File(path.to_owned()));
+        let target = Row::File(path.to_owned());
+        let switched = target.clone();
         let glyph = match is_open {
             true => icons::CHEVRON_DOWN,
             false => icons::CHEVRON_RIGHT,
@@ -342,7 +276,6 @@ impl Workbench {
         };
         row()
             .id("breakpoint-file")
-            .group("breakpoint-file")
             .w_full()
             .min_h(px(23.))
             .gap(px(4.))
@@ -375,23 +308,7 @@ impl Workbench {
                     .text_color(rgb(colors.dim))
                     .child(folder),
             )
-            .child(
-                self.in_row(
-                    "remove",
-                    tool_button("remove-file", "Remove Breakpoints in File", cx)
-                        .size(px(18.))
-                        .when(!is_chosen, |s| {
-                            s.invisible()
-                                .group_hover("breakpoint-file", |s| s.visible())
-                        })
-                        .child(icon(icons::CLOSE, 14., colors.sidebar_text))
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            app.row_command("debug.removeBreakpoint", &removed, w, cx);
-                        })),
-                    cx,
-                ),
-            )
+            .children(self.point_buttons(&target, cx))
     }
 
     /// What all breakpoints have in common, whatever is in their row.
@@ -407,6 +324,7 @@ impl Workbench {
         let (left, right, middle) = (row.clone(), row.clone(), row);
         div()
             .id(("breakpoint-row", index))
+            .group("breakpoint")
             .relative()
             .w_full()
             .flex_shrink_0()
@@ -426,9 +344,7 @@ impl Workbench {
                 cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
                     app.choose_point(right.clone(), w, cx);
-                    let (modes, address) =
-                        (app.debug.has_modes(&right), app.debug.has_address(&right));
-                    let menu = row_menu(&right, modes, address);
+                    let menu = app.list_menu(&right, w, cx);
                     menu_key::show("breakpoint", menu, w.mouse_position(), w, cx);
                 }),
             )
@@ -452,7 +368,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let (switched, removed) = (target.clone(), target.clone());
+        let switched = target.clone();
         row()
             .id("breakpoint")
             .w_full()
@@ -506,19 +422,7 @@ impl Workbench {
                     }),
             )
             .child(place)
-            .child(
-                self.in_row(
-                    "remove",
-                    tool_button("remove-breakpoint", "Remove Breakpoint", cx)
-                        .size(px(18.))
-                        .child(icon(icons::CLOSE, 14., colors.sidebar_text))
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            app.row_command("debug.removeBreakpoint", &removed, w, cx);
-                        })),
-                    cx,
-                ),
-            )
+            .children(self.point_buttons(target, cx))
     }
 }
 

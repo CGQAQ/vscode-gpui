@@ -5,9 +5,9 @@ use gpui::{Bounds, FocusHandle, KeyDownEvent, OperatingSystem, Pixels};
 use std::cell::Cell;
 
 const SWITCH: &str = "debug.toggleBreakpoint";
-const REMOVE: &str = "debug.removeBreakpoint";
+pub(in crate::workbench) const REMOVE: &str = "debug.removeBreakpoint";
 const SIDE: &str = "debug.openBreakpointToSide";
-const EDIT: &str = "debug.editBreakpoint";
+pub(in crate::workbench) const EDIT: &str = "debug.editBreakpoint";
 const FUNCTION: &str = "debug.editFunctionBreakpoint";
 const FUNCTION_HITS: &str = "debug.editFunctionBreakpointHitCount";
 pub(in crate::workbench) const MODE: &str = "debug.editBreakpointMode";
@@ -46,6 +46,20 @@ pub(in crate::workbench) enum Row {
     /// All breakpoints of a file.
     File(PathBuf),
     Source(String),
+}
+
+impl Row {
+    /// The name that conditions have for it.
+    pub(in crate::workbench) fn kind(&self) -> &'static str {
+        match self {
+            Self::Source(_) | Self::Generated(_) => "breakpoint",
+            Self::Function(_) => "functionBreakpoint",
+            Self::Data(_) => "dataBreakpoint",
+            Self::Instruction(_) => "instructionBreakpoint",
+            Self::Exception(_) => "exceptionBreakpoint",
+            Self::File(_) => "breakpointFolder",
+        }
+    }
 }
 
 /// A list in Run and Debug that works with the keyboard.
@@ -101,13 +115,18 @@ pub(in crate::workbench) fn step(count: usize, at: Option<usize>, key: &str) -> 
 impl Debugger {
     /// What Code - OSS calls the kind of the chosen row.
     pub(in crate::workbench) fn chosen_type(&self) -> &'static str {
-        match self.list.chosen {
-            Some(Row::Source(_) | Row::Generated(_)) => "breakpoint",
-            Some(Row::Function(_)) => "functionBreakpoint",
-            Some(Row::Data(_)) => "dataBreakpoint",
-            Some(Row::Instruction(_)) => "instructionBreakpoint",
-            Some(Row::Exception(_)) => "exceptionBreakpoint",
-            Some(Row::File(_)) | None => "",
+        self.list.chosen.as_ref().map_or("", Row::kind)
+    }
+
+    /// Whether a breakpoint can have a condition.
+    pub(in crate::workbench) fn takes_condition(&self, row: &Row) -> bool {
+        match row {
+            Row::Exception(filter) => (self.exceptions.iter())
+                .any(|point| point.filter == *filter && point.supports_condition),
+            Row::File(_) => false,
+            _ => self
+                .active_session()
+                .is_none_or(|session| session.conditions),
         }
     }
 
@@ -322,7 +341,12 @@ impl Workbench {
                     self.edit_point(&edit, window, cx);
                 }
             }
-            (EDIT | FUNCTION, Row::Function(id)) => {
+            // As in VS Code, this entry asks for the name.
+            (FUNCTION, Row::Function(id)) => {
+                let edit = FunctionEdit::at(id, FunctionField::FunctionName);
+                self.edit_function(&edit, window, cx);
+            }
+            (EDIT, Row::Function(id)) => {
                 let edit = FunctionEdit::at(id, FunctionField::Condition);
                 self.edit_function(&edit, window, cx);
             }

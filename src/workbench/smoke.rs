@@ -422,6 +422,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = row_buttons_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DEBUG_MENUS_PROBE").is_some() {
+        let launch = debug_menus_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_VIEW_KEYS_PROBE").is_some() {
         let launch = view_keys_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -2697,6 +2701,8 @@ mod closed_cells;
 mod condition_names_probe;
 #[path = "smoke/conditions.rs"]
 mod conditions_probe;
+#[path = "smoke/debug_menus.rs"]
+mod debug_menus_probe;
 #[path = "smoke/default_keys.rs"]
 mod default_keys_probe;
 #[path = "smoke/detection.rs"]
@@ -3693,6 +3699,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_ROW_BUTTONS_PROBE").is_some() {
         row_buttons_probe::exercise(handle, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DEBUG_MENUS_PROBE").is_some() {
+        debug_menus_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_VIEW_KEYS_PROBE").is_some() {
@@ -8437,7 +8447,12 @@ async fn exercise(
                 .first()
                 .is_some_and(|frame| frame.line == 5));
         draw(cx, "function-breakpoints");
-        edit(cx, FunctionField::Remove, None);
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let row = super::debug::list::Row::Function(id.clone());
+                app.row_command(super::debug::list::REMOVE, &row, w, cx);
+            })
+            .unwrap();
         wait_for!(|app: &Workbench, _: &App| app.debug.functions.is_empty());
         key(cx, "shift-f5");
         wait_for!(|app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle);
@@ -8940,7 +8955,7 @@ async fn exercise(
             );
         });
         draw(cx, "debug-run");
-        drag(cx, 548., 51., 355., 110.);
+        drag(cx, 510., 51., 355., 110.);
         view.read_with(cx, |a, _| assert!(a.debug.toolbar_position.is_some()));
         key(cx, "shift-f5");
         wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Idle);

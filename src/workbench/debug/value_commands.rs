@@ -2,7 +2,15 @@
 use super::*;
 use gpui::OperatingSystem;
 use host::debug::AccessType;
+use menus::{
+    items::{Fact, flag},
+    rows::RowMenu,
+};
 use values::{Pane, ValueRow};
+
+/// The menus of both lists.
+pub(in crate::workbench) const VARIABLES: &str = "DebugVariablesContext";
+pub(in crate::workbench) const WATCH: &str = "DebugWatchContext";
 
 const COPY: &str = "workbench.debug.viewlet.action.copyValue";
 const COPY_EXPRESSION: &str = "debug.copyEvaluatePath";
@@ -54,68 +62,44 @@ pub(super) fn keys(os: OperatingSystem) -> [(&'static str, &'static str, &'stati
     ]
 }
 
-/// The entries for a value. What cannot be done with it is left out.
-fn entries(pane: Pane, row: &ValueRow) -> Vec<Vec<(&'static str, &'static str)>> {
-    let is_expression = row.parent.is_none();
-    let has_name = row.item.evaluate_name.is_some();
-    let when = |can: bool, title, id| can.then_some((title, id));
-    let groups = match pane {
-        Pane::Variables if row.is_scope() => vec![],
-        Pane::Variables => vec![
-            vec![when(row.item.editable, "Set Value…", SET)],
-            vec![
-                when(true, "Copy Value", COPY),
-                when(has_name, "Copy as Expression", COPY_EXPRESSION),
-            ],
-            vec![when(has_name, "Add to Watch", ADD)],
-        ],
-        Pane::Watch => vec![
-            vec![
-                when(true, "Add Expression…", "debug.watchAdd"),
-                when(is_expression, "Edit Expression…", RENAME),
-                when(is_expression, "Copy Expression", COPY_WATCHED),
-                when(row.item.editable, "Set Value…", SET_WATCHED),
-                when(!is_expression || row.item.evaluated, "Copy Value", COPY),
-                when(has_name, "Copy as Expression", COPY_EXPRESSION),
-                when(true, "Copy All", COPY_ALL),
-            ],
-            vec![
-                when(is_expression, "Remove Expression", REMOVE),
-                when(true, "Remove All Expressions", "debug.watchClear"),
-            ],
-        ],
-    };
-    let groups = groups
-        .into_iter()
-        .map(|g| g.into_iter().flatten().collect());
-    groups.filter(|group: &Vec<_>| !group.is_empty()).collect()
-}
-
 impl Debugger {
-    pub(in crate::workbench) fn value_menu(&self, pane: Pane, row: &ValueRow) -> NativeMenu {
-        let mut menu = NativeMenu::new();
-        for group in entries(pane, row) {
-            if !menu.is_empty() {
-                menu = menu.separator();
-            }
-            for (title, id) in group {
-                menu = menu.menu(title, Box::new(Cmd(id)));
-            }
-        }
-        if self.memory_of(row.item).is_some() {
-            if !menu.is_empty() {
-                menu = menu.separator();
-            }
-            menu = menu.menu("View Binary Data", Box::new(Cmd(memory::VIEW)));
-        }
-        if self.data_target(row.parent, row.item).is_some() {
-            menu = menu
-                .separator()
-                .menu("Break on Value Read", Box::new(Cmd(ON_READ)))
-                .menu("Break on Value Change", Box::new(Cmd(ON_CHANGE)))
-                .menu("Break on Value Access", Box::new(Cmd(ON_ACCESS)));
-        }
-        menu
+    /// What the conditions of menus and buttons ask about a value.
+    pub(in crate::workbench) fn value_facts(&self, row: &ValueRow) -> [Fact; 7] {
+        let item = row.item;
+        // The extension of a changed look says itself whether it can change.
+        let sets = match item.visualization {
+            Some(_) => [item.editable; 2],
+            None => self.supports_setting,
+        };
+        [
+            (
+                "watchItemType",
+                match row.parent {
+                    Some(_) => "variable".into(),
+                    None => "expression".into(),
+                },
+            ),
+            (
+                "variableEvaluateNamePresent",
+                flag(item.evaluate_name.is_some()),
+            ),
+            ("variableIsReadonly", flag(!item.editable)),
+            ("debugSetVariableSupported", flag(sets[0])),
+            ("debugSetExpressionSupported", flag(sets[1])),
+            ("canViewMemory", flag(self.memory_of(item).is_some())),
+            ("inDebugMode", flag(self.status != Status::Idle)),
+        ]
+    }
+
+    /// The menu of a value. A part of the program has none, and in Variables
+    /// neither has a name without a value.
+    pub(in crate::workbench) fn value_menu(&self, pane: Pane, row: &ValueRow) -> Option<RowMenu> {
+        let name = match pane {
+            Pane::Variables if row.is_scope() || row.item.value.is_empty() => return None,
+            Pane::Variables => VARIABLES,
+            Pane::Watch => WATCH,
+        };
+        Some(RowMenu::new(name).with(self.value_facts(row)))
     }
 
     /// Put an expression into Watch, or find the row that it has already.
@@ -269,8 +253,10 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use menus::items::{Facts, TABLE};
 
-    fn titles(pane: Pane, parent: Option<i64>, item: &Variable) -> Vec<Vec<&'static str>> {
+    /// The titles of the entries that show. One that can't run ends in "-".
+    fn titles(debug: &Debugger, pane: Pane, parent: Option<i64>, item: &Variable) -> String {
         let row = ValueRow {
             trail: vec![],
             parent,
@@ -278,41 +264,68 @@ mod tests {
             item,
             is_open: false,
         };
-        let groups = entries(pane, &row).into_iter();
-        groups
-            .map(|group| group.into_iter().map(|(title, _)| title).collect())
-            .collect()
+        let name = match pane {
+            Pane::Variables => VARIABLES,
+            Pane::Watch => WATCH,
+        };
+        let facts = Facts::default().with(debug.value_facts(&row));
+        let facts = facts.with([("watchExpressionsExist", flag(true))]);
+        let entries = TABLE[name].iter().filter(|entry| entry.is_shown(&facts));
+        let titles = entries.map(|entry| match entry.is_enabled(&facts) {
+            true => entry.title.to_owned(),
+            false => format!("{}-", entry.title),
+        });
+        titles.collect::<Vec<_>>().join(", ")
     }
 
     #[test]
     fn a_menu_has_only_what_the_value_allows() {
-        let plain = Variable::default();
+        let mut debug = Debugger {
+            status: Status::Paused,
+            ..Default::default()
+        };
+        let plain = Variable {
+            value: "1".into(),
+            ..Default::default()
+        };
         let full = Variable {
             editable: true,
             evaluated: true,
             evaluate_name: Some("box.width".into()),
             ..Default::default()
         };
-        assert!(titles(Pane::Variables, Some(0), &full).is_empty());
+        let row = ValueRow {
+            trail: vec![],
+            parent: Some(0),
+            index: 0,
+            item: &full,
+            is_open: false,
+        };
+        assert!(debug.value_menu(Pane::Variables, &row).is_none());
         assert_eq!(
-            titles(Pane::Variables, Some(1), &plain),
-            [["Copy Value"].as_slice()]
+            titles(&debug, Pane::Variables, Some(1), &plain),
+            "Copy Value"
+        );
+        debug.supports_setting = [false, true];
+        assert_eq!(
+            titles(&debug, Pane::Variables, Some(1), &full),
+            "Set Value, Copy Value, Copy as Expression, Add to Watch"
+        );
+        debug.supports_setting = [true, false];
+        assert_eq!(
+            titles(&debug, Pane::Variables, Some(1), &plain),
+            "Set Value-, Copy Value"
         );
         assert_eq!(
-            titles(Pane::Variables, Some(1), &full),
-            [
-                ["Set Value…"].as_slice(),
-                &["Copy Value", "Copy as Expression"],
-                &["Add to Watch"]
-            ]
+            titles(&debug, Pane::Watch, Some(1), &plain),
+            "Copy All, Add Expression, Set Value-, Copy Value, Remove All Expressions"
         );
-        let child = titles(Pane::Watch, Some(1), &plain);
-        assert_eq!(child[0], ["Add Expression…", "Copy Value", "Copy All"]);
-        assert_eq!(child[1], ["Remove All Expressions"]);
-        // Without a value there is nothing to copy.
-        let root = titles(Pane::Watch, None, &plain);
-        assert!(root[0].contains(&"Edit Expression…") && !root[0].contains(&"Copy Value"));
-        assert!(root[1].contains(&"Remove Expression"));
+        let root = titles(&debug, Pane::Watch, None, &full);
+        assert!(root.contains("Edit Expression") && root.contains("Remove Expression"));
+        // An expression changes in another way than a variable.
+        assert!(!root.contains("Set Value"));
+        debug.supports_setting = [true, true];
+        assert!(titles(&debug, Pane::Watch, None, &full).contains("Set Value,"));
     }
 
     #[test]

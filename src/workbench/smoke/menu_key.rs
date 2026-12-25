@@ -26,6 +26,7 @@ pub(in crate::workbench) fn keeps(about: &str, at: Point<Pixels>) -> bool {
     let probes = [
         "ACCOUNTS",
         "ARRIVALS",
+        "DEBUG_MENUS",
         "EVERY_MENU",
         "HIDDEN_BUTTONS",
         "KEY_MENUS",

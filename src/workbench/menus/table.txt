@@ -574,3 +574,97 @@ z_install@1 | debug.installAdditionalDebuggers | Install Additional Debuggers…
 4_legal@1 | workbench.action.openLicenseUrl | View License
 5_tools@2 | workbench.action.openProcessExplorer | Open Process Explorer
 z_about@1 | workbench.action.showAboutDialog | About | isWindows || isLinux
+
+## DebugCallStackContext
+inline@10 | workbench.action.debug.pause | Pause | !callStackItemStopped && (callStackItemType == 'thread' || callStackSessionHasOneThread && callStackItemType == 'session') | can !focusedSessionIsNoDebug
+inline@10 | workbench.action.debug.continue | Continue | callStackItemStopped && (callStackItemType == 'thread' || callStackSessionHasOneThread && callStackItemType == 'session')
+inline@20 | workbench.action.debug.stepOver | Step Over | callStackItemType == 'thread' || callStackSessionHasOneThread && callStackItemType == 'session' | can callStackItemStopped
+inline@30 | workbench.action.debug.stepInto | Step Into | callStackItemType == 'thread' || callStackSessionHasOneThread && callStackItemType == 'session' | can callStackItemStopped
+inline@40 | workbench.action.debug.stepOut | Step Out | callStackItemType == 'thread' || callStackSessionHasOneThread && callStackItemType == 'session' | can callStackItemStopped && threadHasMultipleStackFrames
+inline@50 | workbench.action.debug.restart | Restart | callStackItemType == 'session'
+inline@60 | workbench.action.debug.stop | Stop | !callStackSessionIsAttach && callStackItemType == 'session'
+inline@60 | workbench.action.debug.disconnect | Disconnect | callStackSessionIsAttach && callStackItemType == 'session'
+z_commands@50 | debug.action.openDisassemblyView | Open Disassembly View | disassembleRequestSupported && inDebugMode && callStackItemType == 'stackFrame' && debugState == 'stopped' | can focusedStackFrameHasInstructionReference
+3_modification@10 | workbench.action.debug.restart | Restart | callStackItemType == 'session'
+3_modification@20 | workbench.action.debug.disconnect | Disconnect | callStackItemType == 'session'
+3_modification@21 | workbench.action.debug.disconnectAndSuspend | Disconnect and Suspend | suspendDebuggeeSupported && terminateDebuggeeSupported && callStackItemType == 'session'
+3_modification@30 | workbench.action.debug.stop | Stop | callStackItemType == 'session'
+navigation@10 | workbench.action.debug.pause | Pause | !focusedSessionIsNoDebug && callStackItemType == 'thread' && debugState == 'running'
+navigation@10 | workbench.action.debug.continue | Continue | callStackItemType == 'thread' && debugState == 'stopped'
+navigation@20 | workbench.action.debug.stepOver | Step Over | callStackItemType == 'thread' | can debugState == 'stopped'
+navigation@30 | workbench.action.debug.stepInto | Step Into | callStackItemType == 'thread' | can debugState == 'stopped'
+navigation@40 | workbench.action.debug.stepOut | Step Out | callStackItemType == 'thread' | can threadHasMultipleStackFrames && debugState == 'stopped'
+termination@10 | workbench.action.debug.terminateThread | Terminate Thread | callStackItemType == 'thread' | can terminateThreadsSupported
+navigation@10 | workbench.action.debug.restartFrame | Restart Frame | restartFrameSupported && callStackItemType == 'stackFrame' | can stackFrameSupportsRestart
+3_modification@20 | debug.copyStackTrace | Copy Call Stack | callStackItemType == 'stackFrame'
+
+## DebugVariablesContext
+inline@15 | workbench.debug.viewlet.action.viewMemory | View Binary Data | canViewMemory | can inDebugMode
+3_modification@10 | debug.setVariable | Set Value | debugSetVariableSupported || debugSetExpressionSupported && variableEvaluateNamePresent | can !variableIsReadonly
+5_cutcopypaste@10 | workbench.debug.viewlet.action.copyValue | Copy Value
+5_cutcopypaste@20 | debug.copyEvaluatePath | Copy as Expression | variableEvaluateNamePresent
+z_commands@100 | debug.addToWatchExpressions | Add to Watch | variableEvaluateNamePresent
+z_commands@200 | debug.breakWhenValueIsRead | Break on Value Read | breakWhenValueIsReadSupported
+z_commands@210 | debug.breakWhenValueChanges | Break on Value Change | breakWhenValueChangesSupported
+z_commands@220 | debug.breakWhenValueIsAccessed | Break on Value Access | breakWhenValueIsAccessedSupported
+
+## DebugWatchContext
+3_modification@20 | debug.copyWatchExpression | Copy Expression | watchItemType == 'expression' | can watchExpressionsExist
+3_modification@45 | workbench.debug.viewlet.action.copyAllWatchExpressions | Copy All | can watchExpressionsExist
+3_modification@10 | workbench.debug.viewlet.action.addWatchExpression | Add Expression
+3_modification@20 | debug.renameWatchExpression | Edit Expression | watchItemType == 'expression'
+3_modification@30 | debug.setWatchExpression | Set Value | debugSetExpressionSupported && watchItemType == 'expression' || debugSetVariableSupported && watchItemType == 'variable' | can !variableIsReadonly
+3_modification@40 | workbench.debug.viewlet.action.copyValue | Copy Value | watchItemType == 'expression' || watchItemType == 'variable' | can inDebugMode
+3_modification@50 | debug.copyEvaluatePath | Copy as Expression | variableEvaluateNamePresent | can inDebugMode
+inline@10 | workbench.debug.viewlet.action.viewMemory | View Binary Data | canViewMemory
+inline@20 | debug.removeWatchExpression | Remove Expression | watchItemType == 'expression'
+z_commands@20 | workbench.debug.viewlet.action.removeAllWatchExpressions | Remove All Expressions
+z_commands@200 | debug.breakWhenValueIsRead | Break on Value Read | breakWhenValueIsReadSupported
+z_commands@210 | debug.breakWhenValueChanges | Break on Value Change | breakWhenValueChangesSupported
+z_commands@220 | debug.breakWhenValueIsAccessed | Break on Value Access | breakWhenValueIsAccessedSupported
+
+## DebugBreakpointsContext
+navigation@15 | workbench.debug.viewlet.action.editDataBreakpointOnAddress | Edit Address… | breakpointItemBytes && debugSetDataBreakpointAddressSupported
+3_modification@10 | workbench.debug.viewlet.action.removeBreakpoint | Remove Breakpoint | breakpointItemType != 'exceptionBreakpoint'
+inline@20 | workbench.debug.viewlet.action.removeBreakpoint | Remove Breakpoint | breakpointItemType != 'exceptionBreakpoint'
+3_modification@20 | workbench.debug.viewlet.action.removeAllBreakpoints | Remove All Breakpoints | breakpointsExist && breakpointItemType != 'exceptionBreakpoint'
+z_commands@10 | workbench.debug.viewlet.action.enableAllBreakpoints | Enable All Breakpoints | breakpointsExist && breakpointItemType != 'exceptionBreakpoint' | can debuggersAvailable
+z_commands@20 | workbench.debug.viewlet.action.disableAllBreakpoints | Disable All Breakpoints | breakpointsExist && breakpointItemType != 'exceptionBreakpoint' | can debuggersAvailable
+z_commands@30 | workbench.debug.viewlet.action.reapplyBreakpointsAction | Reapply All Breakpoints | breakpointsExist && breakpointItemType != 'exceptionBreakpoint' | can inDebugMode
+navigation@10 | debug.editBreakpoint | Edit Condition… | breakpointItemType != 'functionBreakpoint' | can breakpointSupportsCondition
+inline@10 | debug.editBreakpoint | Edit Condition… | can breakpointSupportsCondition
+navigation@10 | debug.editFunctionBreakpoint | Edit Function Condition… | breakpointItemType == 'functionBreakpoint'
+navigation@20 | debug.editFunctionBreakpointHitCount | Edit Hit Count… | breakpointItemType == 'dataBreakpoint' || breakpointItemType == 'functionBreakpoint' | can breakpointSupportsCondition
+navigation@20 | debug.editBreakpointMode | Edit Mode… | breakpointHasModes && (breakpointItemType == 'breakpoint' || breakpointItemType == 'exceptionBreakpoint' || breakpointItemType == 'instructionBreakpoint')
+
+## DebugConsoleContext
+z_commands@25 | repl.action.find | Debug Console: Focus Find | can inDebugRepl
+z_commands@20 | workbench.debug.panel.action.clearReplAction | Clear Console
+z_commands@10 | debug.collapseRepl | Collapse All
+2_cutcopypaste@30 | debug.replPaste | Paste | can debugState != 'inactive'
+2_cutcopypaste@20 | workbench.debug.action.copyAll | Copy All
+2_cutcopypaste@10 | debug.replCopy | Copy
+
+## DebugDisassemblyContext
+1_edit@2 | editor.debug.action.copyAddress | Copy Address | debuggersAvailable
+3_breakpoints@2 | editor.debug.action.toggleBreakpoint | Toggle Breakpoint | debuggersAvailable
+
+## DebugToolBar
+navigation@10 | workbench.action.debug.continue | Continue | debugState == 'stopped'
+navigation@10 | workbench.action.debug.pause | Pause | debugState != 'stopped' | can !focusedSessionIsNoDebug && debugState == 'running'
+navigation@70 | workbench.action.debug.stop | Stop | !focusedSessionIsAttach
+navigation@70 | workbench.action.debug.disconnect | Disconnect | focusedSessionIsAttach
+navigation@20 | workbench.action.debug.stepOver | Step Over | can debugState == 'stopped'
+navigation@30 | workbench.action.debug.stepInto | Step Into | can debugState == 'stopped'
+navigation@40 | workbench.action.debug.stepOut | Step Out | can threadHasMultipleStackFrames && debugState == 'stopped'
+navigation@60 | workbench.action.debug.restart | Restart
+navigation@50 | workbench.action.debug.stepBack | Step Back | stepBackSupported | can debugState == 'stopped'
+navigation@55 | workbench.action.debug.reverseContinue | Reverse | stepBackSupported | can debugState == 'stopped'
+
+## DebugToolBarStop
+navigation@0 | workbench.action.debug.disconnect | Disconnect | terminateDebuggeeSupported && !focusedSessionIsAttach
+navigation@0 | workbench.action.debug.stop | Stop | focusedSessionIsAttach && terminateDebuggeeSupported
+navigation@0 | workbench.action.debug.disconnectAndSuspend | Disconnect and Suspend | suspendDebuggeeSupported && (focusedSessionIsAttach || terminateDebuggeeSupported && !focusedSessionIsAttach)
+
+## NotebookVariablesContext
+navigation@20 | workbench.debug.viewlet.action.copyWorkspaceVariableValue | Copy Value | variableValue

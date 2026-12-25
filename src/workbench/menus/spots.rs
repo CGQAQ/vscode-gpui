@@ -1,7 +1,11 @@
 //! What extensions add to rows that aren't files, as in the call stack or in
 //! test results. A row knows the number of its menu. The host knows what a row
 //! stands for, so a target is only what finds it again there.
-use super::*;
+use super::{
+    items::{Fact, flag},
+    rows::RowMenu,
+    *,
+};
 use gpui::{Div, Stateful, px};
 use std::collections::HashMap;
 
@@ -31,11 +35,30 @@ impl MenuSpot {
     }
 }
 
+/// What the app has in a menu itself.
+pub(in crate::workbench) enum Own {
+    Built(NativeMenu),
+    /// Entries of the table. Those of extensions stand between them.
+    Row(RowMenu),
+}
+
+impl From<NativeMenu> for Own {
+    fn from(menu: NativeMenu) -> Self {
+        Self::Built(menu)
+    }
+}
+
+impl From<RowMenu> for Own {
+    fn from(menu: RowMenu) -> Self {
+        Self::Row(menu)
+    }
+}
+
 /// A menu that opens once the host has said what extensions add to it.
 pub(super) struct Waiting {
     id: u64,
     about: String,
-    menu: NativeMenu,
+    menu: Own,
     spot: MenuSpot,
     at: gpui::Point<gpui::Pixels>,
     _late: Task<()>,
@@ -80,7 +103,10 @@ impl Spots {
 pub(in crate::workbench) const LEADING: &str = "0_leading";
 
 /// The buttons of a place, and what is in its menu.
-fn split<'a>(place: &str, entries: &'a [MenuEntry]) -> (Vec<&'a MenuEntry>, Vec<&'a MenuEntry>) {
+pub(super) fn split<'a>(
+    place: &str,
+    entries: &'a [MenuEntry],
+) -> (Vec<&'a MenuEntry>, Vec<&'a MenuEntry>) {
     let is_button = |entry: &MenuEntry| match place {
         "scm/repositories/title" | "scm/history/title" | "viewContainer/title" => {
             entry.group == "navigation"
@@ -92,6 +118,19 @@ fn split<'a>(place: &str, entries: &'a [MenuEntry]) -> (Vec<&'a MenuEntry>, Vec<
     };
     let shown = entries.iter().filter(|entry| title::visible(entry, 1));
     shown.partition(|entry| entry.id.is_some() && is_button(entry))
+}
+
+/// Names that the host can answer for a row.
+const SAYS: [&str; 3] = [
+    "breakWhenValueIsReadSupported",
+    "breakWhenValueChangesSupported",
+    "breakWhenValueIsAccessedSupported",
+];
+
+fn said(says: &HashMap<String, bool>) -> Vec<Fact> {
+    let names = SAYS.into_iter();
+    let known = names.filter_map(|name| Some((name, flag(*says.get(name)?))));
+    known.collect()
 }
 
 /// Puts what extensions add between controls that have an order of their own.
@@ -148,15 +187,32 @@ impl Workbench {
     pub(in crate::workbench) fn ask_and_show(
         &mut self,
         about: &str,
-        menu: NativeMenu,
+        menu: impl Into<Own>,
         spot: MenuSpot,
         at: gpui::Point<gpui::Pixels>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.contributions.spots.uses(spot.place) {
-            return menu_key::show(about, menu, at, w, cx);
+        if self.contributions.spots.uses(spot.place) {
+            return self.ask_first(about, menu, spot, (at, 400), w, cx);
         }
+        let menu = self.whole_menu(menu.into(), &spot, &[], w, cx);
+        if !menu.is_empty() {
+            menu_key::show(about, menu, at, w, cx);
+        }
+    }
+
+    /// The same if the host knows more about the row than its entries. The
+    /// menu waits for it, but no longer than this many milliseconds.
+    pub(in crate::workbench) fn ask_first(
+        &mut self,
+        about: &str,
+        menu: impl Into<Own>,
+        spot: MenuSpot,
+        (at, limit): (gpui::Point<gpui::Pixels>, u64),
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.contributions.sequence += 1;
         let id = self.contributions.sequence;
         self.send(json!({
@@ -164,24 +220,42 @@ impl Workbench {
         }));
         // If the host is busy, the menu still opens promptly.
         let late = cx.spawn_in(w, async move |this, cx| {
-            let time = Duration::from_millis(400);
+            let time = Duration::from_millis(limit);
             cx.background_executor().timer(time).await;
-            let _ = this.update_here(cx, |app, w, cx| app.spot_reply(id, vec![], w, cx));
+            let _ = this.update_here(cx, |app, w, cx| {
+                app.spot_reply(id, vec![], HashMap::new(), w, cx);
+            });
         });
         self.contributions.waiting = Some(Waiting {
             id,
             about: about.to_owned(),
-            menu,
+            menu: menu.into(),
             spot,
             at,
             _late: late,
         });
     }
 
+    fn whole_menu(
+        &self,
+        menu: Own,
+        spot: &MenuSpot,
+        entries: &[MenuEntry],
+        w: &Window,
+        cx: &App,
+    ) -> NativeMenu {
+        match menu {
+            Own::Built(menu) => Self::menu_with(menu, spot, split(spot.place, entries).1),
+            Own::Row(menu) => self.menu_and(menu, Some((spot, entries)), w, cx),
+        }
+    }
+
+    /// `says` is what the host knows for the conditions of the app.
     pub(in crate::workbench) fn spot_reply(
         &mut self,
         id: u64,
         items: Vec<MenuEntry>,
+        says: HashMap<String, bool>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -189,8 +263,11 @@ impl Workbench {
         let Some(asked) = waiting.take_if(|asked| asked.id == id) else {
             return;
         };
-        let (_, entries) = split(asked.spot.place, &items);
-        let menu = Self::menu_with(asked.menu, &asked.spot, entries);
+        let menu = match asked.menu {
+            Own::Row(menu) => Own::Row(menu.with(said(&says))),
+            built => built,
+        };
+        let menu = self.whole_menu(menu, &asked.spot, &items, w, cx);
         if !menu.is_empty() {
             menu_key::show(&asked.about, menu, asked.at, w, cx);
         }
@@ -206,6 +283,19 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
         self.spot_buttons_on(None, spot, (group, shown), cx)
+    }
+
+    /// The same with the place of each among the buttons of the app.
+    pub(in crate::workbench) fn spot_tools(
+        &self,
+        spot: &MenuSpot,
+        group: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Vec<(Option<f64>, Stateful<Div>)> {
+        let (entries, _) = split(spot.place, self.spot_entries(spot));
+        let orders: Vec<_> = entries.iter().map(|entry| Some(entry.order)).collect();
+        let buttons = self.spot_buttons(spot, group, true, cx);
+        orders.into_iter().zip(buttons).collect()
     }
 
     /// The same between buttons that somebody can hide.

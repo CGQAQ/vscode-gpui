@@ -1,11 +1,15 @@
 //! The rows of Variables and Watch.
 use super::*;
 use crate::workbench::debug::{
-    memory as bytes,
+    VARIABLES, WATCH, memory as bytes,
     values::{Pane, Trail, ValueRow},
 };
 use crate::workbench::list_commands::{List, ROW};
+use crate::workbench::menus::{items::Facts, rows::tools};
 use gpui::{ClickEvent, StyledText};
+
+/// How long the menu waits for a debugger, in milliseconds.
+const ANSWER: u64 = 2000;
 
 static EYE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea70}').unwrap());
 static BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eae8}').unwrap());
@@ -227,12 +231,12 @@ impl Workbench {
                     cx.stop_propagation();
                     app.choose_value(pane, menu.clone(), w, cx);
                     let rows = app.debug.value_rows(pane);
-                    if let Some(row) = rows.iter().find(|row| row.trail == menu) {
+                    if let Some(row) = rows.iter().find(|row| row.trail == menu)
+                        && let Some(menu) = app.debug.value_menu(pane, row)
+                    {
                         let spot = spot_of(pane, row, app.debug.context.as_ref());
-                        let menu = app.spot_menu(app.debug.value_menu(pane, row), &spot);
-                        if !menu.is_empty() {
-                            menu_key::show("value", menu, w.mouse_position(), w, cx);
-                        }
+                        let asks = app.debug.data_target(row.parent, row.item).is_some();
+                        app.show_value_menu(menu, spot, asks, w, cx);
                     }
                 }),
             );
@@ -310,37 +314,45 @@ impl Workbench {
             let button = button("reset-visualization", title, icons::ARROW_LEFT, cx);
             buttons.push(act(button, "resetVisualization", handle, cx));
         }
-        if self.debug.memory_of(item).is_some() {
-            let glyph = self.product_icons.get("debug-inspect-memory", &BYTES);
-            let button = button("view-memory", "View Binary Data", glyph, cx);
-            buttons.push(run(button, bytes::VIEW, cx));
-        }
-        if let Some(target) = self.debug.data_target(row.parent, item) {
-            let button = button("add-data", "Add Data Breakpoint…", &DATA, cx);
-            buttons.push(button.on_click(cx.listener(move |app, _, w, cx| {
-                cx.stop_propagation();
-                app.add_data(&target, w, cx);
-            })));
-        }
-        if item.editable {
-            let id = match pane {
-                Pane::Variables => "debug.setVariable",
-                Pane::Watch => "debug.setWatchExpression",
-            };
-            let button = button("set-value", "Set Value…", icons::ELLIPSIS, cx);
-            buttons.push(run(button, id, cx));
-        }
-        if row.parent.is_none() {
-            let edit = button("edit-watch", "Edit Expression…", EDIT, cx);
-            buttons.push(run(edit, "debug.renameWatchExpression", cx));
-            let remove = button("remove-watch", "Remove Expression", icons::CLOSE, cx);
-            buttons.push(run(remove, "debug.removeWatchExpression", cx));
-        }
-        let spot = spot_of(pane, row, self.debug.context.as_ref());
         let reach = |(ix, button)| self.in_row(ix, button, cx);
         let mut buttons: Vec<_> = buttons.into_iter().enumerate().map(reach).collect();
-        buttons.extend(self.spot_buttons(&spot, "debug-value", true, cx));
+        let name = match pane {
+            Pane::Variables => VARIABLES,
+            Pane::Watch => WATCH,
+        };
+        let facts = Facts::default().with(self.debug.value_facts(row));
+        let mut own = vec![];
+        for tool in tools(name, &facts).into_iter().filter(|tool| tool.enabled) {
+            let glyph = match tool.id {
+                bytes::VIEW => self.product_icons.get("debug-inspect-memory", &BYTES),
+                _ => icons::CLOSE,
+            };
+            let button = run(button(tool.id, tool.title, glyph, cx), tool.id, cx);
+            own.push((tool.order, self.in_row(tool.id, button, cx)));
+        }
+        let spot = spot_of(pane, row, self.debug.context.as_ref());
+        buttons.extend(between(own, self.spot_tools(&spot, "debug-value", cx)));
         buttons
+    }
+
+    /// The program says for which kinds of access it can stop at a value. The
+    /// menu waits for that if `asks`.
+    fn show_value_menu(
+        &mut self,
+        menu: RowMenu,
+        spot: MenuSpot,
+        asks: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = w.mouse_position();
+        if asks {
+            return self.ask_first("value", menu, spot, (at, ANSWER), w, cx);
+        }
+        let menu = self.menu_of(menu, Some(&spot), w, cx);
+        if !menu.is_empty() {
+            menu_key::show("value", menu, at, w, cx);
+        }
     }
 
     /// One click opens or closes the value, two clicks change it.

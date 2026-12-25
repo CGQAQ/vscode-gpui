@@ -94,6 +94,19 @@ test('extensions have menus in the call stack, in Variables, in Watch and in the
   assert.equal(container, undefined);
   assert.deepEqual([variable.name, variable.value, variable.evaluateName], ['count', '0', 'count']);
 
+  // Before the menu of a value opens, the debugger says how it can watch the value.
+  const asks = async (place, target) => {
+    h.send({ type: 'rowMenu', id: 1, place, target });
+    const { says, items } = await until('rowMenu', () => true);
+    return [says, items.map(item => item.title)];
+  };
+  const all = { breakWhenValueIsReadSupported: true, breakWhenValueChangesSupported: true, breakWhenValueIsAccessedSupported: true };
+  const none = { breakWhenValueIsReadSupported: false, breakWhenValueChangesSupported: false, breakWhenValueIsAccessedSupported: false };
+  assert.deepEqual(await asks('debug/variables/context', { context, parent: 1, index: 0 }), [all, ['Tell']]);
+  assert.deepEqual(await asks('debug/watch/context', { context, expression: 'count' }), [all, ['Tell']]);
+  assert.deepEqual((await asks('debug/variables/context', { context, parent: 2, index: 0 }))[0], none);
+  assert.deepEqual(await asks('debug/variables/context', { context: 'old', parent: 1, index: 0 }), [undefined, []]);
+
   h.command('rows.on');
   const on = () => places[place].some(items => titles(items).join() === 'Other,,1,Tell,,1');
   while (!on()) places[place] = (await h.next('rowMenus')).menus;

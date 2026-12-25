@@ -303,7 +303,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         const status = sessions.has(id) ? session.status : 'starting';
         const group = groups.get(session);
         return { id, name: label, status, reason: session.stopWords ?? reason, loadedSources: loaded.available(), console: consoleOwner(session),
-          attached, detaches, suspends, menu: sessions.has(id) ? rowMenus.session(session) : undefined,
+          attached, detaches, suspends, conditions: session.supportsConditions, ...sessions.has(id) && rowMenus.session(session),
           group: group.id, groupName: group.name, stopAll: group.stopAll,
           parent: sessions.has(group.parent) ? group.parent : undefined, managed: group.managed,
           ...group.presentation, noDebug: session.dto.configuration.noDebug === true,
@@ -728,7 +728,6 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
           ? change([{ id: randomUUID(), type: 'function', functionName: value, enabled: true }], []) : undefined;
         const existing = breakpoints.get(id);
         if (existing?.type !== event.action || (existing.owner && existing.owner !== active?.id)) return;
-        if (field === 'remove') return change([], [id]);
         if (field === 'functionName' && (!value || event.action === 'data')) return;
         if (!['functionName', 'condition', 'hitCondition', 'enabled'].includes(field)) return;
         const { path, ...dto } = existing;
@@ -776,6 +775,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       case 'terminateThread':
       case 'reverseContinueThread':
       case 'continueThread': return active?.threadAction(event);
+      case 'row': return sessions.get(event.session)?.rowAction(event);
       case 'frame': return active?.selectFrame(event.id, event.context);
       case 'callStackUp':
       case 'callStackDown':

@@ -5,6 +5,7 @@ use crate::host::notebook::Variable;
 use crate::workbench::locale::NativeMenu;
 use debug::list::{List, step};
 use gpui::{KeyDownEvent, UniformListScrollHandle};
+use menus::items::{Facts, Items};
 use std::cell::Cell as Flag;
 
 pub(super) const OPEN: &str = "notebook.openVariablesView";
@@ -92,23 +93,16 @@ impl Variables {
         let Some(row) = self.rows.get(at) else {
             return NativeMenu::new();
         };
-        let copy = (!row.value.is_empty()).then(|| host::MenuEntry {
-            icon: None,
-            icon_id: None,
-            id: Some(COPY.into()),
-            title: "Copy Value".into(),
-            split: false,
-            group: String::new(),
-            order: 0.,
-            visible: 1,
-            enabled: 1,
-            children: vec![],
-            alt: None,
-        });
-        menus::Contributions::build_menu(copy.iter().chain(&row.menu), 1, &|item, id| {
-            let (key, id) = (row.key.clone(), id.to_owned());
-            (item.title.clone(), Box::new(RowCommand { key, id }))
-        })
+        let act = |id: &str| -> Box<dyn gpui::Action> {
+            Box::new(RowCommand {
+                key: row.key.clone(),
+                id: id.to_owned(),
+            })
+        };
+        let facts = Facts::default().with([("variableValue", row.value.clone().into())]);
+        let mut items = Items::of("NotebookVariablesContext", &facts, &|id| Some(act(id)));
+        items.contribute(&row.menu, 1, &|item, id| (item.title.clone(), act(id)));
+        items.build()
     }
 
     /// What an item in the menu of a row does.

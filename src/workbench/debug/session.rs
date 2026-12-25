@@ -1,40 +1,31 @@
 //! The life of a program: what the window does when it stops, starts again or
 //! ends, and the commands that leave a program or a thread.
 use super::*;
-use host::debug::Session;
 use stack::StackRow;
 
-/// A command for a session that need not have the focus.
+/// A command for a program or a thread that need not have the focus. A program
+/// with one thread also does what a thread does.
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
-pub(in crate::workbench) struct SessionCommand {
-    id: &'static str,
-    session: String,
+pub(in crate::workbench) struct StackCommand {
+    pub id: &'static str,
+    pub session: String,
+    pub thread: Option<i64>,
 }
 
-/// Each command of the menu of a session, with its name.
-fn choices(session: &Session) -> Vec<(&'static str, &'static str)> {
-    let mut choices = vec![("Restart", "workbench.action.debug.restart")];
-    if session.detaches {
-        choices.push(("Disconnect", "workbench.action.debug.disconnect"));
-    }
-    if session.suspends {
-        choices.push((
-            "Disconnect and Suspend",
-            "workbench.action.debug.disconnectAndSuspend",
-        ));
-    }
-    if !session.attached {
-        choices.push(("Stop", "workbench.action.debug.stop"));
-    }
-    choices
-}
-
-pub(in crate::workbench) fn session_menu(session: &Session) -> NativeMenu {
-    let choices = choices(session).into_iter();
-    choices.fold(NativeMenu::new(), |menu, (title, id)| {
-        let session = session.id.clone();
-        menu.menu(title, Box::new(SessionCommand { id, session }))
+/// What the host calls a command for a thread, or for a whole program.
+fn told(id: &str) -> Option<(bool, &'static str)> {
+    Some(match id {
+        "debug.pause" => (true, "pause"),
+        "debug.continue" => (true, "continue"),
+        "debug.next" => (true, "next"),
+        "debug.stepIn" => (true, "stepIn"),
+        "debug.stepOut" => (true, "stepOut"),
+        "debug.restart" => (false, "workbench.action.debug.restart"),
+        "debug.stop" => (false, "workbench.action.debug.stop"),
+        "debug.disconnect" => (false, "workbench.action.debug.disconnect"),
+        "debug.disconnectAndSuspend" => (false, "workbench.action.debug.disconnectAndSuspend"),
+        _ => return None,
     })
 }
 
@@ -70,17 +61,33 @@ impl Debugger {
 }
 
 impl Workbench {
-    pub(in crate::workbench) fn session_command(
+    pub(in crate::workbench) fn run_in_row(
         &mut self,
-        command: &SessionCommand,
+        command: &StackCommand,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut sessions = self.debug.sessions.iter();
+        let StackCommand {
+            id,
+            session,
+            thread,
+        } = command;
         // The menu can be older than the end of the program.
-        if sessions.any(|s| s.id == command.session) && self.require_trust(cx) {
-            self.send(json!({"type":"command","id":command.id,
-                "args":[null, {"sessionId":command.session}]}));
+        let mut sessions = self.debug.sessions.iter();
+        let is_here = self.debug.session_id.as_ref() == Some(session)
+            || sessions.any(|other| other.id == *session);
+        if !is_here || !self.require_trust(cx) {
+            return;
+        }
+        let revision = self.debug.thread_revision;
+        match (told(id), thread) {
+            (Some((true, does)), _) => self.send(json!({"type":"debug","action":"row",
+                "session":session,"does":does,"id":thread,"revision":revision})),
+            (Some((false, id)), _) => self.send(json!({"type":"command","id":id,
+                "args":[null, {"sessionId":session}]})),
+            // Only the threads of the chosen program have rows.
+            (None, Some(thread)) => self.debug_thread_action(id, *thread, revision),
+            (None, None) => {}
         }
     }
 
@@ -156,6 +163,7 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use host::debug::Session;
 
     fn session(extra: Value) -> Session {
         let mut row = json!({"id":"a","name":"App","status":"running"});
@@ -166,20 +174,20 @@ mod tests {
     }
 
     #[test]
-    fn a_session_offers_only_what_its_debugger_can() {
-        let titles = |extra| {
-            let choices = choices(&session(extra)).into_iter();
-            choices.map(|(title, _)| title).collect::<Vec<_>>()
+    fn the_host_knows_every_command_of_a_row() {
+        use crate::workbench::menus::{
+            items::{Facts, flag},
+            rows::tools,
         };
-        assert_eq!(titles(json!({})), ["Restart", "Stop"]);
-        assert_eq!(
-            titles(json!({"detaches":true,"suspends":true})),
-            ["Restart", "Disconnect", "Disconnect and Suspend", "Stop"]
-        );
-        assert_eq!(
-            titles(json!({"attached":true,"detaches":true})),
-            ["Restart", "Disconnect"]
-        );
+        let facts = Facts::default().with([
+            ("callStackItemType", "session".into()),
+            ("callStackSessionHasOneThread", flag(true)),
+        ]);
+        let tools = tools("DebugCallStackContext", &facts);
+        assert_eq!(tools.len(), 6);
+        assert!(tools.iter().all(|tool| told(tool.id).is_some()));
+        assert_eq!(told("debug.next"), Some((true, "next")));
+        assert_eq!(told("debug.restartFrame"), None);
     }
 
     #[test]

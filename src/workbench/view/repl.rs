@@ -2,7 +2,8 @@ mod line;
 use super::*;
 use crate::workbench::{
     locale::Textarea,
-    repl::{self, Key, Line, Look, Tone},
+    menus::{items::flag, rows::RowMenu},
+    repl::{Key, Line, Look, Tone},
 };
 use gpui::{HighlightStyle, MouseMoveEvent, StyledText};
 use gpui_kit::component::Sizable;
@@ -24,21 +25,6 @@ fn symbol(kind: &str) -> char {
 /// The room left of the text, and what the arrow of a group takes from it.
 const EDGE: f32 = 18.;
 const ARROW: f32 = 14.;
-
-fn line_menu(can_paste: bool) -> NativeMenu {
-    let copy = NativeMenu::new()
-        .menu("Copy", Box::new(Cmd("debug.replCopy")))
-        .menu("Copy All", Box::new(Cmd("debug.copyConsole")));
-    let copy = if can_paste {
-        copy.menu("Paste", Box::new(Cmd("debug.replPaste")))
-    } else {
-        copy
-    };
-    copy.separator()
-        .menu("Collapse All", Box::new(Cmd("debug.collapseRepl")))
-        .menu("Clear Console", Box::new(Cmd("debug.clearConsole")))
-        .menu("Focus Find", Box::new(Cmd(repl::FIND)))
-}
 
 impl Workbench {
     fn console_row(
@@ -144,7 +130,9 @@ impl Workbench {
                     if !app.repl.rows().is_some_and(|rows| rows.is_chosen(key)) {
                         app.choose_console_line(key, false, w, cx);
                     }
-                    let menu = line_menu(app.repl.enabled());
+                    let menu = RowMenu::new("DebugConsoleContext");
+                    let menu = menu.with([("inDebugRepl", flag(true))]);
+                    let menu = app.menu_of(menu, None, w, cx);
                     menu_key::show("console", menu, event.position, w, cx);
                 }),
             )

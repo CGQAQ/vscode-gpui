@@ -47,7 +47,7 @@ mod text;
 mod texts;
 mod timing;
 mod twins;
-mod variables;
+pub(super) mod variables;
 use selection::Selection;
 mod view;
 mod whole_output;

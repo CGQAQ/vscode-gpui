@@ -66,7 +66,7 @@ When the program stops at an exception, a box below its line has the message and
 
 ### Stop when a value changes
 
-Some debuggers can stop when the program reads or changes a value. While the program is paused, right-click a value in **Variables** or **Watch** and choose **Break on Value Read**, **Break on Value Change** or **Break on Value Access**. If your debugger can't do that for this value, a message says so.
+Some debuggers can stop when the program reads or changes a value. While the program is paused, right-click a value in **Variables** or **Watch** and choose **Break on Value Read**, **Break on Value Change** or **Break on Value Access**. The menu has only what your debugger can do for this value.
 
 If your debugger can watch any part of the memory, **Breakpoints** has the button **Add Data Breakpoint at Address**. Type the start and the end, such as `0x1234 - 0x1300`, or the start and the number of bytes, such as `0x1234 + 0xff`. Then choose what stops the program. **Edit Address…** in the menu of the row moves the breakpoint to another place.
 
@@ -133,6 +133,8 @@ Select an expression while the program is paused and right-click it.
 
 If a program has more than one thread, **Call Stack** shows them all, with the frames below the selected one. Left and Right hide and show the frames, and so does the arrow of the thread. **Collapse All** in the title hides them until the program stops again.
 
+Hold the mouse over a thread for buttons that pause it, let it continue or take a step. Right-click it for the same commands. If the debugger can let one thread go on while the others wait, the menu also has **Continue This Thread**.
+
 ### Files in the call stack
 
 Each frame has its file, line and column beside it. If two files have the same name, their folders tell them apart. Hold the mouse over a file to see its whole path.
@@ -170,7 +172,7 @@ When such a breakpoint stops the program, the view opens by itself.
 
 ### Bytes of a value
 
-Point at a value in **Variables** or **Watch** and click **View Binary Data**, or find it in the menu of the value. A tab shows the bytes from its address on, as numbers and as text. Scroll for more. Below them are the numbers that the selected bytes stand for, with the lowest byte first.
+Point at a value in **Variables** or **Watch** and click **View Binary Data**. A tab shows the bytes from its address on, as numbers and as text. Scroll for more. Below them are the numbers that the selected bytes stand for, with the lowest byte first.
 
 | Key in the bytes | Action |
 | --- | --- |
@@ -240,7 +242,7 @@ Press Ctrl+Shift+F5 or click the round arrow in the toolbar. The program ends an
 
 For a configuration with `"request": "attach"`, the toolbar has **Disconnect** in place of **Stop**. The program goes on without the debugger.
 
-Some debuggers can also leave a program that they started. Then the Command Palette has **Debug: Disconnect**. **Debug: Disconnect and Suspend** leaves it paused. With several sessions, right-click one in Run and Debug for the same commands.
+Some debuggers can also leave a program that they started, or end one that they are attached to. Then a small arrow beside the button opens a menu with the other way. **Disconnect and Suspend** leaves the program paused. The Command Palette has the same commands. With several sessions, hold the mouse over one in Run and Debug for its buttons, or right-click it.
 
 ### End one thread
 

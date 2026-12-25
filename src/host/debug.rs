@@ -344,6 +344,12 @@ pub struct Thread {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Session {
     pub menu: Option<usize>,
+    /// It has one thread, so its row has what a thread has.
+    #[serde(default)]
+    pub single: bool,
+    /// This thread can step out.
+    #[serde(default)]
+    pub deep: bool,
     #[serde(default)]
     pub compact: bool,
     #[serde(default, rename = "noDebug")]
@@ -372,6 +378,9 @@ pub struct Session {
     /// The program can stay paused without the debugger.
     #[serde(default)]
     pub suspends: bool,
+    /// Breakpoints can have conditions.
+    #[serde(default)]
+    pub conditions: bool,
     pub id: String,
     pub name: String,
     pub status: Status,
@@ -618,6 +627,11 @@ pub enum Update {
         /// The debugger can write memory.
         #[serde(default)]
         writes: bool,
+        /// The debugger can change variables, and what an expression names.
+        #[serde(default)]
+        sets: bool,
+        #[serde(default, rename = "setsExpressions")]
+        sets_expressions: bool,
     },
     Instructions {
         id: u64,

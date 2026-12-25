@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.698.0
+
+**Threads and programs have the buttons of VS Code.** Hold the mouse over a thread in **Call Stack** to pause it, let it continue or take a step. With several programs, each one has **Restart** and **Stop** or **Disconnect**, and the steps too if it has one thread.
+
+**The menus of the debugger have the entries, order and names of VS Code**: threads, programs, frames, values in Variables and Watch, breakpoints, lines of the console, instructions and variables of a notebook. Entries of extensions stand between them.
+
+**The menu of a value only offers what the debugger can do.** It asks the debugger first how it can stop at this value.
+
+- The toolbar has the buttons of VS Code. Steps are gray while the program runs. If a program can also be left or ended in the other way, a small arrow beside **Stop** or **Disconnect** opens a menu for it.
+- Every breakpoint has **Edit Condition…** and **Remove Breakpoint** under the mouse. For a function, the pencil offers the condition or the hit count.
+- **Continue** on a thread continues the program, as F5 does. To continue only this thread, choose **Continue This Thread** in its menu, if the debugger can do that.
+
 ## 0.697.0
 
 **Comparisons follow the settings of editors:** the space above and below the text, `editor.scrollBeyondLastLine`, the scroll bars with their sizes, and `editor.smoothScrolling`. In lists of several files, each file has the space above and below it.

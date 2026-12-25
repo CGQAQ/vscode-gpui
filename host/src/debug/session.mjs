@@ -76,6 +76,7 @@ export class Session {
   /** Whether the program can go on after debugging ends. An attached one always does. */
   get detaches() { return this.attached || this.#capabilities.supportTerminateDebuggee === true; }
   get suspends() { return this.detaches && this.#capabilities.supportSuspendDebuggee === true; }
+  get supportsConditions() { return this.#capabilities.supportsConditionalBreakpoints === true; }
   get supportsData() { return !!this.#capabilities.supportsDataBreakpoints; }
   get supportsDataBytes() { return this.supportsData && this.#capabilities.supportsDataBreakpointBytes === true; }
   get supportsInstructions() { return this.#capabilities.supportsInstructionBreakpoints === true; }
@@ -871,6 +872,16 @@ export class Session {
     }
   }
 
+  /** For which kinds of access the program can stop at a value. A debugger that names none can only watch changes. */
+  async dataAccess(place) {
+    const info = await this.dataInfo(place).catch(() => undefined);
+    if (!info) return {};
+    const kinds = info.accessTypes ?? ['write'];
+    const can = kind => !!info.dataId && kinds.includes(kind);
+    return { breakWhenValueIsReadSupported: can('read'), breakWhenValueChangesSupported: can('write'),
+      breakWhenValueIsAccessedSupported: can('readWrite') };
+  }
+
   async setValue({ context, parent, name, value }) {
     if (!context || context !== this.context || typeof value !== 'string') return;
     const request = parent == null
@@ -1021,6 +1032,20 @@ export class Session {
     }
   }
 
+  /** What the row of a thread has, or the row of a program with one thread. */
+  async rowAction({ does, id, revision }) {
+    if (this.#stopping || (id == null ? this.#threads.multiple : !this.#threads.accepts(id, revision))) return;
+    id ??= this.#threads.first;
+    if (id == null) return;
+    const paused = this.#threads.stops.has(id);
+    if (does === 'pause') return paused ? undefined : this.request('pause', { threadId: id });
+    if (!paused) return;
+    if (does === 'continue') return this.#resume('continue', id, false);
+    if (!['next', 'stepIn', 'stepOut'].includes(does)) return;
+    this.#granularities.delete(id);
+    return this.#resume(does, id, this.#singleThread && this.#threads.multiple);
+  }
+
   #publishFrameSupport() {
     if (this.context) this.publish({
       kind: 'frameSupport', context: this.context, restart: this.#capabilities.supportsRestartFrame === true,
@@ -1028,6 +1053,7 @@ export class Session {
       disassembly: this.#capabilities.supportsDisassembleRequest === true,
       memory: this.#capabilities.supportsReadMemoryRequest === true,
       writes: this.#capabilities.supportsWriteMemoryRequest === true,
+      sets: this.#capabilities.supportsSetVariable === true, setsExpressions: this.#capabilities.supportsSetExpression === true,
       jump: this.#capabilities.supportsGotoTargetsRequest === true,
     });
   }

@@ -82,6 +82,41 @@ test('all-thread stops, selected frame restore, thread-only step, pause and exte
   await h.stop();
 });
 
+test('the buttons of a thread act on its row, and those of a program only if it has one thread', async t => {
+  const { h, action, emit, inspect, until, pause, locals, threads } = await setup(t);
+  const row = (does, id, revision = threads().revision) =>
+    action('row', { session: threads().session, does, id, revision });
+  row('next', 7);
+  row('pause');
+  row('pause', 7);
+  await locals('Worker');
+  row('pause', 7);
+  const stale = threads();
+  // A step takes only its own thread along. The others wait as before.
+  row('stepIn', 7);
+  await until('state', u => u.status === 'running');
+  row('continue', 7, stale.revision);
+  pause(7, { allThreadsStopped: true });
+  await locals('Worker');
+  row('jump', 7);
+  row('continue', 0);
+  await until('state', u => u.status === 'running');
+  emit('thread', { reason: 'exited', threadId: 0 });
+  await until('threads', u => u.rows.length === 1);
+  row('pause');
+  await locals('Worker');
+  row('stepOut');
+  await until('state', u => u.status === 'running');
+  assert.deepEqual((await inspect()).controls, [
+    { command: 'pause', threadId: 7 },
+    { command: 'stepIn', threadId: 7, singleThread: true },
+    { command: 'continue', threadId: 0 },
+    { command: 'pause', threadId: 7 },
+    { command: 'stepOut', threadId: 7 },
+  ]);
+  await h.stop();
+});
+
 test('preserveFocusHint, per-thread continued events and thread exit leave other frames live', async t => {
   const { h, action, emit, pause, locals, threads, until, inspect, history } = await setup(t);
   pause(7);

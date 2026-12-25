@@ -12,6 +12,7 @@ mod notebook_toolbar;
 mod page;
 mod places;
 pub(super) mod pressed;
+pub(super) mod rows;
 mod run_button;
 mod scm;
 mod spots;

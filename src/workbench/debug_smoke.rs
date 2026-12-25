@@ -278,7 +278,12 @@ pub(super) async fn exercise(
                 .unwrap();
         })
         .unwrap();
-    edit(cx, DataField::Remove);
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let row = debug::list::Row::Data(id.clone());
+            app.row_command(debug::list::REMOVE, &row, w, cx);
+        })
+        .unwrap();
     wait!(|app: &Workbench| app.debug.data.is_empty() && app.debug.points.len() == 1);
     println!(
         "Verified native data breakpoint creation, access choice, condition, pause and removal."

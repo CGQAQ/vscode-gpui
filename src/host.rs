@@ -2195,6 +2195,9 @@ pub enum Event {
     RowMenu {
         id: u64,
         items: Vec<MenuEntry>,
+        /// What only the host knows about the row, for conditions.
+        #[serde(default)]
+        says: std::collections::HashMap<String, bool>,
     },
     /// An action beside the message of a commit starts or ends.
     MessageAction {

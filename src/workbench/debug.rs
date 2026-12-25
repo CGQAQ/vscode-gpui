@@ -35,7 +35,7 @@ use super::*;
 use change::Change;
 pub(super) use commands::{handles, hidden};
 pub(crate) use commands::{in_editor, keys};
-pub(super) use data::{DataEdit, DataField, data_menu};
+pub(super) use data::{DataEdit, DataField};
 pub(super) use edit::BreakpointEdit;
 use edit::generated_menu;
 pub(super) use frames::Part as FramePart;
@@ -49,13 +49,14 @@ use host::debug::{
 pub(super) use launcher::INSTALL as INSTALL_DEBUGGERS;
 pub(super) use list::step;
 pub(super) use points::{Tone, glyph};
-pub(super) use session::session_menu;
+pub(super) use session::StackCommand;
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
     ops::Range,
     rc::Rc,
 };
+pub(super) use value_commands::{VARIABLES, WATCH};
 use view_locations::Inner;
 pub(super) use watch::DebugInput;
 
@@ -146,6 +147,8 @@ pub(super) struct Debugger {
     pub memory: memory::Memory,
     pub supports_memory: bool,
     pub supports_writes: bool,
+    /// Whether variables can change, and what an expression names.
+    pub supports_setting: [bool; 2],
     /// The program stopped, and the bytes on the screen are from before that.
     has_old_memory: bool,
     pub exceptions: Vec<host::debug::ExceptionFilter>,
@@ -413,6 +416,7 @@ impl Debugger {
         self.supports_disassembly = false;
         self.supports_memory = false;
         self.supports_writes = false;
+        self.supports_setting = [false; 2];
         self.clear_values();
         self.selected = None;
     }
@@ -700,11 +704,14 @@ impl Workbench {
                 disassembly,
                 memory,
                 writes,
+                sets,
+                sets_expressions,
             } => {
                 if self.debug.context.as_ref() == Some(&context) {
                     self.debug.supports_disassembly = disassembly;
                     self.debug.supports_memory = memory;
                     self.debug.supports_writes = memory && writes;
+                    self.debug.supports_setting = [sets, sets_expressions];
                     self.follow_frame(false, window, cx);
                     if std::mem::take(&mut self.debug.has_old_memory) {
                         self.refresh_memory();

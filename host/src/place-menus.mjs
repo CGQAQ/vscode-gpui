@@ -9,7 +9,7 @@ export function createPlaceMenus({ menus, send, execute }) {
   const places = new Map();
 
   /** `find` turns what the window says about a row into the names for conditions and the arguments of a command.
-   * `more` of its result makes entries that no manifest has. */
+   * `more` of its result makes entries that no manifest has. `says` asks what the conditions of the window need. */
   function add(name, find) {
     const keys = menus.placeKeys(name);
     let known = new Map(), rows = [], entries = [], sent = '[]';
@@ -59,7 +59,9 @@ export function createPlaceMenus({ menus, send, execute }) {
     async ask({ id, place, target }) {
       const found = await places.get(place)?.find(target ?? {});
       const more = found?.more?.() ?? [];
-      send({ type: 'rowMenu', id, items: found ? [...menus.place(place, found.values), ...more].sort(compare) : [] });
+      const says = await found?.says?.();
+      const values = { ...found?.values, ...says };
+      send({ type: 'rowMenu', id, says, items: found ? [...menus.place(place, values), ...more].sort(compare) : [] });
     },
     /** A menu can stay open while its row or a condition changes. */
     async run({ place, command, target }) {

@@ -81,11 +81,18 @@ pub(super) async fn exercise(
     assert_eq!(
         lost,
         [
+            "breakWhenValueIsAccessedSupported",
+            "breakWhenValueIsReadSupported",
+            "debugSetExpressionSupported",
+            "debugSetVariableSupported",
             "explorerResourceAvailableEditorIds",
             "explorerResourceReadonly",
             "jupyter.kernel.isjupyter",
             "listDoubleSelection",
             "mergeEditorLayout",
+            "variableEvaluateNamePresent",
+            "variableIsReadonly",
+            "variableValue",
         ]
     );
 

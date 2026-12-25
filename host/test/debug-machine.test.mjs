@@ -150,7 +150,7 @@ test('a program goes on with the breakpoints that were changed just before', asy
   action('continue');
   await until('state', u => u.status === 'paused' && u.reason === 'data breakpoint');
   // The next line writes to the same place.
-  action('data', { id: 'a', field: 'remove' });
+  action('points', { removed: ['a'] });
   action('continue');
   assert.equal((await until('state', u => u.status === 'paused')).reason, 'breakpoint');
   await stop();

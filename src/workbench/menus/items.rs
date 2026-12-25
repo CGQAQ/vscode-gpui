@@ -27,6 +27,7 @@ pub(in crate::workbench) fn runs(id: &str) -> bool {
                 | "diffEditor.viewMode.inlineTemporary"
                 | "editor.emmet.action.expandAbbreviation"
                 | "_workbench.action.openFolderSettings"
+                | notebook::variables::COPY
         )
 }
 
@@ -317,6 +318,11 @@ impl Items {
         });
     }
 
+    /// Without the entries of one group.
+    pub fn leave_out(&mut self, group: &str) {
+        self.0.retain(|item| item.group != group);
+    }
+
     /// Another title for an entry of the table.
     pub fn rename(&mut self, title: &'static str, other: &'static str) {
         let title = translated(title);
@@ -435,6 +441,14 @@ impl Items {
 }
 
 impl Workbench {
+    /// Only the settings. The buttons of a row bring their own names.
+    pub(in crate::workbench) fn plain_facts(&self) -> Facts<'_> {
+        Facts {
+            settings: Some(&self.settings),
+            ..Default::default()
+        }
+    }
+
     /// What conditions of a menu ask for. `focus` is the place of the click,
     /// as in `menu_mask`.
     pub(in crate::workbench) fn facts(&self, focus: u16, w: &Window, cx: &App) -> Facts<'_> {

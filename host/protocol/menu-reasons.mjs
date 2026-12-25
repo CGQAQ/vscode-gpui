@@ -10,6 +10,7 @@ export const menuReasons = [
     '>NotebookEditorLayoutConfigure', 'EditorTitle workbench.extensions.action.*', '_workbench.openUserSettingsEditor',
     'testing.coverageFilterToTestInEditor', 'testing.toggleInlineCoverage'] },
   { why: 'The message about the conflict has buttons for this.', names: ['workbench.files.action.acceptLocalChanges', 'workbench.files.action.revertLocalChanges'] },
+  { why: 'The toolbar shows the list of programs without a command.', names: ['DebugToolBar workbench.action.debug.focusProcess'] },
   { why: 'A cell has a menu of its own, also with a click on its text.', names: ['>NotebookCellTitle'] },
   { why: 'It shows while the window is on another computer. In other windows of VS Code it only closes the folder.', names: ['workbench.action.remote.close'] },
   { why: 'It belongs to the web page that a window of VS Code is.', names: ['workbench.action.toggleDevTools'] },

@@ -10,7 +10,6 @@ pub(in crate::workbench) enum FunctionField {
     Condition,
     HitCondition,
     Enabled,
-    Remove,
 }
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -41,7 +40,7 @@ impl FunctionEdit {
             FunctionField::FunctionName => "Edit Function Breakpoint",
             FunctionField::Condition => "Breakpoint Condition — Leave empty to clear",
             FunctionField::HitCondition => "Hit Count — Leave empty to clear",
-            FunctionField::Enabled | FunctionField::Remove => unreachable!(),
+            FunctionField::Enabled => unreachable!(),
         }
         .into()
     }
@@ -51,7 +50,7 @@ impl FunctionEdit {
             FunctionField::FunctionName => "Enter the name of the function to break on",
             FunctionField::Condition => "Expression that must evaluate to true",
             FunctionField::HitCondition => "Hit count or expression supported by your debugger",
-            FunctionField::Enabled | FunctionField::Remove => unreachable!(),
+            FunctionField::Enabled => unreachable!(),
         }
     }
 
@@ -86,10 +85,6 @@ impl FunctionEdit {
             FunctionField::Condition => point.condition = optional(),
             FunctionField::HitCondition => point.hit_condition = optional(),
             FunctionField::Enabled => point.enabled = !point.enabled,
-            FunctionField::Remove => {
-                functions.remove(index);
-                return;
-            }
         }
         point.verified = None;
         point.message = None;
@@ -99,9 +94,8 @@ impl FunctionEdit {
 pub(in crate::workbench) fn function_menu(id: &str) -> NativeMenu {
     let mut menu = NativeMenu::new();
     for (field, title) in [
-        (FunctionField::FunctionName, "Edit Function Name…"),
-        (FunctionField::Condition, "Breakpoint Condition…"),
-        (FunctionField::HitCondition, "Hit Count…"),
+        (FunctionField::Condition, "Edit Condition…"),
+        (FunctionField::HitCondition, "Edit Hit Count…"),
     ] {
         menu = menu.menu(title, Box::new(FunctionEdit::at(id, field)));
     }
@@ -141,10 +135,7 @@ impl Workbench {
                 FunctionField::FunctionName => bp.function_name.clone(),
                 FunctionField::Condition => bp.condition.clone().unwrap_or_default(),
                 FunctionField::HitCondition => bp.hit_condition.clone().unwrap_or_default(),
-                FunctionField::Enabled | FunctionField::Remove => {
-                    self.change_function(action, "", cx);
-                    return;
-                }
+                FunctionField::Enabled => return self.change_function(action, "", cx),
             };
         }
         self.bring_inner(Inner::Breakpoints, window, cx);
@@ -199,7 +190,7 @@ mod tests {
         edit(Condition).apply(&mut points, " ");
         assert!(points[1].condition.is_none());
         assert_eq!(points[1].hit_condition.as_deref(), Some("3"));
-        edit(Remove).apply(&mut points, "");
+        points.pop();
         edit(FunctionName).apply(&mut points, "stale");
         assert_eq!(points.len(), 1);
         assert_eq!(points[0].function_name, "run");

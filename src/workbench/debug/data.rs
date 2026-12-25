@@ -23,13 +23,10 @@ impl DataBreakpoint {
 pub(in crate::workbench) enum DataField {
     Condition,
     HitCondition,
-    Address,
     Enabled,
-    Remove,
 }
 
-#[derive(Clone, Debug, PartialEq, gpui::Action)]
-#[action(no_json)]
+#[derive(Clone, Debug, PartialEq)]
 pub(in crate::workbench) struct DataEdit {
     id: String,
     field: DataField,
@@ -47,7 +44,7 @@ impl DataEdit {
         match self.field {
             DataField::Condition => "Data Breakpoint Condition — Leave empty to clear",
             DataField::HitCondition => "Hit Count — Leave empty to clear",
-            DataField::Address | DataField::Enabled | DataField::Remove => unreachable!(),
+            DataField::Enabled => unreachable!(),
         }
     }
 
@@ -55,25 +52,9 @@ impl DataEdit {
         match self.field {
             DataField::Condition => "Expression that must evaluate to true",
             DataField::HitCondition => "Hit count or expression supported by your debugger",
-            DataField::Address | DataField::Enabled | DataField::Remove => unreachable!(),
+            DataField::Enabled => unreachable!(),
         }
     }
-}
-
-pub(in crate::workbench) fn data_menu(id: &str, address: bool) -> NativeMenu {
-    let mut menu = NativeMenu::new();
-    if address {
-        let edit = DataEdit::at(id, DataField::Address);
-        menu = menu.menu("Edit Address…", Box::new(edit));
-    }
-    menu.menu(
-        "Breakpoint Condition…",
-        Box::new(DataEdit::at(id, DataField::Condition)),
-    )
-    .menu(
-        "Hit Count…",
-        Box::new(DataEdit::at(id, DataField::HitCondition)),
-    )
 }
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -177,19 +158,13 @@ impl Workbench {
         if !self.require_trust(cx) {
             return;
         }
-        if action.field == DataField::Address {
-            return self.ask_memory(Some(&list::Row::Data(action.id.clone())), w, cx);
-        }
         let Some(bp) = self.debug.data.iter().find(|bp| bp.id == action.id) else {
             return;
         };
         let query = match action.field {
             DataField::Condition => bp.condition.clone().unwrap_or_default(),
             DataField::HitCondition => bp.hit_condition.clone().unwrap_or_default(),
-            _ => {
-                self.change_data(action, "", cx);
-                return;
-            }
+            DataField::Enabled => return self.change_data(action, "", cx),
         };
         self.pick_with_query(
             Picker::Debug(DebugInput::Data(action.clone())),
@@ -211,10 +186,6 @@ impl Workbench {
                 DataField::Condition => bp.condition = value,
                 DataField::HitCondition => bp.hit_condition = value,
                 DataField::Enabled => bp.enabled = !bp.enabled,
-                DataField::Remove => {
-                    self.debug.data.remove(ix);
-                }
-                DataField::Address => {}
             }
         }
         cx.notify();

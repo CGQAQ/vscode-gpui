@@ -188,7 +188,7 @@ pub(super) async fn exercise(
     draw(cx, "menu-places-git");
     assert_eq!(button!(281., 102.), json!([{"provider":"rows"}]));
     assert_eq!(chosen!("places", 150., 102.), json!([{"provider":"rows"}]));
-    assert_eq!(button!(282., 267.), json!([{"resource":"file:a.js"}]));
+    assert_eq!(button!(260., 267.), json!([{"resource":"file:a.js"}]));
     assert_eq!(
         chosen!("File", 130., 333.),
         json!([{"resource":"file:test.js"}])
@@ -275,7 +275,7 @@ pub(super) async fn exercise(
     key(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| app.debug.value_rows(Pane::Variables).len() > 1);
     press(cx, (22., 203.), MouseButton::Left);
-    assert_eq!(button!(581., 52.), json!([]));
+    assert_eq!(button!(597., 52.), json!([]));
     draw(cx, "menu-places-debug");
     let said = chosen!("value", 100., 161.);
     assert_eq!(said[0]["variable"]["name"], "count");
