@@ -15,17 +15,18 @@ const clean = (text, size) => typeof text === 'string' ? text.replace(/[\x00-\x1
 // cancellation and actions independent. Commands never cross the native pipe.
 export function createTimeline({ ext, send, activate, execute, dispatch, log, menus }) {
   const files = new Map(), workspace = new Map();
-  let current, sequence = 0, timer;
+  let current, sequence = 0, timer, excluded = new Set();
   function publish() {
     if (!current || timer) return;
     timer = setTimeout(() => {
       timer = undefined;
       if (!current) return;
       const items = [];
-      let loading = false, more = false;
+      let loading = false, more = false, until;
       for (const state of current.sources.values()) {
         loading ||= !!state.request;
         more ||= !state.request && state.cursor !== undefined;
+        if (state.until !== undefined) until = Math.max(until ?? state.until, state.until);
         // Keep labels in place while refreshing. The old commands have
         // already been released by the extension host.
         for (const { data } of state.entries.values()) {
@@ -33,7 +34,8 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log, me
         }
       }
       items.sort((a, b) => b.timestamp - a.timestamp);
-      send({ type: 'timeline', id: current.id, loading, more, items, menus: current.menu?.snapshot(true) });
+      const sources = [...current.registry.values()].map(({ id, label }) => [id, clean(label, 256) || id]);
+      send({ type: 'timeline', id: current.id, loading, more, until, items, sources, menus: current.menu?.snapshot(true) });
     }, 0);
   }
 
@@ -99,6 +101,8 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log, me
         request.dispose();
         state.request = undefined;
         state.refreshing = false;
+        const times = [...state.entries.values()].map(entry => entry.data.timestamp);
+        state.until = state.cursor !== undefined && times.length ? Math.min(...times) : undefined;
         publish();
       }
     }
@@ -109,7 +113,21 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log, me
     if (current.uri && ![scheme].flat().some(s => s === '*' || s === current.uri.scheme)) return;
     const state = { provider, entries: new Map(), cursors: new Set() };
     current.sources.set(id, state);
-    dispatch(load(state));
+    if (!excluded.has(id)) dispatch(load(state));
+  }
+  /** Rows of these sources aren't wanted. Nobody asks for them either. */
+  function exclude(sources) {
+    const before = excluded;
+    excluded = new Set(sources);
+    for (const [id, state] of current.sources) {
+      if (excluded.has(id) === before.has(id)) continue;
+      cancel(state);
+      state.entries.clear();
+      state.cursor = state.until = undefined;
+      state.refreshing = false;
+      if (!excluded.has(id)) dispatch(load(state));
+    }
+    publish();
   }
 
   function register(registry, provider) {
@@ -130,7 +148,7 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log, me
     if (current?.registry !== registry) return;
     if (uris && !uris.some(uri => URI.revive(uri).toString() === current.uri.toString())) return;
     const state = current.sources.get(id);
-    if (state) dispatch(load(state));
+    if (state && !excluded.has(id)) dispatch(load(state));
   }
   // Two rows as [older, newer] with the versions that their URIs show.
   function compare(keys) {
@@ -169,6 +187,7 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log, me
         clear();
         if (!forWorkspace && !(path && isAbsolute(path))) return;
         const registry = forWorkspace ? workspace : files;
+        excluded = new Set(event.excluded);
         const pageSize = Number.isSafeInteger(event.pageSize) && event.pageSize > 0 ? Math.min(event.pageSize, MAX) : 50;
         current = { id, pageSize, uri: forWorkspace ? undefined : URI.file(path), registry, sources: new Map() };
         if (menus.hasTimeline) {
@@ -187,8 +206,10 @@ export function createTimeline({ ext, send, activate, execute, dispatch, log, me
         return refreshMenus();
       }
       if (op === 'compare') return compare(event.keys);
+      if (op === 'exclude') return exclude(event.sources);
       if (op === 'refresh' || op === 'more') publish();
-      for (const state of current.sources.values()) {
+      for (const [id, state] of current.sources) {
+        if (excluded.has(id)) continue;
         if (op === 'refresh') dispatch(load(state, false, TimelineTriggerKind.Invoke));
         if (op === 'more' && !state.request && state.cursor !== undefined) dispatch(load(state, true));
         if (op === 'open' && !state.refreshing && Number.isSafeInteger(action)) {

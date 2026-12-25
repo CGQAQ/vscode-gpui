@@ -4,16 +4,20 @@ import { open, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { parse } from 'vs/base/common/json.js';
+import { Platform } from 'vs/base/common/platform.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
+import { parse as parseTasks, TaskConfigSource } from 'vs/workbench/contrib/tasks/common/taskConfiguration.js';
+import { RunOnOptions, RuntimeType } from 'vs/workbench/contrib/tasks/common/tasks.js';
 import { configured } from './definitions.mjs';
 import { inputDefinitions } from './inputs.mjs';
-import { commandLine, promptLine, shellName, word } from './quoting.mjs';
+import { Reporter, taskIssues, taskMatchers } from './matchers.mjs';
+import { commandLine, promptLine, shellName } from './quoting.mjs';
 import { containingFolder, firstFolder, namedFolder } from '../workspace.mjs';
 
-const platforms = { darwin: 'osx', linux: 'linux', win32: 'windows' };
+const platforms = { darwin: { name: 'osx', system: Platform.Mac }, linux: { name: 'linux', system: Platform.Linux }, win32: { name: 'windows', system: Platform.Windows } };
 const generic = new Set([
-  'label', 'detail', 'group', 'options', 'presentation', 'problemMatcher', 'runOptions',
+  'label', 'taskName', 'identifier', 'detail', 'group', 'options', 'presentation', 'problemMatcher', 'runOptions',
   'isBackground', 'dependsOn', 'dependsOrder', 'windows', 'linux', 'osx', 'hide', 'icon', 'promptOnClose', 'inAgents',
 ]);
 const list = value => value == null ? [] : Array.isArray(value) ? value : [value];
@@ -55,11 +59,12 @@ export async function workspaceTasks(workspace, warn, systems, userFile) {
       const config = source.scope === TaskScope.Workspace ? data?.tasks : data;
       if (config == null && source.scope === TaskScope.Workspace) continue;
       const platform = systems.platform(typeof source.scope === 'number' ? undefined : source.scope);
-      const read = configuredTasks(config, source, platforms[platform] ?? platforms[process.platform],
-        problem => warn(new Error(path + ': ' + problem)));
+      const root = typeof source.scope === 'number' ? firstFolder(workspace) : source.scope;
+      const read = configuredTasks(config, source, root, platforms[platform] ?? platforms[process.platform],
+        error => warn(Object.assign(error, { message: path + ': ' + error.message })));
       let hash;
       for (const task of read) {
-        if (/^folderopen$/i.test(task.runOptions.runOn) && source.scope !== TaskScope.Global) {
+        if (task.runOptions.runOn === 'folderOpen' && source.scope !== TaskScope.Global) {
           hash ??= digest(text);
           task[folderOrigin] = { folder, path, digest: hash, index: task.index };
         }
@@ -74,115 +79,58 @@ export async function workspaceTasks(workspace, warn, systems, userFile) {
   return tasks;
 }
 
-const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
+// Which tasks can run is decided later, the parser takes them all.
+const keys = { contextMatchesRules: () => true, getContext: () => ({ getValue: () => true }) };
+const filled = value => Object.fromEntries(Object.entries(value ?? {}).filter(([, item]) => item !== undefined));
+const without = (value, keys) => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.has(key)));
+const plain = word => word?.value ?? word;
 
-/** Options of a command, with others that come first. Those of the environment and the shell add up. */
-function mergeOptions(options, other) {
-  if (!isObject(other)) return options;
-  if (!isObject(options)) return other;
-  const merged = { ...options, ...other };
-  for (const key of ['env', 'shell']) {
-    if (isObject(options[key]) && isObject(other[key])) merged[key] = { ...options[key], ...other[key] };
-  }
-  return merged;
-}
-
-/** A task or a file with what it says about one system. */
-function onSystem(item, platform) {
-  const own = item?.[platform];
-  if (!isObject(own)) return { ...item };
-  return { ...item, ...own, options: mergeOptions(item.options, own.options),
-    presentation: isObject(own.presentation) ? { ...item.presentation, ...own.presentation } : item.presentation };
-}
-
-const groups = new Set(['clean', 'build', 'rebuild', 'test']);
-function groupOf(group) {
-  const id = group?.kind ?? group;
-  return groups.has(id) ? { _id: id, isDefault: group.isDefault ?? false } : undefined;
-}
-
-/** What icon.id and icon.color of a task give to its terminal. */
-function iconOf({ icon }) {
-  if (!isObject(icon)) return;
-  const { id, color } = icon;
-  return { id: typeof id === 'string' && id ? id : undefined, color: typeof color === 'string' && color ? color : undefined };
-}
-
-// Tasks with these names are in the groups without being told.
-function nameGroups(tasks) {
-  for (const id of ['build', 'test']) {
-    const task = tasks.find(task => task.name === id && ['shell', 'process'].includes(task.definition.type));
-    if (task && !task.group && !task.ungrouped) task.group = { _id: id, isDefault: false };
-  }
-  for (const task of tasks) delete task.ungrouped;
-  return tasks;
-}
-
-/** What a file says about the start of a task of an extension, if there is something. */
-function shellOptions({ shell, env, ...options }) {
-  if (Object.keys(env ?? {}).length) options.env = env;
-  if (shell?.executable) Object.assign(options, { executable: shell.executable, shellArgs: shell.args });
-  return Object.keys(options).length ? options : undefined;
-}
-
-function configuredTasks(config, source, platform, problem) {
-  if (!Array.isArray(config?.tasks)) throw new Error('Expected a tasks array');
-  if (config.version === '0.1.0') throw new Error('Only tasks.json version 2.0.0 is supported');
-  const defaults = onSystem(config, platform);
-  const inputs = defaults.inputs;
-  return nameGroups(defaults.tasks.map(task => onSystem(task, platform)).map((task, index) => {
-    const { group, type = 'process', label, detail, isBackground } = task;
-    const builtIn = type === 'shell' || type === 'process';
-    const definition = builtIn ? { type, task: label } :
-      Object.fromEntries(Object.entries(task).filter(([key]) => !generic.has(key)));
-    const options = { ...mergeOptions(defaults.options, task.options) };
-    const matcher = task.problemMatcher ?? defaults.problemMatcher;
-    const matches = list(matcher).filter(m => typeof m === 'string');
-    const dto = {
-      definition, name: String(label || task.task || task.script || type),
-      source, [inputDefinitions]: inputs, index,
-      group: groupOf(group),
-      isBackground, detail, problemMatchers: matches,
-      runOptions: { ...defaults.runOptions, ...task.runOptions },
-      presentationOptions: defaults.presentation ? { ...defaults.presentation, ...task.presentation } : task.presentation,
-    };
-    if (group === 'none') dto.ungrouped = true;
-    const icon = iconOf(task);
-    if (icon) dto.icon = icon;
+/** What the parser made of one task. */
+function converted(task, element, source, inputs, platform) {
+  const { configurationProperties: properties, command, runOptions, configures } = task;
+  const { group, icon, dependsOn, dependsOrder, detail, isBackground, hide } = properties;
+  const name = configures ? task._label : properties.name, isShell = command?.runtime === RuntimeType.Shell;
+  const { shell, ...options } = (configures ? properties.options : command?.options) ?? {};
+  if (options.cwd === '${workspaceFolder}') delete options.cwd;
+  const dto = {
+    definition: configures ? without(element, generic) : { type: isShell ? 'shell' : 'process', task: name },
+    name, source, [inputDefinitions]: inputs, group: group && { _id: group._id, isDefault: group.isDefault }, isBackground, detail,
     // Only matcher names belong in the upstream Task API's string array.
-    if (matcher != null) dto.configuredMatchers = list(matcher);
-    if (task.hide) dto.hidden = true;
-    if (!builtIn) dto[configured] = { options: shellOptions(options), named: !!label };
-    if (list(task.dependsOn).length) {
-      dto.dependencies = list(task.dependsOn);
-      dto.order = task.dependsOrder ?? 'parallel';
-      if (builtIn && task.command == null) {
-        dto.compound = true;
-        return dto;
-      }
-    }
-    if (builtIn) {
-      // The file can have a command for all tasks that have none.
-      const command = word(task.command ?? defaults.command);
-      if (command === undefined) {
-        problem(`Error: the task '${dto.name}' neither specifies a command nor a dependsOn property. The task will be ignored. Its definition is:\n${JSON.stringify(defaults.tasks[index], undefined, 4)}`);
-        return;
-      }
-      const args = [];
-      for (const arg of [...task.command == null ? list(defaults.args) : [], ...list(task.args)]) {
-        const value = word(arg);
-        if (value !== undefined) args.push(value);
-        else problem('Error: command argument must either be a string or a quoted string. Provided value is:\n' + JSON.stringify(arg, undefined, 4));
-      }
-      if (type === 'process') dto.execution = { process: command.value ?? command, args: args.map(arg => arg.value ?? arg), options };
-      else {
-        options.executable = options.shell?.executable;
-        options.shellArgs = options.shell?.args;
-        dto.execution = args.length || typeof command !== 'string' ? { command, args, options } : { commandLine: command, options };
-      }
-    }
+    problemMatchers: list(element[platform]?.problemMatcher ?? element.problemMatcher).filter(matcher => typeof matcher === 'string'),
+    runOptions: { ...runOptions, runOn: runOptions.runOn === RunOnOptions.folderOpen ? 'folderOpen' : 'default' },
+    presentationOptions: filled(configures ? properties.presentation : command?.presentation),
+  };
+  if (icon) dto.icon = { id: icon.id || undefined, color: icon.color || undefined };
+  if (properties.problemMatchers) dto[taskMatchers] = properties.problemMatchers;
+  if (task.taskLoadMessages) dto[taskIssues] = task.taskLoadMessages;
+  if (hide) dto.hidden = true;
+  if (dependsOn?.length) {
+    dto.dependencies = dependsOn.map(({ task }) => typeof task === 'string' ? task : without(task, new Set(['_key'])));
+    dto.order = dependsOrder;
+  }
+  Object.assign(options, shell && filled({ executable: shell.executable, shellArgs: shell.args }));
+  if (configures) {
+    dto[configured] = { options: Object.keys(filled(options)).length ? options : undefined, named: !!properties.name };
     return dto;
-  }).filter(Boolean));
+  }
+  if (command?.name === undefined) {
+    dto.compound = true;
+    return dto;
+  }
+  if (shell) options.shell = shell;
+  dto.execution = !isShell ? { process: plain(command.name), args: command.args.map(plain), options }
+    : command.args.length || typeof command.name !== 'string' ? { command: command.name, args: command.args, options } : { commandLine: command.name, options };
+  return dto;
+}
+
+function configuredTasks(config, source, folder, { name, system }, problem) {
+  if (config?.version === '0.1.0') throw new Error('Tasks of the version 0.1.0 are ignored. Use the version 2.0.0');
+  const { custom, configured } = parseTasks({ uri: folder }, undefined, system, config ?? {}, new Reporter(problem), TaskConfigSource.TasksJson, keys);
+  return [...custom, ...configured].map(task => {
+    const { index, element } = task._source.config;
+    // Those that are only for one system come last, or the command of a file without tasks.
+    return Object.assign(converted(task, element, source, config[name]?.inputs ?? config.inputs, name), { index: config.tasks?.[index] === element ? index : config.tasks?.length ?? 0 });
+  }).sort((one, other) => one.index - other.index);
 }
 
 export function taskFolder(task, workspace) {

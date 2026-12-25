@@ -511,7 +511,7 @@ test('a watcher stays with its own group while another group reviews its post ta
     configs: [config('Front', { preLaunchTask: 'Watch' }), config('Back', { postDebugTask: 'Cleanup' }), config('Server')],
     tasks: [task('Watch', {
       isBackground: true,
-      problemMatcher: { background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: '^ready$' } },
+      problemMatcher: { pattern: '$gcc', background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: '^ready$' } },
       args: ['-e', "console.log('ready'); setTimeout(() => process.exit(4),8000)"],
     }), task('Cleanup')],
   });
@@ -743,7 +743,7 @@ test('concurrent pre-launch watchers stop only with their owning sessions', asyn
     configs: ['A', 'B'].map(name => config(name, { preLaunchTask: 'Watch ' + name })),
     tasks: ['A', 'B'].map(name => task('Watch ' + name, {
       isBackground: true,
-      problemMatcher: { background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: '^ready$' } },
+      problemMatcher: { pattern: '$gcc', background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: '^ready$' } },
       args: ['-e', "console.log('ready'); setTimeout(() => process.exit(4), 8000)"],
     })),
   });

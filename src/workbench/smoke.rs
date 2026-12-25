@@ -5403,6 +5403,7 @@ async fn exercise(
         view.downgrade()
             .update_in(cx, |app, w, cx| {
                 assert!(!app.section_open(explorer::sections::Section::Timeline));
+                app.settings.user["timeline.pageOnScroll"] = json!(false);
                 app.command(&Cmd("timeline.focus"), w, cx);
             })
             .unwrap();
@@ -5448,6 +5449,39 @@ async fn exercise(
             && !app
                 .sections
                 .collapsed(explorer::sections::Section::Timeline));
+        // Leave out one source after the other, until none is left.
+        let toggle = |cx: &mut gpui::AsyncApp, id: &str| {
+            let action = timeline::sources::ToggleSource(id.into());
+            view.downgrade()
+                .update_in(cx, |app, w, cx| app.toggle_source(&action, w, cx))
+                .unwrap();
+        };
+        let ids = view.read_with(cx, |app, _| {
+            let sources = app.timeline_sources().into_iter();
+            sources.map(|(id, _)| id).collect::<Vec<_>>()
+        });
+        assert!(ids.len() > 1);
+        let (own, others): (Vec<_>, Vec<_>) = ids.iter().partition(|id| *id == "git-history");
+        others.iter().for_each(|id| toggle(cx, id));
+        wait_for!(|app: &Workbench, _: &App| !app.timeline.loading()
+            && !app.timeline.rows.is_empty()
+            && !(app.timeline.rows.iter()).any(|row| matches!(row, timeline::Row::Provider(_))));
+        draw(cx, "explorer-timeline-git-only");
+        own.iter().for_each(|id| toggle(cx, id));
+        wait_for!(|app: &Workbench, _: &App| app
+            .timeline_message()
+            .starts_with("All timeline sources have been filtered out."));
+        draw(cx, "explorer-timeline-nothing");
+        ids.iter().for_each(|id| toggle(cx, id));
+        wait_for!(|app: &Workbench, _: &App| first(app, "Saved notes.txt") && app.timeline.more());
+        // Older rows come by themselves once the last one shows.
+        view.update(cx, |app, cx| {
+            app.settings.user["timeline.pageOnScroll"] = json!(true);
+            app.refresh_timeline(false, cx);
+        });
+        wait_for!(|app: &Workbench, _: &App| {
+            first(app, "Saved notes.txt") && !app.timeline.more() && app.timeline.rows.len() == 4
+        });
         command(cx, "timeline.toggleFollowActiveEditor");
         view.downgrade()
             .update_in(cx, |app, w, cx| {
@@ -5464,7 +5498,7 @@ async fn exercise(
         wait_for!(|app: &Workbench, _: &App| first(app, "Whole workspace"));
         draw(cx, "explorer-timeline-workspace");
         println!(
-            "Verified Explorer Timeline, item commands, Git rename diffs, paging, collapse, refresh, pinning, editor changes and workspace providers."
+            "Verified Explorer Timeline, item commands, Git rename diffs, paging, collapse, refresh, a choice of sources, pinning, editor changes and workspace providers."
         );
         return;
     }

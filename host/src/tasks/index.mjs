@@ -12,11 +12,14 @@ import { createTaskSystems } from './systems.mjs';
 import { completeCustomExecution } from './terminals.mjs';
 import { limitOf, runToEnd } from './limits.mjs';
 import { defaultTasks } from './defaults.mjs';
+import { raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { localProgressId } from '../ui-native.mjs';
 import { finishWatchers, matchTask, prepareGroup, preparePlans, runGroup, stopGroup } from './dependencies.mjs';
 
+// How long an extension may take to start or to list its tasks.
+const PATIENCE = 5000;
 const READY = Symbol('ready');
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -37,7 +40,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   const definitions = taskDefinitions(extensions, text => emit({ op: 'log', level: 'error', text }));
   const enabled = type => menus.taskEnabled(definitions.kinds.get(type)?.when);
   const warn = error => {
-    send({ type: 'message', level: 'warn', text: error.message });
+    if (!error.quiet) send({ type: 'message', level: 'warn', text: error.message });
     emit({ op: 'log', level: 'warning', text: error.message });
   };
   // What goes wrong is in the log of the tasks as well.
@@ -65,12 +68,16 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     const types = new Set(['*', ...configured.map(t => t.definition.type)]);
     for (const type of definitions.kinds.keys()) if (needed(type) && enabled(type)) types.add(type);
     if (filter?.type && enabled(filter.type)) types.add(filter.type);
-    await Promise.all([...types].map(type => activate('onTaskType:' + type)));
+    await raceTimeout(Promise.all([...types].map(type => activate('onTaskType:' + type))), PATIENCE);
     const valid = Object.fromEntries([...types, ...providers.values()].filter(enabled).map(type => [type, true]));
     const given = [], collected = [];
-    for (const [handle, type] of providers) {
-      if (!needed(type) || !enabled(type)) continue;
-      const provided = await api.$provideTasks(handle, valid).catch(warn);
+    const asked = [...providers].filter(([, type]) => needed(type) && enabled(type)).map(async ([handle, type]) => {
+      const late = () => definitions.tell(`The task provider for "${type}" tasks takes too long. Its tasks are left out.`);
+      return [type, await raceTimeout(api.$provideTasks(handle, valid).catch(warn), PATIENCE, late)];
+    });
+    for (const [type, provided] of await Promise.all(asked)) {
+      const other = provided?.tasks.find(task => task.definition.type !== type);
+      if (other) definitions.tell(`The task provider for "${type}" tasks unexpectedly provided a task of type "${other.definition.type}".`);
       for (const task of provided?.tasks ?? []) {
         const definition = definitions.complete(task.definition);
         if (!definition) continue;
@@ -518,7 +525,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   }
 
   return {
-    choose, runDebugTask, resolveVariables: systems.resolveVariables,
+    closed: matchers.closed, choose, runDebugTask, resolveVariables: systems.resolveVariables,
     /** The button in the status bar while a program waits for its task. */
     cancelProgress(id) {
       if (!slow || slow.id !== id) return false;

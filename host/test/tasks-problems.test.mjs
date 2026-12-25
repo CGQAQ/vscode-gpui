@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { EOL, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { launch, project } from './helpers.mjs';
 
 async function setup(t, tasks, ...extensions) {
@@ -41,7 +42,7 @@ test('Custom task matcher follows split ANSI output, handles stderr separately a
   await start();
   assert.equal((await end()).code, 4);
   assert.deepEqual(await diagnostics(), [{ path: join(root, 'lib/a.js'), line: 1, character: 3, endLine: 1,
-    endCharacter: 6, severity: 'warn', message: 'broken', source: 'checker' }]);
+    endCharacter: 6, severity: 'warn', message: 'broken', owner: 'lint', source: 'checker' }]);
   await h.stop();
 });
 
@@ -71,7 +72,7 @@ exports.activate = () => {
   let [rows, heard] = await tell();
   // Changes are announced a moment later.
   for (let i = 0; i < 40 && !heard.includes('one.ts'); i++) {
-    await new Promise(done => setTimeout(done, 25));
+    await setTimeout(25);
     [rows, heard] = await tell();
   }
   assert.deepEqual(rows.sort(), [['First error', 'ts', 0, 2], ['Mine', null, 0, 0]]);
@@ -133,8 +134,10 @@ test('Pathological task regexp is timed out without blocking subsequent tasks', 
 test('Live task results respect openDocuments and leave extension diagnostics intact after cancellation and rerun', async t => {
   const { path, h, start, end, diagnostics } = await setup(t, [
     task('Watch', [{ base: '$eslint-compact', applyTo: 'openDocuments' }], `
-      console.log('closed.js: line 1, col 1, Error - hidden');
-      console.log('test.js: line 1, col 2, Warning - live');
+      console.log(process.cwd() + '/closed.js: line 1, col 1, Error - hidden (a)');
+      const fs = require('node:fs');
+      if (!fs.existsSync('ran')) console.log(process.cwd() + '/test.js: line 1, col 2, Warning - live (b)');
+      fs.writeFileSync('ran', '');
       setInterval(() => {}, 1000);`),
   ], resolve('test/fixture'));
   h.send({ type: 'document', path, version: 1, languageId: 'javascript', text: 'source', active: true, dirty: false });
@@ -146,9 +149,10 @@ test('Live task results respect openDocuments and leave extension diagnostics in
   h.send({ type: 'task', op: 'stop' });
   assert.equal((await end()).cancelled, true);
   await start();
-  assert.deepEqual(await diagnostics(), extension);
+  await setTimeout(300);
   h.send({ type: 'task', op: 'stop' });
   await end();
+  assert.deepEqual((await diagnostics()).map(d => d.message), ['Marker']);
   await h.stop();
 });
 
@@ -189,8 +193,9 @@ test('a named contributed watcher can reference a contributed problem pattern', 
   }], fixture);
   await start();
   const [marker] = await diagnostics();
-  assert.equal(marker.source, 'checker');
-  assert.equal(marker.message, 'warning');
+  assert.equal(marker.owner, 'checker');
+  assert.equal(marker.source, undefined);
+  assert.equal(marker.message, 'test.js:1:2 warning');
   assert.equal(marker.severity, 'warn');
   while (!(await h.next('task')).event.text?.includes('Watching for changes')) {}
   h.send({ type: 'task', op: 'stop' });
@@ -213,18 +218,20 @@ test('Named multiline task patterns loop with fresh ranges and messages across o
   }));
   const { root, h, start, end, diagnostics } = await setup(t, [
     task('Lint', [{ base: '$lint', source: 'lint' }, '$gcc'], `
-      process.stdout.write('file a.js: usage\\r');
       process.stderr.write('2,1 error unrelated\\n');
+      process.stdout.write('file a.js: usage\\r');
       setTimeout(() => {
         process.stdout.write('\\n3,4,3,6 warning obsolete\\n6,1 error missing\\n');
         process.stdout.write('file b.js: syntax\\n1,2 warning extra\\n');
         process.stdout.write('demo.c:1:2: note: done');
       }, 250);`),
   ], fixture);
+  writeFileSync(join(root, 'demo.c'), '');
   await start();
   assert.equal((await end()).code, 0);
-  const items = await diagnostics();
-  assert.deepEqual(items.map(d => [d.path, d.source, d.message, d.severity, d.line, d.character, d.endLine, d.endCharacter]), [
+  let items;
+  do items = await diagnostics(); while (items.length < 4);
+  assert.deepEqual(items.map(d => [d.path, d.source, d.message.replace(EOL, '\n'), d.severity, d.line, d.character, d.endLine, d.endCharacter]), [
     [join(root, 'a.js'), 'lint', 'usage\nobsolete', 'warn', 2, 3, 2, 5],
     [join(root, 'a.js'), 'lint', 'usage\nmissing', 'error', 5, 0, 5, 0],
     [join(root, 'b.js'), 'lint', 'syntax\nextra', 'warn', 0, 1, 0, 1],
@@ -252,6 +259,7 @@ test('Multiline matchers recover overlapping starts and break at missing or over
   ]);
   await start();
   await end();
+  await diagnostics();
   assert.deepEqual((await diagnostics()).map(d => [d.path, d.line, d.message]), [
     [join(root, 'actual'), 6, 'issue'], [join(root, 'config'), 0, 'malformed'],
   ]);
@@ -281,25 +289,26 @@ test('Multiline watcher state is scoped to its build, task and run', async t => 
         setTimeout(() => process.exit(1), 8000);
       }`), isBackground: true,
   }, task('Other', matcher, "console.error('issue stale\\nfile other\\nissue independent')")]);
+  const messages = async () => (await diagnostics()).map(d => d.message);
   await start();
-  assert.deepEqual((await diagnostics()).map(d => d.message), ['live']);
+  assert.deepEqual(await messages(), ['live']);
   writeFileSync(join(root, 'rebuild'), '');
-  assert.deepEqual(await diagnostics(), []);
   writeFileSync(join(root, 'problems'), '');
-  assert.deepEqual((await diagnostics()).map(d => d.message), ['second']);
+  // Older problems stay until the round or the task is done.
+  assert.deepEqual(await messages(), ['live', 'stale', 'second']);
   h.send({ type: 'task', op: 'stop' });
   assert.equal((await end()).cancelled, true);
+  assert.deepEqual(await messages(), ['stale', 'second']);
   await start(1);
   await end();
-  assert.deepEqual((await diagnostics()).map(d => d.message), ['second', 'independent']);
+  assert.deepEqual(await messages(), ['stale', 'second', 'independent']);
   await start();
   await end();
-  assert.deepEqual((await diagnostics()).map(d => d.message), ['independent']);
-  assert.deepEqual((await diagnostics()).map(d => d.message), ['independent', 'clean']);
+  assert.deepEqual(await messages(), ['clean', 'independent']);
   await h.stop();
 });
 
-test('A multiline watcher refuses invalid loops before review and errors block its dependent task', async t => {
+test('A multiline watcher says what is wrong with its loops, and errors block its dependent task', async t => {
   const watcher = (label, loop) => ({
     ...task(label, {
       pattern: [
@@ -315,10 +324,8 @@ test('A multiline watcher refuses invalid loops before review and errors block i
     { ...task('Run', [], 'process.exit(7)'), dependsOn: 'Compile' },
   ]);
   h.send({ type: 'task', op: 'pick' });
-  h.result(await h.next('pick'), 0);
-  assert.match((await h.next('error')).text, /last task problem pattern can loop/);
-  h.send({ type: 'task', op: 'pick' });
   h.result(await h.next('pick'), 2);
+  assert.match((await h.next('message')).text, /The loop property is only supported on the last line matcher/);
   for (const name of ['Compile', 'Run']) {
     const request = await h.next('taskConfirm');
     assert.equal(request.name, name);
@@ -326,5 +333,5 @@ test('A multiline watcher refuses invalid loops before review and errors block i
   }
   assert.match((await end()).error, /Compile failed.*problem matcher/);
   assert.equal((await diagnostics())[0].message, 'missing');
-  await h.stop(/Error: Only the last task problem pattern can loop/);
+  await h.stop();
 });

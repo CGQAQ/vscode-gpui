@@ -264,7 +264,7 @@ export const probes = [
   ['git', 'SCM_HISTORY', 'smoke.rs',
     'Verified SCM history, a virtual diff, artifact commands and provider removal.'],
   ['git', 'TIMELINE', 'smoke.rs',
-    'Verified Explorer Timeline, item commands, Git rename diffs, paging, collapse, refresh, pinning, editor changes and workspace providers.'],
+    'Verified Explorer Timeline, item commands, Git rename diffs, paging, collapse, refresh, a choice of sources, pinning, editor changes and workspace providers.'],
   ['git', 'TIMELINE_MENUS', 'smoke.rs',
     'Verified Timeline title, inline and popup actions, range selection, original API items and stale command guards.'],
   ['git', 'GIT_ACTIONS', 'smoke/git_actions.rs',

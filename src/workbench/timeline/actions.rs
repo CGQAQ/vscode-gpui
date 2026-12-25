@@ -129,7 +129,7 @@ impl TimelineMenus {
             ("inline", 140.)
         } else {
             // The title keeps room for the button with more actions.
-            ("navigation", 178.)
+            ("navigation", 201.)
         };
         let slots = ((width - reserved) / 23.).clamp(0., 3.) as usize;
         let mut primary = Vec::new();

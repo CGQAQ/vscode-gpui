@@ -71,6 +71,7 @@ export async function preparePlans(group, workspace, file, matchers, inputs, sys
   group.reviews = [];
   for (const job of group.ordered) {
     const { task } = job.execution;
+    matchers.showIssues(task);
     if (!task.compound) {
       job.plan = job.earlier ?? plan(task, workspace, file, inputs.values(task), shell, inputs.shown(task));
       if (task.execution?.process != null) {

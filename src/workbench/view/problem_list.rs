@@ -201,19 +201,27 @@ impl Workbench {
 
     /// Text with what the filter found in bold.
     fn marked_text(&self, text: &str) -> StyledText {
-        let text = text.to_owned();
-        let Some(marks) = &self.problem_view.rows.marks else {
-            return StyledText::new(text);
-        };
+        self.marked_with(text, problems::filter::Text::in_message)
+    }
+
+    /// The same for a file, a source or a code.
+    fn marked_name(&self, name: &str) -> StyledText {
+        self.marked_with(name, problems::filter::Text::in_name)
+    }
+
+    fn marked_with(
+        &self,
+        text: &str,
+        find: impl Fn(&problems::filter::Text, &str) -> Vec<std::ops::Range<usize>>,
+    ) -> StyledText {
         let bold = HighlightStyle {
             font_weight: Some(FontWeight::BOLD),
             ..Default::default()
         };
-        let found: Vec<_> = marks
-            .find_iter(&text)
-            .map(|at| (at.range(), bold))
-            .collect();
-        StyledText::new(text).with_highlights(found)
+        let sought = self.problem_view.rows.text.iter();
+        let found = sought.flat_map(|sought| find(sought, text));
+        let found: Vec<_> = found.map(|range| (range, bold)).collect();
+        StyledText::new(text.to_owned()).with_highlights(found)
     }
 
     /// The code of a problem. It opens the page that explains it.
@@ -223,7 +231,7 @@ impl Workbench {
         code: &host::ProblemCode,
         cx: &Context<Self>,
     ) -> gpui::AnyElement {
-        let text = self.marked_text(&code.value);
+        let text = self.marked_name(&code.value);
         let link = code.target.as_deref();
         let Some(url) = link.and_then(browsers::web_link) else {
             return div().truncate().child(text).into_any_element();
@@ -300,7 +308,7 @@ impl Workbench {
                                 div()
                                     .flex_shrink_0()
                                     .text_color(rgb(colors.dim))
-                                    .child(self.marked_text(&self.text_name(&place.path))),
+                                    .child(self.marked_name(&self.text_name(&place.path))),
                             )
                             .child(
                                 div()
@@ -399,7 +407,7 @@ impl Workbench {
                 div()
                     .min_w_0()
                     .truncate()
-                    .child(self.marked_text(&self.text_name(path))),
+                    .child(self.marked_name(&self.text_name(path))),
             )
             .child(
                 div()
@@ -467,7 +475,7 @@ impl Workbench {
                 problem
                     .source
                     .as_deref()
-                    .map(|source| div().min_w_0().truncate().child(self.marked_text(source))),
+                    .map(|source| div().min_w_0().truncate().child(self.marked_name(source))),
             )
             .children(problem.code.as_ref().map(|code| {
                 row()
@@ -596,7 +604,7 @@ impl Workbench {
                 },
                 Column::Code => match (&problem.source, &problem.code) {
                     (Some(source), Some(code)) if table::coded(problem).is_some() => {
-                        cell.child(text(self.marked_text(source))).child(
+                        cell.child(text(self.marked_name(source))).child(
                             row()
                                 .min_w_0()
                                 .child("(")
@@ -624,7 +632,7 @@ impl Workbench {
                 }
                 Column::Source => {
                     let source = problem.source.as_deref().unwrap_or_default();
-                    cell.child(text(self.marked_text(source)))
+                    cell.child(text(self.marked_name(source)))
                 }
             });
         }

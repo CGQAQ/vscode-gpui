@@ -327,7 +327,11 @@ impl Render for CommitCard {
             None => sign(account).into_any_element(),
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-        let ago = blame::age(now.unwrap_or_default().as_secs() as i64, self.facts.time);
+        let ago = ages::of_git(
+            now.unwrap_or_default().as_secs() as i64,
+            self.facts.time,
+            true,
+        );
         let when = format!("{ago} ({})", blame::local_date(self.facts.time));
         let name = ("card-author", 0);
         let (writer, email) = (&self.facts.author, &self.facts.email);

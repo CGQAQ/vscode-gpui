@@ -1266,6 +1266,8 @@ for await (const line of input) {
     const event = wholeText(JSON.parse(line));
     if (!Object.hasOwn(events, event.type)) throw new Error('Unknown workbench event ' + event.type);
     if (gate.drops(event.type)) continue;
+    // Problems that extensions had for the file go while it closes.
+    if (event.type === 'close') tasks.closed(event.path);
     await events[event.type](event);
     if (['document', 'tabs', 'close', 'virtualChanged'].includes(event.type)) {
       editorInsets.sync();

@@ -118,12 +118,13 @@ test('same-task concurrent runs count pending reviews and keep independent live 
   await next(h, 'output', b.run);
   assert.deepEqual(await diagnostics(), ['oldest', 'second']);
   await finish(a, false);
+  // What a run finds takes the place of older problems once it is done.
   const c = await start(await review('Watch'));
-  assert.deepEqual(await diagnostics(), ['second']);
   output(h, c.id, 'c.c:1:1: warning: latest');
   await next(h, 'output', c.run);
-  assert.deepEqual(await diagnostics(), ['latest', 'second']);
+  assert.deepEqual(await diagnostics(), ['latest', 'oldest', 'second']);
   await finish(c, false);
+  assert.deepEqual(await diagnostics(), ['latest']);
   await finish(b, false);
   await h.stop();
 });

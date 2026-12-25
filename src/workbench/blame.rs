@@ -42,26 +42,6 @@ fn stamps(dir: &Path) -> [Option<document::Stamp>; 3] {
     ["HEAD", "index", "logs/HEAD"].map(|file| document::Stamp::read(&dir.join(file)))
 }
 
-pub(crate) fn age(now: i64, timestamp: i64) -> String {
-    let seconds = now.saturating_sub(timestamp);
-    let (count, unit) = match seconds.unsigned_abs() {
-        0..30 => return "now".into(),
-        n @ 30..60 => (n, "sec"),
-        n @ 60..3600 => (n / 60, "min"),
-        n @ 3600..86400 => (n / 3600, "hr"),
-        n @ 86400..604800 => (n / 86400, "day"),
-        n @ 604800..2592000 => (n / 604800, "wk"),
-        n @ 2592000..31536000 => (n / 2592000, "mo"),
-        n => (n / 31536000, "yr"),
-    };
-    let plural = if unit == "day" && count > 1 { "s" } else { "" };
-    if seconds < 0 {
-        format!("in {count} {unit}{plural}")
-    } else {
-        format!("{count} {unit}{plural} ago")
-    }
-}
-
 pub(super) fn local_date(timestamp: i64) -> String {
     Timestamp::from_second(timestamp)
         .map(|t| {
@@ -89,7 +69,7 @@ fn label(template: &str, result: &Blame, hash_length: usize, now: i64) -> String
         }
         .into();
     };
-    let since = age(now, *timestamp);
+    let since = ages::of_git(now, *timestamp, true);
     let date = std::cell::LazyCell::new(|| local_date(*timestamp));
     // Substitute once so a literal template token in a subject stays literal.
     let mut rest = template;
@@ -447,14 +427,12 @@ mod tests {
                 9,
                 7200
             ),
-            "Lee <lee@example.org> aaaaaaaaa – Add ${hash} (1 hr ago) ${unknown}"
+            "Lee <lee@example.org> aaaaaaaaa – Add ${hash} (1 hour ago) ${unknown}"
         );
         assert_eq!(
             label(&"😀".repeat(500), &result, 7, 7200).chars().count(),
             256
         );
-        assert_eq!(age(30, 60), "in 30 sec");
-        assert_eq!(age(172800, 0), "2 days ago");
     }
 
     #[test]

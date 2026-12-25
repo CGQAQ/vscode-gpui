@@ -4,6 +4,8 @@ mod actions;
 pub(super) mod columns;
 mod copy;
 pub(super) mod filter;
+#[cfg(test)]
+mod filter_cases;
 mod marks;
 pub(super) mod table;
 mod tree;
@@ -294,7 +296,7 @@ impl Workbench {
         };
         let panel = &mut self.problem_view;
         let filter = &panel.filter;
-        panel.rows = filter.rows(&self.problems, project, active.as_deref(), excluded);
+        panel.rows = filter.rows(&self.problems, project, active.as_deref(), excluded, table);
         if let Some(sort) = panel.sort.filter(|_| table) {
             sort.arrange(&mut panel.rows.indices, &self.problems);
         }

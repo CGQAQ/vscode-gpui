@@ -1,5 +1,8 @@
 // What extensions say about the kinds of their tasks: which properties belong
 // to one and which it needs. Two tasks with the same of them are the same.
+import { TaskDefinitionRegistry } from 'vs/workbench/contrib/tasks/common/taskDefinitionRegistry.js';
+import { taskMatchers } from './matchers.mjs';
+
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const empty = { boolean: false, number: 0, integer: 0, string: '' };
 const sorted = value => Array.isArray(value) ? value.map(sorted) : value && typeof value === 'object'
@@ -15,8 +18,15 @@ export function taskDefinitions(extensions, report) {
     told.add(text);
   }
   for (const { identifier, contributes } of extensions) for (const item of many(contributes?.taskDefinitions)) {
-    if (typeof item?.type === 'string' && item.type) kinds.set(item.type, item);
-    else tell(identifier.value + ': `contributes.taskDefinitions` has an entry without a `type`.');
+    if (typeof item?.type !== 'string' || !item.type) {
+      tell(identifier.value + ': `contributes.taskDefinitions` has an entry without a `type`.');
+      continue;
+    }
+    kinds.set(item.type, item);
+    // The parser of tasks.json asks here. Where a kind can run is decided later.
+    TaskDefinitionRegistry.taskTypes[item.type] = {
+      extensionId: identifier.value, taskType: item.type, required: many(item.required), properties: item.properties ?? {},
+    };
   }
   return {
     kinds, tell,
@@ -58,6 +68,6 @@ export function customize(given, own) {
   const present = own.presentationOptions && { ...given.presentationOptions, ...own.presentationOptions };
   return { ...given, execution, name: named === false ? given.name : own.name, group: own.group ?? given.group,
     isBackground: own.isBackground ?? given.isBackground, presentationOptions: present ?? given.presentationOptions,
-    runOptions: { ...given.runOptions, ...own.runOptions }, configuredMatchers: own.configuredMatchers,
+    runOptions: { ...given.runOptions, ...own.runOptions }, [taskMatchers]: own[taskMatchers],
     icon: own.icon ?? given.icon, detail: own.detail ?? given.detail, dependencies: own.dependencies, order: own.order, hidden: own.hidden };
 }

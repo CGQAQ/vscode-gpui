@@ -6,6 +6,7 @@ import { createPanels } from './panels.mjs';
 import { statusBar } from './status-bar.mjs';
 import { keyOf } from './texts.mjs';
 import { unsupportedSchemas } from 'vs/platform/markers/common/markerService.js';
+import { Emitter } from 'vs/base/common/event.js';
 import { URI } from 'vs/base/common/uri.js';
 
 const place = range => ({
@@ -28,10 +29,11 @@ function related({ resource, message, ...range }) {
 const isPractice = uri => uri.scheme === 'walkThroughSnippet' && uri.path.startsWith('/playground/');
 
 function diagnostics(send, ext) {
-  const byOwner = new Map(), own = new Map();
-  function publish() {
+  // Extensions and tasks can share an owner. The markers of tasks are in `own`, too.
+  const byOwner = new Map(), own = new WeakSet(), changed = new Emitter();
+  function publish(uris) {
     const items = [];
-    for (const [owner, files] of byOwner) for (const [path, markers] of files) {
+    for (const [owner, files] of byOwner) for (const [path, { markers }] of files) {
       for (const marker of markers) items.push({
         path, owner, ...place(marker), message: marker.message, source: marker.source, code: code(marker.code),
         modelVersionId: marker.modelVersionId, tags: marker.tags, related: marker.relatedInformation?.map(related),
@@ -39,41 +41,47 @@ function diagnostics(send, ext) {
       });
     }
     send({ type: 'diagnostics', items });
+    changed.fire(uris);
   }
   const service = {
     $changeMany(owner, entries) {
-      const files = byOwner.get(owner) ?? new Map();
-      for (const [uri, markers] of entries) {
+      const files = byOwner.get(owner) ?? new Map(), uris = [], lost = [];
+      for (const [given, markers] of entries) {
+        const uri = URI.revive(given);
         if (unsupportedSchemas.has(uri.scheme) && !isPractice(uri)) continue;
-        const key = keyOf(URI.revive(uri));
-        if (markers?.length) files.set(key, markers);
+        const key = keyOf(uri);
+        uris.push(uri);
+        if (files.get(key)?.markers.some(marker => own.has(marker))) lost.push(uri);
+        if (markers?.length) files.set(key, { uri, markers });
         else files.delete(key);
       }
       byOwner.set(owner, files);
-      publish();
+      publish(uris);
+      if (lost.length) tell(lost);
     },
-    $clear(owner) { byOwner.delete(owner); publish(); },
+    $clear(owner) {
+      const uris = [...byOwner.get(owner)?.values() ?? []].map(file => file.uri);
+      byOwner.delete(owner);
+      publish(uris);
+    },
   };
   // What the editor finds itself. Extensions only hear of this, they know the rest.
   function tell(uris) {
     void ext.ExtHostDiagnostics.$acceptMarkersChange(uris.map(uri => {
       const key = keyOf(uri);
-      return [uri, [...own.keys()].flatMap(owner => byOwner.get(owner)?.get(key) ?? [])];
+      return [uri, [...byOwner.values()].flatMap(files => files.get(key)?.markers ?? []).filter(marker => own.has(marker))];
     }));
   }
   return { service, own: {
+    onDidChange: changed.event,
     $changeMany(owner, entries) {
-      if (!own.has(owner)) own.set(owner, new Map());
-      for (const [uri] of entries) own.get(owner).set(keyOf(uri), uri);
+      for (const [, markers] of entries) for (const marker of markers) own.add(marker);
       service.$changeMany(owner, entries);
       tell(entries.map(([uri]) => uri));
     },
-    $clear(owner) {
-      const uris = [...own.get(owner)?.values() ?? []];
-      own.delete(owner);
-      service.$clear(owner);
-      if (uris.length) tell(uris);
-    },
+    /** The markers of an owner, or of a file. */
+    read: (owner, uri) => [...byOwner].flatMap(([name, files]) => owner !== undefined && name !== owner ? []
+      : [...uri ? [files.get(keyOf(uri))].filter(Boolean) : files.values()].flatMap(file => file.markers.map(marker => ({ ...marker, owner: name, resource: file.uri })))),
   } };
 }
 

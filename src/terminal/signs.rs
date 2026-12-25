@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     theme,
-    workbench::{age, icons::codicon, locale::translated},
+    workbench::{ages, icons::codicon, locale::translated},
 };
 use gpui::{ClickEvent, Div, SharedString, Stateful, rgba};
 use gpui_kit::component::tooltip::Tooltip;
@@ -112,7 +112,8 @@ fn about(command: &Command, now: SystemTime) -> String {
     };
     let mut parts = vec![];
     if let Some(began) = command.began {
-        parts.push(format!(" {}", age(seconds(now), seconds(began))));
+        let ago = ages::from_now(seconds(now), seconds(began), true, false);
+        parts.push(format!(" {ago}"));
     }
     let took = command.took.map(|took| format!("took {}", span(took)));
     let failed = command
@@ -413,15 +414,15 @@ mod tests {
         };
         assert_eq!(
             about(&command(Some(0), 15), now),
-            "Command executed 3 min ago and took 15ms"
+            "Command executed 3 mins ago and took 15ms"
         );
         assert_eq!(
             about(&command(Some(2), 1500), now),
-            "Command executed 3 min ago, took 1.5s and failed (Exit Code 2)"
+            "Command executed 3 mins ago, took 1.5s and failed (Exit Code 2)"
         );
         let mut short = command(Some(-1), 0);
         short.took = None;
-        assert_eq!(about(&short, now), "Command executed 3 min ago and failed");
+        assert_eq!(about(&short, now), "Command executed 3 mins ago and failed");
         for (seconds, text) in [
             (59, "59s"),
             (100, "2 mins"),

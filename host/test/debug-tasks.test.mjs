@@ -198,7 +198,7 @@ test('a background preLaunchTask gates debugging and is reaped before postDebugT
     preLaunchTask: 'Watch', postDebugTask: 'Cleanup',
   }, [task('Watch', {
     isBackground: true,
-    problemMatcher: { background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: { regexp: '^ready$' } } },
+    problemMatcher: { pattern: '$gcc', background: { activeOnStart: true, beginsPattern: '^begin$', endsPattern: { regexp: '^ready$' } } },
     args: ['-e', "console.log('pid',process.pid); console.log('ready'); setTimeout(() => process.exit(4),8000)"],
   }), task('Cleanup')]);
   await start();

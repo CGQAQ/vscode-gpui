@@ -16,7 +16,7 @@ const activate = () => {
   });
 };
 
-async function start(t, tasks) {
+async function start(t, tasks, activation = activate) {
   const p = project(t), extension = join(p.dir, 'nests');
   mkdirSync(extension);
   writeFileSync(join(extension, 'package.json'), JSON.stringify({
@@ -26,7 +26,7 @@ async function start(t, tasks) {
       { type: 'wing', required: ['feathers'], properties: { feathers: { type: 'array' } } }, { required: [] },
     ] },
   }));
-  writeFileSync(join(extension, 'extension.cjs'), 'exports.activate = ' + activate);
+  writeFileSync(join(extension, 'extension.cjs'), 'exports.activate = ' + activation);
   mkdirSync(join(p.root, '.vscode'));
   writeFileSync(join(p.root, '.vscode/tasks.json'), JSON.stringify({ version: '2.0.0', tasks }));
   return launch(t, p, extension);
@@ -34,16 +34,17 @@ async function start(t, tasks) {
 
 test('tasks have the properties that their extension declares, and tasks without a needed one are left out', async t => {
   const h = await start(t, [{ label: 'Mine', type: 'nest', wood: 'elm', other: true }, { type: 'wing' }]);
-  const logs = [];
+  const logs = [], warnings = [];
   h.command('nest.list');
   let reply;
   while (!reply) {
     const next = await h.next('task', 'message');
-    if (next.type === 'message') reply = JSON.parse(next.text); else if (next.event.op === 'log') logs.push(next.event.text);
+    if (next.level === 'warn') warnings.push(next.text); else if (next.type === 'message') reply = JSON.parse(next.text); else if (next.event.op === 'log') logs.push(next.event.text);
   }
   assert.deepEqual(reply, [['oak nest', { type: 'nest', wood: 'oak', size: 0 }, null], ['fir nest', { type: 'nest', wood: 'fir', size: 0 }, null]]
     .toSpliced(0, 0, ['Mine', { type: 'nest', wood: 'elm', size: 0 }, null]));
-  assert.equal(logs.filter(text => text.includes('has no `feathers`')).length, 1);
+  assert.match(warnings[0], /tasks\.json: Error: the task identifier .* is missing the required property 'feathers'\. The task identifier will be ignored\.$/);
+  assert.equal(logs.filter(text => text.includes("required property 'feathers'")).length, 1);
   assert.equal(logs.filter(text => text.includes('without a `type`')).length, 1);
   await h.stop();
 });
@@ -67,5 +68,19 @@ test('tasks.json changes a task of an extension that can only list its tasks', a
     output += event.text ?? '';
   }
   assert.match(output, /oak green/);
+  await h.stop();
+});
+
+test('an extension that never lists its tasks does not hide those of others', async t => {
+  const h = await start(t, [], () => {
+    const v = require('vscode');
+    v.tasks.registerTaskProvider('nest', { provideTasks: () => new Promise(() => {}) });
+    v.tasks.registerTaskProvider('wing', { provideTasks: () => [
+      new v.Task({ type: 'wing', feathers: [1] }, v.TaskScope.Workspace, 'Fly', 'birds', new v.ShellExecution('echo'))] });
+    v.commands.registerCommand('nest.list', async () => v.window.showInformationMessage(JSON.stringify((await v.tasks.fetchTasks()).map(task => task.name))));
+  });
+  h.command('nest.list');
+  while (!/"nest" tasks takes too long/.test((await h.next('task')).event.text));
+  assert.deepEqual(await h.message(), ['Fly']);
   await h.stop();
 });

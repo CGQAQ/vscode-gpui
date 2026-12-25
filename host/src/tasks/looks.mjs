@@ -8,7 +8,7 @@ export function looks({ presentationOptions: own, isBackground }) {
   return {
     echo: own.echo !== false, focus: own.focus === true, clear: own.clear === true,
     reveal: pick(own.reveal, reveals), panel: pick(own.panel, panels),
-    problems: typeof own.revealProblems === 'string' ? pick(own.revealProblems, problems) : 'never',
+    problems: pick(own.revealProblems, problems),
     close: own.close === true, tellsReuse: own.showReuseMessage !== false, keepsName: own.preserveTerminalName === true,
     group: typeof own.group === 'string' && own.group ? own.group : undefined, isBackground: !!isBackground,
   };

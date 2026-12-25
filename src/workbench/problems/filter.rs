@@ -1,137 +1,223 @@
-//! Compile the filter once per snapshot. Matching a file or message never
-//! mutates the diagnostic collection used for squiggles and code actions.
+//! Which problems show, as in `markersFilterOptions.ts` and
+//! `markersTreeViewer.ts` of Code - OSS. The filter is read once for each
+//! list. It never changes what editors underline.
 use crate::{
-    host::Problem,
-    workbench::texts::same_file,
-    workspace::{Project, search::split_patterns},
+    host::{Problem, RelatedPlace},
+    workbench::{
+        completions::score::{Scorer, Word},
+        quick_access::fuzzy::Marks,
+        quick_input::matching,
+        texts::same_file,
+    },
+    workspace::{Project, search::split_patterns, tree::plain_key},
 };
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use regex::Regex;
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
     path::Path,
     sync::LazyLock,
 };
 
-#[derive(Default)]
-struct Terms {
-    sources: Vec<String>,
-    text: Vec<String>,
-    patterns: Vec<(bool, Gitignore)>,
+/// What was typed, as one text that names and messages can have.
+pub(in crate::workbench) struct Text {
+    message: matching::Query,
+    name: Word,
+    /// Its tables are large, so that all names share them.
+    scorer: RefCell<Scorer>,
+    /// Hides what it finds.
+    negated: bool,
 }
 
-impl Terms {
-    fn push(&mut self, term: &str) {
-        if term.starts_with('.') || term.contains(['*', '?', '[', '{']) {
-            let mut builder = GitignoreBuilder::new("");
-            builder.allow_unclosed_class(false);
-            let pattern = if term.starts_with('.') && !term.starts_with("./") {
-                format!("*{term}")
-            } else if let Some(relative) = term.strip_prefix("./") {
-                format!("/{relative}")
-            } else {
-                format!("**/{term}")
+impl Text {
+    fn new(filter: &str) -> Option<Self> {
+        let text = filter.trim_start_matches('!').trim();
+        (!text.is_empty()).then(|| Self {
+            message: matching::Query::new(text),
+            name: Word::new(text),
+            scorer: RefCell::new(Scorer::new(true, false)),
+            negated: filter.starts_with('!'),
+        })
+    }
+
+    /// Where a line of a message has the text.
+    pub fn in_message(&self, line: &str) -> Marks {
+        self.message.marks(line).unwrap_or_default()
+    }
+
+    /// Where a file, a source or a code has the letters.
+    pub fn in_name(&self, name: &str) -> Marks {
+        let score = (self.scorer.borrow_mut()).score(&self.name, 0, &Word::new(name));
+        let places = score.map(|score| score.places).unwrap_or_default();
+        let mut letters = name.char_indices().enumerate();
+        let mut marks: Marks = vec![];
+        for place in places {
+            let Some((_, (at, c))) = letters.find(|(index, _)| *index == place) else {
+                break;
             };
-            if builder.add_line(None, &pattern).is_ok()
-                && let Ok(globs) = builder.build()
-            {
-                self.patterns.push((term.starts_with("./"), globs));
-                return;
+            match marks.last_mut() {
+                Some(last) if last.end == at => last.end += c.len_utf8(),
+                _ => marks.push(at..at + c.len_utf8()),
             }
         }
-        self.text.push(term.to_owned());
+        marks
     }
 
-    /// The texts are what the problem says, without its path.
-    fn matches(&self, path: &str, relative: Option<&str>, texts: &[String]) -> bool {
-        self.text
-            .iter()
-            .any(|term| path.contains(term) || texts.iter().any(|text| text.contains(term)))
-            || self.patterns.iter().any(|(anchored, matcher)| {
-                let Some(candidate) = (if *anchored { relative } else { Some(path) }) else {
-                    return false;
-                };
-                Path::new(candidate)
-                    .ancestors()
-                    .any(|ancestor| matcher.matched(ancestor, false).is_ignore())
-            })
+    fn matches(&self, problem: &Problem, table: bool) -> bool {
+        let named = |name: Option<&str>| name.is_some_and(|name| !self.in_name(name).is_empty());
+        let says = |line: &str| !self.in_message(line).is_empty();
+        named(problem.source.as_deref())
+            || named(problem.code.as_ref().map(|code| code.value.as_str()))
+            || match table {
+                true => says(&problem.message),
+                false => problem.message.lines().any(says),
+            }
     }
 }
 
+/// The names of files and folders that a filter has.
 #[derive(Default)]
+struct Files {
+    any: GlobSet,
+    /// Those with `./` begin in the folder of the workspace.
+    here: GlobSet,
+}
+
+impl Files {
+    fn new<'a>(patterns: impl Iterator<Item = &'a str>) -> Self {
+        let mut any = GlobSetBuilder::new();
+        let mut here = GlobSetBuilder::new();
+        for pattern in patterns {
+            let (set, pattern) = match pattern.strip_prefix("./") {
+                Some(rest) => (&mut here, rest.to_owned()),
+                None if pattern.starts_with('.') => (&mut any, format!("**/*{pattern}")),
+                None => (&mut any, format!("**/{pattern}")),
+            };
+            for pattern in [format!("{pattern}/**"), pattern] {
+                let glob = GlobBuilder::new(&pattern)
+                    .literal_separator(true)
+                    .backslash_escape(false)
+                    .build();
+                if let Ok(glob) = glob {
+                    set.add(glob);
+                }
+            }
+        }
+        let build = |set: GlobSetBuilder| set.build().unwrap_or_default();
+        Self {
+            any: build(any),
+            here: build(here),
+        }
+    }
+
+    fn has(&self, path: &Path, project: &Project) -> bool {
+        let inside = || {
+            let folder = project.folder(path)?;
+            path.strip_prefix(&folder.path).ok()
+        };
+        self.any.is_match(path)
+            || !self.here.is_empty() && inside().is_some_and(|path| self.here.is_match(path))
+    }
+}
+
 struct Query {
-    include: Terms,
-    exclude: Terms,
+    sources: Vec<String>,
+    other_sources: Vec<String>,
+    files: Files,
+    other_files: Files,
+    text: Option<Text>,
 }
 
 impl Query {
     fn parse(filter: &str) -> Self {
         static SOURCE: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r#"(!?)@source:("[^"]*"|[^\s,]+)"#).unwrap());
-        let mut query = Self::default();
-        let lower = filter.to_lowercase();
-        let rest = SOURCE.replace_all(&lower, |capture: &regex::Captures<'_>| {
-            let terms = if &capture[1] == "!" {
-                &mut query.exclude
-            } else {
-                &mut query.include
+            LazyLock::new(|| Regex::new(r#"(?i)(!?)@source:("[^"]*"|[^\s,]+)\s*"#).unwrap());
+        let (mut sources, mut other_sources) = (vec![], vec![]);
+        let mut rest = filter.trim().to_owned();
+        while let Some(found) = SOURCE.captures(&rest) {
+            let name = &found[2];
+            let quoted = name
+                .strip_prefix('"')
+                .and_then(|name| name.strip_suffix('"'));
+            let list = match &found[1] {
+                "!" => &mut other_sources,
+                _ => &mut sources,
             };
-            terms.sources.push(capture[2].trim_matches('"').to_owned());
-            ""
-        });
-        for pattern in split_patterns(&rest) {
-            if let Some(negated) = pattern.strip_prefix('!') {
-                if !negated.trim().is_empty() {
-                    query.exclude.push(negated.trim());
-                }
-            } else {
-                query.include.push(pattern);
-            }
+            list.push(quoted.unwrap_or(name).to_lowercase());
+            let place = found.get(0).map(|all| all.range()).unwrap_or_default();
+            rest.replace_range(place, "");
+            rest = rest.trim().to_owned();
         }
-        query
+        let patterns = || split_patterns(&rest);
+        let others = patterns().filter_map(|name| name.strip_prefix('!'));
+        let others = others.map(|name| name.trim_start_matches('!'));
+        Self {
+            sources,
+            other_sources,
+            files: Files::new(patterns().filter(|name| !name.starts_with('!'))),
+            other_files: Files::new(others.filter(|name| !name.is_empty())),
+            text: Text::new(&rest),
+        }
     }
 
-    fn matches(&self, problem: &Problem, project: &Project) -> bool {
-        let source = problem.source.as_deref().unwrap_or_default().to_lowercase();
-        if self.exclude.sources.contains(&source)
-            || (!self.include.sources.is_empty() && !self.include.sources.contains(&source))
-        {
-            return false;
-        }
-        let normalize = |path: &Path| path.to_string_lossy().replace('\\', "/").to_lowercase();
-        let path = normalize(&project.relative(&problem.path));
-        // Display paths include the folder name in multi-root workspaces.
-        // A ./ glob always starts inside the resource's deepest owning folder.
-        let relative = project
-            .folder(&problem.path)
-            .and_then(|folder| problem.path.strip_prefix(&folder.path).ok())
-            .map(normalize);
-        let mut texts = vec![problem.message.to_lowercase(), source];
-        texts.extend(problem.code.iter().map(|code| code.value.to_lowercase()));
-        if self.exclude.matches(&path, relative.as_deref(), &texts) {
-            return false;
-        }
-        if self.include.text.is_empty() && self.include.patterns.is_empty() {
-            return true;
-        }
-        // A place that belongs to a problem also finds it, but never hides it.
-        for place in &problem.related {
-            texts.push(place.message.to_lowercase());
-            let name = place.path.file_name().unwrap_or_default();
-            texts.push(name.to_string_lossy().to_lowercase());
-        }
-        (self.include).matches(&path, relative.as_deref(), &texts)
+    fn has_source(&self, problem: &Problem) -> bool {
+        let source = problem
+            .source
+            .as_deref()
+            .filter(|source| !source.is_empty());
+        let source = source.map(str::to_lowercase);
+        let within = |list: &[String]| source.as_ref().is_some_and(|name| list.contains(name));
+        !within(&self.other_sources) && (self.sources.is_empty() || within(&self.sources))
     }
 
-    /// Finds the texts to show in bold.
-    fn marks(&self) -> Option<Regex> {
-        let terms: Vec<_> = (self.include.text.iter())
-            .map(|term| regex::escape(term))
-            .collect();
-        (!terms.is_empty())
-            .then(|| Regex::new(&format!("(?i){}", terms.join("|"))).ok())
-            .flatten()
+    /// `None` if the problem does not show, or the places below it that don't.
+    /// The table compares the path that it shows, and the tree the name of the
+    /// file.
+    fn find(&self, problem: &Problem, project: &Project, table: bool) -> Option<Vec<usize>> {
+        let path = problem.path.as_path();
+        let shows = |shows: bool| shows.then(Vec::new);
+        if self.other_files.has(path, project) {
+            return None;
+        }
+        if self.files.has(path, project) {
+            return shows(table || self.has_source(problem));
+        }
+        if !self.has_source(problem) {
+            return None;
+        }
+        let Some(text) = &self.text else {
+            return shows(true);
+        };
+        let name = |path: &Path| {
+            path.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        };
+        if table {
+            let label = project.relative(path);
+            let found = text.matches(problem, true)
+                || !text.in_message(&label.to_string_lossy()).is_empty();
+            return shows(found != text.negated);
+        }
+        if text.negated {
+            return shows(!text.matches(problem, false));
+        }
+        if !text.in_name(&name(path)).is_empty() || text.matches(problem, false) {
+            return shows(true);
+        }
+        // A place that belongs to a problem also finds it, but not the others.
+        let is_other = |place: &RelatedPlace| {
+            let last = place.message.rsplit(std::path::is_separator).next();
+            text.in_name(&name(&place.path)).is_empty()
+                && text.in_message(last.unwrap_or_default()).is_empty()
+        };
+        let places = problem.related.iter().enumerate();
+        let others = places.filter(|(_, place)| is_other(place));
+        let others: Vec<_> = others.map(|(index, _)| index).collect();
+        (others.len() < problem.related.len()).then_some(others)
     }
 }
 
@@ -185,7 +271,10 @@ pub(in crate::workbench) struct Rows {
     pub all: [usize; 3],
     /// The number of each problem, also of the ones that do not show.
     pub ids: Vec<u64>,
-    pub marks: Option<Regex>,
+    /// Which places below a problem do not show.
+    pub hidden_places: HashMap<usize, Vec<usize>>,
+    /// The text that rows show in bold.
+    pub text: Option<Text>,
 }
 
 impl Rows {
@@ -208,15 +297,17 @@ impl Filter {
         project: &Project,
         active: Option<&Path>,
         excluded: impl Fn(&Path) -> bool,
+        table: bool,
     ) -> Rows {
         let filter = (!self.text.trim().is_empty()).then(|| Query::parse(&self.text));
         let mut rows = Rows {
             ids: items.iter().map(id).collect(),
-            marks: filter.as_ref().and_then(Query::marks),
             ..Default::default()
         };
         let mut seen = HashSet::new();
         let mut skipped: HashMap<&Path, bool> = HashMap::new();
+        // The worst problem of each file, whether it shows or not.
+        let mut files: HashMap<&Path, usize> = HashMap::new();
         for (index, problem) in items.iter().enumerate() {
             // Mistakes in the playground are there to practice.
             if !seen.insert(rows.ids[index])
@@ -225,32 +316,48 @@ impl Filter {
                 continue;
             }
             let path = problem.path.as_path();
-            rows.all[level(problem)] += 1;
+            let bucket = level(problem);
+            rows.all[bucket] += 1;
+            let worst = files.entry(path).or_insert(bucket);
+            *worst = bucket.min(*worst);
             if self.active_only && !active.is_some_and(|active| same_file(path, active))
                 || self.skip_excluded && *skipped.entry(path).or_insert_with(|| excluded(path))
-                || filter
-                    .as_ref()
-                    .is_some_and(|q| !q.matches(problem, project))
             {
                 continue;
             }
-            let bucket = level(problem);
+            if let Some(filter) = &filter {
+                match filter.find(problem, project, table) {
+                    None => continue,
+                    Some(places) if places.is_empty() => {}
+                    Some(places) => _ = rows.hidden_places.insert(index, places),
+                }
+            }
             rows.counts[bucket] += 1;
             if !self.hidden[bucket] {
                 rows.indices.push(index);
             }
         }
-        rows.indices.sort_by_key(|&i| {
-            let p = &items[i];
-            (
-                level(p),
-                &p.path,
-                p.line,
-                p.character,
-                p.end_line,
-                p.end_character,
-            )
+        let mut order: Vec<_> = files.into_iter().collect();
+        if table {
+            order.sort_by_key(|(path, _)| *path);
+        } else {
+            // Files with errors come first.
+            order.sort_by_cached_key(|(path, worst)| (*worst, plain_key(&path.to_string_lossy())));
+        }
+        let order: HashMap<&Path, usize> = (order.iter().enumerate())
+            .map(|(place, (path, _))| (*path, place))
+            .collect();
+        rows.indices.sort_by_key(|&index| {
+            let problem = &items[index];
+            let (file, level) = (order[problem.path.as_path()], level(problem));
+            let start = (problem.line, problem.character);
+            let end = (problem.end_line, problem.end_character);
+            let first = if table { (level, file) } else { (file, level) };
+            (first, start, end)
         });
+        rows.text = filter
+            .and_then(|filter| filter.text)
+            .filter(|text| !text.negated);
         rows
     }
 }
@@ -294,16 +401,18 @@ mod tests {
                 text: term.into(),
                 ..Default::default()
             };
-            filter.rows(&items, &project, None, |_| false).indices
+            filter
+                .rows(&items, &project, None, |_| false, false)
+                .indices
         };
         assert_eq!(filtered("unexpected"), [1, 0]);
         assert_eq!(filtered("!*.rs"), [3]);
-        assert_eq!(filtered("*.{txt,rs}, !src/**"), [1, 3, 4]);
+        assert_eq!(filtered("*.{txt,rs}, !src/**"), [1, 4, 3]);
         assert_eq!(filtered("Rust Analyzer"), [0]);
         assert_eq!(filtered(r#"@source:"RUST analyzer" .rs"#), [0]);
         assert_eq!(filtered("!@source:rustc"), [0, 3]);
         assert_eq!(filtered("@source:rustc !other"), [2]);
-        assert_eq!(filtered("import, !unused"), [1]);
+        assert_eq!(filtered("!unused"), [1, 4, 0, 2]);
         assert!(filtered("@source:rustc !@source:RUSTC").is_empty());
         assert!(filtered("[").is_empty());
     }
@@ -322,15 +431,16 @@ mod tests {
         let include = Query::parse("./src/**");
         let exclude = Query::parse("!./src/**");
         for problem in [&api, &client] {
-            assert!(include.matches(problem, &project));
-            assert!(!exclude.matches(problem, &project));
+            assert!(include.find(problem, &project, false).is_some());
+            assert!(exclude.find(problem, &project, false).is_none());
         }
         for problem in [&nested, &outside] {
-            assert!(!include.matches(problem, &project));
-            assert!(exclude.matches(problem, &project));
+            assert!(include.find(problem, &project, false).is_none());
+            assert!(exclude.find(problem, &project, false).is_some());
         }
-        assert!(Query::parse("client/src").matches(&client, &project));
-        assert!(!Query::parse("./client/src/**").matches(&client, &project));
+        let finds = |text| Query::parse(text).find(&client, &project, false);
+        assert!(finds("client/src").is_some());
+        assert!(finds("./client/src/**").is_none());
     }
 
     #[test]
@@ -343,14 +453,15 @@ mod tests {
             hidden: [true, false, false],
             ..Default::default()
         };
-        let rows = |filter: &Filter, active| filter.rows(&items, &project, active, |_| false);
+        let rows =
+            |filter: &Filter, active| filter.rows(&items, &project, active, |_| false, false);
         let active = rows(&filter, Some(items[1].path.as_path()));
         assert_eq!(active.indices, [4]);
         assert_eq!(active.counts, [1, 0, 1]);
         assert!(rows(&filter, None).indices.is_empty());
         filter.active_only = false;
         let workspace = rows(&filter, None);
-        assert_eq!(workspace.indices, [3, 4, 2]);
+        assert_eq!(workspace.indices, [4, 2, 3]);
         assert_eq!(workspace.counts, [2, 1, 2]);
         assert_eq!(active.all, [2, 1, 2]);
         assert_eq!(items.len(), 5);
@@ -375,19 +486,20 @@ mod tests {
                 text: text.into(),
                 ..Default::default()
             };
-            filter.rows(&items, &project, None, |_| false)
+            filter.rows(&items, &project, None, |_| false, false)
         };
         assert_eq!(found("e0308").indices, [0]);
         assert_eq!(found("first seen").indices, [3]);
         assert_eq!(found("Shape").indices, [3]);
         // Only what the problem itself says can hide it.
         assert_eq!(found("!shape").indices.len(), 5);
-        let marks = found("import, *.md, IS").marks.unwrap();
-        let bold: Vec<_> = (marks.find_iter("Unused import of this"))
-            .map(|found| found.as_str())
-            .collect();
-        assert_eq!(bold, ["import", "is"]);
-        assert!(found("*.rs").marks.is_none());
+        let text = found("import").text.unwrap();
+        assert_eq!(text.in_message("Unused import of this"), vec![7..13]);
+        assert!(text.in_name("my_port.rs").is_empty());
+        let text = found("mrs").text.unwrap();
+        assert_eq!(text.in_name("main.rs"), vec![0..1, 5..7]);
+        assert!(text.in_message("firmware").is_empty());
+        assert!(found("!import").text.is_none());
     }
 
     #[test]
@@ -401,7 +513,7 @@ mod tests {
         items.push(again);
         let rows = |filter: &Filter| {
             let hidden = |path: &Path| path.starts_with("project/other");
-            filter.rows(&items, &project, None, hidden)
+            filter.rows(&items, &project, None, hidden, false)
         };
         let shown = rows(&Filter::default());
         assert_eq!(shown.indices.len(), 5);

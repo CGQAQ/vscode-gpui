@@ -123,8 +123,8 @@ test('Search snapshots refresh on watcher cycles and are first built after task 
   const after = join(root, 'build', 'input.c');
   renameSync(before, after);
   put(join(root, 'again'));
-  assert.deepEqual(await items(), []);
-  assert.equal((await items())[0].path, after);
+  // The file that is gone has no problems anymore.
+  assert.deepEqual((await items()).map(item => item.path), [after]);
   h.send({ type: 'task', op: 'stop' });
   assert.equal((await finish()).cancelled, true);
   await h.stop();
@@ -153,11 +153,11 @@ test('Watch readiness waits for async search before allowing a dependent task', 
   await h.stop();
 });
 
-test('Invalid search options on a watcher are rejected before approval', async t => {
+test('Invalid search options on a watcher show before approval', async t => {
   const malformed = task(['search', { include: Array(33).fill('src') }], '', watcher);
   const { h, choose } = await fixture(t, [{ ...malformed, isBackground: true }]);
   await choose();
-  const error = await h.next('error');
-  assert.match(error.text, /up to 32 directories/);
-  await h.stop('Error: ' + error.text);
+  assert.match((await h.next('message')).text, /up to 32 directories/);
+  h.result(await h.next('taskConfirm'), false);
+  await h.stop();
 });

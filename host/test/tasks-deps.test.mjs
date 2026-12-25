@@ -140,7 +140,6 @@ for (const [name, dependency, error] of [
   ['circular', { label: 'bad', dependsOn: 'build' }, /Circular task dependency/],
   ['unknown', { label: 'bad', dependsOn: 'absent' }, /Unknown task dependency/],
   ['background', command('bad', '', { isBackground: true }), /readiness/],
-  ['invalid order', { label: 'bad', dependsOn: 'first', dependsOrder: 'invalid' }, /dependsOrder/],
 ]) {
   test(name + ' dependency fails before any command or review', async t => {
     const { h, lines, choose } = await setup(t, [command('first'), dependency, build(['first', 'bad'])]);
@@ -248,12 +247,13 @@ test('termination before a watcher is ready prevents pending commands', async t 
   await h.stop();
 });
 
-test('a malformed watcher fails before any task review', async t => {
+test('a dependency on a malformed watcher fails before any task review', async t => {
   const { h, choose, lines } = await setup(t, [
-    watch('', { background: { beginsPattern: 'start', endsPattern: '[' } }), build('watch'),
+    watch('', { pattern: '$gcc', background: { beginsPattern: 'start', endsPattern: '[' } }), build('watch'),
   ]);
   await choose();
-  assert.match((await h.next('error')).text, /regular expression/i);
+  assert.match((await h.next('message')).text, /The string \[ is not a valid regular expression/);
+  assert.match((await h.next('error')).text, /readiness matcher/);
   assert.deepEqual(lines(), []);
 });
 

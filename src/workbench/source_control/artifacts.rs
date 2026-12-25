@@ -7,7 +7,7 @@ pub(in crate::workbench) use actions::handles;
 use ref_rows::Look;
 use repositories::{Id, Repo};
 use repository::{
-    refs::{Kind, Ref, Stash, age},
+    refs::{Kind, Ref, Stash},
     tool::{Failure, Tool},
     worktrees::Worktree,
 };
@@ -174,7 +174,8 @@ impl Item {
 
     /// How old it is, and whether that says the same as the row above.
     pub fn age(&self, above: Option<&Self>, now: i64) -> Option<(String, bool)> {
-        let text = |item: &Self| (item.time() > 0).then(|| age(now, item.time(), false));
+        let age = |item: &Self| ages::from_now(now, item.time(), false, false);
+        let text = |item: &Self| (item.time() > 0).then(|| age(item));
         let folder = |item: &Self| {
             item.id
                 .rsplit_once('/')

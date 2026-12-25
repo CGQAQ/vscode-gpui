@@ -142,6 +142,20 @@ node scripts/conform.mjs fuzz words 1500 1 target/words.json
 CODE_GPUI_CONFORM_CASES=target/words.json CODE_GPUI_CONFORM_PROBE=1 target/debug/code-gpui --smoke-test
 ```
 
+## VS Code's own tests of the parts around the editor
+
+`scripts/conform-parts.mjs` gives examples to the code of VS Code that a part of the app stands for, and writes down what it answers. A Rust test of that part gives the same examples to the app. The examples come from VS Code's own unit tests, with some more around them.
+
+```sh
+node scripts/conform-parts.mjs
+node scripts/conform-parts.mjs problems
+cargo test filters_show_what_they_show_in_vs_code
+```
+
+| Part | What it has |
+| --- | --- |
+| `problems` | The filter of **Problems**: [cases.json](../src/workbench/problems/cases.json) |
+
 ## Speed
 
 `scripts/speed.mjs` measures how long the app takes to start, how much the window works for a typed letter and a scrolled frame in files of 500, 10,000, 200,000 and 1,000,000 lines, how long a folder with 100,000 files takes in Explorer, Quick Open and Search, and how much memory stays after closing 200 files, 50 terminals and 20 web pages. `hosted` opens the 200 files with the extension host. The lines with `programs` and `others` count the programs below the app and their memory.

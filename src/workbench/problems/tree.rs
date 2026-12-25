@@ -203,7 +203,15 @@ impl Tree {
         self.keys.push(key);
     }
 
-    fn push_marker(&mut self, index: usize, parent: Option<usize>, id: u64, problem: &Problem) {
+    fn push_marker(
+        &mut self,
+        index: usize,
+        parent: Option<usize>,
+        found: &Rows,
+        problem: &Problem,
+    ) {
+        let id = found.ids[index];
+        let hidden = found.hidden_places.get(&index);
         let marker = self.rows.len();
         let key = Key::Marker(id);
         self.first_marker.get_or_insert(marker);
@@ -238,6 +246,9 @@ impl Tree {
         }
         if open == Some(true) {
             for place in 0..problem.related.len() {
+                if hidden.is_some_and(|hidden| hidden.contains(&place)) {
+                    continue;
+                }
                 let row = Row::Related {
                     index,
                     place,
@@ -265,7 +276,7 @@ impl Tree {
         self.first_marker = None;
         if self.table {
             for &index in &found.indices {
-                self.push_marker(index, None, found.ids[index], &items[index]);
+                self.push_marker(index, None, found, &items[index]);
             }
         } else {
             self.group(items, found);
@@ -315,7 +326,7 @@ impl Tree {
             self.push(row, key);
             if expanded {
                 for index in group {
-                    self.push_marker(index, Some(parent), found.ids[index], &items[index]);
+                    self.push_marker(index, Some(parent), found, &items[index]);
                 }
             }
         }
@@ -533,7 +544,7 @@ mod tests {
         roots
             .folders
             .extend(Project::single("right".into()).folders);
-        filter.rows(items, &roots, active, |_| false)
+        filter.rows(items, &roots, active, |_| false, false)
     }
 
     fn all(items: &[Problem]) -> Rows {
@@ -576,8 +587,9 @@ mod tests {
         let found = rows(&filter, &items, None);
         tree.rebuild(&items, &found, true);
         assert_eq!(found.counts, [1, 1, 2]);
-        assert_eq!(heads(&tree), [(0, 2), (1, 1)]);
-        assert_eq!(tree.selected, Some(4));
+        // The file with the error stays first, although the error is hidden.
+        assert_eq!(heads(&tree), [(1, 1), (0, 2)]);
+        assert_eq!(tree.selected, Some(1));
     }
 
     #[test]

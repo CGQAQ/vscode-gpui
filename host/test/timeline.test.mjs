@@ -198,6 +198,33 @@ test('refresh invalidates old actions immediately and a provider-free refresh en
   cmd('dispose');
   assert.deepEqual((await next()).items, []);
   send('refresh');
-  assert.deepEqual(await h.next('timeline'), { type: 'timeline', id: 1, loading: false, more: false, items: [] });
+  assert.deepEqual(await h.next('timeline'), { type: 'timeline', id: 1, loading: false, more: false, items: [], sources: [['ignored', 'Ignored']] });
+  await h.stop();
+});
+
+test('a source that is left out is not asked, and pages say how far back they go', async t => {
+  const { h, send, cmd, next, first } = await open(t);
+  const [row] = first.items;
+  assert.deepEqual(first.sources, [['test', 'Snapshots'], ['ignored', 'Ignored']]);
+  assert.equal(first.until, row.timestamp);
+  cmd('another');
+  await next(page => page.items.length === 2);
+  cmd('calls');
+  await h.message();
+  send('exclude', { sources: ['test'] });
+  let page = await next(page => page.items.length === 1);
+  assert.deepEqual([page.items[0].label, page.more, page.until], ['Latest', false, undefined]);
+  cmd('change');
+  send('refresh');
+  page = await next(page => page.items.length);
+  assert.equal(page.items.length, 1);
+  cmd('calls');
+  assert.deepEqual(await h.message(), []);
+  send('exclude', { sources: [] });
+  page = await next(page => page.items.length === 2);
+  assert.equal(page.items[1].label, 'Saved test.js #2');
+  send('more');
+  page = await next(page => !page.more);
+  assert.equal(page.until, undefined);
   await h.stop();
 });

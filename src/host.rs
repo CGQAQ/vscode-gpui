@@ -1728,6 +1728,21 @@ pub struct TimelineMenus {
     pub tables: Vec<Vec<MenuEntry>>,
 }
 
+/// All rows of extensions so far.
+#[derive(Debug, Deserialize)]
+pub struct TimelinePage {
+    pub id: u64,
+    pub loading: bool,
+    pub more: bool,
+    /// The time of the last row, if there are more.
+    pub until: Option<i64>,
+    pub items: Vec<TimelineItem>,
+    /// Their names and titles.
+    #[serde(default)]
+    pub sources: Vec<(String, String)>,
+    pub menus: Option<Box<TimelineMenus>>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineItem {
@@ -1885,13 +1900,7 @@ pub enum Event {
         id: String,
         path: Option<PathBuf>,
     },
-    Timeline {
-        id: u64,
-        loading: bool,
-        more: bool,
-        items: Vec<TimelineItem>,
-        menus: Option<Box<TimelineMenus>>,
-    },
+    Timeline(Box<TimelinePage>),
     TimelineMenus {
         id: u64,
         menus: Box<TimelineMenus>,

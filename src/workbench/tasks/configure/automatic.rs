@@ -378,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn inherited_folder_open_and_platform_options_follow_the_local_task_parser() {
+    fn only_a_task_itself_says_that_it_starts_with_the_folder() {
         let (_tmp, target) = target();
         let platform = if cfg!(target_os = "macos") {
             "osx"
@@ -388,10 +388,10 @@ mod tests {
             "linux"
         };
         let contents = json!({"runOptions":{"runOn":"folderOpen"},"tasks":[
-            {"type":"shell","label":"Start","command":"unused"},
-            {"label":"Skip","runOptions":{"runOn":"default"}},
-            {"label":"Local override", platform:{"runOptions":{"runOn":"default"}}},
-            {"label":"Provider","type":"custom","hide":true},
+            {"type":"shell","label":"Start","command":"unused","runOptions":{"runOn":"folderopen"}},
+            {"label":"Skip"},
+            {"label":"On a system", platform:{"runOptions":{"runOn":"folderOpen"}}},
+            {"label":"Provider","type":"custom","hide":true,"runOptions":{"runOn":"folderOpen"}},
         ]})
         .to_string();
         fs::write(&target.path, &contents).unwrap();

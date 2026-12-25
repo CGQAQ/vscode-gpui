@@ -136,6 +136,26 @@ impl Workbench {
         menu
     }
 
+    /// Which sources have rows, with a button of its own.
+    pub(super) fn timeline_filter_button(
+        &self,
+        bar: &Bar,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        if self.timeline_sources().is_empty() {
+            return None;
+        }
+        const TITLE: &str = "Filter Timeline";
+        let glyph = self.product_icons.get("filter", icons::filter());
+        let button = tool_button("timeline-filter", TITLE, cx)
+            .child(icon(glyph, 16., theme::palette(cx).icon))
+            .on_click(cx.listener(|app, _, w, cx| {
+                cx.stop_propagation();
+                app.open_menu("timeline-filter", app.timeline_filter(), w, cx);
+            }));
+        self.on_bar_as(bar, "timeline.filter", TITLE, None, button, cx)
+    }
+
     pub(super) fn timeline_overflow(
         &self,
         bar: &Bar,

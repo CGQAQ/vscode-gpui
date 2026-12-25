@@ -142,12 +142,12 @@ impl Tree {
         let symbol = |ix: &usize| &self.items[*ix].symbol;
         items.sort_by_cached_key(|ix| {
             let symbol = symbol(ix);
-            let start = symbol.extent().0;
+            let place = symbol.extent();
             let name = name_key(&symbol.name);
             match sort {
-                Sort::Position => (Some(start), 0, name, start),
-                Sort::Name => (None, 0, name, start),
-                Sort::Category => (None, symbol.kind, name, start),
+                Sort::Position => (Some(place), 0, name, place),
+                Sort::Name => (None, 0, name, place),
+                Sort::Category => (None, symbol.kind, name, place),
             }
         });
     }
@@ -219,8 +219,8 @@ impl Tree {
         None
     }
 
-    /// Give each problem to the innermost symbol that it touches. The symbols
-    /// around it only learn that there is one.
+    /// Give each problem to the innermost symbol that it reaches into. The
+    /// symbols around it only learn that there is one.
     pub fn set_troubles(&mut self, mut problems: Vec<(Pos, Pos, bool)>) {
         problems.sort_by_key(|(start, end, _)| (*start, *end));
         for item in &mut self.items {
@@ -236,7 +236,7 @@ impl Tree {
             }
             let (start, end) = self.items[index].symbol.extent();
             let mut own: Vec<_> = problems
-                .extract_if(.., |(from, to, _)| *from <= end && start <= *to)
+                .extract_if(.., |(from, to, _)| *from < end && start < *to)
                 .collect();
             if own.is_empty() {
                 continue;

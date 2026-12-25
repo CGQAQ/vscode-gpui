@@ -2,7 +2,7 @@
 use super::*;
 use host::PickItem;
 use repository::{
-    refs::{Kind, Ref, Stash, age},
+    refs::{Kind, Ref, Stash},
     remotes::Remote,
 };
 
@@ -43,7 +43,7 @@ impl Look {
         let counts = item.apart.filter(|_| item.kind == Kind::Branch);
         let counts = counts.map(|[behind, ahead]| format!("{behind}↓ {ahead}↑"));
         let rest = if self.details && item.time > 0 {
-            age(self.now, item.time, true)
+            ages::of_git(self.now, item.time, true)
         } else {
             match item.kind {
                 Kind::Branch => short.to_owned(),
@@ -96,7 +96,7 @@ impl Look {
     }
 
     pub fn stash(&self, handle: usize, stash: &Stash) -> PickItem {
-        let time = age(self.now, stash.time, false);
+        let time = ages::of_git(self.now, stash.time, false);
         PickItem {
             handle,
             label: format!("#{handle}: {}", stash.text),

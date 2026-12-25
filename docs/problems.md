@@ -31,9 +31,15 @@ When you change to another file, the list scrolls to its problems. Set `problems
 
 ## Filter the list
 
-Type a part of a message, a file name, a source or a code. Separate alternatives with commas and put `!` before what you do not want to see:
+Type a part of a message, or some letters of a file name, a source or a code. The letters can have others between them, so `utl` finds `util.ts`. Put `!` first to hide what the text finds:
+
+- `unused import` shows the problems whose message has these words.
+- `!unused` shows all others.
+
+Names of files and folders can have wildcards, and commas between them. `!` before a name leaves it out:
 
 - `*.ts, *.tsx, !**/generated/**` shows TypeScript files outside generated folders.
+- `Cargo.toml` or `src/parser` shows one file or all files of a folder. Upper and lower case count here.
 - `./src/**` starts at the folder of the workspace.
 - `@source:rustc` shows the problems of one tool. Use quotes for a name with spaces.
 - `!@source:"Example Checker"` hides one.

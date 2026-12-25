@@ -1,383 +1,271 @@
-import { isAbsolute, resolve } from 'node:path';
+// What the output of a task says about files. The classes of Code - OSS decide
+// what fits and when old problems go. Here, their expressions get a limit of
+// time, and a file that is only named in part is found in the workspace.
+import { createHash } from 'node:crypto';
+import { stat } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { Script } from 'node:vm';
+import { Emitter, Event } from 'vs/base/common/event.js';
 import { URI } from 'vs/base/common/uri.js';
+import { isUUID } from 'vs/base/common/uuid.js';
+import { MarkerSeverity } from 'vs/platform/markers/common/markers.js';
+import { FileLocationKind } from 'vs/workbench/contrib/tasks/common/problemMatcher.js';
+import { StartStopProblemCollector, WatchingProblemCollector } from 'vs/workbench/contrib/tasks/common/problemCollectors.js';
 import { firstFolder, namedFolder } from '../workspace.mjs';
 import { taskFolder } from './configuration.mjs';
+import { namedMatcher, note, registerMatchers, taskIssues, taskMatchers } from './matchers.mjs';
 import { problemSearch } from './problem-search.mjs';
 import { running, waiting } from './states.mjs';
 
-const typescript = {
-  source: 'ts',
-  pattern: { regexp: /^(.+?)[(:](\d+)[,:](\d+)(?:\):|\s+-)\s+(error|warning|message)\s+TS\d+:\s*(.+)$/,
-    severity: 4, message: 5 },
-};
-const builtins = new Map([
-  ['$tsc', typescript],
-  ['$tsc-watch', { ...typescript, background: {
-    activeOnStart: true,
-    beginsPattern: /(?:Starting compilation in watch mode|File change detected\. Starting incremental compilation)/,
-    endsPattern: /(?:Found \d+ errors?|Compilation complete)\. Watching for file changes\./,
-  } }],
-  ['$gcc', { source: 'gcc', pattern: {
-    regexp: /^(.+?):(\d+):(\d+):\s*(fatal error|error|warning|note):\s*(.+)$/, severity: 4, message: 5,
-  } }],
-  ['$eslint-compact', { source: 'eslint', pattern: {
-    regexp: /^(.+?): line (\d+), col (\d+), (Warning|Error) - (.+)$/, severity: 4, message: 5,
-  } }],
-  ['$eslint-stylish', { source: 'eslint', fileLocation: 'absolute', pattern: [
-    { regexp: /^\s*((?:[a-zA-Z]:[\\/]|[\\/]).+?)\s*$/, file: 1 },
-    { regexp: /^\s+(\d+):(\d+)\s+(warning|error)\s+(.+?)\s*$/, line: 1, column: 2, severity: 3, message: 4, loop: true },
-  ] }],
-]);
-const severity = new Map([['warning', 4], ['warn', 4], ['w', 4], ['info', 2], ['i', 2],
-  ['note', 2], ['message', 2], ['hint', 1], ['error', 8], ['e', 8], ['fatal error', 8]]);
-const index = value => Number.isInteger(value) && value >= 0 && value < 100;
-const position = value => Number.isInteger(+value) && +value > 0 && +value <= 0x7fffffff ? +value : undefined;
-
-// Named matchers and their patterns may be contributed independently, or
-// derive from other matchers. Limit inheritance to avoid cycles in manifests.
-function definitions(extensions) {
-  const matchers = new Map(), patterns = new Map();
-  for (const { contributes } of extensions) {
-    for (const [kind, registry] of [['problemMatchers', matchers], ['problemPatterns', patterns]]) {
-      const entries = contributes?.[kind];
-      if (!Array.isArray(entries)) continue;
-      for (const entry of entries) {
-        if (typeof entry?.name !== 'string' || !entry.name) continue;
-        const id = '$' + entry.name;
-        if (!registry.has(id)) registry.set(id, entry);
-      }
-    }
-  }
-  // The extension for a tool knows more about it than these.
-  for (const [id, rule] of builtins) {
-    if (!matchers.has(id)) matchers.set(id, rule);
-    if (!patterns.has(id)) patterns.set(id, rule.pattern);
-  }
-  return config => {
-    let rule = typeof config === 'string' ? { base: config } : config;
-    for (let depth = 0; rule?.base; depth++) {
-      const { base, ...overrides } = rule;
-      const parent = matchers.get(base);
-      if (!parent) throw new Error('Unknown problem matcher ' + String(base).slice(0, 100));
-      if (depth >= 16) throw new Error('Problem matcher inheritance exceeds 16 levels');
-      rule = { ...parent, ...overrides };
-    }
-    if (typeof rule?.pattern === 'string') {
-      const pattern = patterns.get(rule.pattern);
-      if (!pattern) throw new Error('Unknown task problem pattern ' + rule.pattern.slice(0, 100));
-      rule = { ...rule, pattern: pattern.patterns ?? pattern };
-    }
-    return rule;
-  };
-}
-
-function expression(value, label) {
-  const pattern = value?.regexp ?? value;
-  if (pattern instanceof RegExp) return pattern;
-  if (typeof pattern !== 'string' || !pattern || pattern.length > 512) {
-    throw new Error('Expected a ' + label + ' pattern of at most 512 characters');
-  }
-  return new RegExp(pattern);
-}
-
-const fields = ['file', 'line', 'column', 'endLine', 'endColumn', 'location', 'severity', 'message'];
-
-function sequence(pattern) {
-  const parts = Array.isArray(pattern) ? pattern : [pattern];
-  if (!parts.length || parts.length > 16) throw new Error('Expected 1–16 lines in a task problem pattern');
-  const last = parts.length - 1;
-  const regexps = parts.map((part, i) => {
-    if (i < last && part?.loop === true) throw new Error('Only the last task problem pattern can loop');
-    if (i && part?.kind) throw new Error('Only the first task problem pattern can specify kind');
-    return expression(part, 'task problem');
-  });
-  const whole = parts[0].kind === 'file';
-  const captures = parts.map(part => {
-    // Only single-line patterns have implicit group numbers.
-    const groups = last ? part : { file: 1, line: 2, column: 3, message: whole ? 2 : 4, ...part };
-    return fields.filter(key => index(groups[key])).map(key => [key, groups[key]]);
-  });
-  if (last) {
-    const keys = new Set(captures.flat().map(([key]) => key));
-    if (!keys.has('file') || !keys.has('message') || (!whole && !keys.has('line') && !keys.has('location'))) {
-      throw new Error('Multiline task problem patterns require file, message and a location or kind "file"');
-    }
-  }
-  const streams = [[], []];
-  return {
-    whole, regexps,
-    reset() { streams[0] = []; streams[1] = []; },
-    match(matches, offset, row, stream) {
-      // Track overlapping prefixes so a mismatching sequence can still
-      // contain the start of the next one. Retain only captured fields.
-      const previous = streams[stream];
-      const next = [];
-      streams[stream] = next;
-      for (let i = last; i >= 0; i--) {
-        const match = matches[offset + i][row];
-        if (!match || (i && !previous[i])) continue;
-        const data = { ...previous[i] };
-        for (const [key, group] of captures[i]) {
-          const value = match[group]?.trim();
-          if (value == null) continue;
-          if (key === 'message' && data.message) data.message += '\n' + value;
-          else data[key] ??= value;
-        }
-        if (i === last) {
-          // Loop over the final line with the original header. Captures
-          // from one finding must never bleed into the next.
-          if (i && parts[i].loop === true) next[i] = previous[i];
-          return data;
-        }
-        next[i + 1] = data;
-      }
-    },
-  };
-}
-
-function compile(rule, workspace, cwd, layout, named, warn) {
-  if (rule.pattern == null && (rule.background || rule.watching)) return;
-  const pattern = sequence(rule.pattern);
-  const location = rule.fileLocation;
-  const [mode, directory] = Array.isArray(location) ? location : [location];
-  if (typeof directory === 'string' && directory.length > 4096) throw new Error('Task problem matcher path is too long');
-  const substitute = value => value.replace(/\$\{(cwd|workspaceFolder|workspaceRoot)(?::([^}]+))?}/g,
-    (_, key, name) => key === 'cwd' ? cwd : name ? namedFolder(layout, name) : workspace);
-  const search = typeof mode === 'string' && mode.toLowerCase() === 'search'
-    ? problemSearch(directory, workspace, layout, substitute, warn) : undefined;
-  const root = typeof directory === 'string' ? resolve(workspace, substitute(directory)) : named && !search ? cwd : workspace;
-  const source = [rule.source, rule.owner, 'task'].find(value => typeof value === 'string' && value).slice(0, 100);
-  return {
-    ...pattern, search,
-    marker(data) {
-      const { file, message } = data;
-      if (!file || !message || file.includes('\0') || (mode === 'absolute' && !isAbsolute(file))) return;
-      const path = resolve(root, file);
-      if (path.length > 4096) return;
-      const loc = data.location?.split(',') ?? [];
-      const whole = pattern.whole;
-      const startLineNumber = whole ? 1 : position(loc[0] ?? data.line);
-      if (!startLineNumber) return;
-      const startColumn = whole ? 1 : position(loc[1] ?? data.column) ?? 1;
-      const endLineNumber = position(loc[2] ?? data.endLine) ?? startLineNumber;
-      const endColumn = position(loc[3] ?? data.endColumn) ?? startColumn;
-      if (endLineNumber < startLineNumber || (endLineNumber === startLineNumber && endColumn < startColumn)) return;
-      return { path, applyTo: rule.applyTo, marker: {
-        startLineNumber, startColumn, endLineNumber, endColumn, message, source,
-        severity: severity.get((data.severity || '').toLowerCase()) ?? severity.get(rule.severity) ?? 8,
-      } };
-    },
-  };
-}
+// Of one run or round.
+const MOST = 10000, LONGEST = 4096;
+const list = value => value == null ? [] : Array.isArray(value) ? value : [value];
 
 // A short line can still trigger exponential backtracking. Only static code
 // is run, with one wall-clock budget per batch, never per output line.
 const evaluate = new Script('patterns.map(pattern => lines.map(line => line == null ? null : pattern.exec(line)))');
 
-export function createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn }) {
-  const completed = new Map();
-  const definition = definitions(extensions);
-  const reportStatus = extensions.some(e => e.enabledApiProposals?.includes('taskProblemMatcherStatus'));
-  return (task, cwd) => {
-    const folder = taskFolder(task, workspace);
-    const root = (folder?.uri ?? firstFolder(workspace)).fsPath;
-    const key = JSON.stringify([folder?.index ?? task.source.scope, task.source.extensionId ?? task.source.label, task.name]);
-    const rules = [], monitors = [];
-    const configured = task.configuredMatchers ?? task.problemMatchers ?? [];
-    // Validate all background gates before requesting any approvals. An
-    // invalid gate must never silently allow an unready dependency to pass.
-    for (const config of configured.slice(0, 8)) {
-      try {
-        const rule = definition(config);
-        const matcher = compile(rule, root, cwd, workspace, typeof config === 'string' || config?.base, warn);
-        if (matcher) rules.push(matcher);
-        const watcher = rule.background ?? rule.watching;
-        if (task.isBackground && watcher) monitors.push({
-          begin: expression(watcher.beginsPattern, 'background beginsPattern'),
-          end: expression(watcher.endsPattern, 'background endsPattern'),
-          active: watcher.activeOnStart === true,
-        });
-      } catch (error) {
-        if (task.isBackground) throw error;
-        warn(error);
+/** The expressions of some matchers, which answer for lines that were read before. */
+function expressions(matchers) {
+  const patterns = [], known = new Map();
+  function stand(owner) {
+    const { regexp } = owner, index = patterns.push(regexp) - 1;
+    return { ...owner, regexp: { source: regexp.source, exec: line => (known.get(line) ?? again(line))?.[index] ?? null } };
+  }
+  const own = matchers.map(({ pattern, watching, ...matcher }) => ({
+    ...matcher, pattern: Array.isArray(pattern) ? pattern.map(stand) : stand(pattern),
+    watching: watching && { ...watching, beginsPattern: stand(watching.beginsPattern), endsPattern: stand(watching.endsPattern) },
+  }));
+  const longest = Math.max(...matchers.map(({ pattern }) => list(pattern).length));
+  // Bound the results of one batch even with many patterns.
+  const size = Math.max(1, Math.min(512, Math.floor(8192 / patterns.length)));
+  /** Reads some lines. A pattern of several lines can still ask for those before them. */
+  function read(lines) {
+    const recent = [...known].slice(-longest);
+    known.clear();
+    for (const [line, found] of recent) known.set(line, found);
+    // The clock runs on while other programs keep the computer busy, so
+    // a batch that seems slow gets a second, longer attempt.
+    const texts = [...new Set(lines)];
+    for (const timeout of [25, 250]) {
+      let found;
+      try { found = evaluate.runInNewContext({ patterns, lines: texts.map(line => line.length > LONGEST ? null : line) }, { timeout }); }
+      catch { continue; }
+      for (const [index, line] of texts.entries()) {
+        known.delete(line);
+        known.set(line, found.map(row => row[index]));
       }
+      return true;
+    }
+    return false;
+  }
+  // The collector reads the lines of a round again once a file is closed.
+  function again(line) {
+    const lines = result.earlier(), at = lines.indexOf(line);
+    read(at < 0 ? [line] : lines.slice(at, at + size));
+    return known.get(line);
+  }
+  const result = { matchers: own, size, read, earlier: () => [] };
+  return result;
+}
+
+/** A marker with numbers that make sense, like those of the marker service. */
+function toMarker(marker) {
+  const { startLineNumber: line, startColumn: column, endLineNumber, endColumn } = marker;
+  const startLineNumber = line > 0 ? line : 1, startColumn = column > 0 ? column : 1;
+  return { ...marker, startLineNumber, startColumn, endLineNumber: endLineNumber >= startLineNumber ? endLineNumber : startLineNumber,
+    endColumn: endColumn > 0 ? endColumn : startColumn };
+}
+
+const files = {
+  stat: async uri => ({ isFile: (await stat(uri.fsPath)).isFile() }),
+  // Search is done here, with one index for all problems.
+  getProvider() {},
+};
+
+export function createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn }) {
+  const reportStatus = extensions.some(e => e.enabledApiProposals?.includes('taskProblemMatcherStatus'));
+  const closed = new Emitter();
+  registerMatchers(extensions, warn);
+
+  /** Where the names in the output begin. */
+  function locate(matcher, root, cwd, fill) {
+    const substitute = value => fill(value.replaceAll('${cwd}', () => cwd)
+      .replace(/\$\{(?:workspaceFolder|workspaceRoot)(?::([^}]+))?}/g, (_, name) => name ? namedFolder(workspace, name) : root));
+    const { filePrefix, fileLocation } = matcher;
+    if (fileLocation !== FileLocationKind.Search) return { ...matcher, filePrefix: filePrefix && resolve(root, substitute(filePrefix)) };
+    return { ...matcher, search: problemSearch(filePrefix, root, workspace, substitute, warn), root };
+  }
+
+  function make(task, cwd, fill = value => value) {
+    const root = (taskFolder(task, workspace)?.uri ?? firstFolder(workspace)).fsPath;
+    const matchers = [];
+    for (const [index, item] of (task[taskMatchers] ?? task.problemMatchers ?? []).entries()) {
+      try {
+        const matcher = locate(typeof item === 'string' ? namedMatcher(item) : item, root, cwd, fill);
+        // The parser invents an owner each time. The next run has to find the problems of this one.
+        if (isUUID(matcher.owner)) matcher.owner = createHash('sha256').update([root, task.name, index].join('\n')).digest('hex');
+        matchers.push(matcher);
+      } catch (error) { warn(error); }
     }
     return {
-      watching: !!monitors.length,
-      looks: rules.length + monitors.length > 0,
+      watching: !!task.isBackground && matchers.some(matcher => matcher.watching),
+      looks: matchers.length > 0,
       start(watch, cancelled, notify, tell) {
-        // Replace earlier completed runs only. Another live instance can
-        // still append diagnostics and reset its own watcher independently.
-        for (const owner of completed.get(key) ?? []) diagnostics.$clear(owner);
-        completed.delete(key);
-        if (rules.length || monitors.length) return collect(key, rules, monitors, watch, cancelled, reportStatus ? notify : undefined, tell);
+        if (matchers.length) return collect(matchers, task.isBackground, watch, cancelled, reportStatus ? notify : undefined, tell);
       },
     };
-  };
+  }
 
-  function collect(key, rules, monitors, watch, cancelled, notify, tell) {
-    const patterns = rules.flatMap(rule => rule.regexps);
-    const monitorStart = patterns.length;
-    const multiline = monitorStart > rules.length;
-    patterns.push(...monitors.flatMap(m => [m.begin, m.end]));
-    // Bound the regex result matrix even with multiple 16-line matchers.
-    const limit = Math.min(512, Math.floor(8192 / patterns.length));
-    const owner = Symbol();
-    const markers = new Map();
-    let count = 0, timer, disabled = false, errors = false;
-    // Of this cycle, also those that are too many to keep.
-    const seen = { found: 0, worst: 0 };
-    // A foreground matcher has one processing cycle. For background tasks
-    // each transition between idle and active starts a separate cycle.
-    if (!monitors.length || monitors.some(m => m.active)) notify?.();
+  function collect(matchers, isBackground, watch, cancelled, notify, tell) {
+    const texts = expressions(matchers);
+    // Old problems of a file stay until there are new ones or the task ends.
+    const changes = new Map(), place = (owner, uri) => owner + '\n' + uri;
+    const store = {
+      onMarkerChanged: diagnostics.onDidChange,
+      read: ({ owner, resource }) => [...diagnostics.read(owner, resource).filter(marker => !changes.has(place(marker.owner, marker.resource))),
+        ...[...changes.values()].filter(change => (owner ?? change[0]) === change[0] && (!resource || resource.toString() === change[1].toString()))
+          .flatMap(([owner, resource, markers]) => markers.map(marker => ({ ...marker, owner, resource })))],
+      changeOne: (owner, resource, markers) => changes.set(place(owner, resource), [owner, resource, markers.map(toMarker)]),
+      // What was found in this round is no old problem.
+      remove(owner, resources) {
+        for (const uri of resources) if (!collector.markers.get(owner)?.has(uri.toString())) this.changeOne(owner, uri, []);
+      },
+    };
+    function publish() {
+      const owners = new Map();
+      for (const [owner, resource, markers] of changes.values()) owners.set(owner, [...owners.get(owner) ?? [], [resource, markers]]);
+      changes.clear();
+      for (const [owner, entries] of owners) diagnostics.$changeMany(owner, entries);
+    }
+    const models = { onModelAdded: Event.None, onModelRemoved: closed.event, getModels: () => [] };
+    const Collector = isBackground ? WatchingProblemCollector : StartStopProblemCollector;
+    const collector = isBackground ? new Collector(texts.matchers, store, models, files) : new Collector(texts.matchers, store, models, undefined, files);
+    const record = collector.recordMarker;
+    collector.recordMarker = (...args) => { if (collector.numberOfMatches <= MOST) record.apply(collector, args); };
+    if (isBackground) texts.earlier = () => collector.lines;
+    collector.openModels = new Proxy({}, { get: (_, uri) => isOpen(URI.parse(uri).fsPath) });
+    let disabled = false, rounds = 0, settle;
+    const errors = () => collector.maxMarkerSeverity >= MarkerSeverity.Error;
+    const seen = () => ({ found: collector.numberOfMatches, worst: collector.maxMarkerSeverity ?? 0 });
+
+    // Keep streams, watch boundaries and pre-launch gates in order while
+    // directories are read.
+    const searches = new Map();
+    for (const matcher of Object.values(collector.matchers).flat()) {
+      const { search, root } = matcher.matcher;
+      if (!search) continue;
+      matcher.getResource = async file => URI.file(await search.find(file, searches, () => disabled || cancelled()) ?? resolve(root, file));
+    }
+    collector.onDidStateChange(({ kind }) => {
+      const wasIdle = !rounds;
+      rounds = Math.max(0, rounds + (kind === 'backgroundProcessingBegins' ? 1 : -1));
+      if (rounds && wasIdle) {
+        for (const { search } of matchers) search?.reset();
+        notify?.();
+        if (isBackground) tell?.(running);
+      } else if (!rounds && !wasIdle) {
+        // The collector takes the old problems away after it has said this.
+        const result = seen(), failed = errors();
+        settle = () => {
+          publish();
+          notify?.(failed);
+          tell?.(waiting(result), result.found, failed);
+          watch?.ready(failed);
+        };
+      }
+    });
+    function settled() {
+      const last = settle;
+      settle = undefined;
+      last?.();
+    }
+    collector.aboutToStart?.();
+    // The collector itself reads the lines of a round again after a file was closed.
+    let later;
+    const readLine = collector.processLineInternal.bind(collector);
+    collector.processLineInternal = async (...args) => {
+      await readLine(...args);
+      settled();
+      later ??= setTimeout(() => {
+        later = undefined;
+        collector.reportMarkers();
+        publish();
+      }, 100);
+    };
+
+    let timer, work = Promise.resolve(), lines = [], waits = 0;
     // Complete lines follow arrival order, including diagnostics on stderr
     // before a readiness marker on stdout. Partial lines stay stream-local.
-    const pending = ['', ''];
-    const endedCR = [false, false];
-    const batch = [];
-    const searching = rules.some(rule => rule.search);
-    const stopSearch = () => disabled || cancelled();
-    let work = Promise.resolve(), queued = 0;
+    const pending = ['', ''], endedCR = [false, false];
     function disable(message) {
       disabled = true;
       warn(new Error(message));
       watch?.failure(message);
     }
-    function enqueue(line, stream) {
-      if (!multiline && (!line || line.length > 4096)) return;
-      if (batch.length >= limit) {
-        // Never drop a watcher boundary or split a multiline sequence.
-        if (watch || multiline) flush();
-        else batch.shift();
+    async function read(batch) {
+      for (let at = 0; at < batch.length && !disabled; at += texts.size) {
+        const some = batch.slice(at, at + texts.size);
+        if (!texts.read(some)) return disable('Task problem matcher exceeded its time budget and was disabled for this run');
+        for (const line of some) {
+          await readLine(line);
+          settled();
+        }
+        searches.clear();
       }
-      // Oversized lines break a sequence without running any regexp.
-      batch.push({ text: line.length <= 4096 ? stripVTControlCharacters(line) : null, stream });
     }
-    function flush(final = false) {
+    function flush() {
       clearTimeout(timer);
       timer = undefined;
-      if (disabled || (!watch && count >= 256)) return;
-      if (final) pending.forEach((line, stream) => { if (line) enqueue(line, stream); });
-      if (!batch.length || disabled) return;
-      const lines = batch.splice(0);
-      if (!searching) {
-        // Without file lookup, process the batch synchronously as it arrives.
-        processLines(lines).catch(error => disable(error.message));
-        return;
-      }
-      // Keep streams, watch boundaries and pre-launch gates in order while
-      // asynchronous directory reads are pending. Bound queued text as well.
-      const size = lines.reduce((sum, line) => sum + 64 + (line.text?.length ?? 0), 0);
-      queued += size;
-      if (queued > 4 * 1024 * 1024) {
-        disable('Too much output while locating task problem files');
-        return;
-      }
-      work = work.then(() => {
-        queued -= size;
-        if (!disabled) return processLines(lines);
+      const batch = lines, size = batch.reduce((sum, line) => sum + 64 + line.length, 0);
+      if (disabled || !batch.length) return;
+      lines = [];
+      waits += size;
+      if (waits > 64 * 1024 * 1024) return disable('Too much output for the problem matchers of a task');
+      work = work.then(async () => {
+        waits -= size;
+        if (disabled) return;
+        await read(batch);
+        // The file at hand does not wait for the next one.
+        collector.reportMarkers();
+        publish();
       }).catch(error => disable(error.message));
     }
-    async function processLines(batch) {
-      let matches;
-      const lines = batch.map(line => line.text);
-      // The clock runs on while other programs keep the computer busy, so
-      // a batch that seems slow gets a second, longer attempt.
-      for (const timeout of [25, 250]) {
-        try {
-          matches = evaluate.runInNewContext({ patterns, lines }, { timeout });
-          break;
-        } catch {}
-      }
-      if (!matches) {
-        disable('Task problem matcher exceeded its time budget and was disabled for this run');
-        return;
-      }
-      const changed = new Set();
-      const snapshots = searching ? new Map() : undefined;
-      for (const [j, { stream }] of batch.entries()) {
-        if (!watch && count >= 256) break;
-        const idle = monitors.length && !monitors.some(m => m.active);
-        for (const [i, monitor] of monitors.entries()) {
-          if (matches[monitorStart + 2 * i][j]) monitor.active = true;
-        }
-        if (idle && monitors.some(m => m.active)) {
-          notify?.();
-          tell?.(running);
-          Object.assign(seen, { found: 0, worst: 0 });
-          // A fresh build replaces this task's findings only.
-          if (markers.size) diagnostics.$clear(owner);
-          for (const rule of rules) {
-            rule.reset();
-            rule.search?.reset();
-          }
-          markers.clear();
-          changed.clear();
-          errors = false;
-          count = 0;
-        }
-        let offset = 0;
-        for (const rule of rules) {
-          const data = rule.match(matches, offset, j, stream);
-          offset += rule.regexps.length;
-          const item = data && rule.marker(data);
-          if (!item) continue;
-          const { applyTo, marker } = item;
-          const path = rule.search ? (await rule.search.find(data.file, snapshots, stopSearch) ?? item.path) : item.path;
-          if (disabled) return;
-          if ((applyTo === 'openDocuments' && !isOpen(path)) || (applyTo === 'closedDocuments' && isOpen(path))) continue;
-          if (marker.severity === 8) errors = true;
-          seen.found++;
-          seen.worst = Math.max(seen.worst, marker.severity);
-          if (count >= 256) continue;
-          if (!markers.has(path)) markers.set(path, []);
-          markers.get(path).push(marker);
-          changed.add(path);
-          count++;
-        }
-        let ended = false;
-        for (const [i, monitor] of monitors.entries()) {
-          if (monitor.active && matches[monitorStart + 2 * i + 1][j]) {
-            monitor.active = false;
-            ended = true;
-          }
-        }
-        if (ended && !monitors.some(m => m.active)) {
-          notify?.(errors);
-          tell?.(waiting(seen), count, errors);
-          watch.ready(errors);
-        }
-      }
-      if (!changed.size) return;
-      diagnostics.$changeMany(owner, [...changed].map(path => [URI.file(path), markers.get(path)]));
-    }
     return {
-      worst: () => seen.worst,
-      count: () => count,
+      worst: () => seen().worst,
+      count: () => seen().found,
       append(chunk, stream) {
-        if (disabled || (!watch && count >= 256)) return;
+        if (disabled) return;
         if (endedCR[stream] && chunk.startsWith('\n')) chunk = chunk.slice(1);
         endedCR[stream] = chunk.endsWith('\r');
         const parts = (pending[stream] + chunk).split(/\r\n?|\n/);
-        pending[stream] = parts.pop().slice(0, 4097);
-        for (const line of parts) {
-          enqueue(line, stream);
-          if (disabled || (!watch && count >= 256)) return;
-        }
-        timer ??= setTimeout(flush, 100);
+        pending[stream] = parts.pop().slice(0, LONGEST + 1);
+        for (const line of parts) lines.push(stripVTControlCharacters(line.slice(0, LONGEST + 1)));
+        if (parts.length) timer ??= setTimeout(flush, 100);
       },
       async finish() {
-        flush(true);
+        clearTimeout(later);
+        for (const line of pending) if (line) lines.push(stripVTControlCharacters(line));
+        flush();
         await work;
-        if (!monitors.length || monitors.some(m => m.active)) notify?.(errors);
-        if (markers.size) {
-          if (!completed.has(key)) completed.set(key, []);
-          completed.get(key).push(owner);
-        }
-        return errors || (searching && disabled);
+        const failed = errors();
+        await collector.done();
+        settled();
+        publish();
+        if (!isBackground) notify?.(failed);
+        collector.dispose();
+        return failed || disabled && matchers.some(matcher => matcher.search);
       },
     };
   }
+
+  make.showIssues = task => {
+    const issues = new Set(task[taskIssues]);
+    for (const issue of issues) warn(note(issue));
+    if (issues.size) warn(new Error(`There are issues with task "${task.name}". See the output for more details.`));
+  };
+  /** A task can have more to say about a file once it is closed. */
+  make.closed = path => closed.fire({ uri: URI.file(path) });
+  return make;
 }

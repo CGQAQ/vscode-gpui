@@ -405,7 +405,11 @@ impl Workbench {
                 // They belong to the cell, also if it shows its symbols.
                 let cell = |p: &host::Problem| Some((book.outline_cell(p)?, p.severity == "error"));
                 let cells = problems.filter_map(cell);
-                cells.map(|(at, error)| (at, at, error)).collect()
+                let after = |at: Pos| Pos {
+                    character: at.character + 1,
+                    ..at
+                };
+                cells.map(|(at, error)| (at, after(at), error)).collect()
             } else {
                 problems
                     .filter(|p| p.path == target.path && p.applies_to_version(target.version))

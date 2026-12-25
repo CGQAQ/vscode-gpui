@@ -3,6 +3,7 @@
 pub(super) mod actions;
 mod compare;
 pub(super) mod git;
+pub(super) mod sources;
 use super::*;
 pub(super) use compare::COMPARE;
 use explorer::sections::Section;
@@ -72,12 +73,21 @@ pub(super) struct Timeline {
     limit: usize,
     git_more: bool,
     provider_more: bool,
+    /// How far back the commits go, and the rows of extensions, if there are more.
+    git_until: Option<i64>,
+    provider_until: Option<i64>,
+    excluded: sources::Excluded,
+    /// The sources of extensions, with their titles.
+    providers: Vec<(String, String)>,
     loading: bool,
     pinned: Option<Target>,
     page: usize,
-    at_end: bool,
+    /// The version whose last row was drawn.
+    at_end: Option<u64>,
     pub version: u64,
     pub rows: Vec<Row>,
+    /// Rows that wait for the ones between them, or are left out.
+    waiting: Vec<Row>,
     pub scroll: UniformListScrollHandle,
     pub selection: actions::Selection,
     pub menus: Option<Box<host::TimelineMenus>>,
@@ -104,11 +114,16 @@ impl Timeline {
             limit: PAGE,
             git_more: false,
             provider_more: false,
+            git_until: None,
+            provider_until: None,
+            excluded: Default::default(),
+            providers: Vec::new(),
             loading: false,
             pinned: None,
             page: PAGE,
-            at_end: false,
+            at_end: None,
             rows: Vec::new(),
+            waiting: Vec::new(),
             scroll: UniformListScrollHandle::new(),
             selection: Default::default(),
             menus: None,
@@ -154,15 +169,18 @@ impl Timeline {
     }
 
     pub fn more(&self) -> bool {
-        self.git_more || self.provider_more
+        self.git_more && self.shows_git() || self.provider_more
     }
 
     /// Replace rows. The others stay selected.
     fn change(&mut self, change: impl FnOnce(&mut Vec<Row>)) {
         let before = self.rows.iter().map(Row::id).collect::<Vec<_>>();
+        self.rows.append(&mut self.waiting);
         change(&mut self.rows);
         self.version += 1;
         self.rows.sort_by_key(|r| Reverse(r.timestamp()));
+        let rows = std::mem::take(&mut self.rows).into_iter();
+        (self.waiting, self.rows) = rows.partition(|row| self.waits(row));
         let place = |&ix: &usize| {
             let id = before.get(ix)?;
             self.rows.iter().position(|row| row.id() == *id)
@@ -170,24 +188,24 @@ impl Timeline {
         self.selection = self.selection.map(place);
     }
 
-    pub fn receive(
-        &mut self,
-        id: u64,
-        loading: bool,
-        more: bool,
-        items: Vec<host::TimelineItem>,
-        menus: Option<Box<host::TimelineMenus>>,
-    ) {
-        if self.id != id || self.target.is_none() || !self.host {
+    pub fn receive(&mut self, page: host::TimelinePage) {
+        if self.id != page.id || self.target.is_none() || !self.host {
             return;
         }
-        self.menus = menus;
-        self.loading = loading;
-        self.provider_more = more;
+        self.menus = page.menus;
+        self.loading = page.loading;
+        self.provider_more = page.more;
+        self.provider_until = page.until;
+        self.providers = page.sources;
         self.change(|rows| {
             rows.retain(|row| !matches!(row, Row::Provider(_)));
-            rows.extend(items.into_iter().map(Row::Provider));
+            rows.extend(page.items.into_iter().map(Row::Provider));
         });
+    }
+
+    /// Whether the last row shows for the first time since rows came.
+    pub fn reaches_end(&mut self) -> bool {
+        self.at_end.replace(self.version) != Some(self.version) && self.more()
     }
 
     pub fn has(&self, entry: &local_history::Entry) -> bool {
@@ -237,14 +255,10 @@ impl Workbench {
             if self.timeline.local != Some(self.local_history.revision.get()) {
                 self.load_local_history(cx);
             }
-            let state = &mut self.timeline;
-            let end = state.scroll.is_scrolled_to_end() == Some(true);
-            let load = end && !state.at_end && state.more();
-            state.at_end = end;
-            if load && self.settings.at(state.path(), "timeline.pageOnScroll", "") != false {
-                self.refresh_timeline(true, cx);
-            }
             return;
+        }
+        if target.is_some() {
+            self.read_excluded();
         }
         let state = &mut self.timeline;
         state.id += 1;
@@ -252,6 +266,7 @@ impl Workbench {
         state.host = host;
         state.target = target;
         state.rows.clear();
+        state.waiting.clear();
         state.scroll = UniformListScrollHandle::new();
         state.selection = Default::default();
         state.context = None;
@@ -259,7 +274,7 @@ impl Workbench {
         state.git_task = None;
         state.local = None;
         state.local_task = None;
-        state.at_end = false;
+        state.at_end = None;
         state.page = self
             .settings
             .at(state.path(), "timeline.pageSize", "")
@@ -269,9 +284,11 @@ impl Workbench {
         state.limit = state.page;
         state.git_more = false;
         state.provider_more = false;
+        state.git_until = None;
+        state.provider_until = None;
         state.loading = host && state.target.is_some();
         let observe = json!({"type":"timeline", "op":"observe", "id":state.id,
-            "path":state.path(), "pageSize":state.page, "pinned":state.pinned(), "forWorkspace":matches!(state.target, Some(Target::Workspace))});
+            "path":state.path(), "pageSize":state.page, "pinned":state.pinned(), "excluded":state.excluded, "forWorkspace":matches!(state.target, Some(Target::Workspace))});
         self.send(observe);
         self.load_file_history(cx);
         self.load_local_history(cx);
@@ -327,6 +344,8 @@ impl Workbench {
         let root = self.repository_of(&path).map(Path::to_owned);
         let Some(root) = root.filter(|root| self.git_enabled(root)) else {
             self.timeline.git_task = None;
+            self.timeline.git_more = false;
+            self.timeline.git_until = None;
             self.timeline
                 .change(|rows| rows.retain(|row| !matches!(row, Row::Commit(_) | Row::Open(_))));
             return;
@@ -351,6 +370,8 @@ impl Workbench {
                 state.git_task = None;
                 state.git_more = history.len() > limit && limit < MAX_COMMITS;
                 history.truncate(limit);
+                let last = history.last().map(|commit| commit.timestamp);
+                state.git_until = last.filter(|_| state.git_more);
                 state.change(|rows| {
                     rows.retain(|row| !matches!(row, Row::Commit(_)));
                     rows.extend(history.into_iter().map(Row::Commit));
@@ -392,6 +413,19 @@ impl Workbench {
         w.focus(&self.timeline.focus, cx);
         if id == "timeline.refresh" {
             self.refresh_timeline(false, cx);
+        }
+    }
+
+    /// The last row can be seen, so the next ones come by themselves.
+    pub(super) fn timeline_end_shown(&mut self, cx: &mut Context<Self>) {
+        let state = &mut self.timeline;
+        if state.reaches_end()
+            && self
+                .settings
+                .at(self.timeline.path(), "timeline.pageOnScroll", "")
+                != false
+        {
+            self.refresh_timeline(true, cx);
         }
     }
 

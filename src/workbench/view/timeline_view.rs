@@ -3,17 +3,9 @@ use crate::workbench::list_commands::List;
 use crate::workbench::{explorer::sections::Section, timeline::Row};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn age(now: i64, timestamp: i64) -> String {
-    let seconds = now.saturating_sub(timestamp).max(0) / 1000;
-    match seconds {
-        0..60 => "now".into(),
-        60..3600 => format!("{}m", seconds / 60),
-        3600..86400 => format!("{}h", seconds / 3600),
-        86400..604800 => format!("{}d", seconds / 86400),
-        604800..2592000 => format!("{}w", seconds / 604800),
-        2592000..31536000 => format!("{}mo", seconds / 2592000),
-        _ => format!("{}y", seconds / 31536000),
-    }
+fn age(now: i64, timestamp: i64, full: bool) -> String {
+    let seconds = (now.saturating_sub(timestamp) + 500).div_euclid(1000);
+    ages::from_now(seconds, 0, false, full)
 }
 
 impl Workbench {
@@ -100,10 +92,11 @@ impl Workbench {
         let own = actions.map(|own| self.timeline_buttons(&own, None, Some(&bar), cx));
         let pin = self.head_tool(&bar, follow, icons.get(pin, glyph), tip, cx);
         let refresh = self.head_tool(&bar, refresh, redo, "Refresh Timeline", cx);
+        let filter = self.timeline_filter_button(&bar, cx);
         let more = self.timeline_overflow(&bar, cx);
         (own.into_iter().map(IntoElement::into_any_element))
             .chain(
-                [pin, refresh, more]
+                [pin, refresh, filter, more]
                     .into_iter()
                     .flatten()
                     .map(|s| s.into_any_element()),
@@ -124,7 +117,10 @@ impl Workbench {
             uniform_list(
                 ("history", state.version),
                 count,
-                cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                cx.processor(move |app, range: std::ops::Range<usize>, w, cx| {
+                    if range.end == count {
+                        cx.defer_here(w, |app, _, cx| app.timeline_end_shown(cx));
+                    }
                     let now = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .unwrap_or_default()
@@ -152,27 +148,20 @@ impl Workbench {
             .text_color(rgb(colors.dim));
         let status = if state.more() {
             status
-                .named(Role::Link, "Load More")
-                .child("Load More")
+                .named(Role::Link, "Load more")
+                .child("Load more")
                 .text_color(rgb(colors.link))
                 .cursor_pointer()
                 .hover(|s| s.hovered(colors))
                 .on_click(cx.listener(|app, _, _, cx| app.refresh_timeline(true, cx)))
-        } else if state.loading() || state.reads_history() {
-            status.child("Loading…")
-        } else if state.label().is_none() {
-            status.child("The active editor cannot provide timeline information.")
+        } else if count > 0 {
+            status.child("Loading...")
         } else {
-            let local = self.history_available(local_history::CREATE);
             let text = div().flex_1().min_w_0().whitespace_normal();
             status
                 .h_auto()
                 .py(px(3.))
-                .child(text.child(if local && !state.workspace() {
-                    "Local History will track recent changes as you save them unless the file has been excluded or is too large."
-                } else {
-                    "No timeline information was provided."
-                }))
+                .child(text.child(self.timeline_message()))
         };
         [list, Some(status.into_any_element())]
     }
@@ -262,11 +251,16 @@ impl Workbench {
         let selected = state.selection.contains(index);
         let at = selected && state.selection.focus == Some(index);
         let bar = self.row_buttons("timeline", at.then_some(&state.focus), &(title, &tooltip));
+        let when = age(now, entry.timestamp(), false);
+        // Rows with the same age say it once, and again with the mouse.
+        let above = index.checked_sub(1).and_then(|above| state.rows.get(above));
+        let same = above.is_some_and(|above| age(now, above.timestamp(), false) == when);
         let line = list_row(index, selected, colors)
+            .group("timeline-line")
             .says(roles::words([
                 title.as_str(),
                 detail,
-                &age(now, entry.timestamp()),
+                &age(now, entry.timestamp(), true),
             ]))
             .follows(state.selection.focus == Some(index), self)
             .pl(px(12.))
@@ -290,7 +284,10 @@ impl Workbench {
                     .flex_shrink_0()
                     .text_size(px(11.))
                     .text_color(rgb(colors.dim))
-                    .child(age(now, entry.timestamp())),
+                    .when(same && !selected, |s| {
+                        s.invisible().group_hover("timeline-line", |s| s.visible())
+                    })
+                    .child(when),
             )
             .map(|row| match entry {
                 Row::Provider(item) => {
@@ -324,11 +321,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn timeline_age_handles_clock_skew_and_date_boundaries() {
-        assert_eq!(age(100, 101), "now");
-        assert_eq!(age(60_000, 0), "1m");
-        assert_eq!(age(5_400_000, 0), "1h");
-        assert_eq!(age(86_400_000, 0), "1d");
-        assert_eq!(age(31_536_000_000, 0), "1y");
+    fn timeline_ages_are_those_of_vs_code() {
+        assert_eq!(age(100, 101, false), "now");
+        assert_eq!(age(34_600, 0, true), "35 seconds");
+        assert_eq!(age(60_000, 0, false), "1 min");
+        assert_eq!(age(5_400_000, 0, false), "2 hrs");
+        assert_eq!(age(0, 86_400_000, true), "in 1 day");
     }
 }

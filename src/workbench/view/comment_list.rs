@@ -34,7 +34,7 @@ impl Workbench {
             if self.settings.get("comments.useRelativeTime", "") == false {
                 blame::local_date(time)
             } else {
-                blame::age(jiff::Timestamp::now().as_second(), time)
+                ages::from_now(jiff::Timestamp::now().as_second(), time, true, true)
             },
         )
     }

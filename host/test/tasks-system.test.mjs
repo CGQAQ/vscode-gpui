@@ -71,21 +71,25 @@ function invoke(h, name, ...args) {
 }
 
 test('task system platform, partial execution registration and provider when clauses gate the native task list', async t => {
-  const p = setup(t);
+  const p = setup(t), task = label => ({ tasks: [{ label, type: 'shell', command: 'unused' }] });
   writeFileSync(join(p.root, '.vscode/tasks.json'), JSON.stringify({
-    tasks: [{ label: 'fallback', type: 'shell', command: 'unused',
-      linux: { label: 'Linux' }, osx: { label: 'Mac' }, windows: { label: 'Windows' } }],
+    linux: task('Linux'), osx: task('Mac'), windows: task('Windows'),
   }));
   const h = await launch(t, p, p.dir);
   assert.equal((await h.next('menus')).palette['probe.shell'], 0xffffffff);
   const alternate = process.platform === 'darwin' ? ['linux', 'Linux'] : ['darwin', 'Mac'];
   assert.equal(await invoke(h, 'system', alternate[0]), 'ok');
-  assert.deepEqual(await invoke(h, 'tasks'), [alternate[1], 'probe']);
+  async function names() {
+    h.command('probe.tasks');
+    assert.match((await h.told()).text, /doesn't support global OS specific tasks/);
+    return h.message();
+  }
+  assert.deepEqual(await names(), [alternate[1], 'probe']);
   assert.equal(await invoke(h, 'disable'), 'ok');
   assert.equal((await h.next('menus')).palette['probe.shell'], 0);
-  assert.deepEqual(await invoke(h, 'tasks'), ['probe']);
+  assert.deepEqual(await names(), ['probe']);
   assert.equal(await invoke(h, 'dispose'), 'ok');
-  assert.deepEqual(await invoke(h, 'tasks'), []);
+  assert.deepEqual(await names(), []);
   await h.stop();
 });
 

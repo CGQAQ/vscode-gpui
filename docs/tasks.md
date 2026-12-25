@@ -118,7 +118,7 @@ Add this task to the `tasks` array in `.vscode/tasks.json` and set `"preLaunchTa
 
 The debugger waits for the initial compilation to finish. It keeps the watcher running during the session and stops it before the post-debug task. When you run the watcher on its own, use **Stop** to finish it.
 
-For another compiler, use a problem matcher with a `background` section. Set `beginsPattern` and `endsPattern` to regular expressions that identify the start and end of a build. Set `activeOnStart` to true if the first build starts without a message.
+For another compiler, use a problem matcher with a `background` section. Set `beginsPattern` and `endsPattern` to regular expressions that identify the start and end of a build. Set `activeOnStart` to true if the first build starts without a message. Such a matcher needs a `pattern` too. For a program that prints no problems, take any of the names, like `"pattern": "$gcc"`.
 
 ## Multiple folders
 
@@ -224,7 +224,7 @@ A folder with a `tsconfig.json` has tasks to build and to watch the project, [wi
 }
 ```
 
-Set `"problemMatcher": "$tsc"` on a TypeScript build task to populate **Problems** while the compiler runs. Built-ins also include `$gcc`, `$eslint-compact` and `$eslint-stylish`. Custom matchers support one regular expression or a sequence of up to 16 patterns, capture indices, ranges, severity, relative or absolute file paths and document filters.
+Set `"problemMatcher": "$tsc"` on a TypeScript build task to populate **Problems** while the compiler runs. Others are `$tsc-watch`, `$gcc`, `$msCompile`, `$lessCompile`, `$gulp-tsc`, `$jshint`, `$jshint-stylish`, `$eslint-compact`, `$eslint-stylish`, `$go` and those of extensions. A matcher of your own has one regular expression or a list of them, for output that needs several lines for one problem. It can start from another one: `{ "base": "$gcc", "fileLocation": ["relative", "${workspaceFolder}/build"] }`. If something is wrong with a matcher, a message says what, and the task runs without it.
 
 For a tool that prints a filename followed by several lines like `12:4 warning Unused variable`, use a repeating last pattern. Each match inherits the filename.
 
@@ -245,7 +245,9 @@ If a compiler prints only a filename or the end of a path, set `"fileLocation": 
 
 Use directory paths inside the workspace. The lookup skips symlinks, visits directories in the specified order and uses the first matching filename or path suffix. A miss keeps the original diagnostic path. Each watch build refreshes its index. A scan stops with a warning at 32,768 entries, 8 MiB of path text or two seconds.
 
-Running the task again clears its previous findings and leaves unrelated diagnostics intact. The panel accepts up to 8 matchers and 256 findings per run. It bounds retained output and regex evaluation time. Very long lines or bursts can be skipped.
+When the task runs again, its earlier problems stay until the new run is done. A file without problems then leaves the list. The problems of an extension stay, unless the `owner` of the matcher has the name of its list: then the task takes over the files that it reports.
+
+Lines with more than 4,096 characters and expressions that take too long are skipped.
 
 ## Quotes in arguments
 
@@ -271,7 +273,7 @@ Code GPUI adds the flag that runs a command: `-c`, `-Command` for PowerShell, or
 
 ## Coverage
 
-- Local JSONC tasks use version 2.0.0, including process and shell tasks, group selection, platform overrides, environment, working directory, shell choice and common workspace, environment and active-file variables. Shell command lines are evaluated by the configured shell. Process arguments are passed directly.
+- Local JSONC tasks use version 2.0.0, including process and shell tasks, group selection, environment, working directory, shell choice and common workspace, environment and active-file variables. A `windows`, `osx` or `linux` section in a task can change its command, arguments, options and `presentation`, but not its label or group. At the top of the file it can also have `tasks` of its own. Files of the version 0.1.0 are not read. Shell command lines are evaluated by the configured shell. Process arguments are passed directly.
 - The host uses the Code - OSS task APIs for provider activation, discovery, resolution, execution, task start and end, process start and end, and termination. It supports `ProcessExecution`, `ShellExecution` and `CustomExecution`. Custom executions use extension pseudoterminals. Each group has a separate plain-text log with up to 2,000 lines and 1 MiB of text. The panel retains up to 16 finished runs. High-volume output may be truncated.
 - `promptOnClose` has no effect. A window [asks about running terminals](terminal.md) in any case. The desktop PTY combines stdout and stderr. A standalone host without a desktop terminal uses separate output pipes and closed stdin.
 - Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host, but gets the variables that extensions [add to shells](terminal.md#choose-the-shell-and-its-environment). Contributed profiles, links in extension terminals and environment collections are supported. Collections are not kept after the host ends, so an extension has to set them each time it starts. Extensions can split a terminal beside a parent terminal or the active pane.

@@ -122,35 +122,6 @@ fn parse_stash(record: &str) -> Option<Stash> {
     })
 }
 
-/// How long ago something was. The long form is for places with more room.
-pub(in crate::workbench) fn age(now: i64, time: i64, long: bool) -> String {
-    let seconds = now - time;
-    if (-30..30).contains(&seconds) {
-        return "now".into();
-    }
-    let (count, short_word, long_word) = match seconds.abs() {
-        n @ 0..60 => (n, "sec", "second"),
-        n @ 60..3600 => (n / 60, "min", "minute"),
-        n @ 3600..86400 => (n / 3600, "hr", "hour"),
-        n @ 86400..604800 => (n / 86400, "day", "day"),
-        n @ 604800..2592000 => (n / 604800, "wk", "week"),
-        n @ 2592000..31536000 => (n / 2592000, "mo", "month"),
-        n => (n / 31536000, "yr", "year"),
-    };
-    let future = seconds < 0;
-    let word = if long && !future {
-        long_word
-    } else {
-        short_word
-    };
-    let text = format!("{count} {word}{}", if count == 1 { "" } else { "s" });
-    match (future, long) {
-        (true, _) => format!("in {text}"),
-        (_, true) => format!("{text} ago"),
-        _ => text,
-    }
-}
-
 impl Ref {
     /// Only the name of the branch that a remote starts with.
     pub fn is_remote_head(&self) -> bool {
@@ -394,40 +365,6 @@ mod tests {
 
     fn file(root: &Path) -> String {
         fs::read_to_string(root.join("file")).unwrap()
-    }
-
-    #[test]
-    fn ages_have_words_that_fit() {
-        let day = 86400;
-        let long = |seconds: i64| age(100_000_000, 100_000_000 - seconds, true);
-        let short = |seconds: i64| age(100_000_000, 100_000_000 - seconds, false);
-        assert_eq!((long(29), short(-29)), ("now".into(), "now".into()));
-        assert_eq!(long(30), "30 seconds ago");
-        assert_eq!(
-            (long(60), short(60)),
-            ("1 minute ago".into(), "1 min".into())
-        );
-        assert_eq!(
-            (long(7200), short(7200)),
-            ("2 hours ago".into(), "2 hrs".into())
-        );
-        assert_eq!(
-            (long(day), short(3 * day)),
-            ("1 day ago".into(), "3 days".into())
-        );
-        assert_eq!(
-            (long(8 * day), short(15 * day)),
-            ("1 week ago".into(), "2 wks".into())
-        );
-        assert_eq!(
-            (long(61 * day), short(31 * day)),
-            ("2 months ago".into(), "1 mo".into())
-        );
-        assert_eq!(
-            (long(400 * day), short(800 * day)),
-            ("1 year ago".into(), "2 yrs".into())
-        );
-        assert_eq!(long(-120), "in 2 mins");
     }
 
     #[test]

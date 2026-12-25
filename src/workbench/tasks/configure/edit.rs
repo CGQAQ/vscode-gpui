@@ -13,7 +13,6 @@ const PLATFORM: &str = "linux";
 
 pub(super) struct Entry {
     at: usize,
-    group_owner: usize,
     pub label: String,
     pub kind: String,
     pub group: Option<String>,
@@ -61,22 +60,19 @@ impl<'a> File<'a> {
         let plain = &file.plain;
         if let Some(r) = field(plain, config, "version")? {
             ensure!(
-                serde_json::from_slice::<String>(&plain[r])? == "2.0.0",
-                "Expected tasks version 2.0.0"
+                serde_json::from_slice::<String>(&plain[r])? != "0.1.0",
+                "Tasks of the version 0.1.0 are ignored. Use the version 2.0.0"
             );
         }
-        let mut options = field(plain, config, "runOptions")?;
+        // Tasks that are only for one system come after the others, if at all.
         let mut list = field(plain, config, "tasks")?;
-        if let Some(platform) = field(plain, config, PLATFORM)? {
-            list = field(plain, platform.start, "tasks")?.or(list);
-            options = field(plain, platform.start, "runOptions")?.or(options);
+        if list.is_none()
+            && let Some(platform) = field(plain, config, PLATFORM)?
+        {
+            list = field(plain, platform.start, "tasks")?;
         }
         let Some(list) = list else { return Ok(file) };
         ensure!(plain[list.start] == b'[', "Expected a tasks array");
-        let defaults = options
-            .map(|r| serde_json::from_slice::<Value>(&plain[r]))
-            .transpose()?
-            .unwrap_or_default();
         file.array = Some(list.start);
         let mut at = skip(plain, list.start + 1);
         while at < list.end - 1 {
@@ -86,26 +82,17 @@ impl<'a> File<'a> {
             );
             let stop = end(plain, at)?;
             let task = serde_json::from_slice::<Value>(&plain[at..stop])?;
-            let platform = field(plain, at, PLATFORM)?;
-            let get = |key: &str| task[PLATFORM].get(key).unwrap_or(&task[key]);
-            let kind = get("type").as_str().unwrap_or("shell");
+            // For one system, only what runs can be different.
+            let kind = task["type"].as_str().unwrap_or("shell");
             let label = ["label", "task", "script"]
                 .into_iter()
-                .filter_map(|key| get(key).as_str())
+                .filter_map(|key| task[key].as_str())
                 .find(|s| !s.is_empty())
                 .unwrap_or(kind);
-            let group_owner = if let Some(r) = platform
-                && field(plain, r.start, "group")?.is_some()
-            {
-                r.start
-            } else {
-                at
-            };
-            let group = get("group");
-            field(plain, group_owner, "group")?;
+            let group = &task["group"];
+            field(plain, at, "group")?;
             file.entries.push(Entry {
                 at,
-                group_owner,
                 label: label.to_string(),
                 kind: kind.to_string(),
                 group: group
@@ -113,9 +100,10 @@ impl<'a> File<'a> {
                     .or_else(|| group["kind"].as_str())
                     .map(str::to_owned),
                 default: group["isDefault"] == true,
-                hidden: get("hide") == true,
-                folder_open: get("runOptions").get("runOn").unwrap_or(&defaults["runOn"])
-                    == "folderOpen",
+                hidden: task["hide"] == true,
+                folder_open: task["runOptions"]["runOn"]
+                    .as_str()
+                    .is_some_and(|on| on.eq_ignore_ascii_case("folderOpen")),
             });
             at = skip(plain, stop);
             if plain[at] == b',' {
@@ -173,7 +161,7 @@ impl<'a> File<'a> {
     }
 
     fn set_group(&self, entry: &Entry, kind: &str, on: bool, edits: &mut Vec<Edit>) -> Result<()> {
-        let owner = entry.group_owner;
+        let owner = entry.at;
         let value = format!(r#"{{ "kind": "{kind}", "isDefault": {on} }}"#);
         let Some(span) = field(&self.plain, owner, "group")? else {
             edits.push(self.insert(owner, format!(r#""group": {value}"#)));
@@ -315,12 +303,12 @@ mod tests {
     }
 
     #[test]
-    fn effective_platform_tasks_preserve_other_platforms_and_count_utf16_columns() {
+    fn a_system_only_changes_what_runs_and_columns_count_utf16() {
         let raw = format!(
-            r#"{{"tasks":[{{"label":"☀️"}}],"{PLATFORM}":{{"tasks":[/*😀*/{{"label":"base","group":"test","{PLATFORM}":{{"label":"local","group":"build"}}}}]}}}}"#
+            r#"{{"{PLATFORM}":{{"tasks":[/*😀*/{{"label":"base","group":"test","{PLATFORM}":{{"label":"local","group":"build"}}}}]}}}}"#
         );
         let file = File::parse(&raw, false).unwrap();
-        assert_eq!(file.entries[0].label, "local");
+        assert_eq!(file.entries[0].label, "base");
         let expected = raw
             .split_once(r#"{"label":"base"#)
             .unwrap()
@@ -336,12 +324,12 @@ mod tests {
         );
         let text = file.change(Some("build"), Some(0), None).unwrap();
         let data = jsonc(&text).unwrap();
-        assert_eq!(data["tasks"][0]["label"], "☀️");
-        assert_eq!(data[PLATFORM]["tasks"][0]["group"], "test");
-        assert_eq!(
-            data[PLATFORM]["tasks"][0][PLATFORM]["group"]["isDefault"],
-            true
-        );
+        let task = &data[PLATFORM]["tasks"][0];
+        assert_eq!(task["group"], json!({"kind":"build","isDefault":true}));
+        assert_eq!(task[PLATFORM]["group"], "build");
+        let both =
+            format!(r#"{{"tasks":[{{"label":"☀️"}}],"{PLATFORM}":{{"tasks":[{{"label":"x"}}]}}}}"#);
+        assert_eq!(File::parse(&both, false).unwrap().entries[0].label, "☀️");
     }
 
     #[test]

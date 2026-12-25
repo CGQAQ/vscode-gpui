@@ -2856,6 +2856,7 @@ impl Workbench {
             .on_action(cx.listener(Self::account_action))
             .on_action(cx.listener(Self::button_action))
             .on_action(cx.listener(Self::new_tab_action))
+            .on_action(cx.listener(Self::toggle_source))
             .capture_any_mouse_down(cx.listener(|app, event: &MouseDownEvent, _, cx| {
                 app.hover_pressed(event.position, cx);
                 app.menu_alt_used();

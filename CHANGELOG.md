@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.653.0
+
+Tasks, Problems and the Timeline were compared with VS Code's own code and tests, and follow it now.
+
+Problem matchers follow all rules of VS Code: `base`, `applyTo`, `fileLocation` with `autoDetect` and `search`, `severity`, lists of patterns that repeat, and `background` with `activeOnStart`. `$msCompile`, `$lessCompile`, `$gulp-tsc`, `$jshint`, `$jshint-stylish` and `$go` are new. A message says what is wrong with a matcher, and the task runs without it.
+
+The problems of a task stay in the list until its next run is done. An extension that needs long to list its tasks holds up no other one. `windows`, `osx` and `linux` in `tasks.json` change what runs and how its terminal looks, but not the label or the group of a task.
+
+The filter of Problems finds letters that aren't next to each other, and names of files and folders without wildcards. Outline gives a problem to the symbol that it reaches into.
+
+**Filter Timeline** chooses the sources of the Timeline. Its rows come in the order of time, and older ones come by themselves at the end of the list. Ages are written in the same way everywhere, such as `3 hrs`.
+
 ## 0.652.0
 
 The app can read and write the files of a folder on another computer. It speaks to the server that VS Code runs there, and an extension finds the computer. Explorer, editors and saving work with such files, and a file that somebody else has changed is never replaced without a question.
