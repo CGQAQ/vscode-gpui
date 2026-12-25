@@ -489,7 +489,10 @@ fn tab_on_a_blank_line_goes_to_the_indentation_of_its_block() {
 fn backspace_goes_back_one_indentation_stop() {
     let run = |indent: Indent, before: &str| {
         let (text, ranges) = parse(before);
-        with(PLAIN, indent, &text, |model, _, _| back(model, &ranges)).map(|change| {
+        with(PLAIN, indent, &text, |model, _, _| {
+            back(model, &text, &ranges)
+        })
+        .map(|change| {
             let (text, ranges) = change.apply(&text);
             mark(&text, &ranges)
         })
@@ -503,7 +506,11 @@ fn backspace_goes_back_one_indentation_stop() {
     assert_eq!(four("    |a\n     |b").as_deref(), Some("|a\n    |b"));
     assert_eq!(four("|  a"), None);
     assert_eq!(four("a  |"), None);
-    assert_eq!(four("    |a\nb|"), None);
+    // Each cursor for itself.
+    assert_eq!(four("    |a\nbc|").as_deref(), Some("|a\nb|"));
+    assert_eq!(four("  |a\n|  b\n‹c›d").as_deref(), Some("|a|  b\n|d"));
+    assert_eq!(four("  |  |").as_deref(), Some("||"));
+    assert_eq!(four("a |\n‹    ›b"), None);
     let mixed = Indent {
         indent_size: Some(2),
         ..indent(false, 8)

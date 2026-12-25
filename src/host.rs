@@ -76,16 +76,21 @@ pub struct ClosingPair {
     pub open: String,
     pub close: String,
     pub not_in: String,
+    /// What the line up to the cursor must look like, with flags.
+    pub before: Option<[String; 2]>,
 }
 
 impl From<Vec<String>> for ClosingPair {
     fn from(parts: Vec<String>) -> Self {
         let mut parts = parts.into_iter();
         let mut next = || parts.next().unwrap_or_default();
+        let (open, close, not_in) = (next(), next(), next());
+        let before = [next(), next()];
         Self {
-            open: next(),
-            close: next(),
-            not_in: next(),
+            open,
+            close,
+            not_in,
+            before: Some(before).filter(|[source, _]| !source.is_empty()),
         }
     }
 }

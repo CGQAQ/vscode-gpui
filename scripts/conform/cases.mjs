@@ -8,6 +8,7 @@ const ids = {
   SortLinesCommand: c => c.descending ? 'editor.action.sortLinesDescending' : 'editor.action.sortLinesAscending',
   BlockCommentCommand: () => 'editor.action.blockComment',
   LineCommentCommand: c => ['editor.action.commentLine', 'editor.action.addCommentLine', 'editor.action.removeCommentLine'][c._type],
+  ShiftCommand: c => c._opts.isUnshift ? 'outdent' : 'editor.action.indentLines',
   MoveCaretCommand: c => c._isMovingLeft ? 'editor.action.moveCarretLeftAction' : 'editor.action.moveCarretRightAction',
   IndentationToSpacesCommand: () => 'editor.action.indentationToSpaces',
   IndentationToTabsCommand: () => 'editor.action.indentationToTabs',
@@ -16,6 +17,7 @@ const settings = (own, c) => {
   const set = {};
   if (own._insertSpace === false) set['editor.comments.insertSpace'] = false;
   if ('_autoIndent' in own) set['editor.autoIndent'] = ['none', 'keep', 'brackets', 'advanced', 'full'][own._autoIndent];
+  if (own._opts?.useTabStops === false) set['editor.useTabStops'] = false;
   if (own._ignoreEmptyLines === false) set['editor.comments.ignoreEmptyLines'] = false;
   return set;
 };
@@ -38,6 +40,8 @@ for (const file of files) for (const c of JSON.parse(readFileSync(file))) {
     else if (s.run) add(s, { run: s.run, args: s.args });
     else if (s.edit && ids[cls]) {
       Object.assign(options, settings(s.own));
+      const o = s.own._opts;
+      if (o) c.tabs = { size: o.tabSize, indent: o.indentSize, spaces: o.insertSpaces };
       add(s, { run: ids[cls](s.own) });
     } else if (s.edit || s.model) {
       if (s.model === 'updateOptions' && steps.length) { why = 'model options'; break; }
@@ -47,6 +51,7 @@ for (const file of files) for (const c of JSON.parse(readFileSync(file))) {
     if (!s.to) { why = s.error; break; }
     before = s.to;
   }
+  if (steps.length > 300) { why = 'too long'; steps.length = 0; }
   if (why) left[why] = (left[why] ?? 0) + 1;
   if (steps.length) list.push({ name: c.file.split('/').at(-1).replace('.test.ts', '') + ': ' + c.name, language: c.language, rules: c.rules, tabs: c.tabs, options, text: c.text, steps });
 }

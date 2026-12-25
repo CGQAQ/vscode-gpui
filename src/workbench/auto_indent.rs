@@ -3,6 +3,7 @@
 //! rules, the way Code OSS's "editor.autoIndent" strategies do.
 pub(super) mod blank;
 mod follow;
+mod left;
 mod model;
 pub(super) mod pairs;
 mod rules;
@@ -473,8 +474,8 @@ impl Workbench {
         editor.focus_handle(cx).is_focused(w) && self.enter(editor, w, cx)
     }
 
-    /// Backspace between two brackets and in the indentation of lines. False
-    /// leaves it to the editor.
+    /// Backspace between two brackets, in the indentation of lines and behind
+    /// letters with several parts. False leaves it to the editor.
     pub(super) fn backspace(
         &mut self,
         editor: &Entity<EditorState>,
@@ -487,16 +488,40 @@ impl Workbench {
             apply(editor, edits::delete(pairs), w, cx);
             return true;
         }
-        let enabled = |app: &Self, target: &Target| {
-            app.settings.at(
-                target.path.as_deref(),
-                "editor.useTabStops",
-                &target.language,
-            ) != false
+        if let Some(change) = self.back_to_stops(editor, cx) {
+            apply(editor, change, w, cx);
+            return true;
+        }
+        let state = editor.read(cx);
+        if !state.is_editable() || state.is_composing() {
+            return false;
+        }
+        let Some(parts) = left::parts(&state.value(), &carets) else {
+            return false;
         };
-        self.at_carets(editor, w, cx, enabled, |model, _, ranges| {
-            back(model, ranges)
-        })
+        apply(editor, edits::delete(parts), w, cx);
+        true
+    }
+
+    /// Backspace, if a cursor is in the indentation of its line.
+    fn back_to_stops(&self, editor: &Entity<EditorState>, cx: &App) -> Option<Change> {
+        let state = editor.read(cx);
+        if !state.is_editable() || state.is_composing() {
+            return None;
+        }
+        let ranges = state.selections();
+        ranges.iter().find(|(range, _)| range.is_empty())?;
+        let target = self.typing_target(editor)?;
+        let path = target.path.as_deref();
+        if self
+            .settings
+            .at(path, "editor.useTabStops", &target.language)
+            == false
+        {
+            return None;
+        }
+        let text = state.value();
+        self.with_model(&target, &text, |model, _, _| back(model, &text, &ranges))
     }
 
     /// Delete at the end of a line, if the next one gives up its indentation
@@ -537,38 +562,6 @@ impl Workbench {
             })
         });
         apply(editor, edits::delete(deleted.collect()), w, cx);
-        true
-    }
-
-    fn at_carets(
-        &mut self,
-        editor: &Entity<EditorState>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-        enabled: impl FnOnce(&Self, &Target) -> bool,
-        change: impl FnOnce(&Model, Strategy, &Ranges) -> Option<Change>,
-    ) -> bool {
-        let state = editor.read(cx);
-        let ranges = state.selections();
-        if !state.is_editable()
-            || state.is_composing()
-            || ranges.iter().any(|(range, _)| !range.is_empty())
-        {
-            return false;
-        }
-        let Some(target) = self
-            .typing_target(editor)
-            .filter(|target| enabled(self, target))
-        else {
-            return false;
-        };
-        let text = state.value();
-        let Some(change) = self.with_model(&target, &text, |model, strategy, _| {
-            change(model, strategy, &ranges)
-        }) else {
-            return false;
-        };
-        apply(editor, change, w, cx);
         true
     }
 
@@ -826,19 +819,18 @@ impl Workbench {
     }
 }
 
-/// Backspace at carets that are all in the indentation of their line.
-fn back(model: &Model, ranges: &Ranges) -> Option<Change> {
-    let breaks = ranges
-        .iter()
-        .map(|(range, _)| {
-            Some(Break {
-                range: model.backspace(range.start)?,
-                text: String::new(),
-                caret: 0,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(join(breaks, false))
+/// Backspace at cursors of which some are in the indentation of their line.
+/// Each of the others deletes what it always does.
+fn back(model: &Model, text: &str, ranges: &Ranges) -> Option<Change> {
+    let stops = ranges.iter().map(|(range, _)| {
+        let stop = range.is_empty().then(|| model.backspace(range.start));
+        stop.flatten()
+    });
+    let stops: Vec<_> = stops.collect();
+    stops.iter().find(|stop| stop.is_some())?;
+    let parts = ranges.iter().zip(stops);
+    let parts = parts.map(|((range, _), stop)| stop.unwrap_or_else(|| left::part(text, range)));
+    Some(edits::delete(parts.collect()))
 }
 
 /// What Delete removes at the end of a line: the line break and the indentation

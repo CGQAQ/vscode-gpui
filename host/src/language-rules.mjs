@@ -24,17 +24,22 @@ export function pattern(value) {
   return kept ? [source, kept] : source;
 }
 
-const pair = value => {
+// Some extensions only want something in front of a selection.
+const around = value => {
   const [open, close] = Array.isArray(value) ? value : [value?.open, value?.close];
-  return short(open) && short(close) && open && close ? [open, close] : undefined;
+  return short(open) && short(close) && open ? [open, close] : undefined;
+};
+const pair = value => {
+  const both = around(value);
+  return both?.[1] ? both : undefined;
 };
 
 function closing(value) {
-  const item = pair(value);
-  // A pair that depends on earlier text is left out rather than closed always.
-  if (!item || value.beforeText) return;
-  const contexts = (list(value.notIn, 8) ?? []).filter(name => ['string', 'comment'].includes(name));
-  return contexts.length ? [...item, contexts.join(' ')] : item;
+  const item = pair(value), before = value?.beforeText && pattern(value.beforeText);
+  // Without its condition, a pair would close always.
+  if (!item || value.beforeText && !before) return;
+  const contexts = (list(value.notIn, 8) ?? []).filter(name => ['string', 'comment'].includes(name)).join(' ');
+  return before ? [...item, contexts].concat(before) : contexts ? [...item, contexts] : item;
 }
 
 function indentation(value) {
@@ -67,8 +72,11 @@ export function languageRules(data) {
   const result = {};
   const support = data?.__characterPairSupport;
   const set = (key, value) => { if (value) result[key] = value; };
-  set('pairs', list(data?.autoClosingPairs ?? support?.autoClosingPairs)?.map(closing).filter(Boolean));
-  set('surround', list(data?.surroundingPairs)?.map(pair).filter(Boolean));
+  // The older way to say that a comment for the documentation closes itself.
+  const comment = data?.__electricCharacterSupport?.docComment;
+  const pairs = list(data?.autoClosingPairs ?? support?.autoClosingPairs);
+  set('pairs', (comment ? [...pairs ?? [], comment] : pairs)?.map(closing).filter(Boolean));
+  set('surround', list(data?.surroundingPairs)?.map(around).filter(Boolean));
   set('colored', list(data?.colorizedBracketPairs, 64)?.map(pair).filter(Boolean));
   if (short(data?.autoCloseBefore)) result.before = data.autoCloseBefore;
   set('indent', indentation(data?.indentationRules));

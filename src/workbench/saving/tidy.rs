@@ -267,6 +267,20 @@ mod tests {
         assert_eq!(trimmed("a |  | \n"), "a   \n");
     }
 
+    /// From the unit test of Code - OSS.
+    #[test]
+    fn several_cursors_hold_what_is_before_the_last_of_them() {
+        assert_eq!(trimmed("|t|e|xt   "), "text");
+        assert_eq!(trimmed("|text|   "), "text");
+        assert_eq!(trimmed("|text| |  "), "text ");
+        let text =
+            "some text\t|\nsome more text\n\t|  \n|even more text  \n|and some |mixed\t   \t";
+        let kept = "some text\t\nsome more text\n\t\neven more text\nand some mixed";
+        assert_eq!(trimmed(text), kept);
+        let text = text.replace('|', "");
+        assert_eq!(trimmed(&text), kept.replace("\t", ""));
+    }
+
     #[test]
     fn spaces_in_a_string_stay() {
         let text = "x = `a  \nb`  \n";

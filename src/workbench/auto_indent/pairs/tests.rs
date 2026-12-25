@@ -54,6 +54,19 @@ fn typed_with(
     mark(&text, &carets)
 }
 
+#[test]
+fn a_pair_can_depend_on_the_line_before_it() {
+    let mut languages = Languages::default();
+    let pairs = json!({"pairs": [["begin", "end", "", "^\\s*BEGIN$", "i"], ["(", ")"]]});
+    languages.change("own".into(), serde_json::from_value(pairs).unwrap());
+    let rules = languages.get("own");
+    let typed = |before, typed| typed_with(&rules, "own", &[], before, typed);
+    assert_eq!(typed("x\n  begi|", 'n'), "x\n  begin|end");
+    assert_eq!(typed("x begi|", 'n'), "x begin|");
+    assert_eq!(typed("begi|\nx begi|", 'n'), "begin|\nx begin|");
+    assert_eq!(typed("x |", '('), "x (|)");
+}
+
 fn typed(language: &str, before: &str, typed: char) -> String {
     let rules = Languages::default().get(language);
     typed_with(&rules, language, &[], before, typed)

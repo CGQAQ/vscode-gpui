@@ -27,12 +27,19 @@ test('a configuration becomes compact rules and drops what cannot be followed', 
   assert.deepEqual(languageRules({ colorizedBracketPairs: [] }), { colored: [] });
 });
 
+test('older and unusual rules are followed as in VS Code', () => {
+  assert.deepEqual(languageRules({
+    __electricCharacterSupport: { docComment: { open: '/**', close: ' */' } },
+    autoClosingPairs: [{ open: '{', close: '}' }], surroundingPairs: [['<', ''], { open: '«', close: '' }, { open: '(', close: ')' }, ['', '>']],
+  }), { pairs: [['{', '}'], ['/**', ' */']], surround: [['<', ''], ['«', ''], ['(', ')']] });
+});
+
 test('native receives declared rules at startup and later ones by key', async t => {
   const h = await launch(t, project(t), resolve('test/language-rules-fixture'));
   const languageId = 'gpui-rules';
   const declared = {
     brackets: [['begin', 'end'], ['<<', '>>']],
-    pairs: [['(', ')'], ['<<', '>>', 'string comment']],
+    pairs: [['(', ')'], ['<<', '>>', 'string comment'], ['!', '!', '', 'x']],
     surround: [['*', '*'], ['(', ')']],
     before: ') ',
     indent: { increase: '^.*\\bopen$', decrease: ['^\\s*CLOSE\\b', 'i'] },

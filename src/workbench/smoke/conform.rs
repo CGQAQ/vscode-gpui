@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const LINES: &str = include_str!("conform/lines.json");
 const SMART: &str = include_str!("conform/smart.json");
+const TYPING: &str = include_str!("conform/typing.json");
 /// Cases that end in another way here, with the reason.
 const KNOWN: &str = include_str!("conform/differences.json");
 
@@ -173,6 +174,12 @@ fn run(app: &mut Workbench, id: &str, args: &Value, w: &mut Window, cx: &mut Con
     if id == "type" {
         let text = args["text"].as_str().or_else(|| args[0].as_str());
         type_in(app, text.unwrap_or_default(), w, cx);
+    } else if let Some(key) = match id {
+        "jumpToNextSnippetPlaceholder" => Some("tab"),
+        "jumpToPrevSnippetPlaceholder" => Some("shift-tab"),
+        _ => None,
+    } {
+        app.snippet_key(&gpui::Keystroke::parse(key).unwrap(), w, cx);
     } else if id == "editor.action.selectToBracket" && args["selectBrackets"] == false {
         let options = line_commands::Options {
             exclude_brackets: true,
@@ -276,7 +283,7 @@ pub(super) async fn exercise(
             .collect(),
         // Expand Selection asks the extension host as soon as there is one,
         // and that only knows the settings in files.
-        None => [SMART, LINES].map(String::from).into(),
+        None => [SMART, LINES, TYPING].map(String::from).into(),
     };
     let mut counts = BTreeMap::<String, (usize, usize)>::new();
     let mut differences = vec![];
@@ -337,7 +344,7 @@ pub(super) async fn exercise(
                     let editor = doc.editor.clone();
                     // Nothing to undo is left of the case before.
                     editor.update(cx, |state, cx| {
-                        state.set_value(case.text.clone(), w, cx);
+                        state.set_value(case.text.replace("\r\n", "\n"), w, cx);
                         cx.emit(InputEvent::Change);
                     });
                     app.sync_brackets(w, cx);
@@ -345,7 +352,13 @@ pub(super) async fn exercise(
                 .unwrap();
             let mut text = case.text.replace("\r\n", "\n");
             let mut at = vec![[0; 4]];
+            let fields = case.steps.iter().any(|step| step.run.contains("nippet"));
+            let mut strayed = false;
             for step in &case.steps {
+                if strayed && matches!(step.run.as_str(), "undo" | "redo") {
+                    // There is something else to undo.
+                    break;
+                }
                 let start = step.text.as_ref().unwrap_or(&text).replace("\r\n", "\n");
                 let result = step.result(&start);
                 let from = step.from.as_ref().unwrap_or(&at);
@@ -354,6 +367,10 @@ pub(super) async fn exercise(
                     // No editor here can be like that.
                     text = result;
                     at.clone_from(&step.at);
+                    if fields {
+                        // Nor can it go on from there.
+                        break;
+                    }
                     continue;
                 }
                 view.downgrade()
@@ -364,7 +381,11 @@ pub(super) async fn exercise(
                             let editor = app.tabs[app.active].doc().unwrap().editor.clone();
                             editor.update(cx, |state, cx| state.replace_all(start, w, cx));
                         }
-                        if step.from.is_some() || now != text || sorted(&places) != sorted(from) {
+                        if step.from.is_some()
+                            || step.text.is_some()
+                            || now != text
+                            || sorted(&places) != sorted(from)
+                        {
                             place(app, from, &step.run, w, cx);
                         }
                     })
@@ -375,8 +396,14 @@ pub(super) async fn exercise(
                         run(app, &step.run, &step.args, w, cx);
                     })
                     .unwrap();
-                if has_words && sorted(&before.1) != sorted(&step.at) {
-                    for _ in 0..40 {
+                let changes = sorted(&before.1) != sorted(&step.at) || result != before.0;
+                let is_snippet = step.run == "editor.action.insertSnippet";
+                if changes && (has_words || is_snippet) {
+                    let is_ready = view.read_with(cx, |app, _| {
+                        app.developer.marks.has(developer::startup::READY)
+                    });
+                    // The first snippet starts the extension host.
+                    for _ in 0..if is_ready { 40 } else { 1000 } {
                         if view.read_with(cx, state) != before {
                             break;
                         }
@@ -391,8 +418,10 @@ pub(super) async fn exercise(
                 count.0 += 1;
                 let is = |to: &str, at: &Places| now == to && is_same(cursors, &places, at);
                 let or = step.or.as_ref();
-                if is(&text, &at) || or.is_some_and(|or| is(&or.text, &or.at)) {
+                let is_usual = is(&text, &at);
+                if is_usual || or.is_some_and(|or| is(&or.text, &or.at)) {
                     count.1 += 1;
+                    strayed = !is_usual;
                     continue;
                 }
                 let difference = format!(
@@ -405,6 +434,10 @@ pub(super) async fn exercise(
                     shown(&now, &places),
                 );
                 differences.push((case.name.clone(), difference));
+                if fields {
+                    // They are other ones now.
+                    break;
+                }
             }
         }
     }

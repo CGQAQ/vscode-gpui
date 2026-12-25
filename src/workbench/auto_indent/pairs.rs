@@ -1,6 +1,7 @@
 //! Brackets and quotes that close themselves at every cursor. The rules are
 //! those of the cursor operations in VS Code.
 use super::*;
+use crate::pattern::Pattern;
 use document::Tracked;
 use gpui::{App, EntityId, EntityInputHandler, Global, WeakEntity};
 use gpui_kit::component::input::Rope;
@@ -311,7 +312,9 @@ impl Pairing<'_> {
                 let is_there = |(range, _): &(Range<usize>, bool)| {
                     range.is_empty() && text[..range.start].ends_with(head)
                 };
-                !pair.close.is_empty() && carets.iter().all(is_there)
+                !pair.close.is_empty()
+                    && carets.iter().all(is_there)
+                    && fits_line(pair, text, carets, typed)
             })
         };
         let longest = |pair: &&host::ClosingPair| pair.open.len();
@@ -376,7 +379,7 @@ impl Pairing<'_> {
             ALWAYS => true,
             "beforeWhitespace" => matches!(next, ' ' | '\t'),
             _ => match &self.rules.before {
-                Some(before) => next.is_whitespace() || before.contains(next),
+                Some(before) => before.contains(next),
                 None => {
                     next.is_whitespace()
                         || CLOSE_BEFORE.contains(next)
@@ -385,6 +388,20 @@ impl Pairing<'_> {
             },
         }
     }
+}
+
+/// Whether the lines up to every cursor have what the pair needs there.
+fn fits_line(pair: &host::ClosingPair, text: &str, carets: &Ranges, typed: char) -> bool {
+    let Some([source, flags]) = &pair.before else {
+        return true;
+    };
+    let Some(pattern) = Pattern::new(source, flags) else {
+        return false;
+    };
+    carets.iter().all(|(range, _)| {
+        let start = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
+        pattern.test(&format!("{}{typed}", &text[start..range.start]))
+    })
 }
 
 impl Workbench {
@@ -487,9 +504,13 @@ impl Workbench {
             return false;
         };
         let carets = if open > typed.len() {
-            // Undoing once keeps an opening like "/**".
+            // Undoing once keeps an opening like "/**". One like "begin" can
+            // change the indentation of its line.
+            let before = document::Before::editor(editor.read(cx));
             editor.update(cx, |state, cx| state.set_selections(carets, cx));
             insert(editor, typed, "", w, cx);
+            let opened = editor.read(cx).value();
+            self.after_typing(editor, &before, &opened, c, w, cx);
             insert(editor, "", &close, w, cx)
         } else {
             insert(editor, typed, &close, w, cx)

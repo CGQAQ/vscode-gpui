@@ -1,1 +1,12 @@
-{}
+{
+  "cursor: Editor Controller - Backspace removes whitespaces with tab size": "The steps to undo belong to the editor of GPUI, which has more of them here: each Backspace over a tab stop is one.",
+  "cursor: Editor Controller - Bug 9121: Auto indent + undo + redo is funky": "The steps to undo belong to the editor of GPUI, which has more of them here: each Backspace over a tab stop is one.",
+  "cursor: Editor Controller - Cursor - issue #140195: Cursor up/down makes progress": "Text that is only drawn between the letters doesn't move the cursor here.",
+  "cursor: Editor Controller - Cursor - issue #144041: Cursor up/down works": "Text that is only drawn between the letters doesn't move the cursor here.",
+  "cursor: Editor Controller - PR #5423: Auto indent + undo + redo is funky": "The steps to undo belong to the editor of GPUI, which has more of them here: each Backspace over a tab stop is one.",
+  "cursor: Editor Controller - autoClosingPairs - quote": "The test has no colors, so VS Code doesn't know there that the quote is in a comment.",
+  "cursor: Editor Controller - issue #338693: undo after multi-character autoclose with auto-indentation first removes only the auto-closed characters": "The steps to undo belong to the editor of GPUI, which has more of them here: a new indentation is one.",
+  "cursor: Editor Controller - issue #47733: Undo mangles unicode characters": "The steps to undo belong to the editor of GPUI, which has more of them here: a typed character replaces the selection, and the text around it comes after that.",
+  "cursor: Editor Controller - removeAutoWhitespace on: removes only whitespace the cursor added 2": "A language that says nothing about its brackets has the usual three here, so Tab indents behind one.",
+  "cursor: Undo stops - issue #93585: Undo multi cursor edit corrupts document": "The steps to undo belong to the editor of GPUI, which has more of them here: the character that replaces a selection is one."
+}

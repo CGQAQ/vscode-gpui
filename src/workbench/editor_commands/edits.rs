@@ -87,7 +87,7 @@ pub(in crate::workbench) fn line(text: &str, at: usize) -> Range<usize> {
     start..end
 }
 
-fn previous(text: &str, at: usize) -> usize {
+pub(in crate::workbench) fn previous(text: &str, at: usize) -> usize {
     GraphemeCursor::new(at, text.len(), true)
         .prev_boundary(text, 0)
         .ok()

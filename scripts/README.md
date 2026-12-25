@@ -115,6 +115,14 @@ node scripts/desktop-checks.mjs --probe CONFORM --verbose
 
 [differences.json](../src/workbench/smoke/conform/differences.json) lists the cases that end in another way here, with the reason. The check fails if any other case does, and also if one of these agrees: take it out of the list then. Run `node scripts/conform.mjs` again after an update of Code - OSS.
 
+With the name of a group, it writes only that one:
+
+| Group | What it has |
+| --- | --- |
+| `lines` | Lines, words, comments, brackets and several cursors |
+| `smart` | **Expand Selection** and **Shrink Selection** |
+| `typing` | Typing, deleting, cursor keys and undo |
+
 The script can also make up texts, cursors and commands. The kinds are `lines`, `words`, `cursors`, `comments`, `brackets`, `smart` and `indents`. The check then only counts what agrees and writes the differences to `conform.txt` in the temporary folder.
 
 ```sh

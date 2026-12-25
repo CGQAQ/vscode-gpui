@@ -52,6 +52,8 @@ Enter, Tab and **Insert Line Below** can leave a line with nothing but indentati
 
 Type an opening bracket, a quote or the start of a comment to add its other half at every cursor. Type the closing character to move over it, or press Backspace between the two to delete both. The editor remembers which ones it added until your cursor leaves them.
 
+Backspace takes one part from a letter that has several, such as a vowel in Thai, and the last person from an emoji of a family. Delete removes all of it.
+
 | Setting | Values | Effect |
 | --- | --- | --- |
 | `editor.autoClosingBrackets`, `editor.autoClosingQuotes`, `editor.autoClosingComments` | `languageDefined`, `beforeWhitespace`, `always`, `never` | When typing one half of a pair adds the other |
@@ -65,6 +67,8 @@ Type an opening bracket, a quote or the start of a comment to add its other half
 | `editor.trimWhitespaceOnDelete` | `false`, `true` | Whether Delete at the end of a line also removes the indentation of the next line |
 
 All cursors get the other half, or none of them does. In front of a word or in a string, you see only what you type. These rules also cover untitled files, separate windows and notebook cells.
+
+Undo takes back typed text word by word, each with the space in front of it.
 
 This differs from VS Code in two ways.
 

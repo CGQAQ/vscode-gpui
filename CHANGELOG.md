@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.639.0
+
+**Backspace** takes one part from a letter that has several, such as a vowel in Thai, and the last person from an emoji of a family. With several cursors in an indentation, each one goes back to a tab stop by itself.
+
+**Undo** takes back typed text word by word.
+
+`$` typed over a selection in JavaScript and TypeScript goes in front of it.
+
+An opening word such as `begin` can change the indentation of its line and get its closing word at the same time.
+
+Languages of extensions can close a pair only after certain text on the line (`beforeText`), close documentation comments (`docComment`), and surround a selection with text that is only in front of it. Automatic closing uses the characters that the language lists in `autoCloseBefore`.
+
+The check with VS Code's own unit tests knows 335 more cases, for typing, deleting, moving the cursor and Undo. Where Code GPUI differs, a list says why.
+
 ## 0.638.0
 
 **The menus have the entries of VS Code.** A program compared every entry of the menu bar and of the context menus of Explorer, Open Editors, tabs, editor groups and texts with VS Code: its place, its title, when it shows, when it works and its check mark. The app takes these menus from one table now.

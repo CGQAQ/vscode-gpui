@@ -18,6 +18,8 @@ const groups = {
     'multicursor/test/browser/multicursor', 'indentation/test/browser/indentation',
     'bracketMatching/test/browser/bracketMatching',
   ].map(name => `editor/contrib/${name}.test.ts`),
+  typing: ['browser/controller/cursor', 'browser/controller/cursorMoveCommand', 'browser/commands/shiftCommand']
+    .map(name => `editor/test/${name}.test.ts`),
   // Its test only says how many characters are selected.
   smart: [],
 };

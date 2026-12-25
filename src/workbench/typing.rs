@@ -22,6 +22,34 @@ pub(super) struct Typing {
     overrides: HashSet<String>,
     pub overtype: bool,
     composing: Option<Composing>,
+    spaces: Spaces,
+}
+
+/// Undo stops at words: before the first space after a word, and before the
+/// next word after several spaces.
+#[derive(Default)]
+struct Spaces {
+    /// The editor with its length and caret after the last typed text.
+    last: Option<(EntityId, usize, usize)>,
+    /// How many spaces were typed there without a break.
+    count: usize,
+}
+
+impl Spaces {
+    /// Whether one undo should not take back this text together with the text
+    /// before it.
+    fn stops(&mut self, typed: &str, at: (EntityId, usize, usize)) -> bool {
+        if self.last != Some(at) {
+            self.count = usize::from(typed == " ");
+            return false;
+        }
+        let before = std::mem::take(&mut self.count);
+        if typed == " " {
+            self.count = before + 1;
+            return before == 0;
+        }
+        before > 1
+    }
 }
 
 impl Typing {
@@ -273,6 +301,26 @@ pub(super) fn interceptor(
 }
 
 impl Interceptor {
+    fn place(&self, cx: &App) -> (EntityId, usize, usize) {
+        let state = self.editor.read(cx);
+        let ranges = state.selections();
+        let caret = ranges.first().map_or(0, |(range, _)| range.end);
+        (self.editor.entity_id(), state.text().len(), caret)
+    }
+
+    /// End what one undo takes back, if this text begins something new.
+    fn stop_undo(&self, typed: &str, cx: &mut App) {
+        let at = self.place(cx);
+        let owner = &self.owner;
+        let stops = owner.update(cx, |app, _| app.typing.spaces.stops(typed, at));
+        if stops.unwrap_or(false) {
+            // The editor begins a new step after every selection.
+            self.editor.update(cx, |state, cx| {
+                state.set_selections(state.selections(), cx);
+            });
+        }
+    }
+
     fn is_read(&self, cx: &App) -> bool {
         self.owner
             .read_with(cx, |app, _| app.is_read(&self.editor, "type"))
@@ -340,6 +388,23 @@ impl Interceptor {
             .unwrap_or(false)
     }
 
+    /// Insert a text the way the platform wants it.
+    fn insert(&mut self, range: Option<Range<usize>>, text: &str, w: &mut Window, cx: &mut App) {
+        if self.is_special(text, cx) {
+            let composed = self.end_preview(w, cx).is_some();
+            if (composed || range.is_none()) && self.take(text, w, cx) {
+                return;
+            }
+            let range = range.filter(|_| !composed);
+            return self.inner.replace_text_in_range(range, text, w, cx);
+        }
+        if range.is_none() {
+            // The text goes to every cursor, like any other.
+            self.end_preview(w, cx);
+        }
+        self.inner.replace_text_in_range(range, text, w, cx);
+    }
+
     fn send(&self, commands: Commands, cx: &mut App) -> bool {
         self.owner
             .update(cx, |app, cx| {
@@ -365,21 +430,18 @@ impl InputHandler for Interceptor {
                 .map(|selection| selection.range);
             let replaced = range.clone().filter(|range| Some(range) != caret.as_ref());
             let caret = caret.map_or(0, |range| range.end);
-            if self.send(commands(text, caret, replaced, composed), cx) {
-                return;
+            if !self.send(commands(text, caret, replaced, composed), cx) {
+                self.inner.replace_text_in_range(range, text, w, cx);
             }
-        } else if self.is_special(text, cx) {
-            let composed = self.end_preview(w, cx).is_some();
-            if (composed || range.is_none()) && self.take(text, w, cx) {
-                return;
-            }
-            let range = range.filter(|_| !composed);
-            return self.inner.replace_text_in_range(range, text, w, cx);
-        } else if range.is_none() {
-            // The text goes to every cursor, like any other.
-            self.end_preview(w, cx);
+            return;
         }
-        self.inner.replace_text_in_range(range, text, w, cx);
+        let is_plain = range.is_none() && self.inner.marked_text_range(w, cx).is_none();
+        if is_plain {
+            self.stop_undo(text, cx);
+        }
+        self.insert(range, text, w, cx);
+        let at = is_plain.then(|| self.place(cx));
+        let _ = (self.owner).update(cx, |app, _| app.typing.spaces.last = at);
     }
 
     fn replace_and_mark_text_in_range(
@@ -533,6 +595,35 @@ pub(super) fn layer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn undo_stops_at_words() {
+        let id = EntityId::from(1);
+        let stops = |typed: &str| {
+            let mut spaces = Spaces::default();
+            let mut at = (id, 10, 4);
+            let mut parts = vec![String::new()];
+            for c in typed.chars() {
+                let c = c.to_string();
+                if spaces.stops(&c, at) {
+                    parts.push(String::new());
+                }
+                parts.last_mut().unwrap().push_str(&c);
+                at = (id, at.1 + 1, at.2 + 1);
+                spaces.last = Some(at);
+            }
+            parts
+        };
+        assert_eq!(stops("ab cd ef"), ["ab", " cd", " ef"]);
+        assert_eq!(stops("ab  cd"), ["ab", "  ", "cd"]);
+        assert_eq!(stops(" a"), [" a"]);
+        // The editor stops by itself where the cursor went somewhere else.
+        let mut spaces = Spaces::default();
+        assert!(!spaces.stops("a", (id, 10, 4)));
+        spaces.last = Some((id, 11, 5));
+        assert!(!spaces.stops(" ", (id, 11, 2)));
+        assert!(!spaces.stops(" ", (id, 12, 3)));
+    }
 
     #[test]
     fn typed_text_becomes_the_commands_of_code_oss() {

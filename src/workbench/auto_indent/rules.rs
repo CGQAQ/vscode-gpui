@@ -105,6 +105,7 @@ impl<'a> Layers<'a> {
             open: open.into(),
             close: close.into(),
             not_in: not_in.into(),
+            before: None,
         };
         if self.0.or(self.1).is_none() {
             // Nobody described this language, so expect ordinary brackets.

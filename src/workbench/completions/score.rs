@@ -86,10 +86,11 @@ fn separator(c: char) -> bool {
             | ']'
             | '{'
             | '}'
-    ) || emoji(c)
+    ) || is_emoji(c)
 }
 
-fn emoji(c: char) -> bool {
+/// Most of the emoji, as in VS Code.
+pub(in crate::workbench) fn is_emoji(c: char) -> bool {
     matches!(
         u32::from(c),
         0x1F1E6..=0x1F1FF
