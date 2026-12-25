@@ -8,9 +8,13 @@ pub mod link;
 
 use anyhow::{Result, bail};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
-use serde::de::DeserializeOwned;
+use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer, de::DeserializeOwned};
 use serde_json::Value;
-use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{MAIN_SEPARATOR, Path, PathBuf},
+    sync::RwLock,
+};
 
 pub const SCHEME: &str = "vscode-remote";
 const MARK: &str = "\0vscode-remote:";
@@ -140,6 +144,36 @@ pub fn legible(text: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// What the extension that knows a computer calls it, such as `SSH: box`.
+static NAMES: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
+
+pub fn call(authority: &str, name: &str) {
+    let mut names = NAMES.write().unwrap_or_else(|lock| lock.into_inner());
+    match name == authority {
+        true => names.remove(&authority.to_lowercase()),
+        false => names.insert(authority.to_lowercase(), name.into()),
+    };
+}
+
+/// The name that its extension has for another computer.
+pub fn called(authority: &str) -> Option<String> {
+    let names = NAMES.read().unwrap_or_else(|lock| lock.into_inner());
+    names.get(&authority.to_lowercase()).cloned()
+}
+
+/// The name of another computer, as people read it.
+pub fn place(authority: &str) -> String {
+    called(authority).unwrap_or_else(|| authority.into())
+}
+
+/// A path together with its computer, where both can be mistaken.
+pub fn full_label(path: &Path) -> String {
+    match authority(path) {
+        Some(authority) => format!("{} [{}]", label(path), place(authority)),
+        None => label(path),
+    }
+}
+
 /// The last part of a path, or the name of the computer.
 pub fn name(path: &Path) -> String {
     let there = there(path).unwrap_or_default();
@@ -183,6 +217,55 @@ pub fn to_host(value: &mut Value) {
             fields.values_mut().for_each(to_host);
         }
         _ => {}
+    }
+}
+
+/// How files of the app keep a path. One on another computer has its address
+/// there.
+pub mod written {
+    use super::*;
+
+    fn text(path: &Path) -> PathBuf {
+        uri(path).map_or_else(|| path.to_owned(), Into::into)
+    }
+
+    fn found(path: PathBuf) -> PathBuf {
+        path.to_str().and_then(parse).unwrap_or(path)
+    }
+
+    pub fn serialize<S: Serializer>(path: &Path, to: S) -> Result<S::Ok, S::Error> {
+        text(path).serialize(to)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<PathBuf, D::Error> {
+        PathBuf::deserialize(from).map(found)
+    }
+
+    pub mod maybe {
+        use super::*;
+
+        pub fn serialize<S: Serializer>(path: &Option<PathBuf>, to: S) -> Result<S::Ok, S::Error> {
+            path.as_deref().map(text).serialize(to)
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            from: D,
+        ) -> Result<Option<PathBuf>, D::Error> {
+            Ok(Option::deserialize(from)?.map(found))
+        }
+    }
+
+    pub mod list {
+        use super::*;
+
+        pub fn serialize<S: Serializer>(paths: &[PathBuf], to: S) -> Result<S::Ok, S::Error> {
+            to.collect_seq(paths.iter().map(|path| text(path)))
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<PathBuf>, D::Error> {
+            let paths = Vec::deserialize(from)?;
+            Ok(paths.into_iter().map(found).collect())
+        }
     }
 }
 
@@ -346,6 +429,32 @@ mod tests {
             "{shown}"
         );
         assert_eq!(legible("Could not open a.txt."), "Could not open a.txt.");
+    }
+
+    #[test]
+    fn files_of_the_app_keep_addresses() {
+        #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+        struct Kept(
+            #[serde(with = "written")] PathBuf,
+            #[serde(with = "written::maybe")] Option<PathBuf>,
+            #[serde(with = "written::list")] Vec<PathBuf>,
+        );
+        let kept = Kept(at("/a b"), Some("c".into()), vec![at("/"), "d".into()]);
+        let text = serde_json::to_string(&kept).unwrap();
+        assert_eq!(
+            text,
+            r#"["vscode-remote://ssh%2Bbox/a%20b","c",["vscode-remote://ssh%2Bbox/","d"]]"#
+        );
+        assert_eq!(serde_json::from_str::<Kept>(&text).unwrap(), kept);
+    }
+
+    #[test]
+    fn a_computer_gets_the_name_from_its_extension() {
+        let file = path("test+Named", "/a").unwrap();
+        assert_eq!(full_label(&file), "/a [test+Named]");
+        call("test+named", "Test: Named");
+        assert_eq!(full_label(&file), "/a [Test: Named]");
+        assert_eq!(full_label(Path::new("a")), "a");
     }
 
     #[test]

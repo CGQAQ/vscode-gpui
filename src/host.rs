@@ -751,10 +751,22 @@ pub struct Menus {
     /// What extensions add to "New File…".
     #[serde(default)]
     pub create: Vec<MenuEntry>,
+    /// What extensions can do with other computers.
+    #[serde(default)]
+    pub remote: Vec<RemoteEntry>,
     pub bindings: Vec<Binding>,
     /// What the conditions of the user's own shortcuts mean.
     #[serde(default)]
     pub rules: std::collections::HashMap<String, Answer>,
+}
+
+/// A command in the menu of the status bar for other computers.
+#[derive(Debug, Deserialize)]
+pub struct RemoteEntry {
+    pub id: String,
+    pub title: String,
+    pub category: Option<String>,
+    pub visible: u32,
 }
 
 /// Menus of extensions inside those of the menu bar.
@@ -782,6 +794,8 @@ pub struct WindowRequest {
     #[serde(default)]
     pub files: Vec<PathBuf>,
     pub place: Option<String>,
+    /// The other computer that a new window is connected to.
+    pub authority: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1886,6 +1900,10 @@ pub struct EditorType {
 pub enum Event {
     /// Where the server of another computer listens.
     Authority(remote::Resolved),
+    /// What to call it.
+    AuthorityName {
+        name: String,
+    },
     BrowserTab(BrowserRequest),
     Power(power::Request),
     /// One for each folder of the workspace, or one without a folder.

@@ -18,6 +18,9 @@ pub(super) struct Saved {
     /// Names a window without a folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     empty: Option<String>,
+    /// The other computer that such a window is connected to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     entry: Option<recent::Entry>,
     #[serde(default, deserialize_with = "Placement::read")]
@@ -51,6 +54,7 @@ impl Saved {
     fn new(project: &workspace::Project, placement: Option<Placement>, drafts: bool) -> Self {
         Self {
             empty: project.window.clone(),
+            at: project.place.clone(),
             entry: recent::Entry::project(project),
             placement,
             drafts,
@@ -112,7 +116,10 @@ impl Saved {
     /// Nothing when the folder no longer exists.
     pub fn project(&self) -> Option<workspace::Project> {
         match (&self.empty, &self.entry) {
-            (Some(id), _) => Some(workspace::Project::empty(id.clone())),
+            (Some(id), _) => match &self.at {
+                Some(place) => workspace::Project::empty_at(id.clone(), place),
+                None => Some(workspace::Project::empty(id.clone())),
+            },
             (None, Some(entry)) => workspace::Project::open(entry.paths().to_vec()).ok(),
             (None, None) => None,
         }

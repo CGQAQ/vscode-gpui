@@ -74,6 +74,8 @@ pub(super) enum Picker {
     /// Choose files and folders without the dialog of the system.
     Path(Box<file_dialogs::simple::Dialog>),
     NewFile(new_file::Menu),
+    /// The menu for other computers.
+    Remote(distant::menu::Menu),
     /// Browser tabs, or the pages that were open.
     Browser(Box<browsers::list::Menu>),
     Views(Vec<quick_access::views::View>),
@@ -158,6 +160,7 @@ impl Picker {
             Self::Lookalikes(_) => lookalikes::Menu::TITLE,
             Self::Snooze(menu) => menu.prompt(),
             Self::Zoom(_) => "Select zoom level",
+            Self::Remote(_) => "Select an option to open a Remote Window",
             Self::Pdf(_) => media::search::Menu::TITLE,
             Self::ReportTarget(_) => developer::report::Menu::TITLE,
             Self::Metered(_) => metered::Menu::TITLE,
@@ -462,6 +465,7 @@ impl Workbench {
             Picker::Lookalikes(menu) => menu.choices(add),
             Picker::Snooze(menu) => menu.choices(add),
             Picker::Zoom(menu) => menu.choices(add),
+            Picker::Remote(menu) => menu.choices(add),
             Picker::ReportTarget(menu) => menu.choices(add),
             Picker::Metered(menu) => menu.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
@@ -819,6 +823,13 @@ impl Workbench {
                 choice.group = menu.group(choice.index).map(Into::into);
             }
         }
+        if let Picker::Remote(menu) = picker
+            && query.is_empty()
+        {
+            for choice in &mut list {
+                choice.group = menu.group(choice.index).map(Into::into);
+            }
+        }
         if let Picker::LocalHistory(menu) = picker {
             for choice in &mut list {
                 choice.glyph = menu.glyph();
@@ -1154,6 +1165,11 @@ impl Workbench {
             }
             Picker::Snooze(menu) => menu.submit(item, &query, self, window, cx),
             Picker::Zoom(menu) => menu.submit(item, cx),
+            Picker::Remote(menu) => {
+                if let Some(id) = item.and_then(|ix| menu.id(ix)) {
+                    self.choose_remote(id, window, cx);
+                }
+            }
             // Its rows keep the list open.
             Picker::Pdf(_) => {}
             Picker::Metered(_) => {

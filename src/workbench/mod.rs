@@ -151,6 +151,7 @@ pub(crate) use crumbs::PICK as PICK_CRUMBS;
 pub(crate) use details::find::keys as details_find_keys;
 pub(crate) use diff::commands::key_context as diff_key_context;
 pub(crate) use diff::many::commands::key_context as multi_diff_key_context;
+pub(crate) use distant::menu::SHOW as SHOW_REMOTE_MENU;
 pub(crate) use editor_walk::LAST as LAST_IN_GROUP;
 pub(crate) use gallery::trust::{approve as trust_publishers, review as review_publishers};
 pub use notebook::bind as bind_notebook_keys;
@@ -6890,6 +6891,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (help::LICENSE, "Help: View License", ""),
     (windows::NEW, "File: New Window", "cmd-shift-n"),
     (windows::CLOSE_FOLDER, "File: Close Folder", "cmd-k f"),
+    (windows::CLOSE_REMOTE, "Remote: Close Remote Connection", ""),
+    (distant::menu::SHOW, "Remote: Show Remote Menu", "cmd-alt-o"),
+    (distant::menu::RETRY, "Remote: Retry Connection", ""),
     (windows::CLOSE, "File: Close Window", "cmd-shift-w"),
     (windows::CLOSE_OTHERS, "File: Close Other Windows", ""),
     (
@@ -8004,6 +8008,8 @@ impl Workbench {
             id if repl::handles(id) => self.console_command(id, window, cx),
             id if id.starts_with("debug.") => self.debug_action(&id[6..], window, cx),
             id if windows::handles(id) => self.windows_command(id, window, cx),
+            distant::menu::SHOW => self.show_remote_menu(window, cx),
+            distant::menu::RETRY => self.connect_again(window, cx),
             id if window_focus::handles(id) => self.focus_window(id, window, cx),
             "more" => self
                 .title_items(0., 0, window, cx)

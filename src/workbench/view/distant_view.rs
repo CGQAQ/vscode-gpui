@@ -1,8 +1,62 @@
 //! What a window with a folder of another computer says in place of the views
 //! that would use this one.
 use super::*;
+use crate::remote;
+
+/// Where a window is, at the left end of its status bar.
+pub(super) struct PlaceNote {
+    pub text: String,
+    pub tip: String,
+    pub busy: bool,
+    pub lost: bool,
+}
+
+/// How long a name can be there.
+const LONGEST: usize = 40;
 
 impl Workbench {
+    pub(super) fn place_note(&self) -> Option<PlaceNote> {
+        use distant::Reach;
+        let name = remote::place(self.authority()?);
+        let short = match name.chars().count() > LONGEST {
+            true => name.chars().take(LONGEST).chain(['…']).collect(),
+            false => name.clone(),
+        };
+        let reach = self.distant.reach();
+        let (text, tip) = match reach {
+            Reach::Opening => ("Opening Remote...".into(), "Opening Remote...".into()),
+            Reach::Here => (short, format!("Editing on {name}")),
+            Reach::Again => (format!("Reconnecting to {short}..."), String::new()),
+            Reach::Lost => (format!("Disconnected from {short}"), String::new()),
+        };
+        Some(PlaceNote {
+            tip: if tip.is_empty() { text.clone() } else { tip },
+            text,
+            busy: matches!(reach, Reach::Opening | Reach::Again),
+            lost: reach == Reach::Lost,
+        })
+    }
+
+    /// Explorer, as long as nothing of the folder has come.
+    pub(super) fn way_note(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let reach = self.distant.reach();
+        let note = self.place_note()?;
+        if reach == distant::Reach::Here || !self.workspace.rows().is_empty() {
+            return None;
+        }
+        let retry = (reach == distant::Reach::Lost)
+            .then(|| button(distant::menu::RETRY, "Retry", cx).w_full());
+        Some(
+            col()
+                .mx(px(14.))
+                .my(px(8.))
+                .gap(px(10.))
+                .text_size(px(12.))
+                .child(note.text)
+                .children(retry),
+        )
+    }
+
     /// The title of a view that has to wait for a later version.
     pub(super) fn waits_there(&self, side: Sidebar) -> Option<&'static str> {
         self.authority()?;

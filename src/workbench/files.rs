@@ -1087,6 +1087,18 @@ impl Workbench {
         self.save_with(ix, None, Disk::Written(saved), window, cx)
     }
 
+    /// The same for a file of another name.
+    pub(super) fn saved_as_there(
+        &mut self,
+        ix: usize,
+        path: PathBuf,
+        saved: document::FileContents,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        self.save_with(ix, Some(path), Disk::Written(saved), window, cx)
+    }
+
     fn save_with(
         &mut self,
         ix: usize,
@@ -1335,12 +1347,16 @@ impl Workbench {
         let folder = folder.map_or_else(|| self.file_folder(), Path::to_owned);
         let ask = Ask::new(Kind::Save, folder)
             .title("Save As")
-            .name(&doc.title);
+            .name(&doc.title)
+            .there();
         let prompt = self.ask_path(ask, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             if let Some(path) = prompt.await {
                 let _ = this.update_here(cx, |this, window, cx| {
                     if let Some(ix) = this.editor_index(&editor) {
+                        if crate::remote::is(&path) {
+                            return this.save_as_there(ix, path, reason, window, cx);
+                        }
                         match this.save(ix, Some(path), window, cx) {
                             Err(e) => this.message("error", e.to_string(), cx),
                             Ok(()) if reason != saving::Reason::Raw => {
@@ -1401,6 +1417,7 @@ impl Workbench {
                 _ => None,
             },
             types,
+            there: matches!(kind, "open" | "folder"),
             ..Ask::new(if files { Kind::File } else { Kind::Folder }, folder).title(title)
         };
         let pick = self.ask_paths(ask, window, cx);

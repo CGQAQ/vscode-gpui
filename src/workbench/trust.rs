@@ -275,19 +275,24 @@ impl Workbench {
             self.trust.mark(marker);
             self.judge(cx)
         });
-        if self.authority().is_some() {
-            return;
-        }
         let preferences = windows::preferences(cx);
         // `--disable-workspace-trust` does the same for one start.
         if preferences[settings::ENABLED] == false || crate::cli::session().trusts_all {
             self.trust.off = true;
-            self.trust.trusted = true;
+            self.hold_trusted(true);
             return;
         }
         let question = preferences[QUESTION].clone();
         let has_folder = self.workspace.project.window.is_none();
         match result {
+            Ok(said) if self.authority().is_some() => {
+                self.trust.kept = true;
+                self.hold_trusted(said == Some(true));
+                self.distant.asks_for_trust = match said {
+                    Some(said) => !said && question == "always" && has_folder,
+                    None => question != "never",
+                };
+            }
             Ok(Some(true)) => {
                 self.trust.trusted = true;
                 self.trust.kept = true;
@@ -390,18 +395,39 @@ impl Workbench {
         }
     }
 
+    /// Whether the user trusts this window, wherever its folder is.
+    pub(super) fn is_trusted(&self) -> bool {
+        self.trust.trusted || self.distant.trusted
+    }
+
+    /// Trust in another computer allows nothing here. So `trusted` stays off
+    /// in its window, and with it whatever would run on this computer.
+    fn hold_trusted(&mut self, trusted: bool) {
+        match self.authority().is_some() {
+            true => self.distant.trusted = trusted,
+            false => self.trust.trusted = trusted,
+        }
+    }
+
     pub(super) fn ask_for_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.trust.prompting || self.trust.trusted || self.folder_changes.pending {
+        if self.trust.prompting || self.is_trusted() || self.folder_changes.pending {
             return;
         }
         let folder = self.workspace.project.description();
+        let there = format!(
+            "{folder}\n\nThe extensions of this window hear your answer. Tasks, debugging, Git and the settings of the folder don't work on another computer yet, so trust doesn't turn them on.\n\nChange this later with Manage Workspace Trust."
+        );
         let detail = format!(
             "{folder}\n\nTrust allows all extensions, tasks, debugging, Git and workspace settings. Extensions can run code as your user. Choose Restricted Mode to browse and edit files without running workspace code. Only extensions that say they support it run there.\n\nChange this later with Manage Workspace Trust."
         );
         let prompt = w.ask(
             PromptLevel::Warning,
             "Do you trust the authors of this workspace?",
-            Some(&detail),
+            Some(if self.authority().is_some() {
+                &there
+            } else {
+                &detail
+            }),
             &["Restricted Mode", "Trust Workspace"],
             cx,
         );
@@ -411,7 +437,7 @@ impl Workbench {
             let _ = this.update_here(cx, |app, w, cx| {
                 app.trust.prompting = false;
                 let Ok(index) = choice else { return };
-                if !app.trust.trusted {
+                if !app.is_trusted() {
                     app.set_trust(index == 1, w, cx);
                 }
             });
@@ -496,7 +522,7 @@ impl Workbench {
         if trusted {
             self.trust.kept = true;
         }
-        if trusted != self.trust.trusted && self.trust.kept && self.may_turn(trusted, cx) {
+        if trusted != self.is_trusted() && self.trust.kept && self.may_turn(trusted, cx) {
             self.turn_trust(trusted, w, cx);
         }
     }
@@ -523,7 +549,7 @@ impl Workbench {
     }
 
     pub(super) fn set_trust(&mut self, trusted: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if self.trust.off || self.is_distant("Workspace Trust", cx) || !self.may_turn(trusted, cx) {
+        if self.trust.off || !self.may_turn(trusted, cx) {
             return;
         }
         let project = &self.workspace.project;
@@ -551,13 +577,22 @@ impl Workbench {
         self.trust.kept = true;
         // The next window for one of these folders can depend on this one.
         self.review_all_trust(w, cx);
-        if self.trust.trusted != trusted {
+        if self.is_trusted() != trusted {
             self.turn_trust(trusted, w, cx);
         }
     }
 
     fn turn_trust(&mut self, trusted: bool, w: &mut Window, cx: &mut Context<Self>) {
-        self.trust.trusted = trusted;
+        self.hold_trusted(trusted);
+        if self.authority().is_some() {
+            // Another extension host would cut the connection.
+            self.trust.banner.now = false;
+            self.leave_banner(w, cx);
+            if trusted {
+                self.send(json!({"type": "trusted"}));
+            }
+            return cx.notify();
+        }
         if !trusted && self.trust.memory.outside {
             self.remember_trust(|memory| memory.outside = false, cx);
         }

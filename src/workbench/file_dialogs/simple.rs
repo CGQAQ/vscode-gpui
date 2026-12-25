@@ -1,11 +1,17 @@
 //! The list that stands in for the file dialog of the system. The path is
 //! typed, and the rows below complete it.
-use super::{Ask, Kind};
+use super::{
+    Ask, Kind,
+    computer::{Computer, parent},
+};
+use crate::disk;
 use std::{
     ops::Range,
-    path::{MAIN_SEPARATOR, Path, PathBuf},
+    path::{Path, PathBuf},
+    time::Instant,
 };
 
+#[derive(Clone)]
 pub(in crate::workbench) struct Row {
     pub name: String,
     pub path: PathBuf,
@@ -25,6 +31,7 @@ pub(in crate::workbench) enum Step {
     Done(PathBuf),
 }
 
+#[derive(Clone)]
 pub(in crate::workbench) struct Dialog {
     pub ask: Ask,
     pub rows: Vec<Row>,
@@ -34,7 +41,13 @@ pub(in crate::workbench) struct Dialog {
     pub error: Option<String>,
     /// Has to be confirmed before the path is used.
     pub question: Option<(PathBuf, String)>,
-    pub answer: Option<async_channel::Sender<PathBuf>>,
+    pub answer: Option<async_channel::Sender<Vec<PathBuf>>>,
+    pub on: Computer,
+    /// Questions to another computer that are on their way, and whether the
+    /// user has accepted the path meanwhile.
+    pub busy: Option<Instant>,
+    pub accepts: bool,
+    pub id: u64,
     folder: PathBuf,
     /// The name for the new file. It moves along to other folders.
     name: Option<String>,
@@ -44,68 +57,27 @@ pub(in crate::workbench) struct Dialog {
     bad: Option<String>,
 }
 
-fn separator(c: char) -> bool {
-    c == '/' || c == MAIN_SEPARATOR
-}
-
 fn starts_with(text: &str, start: &str) -> bool {
     let mut text = text.chars().flat_map(char::to_lowercase);
     let mut start = start.chars().flat_map(char::to_lowercase);
     start.all(|c| text.next() == Some(c))
 }
 
-/// Paths are shown with an upper case drive letter.
-fn display(path: &Path) -> String {
-    let mut text = path.to_string_lossy().into_owned();
-    if cfg!(windows) && text.as_bytes().get(1) == Some(&b':') {
-        text[..1].make_ascii_uppercase();
-    }
-    text
+/// These wait for an answer if the path is on another computer.
+fn exists(path: &Path) -> bool {
+    disk::metadata(path).is_ok()
 }
 
-/// The text of a folder ends with a separator.
-fn inside(folder: &Path) -> String {
-    let mut text = display(folder);
-    if !text.ends_with(separator) {
-        text.push(MAIN_SEPARATOR);
-    }
-    text
-}
-
-/// The folder and the name that are typed.
-fn split(text: &str) -> (PathBuf, &str) {
-    let at = text.rfind(separator).map_or(0, |at| at + 1);
-    (clean(Path::new(&text[..at])), &text[at..])
-}
-
-/// Follow `.` and `..`, which the path of a folder can't have.
-fn clean(path: &Path) -> PathBuf {
-    use std::path::Component;
-    let mut clean = PathBuf::new();
-    for part in path.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                clean.pop();
-            }
-            part => clean.push(part),
-        }
-    }
-    clean
-}
-
-fn same(one: &Path, other: &Path) -> bool {
-    match cfg!(windows) {
-        true => display(one).to_lowercase() == display(other).to_lowercase(),
-        false => one == other,
-    }
+fn is_dir(path: &Path) -> bool {
+    disk::metadata(path).is_ok_and(|meta| meta.folder)
 }
 
 impl Dialog {
-    pub fn new(ask: Ask, dots: bool) -> Self {
+    /// Nothing has been listed yet.
+    pub fn new(ask: Ask, on: Computer, dots: bool) -> Self {
         let folder = ask.folder.clone();
         let name = ask.name.clone();
-        let mut dialog = Self {
+        Self {
             ask,
             rows: vec![],
             active: None,
@@ -113,13 +85,19 @@ impl Dialog {
             error: None,
             question: None,
             answer: None,
-            folder: PathBuf::new(),
+            on,
+            busy: None,
+            accepts: false,
+            id: 0,
+            folder,
             name,
             shown: String::new(),
             bad: None,
-        };
-        dialog.list(folder);
-        dialog
+        }
+    }
+
+    pub fn open(&mut self) {
+        self.list(self.folder.clone());
     }
 
     fn save(&self) -> bool {
@@ -140,7 +118,7 @@ impl Dialog {
     }
 
     fn folder_field(&mut self) -> Field {
-        let mut text = inside(&self.folder);
+        let mut text = self.on.inside(&self.folder);
         let at = text.len();
         text.push_str(self.name.as_deref().unwrap_or_default());
         self.write(text, at..at)
@@ -154,15 +132,17 @@ impl Dialog {
     /// Show what is in a folder.
     fn list(&mut self, folder: PathBuf) {
         let files = self.ask.kind != Kind::Folder;
-        let mut rows: Vec<_> = std::fs::read_dir(&folder)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|entry| {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let path = entry.path();
-                let kind = entry.file_type().ok()?;
-                let folder = kind.is_dir() || (kind.is_symlink() && path.is_dir());
+        let items = disk::items_now(&folder);
+        if let (Err(error), Some(_)) = (&items, &self.on.authority) {
+            self.error = Some(error.to_string());
+        }
+        let mut rows: Vec<_> = (items.into_iter().flatten())
+            .filter_map(|item| {
+                let path = item.path;
+                let name = path.file_name()?.to_string_lossy().into_owned();
+                // Another computer says at once where a link leads.
+                let link = item.link && self.on.authority.is_none();
+                let folder = item.folder || (link && is_dir(&path));
                 let shown = folder || (files && self.wanted(&name));
                 (shown && (self.dots || !name.starts_with('.'))).then_some(Row {
                     name,
@@ -172,12 +152,12 @@ impl Dialog {
             })
             .collect();
         rows.sort_by_cached_key(|row| (!row.folder, row.name.to_lowercase()));
-        if let Some(parent) = folder.parent() {
+        if let Some(path) = parent(&folder) {
             rows.insert(
                 0,
                 Row {
                     name: "..".into(),
-                    path: parent.to_owned(),
+                    path,
                     folder: true,
                 },
             );
@@ -201,6 +181,12 @@ impl Dialog {
         self.list(self.folder.clone());
     }
 
+    /// Whether this text needs the rows of another folder.
+    pub fn leaves_folder(&self, text: &str) -> bool {
+        let folder = self.on.split(text).0;
+        text.contains('~') || folder.is_none_or(|folder| !self.on.same(&folder, &self.folder))
+    }
+
     /// Someone typed. The result replaces the text.
     pub fn typed(&mut self, text: &str) -> Option<Field> {
         if text == self.shown {
@@ -214,18 +200,19 @@ impl Dialog {
             .bad
             .as_deref()
             .is_some_and(|bad| starts_with(text, bad));
-        let home = std::env::home_dir().filter(|_| {
+        let on = self.on.clone();
+        let separator = |c| on.separates(c);
+        let home = self.on.home.clone().filter(|_| {
             text.starts_with('~') && (text.len() == 1 || text[1..].starts_with(separator))
                 || (bad && text.ends_with('~'))
         });
         if let Some(home) = home {
             let rest = text.strip_prefix('~').unwrap_or_default();
-            let rest = rest.trim_start_matches(separator);
-            let (folder, name) = split(rest);
-            let folder = home.join(folder);
-            if folder.is_dir() {
+            let whole = on.inside(&home) + rest.trim_start_matches(separator);
+            let (folder, name) = on.split(&whole);
+            if let Some(folder) = folder.filter(|folder| is_dir(folder)) {
                 self.list(folder);
-                let mut text = inside(&self.folder);
+                let mut text = on.inside(&self.folder);
                 text.push_str(if name.is_empty() {
                     self.name.as_deref().unwrap_or_default()
                 } else {
@@ -236,7 +223,7 @@ impl Dialog {
             }
             return None;
         }
-        if cfg!(windows) && text == "\\" {
+        if cfg!(windows) && on.authority.is_none() && text == "\\" {
             let root = self.folder.ancestors().last().map(Path::to_owned);
             self.list(root.unwrap_or_default());
             return Some(self.folder_field());
@@ -244,9 +231,10 @@ impl Dialog {
         if bad {
             return None;
         }
-        let (folder, name) = split(text);
-        if !same(&folder, &self.folder) {
-            if folder.is_absolute() && folder.is_dir() {
+        let (folder, name) = on.split(text);
+        let shows = |folder: &Path| (on.split(text).0).is_some_and(|it| on.same(&it, folder));
+        if !shows(&self.folder) {
+            if let Some(folder) = folder.filter(|folder| is_dir(folder)) {
                 self.list(folder);
             } else if name.is_empty() && !text.is_empty() {
                 self.error =
@@ -255,7 +243,7 @@ impl Dialog {
                 return None;
             }
         }
-        if !same(&split(text).0, &self.folder) || name.is_empty() || name == ".." {
+        if !shows(&self.folder) || name.is_empty() || name == ".." {
             return None;
         }
         let found = self
@@ -280,7 +268,7 @@ impl Dialog {
             ".." => "",
             name => name,
         };
-        let mut text = inside(&self.folder);
+        let mut text = self.on.inside(&self.folder);
         let at = text.len();
         text.push_str(name);
         self.error = None;
@@ -303,57 +291,60 @@ impl Dialog {
             }
             return self.check(path);
         }
-        let (folder, name) = split(text.trim_end());
-        if !folder.is_absolute() {
-            self.error = Some("Please enter a valid path.".into());
-            return Step::Stay(None);
-        }
-        let mut path = folder.join(name);
+        let (folder, name) = self.on.split(text.trim_end());
+        let mut name = name.to_owned();
         if self.save()
             && let Some(kind) = self.ask.types.first().filter(|kind| *kind != "*")
             && !name.is_empty()
-            && !self.wanted(name)
+            && !self.wanted(&name)
         {
-            path = folder.join(format!("{name}.{kind}"));
+            name = format!("{name}.{kind}");
         }
-        self.check(path)
+        let path = folder.and_then(|folder| self.on.join(&folder, &name));
+        match path {
+            Some(path) => self.check(path),
+            None => {
+                self.error = Some("Please enter a valid path.".into());
+                Step::Stay(None)
+            }
+        }
     }
 
     /// The path is good, or a message or a question says what isn't.
     fn check(&mut self, path: PathBuf) -> Step {
         let name = crate::document::name(&path);
-        let parent = path.parent().map(Path::to_owned).unwrap_or_default();
+        let parent = parent(&path).unwrap_or_default();
         let ask = |path: &Path, text: String| Some((path.to_owned(), text));
         let create = |name: String| {
             format!("The folder {name} does not exist. Would you like to create it?")
         };
         let valid = crate::workspace::operations::validate_name(&name).is_ok();
         if self.save() {
-            if path.is_dir() {
+            if is_dir(&path) {
                 self.error = Some("The folder already exists. Please use a new file name.".into());
-            } else if path.exists() {
+            } else if exists(&path) {
                 let text = format!("{name} already exists. Are you sure you want to overwrite it?");
                 self.question = ask(&path, text);
             } else if !valid {
                 self.error = Some("Please enter a valid file name.".into());
-            } else if !parent.exists() {
+            } else if !exists(&parent) {
                 let folder = crate::document::name(&parent);
                 self.question = ask(&path, create(folder));
-            } else if !parent.is_dir() {
+            } else if !is_dir(&parent) {
                 self.error = Some("Please enter a path that exists.".into());
             } else {
                 return Step::Done(path);
             }
-        } else if !path.exists() {
-            let above = path.ancestors().skip(1).find(|folder| folder.exists());
-            if self.ask.kind == Kind::Folder && valid && above.is_some_and(Path::is_dir) {
+        } else if !exists(&path) {
+            let above = path.ancestors().skip(1).find(|folder| exists(folder));
+            if self.ask.kind == Kind::Folder && valid && above.is_some_and(is_dir) {
                 self.question = ask(&path, create(name));
             } else {
                 self.error = Some("Please enter a path that exists.".into());
             }
-        } else if path.is_dir() && self.ask.kind == Kind::File {
+        } else if self.ask.kind == Kind::File && is_dir(&path) {
             self.error = Some("Please select a file.".into());
-        } else if !path.is_dir() && self.ask.kind == Kind::Folder {
+        } else if self.ask.kind == Kind::Folder && !is_dir(&path) {
             self.error = Some("Please select a folder.".into());
         } else {
             return Step::Done(path);
@@ -367,8 +358,8 @@ impl Dialog {
         } else {
             Some(path.as_path())
         };
-        if let Some(folder) = folder.filter(|folder| !folder.exists())
-            && let Err(error) = std::fs::create_dir_all(folder)
+        if let Some(folder) = folder.filter(|folder| !exists(folder))
+            && let Err(error) = disk::make_folders(folder)
         {
             self.error = Some(format!("Could not create folder: {error}"));
             return Step::Stay(None);
@@ -380,7 +371,7 @@ impl Dialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use std::{fs, path::MAIN_SEPARATOR};
 
     fn ask(kind: Kind, folder: &Path) -> Ask {
         Ask::new(kind, folder.to_owned())
@@ -398,6 +389,16 @@ mod tests {
         (scratch, root)
     }
 
+    fn opened(ask: Ask, dots: bool) -> Dialog {
+        let mut dialog = Dialog::new(ask, Computer::here(), dots);
+        dialog.open();
+        dialog
+    }
+
+    fn inside(folder: &Path) -> String {
+        Computer::here().inside(folder)
+    }
+
     fn names(dialog: &Dialog) -> String {
         let names = dialog.rows.iter().map(|row| row.name.as_str());
         names.collect::<Vec<_>>().join(" ")
@@ -406,7 +407,7 @@ mod tests {
     #[test]
     fn typing_goes_through_folders_and_finds_names() {
         let (_scratch, root) = scratch();
-        let mut dialog = Dialog::new(ask(Kind::File, &root), true);
+        let mut dialog = opened(ask(Kind::File, &root), true);
         assert_eq!(
             names(&dialog),
             ".. .git alpha beta .env apple.txt Banana.txt"
@@ -447,7 +448,7 @@ mod tests {
     #[test]
     fn arrows_complete_the_path_and_enter_opens_a_folder() {
         let (_scratch, root) = scratch();
-        let mut dialog = Dialog::new(ask(Kind::Folder, &root), false);
+        let mut dialog = opened(ask(Kind::Folder, &root), false);
         assert_eq!(names(&dialog), ".. alpha beta");
         let start = dialog.field(false).text;
         let field = dialog.moved(2).unwrap();
@@ -480,7 +481,7 @@ mod tests {
     #[test]
     fn a_new_file_keeps_its_name_and_asks_before_it_replaces_another() {
         let (_scratch, root) = scratch();
-        let mut dialog = Dialog::new(
+        let mut dialog = opened(
             Ask {
                 name: Some("notes.txt".into()),
                 ..ask(Kind::Save, &root)
@@ -537,7 +538,7 @@ mod tests {
             types: types.clone(),
             ..ask(kind, &root)
         };
-        let mut dialog = Dialog::new(types(Kind::Save), false);
+        let mut dialog = opened(types(Kind::Save), false);
         assert_eq!(names(&dialog), ".. alpha beta");
         let typed = format!("{}Demo", dialog.field(false).text);
         dialog.typed(&typed);
@@ -546,7 +547,7 @@ mod tests {
             Step::Done(root.join("Demo.code-workspace"))
         );
         fs::write(root.join("A.CODE-workspace"), "").unwrap();
-        let dialog = Dialog::new(types(Kind::File), false);
+        let dialog = opened(types(Kind::File), false);
         assert_eq!(names(&dialog), ".. alpha beta A.CODE-workspace");
     }
 }

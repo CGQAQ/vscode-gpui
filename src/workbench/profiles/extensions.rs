@@ -144,6 +144,29 @@ impl Workbench {
                 .map_or(true, |set| set != self.gallery.profile)
     }
 
+    /// The computer of a new folder is found by what the user has already.
+    fn bring_the_way(&mut self, workspace: &Path) {
+        let Some(authority) = self
+            .authority()
+            .filter(|_| self.gallery.profile.takes_all())
+        else {
+            return;
+        };
+        let dir = self.gallery.profile.checked_dir(workspace);
+        let found =
+            dir.and_then(|dir| crate::installed::reaching::bring(&dir, workspace, authority));
+        match found {
+            Ok(ids) if ids.is_empty() => {}
+            Ok(ids) => self.log(format!(
+                "Installed what is needed to find the other computer: {}.",
+                ids.join(", ")
+            )),
+            Err(error) => self.log(format!(
+                "Could not install what finds the other computer. {error:#}"
+            )),
+        }
+    }
+
     /// Take the packages that the profile of this window has. The caller
     /// restarts the extension host.
     pub(in crate::workbench) fn load_extensions(&mut self, cx: &mut Context<Self>) {
@@ -152,6 +175,7 @@ impl Workbench {
             self.gallery.profile = Default::default();
             self.gallery.profile = self.extension_set(&project)?;
             self.adopt_extensions(&workspace);
+            self.bring_the_way(&workspace);
             self.gallery.profile.inventory(&workspace)
         });
         self.gallery.review_profile = false;

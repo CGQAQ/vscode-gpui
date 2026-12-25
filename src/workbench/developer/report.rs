@@ -629,7 +629,7 @@ impl Workbench {
         let log: Vec<_> = self.output.iter().skip(from).map(String::as_str).collect();
         let mut facts = Facts {
             os: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
-            restricted: !self.trust.trusted,
+            restricted: !self.is_trusted(),
             log: tidy(&log.join("\n"), home.as_deref()),
             processes: "Looking…".into(),
             workspace: "Counting…".into(),

@@ -13,7 +13,7 @@ pub use labels::{full_label, shorten};
 pub mod operations;
 mod project;
 pub mod resource;
-pub use project::{FolderChange, Project, escape_glob};
+pub use project::{FolderChange, Project, escape_glob, is_workspace};
 pub mod search;
 pub mod transfer;
 pub mod tree;

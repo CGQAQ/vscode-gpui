@@ -42,8 +42,8 @@ export const leftOut = [
     remote.downloadExtensionsLocally remote.extensionKind remote.localPortHost remote.restoreForwardedPorts
     remoteExplorer.toggleForwardedPortsView security.promptForRemoteFileProtocolHandling terminal.integrated.localEcho* workbench.action.files.openLocalFile
     workbench.action.files.openLocalFileFolder workbench.action.files.openLocalFolder workbench.action.files.saveLocalFile
-    workbench.action.openRemoteSettings workbench.action.openRemoteSettingsFile workbench.action.remote.close
-    workbench.action.remote.extensions workbench.action.remote.showMenu workbench.action.terminal.newLocal
+    workbench.action.openRemoteSettings workbench.action.openRemoteSettingsFile
+    workbench.action.remote.extensions workbench.action.terminal.newLocal
     workbench.browser.enableRemoteProxy workbench.extensions.actions.installLocalExtensionsInRemote
     workbench.extensions.installLocalExtensions workbench.remote.action.closeUnusedPorts
     workbench.remoteIndicator.showExtensionRecommendations workbench.remoteTunnel.*`],

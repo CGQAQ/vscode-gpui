@@ -72,6 +72,7 @@ fn ask(cx: &mut AsyncApp, item: &Item, op: &str, paths: Vec<PathBuf>) {
         paths,
         files: vec![],
         place: None,
+        authority: None,
     };
     with(cx, item, |app, w, cx| app.window_request(request, w, cx));
 }

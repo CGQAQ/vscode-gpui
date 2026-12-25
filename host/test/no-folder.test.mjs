@@ -97,11 +97,13 @@ test('extensions open folders and windows through the workbench', async t => {
   assert.deepEqual(await open('vscode.newWindow'), { op: 'new', place: 'new' });
   assert.deepEqual(await open('removeRootFolder', folder), { op: 'remove', paths: [p.dir] });
   assert.deepEqual(await open('vscode.removeFromRecentlyOpened', folder), { op: 'forget', paths: [p.dir] });
-  assert.deepEqual(await open('vscode.removeFromRecentlyOpened', 'vscode-remote://host/work'), { op: 'forget', paths: [] });
+  assert.deepEqual(await open('vscode.removeFromRecentlyOpened', 'vscode-remote://host/work'), { op: 'forget', paths: ['vscode-remote://host/work'] });
+  assert.deepEqual(await open('vscode.openFolder', 'vscode-remote://host/work', true), { op: 'open', paths: ['vscode-remote://host/work'], files: [], place: 'new' });
+  assert.deepEqual(await open('vscode.newWindow', null, { remoteAuthority: 'test+box' }), { op: 'new', place: 'new', authority: 'test+box' });
   assert.deepEqual(await open('vscode.newWindow', null, { reuseWindow: true }), { op: 'new', place: 'same' });
 
-  h.send({ type: 'command', id: 'loose.open', args: ['vscode.openFolder', 'vscode-remote://host/work'] });
-  assert.match(await h.message(), /local folders only/);
+  h.send({ type: 'command', id: 'loose.open', args: ['vscode.openFolder', 'memfs:/work'] });
+  assert.match(await h.message(), /folders of this computer and of vscode-remote: only/);
   assert.ok(!h.pendingTypes().includes('window'));
   await h.stop();
 });

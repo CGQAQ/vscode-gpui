@@ -1,0 +1,50 @@
+// The process between the app and another computer, as the app uses it.
+import { spawn } from 'node:child_process';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createInput } from '../src/remote/input.mjs';
+
+const program = resolve(import.meta.dirname, '../dist/link.mjs');
+
+/** The app's side of the connection. `address` answers like the resolver of an extension. */
+export async function link(address, authority = 'test+plain') {
+  const child = spawn(process.execPath, [program], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const states = [], logs = [], waiting = new Map(), changed = [];
+  const send = (message, content) => {
+    child.stdin.write(JSON.stringify({ ...message, bytes: content?.length }) + '\n');
+    if (content) child.stdin.write(content);
+  };
+  const reading = (async () => {
+    const next = createInput(child.stdout);
+    for (let message; (message = await next());) {
+      const { type, id, attempt, state, value, error, content } = message;
+      if (type === 'address') Promise.resolve(address(attempt)).then(place => send({ type, attempt, ...place }));
+      else if (type === 'log') logs.push(message.text);
+      else if (type === 'state') { states.push(state === 'failed' ? message.text : state); changed.splice(0).forEach(f => f()); }
+      else if (error) waiting.get(id).reject(Object.assign(new Error(error.text), { code: error.code }));
+      else waiting.get(id).resolve(content === undefined ? value : { ...value, text: content.toString() });
+    }
+  })();
+  let last = 0, ended;
+  send({ type: 'start', authority });
+  return {
+    states, logs, child,
+    ask(type, path, more, content) {
+      const answer = Promise.withResolvers();
+      waiting.set(++last, answer);
+      send({ type, id: last, path: path.startsWith('/') ? path : pathToFileURL(path).pathname, ...more }, content);
+      return answer.promise;
+    },
+    /** Wait until a state has come so many times. */
+    async until(state, times = 1) {
+      while (states.filter(it => it === state).length < times) await new Promise(done => changed.push(done));
+    },
+    now: () => send({ type: 'now' }),
+    end: () => ended ??= (async () => {
+      const exit = new Promise(done => child.once('exit', done));
+      child.stdin.end();
+      await reading;
+      return exit;
+    })(),
+  };
+}

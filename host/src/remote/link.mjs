@@ -36,35 +36,50 @@ export async function serve(input, output) {
     send({ type: 'address', attempt });
     return promise;
   }
-  function address({ attempt, error, host, port, token }) {
+  function address({ attempt, error, host, port, pipe, token }) {
     const answer = questions.get(attempt);
     questions.delete(attempt);
-    if (!error) return answer?.resolve({ host, port, token });
-    answer?.reject(new RemoteAuthorityResolverError(error.text, error.code));
+    if (!error) return answer?.resolve({ host, port, pipe, token });
+    answer?.reject(new RemoteAuthorityResolverError(error.text, error.code, error.handled));
+  }
+  // As often as VS Code asks for a new window.
+  async function begin() {
+    for (let left = 4; ; left--) {
+      try {
+        return await resolve();
+      } catch (error) {
+        if (!left || RemoteAuthorityResolverError.isNoResolverFound(error) || RemoteAuthorityResolverError.isNotAvailable(error)) throw error;
+      }
+    }
   }
 
   const dead = Promise.withResolvers();
   dead.promise.catch(() => {});
-  function fail(error) {
+  function fail(error, handled = RemoteAuthorityResolverError.isHandled(error)) {
     const text = error?.message || String(error);
     dead.reject(new Error(text));
-    send({ type: 'state', state: 'failed', text });
+    send({ type: 'state', state: 'failed', text, handled });
   }
+  let wait, home, system;
   function changed(state, event) {
-    if (state === 'lost') send({ type: 'state', state });
+    wait = state === 'wait' ? event : undefined;
+    // How long nobody has heard from the other computer.
+    const quiet = Math.round(event.millisSinceLastIncomingData);
+    if (state === 'lost') send({ type: 'state', state, quiet });
     else if (state === 'wait') send({ type: 'state', state: 'waiting', seconds: event.durationSeconds });
-    else if (state === 'running') send({ type: 'state', state: 'connecting' });
-    else if (state === 'connected') send({ type: 'state', state });
-    else fail(new Error(last ?? 'The connection was lost.'));
+    else if (state === 'running') send({ type: 'state', state: 'connecting', quiet });
+    else if (state === 'connected') send({ type: 'state', state, system, home });
+    else fail(new Error(last ?? 'The connection was lost.'), event.handled);
   }
 
   async function start() {
     send({ type: 'state', state: 'connecting' });
-    // A resolver that fails would be asked five times otherwise.
-    let known = await resolve();
+    let known = await begin();
     const ask = async () => { const place = known ?? await resolve(); known = undefined; return place; };
     const connection = await connect(ask, { authority, log, changed });
-    send({ type: 'state', state: 'connected', system: systems[connection.environment.os] });
+    home = connection.environment.userHome.path;
+    system = systems[connection.environment.os];
+    send({ type: 'state', state: 'connected', system, home });
     return connection;
   }
   let open;
@@ -89,6 +104,8 @@ export async function serve(input, output) {
 
   for (let message; (message = await next());) {
     if (message.type === 'address') address(message);
+    // The user doesn't want to wait for the next try.
+    else if (message.type === 'now') wait?.skipWait();
     else answer(message);
   }
   dead.reject(new Error('The window was closed.'));

@@ -297,6 +297,7 @@ extensions@0 | workbench.extensions.command.installFromVSIX | Install Extension 
 6_close@2 | workbench.action.closeActiveEditor | Close Editor | can activeEditor || foldersViewVisible && sideBarFocus
 6_close@3 | workbench.action.closeFolder | Close Folder | workbenchState == 'folder'
 6_close@3 | workbench.action.closeFolder | Close Workspace | workbenchState == 'workspace'
+6_close@3.5 | workbench.action.remote.close | Close Remote Connection | remoteName != ''
 6_close@4 | workbench.action.closeWindow | Close Window
 z_Exit@1 | workbench.action.quit | Exit | isWindows || isLinux
 

@@ -11,12 +11,13 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
  */
 export function readMode(text) {
   if (text === undefined) return { restricted: false, trusted: true };
-  const { support, inside, remote } = JSON.parse(text);
-  if (!isObject(support) || !Array.isArray(inside) || !inside.every(Number.isSafeInteger) || !['string', 'undefined'].includes(typeof remote)) {
+  const { support, inside, remote, granted = false } = JSON.parse(text);
+  if (!isObject(support) || !Array.isArray(inside) || !inside.every(Number.isSafeInteger) || !['string', 'undefined'].includes(typeof remote) || typeof granted !== 'boolean') {
     throw new Error('Expected how extensions run in Restricted Mode');
   }
   // `restricted` stays when the user trusts the folder. Then only a new host opens the rest.
-  return { restricted: true, trusted: false, support, inside, remote };
+  // Trust in a folder of another computer allows nothing here, so it has a name of its own.
+  return { restricted: true, trusted: false, support, inside, remote, granted };
 }
 
 /** Whether an extension runs in Restricted Mode: `true`, `false` or `'limited'`. */
@@ -145,6 +146,9 @@ const DROPPED = new Set([
 /** Keeps the closed parts closed as long as this host runs, even if the user trusts the folder meanwhile. */
 export function createGate(mode, { ext, send }) {
   const { restricted } = mode;
+  // In a remote window, only the extension that finds the computer runs. It
+  // may carry the connection itself.
+  const isOpen = name => !restricted || OPEN.has(name) || (mode.remote !== undefined && name === 'MainThreadManagedSockets');
   let sequence = 0;
   const say = what => {
     const known = mode.remote === undefined ? TEXTS[what] : TEXTS[what].replace(' in Restricted Mode.', THERE);
@@ -170,13 +174,13 @@ export function createGate(mode, { ext, send }) {
     restricted,
     /** The service that extensions get. One that nobody has thought of stays closed. */
     service(name, service) {
-      if (!restricted || OPEN.has(name)) return service;
+      if (isOpen(name)) return service;
       const own = closed[name];
       return new Proxy({}, {
         get: (_, method) => typeof method !== 'string' ? undefined : own && Object.hasOwn(own, method) ? own[method] : nothing,
       });
     },
-    isOpen: name => !restricted || OPEN.has(name),
+    isOpen,
     drops: type => restricted && DROPPED.has(type),
     /** A command of a part that is closed. */
     refuse: what => refuse(what)(),

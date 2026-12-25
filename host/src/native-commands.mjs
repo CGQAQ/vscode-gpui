@@ -196,7 +196,7 @@ export const nativeCommands = new Set([
   'workbench.action.openGlobalKeybindingsFile', 'workbench.action.openSnippets', 'workbench.action.selectIconTheme',
   'workbench.action.toggleLightDarkThemes', 'workbench.action.browseColorThemesInMarketplace',
   'workbench.action.generateColorTheme',
-  'workbench.action.newWindow', 'workbench.action.closeWindow', 'workbench.action.closeFolder',
+  'workbench.action.newWindow', 'workbench.action.closeWindow', 'workbench.action.closeFolder', 'workbench.action.remote.close', 'workbench.action.remote.showMenu',
   'workbench.action.moveEditorToNewWindow', 'workbench.action.copyEditorToNewWindow',
   'workbench.action.moveEditorGroupToNewWindow', 'workbench.action.copyEditorGroupToNewWindow',
   'workbench.action.restoreEditorsToMainWindow', 'workbench.action.newEmptyEditorWindow',

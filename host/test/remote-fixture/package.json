@@ -4,6 +4,16 @@
   "version": "1.0.0",
   "engines": { "vscode": "^1.150.0" },
   "enabledApiProposals": ["resolvers"],
+  "contributes": {
+    "commands": [{ "command": "remote-test.other", "title": "Connect to Another Box", "category": "Test" },
+      { "command": "remote-test.first", "title": "First", "category": "Elsewhere" }],
+    "menus": { "statusBar/remoteIndicator": [
+      { "command": "remote-test.first", "group": "remote_10_elsewhere_1_open@1" },
+      { "command": "remote-test.other", "group": "remote_20_test_1_open@1" },
+      { "command": "remote-test.first", "group": "remote_20_test_2_more@1", "when": "remoteName == test" },
+      { "command": "remote-test.first", "group": "anything" }] },
+    "resourceLabelFormatters": [{ "scheme": "vscode-remote", "authority": "test+*",
+    "formatting": { "label": "${path}", "separator": "/", "workspaceSuffix": "Test" } }] },
   "extensionKind": ["ui"],
   "activationEvents": ["onResolveRemoteAuthority:test"],
   "main": "./extension.cjs"

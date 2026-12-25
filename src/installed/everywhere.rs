@@ -98,7 +98,7 @@ fn packages(dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
 
 /// Put a package in the place of what is there. Nobody writes into packages,
 /// so all folders can have the same file on the disk.
-fn copy(from: &Path, to: &Path) -> Result<()> {
+pub(super) fn copy(from: &Path, to: &Path) -> Result<()> {
     let before = mark(from);
     if before.is_some() && before == mark(to) {
         return Ok(());

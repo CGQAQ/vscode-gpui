@@ -4,8 +4,9 @@ use super::{
     extensions, options,
     session::Session,
     stdin::{self, Input},
+    there::There,
 };
-use crate::{terminal, workbench::windows::wake, workspace};
+use crate::{remote, terminal, workbench::windows::wake, workspace};
 use anyhow::{Context as _, Result, bail};
 use std::{
     env,
@@ -21,7 +22,7 @@ pub(crate) const EXTENSIONS: &str = "CODE_GPUI_EXTENSIONS_DIR";
 pub(crate) enum Begin {
     /// Nothing is left to do. The number is the exit code.
     Done(i32),
-    Open(Args, Option<Input>),
+    Open(Box<Args>, Option<Input>),
 }
 
 /// Take the options apart and do what comes before a window. Only `main` calls
@@ -97,7 +98,7 @@ pub(crate) fn begin(raw: &[OsString], worker: bool) -> Result<Begin> {
         warn(&wrong);
     }
     session.begin();
-    Ok(Begin::Open(args, input))
+    Ok(Begin::Open(args.into(), input))
 }
 
 /// Take over the options that a workflow gives itself.
@@ -184,15 +185,27 @@ fn without_quotes(paths: &mut [OsString]) {
     }
 }
 
-/// Paths can come as addresses too.
+/// Paths can come as addresses too, and `--remote` takes them elsewhere.
 fn name_addresses(args: &mut Args) -> Result<()> {
+    let goto = args.has("goto");
+    let mut there = There::default();
+    if let Some(place) = args.text("remote").filter(|place| !place.is_empty()) {
+        let paths = std::mem::take(&mut args.paths).into_iter();
+        let paths = paths.map(|path| path.to_string_lossy().into_owned());
+        there.remote(&place, paths.collect(), goto)?;
+    }
     let mut paths = vec![];
     for name in ["folder-uri", "file-uri"] {
         for address in args.all(name) {
             let text = address.to_string_lossy();
+            if url::Url::parse(&text).is_ok_and(|url| url.scheme() == remote::SCHEME) {
+                there.address(&text, name == "folder-uri", goto)?;
+                continue;
+            }
             paths.push(of_address(&text)?.into_os_string());
         }
     }
+    args.there = there;
     args.paths.splice(..0, paths);
     Ok(())
 }
@@ -204,8 +217,7 @@ fn of_address(text: &str) -> Result<PathBuf> {
             let path = url.to_file_path();
             path.map_err(|()| anyhow::anyhow!("Invalid address {text}"))
         }
-        "vscode-remote" => bail!("Code GPUI opens no folders of other computers: {text}"),
-        _ => bail!("Only addresses with file: can be opened here: {text}"),
+        _ => bail!("Only addresses with file: or vscode-remote: can be opened here: {text}"),
     }
 }
 
@@ -250,9 +262,19 @@ mod tests {
             args.paths,
             [dir.path().as_os_str(), OsStr::new(&line), OsStr::new("x")]
         );
-        for wrong in ["a.txt", "vscode-remote://ssh/x", "https://a.b/c"] {
+        for wrong in ["a.txt", "https://a.b/c"] {
             assert!(of_address(wrong).is_err(), "{wrong}");
         }
+        let raw = [
+            "/a.txt",
+            "--remote",
+            "ssh+box",
+            "--folder-uri",
+            "vscode-remote://ssh%2Bbox/x",
+        ];
+        let mut args = Args::parse(&raw.map(OsString::from));
+        name_addresses(&mut args)?;
+        assert!(args.warnings.is_empty() && args.paths.is_empty() && !args.there.is_empty());
         Ok(())
     }
 

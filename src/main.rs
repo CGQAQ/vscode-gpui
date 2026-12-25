@@ -104,7 +104,7 @@ fn main() -> Result<()> {
     } else {
         match cli::begin(&args, worker)? {
             cli::Begin::Done(code) => std::process::exit(code),
-            cli::Begin::Open(options, input) => Some((options, input)),
+            cli::Begin::Open(options, input) => Some((*options, input)),
         }
     };
     let mut ask = workbench::profiles::Ask::Usual;

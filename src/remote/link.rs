@@ -14,7 +14,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, RwLock, Weak,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
     thread,
@@ -31,11 +31,30 @@ pub struct Answer {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum State {
-    Connecting,
-    Connected,
-    Lost,
+    /// Also after a loss. Then nothing has come for `quiet` milliseconds.
+    Connecting {
+        #[serde(default)]
+        quiet: u64,
+    },
+    Connected {
+        /// The home folder of the user, where the server says it.
+        home: Option<String>,
+        /// What runs there, such as `Linux`.
+        system: Option<String>,
+    },
+    Lost {
+        #[serde(default)]
+        quiet: u64,
+    },
+    /// The next try comes after so many seconds.
     Waiting { seconds: u64 },
-    Failed { text: String },
+    /// There won't be another try.
+    Failed {
+        text: String,
+        /// The extension has told the user already.
+        #[serde(default)]
+        handled: bool,
+    },
 }
 
 /// What happens without a question.
@@ -94,6 +113,8 @@ pub struct Link {
     waiting: Waiting,
     next: AtomicU64,
     child: Arc<Mutex<Child>>,
+    /// Its files can't be reached this way any more.
+    failed: Arc<AtomicBool>,
 }
 
 static LINKS: RwLock<Vec<Weak<Link>>> = RwLock::new(vec![]);
@@ -111,7 +132,7 @@ pub fn to(path: &Path) -> io::Result<Arc<Link>> {
 fn known_by(authority: &str) -> Option<Arc<Link>> {
     let links = LINKS.read().unwrap_or_else(|lock| lock.into_inner());
     let mut open = links.iter().filter_map(Weak::upgrade);
-    open.find(|link| link.authority == authority)
+    open.find(|link| link.authority == authority && !link.failed.load(Ordering::Relaxed))
 }
 
 /// The server names its errors as VS Code does.
@@ -131,7 +152,7 @@ fn error(problem: &Problem) -> io::Error {
 }
 
 /// The rows of a folder, and the names that a path can't have here.
-fn rows(value: &Value) -> (Vec<Row>, Vec<&str>) {
+pub fn rows(value: &Value) -> (Vec<Row>, Vec<&str>) {
     let mut others = vec![];
     let rows = value.as_array().into_iter().flatten();
     let row = |row| -> Option<Row> {
@@ -175,12 +196,14 @@ impl Link {
         });
         let (tell, events) = async_channel::unbounded();
         let waiting = Waiting::new(Mutex::new(Some(HashMap::new())));
+        let failed = Arc::new(AtomicBool::new(false));
         let link = Arc::new(Self {
             authority: authority.into(),
             lines,
             waiting: waiting.clone(),
             next: AtomicU64::new(1),
             child: Arc::new(Mutex::new(child)),
+            failed: failed.clone(),
         });
         let log = tell.clone();
         thread::spawn(move || {
@@ -189,8 +212,7 @@ impl Link {
             }
         });
         thread::spawn(move || {
-            let mut failed = false;
-            let ended = read(BufReader::new(stdout), &waiting, &tell, &mut failed);
+            let ended = read(BufReader::new(stdout), &waiting, &tell, &failed);
             // Nobody answers any more.
             let left = waiting.lock().unwrap().take();
             for asked in left.unwrap_or_default().into_values() {
@@ -198,12 +220,15 @@ impl Link {
                     known::unanswered(&folder);
                 }
             }
-            if !failed {
+            if !failed.swap(true, Ordering::Relaxed) {
                 let text = match ended {
                     Ok(()) => "The connection has ended.".into(),
                     Err(error) => format!("The connection has ended. {error:#}"),
                 };
-                let _ = tell.try_send(Event::State(State::Failed { text }));
+                let _ = tell.try_send(Event::State(State::Failed {
+                    text,
+                    handled: false,
+                }));
             }
         });
         let mut links = LINKS.write().unwrap_or_else(|lock| lock.into_inner());
@@ -225,6 +250,11 @@ impl Link {
     pub fn answer_address(&self, mut answer: Value) {
         answer["type"] = "address".into();
         self.send(&answer, None);
+    }
+
+    /// Try to connect again without the rest of the pause.
+    pub fn hurry(&self) {
+        self.send(&json!({"type": "now"}), None);
     }
 
     fn put(&self, asked: Asked) -> Option<u64> {
@@ -280,7 +310,7 @@ fn read(
     mut input: impl BufRead,
     waiting: &Waiting,
     tell: &Sender<Event>,
-    failed: &mut bool,
+    failed: &AtomicBool,
 ) -> Result<()> {
     let mut line = String::new();
     loop {
@@ -293,7 +323,9 @@ fn read(
         let event = match parsed {
             Line::Address { attempt } => Event::Address { attempt },
             Line::State { state } => {
-                *failed |= matches!(state, State::Failed { .. });
+                if matches!(state, State::Failed { .. }) {
+                    failed.store(true, Ordering::Relaxed);
+                }
                 Event::State(state)
             }
             Line::Log { text } => Event::Log(text),
@@ -395,9 +427,9 @@ mod tests {
             {\"type\":\"answer\",\"id\":4,\"value\":[[\"a\",1],[\"b\",2],[\"c\",66],[\"d\",64],[\"a/b\",1]]}\n\
             {\"type\":\"state\",\"state\":\"waiting\",\"seconds\":5}\n"
             .to_vec();
-        let mut failed = false;
-        read(&input[..], &waiting, &tell, &mut failed).unwrap();
-        assert!(!failed);
+        let failed = AtomicBool::new(false);
+        read(&input[..], &waiting, &tell, &failed).unwrap();
+        assert!(!failed.load(Ordering::Relaxed));
         assert_eq!(file.try_recv().unwrap().unwrap().bytes, b"a\n{\n");
         let error = missing.try_recv().unwrap().unwrap_err();
         assert_eq!(
@@ -433,6 +465,6 @@ mod tests {
 
         // The rest of a file never arrives.
         input = b"{\"type\":\"answer\",\"id\":3,\"bytes\":4}\na".to_vec();
-        assert!(read(&input[..], &waiting, &tell, &mut failed).is_err());
+        assert!(read(&input[..], &waiting, &tell, &failed).is_err());
     }
 }

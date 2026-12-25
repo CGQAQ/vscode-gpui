@@ -87,7 +87,7 @@ impl Workbench {
     /// Why this window is trusted, if nobody has said it about this very one.
     pub(in crate::workbench) fn trusted_by_others(&self) -> bool {
         let decided = |marker: &PathBuf| decision(marker).is_ok_and(|said| said.is_some());
-        self.trust.trusted
+        self.is_trusted()
             && !self.trust.marker.as_ref().is_some_and(decided)
             && self.folders_vouch()
     }
@@ -106,7 +106,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn switch_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.set_trust(!self.trust.trusted, w, cx);
+        self.set_trust(!self.is_trusted(), w, cx);
     }
 
     /// Ask for folders to trust.
@@ -132,7 +132,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let mut entries = self.trust.list.iter();
-        let Some(entry) = entries.find(|entry| entry.marker == marker && entry.folder) else {
+        let own = |entry: &&folders::Entry| !crate::remote::is(&entry.path) && entry.folder;
+        let entry = entries.find(|entry| entry.marker == marker).filter(own);
+        let Some(entry) = entry else {
             return;
         };
         let entry = entry.clone();
@@ -243,7 +245,7 @@ impl Workbench {
 }
 
 pub(in crate::workbench) fn key_of(entry: &folders::Entry) -> String {
-    entry.path.to_string_lossy().into_owned()
+    crate::remote::full_label(&entry.path)
 }
 
 #[test]

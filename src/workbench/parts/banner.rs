@@ -40,7 +40,7 @@ pub(in crate::workbench) struct Closed {
 impl Workbench {
     pub(in crate::workbench) fn banner_shown(&self) -> bool {
         let setting = self.settings.user.get(SETTING).and_then(Value::as_str);
-        !self.trust.trusted && wanted(setting, self.trust.banner)
+        !self.is_trusted() && wanted(setting, self.trust.banner)
     }
 
     pub(in crate::workbench) fn banner_command(

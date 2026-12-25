@@ -11,6 +11,7 @@ pub mod features;
 pub mod plan;
 pub mod policy;
 pub mod profiles;
+pub mod reaching;
 pub mod support;
 
 use crate::vsix;

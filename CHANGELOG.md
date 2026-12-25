@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.667.0
+
+A window can show a folder of another computer if one of your extensions finds the computer: with `code-gpui --remote NAME /path`, with `--folder-uri vscode-remote://…`, or with a command of the extension. Such windows are in **Open Recent…** and come back at the next start. Code GPUI asks once whether you trust the folder.
+
+The status bar and the title of the window show the name of the computer. A click on it opens a menu with what your extensions offer for other computers. **Close Remote Connection** turns the window into an empty one for your own computer.
+
+If the connection is lost, the window keeps your text and tries again by itself. **Reconnect Now** doesn't wait for the next try. **Retry** opens a new connection without closing the window.
+
+**Open File…**, **Open Folder…** and **Save As…** show the folders of the other computer. **Show Local** switches to your own. New files get the line ending of the other system, unless `files.eol` says otherwise.
+
 ## 0.666.0
 
 **Run Task** has the list of VS Code. The tasks that ran last are at the top, then come those of `tasks.json`. Below them is a row for each kind of task that extensions know. Only the kind that you choose starts its extension, so the list is there at once. Buttons in its rows pin a task to the top, open it in its `tasks.json`, or remove it from the last ones.

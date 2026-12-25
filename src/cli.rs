@@ -10,6 +10,7 @@ pub(crate) mod profile;
 pub(crate) mod routing;
 mod session;
 mod stdin;
+mod there;
 pub(crate) mod wait;
 use crate::{
     document::Pos,
@@ -213,6 +214,9 @@ impl Asked {
             .iter()
             .map(|path| resolve(Path::new(path)))
             .collect::<Result<Vec<_>>>()?;
+        if !args.there.is_empty() {
+            return args.there.ask(args, extensions);
+        }
         let resolve_path = |path: &Path| {
             #[cfg(windows)]
             if reuse {
@@ -333,6 +337,7 @@ impl Asked {
             }
         } else if args.has("reuse-window") && self.mode == WindowMode::Default {
             request.open = self.roots.clone();
+            request.place = self.launch.project.place.clone();
         } else {
             return false;
         }
@@ -379,7 +384,7 @@ pub(crate) fn is_bare(args: &Args) -> bool {
         "add",
         "remove",
     ];
-    args.paths.is_empty() && !names.iter().any(|name| args.has(name))
+    args.paths.is_empty() && args.there.is_empty() && !names.iter().any(|name| args.has(name))
 }
 
 fn resolve(path: &Path) -> Result<PathBuf> {

@@ -386,6 +386,7 @@ impl Workbench {
             | Owner::Version
             | Owner::Report
             | Owner::Reader
+            | Owner::Connection
             | Owner::Nobody => {}
         }
     }
@@ -466,6 +467,7 @@ impl Workbench {
             (Act::Speak(locale), _) => self.switch_language(Some(locale), w, cx),
             (Act::Find(id), _) => self.show_extension(&id, w, cx),
             (Act::Reader(answer), _) => self.answer_about_reader(answer, cx),
+            (Act::Connection(step), _) => self.answer_connection(step, w, cx),
             (Act::Save(fix), Owner::Save(editor)) => self.fix_save(editor, fix, w, cx),
             (Act::Program(reply), Owner::Program(key)) => self.answer_note(key, reply, cx),
             (Act::Answer(_) | Act::Save(_) | Act::Program(_), _) => {}

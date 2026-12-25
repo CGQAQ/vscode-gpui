@@ -226,6 +226,31 @@ pub fn items(folder: &Path) -> io::Result<Vec<Item>> {
     Ok(fs::read_dir(folder)?.flatten().map(item).collect())
 }
 
+/// The rows of a folder as they are now. This waits for another computer.
+pub fn items_now(folder: &Path) -> io::Result<Vec<Item>> {
+    if remote::is(folder) {
+        may_wait()?;
+        wait(async {
+            let answer = ask(folder, "list", Value::Null, None).await?;
+            let (rows, _) = link::rows(&answer.value);
+            known::arrived(folder, Some(rows));
+            Ok::<_, io::Error>(())
+        })?;
+    }
+    items(folder)
+}
+
+/// Make a folder with those around it.
+pub fn make_folders(folder: &Path) -> io::Result<()> {
+    if !remote::is(folder) {
+        return fs::create_dir_all(folder);
+    }
+    may_wait()?;
+    wait(ask(folder, "mkdir", Value::Null, None))?;
+    folder.ancestors().skip(1).for_each(known::outdated);
+    Ok(())
+}
+
 /// When a folder or file changed. For another computer this is a time that
 /// only says whether something is new.
 pub fn modified(path: &Path) -> Option<SystemTime> {

@@ -23,12 +23,15 @@ pub(super) fn shield() -> &'static [u8] {
 impl Workbench {
     fn trust_header(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let trusted = self.trust.trusted;
+        let trusted = self.is_trusted();
         let title = match trusted {
             true => format!("You trust this {}", self.trust_scope().name()),
             false => "You are in Restricted Mode".into(),
         };
         let about = match trusted {
+            true if self.authority().is_some() => {
+                "Most features can't be used in a folder of another computer yet."
+            }
             true => "All features are enabled because trust has been granted to the workspace.",
             false => "Code GPUI is in a restricted mode intended for safe code browsing.",
         };
@@ -68,7 +71,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let count = self.count_restricted();
         let side = page::side(self.trust_scope(), trusted, count);
-        let is_now = self.trust.trusted == trusted;
+        let is_now = self.is_trusted() == trusted;
         let edge = match is_now {
             true => colors.button,
             false => theme::color(
@@ -221,7 +224,8 @@ impl Workbench {
                 .size(px(20.))
                 .child(icon(glyph, 14., tint))
         };
-        let edit = entry.folder.then(|| {
+        let own = entry.folder && !crate::remote::is(&entry.path);
+        let edit = own.then(|| {
             let marker = entry.marker.clone();
             act("trust-change", icons::drawn('\u{ea73}'), "Change…", cx).on_click(cx.listener(
                 move |app, _, w, cx| {

@@ -32,6 +32,9 @@ pub(super) struct Settings {
     pub user: Value,
     pub workspace: Value,
     pub folders: Vec<(PathBuf, Value)>,
+    /// How the system of the other computer ends lines, if that has the
+    /// folder. This is in no file.
+    pub crlf_there: Option<bool>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -51,6 +54,7 @@ impl Found {
     /// Where a file has a mistake now, the settings stay as they were.
     pub fn keep(&mut self, old: &Settings) {
         let new = &mut self.settings;
+        new.crlf_there = old.crlf_there;
         for (place, _) in &self.faults {
             match place {
                 Place::User => new.user = old.user.clone(),

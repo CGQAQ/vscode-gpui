@@ -1,7 +1,7 @@
 //! The messages of a window: what its list keeps, which of them show up on
 //! their own, and what the bell tells.
 use super::text::Text;
-use crate::workbench::{saving::conflict::Fix, terminals};
+use crate::workbench::{distant::way::Step, saving::conflict::Fix, terminals};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -89,6 +89,8 @@ pub enum Act {
     Page(&'static str),
     /// Whether to serve a screen reader.
     Reader(&'static str),
+    /// What to do about a lost connection.
+    Connection(Step),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -129,6 +131,8 @@ pub enum Owner {
     /// A program in a terminal sent it.
     Program(u64),
     Reader,
+    /// The way to the other computer is closed.
+    Connection,
 }
 
 #[derive(Clone, Debug, PartialEq)]

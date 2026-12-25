@@ -23,6 +23,8 @@ pub(crate) struct Request {
     pub remove: Vec<PathBuf>,
     /// Folders or a workspace file to show there instead.
     pub open: Vec<PathBuf>,
+    /// The other computer that has the files, if no folder of it opens.
+    pub place: Option<String>,
     pub files: Vec<(PathBuf, Option<Pos>)>,
     /// Links that another program opened.
     pub links: Vec<String>,
@@ -217,7 +219,14 @@ fn look(cx: &mut App) -> bool {
     let list = store.path().to_owned();
     for request in take(&list) {
         let windows = cx.global::<Windows>();
-        let Some(open) = windows.open.last() else {
+        // A window that is connected already spares the way there.
+        let is_there = |open: &&Open| {
+            let view = open.view.upgrade();
+            let there = view.as_ref().and_then(|view| view.read(cx).authority());
+            there.is_some() && there == request.place.as_deref()
+        };
+        let connected = windows.open.iter().rev().find(is_there);
+        let Some(open) = connected.or(windows.open.last()) else {
             break;
         };
         let (handle, view) = (open.handle, open.view.clone());
@@ -247,10 +256,17 @@ impl Workbench {
             add,
             remove,
             open,
+            place,
             files,
             forget,
             ..
         } = request;
+        if let Some(place) = place.filter(|place| self.authority() != Some(place.as_str())) {
+            let project = workspace::Project::empty_at(window_id(), &place);
+            let project = project.with_context(|| format!("Invalid name of a computer: {place}"));
+            let files = files.into_iter().map(|(path, _)| path).collect();
+            return self.open_with(project, files, Place::Same, w, cx);
+        }
         if !open.is_empty() {
             let project = workspace::Project::open(open);
             let mut all = cx.global::<Windows>().open.iter();

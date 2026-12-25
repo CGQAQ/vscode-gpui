@@ -145,7 +145,10 @@ impl Workbench {
 
     /// Moves below the field while the extension looks for something.
     pub(super) fn quick_progress(&self, picker: &Picker, cx: &App) -> Option<Div> {
-        let slow = picker.input().is_some_and(|input| input.is_slow());
+        let slow = match picker {
+            Picker::Path(dialog) => dialog.is_slow(),
+            picker => picker.input().is_some_and(|input| input.is_slow()),
+        };
         let line = div().relative().h(px(2.)).mt(px(2.)).overflow_hidden();
         slow.then(|| line.child(notice_view::progress_bar(u64::MAX, None, cx)))
     }

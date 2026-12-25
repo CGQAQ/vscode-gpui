@@ -11,7 +11,7 @@ export const menuReasons = [
     'testing.coverageFilterToTestInEditor', 'testing.toggleInlineCoverage'] },
   { why: 'The message about the conflict has buttons for this.', names: ['workbench.files.action.acceptLocalChanges', 'workbench.files.action.revertLocalChanges'] },
   { why: 'A cell has a menu of its own, also with a click on its text.', names: ['>NotebookCellTitle'] },
-  { why: 'Only VS Code on the web and remote windows have it.', names: ['explorer.download', 'workbench.action.remote.close'] },
+  { why: 'Only VS Code on the web and remote windows have it.', names: ['explorer.download'] },
   { why: 'It belongs to the web page that a window of VS Code is.', names: ['workbench.action.toggleDevTools'] },
   { why: 'It opens the chat.', names: ['workbench.action.askVScode'] },
   { why: 'Only the releases of VS Code know the addresses, so the comparison does not see them.', names: [

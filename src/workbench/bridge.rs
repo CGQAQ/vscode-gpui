@@ -569,6 +569,12 @@ impl Workbench {
         }
         match event {
             Event::Authority(resolved) => self.authority_resolved(resolved),
+            Event::AuthorityName { name } => {
+                if let Some(authority) = self.authority() {
+                    crate::remote::call(authority, &name);
+                    self.title(window);
+                }
+            }
             Event::RequestTrust => self.ask_for_trust(window, cx),
             Event::BrowserTab(request) => self.handle_browser(request,window,cx),
             Event::ReviewComments(data) => self.receive_comments(*data, window, cx),

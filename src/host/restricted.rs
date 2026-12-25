@@ -17,6 +17,9 @@ pub struct Mode {
     /// The folder is on this other computer. Only those that can reach it run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<String>,
+    /// The user trusts that folder.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub granted: bool,
 }
 
 impl Mode {
@@ -40,6 +43,7 @@ impl Mode {
                 .map(|(ix, _)| ix)
                 .collect(),
             remote: None,
+            granted: false,
         }
     }
 }

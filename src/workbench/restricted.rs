@@ -57,6 +57,7 @@ impl Workbench {
         let folders: Vec<_> = folders.map(|folder| folder.path.clone()).collect();
         let mut mode = Mode::new(&self.settings.user, &folders, extensions);
         mode.remote = self.authority().map(str::to_owned);
+        mode.granted = self.distant.trusted;
         Some(mode)
     }
 

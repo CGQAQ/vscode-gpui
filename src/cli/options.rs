@@ -105,7 +105,6 @@ impl Opt {
 const SENDS_NOTHING: &str = "Code GPUI sends no usage data.";
 const NO_CHROMIUM: &str = "It is for Chromium, which Code GPUI doesn't have.";
 const NO_AGENTS: &str = "Code GPUI has no agents and no chat.";
-const NO_REMOTE: &str = "Code GPUI opens no folders of other computers.";
 
 pub(super) const OPTIONS: &[Opt] = &[
     opt("diff", "d", Nothing).is(Options, "<file> <file>", "Compare two files with each other."),
@@ -159,6 +158,7 @@ pub(super) const OPTIONS: &[Opt] = &[
     opt("help", "h", Nothing).is(Options, "", "Print usage."),
     opt("folder-uri", "", Texts),
     opt("file-uri", "", Texts),
+    opt("remote", "", Text),
     opt("extensions-dir", "", Text)
         .is(Extensions, "<dir>", "Set the root path for extensions.")
         .once("extensionHomePath"),
@@ -276,7 +276,6 @@ pub(super) const OPTIONS: &[Opt] = &[
     idle("agents-user-data-dir", Text, NO_AGENTS),
     idle("agents-extensions-dir", Text, NO_AGENTS),
     idle("skip-sessions-welcome", Nothing, NO_AGENTS),
-    idle("remote", Text, NO_REMOTE),
     idle("disable-gpu", Nothing, NO_CHROMIUM),
     idle("disable-gpu-sandbox", Nothing, NO_CHROMIUM),
     idle("disable-lcd-text", Nothing, NO_CHROMIUM),

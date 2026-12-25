@@ -41,14 +41,16 @@ This starts the server on a free port of `127.0.0.1` and prints its port, token 
 
 ### Windows for remote folders
 
-People can't open such a window yet, only tests can. A path of another computer starts with a mark that contains the character NUL (`src/remote.rs`). No system accepts that in a file name, so code that knows nothing about remote folders fails and never takes a file or a program of this computer by mistake. Extensions and files on the disk only see addresses such as `vscode-remote://ssh-remote+box/work`.
+A path of another computer starts with a mark that contains the character NUL (`src/remote.rs`). No system accepts that in a file name, so code that knows nothing about remote folders fails and never takes a file or a program of this computer by mistake. Extensions and files on the disk only see addresses such as `vscode-remote://ssh-remote+box/work`.
 
 - `src/disk.rs` reads, writes and lists files here and there. The thread that draws the window never waits for an answer.
 - `remote::here(path, what)` comes before everything that starts a program or uses the disk of this computer. For a remote folder it gives an error that the window shows.
 - [`link.mjs`](src/remote/link.mjs) is a process of its own for each remote computer. It speaks VS Code's protocol with the server and connects again if the network was away.
-- Only extensions that can find the computer run in such a window, together with those they depend on ([`restricted.mjs`](src/restricted.mjs), [`authorities.mjs`](src/remote/authorities.mjs)). The window is always in Restricted Mode.
+- Only extensions that can find the computer run in such a window, together with those they depend on ([`restricted.mjs`](src/restricted.mjs), [`authorities.mjs`](src/remote/authorities.mjs)). Nothing of the folder runs on this computer, also when the user trusts it: `trust.trusted` stays off in such a window, and `is_trusted()` has the user's answer.
+- Each folder has extensions of its own, so a new window takes the one that finds the computer from a folder that has it already (`src/installed/reaching.rs`).
+- The recent list, the list of open windows and the memory of trust keep addresses, never the mark.
 
-`cargo test guard` fails if a file that already serves remote folders uses `std::fs` or `Command` in a new place. The desktop workflow `REMOTE_FOLDER` opens a folder of the server above.
+`cargo test guard` fails if a file that already serves remote folders uses `std::fs` or `Command` in a new place. The desktop workflows `REMOTE_FOLDER` and `REMOTE_WINDOWS` open a folder of the server above.
 
 ## Bundled language services
 

@@ -22,7 +22,7 @@ impl Asked {
 }
 
 /// What is the same all the time.
-const FIXED: [(&str, &str); 16] = [
+const FIXED: [(&str, &str); 15] = [
     ("emptyWorkspaceSupport", "true"),
     ("enterMultiRootWorkspaceSupport", "true"),
     ("openFolderWorkspaceSupport", "true"),
@@ -35,7 +35,6 @@ const FIXED: [(&str, &str); 16] = [
     ("isEmbeddedDiffEditor", "false"),
     ("isInEmbeddedEditor", "false"),
     ("editorSimpleInput", "false"),
-    ("remoteName", ""),
     ("virtualWorkspace", ""),
     ("temporaryWorkspace", "false"),
     ("inlineEditIsVisible", "false"),
@@ -175,6 +174,8 @@ impl Workbench {
                 self.channels.selected.clone().unwrap_or_default(),
             ),
             ("scmActiveRepositoryBranchName", self.git.branch.clone()),
+            ("remoteName", self.remote_name().to_owned()),
+            ("remoteConnectionState", self.connection_word().to_owned()),
         ];
         (FIXED.iter())
             .map(|(name, value)| (*name, Cow::Borrowed(*value)))

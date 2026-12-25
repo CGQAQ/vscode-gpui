@@ -988,7 +988,16 @@ impl Workbench {
     /// Explorer: the files, with the other views around them.
     fn tree(&self, cx: &mut Context<Self>) -> Div {
         let files = if self.workspace.project.is_empty() {
-            self.no_folder("workbench.explorer.emptyView", "No folder is open.", cx)
+            let text = match self.place_note() {
+                Some(_) if self.distant.reach() == distant::Reach::Here => {
+                    "Connected to remote.".into()
+                }
+                Some(note) => note.text,
+                None => "No folder is open.".into(),
+            };
+            self.no_folder("workbench.explorer.emptyView", &text, cx)
+        } else if let Some(note) = self.way_note(cx) {
+            note
         } else {
             self.files(cx)
         };
@@ -2374,6 +2383,7 @@ impl Workbench {
             )
             .children(self.quick_field_buttons(picker, host::ButtonPlace::Input, cx))
             .children(paths.map(|dialog| self.path_accept(dialog, cx)))
+            .children(paths.and_then(|dialog| self.path_local(dialog, cx)))
             .when(matches!(picker, Picker::Themes), |s| {
                 s.child(self.theme_button(cx))
             });

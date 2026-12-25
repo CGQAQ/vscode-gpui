@@ -125,6 +125,7 @@ import { locationCommands, showLocations } from './locations.mjs';
 import { sharedWorkspace } from './workspace.mjs';
 import { createGate, readMode } from './restricted.mjs';
 import { createAuthority } from './remote/authorities.mjs';
+import { createPipes } from './remote/pipes.mjs';
 
 // The same file is also the program of the extension hosts beside this one.
 if (own) await serve();
@@ -222,8 +223,9 @@ const syntax = await createLanguageSyntax(init.extensions.allExtensions, languag
 const lookup = createLanguageLookup(syntax, ext.ExtHostLanguageFeatures);
 const fileChoice = createFileChoice(join(dataDir, 'state', 'global', 'file-changes.json'));
 builtinCommands.push({ id: resetChoice, title: "File: Reset choice for 'File operation needs preview'" });
+const labels = createResourceLabels({ extensions: init.extensions.allExtensions, storage, log });
 const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted || await trust.current(), comments: syntax, lookup, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
-  labels: createResourceLabels({ extensions: init.extensions.allExtensions, storage, log }),
+  labels,
   cellDocument: uri => notebooks.cellDocument(uri), shownCells: id => notebooks.shownCells(id), openCell: (uri, options) => notebooks.openCell(uri, options), saveNotebook: uri => saves.$save(uri),
   setCellLanguage: (uri, languageId) => notebooks.setCellLanguage(uri, languageId), extensions: init.extensions.allExtensions,
   closeTab: id => tabs.service.$closeTab([id], false),
@@ -244,8 +246,9 @@ const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, con
   preview: url => browsers.open({ url }), visit: (url, clicked) => ui.openExternal(URI.parse(url), url, clicked),
   saveSetting: (key, value) => settings.service.$updateConfigurationOption(ConfigurationTarget.USER, key, value),
   extensions: starters, newSource: parent => new CancellationTokenSource(parent) });
-const resolveAuthority = createAuthority({ authority: mode.remote, ext, send });
-const managed = createManagedSockets({ ext, request, send, ui, extensions: starters,
+const pipes = createPipes({ sockets: () => ext.ExtHostManagedSockets, log });
+const resolveAuthority = createAuthority({ authority: mode.remote, ext, labels, pipes, send });
+const managed = createManagedSockets({ ext, pipes, request, send, ui, extensions: starters,
   trusted: () => trust.current() });
 builtinCommands.push(...managed.commands);
 const embeddings = createEmbeddings({ ext, extensions: init.extensions.allExtensions, activate, request, send, ui, report });
@@ -1009,7 +1012,7 @@ await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 lookup.publish();
 // Any text can have colors, even without an extension.
 docs.documentColors.refresh();
-await ext.ExtHostWorkspace.$initializeWorkspace(sharedWorkspace(init.workspace), 1, mode.trusted);
+await ext.ExtHostWorkspace.$initializeWorkspace(sharedWorkspace(init.workspace), 1, mode.trusted || mode.granted);
 workspaceReady.resolve();
 power.start();
 metered.start();
@@ -1053,9 +1056,12 @@ function menuCommand(resolve) {
 
 /** The user trusts the folder, but these extensions can't start again yet. */
 async function trusted() {
-  if (mode.trusted) return;
-  mode.trusted = true;
-  await settings.rebind();
+  if (mode.trusted || mode.granted) return;
+  if (mode.remote !== undefined) mode.granted = true;
+  else {
+    mode.trusted = true;
+    await settings.rebind();
+  }
   await ext.ExtHostWorkspace.$onDidGrantWorkspaceTrust();
 }
 

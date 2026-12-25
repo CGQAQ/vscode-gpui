@@ -27,6 +27,11 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
     hidden(id) || matches!(id, EITHER | CONFIG | REMOVE | DUPLICATE)
 }
 
+/// Whether a dialog asks for files or folders, which can be anywhere.
+pub(in crate::workbench) fn finds(id: &str) -> bool {
+    matches!(id, EITHER | EITHER_NEW | FILE_NEW | FOLDER_NEW)
+}
+
 /// What a dialog has to ask for, and where the answer opens.
 fn choice(id: &str) -> Option<(Kind, Place)> {
     Some(match id {
@@ -41,7 +46,7 @@ fn choice(id: &str) -> Option<(Kind, Place)> {
 /// Folders and workspaces, and the other files.
 fn sorted(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let is_project = |path: &PathBuf| {
-        path.is_dir() || path.extension().is_some_and(|ext| ext == "code-workspace")
+        crate::disk::is_dir(path) || path.extension().is_some_and(|ext| ext == "code-workspace")
     };
     paths.into_iter().partition(is_project)
 }
@@ -121,6 +126,7 @@ impl Workbench {
                 .then(|| "code-workspace".into())
                 .into_iter()
                 .collect(),
+            there: !workspace,
             ..Ask::new(kind, folder).title(title)
         };
         let pick = self.ask_paths(ask, w, cx);

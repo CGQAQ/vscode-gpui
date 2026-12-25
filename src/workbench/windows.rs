@@ -22,6 +22,7 @@ pub(super) use untitled::SavedAs;
 pub(crate) const NEW: &str = "workbench.action.newWindow";
 pub(super) const CLOSE: &str = "workbench.action.closeWindow";
 pub(super) const CLOSE_FOLDER: &str = "workbench.action.closeFolder";
+pub(super) const CLOSE_REMOTE: &str = "workbench.action.remote.close";
 pub(super) const CLOSE_OTHERS: &str = "workbench.action.closeOtherWindows";
 pub(super) const RELOAD: &str = "workbench.action.reloadWindow";
 pub(super) const RELOAD_PLAIN: &str = "workbench.action.reloadWindowWithExtensionsDisabled";
@@ -38,6 +39,7 @@ pub(super) fn handles(id: &str) -> bool {
         id,
         NEW | CLOSE
             | CLOSE_FOLDER
+            | CLOSE_REMOTE
             | CLOSE_OTHERS
             | RELOAD
             | RELOAD_PLAIN
@@ -618,6 +620,13 @@ impl Workbench {
                 if self.workspace.project.is_empty() && self.workspace.project.file.is_none() {
                     return self.message("info", "This window has no folder open.", cx);
                 }
+                self.leave(Next::open(self.without_folder()), w, cx);
+            }
+            CLOSE_REMOTE => {
+                if self.authority().is_none() {
+                    let text = "This window isn't connected to another computer.";
+                    return self.message("info", text, cx);
+                }
                 let next = workspace::Project::empty(window_id());
                 self.leave(Next::open(next), w, cx);
             }
@@ -926,7 +935,10 @@ impl Workbench {
     /// Another window without a folder, with only these files.
     pub(super) fn open_in_empty_window(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
         let launch = Launch {
-            project: workspace::Project::empty(window_id()),
+            project: (files.first())
+                .and_then(|file| crate::remote::authority(file))
+                .and_then(|authority| workspace::Project::empty_at(window_id(), authority))
+                .unwrap_or_else(|| workspace::Project::empty(window_id())),
             files: files.into_iter().map(Into::into).collect(),
             extensions: vec![],
             disable_extensions: self.disable_extensions,
@@ -945,6 +957,12 @@ impl Workbench {
             Some("same") => Place::Same,
             _ => Place::Usual,
         };
+        if let Some(authority) = request.authority.filter(|_| request.op == "new") {
+            let project = workspace::Project::empty_at(window_id(), &authority);
+            let project =
+                project.with_context(|| format!("Invalid name of a computer: {authority}"));
+            return self.open_with(project, vec![], place, w, cx);
+        }
         match (request.op.as_str(), request.paths) {
             ("new", _) if place == Place::Same => {
                 self.leave(Next::open(workspace::Project::empty(window_id())), w, cx)
@@ -976,10 +994,42 @@ impl Workbench {
         }
     }
 
+    /// The same window without its folder. It stays on the same computer.
+    fn without_folder(&self) -> workspace::Project {
+        let place = self.authority();
+        let there = place.and_then(|place| workspace::Project::empty_at(window_id(), place));
+        there.unwrap_or_else(|| workspace::Project::empty(window_id()))
+    }
+
+    /// Open a file of another computer, in a window that is connected to it.
+    pub(super) fn open_there(
+        &mut self,
+        path: &Path,
+        place: Place,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let there = crate::remote::authority(path).unwrap_or_default();
+        let is_here = (self.authority()).is_some_and(|here| here.eq_ignore_ascii_case(there));
+        if is_here && place != Place::New {
+            self.open_file(path, None, w, cx);
+            return;
+        }
+        let project = workspace::Project::empty_at(window_id(), there);
+        let project = project.with_context(|| format!("Invalid name of a computer: {there}"));
+        let place = match place {
+            Place::Usual => Place::New,
+            place => place,
+        };
+        self.open_with(project, vec![path.to_owned()], place, w, cx);
+    }
+
     pub(super) fn pick_folders(&mut self, place: Place, w: &mut Window, cx: &mut Context<Self>) {
         let ask = Ask {
             many: true,
-            ..Ask::new(Kind::Folder, self.folder_folder()).title("Open Folder")
+            ..Ask::new(Kind::Folder, self.folder_folder())
+                .title("Open Folder")
+                .there()
         };
         let pick = self.ask_paths(ask, w, cx);
         cx.spawn_in(w, async move |this, cx| {

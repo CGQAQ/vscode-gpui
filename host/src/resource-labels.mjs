@@ -56,6 +56,8 @@ export function createResourceLabels({ extensions, storage, log }) {
       },
     }),
     onDidChange: labels.onDidChangeFormatters,
+    /** What the status bar and the title of a window call another computer. */
+    place: authority => labels.getHostLabel('vscode-remote', authority),
     format(uri) {
       if (!labels.findFormatting(uri) && !labels.getUriHome(uri)) return;
       return {

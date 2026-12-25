@@ -11,6 +11,7 @@ const LIMIT: u64 = 64 * 1024;
 #[serde(default, rename_all = "camelCase")]
 pub(in crate::workbench) struct Memory {
     /// The folder or the workspace file.
+    #[serde(with = "crate::remote::written::maybe")]
     pub path: Option<PathBuf>,
     /// Whether the decision counts for everything in there. The one for a
     /// workspace file or for several folders does not.
@@ -54,7 +55,8 @@ pub(in crate::workbench) fn trusts(known: &Path, path: &Path) -> bool {
     };
     let mut folders = path.ancestors();
     let said = folders.find_map(|folder| {
-        if !folder.is_dir() {
+        // Folders of another computer count by their address.
+        if !folder.is_dir() && !crate::remote::is(folder) {
             return None;
         }
         // Where nobody can tell what was said, nothing is trusted.
@@ -118,7 +120,8 @@ pub(in crate::workbench) fn list(known: &Path) -> Vec<Entry> {
             Some(Entry {
                 there: match memory.folder {
                     true => {
-                        path.is_dir() && self::marker(known, &path).is_ok_and(|same| same == marker)
+                        (path.is_dir() || crate::remote::is(&path))
+                            && self::marker(known, &path).is_ok_and(|same| same == marker)
                     }
                     false => path.is_file(),
                 },

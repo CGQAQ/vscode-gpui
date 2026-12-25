@@ -320,7 +320,7 @@ impl Workbench {
             ("statusBarFocused", part == Some(Part::Status)),
             ("bannerFocused", self.parts.banner.focus.is_focused(w)),
             ("isWorkspaceTrustEnabled", !self.trust.off),
-            ("isWorkspaceTrusted", self.trust.trusted),
+            ("isWorkspaceTrusted", self.is_trusted()),
         ]
         .into_iter()
     }

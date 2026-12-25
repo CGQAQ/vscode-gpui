@@ -117,6 +117,10 @@ impl Workbench {
                 profile.map(|(name, _)| name.to_owned()).unwrap_or_default()
             }
             "appName" => APP.into(),
+            "remoteName" => self
+                .authority()
+                .map(crate::remote::place)
+                .unwrap_or_default(),
             "dirty" if tab.is_some() && self.has_changes(ix) => "● ".into(),
             "focusedView" => self.focused_view(w, cx),
             "activeRepositoryName" if !self.git.branch.is_empty() => self.git_folder_name(),

@@ -1,6 +1,7 @@
 //! File > Open Recent is profile-wide. A project is reopened through the
 //! regular launch path so a saved workspace is parsed and checked for trust again.
 use super::*;
+use crate::remote;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -10,10 +11,10 @@ const MAX_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(crate) enum Entry {
-    Folder(PathBuf),
-    Workspace(PathBuf),
-    Folders(Vec<PathBuf>),
-    File(PathBuf),
+    Folder(#[serde(with = "remote::written")] PathBuf),
+    Workspace(#[serde(with = "remote::written")] PathBuf),
+    Folders(#[serde(with = "remote::written::list")] Vec<PathBuf>),
+    File(#[serde(with = "remote::written")] PathBuf),
 }
 
 impl Entry {
@@ -36,6 +37,12 @@ impl Entry {
     }
 
     pub fn label(&self) -> String {
+        // The place belongs to the name, as in VS Code.
+        if let [path] = self.paths()
+            && let Some(authority) = remote::authority(path)
+        {
+            return format!("{} [{}]", name(path), remote::place(authority));
+        }
         match self {
             Self::Workspace(path) => format!(
                 "{} (Workspace)",
@@ -67,7 +74,7 @@ impl Entry {
         let paths = self
             .paths()
             .iter()
-            .map(|p| crate::remote::label(p))
+            .map(|p| remote::label(p))
             .collect::<Vec<_>>()
             .join(" · ");
         format!("{kind} · {paths}")
@@ -76,6 +83,9 @@ impl Entry {
     pub fn parent(&self) -> String {
         match self {
             Self::Folders(paths) => format!("{} folders", paths.len()),
+            Self::File(path) | Self::Folder(path) | Self::Workspace(path) if remote::is(path) => {
+                remote::label(path.parent().unwrap_or(path))
+            }
             Self::File(path) | Self::Folder(path) | Self::Workspace(path) => {
                 path.parent().map(name).unwrap_or_default()
             }
@@ -87,7 +97,7 @@ impl Entry {
             && self
                 .paths()
                 .iter()
-                .all(|path| path.is_absolute() && path.to_str().is_some())
+                .all(|path| (path.is_absolute() || remote::is(path)) && path.to_str().is_some())
     }
 }
 
@@ -129,7 +139,7 @@ fn update(dir: &Path, entry: Option<&Entry>) -> Result<Vec<Entry>> {
 
 /// Extensions write the drive with a small letter.
 pub(super) fn same_path(a: &Path, b: &Path) -> bool {
-    a == b || (cfg!(windows) && a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
+    a == b || (cfg!(windows) && !remote::is(a) && a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
 }
 
 /// Files, folders and workspaces with these paths go.
@@ -245,9 +255,6 @@ impl Workbench {
         if cx.try_global::<Quiet>().is_some_and(|quiet| quiet.now) {
             return;
         }
-        if entry.paths().iter().any(|path| crate::remote::is(path)) {
-            return;
-        }
         // The message of a commit is not something to come back to.
         if let Entry::File(path) = &entry
             && path.components().any(|part| part.as_os_str() == ".git")
@@ -274,7 +281,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Entry::File(path) = &entry {
+        if let Entry::File(path) = &entry
+            && remote::is(path)
+        {
+            self.open_there(path, place, window, cx);
+        } else if let Entry::File(path) = &entry {
             if !path.is_file() && self.index(path).is_none() {
                 self.message(
                     "error",
@@ -381,6 +392,23 @@ mod tests {
         update(root, None)?;
         assert!(load(root)?.is_empty());
         assert_eq!(fs::read_to_string(file)?, "keep");
+        Ok(())
+    }
+    #[test]
+    fn folders_of_other_computers_are_kept_by_their_address() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let there = remote::path("test+recent", "/work/a b").unwrap();
+        let entry = Entry::Folder(there.clone());
+        update(temp.path(), Some(&entry))?;
+        let text = fs::read_to_string(temp.path().join("recent.json"))?;
+        assert!(text.contains("vscode-remote://test%2Brecent/work/a%20b"));
+        assert_eq!(load(temp.path())?, std::slice::from_ref(&entry));
+        assert_eq!(
+            (entry.label().as_str(), entry.parent().as_str()),
+            ("a b [test+recent]", "/work")
+        );
+        assert_eq!(entry.detail(), "Folder · /work/a b");
+        assert_eq!(drop_paths(temp.path(), &[there])?, []);
         Ok(())
     }
     #[test]

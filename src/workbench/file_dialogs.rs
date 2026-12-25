@@ -4,9 +4,11 @@ use super::*;
 use quick_access::history::Visit;
 use std::pin::Pin;
 
+mod computer;
 #[cfg(windows)]
 mod native;
 pub(super) mod simple;
+mod there;
 use simple::{Dialog, Field, Step};
 
 pub(super) type Paths = Pin<Box<dyn Future<Output = Option<Vec<PathBuf>>>>>;
@@ -20,6 +22,7 @@ pub(super) enum Kind {
     Save,
 }
 
+#[derive(Clone)]
 pub(super) struct Ask {
     pub kind: Kind,
     /// Several can be chosen. Only the dialog of the system can do it.
@@ -36,6 +39,8 @@ pub(super) struct Ask {
     pub filters: Vec<(String, Vec<String>)>,
     /// The endings of the files that fit. Empty means all.
     pub types: Vec<String>,
+    /// The answer can also be a path of another computer.
+    pub there: bool,
 }
 
 impl Ask {
@@ -49,11 +54,18 @@ impl Ask {
             name: None,
             filters: vec![],
             types: vec![],
+            there: false,
         }
     }
 
     pub fn title(mut self, title: &str) -> Self {
         self.title = Some(title.to_owned());
+        self
+    }
+
+    /// The dialog may show the computer that has the folder of this window.
+    pub fn there(mut self) -> Self {
+        self.there = true;
         self
     }
 
@@ -91,6 +103,10 @@ impl Workbench {
     }
 
     fn home_folder(&self) -> PathBuf {
+        self.home_there().unwrap_or_else(|| self.home_here())
+    }
+
+    fn home_here(&self) -> PathBuf {
         preferred(&self.settings)
             .or_else(std::env::home_dir)
             .unwrap_or_else(|| self.workspace.root.clone())
@@ -99,7 +115,7 @@ impl Workbench {
     /// Where the app saves something of its own. That stays on this computer.
     pub(super) fn own_folder(&self) -> PathBuf {
         match crate::remote::is(&self.workspace.root) {
-            true => self.home_folder(),
+            true => self.home_here(),
             false => self.workspace.root.clone(),
         }
     }
@@ -109,7 +125,7 @@ impl Workbench {
         let near = self.last_file();
         near.as_deref()
             .and_then(Path::parent)
-            .filter(|folder| folder.is_dir())
+            .filter(|folder| crate::remote::is(folder) || folder.is_dir())
             .map(Path::to_owned)
             .or_else(|| self.last_root())
             .unwrap_or_else(|| self.home_folder())
@@ -119,9 +135,9 @@ impl Workbench {
     pub(super) fn folder_folder(&self) -> PathBuf {
         let near = self.last_root().or_else(|| self.last_file());
         near.as_deref()
-            .and_then(Path::parent)
-            .filter(|folder| folder.is_dir())
-            .map_or_else(|| self.home_folder(), Path::to_owned)
+            .and_then(computer::parent)
+            .filter(|folder| crate::remote::is(folder) || folder.is_dir())
+            .unwrap_or_else(|| self.home_folder())
     }
 
     /// Where a dialog for workspace files starts.
@@ -139,19 +155,20 @@ impl Workbench {
 
     /// Ask for paths. Nothing means that the user changed their mind.
     pub(super) fn ask_paths(&self, mut ask: Ask, w: &mut Window, cx: &mut Context<Self>) -> Paths {
-        if crate::remote::is(&ask.folder) {
-            ask.folder = self.home_folder();
+        let there = crate::remote::is(&ask.folder);
+        if there && !ask.there {
+            ask.folder = self.home_here();
             if ask.kind == Kind::Save {
                 return self.ask_to_save_here(ask, w, cx);
             }
         }
-        if self.simple_dialogs() {
+        if self.simple_dialogs() || crate::remote::is(&ask.folder) {
             let (answer, reply) = async_channel::bounded(1);
             // Callers are often in the middle of closing another list.
             cx.defer_here(w, move |app, w, cx| {
                 app.show_path_dialog(ask, answer, w, cx);
             });
-            return Box::pin(async move { Some(vec![reply.recv().await.ok()?]) });
+            return Box::pin(async move { reply.recv().await.ok() });
         }
         #[cfg(feature = "smoke")]
         if services::smoke_test() {
@@ -189,7 +206,7 @@ impl Workbench {
     fn show_path_dialog(
         &mut self,
         ask: Ask,
-        answer: async_channel::Sender<PathBuf>,
+        answer: async_channel::Sender<Vec<PathBuf>>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -203,14 +220,18 @@ impl Workbench {
             // Screen readers read the selected text.
             _ => self.settings.get("editor.accessibilitySupport", "") == "on",
         };
-        let mut dialog = Dialog::new(ask, !self.quick.stored.hide_dots);
+        let on = self.computer_of(&ask.folder);
+        let mut dialog = Dialog::new(ask, on, !self.quick.stored.hide_dots);
+        self.distant.dialogs += 1;
+        dialog.id = self.distant.dialogs;
         dialog.answer = Some(answer);
         let field = dialog.field(select);
         self.pick_with_query(Picker::Path(Box::new(dialog)), &field.text, w, cx);
         self.show_field(Some(field), w, cx);
+        self.dialog_does(true, Dialog::open, |app, (), _, cx| app.filter(cx), w, cx);
     }
 
-    fn path_dialog(&mut self) -> Option<&mut Dialog> {
+    fn path_dialog(&mut self) -> Option<&mut Box<Dialog>> {
         match &mut self.picker {
             Some(Picker::Path(dialog)) => Some(dialog),
             _ => None,
@@ -253,8 +274,16 @@ impl Workbench {
         let Some(dialog) = self.path_dialog() else {
             return false;
         };
-        let field = dialog.typed(&text);
-        self.show_field(field, w, cx);
+        if dialog.busy.is_none() {
+            let leaves = dialog.leaves_folder(&text);
+            self.dialog_does(
+                leaves,
+                move |dialog| dialog.typed(&text),
+                |app, field, w, cx| app.show_field(field, w, cx),
+                w,
+                cx,
+            );
+        }
         true
     }
 
@@ -262,6 +291,7 @@ impl Workbench {
     pub(super) fn path_moved(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let row = self.selected;
         if let Some(dialog) = self.path_dialog()
+            && dialog.busy.is_none()
             && dialog.active != Some(row)
             && let Some(field) = dialog.moved(row)
         {
@@ -276,31 +306,46 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> bool {
         let text = self.query.read(cx).value();
+        let selected = self.selected;
         let Some(dialog) = self.path_dialog() else {
             return false;
         };
+        if dialog.busy.is_some() {
+            dialog.accepts = row == selected;
+            return true;
+        }
         dialog.active = (row < dialog.rows.len()).then_some(row);
-        match dialog.accept(&text) {
+        self.dialog_does(
+            true,
+            move |dialog| dialog.accept(&text),
+            Self::path_accepted,
+            w,
+            cx,
+        );
+        true
+    }
+
+    fn path_accepted(&mut self, step: Step, w: &mut Window, cx: &mut Context<Self>) {
+        match step {
             Step::Stay(field) => {
                 self.show_field(field, w, cx);
                 w.focus(&self.query.focus_handle(cx), cx);
             }
             Step::Done(path) => {
-                let answer = dialog.answer.take();
+                let answer = self.path_dialog().and_then(|dialog| dialog.answer.take());
                 self.dismiss(w, cx);
                 if let Some(answer) = answer {
-                    let _ = answer.try_send(crate::workspace::normalize(path));
+                    let _ = answer.try_send(vec![crate::workspace::normalize(path)]);
                 }
             }
         }
-        true
     }
 
     /// Escape answers a question with no before it closes the dialog.
     pub(super) fn path_back(&mut self, cx: &mut Context<Self>) -> bool {
         let asked = self
             .path_dialog()
-            .is_some_and(|dialog| dialog.question.take().is_some());
+            .is_some_and(|dialog| dialog.busy.is_none() && dialog.question.take().is_some());
         if asked {
             cx.notify();
         }
@@ -310,10 +355,10 @@ impl Workbench {
     pub(super) fn toggle_dot_files(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.change_stored(|state| state.hide_dots ^= true, cx);
         let dots = !self.quick.stored.hide_dots;
-        if let Some(dialog) = self.path_dialog() {
-            dialog.show_dots(dots);
+        if self.path_dialog().is_some_and(|it| it.busy.is_none()) {
+            let show = move |dialog: &mut Dialog| dialog.show_dots(dots);
+            self.dialog_does(true, show, |app, (), _, cx| app.filter(cx), w, cx);
         }
-        self.filter(cx);
         w.focus(&self.query.focus_handle(cx), cx);
     }
 }

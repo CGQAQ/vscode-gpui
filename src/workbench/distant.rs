@@ -14,19 +14,54 @@ use crate::{
 
 use std::sync::Arc;
 
+pub(super) mod menu;
+pub(super) mod way;
+
 pub(super) const NOT_YET: &str = "This doesn't work in a folder of another computer yet.";
 pub(super) const NO_NAMES: &str =
     "Files of another computer can't be found by name yet. The Explorer shows them.";
 
 #[derive(Default)]
 pub(super) struct State {
+    /// The user trusts the folder over there. Nothing here follows from that.
+    pub trusted: bool,
+    /// The question comes once it is clear that the computer can be reached.
+    pub asks_for_trust: bool,
     link: Option<Arc<Link>>,
     events: Option<Task<()>>,
     pub state: Option<link::State>,
     /// Nobody has said yet where the server listens. This counts the tries.
     asked: Option<u64>,
+    /// It was connected before.
+    reached: bool,
+    /// Changes the message about the next try.
+    countdown: Option<Task<()>>,
     /// Which file the user wanted last.
     turn: u64,
+    /// The home folder of the user over there.
+    pub home: Option<PathBuf>,
+    /// How many dialogs have asked for a path.
+    pub dialogs: u64,
+}
+
+/// How far the way to the other computer is open.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Reach {
+    Opening,
+    Here,
+    Again,
+    Lost,
+}
+
+impl State {
+    pub fn reach(&self) -> Reach {
+        match &self.state {
+            Some(link::State::Connected { .. }) => Reach::Here,
+            Some(link::State::Failed { .. }) => Reach::Lost,
+            _ if self.reached => Reach::Again,
+            _ => Reach::Opening,
+        }
+    }
 }
 
 /// What a command needs that doesn't work in such a window yet.
@@ -44,6 +79,7 @@ fn lacks(id: &str) -> Option<&'static str> {
         files::SHELL | files::TERMINAL | files::CONSOLE => "A terminal",
         "addFolder" | "saveWorkspaceAs" => "A workspace with several folders",
         "settings.workspace" => "Settings of a folder",
+        id if projects::commands::finds(id) => return None,
         id if projects::commands::handles(id) => "A workspace with several folders",
         id if local_history::handles(id) => "Local history",
         id if ports::handles(id) => "Port forwarding",
@@ -72,6 +108,25 @@ fn lacks(id: &str) -> Option<&'static str> {
 impl Workbench {
     pub(super) fn authority(&self) -> Option<&str> {
         self.workspace.project.authority()
+    }
+
+    /// What kind of place the other computer is, such as `ssh-remote`.
+    pub(super) fn remote_name(&self) -> &str {
+        let authority = self.authority().unwrap_or_default();
+        authority.split('+').next().unwrap_or_default()
+    }
+
+    /// The state of the connection in conditions. They don't tell a lost one
+    /// from one that comes back.
+    pub(super) fn connection_word(&self) -> &'static str {
+        if self.authority().is_none() {
+            return "";
+        }
+        match self.distant.reach() {
+            Reach::Opening => "initializing",
+            Reach::Here => "connected",
+            Reach::Again | Reach::Lost => "disconnected",
+        }
     }
 
     /// Reach the computer that has the folder of this window.
@@ -105,26 +160,30 @@ impl Workbench {
             }
             link::Event::Listed => self.workspace.refresh(),
             link::Event::Log(text) => self.log(text),
-            link::Event::State(state) => self.link_state(state, cx),
+            link::Event::State(state) => self.link_state(state, w, cx),
         }
         cx.notify();
     }
 
-    fn link_state(&mut self, state: link::State, cx: &mut Context<Self>) {
+    fn link_state(&mut self, state: link::State, w: &mut Window, cx: &mut Context<Self>) {
         let authority = self.authority().unwrap_or_default().to_owned();
-        match &state {
-            link::State::Connected => {
-                // Much can have happened meanwhile.
-                known::outdated_below(&self.workspace.root);
-                self.workspace.refresh();
-                self.log(format!("Connected to {authority}."));
+        if let link::State::Connected { home, system } = &state {
+            let is_windows = system.as_deref().map(|system| system == "Windows");
+            self.settings.crlf_there = is_windows.or(self.settings.crlf_there);
+            let home = home
+                .as_deref()
+                .and_then(|home| remote::path(&authority, home));
+            self.distant.home = home.or(self.distant.home.take());
+            // Much can have happened meanwhile.
+            known::outdated_below(&self.workspace.root);
+            self.workspace.refresh();
+            self.log(format!("Connected to {authority}."));
+            if std::mem::take(&mut self.distant.asks_for_trust) {
+                cx.defer_here(w, |app, w, cx| app.ask_for_trust(w, cx));
             }
-            link::State::Failed { text } => {
-                let text = format!("Could not connect to {authority}. {text}");
-                self.message("error", text, cx);
-            }
-            _ => {}
         }
+        self.tell_connection(&state, cx);
+        self.distant.reached |= matches!(state, link::State::Connected { .. });
         self.distant.state = Some(state);
     }
 
@@ -171,7 +230,7 @@ impl Workbench {
         self.authority().is_some() && lacks(id).is_some_and(|what| self.is_distant(what, cx))
     }
 
-    /// The dialog only knows this computer. A new file would silently end up
+    /// Some dialogs only know this computer. A new file would silently end up
     /// here.
     pub(super) fn ask_to_save_here(
         &self,
@@ -182,7 +241,7 @@ impl Workbench {
         let question = w.ask(
             PromptLevel::Info,
             "Save this file on this computer?",
-            Some("A dialog can't save in a folder of another computer yet. Create the file in the Explorer instead to keep it there."),
+            Some("This dialog can't save in a folder of another computer yet. Create the file in the Explorer instead to keep it there."),
             &["Save on This Computer", "Cancel"],
             cx,
         );

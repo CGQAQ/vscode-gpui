@@ -1,7 +1,10 @@
 //! Takes the arguments of a start apart, by the rules of VS Code: a value
 //! stands behind its option or after an equals sign, and flags with one
 //! letter can stand together.
-use super::options::{Opt, Takes};
+use super::{
+    options::{Opt, Takes},
+    there::There,
+};
 use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
@@ -12,6 +15,8 @@ use std::{
 pub(crate) struct Args {
     found: BTreeMap<&'static str, Vec<OsString>>,
     pub paths: Vec<OsString>,
+    /// What lies on another computer.
+    pub there: There,
     /// The one among them that has the text of standard input.
     pub input: Option<PathBuf>,
     /// What `--open-url` has to open.

@@ -7,6 +7,7 @@ import { makeRawSocketHeaders } from 'vs/platform/remote/common/managedSocket.js
 import { RemoteConnectionType } from 'vs/platform/remote/common/remoteAuthorityResolver.js';
 import { approveResolver, releaseResolver, resolverOptions } from './managed-resolvers.mjs';
 import { checkResponse, keyOf, maxHeader } from './remote/upgrade.mjs';
+import { ownAuthority } from './remote/authorities.mjs';
 import { localProgressId } from './ui-native.mjs';
 
 export const checkManaged = 'workbench.action.remote.checkManagedConnection';
@@ -43,7 +44,7 @@ function receiver(key) {
   };
 }
 
-export function createManagedSockets({ ext, extensions, request, ui, send, trusted }) {
+export function createManagedSockets({ ext, extensions, pipes, request, ui, send, trusted }) {
   const api = ext.ExtHostManagedSockets;
   const progress = ui.services.MainThreadProgress;
   let next = 0, pending;
@@ -59,12 +60,14 @@ export function createManagedSockets({ ext, extensions, request, ui, send, trust
         pending.cancel();
       }
     },
-    $onDidManagedSocketHaveData(id, data) { active(id)?.data(data.buffer); },
-    $onDidManagedSocketClose(id) { active(id)?.fail(); },
-    $onDidManagedSocketEnd(id) { active(id)?.fail(); },
+    $onDidManagedSocketHaveData(id, data) { if (!pipes.data(id, data.buffer)) active(id)?.data(data.buffer); },
+    $onDidManagedSocketClose(id) { if (!pipes.end(id)) active(id)?.fail(); },
+    $onDidManagedSocketEnd(id) { if (!pipes.end(id)) active(id)?.fail(); },
   };
 
   async function run() {
+    // An extension has only one way at a time, and the window needs it.
+    if (ownAuthority() !== undefined) return notify('This window is connected to another computer. Check a connection in a window of this computer.');
     pending?.cancel();
     const source = new CancellationTokenSource();
     const job = pending = { source, cancel: () => source.cancel() };

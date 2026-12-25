@@ -20,7 +20,8 @@ A value stands behind its option or after an equals sign, so `--profile Work` an
 | `-m`, `--merge A B BASE RESULT` | Merges two versions of a file. The [README](../README.md#merge-files-from-the-shell) has more about it |
 | `-w`, `--wait` | Comes back when these files are closed again |
 | `-` | Shows what comes in on standard input |
-| `--file-uri URL`, `--folder-uri URL` | Opens a `file:` address |
+| `--file-uri URL`, `--folder-uri URL` | Opens a `file:` address, or a `vscode-remote:` one [on another computer](remote.md) |
+| `--remote NAME` | Opens the paths behind it [on another computer](remote.md). Without a path, the window has no folder |
 | `--open-url -- LINK` | Opens a [link into the app](extensions.md#links-to-files), after a question |
 
 **A file that doesn't exist** opens as a new editor with its name. Nothing is on the disk until you save.
@@ -164,7 +165,6 @@ Code GPUI accepts these options of VS Code with a warning, so that scripts go on
 | `--disable-experiments` | It has no experiments |
 | `--sync`, `--do-not-sync` | It has no Settings Sync |
 | `--agents`, `--add-mcp`, `--agent-plugins-dir`, `--skip-sessions-welcome` | It has no agents and no chat |
-| `--remote` | It opens no folders of other computers |
 | `--enable-proposed-api` | Extensions can always use the proposals that they name |
 | `--skip-release-notes` | Release notes only open when you ask for them |
 | `--disable-gpu`, `--disable-lcd-text`, `--disable-chromium-sandbox`, `--no-sandbox`, `--password-store`, `--ozone-platform` and others | They are for Chromium, which Code GPUI doesn't have |

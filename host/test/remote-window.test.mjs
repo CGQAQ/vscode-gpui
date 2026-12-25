@@ -1,6 +1,6 @@
 // Extensions of a window that has a folder of another computer.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -8,6 +8,7 @@ import test from 'node:test';
 import { buildServer } from '../build-server.mjs';
 import { createGate, readMode, restrict } from '../src/restricted.mjs';
 import { launch, project } from './helpers.mjs';
+import { link } from './remote-link.mjs';
 
 const server = await buildServer();
 const remote = resolve(import.meta.dirname, 'remote-fixture');
@@ -48,7 +49,7 @@ async function start(t, authority) {
     rmSync(there, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   const h = await launch(t, p, remote, own);
-  return { h, active: () => existsSync(join(own, 'active')), async resolve(attempt, name = authority) {
+  return { h, there, active: () => existsSync(join(own, 'active')), async resolve(attempt, name = authority) {
     h.send({ type: 'resolveAuthority', authority: name, attempt });
     return h.next('authority');
   } };
@@ -59,6 +60,9 @@ test('the extension of the window says where the server listens', async t => {
   assert.deepEqual(h.ready.extensions.map(e => e.id), ['local.remote']);
   assert.deepEqual(h.ready.inactive.filter(e => e.id === 'test.own').map(e => e.restricted), [{ off: 'remote' }]);
   const { port, token, ...place } = await resolve(1);
+  // The extension knows a better name than its manifest.
+  assert.equal((await h.next('authorityName')).name, 'Test');
+  assert.equal((await h.next('authorityName')).name, 'Test: box');
   assert.deepEqual(place, { type: 'authority', attempt: 1, host: '127.0.0.1' });
   assert.match(token, /^[-0-9a-f]{36}$/);
   await new Promise((resolve, reject) => {
@@ -87,10 +91,40 @@ test('extensions see files of another computer by their address', async t => {
   assert.deepEqual(lines.map(line => JSON.parse(line)[0]), ['saved ' + path, `renamed ${path} ${newPath}`, 'deleted ' + newPath]);
 });
 
-test('what the app can not reach yet is said', async t => {
-  const { h, resolve } = await start(t, 'test+managed');
-  assert.deepEqual((await resolve(1)).error, { code: 'NotAvailable', text: "This extension uses a kind of connection that doesn't work yet." });
+test('an extension can carry the connection itself', async t => {
+  const { h, there, resolve } = await start(t, 'test+managed');
+  const c = await link(async attempt => {
+    const { pipe, token } = await resolve(attempt);
+    assert.match(pipe, /code-gpui-/);
+    return { pipe, token };
+  }, 'test+managed');
+  t.after(c.end);
+  // Much more than a pipe takes at once.
+  const path = join(there, 'files/large.txt'), bytes = Buffer.alloc(5e6, 'some text\n');
+  await c.ask('write', path, {}, bytes);
+  assert.ok(readFileSync(path).equals(bytes));
+  assert.equal((await c.ask('read', path, { limit: 1e7 })).text.length, bytes.length);
+  await c.end();
   await h.stop();
+});
+
+test('the menu of the status bar starts with this computer', async t => {
+  const { h, resolve } = await start(t, 'test+box');
+  await resolve(1);
+  const names = ({ remote }) => remote.map(({ title, category }) => `${category}: ${title}`);
+  assert.deepEqual(names(await h.next('menus')), ['Test: Connect to Another Box', 'Elsewhere: First']);
+  h.send({ type: 'conditions', values: { remoteName: 'test' } });
+  assert.deepEqual(names(await h.next('menus')), ['Test: Connect to Another Box', 'Elsewhere: First', 'Elsewhere: First']);
+  await h.stop();
+});
+
+test('why nobody finds the computer is said', async t => {
+  for (const [name, handled] of [['test+off'], ['test+told', true]]) {
+    const { h, resolve } = await start(t, name);
+    const error = { code: 'NotAvailable', text: 'The box is off.', ...handled && { handled } };
+    assert.deepEqual((await resolve(1)).error, error);
+    await h.stop();
+  }
   const none = await start(t, 'nobody+box');
   const { code, text } = (await none.resolve(1)).error;
   assert.equal(code, 'NoResolverFound');

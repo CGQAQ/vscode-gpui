@@ -12,6 +12,7 @@ import { extensionShortcuts } from './extension-shortcuts.mjs';
 import { barMenus, buttonMenus, editorProposals, lineKeys, nestMenus, placeResource, sideKeys } from './editor-menus.mjs';
 import { fileUri, isUntitled, resourceOf } from './texts.mjs';
 import { openBits } from './open-conditions.mjs';
+import { remoteEntries, remoteMenu } from './remote/menu.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 
@@ -368,7 +369,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       type: 'menus', rules: answers.length ? Object.fromEntries(answers) : undefined, notebook, groups, lines: menus.has(lineMenu),
       bar: Object.fromEntries(Object.entries(barMenus).map(([key, name]) => [key, build(name)])), fills: buttonMenus.filter(name => menus.has(name)),
       places: placed.map(place => ({ key: place.key, items: placeItems(place) })), panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || state.custom ? undefined : path, virtualUri,
-      diffUri, palette, editor: build('editor/context'), title: currentTitle, modal: currentModal, create: build('file/newFile'),
+      diffUri, palette, editor: build('editor/context'), remote: remoteEntries(build(remoteMenu), commands, viewActions), title: currentTitle, modal: currentModal, create: build('file/newFile'),
       bindings: bindings.map(binding => {
         const { id, when, removes } = binding, condition = shortcutCondition(removes ? { when } : binding);
         return { ...binding, when: typeof when === 'string' ? when : undefined,

@@ -47,10 +47,11 @@ const lost = text => Object.assign(new Error(text), { code: 'ECONNRESET', syscal
 // else, or nothing at all.
 const sockets = {
   supports: () => true,
-  connect: ({ host, port }, path, query, label) => new Promise((resolve, reject) => {
+  connect: ({ host, port, pipe }, path, query, label) => new Promise((resolve, reject) => {
     const request = makeRawSocketHeaders(path, query, label);
-    const socket = createConnection({ host, port }, () => socket.write(request));
-    socket.setNoDelay(true);
+    const place = pipe ? 'behind the extension' : `at ${host}:${port}`;
+    const socket = createConnection(pipe ? { path: pipe } : { host, port }, () => socket.write(request));
+    if (!pipe) socket.setNoDelay(true);
     let head = Buffer.alloc(0);
     const end = error => {
       socket.off('data', data).off('error', failed).off('close', closed);
@@ -59,13 +60,13 @@ const sockets = {
       reject(error);
     };
     const failed = error => end(['read', 'write'].includes(error.syscall) ? lost(error.message) : error);
-    const closed = () => end(lost(`The server at ${host}:${port} closed the connection.`));
+    const closed = () => end(lost(`The server ${place} closed the connection.`));
     const data = bytes => {
       head = Buffer.concat([head, bytes]);
       const length = head.indexOf('\r\n\r\n');
       if (length < 0 && head.length < maxHeader) return;
       if (length < 0 || !checkResponse(head.toString('latin1', 0, length), keyOf(request)))
-        return end(new Error(`There is no server of VS Code at ${host}:${port}.`));
+        return end(new Error(`There is no server of VS Code ${place}.`));
       socket.pause();
       const rest = head.subarray(length + 4);
       if (rest.length) socket.unshift(rest);
@@ -76,14 +77,14 @@ const sockets = {
   }),
 };
 
-/** `address` gives a host, a port and a token again for each attempt. */
+/** `address` gives a host and a port, or a pipe, and a token again for each attempt. */
 export function options(address, commit, logService) {
   const remoteSocketFactoryService = new RemoteSocketFactoryService();
   remoteSocketFactoryService.register(RemoteConnectionType.WebSocket, sockets);
   return { commit, quality: undefined, remoteSocketFactoryService, signService: new SignService(), logService, ipcLogger: null,
     addressProvider: { async getAddress() {
-      const { host, port, token } = await address();
-      return { connectTo: new WebSocketRemoteConnection(host, port), connectionToken: token };
+      const { host, port, pipe, token } = await address();
+      return { connectTo: Object.assign(new WebSocketRemoteConnection(host, port), { pipe }), connectionToken: token };
     } } };
 }
 

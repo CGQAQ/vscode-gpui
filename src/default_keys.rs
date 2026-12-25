@@ -176,6 +176,10 @@ pub(crate) fn late(os: OperatingSystem, commands: Commands) -> Vec<Key> {
     }
     // Breadcrumbs come before Replace with Next Value, as in VS Code.
     list.add("secondary-shift-.", workbench::PICK_CRUMBS, Some(EDITOR));
+    if os == Mac {
+        // The remote menu comes before overtype mode, as in VS Code.
+        list.add("cmd-alt-o", workbench::SHOW_REMOTE_MENU, Some(EDITOR));
+    }
     for (id, key) in workbench::selecting::COLUMN_KEYS {
         list.add(key, id, Some("ColumnSelection > Input"));
     }

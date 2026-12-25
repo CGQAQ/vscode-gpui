@@ -45,6 +45,17 @@ impl Workbench {
             }))
     }
 
+    /// The way from the files of another computer to those of this one.
+    pub(super) fn path_local(
+        &self,
+        dialog: &Dialog,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        (dialog.on.authority.as_ref())?;
+        let button = button_base("path-local", "Show Local", cx);
+        Some(button.on_click(cx.listener(|app, _, w, cx| app.show_local(w, cx))))
+    }
+
     /// What is wrong with the path, or what has to be confirmed first.
     pub(super) fn path_note(&self, dialog: &Dialog, cx: &mut Context<Self>) -> Option<Div> {
         let (level, text) = match (&dialog.question, &dialog.error) {

@@ -196,19 +196,39 @@ impl Workbench {
             text: named("remoteHoverForeground", hover, text),
             down: gpui::rgb(hover),
         };
+        let place = self.place_note();
+        let sign = match &place {
+            Some(place) if place.busy => self.status_spinner(text),
+            Some(place) if place.lost => icon(
+                self.product_icons.get("alert", icons::drawn('\u{ea6c}')),
+                14.,
+                text,
+            ),
+            _ => icon(self.product_icons.get("remote", icons::REMOTE), 15., text),
+        };
         let remote = row()
-            .w(px(35.))
             .h_full()
             .bg(rgb(back))
-            .justify_center()
-            .child(icon(
-                self.product_icons.get("remote", icons::REMOTE),
-                15.,
-                text,
-            ));
-        let press = command("commands");
+            .text_color(rgb(text))
+            .child(sign);
+        let remote = match &place {
+            Some(place) => remote.px(px(10.)).gap(px(4.)).child(place.text.clone()),
+            None => remote.w(px(35.)).justify_center(),
+        };
+        // Without anything to choose, the sign leads to all commands.
+        let (press, title) = match self.has_remote_menu() {
+            true => (distant::menu::SHOW, "Open a Remote Window"),
+            false => ("commands", "Show All Commands"),
+        };
+        let press = command(press);
         let remote = items.add_lit(f64::INFINITY, "quick-access", remote, press, Some(lit), cx);
-        status = status.child(remote.says("Show All Commands"));
+        status = status.child(match place {
+            Some(place) => remote
+                .says(place.text)
+                .tooltip(move |w, cx| Tooltip::new(place.tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay()),
+            None => remote.says(title),
+        });
         if self.notice_corner() == [false, true] {
             status = status.child(self.status_bell(f64::INFINITY, &items, colors, cx));
         }
@@ -224,7 +244,7 @@ impl Workbench {
                     .tooltip_show_delay(tip_delay::delay()),
             );
         }
-        if !self.trust.trusted {
+        if !self.is_trusted() {
             let item = row()
                 .gap(px(4.))
                 .child(glyph("shield", trust_view::shield(), 14.))

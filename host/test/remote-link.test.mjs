@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { buildServer } from '../build-server.mjs';
-import { createInput } from '../src/remote/input.mjs';
 import fixture from './remote-fixture/server.cjs';
+import { link } from './remote-link.mjs';
 
-const program = resolve(import.meta.dirname, '../dist/link.mjs');
 const server = await buildServer();
 
 /** A server with a folder of its own. */
@@ -23,45 +21,6 @@ async function serve(t) {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   });
   return running;
-}
-
-/** The app's side of the connection. `address` answers like the resolver of an extension. */
-async function link(address) {
-  const child = spawn(process.execPath, [program], { stdio: ['pipe', 'pipe', 'inherit'] });
-  const states = [], logs = [], waiting = new Map(), changed = [];
-  const send = (message, content) => {
-    child.stdin.write(JSON.stringify({ ...message, bytes: content?.length }) + '\n');
-    if (content) child.stdin.write(content);
-  };
-  const reading = (async () => {
-    const next = createInput(child.stdout);
-    for (let message; (message = await next());) {
-      const { type, id, attempt, state, value, error, content } = message;
-      if (type === 'address') Promise.resolve(address(attempt)).then(place => send({ type, attempt, ...place }));
-      else if (type === 'log') logs.push(message.text);
-      else if (type === 'state') { states.push(state === 'failed' ? message.text : state); changed.splice(0).forEach(f => f()); }
-      else if (error) waiting.get(id).reject(Object.assign(new Error(error.text), { code: error.code }));
-      else waiting.get(id).resolve(content === undefined ? value : { ...value, text: content.toString() });
-    }
-  })();
-  let last = 0;
-  send({ type: 'start', authority: 'test+plain' });
-  return {
-    states, logs, child,
-    ask(type, path, more, content) {
-      const answer = Promise.withResolvers();
-      waiting.set(++last, answer);
-      send({ type, id: last, path: path.startsWith('/') ? path : pathToFileURL(path).pathname, ...more }, content);
-      return answer.promise;
-    },
-    async until(state) { while (!states.includes(state)) await new Promise(done => changed.push(done)); },
-    async end() {
-      const exit = new Promise(done => child.once('exit', done));
-      child.stdin.end();
-      await reading;
-      return exit;
-    },
-  };
 }
 
 async function start(t) {
@@ -125,15 +84,19 @@ test('a folder can be full of files', async t => {
 });
 
 test('a connection that can never work says why', async t => {
-  const failure = async (address, open) => {
-    const c = await link(() => address);
-    const asked = c.ask('stat', '/');
-    await assert.rejects(asked);
+  let asked = 0;
+  const failure = async address => {
+    asked = 0;
+    const c = await link(() => { asked++; return address; });
+    await assert.rejects(c.ask('stat', '/'));
     assert.equal(c.states.length, 2, c.states.join('\n'));
     await c.end();
     return c.states[1];
   };
   assert.equal(await failure({ error: { code: 'Unknown', text: 'No box today' } }), 'No box today');
+  assert.equal(asked, 5);
+  assert.equal(await failure({ error: { code: 'NotAvailable', text: 'Never' } }), 'Never');
+  assert.equal(asked, 1);
   const other = createServer(socket => socket.on('error', () => {}).end('HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n'));
   await new Promise(done => other.listen(0, '127.0.0.1', done));
   t.after(() => other.close());
@@ -141,6 +104,37 @@ test('a connection that can never work says why', async t => {
   assert.equal(await failure({ host: '127.0.0.1', port, token: 'x' }), `There is no server of VS Code at 127.0.0.1:${port}.`);
   const there = await serve(t);
   assert.match(await failure({ host: there.host, port: there.port, token: 'wrong' }), /Unauthorized client refused/);
+});
+
+test('a lost connection comes back, and sooner if somebody wants it', async t => {
+  const there = await serve(t), sockets = new Set();
+  // The way to the server can be cut.
+  const between = createServer(socket => {
+    const on = createConnection(there.port, there.host);
+    for (const [one, other] of [[socket, on], [on, socket]]) {
+      sockets.add(one);
+      one.on('error', () => {}).on('close', () => { sockets.delete(one); other.destroy(); }).pipe(other);
+    }
+  });
+  const listen = port => new Promise(done => between.listen(port, '127.0.0.1', done));
+  await listen(0);
+  t.after(() => between.close());
+  const { port } = between.address();
+  const c = await link(() => ({ host: '127.0.0.1', port, token: there.token }));
+  t.after(c.end);
+  await c.until('connected');
+  between.close();
+  for (const socket of sockets) socket.destroy();
+  await c.until('waiting');
+  assert.deepEqual(c.states.slice(2, 4), ['lost', 'connecting']);
+  // A question waits for the connection.
+  const asked = c.ask('stat', there.files);
+  await listen(port);
+  const start = performance.now();
+  c.now();
+  assert.equal((await asked).type, 2);
+  assert.ok(performance.now() - start < 4000);
+  assert.equal(c.states.at(-1), 'connected');
 });
 
 test('the process ends with its window', async t => {

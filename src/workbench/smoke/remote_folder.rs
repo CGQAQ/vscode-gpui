@@ -1,10 +1,7 @@
 //! A folder of "another computer": a server that the resolver of an extension
 //! starts here. Files with the same names on this side must stay as they are.
 use super::*;
-use crate::{
-    remote::{self, link::State},
-    workbench::unopened::Why,
-};
+use crate::{remote, workbench::unopened::Why};
 use gpui::AsyncApp;
 
 /// The folder as the window knows it, and where it really is.
@@ -18,7 +15,11 @@ fn folder() -> (PathBuf, PathBuf) {
     (remote::path("test+box", &path).unwrap(), real)
 }
 
-pub(super) fn launch(root: &Path) -> Launch {
+pub(super) fn launch(root: &Path, cx: &mut App) -> Launch {
+    // It comes with the first connection.
+    let question = "Do you trust the authors of this workspace?";
+    answers::install(cx);
+    answers::expect(cx, question, "Restricted Mode");
     let (folder, there) = folder();
     fs::create_dir_all(there.join("lib/deep")).unwrap();
     for (name, bytes) in [
@@ -54,7 +55,6 @@ pub(super) async fn exercise(
     let (folder, there) = &folder();
     let here = &root.join("notes.txt");
     let before = fs::read_dir(root).unwrap().flatten().count();
-    cx.update(answers::install);
     let run = |cx: &mut AsyncApp, id: &'static str| {
         view.downgrade()
             .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
@@ -113,7 +113,8 @@ pub(super) async fn exercise(
 
     // The rows of the other side, and nothing that shows how they are named
     // inside of the app.
-    wait_for!(|app: &Workbench, _: &App| app.distant.state == Some(State::Connected));
+    wait_for!(|app: &Workbench, _: &App| app.distant.reach() == distant::Reach::Here);
+    wait_for!(|app: &Workbench, cx: &App| answers::done(cx) && !app.trust.prompting);
     wait_for!(|app: &Workbench, _: &App| row(app, "notes.txt") && row(app, "lib"));
     draw(cx, "remote-folder");
     open(cx, "notes.txt");
@@ -258,14 +259,43 @@ pub(super) async fn exercise(
         assert!(!heard(app, "absolute paths".into()), "{:?}", app.output);
     });
 
-    // A dialog of this computer never gets a file without a question.
+    // A new file goes where the folder is.
     run(cx, "new");
     edit(cx, "draft\n");
+    run(cx, "save");
+    wait_for!(|app: &Workbench, _: &App| match &app.picker {
+        Some(Picker::Path(dialog)) => dialog.busy.is_none() && !dialog.rows.is_empty(),
+        _ => false,
+    });
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let query = app.query.clone();
+            query.update(cx, |query, cx| query.replace("draft".to_owned(), w, cx));
+        })
+        .unwrap();
+    draw(cx, "");
+    key(cx, "enter");
+    wait_for!(|app: &Workbench, _: &App| {
+        app.picker.is_none() && text(app).is_some_and(|it| !it.2)
+    });
+    // With the line ending of that system.
+    let is_draft =
+        |path: PathBuf| fs::read_to_string(path).is_ok_and(|it| it.lines().eq(["draft"]));
+    let mut files = fs::read_dir(there).unwrap().flatten();
+    assert!(files.any(|file| is_draft(file.path())));
+
+    // A dialog of this computer never gets a file without a question.
     let question = "Save this file on this computer?";
     cx.update(|cx| answers::expect(cx, question, "Cancel"));
-    run(cx, "save");
+    let answer = view
+        .downgrade()
+        .update_in(cx, |app, w, cx| {
+            let ask = file_dialogs::Ask::new(file_dialogs::Kind::Save, app.file_folder());
+            app.ask_path(ask, w, cx)
+        })
+        .unwrap();
+    assert_eq!(answer.await, None);
     wait_for!(|_: &Workbench, cx: &App| answers::done(cx));
-    view.read_with(cx, |app, _| assert!(text(app).is_some_and(|it| it.2)));
     assert_eq!(fs::read_dir(root).unwrap().flatten().count(), before);
     println!(
         "Verified a folder of another computer: its files in Explorer, editors that read and write there, conflicts, new, renamed and deleted files, and a refusal from everything that would use this computer."

@@ -9,7 +9,10 @@ impl settings::Settings {
         match self.at(path, "files.eol", language).as_str() {
             Some("\r\n") => true,
             Some("\n") => false,
-            _ => cfg!(windows),
+            // Only files of this computer follow its system.
+            _ => (self.crlf_there)
+                .filter(|_| !path.is_some_and(Path::is_absolute))
+                .unwrap_or(cfg!(windows)),
         }
     }
 }
@@ -270,6 +273,26 @@ mod tests {
         settings.user = json!({"files.eol":"\n","[rust]":{"files.eol":"\r\n"}});
         assert!(settings.default_crlf(None, "rust"));
         assert!(!settings.default_crlf(None, "javascript"));
+    }
+
+    #[test]
+    fn new_files_follow_the_system_that_they_are_for() {
+        let here = std::env::temp_dir().join("a.txt");
+        let there = crate::remote::path("ssh+box", "/work/a.txt").unwrap();
+        for crlf in [true, false] {
+            let mut settings = settings::Settings {
+                crlf_there: Some(crlf),
+                ..Default::default()
+            };
+            assert_eq!(settings.default_crlf(Some(&there), "plaintext"), crlf);
+            assert_eq!(settings.default_crlf(None, "plaintext"), crlf);
+            assert_eq!(
+                settings.default_crlf(Some(&here), "plaintext"),
+                cfg!(windows)
+            );
+            settings.user = json!({"files.eol":"\n"});
+            assert!(!settings.default_crlf(Some(&there), "plaintext"));
+        }
     }
 
     #[test]

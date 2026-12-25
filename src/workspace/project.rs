@@ -23,6 +23,8 @@ pub struct Project {
     pub file: Option<PathBuf>,
     /// Names a window without a folder, which has nothing else to go by.
     pub window: Option<String>,
+    /// The other computer that such a window is connected to.
+    pub place: Option<String>,
 }
 
 /// Characters with a meaning in a glob stand for themselves in brackets.
@@ -35,6 +37,20 @@ pub fn escape_glob(text: &str) -> String {
         }
     }
     escaped
+}
+
+pub fn is_workspace(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "code-workspace")
+}
+
+/// The name of a folder, together with the name of its computer if an
+/// extension knows one.
+fn shown(folder: &Folder) -> String {
+    let place = crate::remote::authority(&folder.path).and_then(crate::remote::called);
+    match place {
+        Some(place) => format!("{} [{place}]", folder.name),
+        None => folder.name.clone(),
+    }
 }
 
 fn basename(path: &Path) -> String {
@@ -54,7 +70,17 @@ impl Project {
             folders: vec![],
             file: None,
             window: Some(window),
+            place: None,
         }
+    }
+
+    /// A window without a folder that shows files of another computer.
+    pub fn empty_at(window: String, authority: &str) -> Option<Self> {
+        crate::remote::path(authority, "/")?;
+        Some(Self {
+            place: Some(authority.into()),
+            ..Self::empty(window)
+        })
     }
 
     pub fn single(path: PathBuf) -> Self {
@@ -66,6 +92,7 @@ impl Project {
             }],
             file: None,
             window: None,
+            place: None,
         }
     }
 
@@ -79,6 +106,19 @@ impl Project {
         paths: Vec<PathBuf>,
         resolve: impl Fn(&Path) -> Result<PathBuf>,
     ) -> Result<Self> {
+        if let Some(path) = paths.iter().find(|path| crate::remote::is(path)) {
+            ensure!(
+                paths.len() == 1,
+                "A workspace with several folders can't be on another computer yet."
+            );
+            ensure!(
+                !is_workspace(path),
+                "The workspace file {} is on another computer. Code GPUI can't open it there yet.",
+                crate::remote::label(path)
+            );
+            // The window finds out whether it exists.
+            return Ok(Self::single(path.clone()));
+        }
         let mut folders = Vec::new();
         let mut seen = HashSet::new();
         let from_file = paths.len() == 1 && paths[0].is_file();
@@ -126,7 +166,7 @@ impl Project {
                     )?;
                     let path = (uri.scheme() == "file").then(|| uri.to_file_path().ok());
                     path.flatten()
-                        .context("Only local file URIs are supported")?
+                        .context("Only folders of this computer can be in a workspace file yet")?
                 };
                 add(path, entry["name"].as_str())?;
             }
@@ -145,6 +185,7 @@ impl Project {
             folders,
             file,
             window: None,
+            place: None,
         })
     }
 
@@ -158,6 +199,9 @@ impl Project {
     pub fn root(&self) -> PathBuf {
         if let Some(folder) = self.folders.first() {
             return folder.path.clone();
+        }
+        if let Some(place) = self.over_there() {
+            return place;
         }
         self.file
             .as_deref()
@@ -178,15 +222,14 @@ impl Project {
                 path.file_stem().unwrap_or_default().to_string_lossy()
             ),
             None if self.multi() => "Untitled (Workspace)".into(),
-            None => self
-                .folders
-                .first()
-                .map(|folder| folder.name.clone())
-                .unwrap_or_default(),
+            None => self.folders.first().map(shown).unwrap_or_default(),
         }
     }
 
     pub fn description(&self) -> String {
+        if let Some(place) = &self.place {
+            return crate::remote::place(place);
+        }
         if self.window.is_some() {
             return "Windows without a folder".into();
         }
@@ -200,7 +243,15 @@ impl Project {
 
     /// The other computer that has the folder of this window.
     pub fn authority(&self) -> Option<&str> {
-        crate::remote::authority(&self.folders.first()?.path)
+        match self.folders.first() {
+            Some(folder) => crate::remote::authority(&folder.path),
+            None => self.place.as_deref(),
+        }
+    }
+
+    /// Everything on the computer of a window without a folder.
+    fn over_there(&self) -> Option<PathBuf> {
+        crate::remote::path(self.place.as_deref()?, "/")
     }
 
     pub fn folder(&self, path: &Path) -> Option<&Folder> {
@@ -268,9 +319,10 @@ impl Project {
     // Bind trust, installed extensions and recovery to every folder identity.
     // Preserve the existing single-folder profile exactly.
     pub fn profile(&self) -> Result<PathBuf> {
-        let primary = match self.folders.first() {
-            Some(folder) => crate::installed::for_workspace(&folder.path)?,
-            None => crate::installed::without_folder()?,
+        let primary = match (self.folders.first(), self.over_there()) {
+            (Some(folder), _) => crate::installed::for_workspace(&folder.path)?,
+            (None, Some(place)) => crate::installed::for_workspace(&place)?,
+            (None, None) => crate::installed::without_folder()?,
         };
         if !self.multi() {
             return Ok(primary);
