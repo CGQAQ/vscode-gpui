@@ -213,6 +213,23 @@ impl Groups {
         self.latest(self.groups_in(MAIN)).unwrap_or(0)
     }
 
+    /// The groups of all windows. Those of the window in front come first,
+    /// and in each window the one with the latest focus.
+    pub(in crate::workbench) fn recent_everywhere(&self) -> Vec<usize> {
+        let seen = |group: usize| self.panes[group].last_focus;
+        let mut grids: Vec<_> = (0..self.grids.all.len()).collect();
+        grids.sort_by_key(|&at| {
+            let last = self.grid_at(at).map(seen).max();
+            (at != self.grids.front, Reverse(last))
+        });
+        let groups = |at: usize| {
+            let mut groups: Vec<_> = self.grid_at(at).collect();
+            groups.sort_by_key(|&group| Reverse(seen(group)));
+            groups
+        };
+        grids.into_iter().flat_map(groups).collect()
+    }
+
     pub(super) fn latest(&self, groups: impl Iterator<Item = usize>) -> Option<usize> {
         groups.min_by_key(|&group| Reverse(self.panes[group].last_focus))
     }
@@ -512,6 +529,37 @@ mod tests {
         assert!(g.insert_at(5, group, 1) && g.above().is_none());
         assert_eq!((tabs(&g, 11), g.front_window()), (vec![vec![4, 5]], 11));
         assert_eq!(tabs(&g, 0), [vec![0], vec![1]]);
+    }
+
+    #[test]
+    fn the_last_used_window_takes_a_file_first() {
+        let mut g = three_windows();
+        assert_eq!(g.recent_everywhere(), [3, 2, 1, 0]);
+        // The window in front counts more than what was used last elsewhere.
+        g.sync(4, 0);
+        assert_eq!(g.recent_everywhere(), [0, 1, 3, 2]);
+        g.sync(4, 2);
+        g.sync(4, 1);
+        assert_eq!(g.recent_everywhere(), [1, 0, 2, 3]);
+    }
+
+    #[test]
+    fn a_locked_window_stays_without_editors() {
+        let mut g = Groups::default();
+        g.sync(1, 0);
+        let group = g.add_window(7);
+        assert!(g.add_empty(group, Right) && g.close_empty(group + 1));
+        // The only group of a window can be locked too, and of the main one.
+        for group in [0, group] {
+            g.set_locked(group, true);
+            assert!(g.locked(group));
+        }
+        g.set_locked(0, false);
+        g.position_in(1, 2, 0);
+        g.sync(2, crate::workbench::NO_EDITOR);
+        g.place_column(1, 0, false);
+        assert_eq!((g.len(), g.focused()), (2, 0));
+        assert_eq!((g.indices(0), g.locked(1)), (&[0, 1][..], true));
     }
 
     #[test]

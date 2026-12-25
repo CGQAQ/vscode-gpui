@@ -199,6 +199,11 @@ impl Workbench {
         }
         let came = new.is_some();
         links.at = at;
+        let empty = links.reached.as_deref().and_then(view::reached_group);
+        if let Some(group) = empty.and_then(|id| self.groups.with_id(id)) {
+            // It is the active one now, and has the menus and commands.
+            cx.defer_here(w, move |app, w, cx| app.focus_group_at(group, w, cx));
+        }
         if came {
             self.enter_notices(w);
         }

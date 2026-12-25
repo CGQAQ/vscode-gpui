@@ -27,13 +27,7 @@ const SPACES: [&str; 3] = ["Tree", "List", "TabList"];
 
 /// Parts with keys of their own, which don't need a stop for each button.
 /// Space changes the box of a chosen row.
-const OWN_KEYS: [&str; 5] = [
-    "activity-bar",
-    "status-bar",
-    "crumb",
-    "tabs",
-    "refactor-check",
-];
+const OWN_KEYS: [&str; 4] = ["activity-bar", "status-bar", "crumb", "refactor-check"];
 
 fn has(node: &Value, action: &str) -> bool {
     let actions = node["aria"]["on_action"].as_array();
@@ -67,8 +61,14 @@ pub(super) fn unreached(w: &Window) -> Vec<String> {
                 .iter()
                 .any(|part| id.contains(&format!("\"{part}\"")))
         };
+        // Tab stops at one of the tabs beside each other.
+        let beside = || {
+            let all = above.first().and_then(|list| list["children"].as_array());
+            let mut all = all.into_iter().flatten().filter_map(Value::as_str);
+            all.any(|id| role(&nodes[id]) == role(node) && has(&nodes[id], "Focus"))
+        };
         let kept = match is_row(node) {
-            true => above.iter().any(|node| has(node, "Focus")),
+            true => above.iter().any(|node| has(node, "Focus")) || beside(),
             false => {
                 let row = above.iter().find(|node| is_row(node));
                 row.is_some_and(|row| row["aria"]["selected"] != true)

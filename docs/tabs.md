@@ -34,6 +34,7 @@ These act on all chosen tabs, if you use them on one of them:
 - the close button, the middle mouse button and ⌘W, which leaves pinned tabs open
 - **Close Others**, which keeps the chosen ones
 - **Keep Open**, **Pin**, **Unpin**, **Save**, **Copy Path** and **Copy Relative Path** in the menu
+- **Reopen Editor With…**, which asks about one file after another and then opens all of them. If you close one of the lists, everything stays as it is.
 - commands that split, copy or move an editor, also to another window
 - dragging, for example to another group, an edge or out of the window
 
@@ -51,6 +52,18 @@ A tab that isn't chosen counts alone, and so do rows in **Open Editors**, which 
 
 **Open Next Editor** and **Open Previous Editor** continue in the next group. **Open Previous Recently Used Editor** goes further back each time you run it, without a list. Edit in a tab or open another one to start over.
 
+Tab and Shift+Tab also stop at the active tab of each group. An editor uses Tab itself, so press Ctrl+M first, or ⌃⇧M on macOS. While a frame is around the tab, these keys work:
+
+| Key | What it does |
+| --- | --- |
+| Left and Right, or Up and Down | Open the tab beside it, also from pinned tabs with a row of their own to the others |
+| Home and End | Open the first or the last tab |
+| Enter or Space | Go to the editor |
+| Shift+F10, or the menu key | Open the menu of the tab |
+| Tab | Go to the button that closes or unpins the tab |
+
+The arrow keys keep the keyboard on the tabs, so that you can look through several files.
+
 Hold Shift and turn the mouse wheel over the tab bar to switch tabs. With `workbench.editor.scrollToSwitchTabs` on, the wheel works without Shift.
 
 ## Where files open
@@ -67,6 +80,8 @@ Settings, Keyboard Shortcuts and similar pages open [above the other editors](mo
 
 **Toggle Editor Group Lock** keeps other files out of a group, for example one that shows a terminal or a preview. Files then open in the unlocked group you used last, or in a new one. You can still drag a tab into a locked group. A padlock beside its tabs unlocks it.
 
+You can also lock the only group. The next file then opens in a new group beside it. If you use [several windows](editor-windows.md), it opens in the window that you used last and that has room for it.
+
 Groups that start with a terminal or a browser preview lock themselves. `workbench.editor.autoLockGroups` changes this per kind of editor:
 
 ```json
@@ -79,6 +94,10 @@ Groups that start with a terminal or a browser preview lock themselves. `workben
 ### Limit open tabs
 
 Turn on `workbench.editor.limit.enabled` to close the tabs you used longest ago. `workbench.editor.limit.value` is how many stay, 10 by default. Pinned tabs, running terminals and files with unsaved changes never close this way. `workbench.editor.limit.excludeDirty` leaves changed files out of the count, and `workbench.editor.limit.perEditorGroup` counts each group separately.
+
+### Use an empty group
+
+**View: New Editor Group Right** and similar commands make an empty group. If there are several, those that you don't use are pale. High contrast themes also draw a line around the one with the keyboard. Tab and Shift+Tab go from one to the next. Right-click an empty group, or press Shift+F10, to open a file or a terminal there, to split it, to lock it or to close it.
 
 ## Split and join groups
 

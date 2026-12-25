@@ -299,6 +299,44 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     return offered().find(item => isDefault(item) && matches(path, item, scheme))?.viewType;
   }
 
+  /** The editors for a file: those of extensions, of the app, and notebooks. */
+  function editorsFor(path, uri) {
+    const local = uri.scheme === 'file';
+    const fits = item => local ? matches(path, item) : matches(uri.path, item, uri.scheme);
+    return {
+      own: offered().filter(fits), native: nativeEditors.filter(item => local && matches(path, item)),
+      books: local ? notebooks.typesOf(path) : [],
+    };
+  }
+
+  /** The user closes the list without a choice, or gets no list if only the text editor is left. */
+  async function choose(title, { own, native, books }, readError) {
+    const choices = [...own, ...books, ...native, textEditor];
+    if (readError && choices.length === 1) return 'default';
+    const response = await request({
+      type: 'pick', placeholder: 'Select editor for ' + title,
+      items: choices.map(({ displayName, viewType }, handle) => ({
+        label: displayName || viewType, description: viewType, handle,
+      })),
+    });
+    return response.ok ? choices[response.value]?.viewType : undefined;
+  }
+
+  /** Ask about each file, and open them only if all have an answer. */
+  async function reopen(files) {
+    const chosen = [];
+    for (const { path, readError, options } of files) {
+      const uri = resourceOf(path);
+      const viewType = await choose(posix.basename(uri.path), editorsFor(path, uri), readError);
+      if (!viewType) return;
+      // The first one opens last, so that it shows.
+      chosen.unshift({ path, viewType, readError, options });
+    }
+    let failed;
+    for (const file of chosen) await open(file).catch(error => { failed = error; });
+    if (failed) throw failed;
+  }
+
   async function open({ path, viewType, pick, auto, wanted, toggle, shown, readError, options, reopen, replaces }) {
     let uri = resourceOf(path);
     const local = uri.scheme === 'file';
@@ -310,11 +348,8 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const title = local ? basename(path) : posix.basename(uri.path) || uri.authority;
     let restored = recovery?.get(path);
     if (restored && !viewType && !pick) viewType = restored.viewType;
-    const fits = item => matches(uri.path, item, uri.scheme);
-    const matchesPath = offered().filter(local ? item => matches(path, item) : fits);
+    const { own: matchesPath, native, books } = editorsFor(path, uri);
     const defaults = matchesPath.filter(isDefault);
-    const native = nativeEditors.filter(item => local && matches(path, item));
-    const books = local ? notebooks.typesOf(path) : [];
     const known = wanted === 'default' || [...contributions, ...books].some(item => item.viewType === wanted);
     // The settings can name an editor whose condition is not met.
     if (contributions.some(item => item.viewType === wanted) && !offered().some(item => item.viewType === wanted)) wanted = 'default';
@@ -339,16 +374,8 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       if (!viewType) return;
     }
     if (pick || (!viewType && defaults.length > 1 && wanted !== 'default')) {
-      const choices = [...matchesPath, ...books, ...native, textEditor];
-      if (pick && readError && choices.length === 1) return send({ type: 'noEditor', path, text: true });
-      const response = await request({
-        type: 'pick', placeholder: 'Select editor for ' + title,
-        items: choices.map(({ displayName, viewType }, handle) => ({
-          label: displayName || viewType, description: viewType, handle,
-        })),
-      });
-      if (!response.ok) return;
-      viewType = choices[response.value]?.viewType;
+      viewType = await choose(title, { own: matchesPath, native, books }, pick && readError);
+      if (!viewType) return;
     }
     // The workbench has only one editor for a notebook and its text.
     if (books.some(book => book.viewType === viewType)) return send({ type: 'reopenAs', path, notebook: true });
@@ -540,7 +567,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
   return {
     offered,
     compare: createCustomComparisons({ api, activate, docs, panels, providers, send, enter, start, leave }),
-    open, restore, saveTarget, usual,
+    open, reopen, restore, saveTarget, usual,
     navigation: navigation.navigate, invalidate: navigation.invalidate,
     symbolTarget: navigation.symbolTarget, shutdown: navigation.shutdown,
     untitledTargets: () => [...editors.values()].filter(e => e.model?.dirty() && isUntitled(e.path)).map(e => saveTarget(e.path)),

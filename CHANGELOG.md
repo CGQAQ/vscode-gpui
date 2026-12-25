@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.717.0
+
+**Tabs work with the keyboard.** Tab and Shift+Tab stop at the active tab of each group. The arrow keys, Home and End go from tab to tab, Enter or Space goes to the editor, and Shift+F10 or the menu key opens the menu of the tab. Another Tab goes on to the button that closes or unpins the tab, and to the buttons at the right end.
+
+**You can lock the only group of a window.** The next file then opens in the window that you used last and that has room for it, or in a new group beside the locked one. Separate windows always show the padlock.
+
+- **Reopen Editor With…** works for several chosen tabs. It asks about one file after another and then opens all of them.
+- Empty groups can be reached with Tab, and Shift+F10 opens their menu. Of several empty groups, those that you don't use are pale.
+- Files that open beside a locked group no longer close an empty group that they pass over.
+
 ## 0.716.0
 
 **A window can show a folder that an extension provides**, such as `memfs:/`, an archive or a server. Extensions open it with `vscode.openFolder`, and `code-gpui --folder-uri memfs:/` works, too. You can open, edit, save, create, rename and delete files there, and the window follows the changes that the extension reports.

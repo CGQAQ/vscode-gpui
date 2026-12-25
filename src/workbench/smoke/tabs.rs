@@ -203,6 +203,9 @@ pub(super) async fn run(
     expect!("a b c d e* | f*");
     command(cx, group_merge::JOIN);
     expect!("a b c d e f*");
+    // The only group stays locked until somebody unlocks it.
+    view.read_with(cx, |app, _| assert!(app.groups.locked(0)));
+    command(cx, group_merge::UNLOCK);
     view.read_with(cx, |app, _| assert!(!app.groups.locked(0)));
 
     // The file opens beside a view in another group, unless the setting asks

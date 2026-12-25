@@ -1,8 +1,9 @@
 //! The parts of the window, and how the keyboard moves between them.
 use super::*;
 use editor_layout::Direction::{self, Down, Left, Right, Up};
-use gpui::{App, WeakFocusHandle};
+use gpui::{App, Bounds, Pixels, WeakFocusHandle};
 use panel_position::Position;
+use std::{cell::Cell, rc::Rc};
 use view_locations::Side;
 
 pub(super) mod banner;
@@ -42,6 +43,8 @@ pub(super) struct Parts {
     pub others: Bar,
     pub links: links::Links,
     pub headings: headings::Headings,
+    /// Where the empty group is that has the keyboard.
+    pub empty: Rc<Cell<Bounds<Pixels>>>,
     /// What had the keyboard before a list opened.
     pub previous: Option<WeakFocusHandle>,
 }
@@ -59,6 +62,7 @@ impl Parts {
             others: Bar::new(cx),
             links: Default::default(),
             headings: Default::default(),
+            empty: Default::default(),
             previous: None,
         }
     }

@@ -70,6 +70,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = theme::palette(cx);
+        self.reveal_reached_tab(group);
         let style = self.tab_style();
         let focused = self.groups.focused() == group;
         let slots = self.groups.indices(group);
@@ -374,12 +375,15 @@ impl Workbench {
                 last_pinned,
             },
         );
+        let keyed = active && !single;
+        let frame = self.tab_frame(group, cx).filter(|_| keyed);
         row()
             .id(ix)
             .tab(self.editor_words(group, ix), active || chosen)
             .aria_position_in_set(slot)
             .group("editor-tab")
             .relative()
+            .when(keyed, |s| self.keyed_tab(s, group, ix, cx))
             .h(px(style.height))
             .when(single, |s| s.flex_1().min_w_0().overflow_hidden())
             .when(!single && plain, |s| s.border_r_1().border_color(look.side))
@@ -414,7 +418,8 @@ impl Workbench {
                             .left_0()
                             .right_0()
                             .h(px(if look.marked { 2. } else { 1. }))
-                            .bg(look.top),
+                            // The frame has a line there, too.
+                            .when(frame.is_none(), |s| s.bg(look.top)),
                     )
                     .child(
                         line_below(look.bottom)
@@ -494,6 +499,7 @@ impl Workbench {
                     )
                     .children(after)
             })
+            .children(frame)
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, e: &gpui::MouseDownEvent, w, cx| {
@@ -588,6 +594,7 @@ impl Workbench {
                         app.close_together(ix, w, cx);
                     }
                 }))
+                .when(active, |s| self.keyed_tab_button(s, ix, cx))
                 .into_any_element(),
         )
     }
@@ -617,9 +624,19 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.table_menu_at(menu, w.mouse_position(), w, cx);
+    }
+
+    pub(in crate::workbench) fn table_menu_at(
+        &self,
+        menu: &'static str,
+        at: gpui::Point<gpui::Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let facts = self.facts(0, w, cx);
         let items = Items::of(menu, &facts, &|id| Some(Box::new(Cmd(id))));
-        items.build().show(w.mouse_position(), w, cx);
+        self.open_menu_at(menu, items.build(), at, w, cx);
     }
 
     pub(super) fn editor_actions(&self) -> Actions {
@@ -643,12 +660,14 @@ impl Workbench {
         self.in_header_as(id, button, cx)
     }
 
-    /// Unlocks a group. In a window of its own, the button also locks one of
-    /// several groups.
-    fn lock_button(&self, group: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    /// Unlocks a group. Outside of the main window, the button also locks one.
+    pub(super) fn lock_button(
+        &self,
+        group: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let locked = self.groups.locked(group);
-        let window = self.groups.window_of(group);
-        if !locked && (window == groups::MAIN || self.groups.groups_in(window).len() < 2) {
+        if !locked && self.groups.window_of(group) == groups::MAIN {
             return None;
         }
         let (id, title, name, glyph) = match locked {
@@ -805,6 +824,7 @@ impl Workbench {
             (button.relative()).child(self.parts.links.watch("new-tab", &group.to_string()));
         // A right click on it isn't for the empty part of the bar.
         let button = button.on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
+        let button = self.group_tool(group, button, cx);
         Some(button.mx(px(4.)).my(px((height - 23.) / 2.)))
     }
 

@@ -31,7 +31,7 @@ Its editors work as in the main window: suggestions, parameter hints, hovers, qu
 
 A file that you choose in a view of the main window opens in the main window.
 
-If the window has several groups, click the padlock at the right end of the tabs to [keep other files out](tabs.md#lock-a-group) of one, for example the one with your notes. Click it again to let them in.
+Click the padlock at the right end of the tabs to [keep other files out](tabs.md#lock-a-group) of a group, for example the one with your notes. This also works if the window has only one. Files that you open there go to another window then. Click the padlock again to let them in.
 
 When you close a window, its files close too. Files with unsaved changes and terminals that still run something go to the main window instead.
 

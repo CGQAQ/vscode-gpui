@@ -174,6 +174,7 @@ mod reduced_motion;
 pub(crate) mod refactor;
 mod reload;
 pub(crate) mod reopen;
+mod reopen_with;
 mod repl;
 mod replacement;
 mod restricted;
@@ -8112,7 +8113,7 @@ impl Workbench {
             installs::UPDATE_ALL => self.update_all_extensions(window, cx),
             installs::PROFILES => self.choose_extension_profile(window, cx),
             id if gallery::commands::handles(id) => self.gallery_command(id, window, cx),
-            "openWith" => self.choose_editor(window, cx),
+            "openWith" => self.reopen_with(window, cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),
             readonly::SET | readonly::CLEAR | readonly::TOGGLE | readonly::RESET => {

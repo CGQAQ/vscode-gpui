@@ -1225,6 +1225,7 @@ const events = {
   },
   customRecovery(event) { dispatch(custom.restore(event)); },
   openEditor(event) { dispatch(custom.open(event)); },
+  reopenEditors({ files }) { dispatch(custom.reopen(files)); },
   async guessEncoding({ path }) {
     send({ type: 'guessedEncoding', path, encoding: await encodings.guess(path).catch(() => undefined) });
   },

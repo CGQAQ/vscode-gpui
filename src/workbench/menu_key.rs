@@ -206,6 +206,15 @@ impl Workbench {
             terminal.update(cx, |terminal, cx| terminal.show_menu(cx));
             return true;
         }
+        if let Some(ix) = self.tab_with_keys(w) {
+            self.open_tab_menu(ix, self.parts.links.corner(), w, cx);
+            return true;
+        }
+        if self.has_empty_keys(w) {
+            let middle = self.parts.empty.get().center();
+            self.table_menu_at(view::EMPTY_GROUP_MENU, middle, w, cx);
+            return true;
+        }
         if let Some((bar, name, at)) = self.parts.links.menu(w) {
             self.button_menu(&bar, &name, at, w, cx);
             return true;

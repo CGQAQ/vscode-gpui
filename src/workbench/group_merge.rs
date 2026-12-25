@@ -57,7 +57,7 @@ impl Workbench {
         if !self.groups.locked(focused) {
             return focused;
         }
-        let recent = self.groups.recent_groups();
+        let recent = self.groups.recent_everywhere();
         if let Some(group) = recent.into_iter().find(|&g| !self.groups.locked(g)) {
             return group;
         }
@@ -147,7 +147,7 @@ impl Workbench {
         let Some(group) = self.groups.group_of(ix) else {
             return;
         };
-        if !self.groups.split() || self.groups.indices(group).len() != 1 {
+        if self.groups.columns() < 2 || self.groups.indices(group).len() != 1 {
             return;
         }
         let kind = match &self.tabs[ix] {

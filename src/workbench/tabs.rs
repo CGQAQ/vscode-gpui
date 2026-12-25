@@ -249,6 +249,7 @@ impl Workbench {
             TabAction::File(_, id @ (file_commands::COPY_PATH | file_commands::COPY_RELATIVE)) => {
                 self.paths_command(id, self.tab_files(&tabs), w, cx);
             }
+            TabAction::File(_, file_commands::OPEN_WITH) if self.reopen_tabs(&tabs) => {}
             TabAction::File(_, command) => {
                 if let Some(path) = self.tabs[ix].path().map(Path::to_owned) {
                     self.file_command(command, Some(path), w, cx);
@@ -314,11 +315,14 @@ impl Workbench {
             self.keep_passing(ix);
             self.groups.choose_alone(ix);
         }
+        let mut elsewhere = None;
         if self.groups.group_of(ix).is_none() && !placement.background {
             self.choose_part(ix, &mut placement.column, w, cx);
             // A locked group only takes editors that ask for it.
             if matches!(placement.column, None | Some(-1)) && self.groups.locked_focus() {
-                placement.column = Some(self.open_group() as i32);
+                let group = self.open_group();
+                elsewhere = Some(group);
+                placement.column = Some(group as i32);
             }
             self.after_open(ix, w, cx);
         }
@@ -334,7 +338,8 @@ impl Workbench {
         let mut had_editor = self.groups.selected(origin).is_some();
         let empty_focus = !had_editor && previous == NO_EDITOR;
         if !placement.background {
-            self.groups.position_new(ix, self.tabs.len());
+            let group = elsewhere.unwrap_or(self.groups.focused());
+            self.groups.position_in(ix, self.tabs.len(), group);
         }
         if empty_focus && placement.background {
             self.groups.sync_background(self.tabs.len());

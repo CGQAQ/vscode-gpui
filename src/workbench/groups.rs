@@ -303,8 +303,10 @@ impl Groups {
     }
 
     pub(super) fn reveal(&self, group: usize, slot: usize) {
-        if let Some(slot) = slot.checked_sub(self.first_loose(group)) {
-            self.panes[group].scroll.scroll_to_item(slot);
+        let pane = &self.panes[group];
+        match slot.checked_sub(self.first_loose(group)) {
+            Some(slot) => pane.scroll.scroll_to_item(slot),
+            None => pane.pinned_scroll.scroll_to_item(slot),
         }
     }
 
@@ -418,9 +420,9 @@ impl Groups {
         Some(old)
     }
 
-    /// A single group is never locked, or nothing could open.
+    /// Files open beside a locked group, also if it is the only one.
     pub(super) fn locked(&self, group: usize) -> bool {
-        self.beside(group) > 1 && self.panes.get(group).is_some_and(|pane| pane.locked)
+        !self.is_above(group) && self.panes.get(group).is_some_and(|pane| pane.locked)
     }
 
     pub(super) fn locked_focus(&self) -> bool {
@@ -566,10 +568,15 @@ impl Groups {
     // A fresh foreground editor has the next global index. Session restore,
     // background loads and explicit drops supply their own ordering.
     pub(super) fn position_new(&mut self, ix: usize, len: usize) {
+        self.position_in(ix, len, self.focused);
+    }
+
+    /// An empty group that a new editor passes over must never have had it,
+    /// or it would go away.
+    pub(super) fn position_in(&mut self, ix: usize, len: usize, group: usize) {
         if len.checked_sub(1) != Some(ix) || self.known() != ix {
             return;
         }
-        let group = self.focused;
         self.insert_new(ix, group, self.open_slot(group));
     }
 

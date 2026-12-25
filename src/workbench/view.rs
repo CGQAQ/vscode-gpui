@@ -26,6 +26,7 @@ mod dragged_rows;
 pub(super) mod drop_area;
 mod editing;
 mod editor_buttons;
+mod empty_group;
 mod empty_hint_layer;
 mod empty_view;
 mod explorer_roots;
@@ -111,6 +112,7 @@ mod sticky_scroll;
 pub(super) mod strip;
 pub(crate) mod suggestions;
 pub(super) mod tab_drag;
+mod tab_keys;
 mod tab_notes;
 mod tab_shape;
 pub(super) mod tab_strip;
@@ -155,6 +157,7 @@ use crate::workbench::locale::{Input, Tooltip, text_menu};
 use crate::workbench::parts::ByKey;
 use arrangement::ActivityBar;
 use browsers::OPEN_FILE;
+pub(super) use empty_group::{EMPTY_GROUP_MENU, reached as reached_group};
 use file_marks::In;
 use gpui::{
     Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, NavigationDirection, Role,
@@ -1482,28 +1485,21 @@ impl Workbench {
         let shown = (self.groups.selected(group)).filter(|ix| !self.passing(*ix));
         let Some(tab) = shown.and_then(|ix| self.tabs.get(ix)) else {
             if !self.groups.split() && self.groups.front_window() == groups::MAIN {
-                return (area.relative())
-                    .child(self.welcome(false, width, cx))
+                let area = self.empty_group(area, group, cx);
+                return (area.child(self.welcome(false, width, cx)))
+                    .children(self.lone_lock(group, cx))
                     .children(self.drop_area(group, cx));
             }
             // A sparse extension placement reserves real, empty editor
             // groups. Give each one its own drop target and controls.
-            let edge = theme::ink(cx, "editorGroup.focusedEmptyBorder", 0, 0);
-            return area.child(
+            return self.empty_group(area, group, cx).child(
                 col()
                     .id(("empty-group", group))
                     .size_full()
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |app, _, w, cx| {
-                            app.focus_group_at(group, w, cx);
-                            app.table_menu("EmptyEditorGroupContext", w, cx)
-                        }),
-                    )
                     .bg(theme::line(cx, "editorGroup.emptyBackground"))
-                    .when(self.groups.focused() == group, |s| s.lined(edge))
+                    .map(|s| self.empty_look(s, group, cx))
                     .relative()
-                    .when(tabs != "none", |s| {
+                    .map(|s| {
                         s.child(
                             self.tool_row(format!("editor-{group}"), "Editor", cx, |cx| {
                                 let space = div().id(("empty-space", group)).flex_1().h_full();
@@ -1517,7 +1513,8 @@ impl Workbench {
                                     })
                                     .when(self.groups.maximized(), |s| {
                                         s.child(self.restore_group_button(cx))
-                                    });
+                                    })
+                                    .children(self.lock_button(group, cx));
                                 let new = tool_button(("empty-new", group), "New Text File", cx)
                                     .child(icon(
                                         self.product_icons.get("add", icons::ADD),

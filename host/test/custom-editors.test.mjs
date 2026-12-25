@@ -95,6 +95,30 @@ test('priority option contributes to Reopen Editor With and vscode.openWith', as
   await h.stop();
 });
 
+test('several files are asked about one after another, and open after the last one', async t => {
+  const { h, path, doc } = await setup(t, 'sample.md');
+  const other = join(path, '..', 'other.md');
+  writeFileSync(other, doc.text);
+  h.send({ ...doc, path: other, active: false });
+  const files = [{ path, options: { position: 0 } }, { path: other, options: { position: 0 } }];
+  const ask = async (name, choice) => {
+    const pick = await h.next('pick');
+    assert.equal(pick.placeholder, 'Select editor for ' + name);
+    h.result(pick, choice);
+  };
+  // Nothing opens if the user closes one of the lists.
+  h.send({ type: 'reopenEditors', files });
+  await ask('sample.md', 0);
+  h.result(await h.next('pick'), null, false);
+  h.send({ type: 'reopenEditors', files });
+  await ask('sample.md', 0);
+  await ask('other.md', 0);
+  const last = await panelFor(h, other, false);
+  const first = await panelFor(h, path, false);
+  for (const { id } of [first, last]) h.send({ type: 'dispose', id });
+  await h.stop();
+});
+
 test('toggling the type of an editor takes the next one for the file', async t => {
   const { h, path, doc } = await setup(t, 'sample.md');
   const toggle = { type: 'openEditor', path, toggle: true };

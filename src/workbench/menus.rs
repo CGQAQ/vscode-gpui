@@ -751,7 +751,8 @@ impl Workbench {
         };
         if !contributed {
             let menu = self.menu_of_tab(ix, list, &[], window, cx);
-            menu.show(position, window, cx);
+            let about = self.tabs[ix].title().to_owned();
+            self.open_menu_at(&about, menu, position, window, cx);
             return;
         }
         self.contributions.sequence += 1;
@@ -803,12 +804,9 @@ impl Workbench {
             smoke::select_tab_command(items, tab_id, window, cx);
             return;
         }
-        #[cfg(feature = "smoke")]
-        if smoke::keeps_menu(self.tabs[ix].title(), request.position) {
-            return;
-        }
         let menu = self.menu_of_tab(ix, request.list, items, window, cx);
-        menu.show(request.position, window, cx);
+        let about = self.tabs[ix].title().to_owned();
+        self.open_menu_at(&about, menu, request.position, window, cx);
     }
 
     fn menu_of_tab(
