@@ -75,6 +75,37 @@ test('a file that is read-only says so', async t => {
   assert.equal(readFileSync(path, 'utf8'), 'new');
 });
 
+test('changes over there are told, but not in every folder', async t => {
+  const { ask, files, watch, news, logs } = await start(t);
+  // VS Code writes the letter of a drive like this.
+  const path = pathToFileURL(files).pathname.replace(/^\/[A-Z]:/, drive => drive.toLowerCase());
+  const file = (...names) => join(files, ...names);
+  /** Every kind of change to a file that has come. It is written until it does. */
+  const kinds = name => new Set(news.filter(([, at]) => at === `${path}/${name}`).map(([type]) => type));
+  const until = async (done, again = () => {}) => {
+    for (let i = 0; i < 100 && !done(); i++) { again(i); await setTimeout(100); }
+    assert.ok(done(), JSON.stringify(news.slice(-20)));
+  };
+  mkdirSync(file('out'));
+  mkdirSync(file('src'));
+  watch([{ path, recursive: true, excludes: ['**/out/**'] }]);
+  await until(() => kinds('side.txt').has(0), i => writeFileSync(file('side.txt'), 'new ' + i));
+  writeFileSync(file('out', 'a.txt'), '');
+  writeFileSync(file('src', 'a.txt'), '');
+  await until(() => kinds('src/a.txt').has(1));
+  await ask('delete', file('src'));
+  await until(() => kinds('src').has(2));
+  assert.equal(kinds('out/a.txt').size, 0);
+
+  // Only what somebody still wants to know is watched.
+  watch([{ path: `${path}/side.txt`, recursive: false, excludes: [] }]);
+  writeFileSync(file('other.txt'), '');
+  news.length = 0;
+  await until(() => kinds('side.txt').size, i => writeFileSync(file('side.txt'), 'again ' + i));
+  watch([]);
+  assert.deepEqual(logs, []);
+});
+
 test('a folder can be full of files', async t => {
   const { ask, files } = await start(t);
   mkdirSync(join(files, 'many'));

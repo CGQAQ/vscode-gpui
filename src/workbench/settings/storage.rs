@@ -275,6 +275,9 @@ impl Scope {
                 path
             }
         };
+        if remote::is(root) {
+            return Ok(root.join(".vscode").join("settings.json"));
+        }
         ensure!(
             root.is_dir() && workspace::canonicalize(root)? == *root,
             "Workspace folder changed"
@@ -295,7 +298,8 @@ impl Scope {
         cx: &mut Context<Workbench>,
     ) -> Result<PathBuf> {
         ensure!(
-            self == &Self::User || (app.require_trust(cx) && !app.folder_changes.pending),
+            self == &Self::User
+                || (app.may_change_folder_settings(cx) && !app.folder_changes.pending),
             "Workspace settings are unavailable"
         );
         let path = self.path(&app.workspace.project, &app.user_file(key)?)?;
@@ -321,7 +325,8 @@ impl Scope {
         let load = |scope: &Scope| -> Result<Value> {
             let path = scope.path(project, &files.own)?;
             check(&path)?;
-            let mut data = read(&path, json!({}))?;
+            let (mut data, fault) = plain_object(&path)?;
+            fault.map_or(Ok(()), Err)?;
             if scope == &Self::Workspace && project.file.is_some() {
                 data = data.get("settings").cloned().unwrap_or_else(|| json!({}));
             }
@@ -354,22 +359,11 @@ impl Scope {
         expected: Option<&Value>,
         value: Option<&Value>,
     ) -> Result<Value> {
-        let new = !path.try_exists()?;
+        let (new, file) = settings_file(path)?;
         ensure!(
             !path.is_symlink() && (!new || !workspace_file),
             "Settings file changed"
         );
-        if !new {
-            ensure!(
-                fs::metadata(path)?.len() <= 2 * 1024 * 1024,
-                "Settings file exceeds 2 MiB"
-            );
-        }
-        let file = if new {
-            document::FileContents::default()
-        } else {
-            document::read(path)?
-        };
         ensure!(
             file.encoding == document::Encoding::Utf8,
             "Expected UTF-8 settings"
@@ -423,8 +417,7 @@ impl Scope {
             "Settings would exceed 2 MiB"
         );
         let snapshot = known(jsonc(&next)?);
-        fs::create_dir_all(path.parent().context("Missing settings folder")?)?;
-        document::save_eol(path, &next, &file, new, false)?;
+        put(path, &next, &file, new, false)?;
         Ok(snapshot)
     }
 }

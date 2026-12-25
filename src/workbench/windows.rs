@@ -166,8 +166,8 @@ pub(crate) fn start(
                     Ok(found) => restored.extend(
                         found
                             .into_iter()
-                            .filter(|id| !known.contains(id))
-                            .map(Saved::lost),
+                            .filter(|(id, _)| !known.contains(id))
+                            .map(|(id, at)| Saved::lost(id, at)),
                     ),
                     Err(error) => eprintln!("Could not look for unsaved text. {error:#}"),
                 }

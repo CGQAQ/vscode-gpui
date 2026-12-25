@@ -269,11 +269,35 @@ impl Workbench {
 
     /// Whether a file opens as a picture, or as sound or a video.
     pub(super) fn opens_as_media(&self, path: &Path) -> Option<Kind> {
+        let is_file = |path| crate::disk::metadata(path).is_ok_and(|meta| meta.file);
+        self.media_kind(path).filter(|_| is_file(path))
+    }
+
+    /// The same for a file that nobody has looked at. A player reads pieces of
+    /// a file on this computer, so it can't have one of another.
+    pub(super) fn media_kind(&self, path: &Path) -> Option<Kind> {
         let kind = match self.associated_editor(path).as_deref() {
             Some("default") => None,
             id => id.and_then(Kind::named).or_else(|| Kind::of(path)),
         };
-        kind.filter(|_| path.is_file())
+        kind.filter(|kind| *kind == Kind::Picture || !crate::remote::is(path))
+    }
+
+    /// Pictures on another computer that has changed them.
+    pub(super) fn look_at_pictures(
+        &mut self,
+        which: impl Fn(&Path) -> bool,
+        cx: &mut Context<Self>,
+    ) {
+        for tab in &self.tabs {
+            if let Tab::Image(page) = tab
+                && let Shown::Picture(viewer, _) = &page.shown
+                && crate::remote::is(&page.path)
+                && which(&page.path)
+            {
+                viewer.update(cx, |viewer, cx| viewer.read_again(cx));
+            }
+        }
     }
 
     /// Add a tab for a file.
@@ -589,7 +613,7 @@ impl Workbench {
         let Some(Tab::Image(page)) = self.tabs.get(ix) else {
             return;
         };
-        let path = page.path.clone();
+        let (id, path) = (page.id, page.path.clone());
         let group = self.groups.group_of(ix);
         if let Some(text) = self.index(&path) {
             let same = |other: usize| self.model_index(other) == Some(text);
@@ -603,6 +627,15 @@ impl Workbench {
                 self.add_linked_view(text, w, cx);
                 return self.replace_tab(ix, w, cx);
             }
+        }
+        let limit = self.most_bytes(&path);
+        if self.loads_then(&path, limit, w, cx, move |app, w, cx| {
+            let shows = |tab: &Tab| matches!(tab, Tab::Image(page) if page.id == id);
+            if let Some(ix) = app.tabs.iter().position(shows) {
+                app.image_as_text(ix, w, cx);
+            }
+        }) {
+            return;
         }
         match self.read_file(&path) {
             Ok(contents) => {
@@ -718,7 +751,10 @@ impl Workbench {
     }
 
     /// Save As makes a copy, since a picture can't be changed here.
-    pub(super) fn prompt_image_copy(&self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn prompt_image_copy(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.is_distant("Save As for a picture", cx) {
+            return;
+        }
         let Some(Tab::Image(page)) = self.tabs.get(self.active) else {
             return;
         };

@@ -1,6 +1,7 @@
 //! Reopen reads the current file from disk. Closed entries must never retain
 //! an editor entity, an extension handle, or the contents of a discarded draft.
 use super::*;
+use crate::{disk, remote};
 use developer::tool::Kind;
 use serde::{Deserialize, Serialize};
 
@@ -363,17 +364,35 @@ impl Workbench {
     }
 
     fn reopen_entry(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let is_there = |path: &Path| match remote::is(path) {
+            true => !disk::is_loaded(path) || disk::metadata(path).is_ok_and(|meta| meta.file),
+            false => {
+                path.is_absolute()
+                    && path.is_file()
+                    && workspace::canonicalize(path).as_deref().ok() == Some(path)
+            }
+        };
         if let Some(path) = entry.editor.path()
             && document::scheme(path).is_none()
-            && (!path.is_absolute()
-                || !path.is_file()
-                || workspace::canonicalize(path).as_deref().ok() != Some(path)
+            && (!is_there(path)
                 || self.is_open_there(&entry)
                 || self.notebook_index(path).is_some()
                 || self.image_index(path).is_some()
                 || self.search_file_index(path).is_some())
         {
             return false;
+        }
+        if let Some(path) = entry.editor.path().filter(|path| !disk::is_loaded(path)) {
+            let (path, limit) = (path.to_owned(), self.most_bytes(path));
+            let known = entry.clone();
+            if self.loads_then(&path, limit, w, cx, move |app, w, cx| {
+                // The one before it takes the place of a file that is gone.
+                if !app.reopen_entry(known, w, cx) {
+                    app.reopen_closed(w, cx);
+                }
+            }) {
+                return true;
+            }
         }
         match entry.editor {
             Editor::Text {

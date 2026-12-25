@@ -82,7 +82,10 @@ impl Workbench {
         self.focus_editor(w, cx);
     }
 
-    fn download_image(&self, source: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+    fn download_image(&mut self, source: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+        if self.is_distant("Save As for a picture", cx) {
+            return;
+        }
         let folder = source.parent().unwrap_or(&self.workspace.root);
         let prompt = cx.prompt_for_new_path(folder, Some(&name(&source)));
         cx.spawn_in(w, async move |this, cx| {

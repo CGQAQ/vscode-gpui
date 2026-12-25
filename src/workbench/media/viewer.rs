@@ -7,6 +7,7 @@ use super::{
     zoom::{Room, Scale, View},
 };
 use crate::{
+    disk,
     document::Stamp,
     theme,
     workbench::{
@@ -70,13 +71,13 @@ impl Source {
         let missing = |_| Trouble::Broken;
         let contents = match self {
             Self::File(path) => {
-                let bytes = std::fs::metadata(path).map_err(missing)?.len();
+                let bytes = disk::metadata(path).map_err(missing)?.len;
                 if bytes > MAX_FILE {
                     let picture = Err(Trouble::Large(None));
                     let bytes = Some(bytes);
                     return Ok(Found { picture, bytes });
                 }
-                std::fs::read(path).map_err(missing)?.into()
+                disk::read(path, MAX_FILE).map_err(missing)?.into()
             }
             Self::Kept(_, contents) if decode::is_pointer(contents) => {
                 let picture = Err(Trouble::Stored);
@@ -310,6 +311,11 @@ impl Viewer {
     #[cfg(feature = "smoke")]
     pub fn shown(&self) -> Option<&Arc<Levels>> {
         self.levels.as_ref()
+    }
+
+    /// Somebody has heard that the file changed.
+    pub fn read_again(&mut self, cx: &mut Context<Self>) {
+        self.load(cx);
     }
 
     /// Read the file. What was seen stays until that is done, or if the file is

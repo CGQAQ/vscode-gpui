@@ -45,7 +45,61 @@ impl Probe {
     }
 }
 
+fn is_gone(path: &Path, error: &anyhow::Error) -> bool {
+    if crate::remote::is(path) {
+        let error = error.downcast_ref::<std::io::Error>();
+        return error.is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+    }
+    !path.exists()
+}
+
 impl Workbench {
+    /// Compare an open file of another computer with what is there now.
+    pub(super) fn look_again_there(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+        let path = path.to_owned();
+        cx.spawn_in(w, async move |this, cx| {
+            // The change may be our own.
+            while let Ok(Some(save)) = this.read_with(cx, |app, _| app.save_of(&path)) {
+                let _ = save.recv().await;
+            }
+            let probe = this.read_with(cx, |app, _| {
+                let doc = app.index(&path).and_then(|ix| app.tabs[ix].doc());
+                doc.and_then(Probe::new)
+            });
+            let Ok(Some(probe)) = probe else {
+                return;
+            };
+            if probe.warning && probe.dirty {
+                return;
+            }
+            let seen = probe.saved.stamp.filter(|_| !probe.warning);
+            let mut file = crate::disk::newer(path.clone(), seen).await;
+            if file.as_ref().is_some_and(crate::disk::Loaded::is_gone) {
+                // Some programs delete a file and write it again.
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                file = crate::disk::newer(path.clone(), seen).await;
+            }
+            let Some(file) = file else {
+                return;
+            };
+            if probe.unwritten && file.is_gone() {
+                return;
+            }
+            let _ = this.update_here(cx, |app, w, cx| {
+                // A save finds out by itself what is there.
+                if app.save_of(&path).is_some() {
+                    return;
+                }
+                let fallback = probe.saved.format().fallback();
+                let read = crate::disk::with(file, || document::read_as(&path, None, fallback));
+                app.finish_reload(probe, read, false, w, cx);
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn reload_encoded(
         &mut self,
         ix: usize,
@@ -240,7 +294,7 @@ impl Workbench {
             Err(err) => {
                 self.coverage
                     .invalidate(&probe.path, self.host.as_ref(), cx);
-                let gone = !explicit && !doc.dirty() && !probe.path.exists();
+                let gone = !explicit && !doc.dirty() && is_gone(&probe.path, &err);
                 if gone
                     && self
                         .settings

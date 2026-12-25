@@ -5,7 +5,7 @@ use super::known::{self, Row};
 use crate::host;
 use anyhow::{Context as _, Result, anyhow};
 use async_channel::{Receiver, Sender};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -67,7 +67,41 @@ pub enum Event {
     State(State),
     /// The rows of a folder have come.
     Listed,
+    /// What other programs have done, with the paths of the other computer.
+    Changed(Vec<(Change, String)>),
+    /// Why nobody can tell what changes.
+    Unwatched(String),
     Log(String),
+}
+
+/// In the order in which VS Code numbers them.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(try_from = "u8")]
+pub enum Change {
+    Updated,
+    Added,
+    Deleted,
+}
+
+impl TryFrom<u8> for Change {
+    type Error = String;
+
+    fn try_from(value: u8) -> Result<Self, String> {
+        Ok(match value {
+            0 => Self::Updated,
+            1 => Self::Added,
+            2 => Self::Deleted,
+            _ => return Err(format!("Unknown change {value}")),
+        })
+    }
+}
+
+/// A folder with everything in it, or a file.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Watched {
+    pub path: String,
+    pub recursive: bool,
+    pub excludes: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +127,12 @@ enum Line {
         value: Value,
         bytes: Option<usize>,
         error: Option<Problem>,
+    },
+    Changed {
+        changes: Vec<(Change, String)>,
+    },
+    Unwatched {
+        text: String,
     },
     Log {
         text: String,
@@ -275,6 +315,11 @@ impl Link {
         true
     }
 
+    /// Hear of changes to these, and of no others any more.
+    pub fn watch(&self, wanted: &[Watched]) {
+        self.send(&json!({"type": "watch", "id": 0, "wanted": wanted}), None);
+    }
+
     /// Ask something about a file. The receiver closes without an answer when
     /// the connection ends for good.
     pub fn ask(
@@ -329,6 +374,8 @@ fn read(
                 Event::State(state)
             }
             Line::Log { text } => Event::Log(text),
+            Line::Changed { changes } => Event::Changed(changes),
+            Line::Unwatched { text } => Event::Unwatched(text),
             Line::Answer {
                 id,
                 value,

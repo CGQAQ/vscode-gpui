@@ -25,7 +25,7 @@ pub(super) fn launch(root: &Path, cx: &mut App) -> Launch {
     for (name, bytes) in [
         ("notes.txt", &b"over there\n"[..]),
         ("lib/deep/one.txt", b"one\n"),
-        ("photo.png", b"\x89PNG\0"),
+        ("song.mp3", b"ID3\0"),
         ("raw.bin", b"\0\x01\x02"),
     ] {
         fs::write(there.join(name), bytes).unwrap();
@@ -217,12 +217,12 @@ pub(super) async fn exercise(
         |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
         Some(Tab::Unopened(page)) if page.why == Why::Binary)
     );
-    open(cx, "photo.png");
+    open(cx, "song.mp3");
     wait_for!(
         |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
-        Some(Tab::Unopened(page)) if matches!(&page.why, Why::Failed(why) if why.contains("Pictures")))
+        Some(Tab::Unopened(page)) if matches!(&page.why, Why::Failed(why) if why.contains("Sound")))
     );
-    draw(cx, "remote-folder-picture");
+    draw(cx, "remote-folder-sound");
     open(cx, "none.txt");
     wait_for!(
         |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),

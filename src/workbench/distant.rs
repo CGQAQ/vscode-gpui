@@ -14,7 +14,10 @@ use crate::{
 
 use std::sync::Arc;
 
+mod begin;
+mod changes;
 pub(super) mod menu;
+mod settings;
 pub(super) mod way;
 
 pub(super) const NOT_YET: &str = "This doesn't work in a folder of another computer yet.";
@@ -36,10 +39,25 @@ pub(super) struct State {
     reached: bool,
     /// Changes the message about the next try.
     countdown: Option<Task<()>>,
+    watching: Option<Task<()>>,
+    /// What this link watches.
+    watched: Option<Vec<link::Watched>>,
+    /// The Explorer has to read some folders again.
+    stale: bool,
+    /// Which settings of the folder count here.
+    settings: u64,
+    /// They are on their way to the other computer.
+    sends: bool,
+    /// Nobody has heard of changes since another link went away.
+    missed: bool,
     /// Which file the user wanted last.
     turn: u64,
     /// The home folder of the user over there.
     pub home: Option<PathBuf>,
+    /// The editors of the last session, until their files are here.
+    pub earlier: Option<session::Earlier>,
+    /// Somebody has looked whether the folder is there.
+    looked: bool,
     /// How many dialogs have asked for a path.
     pub dialogs: u64,
 }
@@ -78,7 +96,6 @@ fn lacks(id: &str) -> Option<&'static str> {
         files::FIND => "Search",
         files::SHELL | files::TERMINAL | files::CONSOLE => "A terminal",
         "addFolder" | "saveWorkspaceAs" => "A workspace with several folders",
-        "settings.workspace" => "Settings of a folder",
         id if projects::commands::finds(id) => return None,
         id if projects::commands::handles(id) => "A workspace with several folders",
         id if local_history::handles(id) => "Local history",
@@ -138,7 +155,8 @@ impl Workbench {
             Ok(started) => started,
             Err(error) => return self.message("error", format!("{error:#}"), cx),
         };
-        self.distant.link = Some(link);
+        self.distant.missed = self.distant.link.replace(link).is_some();
+        self.distant.watched = None;
         self.distant.events = Some(cx.spawn_in(w, async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 let told = this.update_here(cx, |app, w, cx| app.link_event(event, w, cx));
@@ -159,6 +177,8 @@ impl Workbench {
                 }
             }
             link::Event::Listed => self.workspace.refresh(),
+            link::Event::Changed(changes) => self.changed_there(&changes, w, cx),
+            link::Event::Unwatched(text) => self.unwatched_there(&text, cx),
             link::Event::Log(text) => self.log(text),
             link::Event::State(state) => self.link_state(state, w, cx),
         }
@@ -178,9 +198,12 @@ impl Workbench {
             known::outdated_below(&self.workspace.root);
             self.workspace.refresh();
             self.log(format!("Connected to {authority}."));
-            if std::mem::take(&mut self.distant.asks_for_trust) {
-                cx.defer_here(w, |app, w, cx| app.ask_for_trust(w, cx));
+            if std::mem::take(&mut self.distant.missed) {
+                self.look_at_files(|_| true, w, cx);
             }
+            self.load_settings(cx);
+            self.look_at_folder(w, cx);
+            self.restore_there(w, cx);
         }
         self.tell_connection(&state, cx);
         self.distant.reached |= matches!(state, link::State::Connected { .. });
@@ -278,7 +301,11 @@ impl Workbench {
         let state = &mut self.distant;
         state.turn += !placement.background as u64;
         let turn = state.turn;
-        let limit = self.most_bytes(path);
+        // The viewer reads a picture by itself.
+        let limit = match self.media_kind(path) {
+            Some(_) => 0,
+            None => self.most_bytes(path),
+        };
         let (file, mut placement) = (path.to_owned(), placement.clone());
         self.loads_then(path, limit, w, cx, move |app, w, cx| {
             if app.distant.turn != turn && !placement.background {

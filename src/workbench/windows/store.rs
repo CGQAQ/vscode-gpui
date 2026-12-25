@@ -78,8 +78,11 @@ impl Saved {
     }
 
     /// A window that ended before the list had it.
-    pub fn lost(id: String) -> Self {
-        Self::new(&workspace::Project::empty(id), None, true)
+    pub fn lost(id: String, at: Option<String>) -> Self {
+        Self {
+            at,
+            ..Self::new(&workspace::Project::empty(id), None, true)
+        }
     }
 
     /// Unsaved text in a window that nothing else leads back to.

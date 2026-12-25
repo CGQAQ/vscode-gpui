@@ -109,6 +109,8 @@ export const probes = [
     'Verified a start with options and a file that is not there yet, and further starts that add, remove and replace folders, open standard input, and print a report.'],
   ['layout', 'REMOTE_WINDOWS', 'windows/probe/computers.rs',
     'Verified windows for another computer from the command line and the recent list, their extension, name and trust, a restart, and the way back to this computer.'],
+  ['layout', 'REMOTE_CHANGES', 'windows/probe/computer_files.rs',
+    'Verified changes to files of another computer, the settings of its folder, a picture, unsaved text after a restart, and a folder that is gone.'],
   ['layout', 'APP_LINKS', 'windows/probe/links.rs',
     'Verified links of other programs to an extension after a question, back to the window that made them, to a missing extension, and to a line of a file.'],
   ['layout', 'SCENARIOS', 'windows/probe/scenarios.rs',

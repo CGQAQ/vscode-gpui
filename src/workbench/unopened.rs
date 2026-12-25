@@ -227,8 +227,9 @@ impl Workbench {
     /// Read a file, or tell why it can't be shown as text.
     pub(super) fn read_file(&self, path: &Path) -> Result<document::FileContents, Why> {
         let limit = self.most_bytes(path);
-        if crate::remote::is(path) && media::Kind::of(path).is_some() {
-            let what = "Pictures, sound and video";
+        let kind = media::Kind::of(path).filter(|kind| *kind != media::Kind::Picture);
+        if crate::remote::is(path) && kind.is_some() {
+            let what = "Sound, video and PDF files";
             return Err(Why::Failed(crate::remote::refusal(what)));
         }
         if let Some(mut why) = Why::before(path, limit) {
@@ -422,6 +423,42 @@ impl Workbench {
         }
     }
 
+    pub(super) fn is_missing(&self, path: &Path) -> bool {
+        let page = self.unopened_index(path).map(|ix| &self.tabs[ix]);
+        matches!(page, Some(Tab::Unopened(page)) if matches!(page.why, Why::Missing { .. }))
+    }
+
+    /// A file that was missing is there now.
+    pub(super) fn appeared(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.unopened_index(path) else {
+            return;
+        };
+        let opened = if let Some(kind) = self.opens_as_media(path) {
+            Ok(self.add_media(path.to_owned(), kind, Default::default(), w, cx))
+        } else {
+            (self.read_file(path))
+                .map(|contents| self.add_doc(Some(path.to_owned()), contents, w, cx))
+        };
+        match opened {
+            Ok(new) => {
+                let active = self.active;
+                self.replace_unopened(path, new);
+                self.start_script_host(w, cx);
+                if active == ix {
+                    self.activate(ix, w, cx);
+                } else {
+                    self.title(w);
+                }
+            }
+            Err(why) => {
+                if let Tab::Unopened(page) = &mut self.tabs[ix] {
+                    page.why = why;
+                }
+            }
+        }
+        cx.notify();
+    }
+
     /// Open a file in the text editor although it isn't text.
     fn show_as_text(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
         let file = path.to_owned();
@@ -527,35 +564,7 @@ fn watch(path: PathBuf, w: &mut Window, cx: &mut Context<Workbench>) -> Task<()>
                 break;
             }
         }
-        let _ = this.update_here(cx, |app, w, cx| {
-            let Some(ix) = app.unopened_index(&path) else {
-                return;
-            };
-            let opened = if let Some(kind) = app.opens_as_media(&path) {
-                Ok(app.add_media(path.clone(), kind, Default::default(), w, cx))
-            } else {
-                (app.read_file(&path))
-                    .map(|contents| app.add_doc(Some(path.clone()), contents, w, cx))
-            };
-            match opened {
-                Ok(new) => {
-                    let active = app.active;
-                    app.replace_unopened(&path, new);
-                    app.start_script_host(w, cx);
-                    if active == ix {
-                        app.activate(ix, w, cx);
-                    } else {
-                        app.title(w);
-                    }
-                }
-                Err(why) => {
-                    if let Tab::Unopened(page) = &mut app.tabs[ix] {
-                        page.why = why;
-                    }
-                }
-            }
-            cx.notify();
-        });
+        let _ = this.update_here(cx, |app, w, cx| app.appeared(&path, w, cx));
     })
 }
 

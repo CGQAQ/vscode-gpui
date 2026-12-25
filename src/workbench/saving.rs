@@ -112,7 +112,7 @@ impl Workbench {
         match self.user_files() {
             Ok(files) => {
                 let project = &self.workspace.project;
-                let found = Settings::read(&files, project, self.trust.trusted);
+                let found = Settings::read(&files, project, self.is_trusted());
                 self.settings = found.settings;
                 faults.extend(found.faults);
             }
@@ -192,7 +192,7 @@ impl Workbench {
                         let fixed = app.settings.policies.clone();
                         let applied = app.saves.settings;
                         (revision == (app.folder_changes.revision, app.profiles.revision))
-                            .then(|| (app.trust.trusted, applied, app.user_files().ok(), fixed))
+                            .then(|| (app.is_trusted(), applied, app.user_files().ok(), fixed))
                     })
                 else {
                     break;
@@ -215,7 +215,7 @@ impl Workbench {
                     }
                     match updated {
                         _ if revision != (app.folder_changes.revision, app.profiles.revision) => {}
-                        Some(mut found) if app.trust.trusted == trusted => {
+                        Some(mut found) if app.is_trusted() == trusted => {
                             found.keep(&app.settings);
                             let defaults = std::mem::take(&mut app.settings.defaults);
                             app.settings = Settings {
@@ -245,6 +245,7 @@ impl Workbench {
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.saves.settings += 1;
         self.follow_policies();
+        self.send_settings(cx);
         self.follow_allowed(cx);
         if self.developer.is_plain() {
             self.settings.user = json!({});

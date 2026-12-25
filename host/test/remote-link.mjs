@@ -9,7 +9,7 @@ const program = resolve(import.meta.dirname, '../dist/link.mjs');
 /** The app's side of the connection. `address` answers like the resolver of an extension. */
 export async function link(address, authority = 'test+plain') {
   const child = spawn(process.execPath, [program], { stdio: ['pipe', 'pipe', 'inherit'] });
-  const states = [], logs = [], waiting = new Map(), changed = [];
+  const states = [], logs = [], news = [], waiting = new Map(), changed = [];
   const send = (message, content) => {
     child.stdin.write(JSON.stringify({ ...message, bytes: content?.length }) + '\n');
     if (content) child.stdin.write(content);
@@ -20,15 +20,17 @@ export async function link(address, authority = 'test+plain') {
       const { type, id, attempt, state, value, error, content } = message;
       if (type === 'address') Promise.resolve(address(attempt)).then(place => send({ type, attempt, ...place }));
       else if (type === 'log') logs.push(message.text);
+      else if (type === 'changed') news.push(...message.changes);
+      else if (type === 'unwatched') news.push(message.text);
       else if (type === 'state') { states.push(state === 'failed' ? message.text : state); changed.splice(0).forEach(f => f()); }
-      else if (error) waiting.get(id).reject(Object.assign(new Error(error.text), { code: error.code }));
-      else waiting.get(id).resolve(content === undefined ? value : { ...value, text: content.toString() });
+      else if (error) waiting.get(id)?.reject(Object.assign(new Error(error.text), { code: error.code }));
+      else waiting.get(id)?.resolve(content === undefined ? value : { ...value, text: content.toString() });
     }
   })();
   let last = 0, ended;
   send({ type: 'start', authority });
   return {
-    states, logs, child,
+    states, logs, news, child,
     ask(type, path, more, content) {
       const answer = Promise.withResolvers();
       waiting.set(++last, answer);
@@ -39,6 +41,8 @@ export async function link(address, authority = 'test+plain') {
     async until(state, times = 1) {
       while (states.filter(it => it === state).length < times) await new Promise(done => changed.push(done));
     },
+    /** Watch these folders and files. Nobody hears an answer. */
+    watch: wanted => send({ type: 'watch', id: 0, wanted }),
     now: () => send({ type: 'now' }),
     end: () => ended ??= (async () => {
       const exit = new Promise(done => child.once('exit', done));

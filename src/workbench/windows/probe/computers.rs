@@ -4,16 +4,16 @@ use super::{starting::call, *};
 use crate::{installed, remote, workbench::smoke::signed_registry::archive};
 use std::ffi::OsString;
 
-const PLACE: &str = "test+box";
-const TRUST: &str = "Do you trust the authors of this workspace?";
+pub(super) const PLACE: &str = "test+box";
+pub(super) const TRUST: &str = "Do you trust the authors of this workspace?";
 
 /// Without extensions, nobody finds the other computer.
-fn able() -> Launch {
+pub(super) fn able() -> Launch {
     Launch::empty(false)
 }
 
 /// The extension of the checks as a package.
-fn package() -> Vec<u8> {
+pub(super) fn package() -> Vec<u8> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("host/test/remote-fixture");
     let names = ["package.json", "extension.cjs", "server.cjs", "leash.mjs"];
     let files = names.map(|name| {

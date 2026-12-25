@@ -15,12 +15,20 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+pub mod kept;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Meta {
     pub folder: bool,
     pub file: bool,
     pub len: u64,
     pub modified: Option<SystemTime>,
+}
+
+impl Loaded {
+    pub fn is_gone(&self) -> bool {
+        matches!(self.found, Err((io::ErrorKind::NotFound, _)))
+    }
 }
 
 impl Meta {
@@ -62,7 +70,7 @@ pub struct Loaded {
 }
 
 thread_local! {
-    static LOADED: RefCell<Option<Loaded>> = const { RefCell::new(None) };
+    static LOADED: RefCell<Vec<Loaded>> = const { RefCell::new(vec![]) };
 }
 
 static DRAWS: OnceLock<ThreadId> = OnceLock::new();
@@ -84,20 +92,28 @@ fn may_wait() -> io::Result<()> {
 
 /// Everything in `use_it` can read this file.
 pub fn with<T>(loaded: Loaded, use_it: impl FnOnce() -> T) -> T {
-    let before = LOADED.replace(Some(loaded));
+    with_all(vec![loaded], use_it)
+}
+
+pub fn with_all<T>(mut loaded: Vec<Loaded>, use_it: impl FnOnce() -> T) -> T {
+    let before = LOADED.with_borrow_mut(|all| {
+        let before = all.len();
+        all.append(&mut loaded);
+        before
+    });
     let result = use_it();
-    LOADED.set(before);
+    LOADED.with_borrow_mut(|all| all.truncate(before));
     result
 }
 
 /// Whether the file can be read right now.
 pub fn is_loaded(path: &Path) -> bool {
-    LOADED.with_borrow(|loaded| loaded.as_ref().is_some_and(|it| it.path == path))
+    LOADED.with_borrow(|all| all.iter().any(|it| it.path == path))
 }
 
 fn loaded(path: &Path) -> Option<io::Result<File>> {
-    LOADED.with_borrow(|loaded| {
-        let loaded = loaded.as_ref().filter(|it| it.path == path)?;
+    LOADED.with_borrow(|all| {
+        let loaded = all.iter().rfind(|it| it.path == path)?;
         let error = |(kind, text)| io::Error::new(kind, text);
         Some(loaded.found.clone().map_err(error))
     })
@@ -153,6 +169,24 @@ pub async fn load(path: PathBuf, limit: u64) -> Loaded {
         Err(error) => Err((error.kind(), error.to_string())),
     };
     Loaded { path, found }
+}
+
+/// The file, if it isn't the one that somebody has seen. Nobody knows that
+/// while there is no connection.
+pub async fn newer(path: PathBuf, seen: Option<crate::document::Stamp>) -> Option<Loaded> {
+    match look_there(&path).await {
+        Ok(meta) if seen.is_some() && crate::document::Stamp::there(&meta) == seen => None,
+        Ok(_) => {
+            let file = load(path, crate::document::MOST as u64).await;
+            let gone = |(kind, _): &(io::ErrorKind, String)| *kind == io::ErrorKind::NotFound;
+            file.found.as_ref().err().is_none_or(gone).then_some(file)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(Loaded {
+            path,
+            found: Err((error.kind(), error.to_string())),
+        }),
+        Err(_) => None,
+    }
 }
 
 async fn load_there(path: &Path, limit: u64) -> io::Result<File> {

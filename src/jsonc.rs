@@ -80,7 +80,6 @@ pub fn jsonc(raw: &str) -> Result<Value> {
     Ok(serde_json::from_slice(&stripped(raw)?)?)
 }
 
-/// The text of a file, if there is more than comments in it.
 fn text_of(path: &Path) -> Result<Option<String>> {
     if !path.try_exists()? {
         return Ok(None);
@@ -90,9 +89,7 @@ fn text_of(path: &Path) -> Result<Option<String>> {
         meta.is_file() && meta.len() <= 2 * 1024 * 1024,
         "Expected a JSON file under 2 MiB"
     );
-    let raw = fs::read_to_string(path)?;
-    let empty = stripped(&raw).is_ok_and(|plain| plain.trim_ascii().is_empty());
-    Ok((!empty).then_some(raw))
+    Ok(Some(fs::read_to_string(path)?))
 }
 
 pub fn read(path: &Path, default: Value) -> Result<Value> {
@@ -102,17 +99,26 @@ pub fn read(path: &Path, default: Value) -> Result<Value> {
 
 /// What can be read of a file. If it has mistakes, the first one comes along.
 pub fn readable(path: &Path, default: Value) -> Result<(Value, Option<anyhow::Error>)> {
-    let Some(raw) = text_of(path)? else {
-        return Ok((default, None));
-    };
-    Ok(match jsonc(&raw) {
+    Ok(match text_of(path)? {
+        Some(raw) => found(&raw, path, default),
+        None => (default, None),
+    })
+}
+
+/// The same for the text of a file. One with nothing but comments is as good
+/// as none.
+pub fn found(raw: &str, path: &Path, default: Value) -> (Value, Option<anyhow::Error>) {
+    if stripped(raw).is_ok_and(|plain| plain.trim_ascii().is_empty()) {
+        return (default, None);
+    }
+    match jsonc(raw) {
         Ok(value) => (value, None),
         Err(fault) => {
-            let value = tolerant::parse(&raw).0.unwrap_or(default);
-            let context = format!("Invalid JSONC in {}", path.display());
+            let value = tolerant::parse(raw).0.unwrap_or(default);
+            let context = format!("Invalid JSONC in {}", crate::remote::label(path));
             (value, Some(fault.context(context)))
         }
-    })
+    }
 }
 
 // Decode only keys. serde_json walks values, so quotes, escapes, nested

@@ -23,13 +23,13 @@ Each folder has its own extensions. A new window for another computer takes the 
 
 ## Trust
 
-Code GPUI asks once whether you trust the folder, as soon as the computer answers. The extensions of the window hear your answer. Programs of the folder never run on your own computer, no matter what you answer.
+Code GPUI asks once whether you trust the folder, as soon as the computer answers. If you do, the settings in its `.vscode/settings.json` count in this window. The extensions of the window hear your answer too. Programs of the folder never run on your own computer, no matter what you answer.
 
 ## A lost connection
 
 If the connection is lost, the app tries to get it back by itself, at first after a few seconds and then less often. After 40 seconds without an answer, a message says when the next try comes. **Reconnect Now** doesn't wait for it. Your text stays in the editors, and a save waits for the connection.
 
-After three hours, or if the server was started again, the old connection can't come back. The message then offers **Retry**, which opens a new one, and **Close Remote Connection**. Your text stays in the editors in the first case. Close Remote Connection asks before it drops unsaved text.
+After three hours, or if the server was started again, the old connection can't come back. The message then offers **Retry**, which opens a new one, and **Close Remote Connection**. Your text stays in the editors in the first case. Close Remote Connection keeps unsaved text of a folder for the next time that you open it, and asks first.
 
 ## Close the connection
 
@@ -37,14 +37,19 @@ After three hours, or if the server was started again, the old connection can't 
 
 ## What works
 
-You can open, edit and save files, and create, rename and delete them in the Explorer. If somebody else changed a file, saving [asks what to do](saving.md#resolve-a-conflict).
+You can open, edit and save files, look at pictures, and create, rename and delete files in the Explorer. If somebody else changed a file, saving [asks what to do](saving.md#resolve-a-conflict).
+
+The Explorer and the editors follow changes that other programs make over there. `files.watcherExclude` and `files.watcherInclude` say which folders the other computer watches. A Linux computer can run out of watchers in a large folder. A message then leads to instructions.
+
+Open files and unsaved text come back at the next start, as soon as the computer answers. The unsaved text waits on your own computer until then.
+
+**Preferences: Open Workspace Settings** and its JSON file change the settings of the folder over there. This needs a [trusted folder](#trust).
 
 These parts say in the window that they don't work there yet:
 
 - Terminals, tasks, debugging, testing and Git
 - Search, and files by name in Quick Open
-- Pictures and other files that are no text
-- Workspaces with several folders, and settings of the folder
+- Sound, videos, PDF files and other files that are no text
+- Workspaces with several folders
+- Local history
 - Extensions on the other computer. Only the extension that finds it runs, on your own computer.
-
-The Explorer reads changes of other programs when you open a folder in it or refresh it. Unsaved text doesn't come back at the next start, so the app asks before it closes the window.

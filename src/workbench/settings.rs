@@ -1,8 +1,11 @@
 //! Native preferences are also available without a running extension host.
 use super::profiles::{Files, Part, is_application};
 use super::*;
+use crate::{disk::kept, remote};
 use anyhow::{Context as _, Result, ensure};
 use std::{fs, sync::Arc};
+
+const NOT_HERE: &str = "The settings of this folder have not come from the other computer yet.";
 
 /// The data of the editor. Profiles have their own settings and shortcuts in it.
 pub(super) fn profile() -> Result<PathBuf> {
@@ -99,11 +102,18 @@ pub(super) fn object(path: &Path) -> Result<Sound> {
 }
 
 fn plain_object(path: &Path) -> Result<Sound> {
-    let (value, fault) = crate::jsonc::readable(path, json!({}))?;
+    let (value, fault) = match remote::is(path) {
+        // They count as soon as they have come.
+        true => match kept::text(path) {
+            Some(text) => crate::jsonc::found(&text?, path, json!({})),
+            None => (json!({}), None),
+        },
+        false => crate::jsonc::readable(path, json!({}))?,
+    };
     ensure!(
         value.is_object(),
         "Expected an object in {}",
-        path.display()
+        remote::label(path)
     );
     Ok((value, fault))
 }
@@ -117,6 +127,41 @@ pub(super) fn spread(settings: &mut Value) {
     if let Some(settings) = settings.as_object_mut() {
         nested::spread(settings, &NAMES);
     }
+}
+
+/// Whether there is a file, and what is in it. One of another computer has
+/// come before.
+fn settings_file(path: &Path) -> Result<(bool, document::FileContents)> {
+    if remote::is(path) && !crate::disk::is_loaded(path) {
+        let file = kept::loaded(path).context(NOT_HERE)?;
+        return crate::disk::with(file, || settings_file(path));
+    }
+    let meta = match crate::disk::metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((true, Default::default()));
+        }
+        meta => meta?,
+    };
+    ensure!(meta.len <= 2 * 1024 * 1024, "Settings file exceeds 2 MiB");
+    Ok((false, document::read(path)?))
+}
+
+/// Write settings. Those of another computer count right now, and go there
+/// afterwards.
+fn put(
+    path: &Path,
+    text: &str,
+    file: &document::FileContents,
+    new: bool,
+    crlf: bool,
+) -> Result<()> {
+    if remote::is(path) {
+        let (bytes, _) = document::prepared(text, file, crlf, file.format())?;
+        return kept::change(path, bytes);
+    }
+    fs::create_dir_all(path.parent().context("Missing settings folder")?)?;
+    document::save_eol(path, text, file, new, crlf)?;
+    Ok(())
 }
 
 fn of_workspace(file: &Path) -> Result<Sound> {
@@ -615,6 +660,9 @@ impl Workbench {
                 "Open a folder to give it settings of its own."
             );
             let dir = self.workspace.root.join(".vscode");
+            if remote::is(&dir) {
+                return Ok(dir.join("settings.json"));
+            }
             ensure!(
                 !dir.is_symlink(),
                 "Cannot write settings through a symbolic link"
@@ -674,6 +722,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        if remote::is(path) {
+            self.open_settings_there(path, placement, w, cx);
+            return Ok(());
+        }
         if !path.try_exists()? {
             fs::create_dir_all(path.parent().context("Missing settings folder")?)?;
             document::save(
@@ -727,7 +779,7 @@ impl Workbench {
             self.require_free(key)?;
         }
         ensure!(
-            !workspace || self.require_trust(cx),
+            !workspace || self.may_change_folder_settings(cx),
             "Workspace is in Restricted Mode."
         );
         let path = if workspace {
@@ -741,12 +793,7 @@ impl Workbench {
                 "Save or revert your settings.json edits first."
             );
         }
-        let new = !path.try_exists()?;
-        let file = if new {
-            document::FileContents::default()
-        } else {
-            document::read(&path)?
-        };
+        let (new, file) = settings_file(&path)?;
         let saved = workspace && self.workspace.project.file.is_some();
         // Work only on the requested subobject of a saved workspace. Retain all
         // comments and formatting in the outer file as well as the settings block.
@@ -758,7 +805,7 @@ impl Workbench {
             snapshot = snapshot["settings"].take();
         }
         spread(&mut snapshot);
-        document::save(&path, &next, &file, new)?;
+        put(&path, &next, &file, new, file.crlf)?;
         if workspace {
             self.settings.workspace = snapshot;
         } else {

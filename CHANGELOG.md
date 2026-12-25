@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.686.0
+
+**A folder on another computer stays up to date.** The Explorer and open editors follow changes that other programs make there. `files.watcherExclude` and `files.watcherInclude` count for such a folder as well.
+
+**Its editors come back** at the next start, also those in windows of their own, and with their unsaved text. While the other computer has not answered yet, the window keeps that text safe. **Reopen Closed Editor** works there too.
+
+**Its settings count.** `.vscode/settings.json` of the folder applies if you trust the folder, and **Open Workspace Settings** changes the file.
+
+Pictures of the folder open in the viewer. If the folder isn't there anymore, a message says so and offers to open another one.
+
+These windows were tested with a server on the same computer so far. What does not work yet is in [Other computers](docs/remote.md).
+
 ## 0.685.0
 
 **If several extensions answer for the same file, they come in the order of VS Code.** For hovers, definitions, suggestions, formatting, symbols and all other language features, the extension that came last is asked first and stands first. What the app brings for a language comes after the extensions. An extension that names the file more exactly still comes before the others.

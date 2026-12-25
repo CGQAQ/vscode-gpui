@@ -115,8 +115,13 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<usize> {
         let path = entry.path.clone()?;
-        let same = workspace::canonicalize(&path).is_ok_and(|same| same == path);
-        if !path.is_file() || !same {
+        let is_there = match crate::remote::is(&path) {
+            true => crate::disk::metadata(&path).is_ok_and(|meta| meta.file),
+            false => {
+                path.is_file() && workspace::canonicalize(&path).is_ok_and(|same| same == path)
+            }
+        };
+        if !is_there {
             return None;
         }
         let kind = entry.media.unwrap_or_default();

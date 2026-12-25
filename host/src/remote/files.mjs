@@ -14,7 +14,11 @@ const same = (a, b) => a.mtime === b.mtime && a.size === b.size;
 /** The code of an error as VS Code names it, such as `EntryNotFound`. */
 export const code = error => toFileSystemProviderErrorCode(error);
 
-export function createFiles(files, authority) {
+/** `tell` hears what changes, and why nobody can watch. */
+export function createFiles(files, authority, tell = () => {}) {
+  files.onDidChangeFile(changes => tell({ type: 'changed', changes: changes.map(({ type, resource }) => [type, resource.path]) }));
+  files.onDidWatchError(text => tell({ type: 'unwatched', text }));
+  const watched = new Map();
   const at = path => URI.from({ scheme: 'vscode-remote', authority, path });
   const missing = error => code(error) === 'EntryNotFound';
   const stat = path => files.stat(at(path));
@@ -39,6 +43,17 @@ export function createFiles(files, authority) {
   }
 
   return {
+    /** Watch these folders and files, and nothing else. */
+    async watch({ wanted }) {
+      const all = new Map(wanted.map(one => [JSON.stringify(one), one]));
+      for (const [key, one] of watched) if (!all.has(key)) {
+        one.dispose();
+        watched.delete(key);
+      }
+      for (const [key, { path, recursive, excludes }] of all)
+        if (!watched.has(key)) watched.set(key, files.watch(at(path), { recursive, excludes }));
+      return {};
+    },
     async stat({ path }) { return { value: value(await stat(path)) }; },
     async list({ path }) { return { value: await files.readdir(at(path)) }; },
     async read({ path, limit }) {

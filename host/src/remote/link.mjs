@@ -20,6 +20,8 @@ export async function serve(input, output) {
     if (level === 'error') last = text.split('\n', 1)[0];
     if (level !== 'info') send({ type: 'log', text });
   });
+  // Nobody waits for the answer when something is watched.
+  process.on('unhandledRejection', error => log.error(error));
   const next = createInput(input);
   const first = await next();
   if (first?.type !== 'start') return;
@@ -85,7 +87,7 @@ export async function serve(input, output) {
   let open;
   const files = start().then(connection => {
     open = connection;
-    return createFiles(connection.files, authority);
+    return createFiles(connection.files, authority, send);
   });
   files.catch(fail);
 

@@ -14,9 +14,11 @@ mod migration;
 mod notebooks;
 mod others;
 mod tabs;
+mod there;
 mod working_sets;
 pub(super) use migration::SessionMove;
 pub(super) use notebooks::{KeptNotebook, is_kept_notebook};
+pub(super) use there::Earlier;
 pub(super) use working_sets::WorkingSets;
 
 const LIMIT: u64 = 256 * 1024 * 1024;
@@ -231,6 +233,9 @@ fn bounded_panels(panels: impl Iterator<Item = WebviewDraft>) -> Vec<WebviewDraf
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 struct Snapshot {
+    /// The other computer that this window belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    place: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     webviews: Vec<WebviewDraft>,
     panes: Vec<Vec<Entry>>,
@@ -372,7 +377,7 @@ struct Writer {
 
 /// Windows without a folder that hold unsaved text. This removes the recovery
 /// files of the others, unless a running window owns them.
-pub(super) fn windows_with_drafts(known: &[String]) -> Result<Vec<String>> {
+pub(super) fn windows_with_drafts(known: &[String]) -> Result<Vec<(String, Option<String>)>> {
     let Some(dir) = crate::installed::without_folder()?
         .parent()
         .map(Path::to_owned)
@@ -397,11 +402,12 @@ pub(super) fn windows_with_drafts(known: &[String]) -> Result<Vec<String>> {
         let Ok((store, snapshot)) = Store::open(&path) else {
             continue;
         };
-        let drafts = snapshot.is_some_and(|snapshot| snapshot.entries().any(Entry::is_unsaved))
+        let unsaved = |snapshot: &Snapshot| snapshot.entries().any(Entry::is_unsaved);
+        let drafts = snapshot.as_ref().is_some_and(unsaved)
             || !store.custom_drafts().is_ok_and(|drafts| drafts.is_empty())
             || store.has_notebooks();
         if drafts {
-            found.push(id);
+            found.push((id, snapshot.and_then(|snapshot| snapshot.place)));
         } else if !known.contains(&id) {
             drop(store);
             fs::remove_dir_all(&path)?;
@@ -729,6 +735,7 @@ impl Workbench {
         let windows = self.saved_windows(panes.len(), &mut places);
         let (view_states, notebook_views) = self.stored_views();
         Snapshot {
+            place: self.workspace.project.place.clone(),
             webviews: self.webview_drafts(),
             panes,
             recent_editors,
@@ -815,10 +822,8 @@ impl Workbench {
     /// Why a file of the last time can't be shown now. A text that is not
     /// saved comes back without its file.
     fn cannot_restore(&self, entry: &Entry) -> Option<(PathBuf, unopened::Why)> {
-        let path = entry.path.as_deref().filter(|path| path.is_absolute())?;
-        if crate::remote::is(path) {
-            return None;
-        }
+        let known = |path: &&Path| path.is_absolute() || crate::remote::is(path);
+        let path = entry.path.as_deref().filter(known)?;
         let open = self.index(path).or_else(|| self.unopened_index(path));
         if entry.draft.is_some() || open.is_some() {
             return None;
@@ -842,7 +847,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<(usize, bool)> {
         if let Some(path) = &entry.path
-            && (!path.is_absolute() || self.index(path).is_some())
+            && (!(path.is_absolute() || crate::remote::is(path)) || self.index(path).is_some())
         {
             return None;
         }
@@ -891,7 +896,13 @@ impl Workbench {
         Some((ix, conflict))
     }
 
-    fn restore_session(&mut self, state: Snapshot, w: &mut Window, cx: &mut Context<Self>) {
+    /// Files of another computer come later. Their editors are the result then.
+    fn restore_session(
+        &mut self,
+        state: Snapshot,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Editors> {
         let mut editors = state.editors();
         // Text that isn't saved comes back in the main window then.
         if self.settings.get("workbench.editor.restoreEditors", "") == false {
@@ -961,12 +972,19 @@ impl Workbench {
         }
         // Another folder may have moved some of these since.
         self.rearrange_views(w, cx);
-        self.restore_editors(editors, vec![], w, cx);
+        let later = match self.authority().is_some() {
+            true => Some(editors),
+            false => {
+                self.restore_editors(editors, vec![], w, cx);
+                None
+            }
+        };
         self.panel_placement.maximized = maximized;
         if self.panel_maximized() {
             self.focus_editor(w, cx);
         }
         self.recall_layout(state.named_layout, w, cx);
+        later
     }
 
     /// Tabs that stayed open and are in no group yet take their place too.
@@ -1070,10 +1088,6 @@ impl Workbench {
     }
 
     pub(super) fn start_session(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.authority().is_some() {
-            self.start_secondary(false);
-            return self.place_shells();
-        }
         let (store, previous) = match self
             .workspace
             .project
@@ -1092,16 +1106,20 @@ impl Workbench {
         self.recall_shells(Some(&store), w, cx);
         store.drop_unfinished_notebooks();
         self.find_drafts(&store);
+        let mut later = None;
         if let Some(previous) = previous {
             let zen = previous.zen && self.settings.get("zenMode.restore", "") != false;
-            self.restore_session(previous, w, cx);
+            later = self.restore_session(previous, w, cx);
             if zen {
                 self.set_zen(true, w, cx);
             }
         }
         self.recall_drafts(w, cx);
         self.place_shells();
-        self.attach_session(store, cx);
+        match later {
+            Some(editors) => self.restore_later(store, editors, w, cx),
+            None => self.attach_session(store, cx),
+        }
     }
 
     fn attach_session(&mut self, mut store: Store, cx: &mut Context<Self>) {
@@ -2060,6 +2078,7 @@ mod tests {
 
     pub(super) fn dirty_snapshot() -> Snapshot {
         Snapshot {
+            place: None,
             windows: vec![],
             named_layout: Default::default(),
             webviews: vec![WebviewDraft {

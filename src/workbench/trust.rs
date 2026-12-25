@@ -415,7 +415,7 @@ impl Workbench {
         }
         let folder = self.workspace.project.description();
         let there = format!(
-            "{folder}\n\nThe extensions of this window hear your answer. Tasks, debugging, Git and the settings of the folder don't work on another computer yet, so trust doesn't turn them on.\n\nChange this later with Manage Workspace Trust."
+            "{folder}\n\nTrust lets the settings of the folder count, and the extensions of this window hear your answer. Tasks, debugging and Git don't work on another computer yet, so trust doesn't turn them on.\n\nChange this later with Manage Workspace Trust."
         );
         let detail = format!(
             "{folder}\n\nTrust allows all extensions, tasks, debugging, Git and workspace settings. Extensions can run code as your user. Choose Restricted Mode to browse and edit files without running workspace code. Only extensions that say they support it run there.\n\nChange this later with Manage Workspace Trust."
@@ -591,6 +591,7 @@ impl Workbench {
             if trusted {
                 self.send(json!({"type": "trusted"}));
             }
+            self.reload_settings(cx);
             return cx.notify();
         }
         if !trusted && self.trust.memory.outside {

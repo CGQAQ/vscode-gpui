@@ -127,6 +127,24 @@ pub fn outdated_below(folder: &Path) {
     }
 }
 
+/// Something else in this folder changed. Says whether the Explorer has seen it.
+pub fn changed(path: &Path) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let mut all = folders();
+    // A folder can be gone, or another one can be there now.
+    if all.get().contains_key(path) {
+        for (inside, known) in all.get() {
+            if inside.starts_with(path) {
+                known.fresh = false;
+            }
+        }
+    }
+    let around = all.get().get_mut(parent);
+    around.map(|known| known.fresh = false).is_some()
+}
+
 /// Nobody shows this computer any more, or it can't answer now.
 pub fn forget(authority: &str) {
     folders()
@@ -175,6 +193,7 @@ mod tests {
         assert_eq!(list(&folder).unwrap().len(), 2);
         assert!(arrived(&folder, Some(vec![])));
         assert_ne!(version(&folder), first);
+        assert!(changed(&at("/work/new")) && !changed(&at("/other/new")));
         assert_eq!(list(&folder).unwrap().len(), 0);
         assert_eq!(row(&folder), Some(Some(row_of("work", true))));
         forget("test+known");

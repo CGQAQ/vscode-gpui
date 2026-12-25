@@ -385,7 +385,7 @@ mod tests {
         let dir = tmp.path().join("windows");
         let stores = [Store::open(&dir)?.0, Store::open(&dir)?.0];
         for store in &stores {
-            store.write(&[Saved::lost("a1".into())])?;
+            store.write(&[Saved::lost("a1".into(), None)])?;
         }
         let texts = thread::scope(|scope| {
             let asked = scope.spawn(|| collect(&dir, PATIENCE));

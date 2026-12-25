@@ -121,6 +121,12 @@ impl Workbench {
         self.saves.there.values().cloned().collect()
     }
 
+    /// Whether a save of this file is on its way, and when it is over.
+    pub(in crate::workbench) fn save_of(&self, path: &Path) -> Option<async_channel::Receiver<()>> {
+        let over = self.saves.there.get(path)?;
+        (!over.is_closed()).then(|| over.clone())
+    }
+
     fn saved_there(
         &mut self,
         editor: &Entity<EditorState>,
@@ -140,6 +146,7 @@ impl Workbench {
         {
             let result = written.and_then(|saved| self.saved_elsewhere(ix, saved, w, cx));
             self.wrote(ix, reason, result, w, cx);
+            self.saved_settings(path, cx);
         } else if let Reason::Extension(id) = reason {
             self.reply(id, written.is_ok(), Value::Null);
         }

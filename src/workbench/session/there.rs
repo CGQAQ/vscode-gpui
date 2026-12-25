@@ -1,0 +1,176 @@
+//! The editors of a folder on another computer come back when its files are
+//! here. Until then the window writes nothing, so nobody loses a draft.
+use super::*;
+use crate::{disk, remote};
+
+pub(in crate::workbench) struct Earlier {
+    store: Store,
+    editors: Editors,
+}
+
+impl Editors {
+    /// The tabs in all windows.
+    fn entries(&self) -> impl Iterator<Item = &Entry> {
+        let others = self.windows.iter().flat_map(|window| &window.editors.panes);
+        self.panes.iter().chain(others).flatten()
+    }
+
+    fn entries_mut(&mut self) -> impl Iterator<Item = &mut Entry> {
+        let others = self.windows.iter_mut();
+        let others = others.flat_map(|window| &mut window.editors.panes);
+        self.panes.iter_mut().chain(others).flatten()
+    }
+}
+
+/// The files that these editors need, and how much of them. A picture is read
+/// by its viewer.
+fn needed(editors: &Editors) -> BTreeMap<PathBuf, u64> {
+    let mut all = BTreeMap::new();
+    for entry in editors.entries() {
+        if let Some(path) = entry.path.as_ref().filter(|path| remote::is(path)) {
+            let bytes = match entry.image {
+                Some(_) => 0,
+                None => document::MOST as u64,
+            };
+            let most = all.entry(path.clone()).or_default();
+            *most = bytes.max(*most);
+        }
+    }
+    all
+}
+
+/// How a tab that is open already goes together with a draft of its file.
+#[derive(Debug, PartialEq)]
+enum Meet {
+    /// The draft takes its place.
+    Give,
+    /// Both have changes. The draft gets a tab without a file.
+    Both,
+}
+
+fn meet(entry: &mut Entry, changed: Option<bool>) -> Option<Meet> {
+    entry.draft.as_ref()?;
+    let changed = changed?;
+    if changed {
+        entry.path = None;
+        entry.compared = None;
+    }
+    Some(if changed { Meet::Both } else { Meet::Give })
+}
+
+impl Workbench {
+    pub(super) fn restore_later(
+        &mut self,
+        store: Store,
+        editors: Editors,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let waits = !needed(&editors).is_empty();
+        self.distant.earlier = Some(Earlier { store, editors });
+        if !waits {
+            self.restored_there(vec![], w, cx);
+        }
+    }
+
+    /// The window has reached its computer.
+    pub(in crate::workbench) fn restore_there(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(earlier) = &self.distant.earlier else {
+            return;
+        };
+        let files = needed(&earlier.editors).into_iter();
+        let files = files.map(|(path, limit)| cx.background_spawn(disk::load(path, limit)));
+        let files: Vec<_> = files.collect();
+        cx.spawn_in(w, async move |this, cx| {
+            let mut all = vec![];
+            for file in files {
+                all.push(file.await);
+            }
+            let _ = this.update_here(cx, |app, w, cx| {
+                // Otherwise the next connection tries again.
+                if app.distant.reach() == distant::Reach::Here {
+                    app.restored_there(all, w, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn restored_there(&mut self, files: Vec<disk::Loaded>, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut earlier) = self.distant.earlier.take() else {
+            return;
+        };
+        // The user can have opened some files meanwhile.
+        let mut closing = vec![];
+        for entry in earlier.editors.entries_mut() {
+            let open = entry.path.as_deref().and_then(|path| self.index(path));
+            let changed = open.map(|ix| self.tabs[ix].dirty());
+            if meet(entry, changed) == Some(Meet::Give) {
+                closing.extend(open);
+            }
+        }
+        self.remove_tabs(closing, &[], true, w, cx);
+        let active = self.tabs.get(self.active).map(Tab::tab_id);
+        let kept = match self.tabs.is_empty() {
+            true => vec![],
+            false => self.groups.clear(),
+        };
+        // An editor would bring the groups in front of the panel.
+        let maximized = std::mem::take(&mut self.panel_placement.maximized);
+        disk::with_all(files, || self.restore_editors(earlier.editors, kept, w, cx));
+        self.panel_placement.maximized = maximized;
+        let active = active.and_then(|id| self.tabs.iter().position(|tab| tab.tab_id() == id));
+        if let Some(ix) = active {
+            self.activate(ix, w, cx);
+        }
+        self.attach_session(earlier.store, cx);
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_draft_never_gives_way() {
+        let path = remote::path("test+box", "/work/a.txt").unwrap();
+        let draft: Draft = serde_json::from_value(json!({"original": "a", "text": "b"})).unwrap();
+        let entry = Entry {
+            path: Some(path.clone()),
+            draft: Some(draft),
+            ..Default::default()
+        };
+        let met = |changed| {
+            let mut entry = entry.clone();
+            (meet(&mut entry, changed), entry.path)
+        };
+        assert_eq!(met(None), (None, Some(path.clone())));
+        assert_eq!(met(Some(false)), (Some(Meet::Give), Some(path.clone())));
+        assert_eq!(met(Some(true)), (Some(Meet::Both), None));
+        let mut saved = Entry {
+            draft: None,
+            ..entry.clone()
+        };
+        assert_eq!(meet(&mut saved, Some(true)), None);
+        assert_eq!(saved.path, Some(path));
+    }
+
+    #[test]
+    fn the_session_of_another_computer_survives_the_file() {
+        let path = remote::path("test+box", "/work/a b.txt").unwrap();
+        let mut state = super::super::tests::dirty_snapshot();
+        state.place = Some("test+box".into());
+        state.panes[0][0].path = Some(path.clone());
+        let local = Entry {
+            path: Some(PathBuf::from("/here.txt")),
+            ..Default::default()
+        };
+        state.panes[1].push(local);
+        let text = serde_json::to_string(&state).unwrap();
+        let read: Snapshot = serde_json::from_str(&text).unwrap();
+        assert!(read == state);
+        let files = BTreeMap::from([(path, document::MOST as u64)]);
+        assert_eq!(needed(&read.editors()), files);
+    }
+}

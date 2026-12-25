@@ -68,7 +68,9 @@ impl Workbench {
             !self.workspace.project.is_empty(),
         );
         Start {
-            page: start.page && !crate::cli::session().skips_welcome,
+            page: start.page
+                && !crate::cli::session().skips_welcome
+                && self.distant.earlier.is_none(),
             ..start
         }
     }
@@ -76,7 +78,7 @@ impl Workbench {
     /// Call this once for a new window, after its last session is back.
     pub(super) fn open_startup_editor(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.resume_guide(w, cx);
-        if !self.tabs.is_empty() {
+        if !self.tabs.is_empty() || self.distant.earlier.is_some() {
             return;
         }
         let folders = &self.workspace.project.folders;
