@@ -311,6 +311,7 @@ impl Workbench {
                     term.update(cx, |term, cx| term.relaunch(cx));
                 }
             }
+            "rename" if self.names_in_rows(id) => self.name_in_row(id, ids, w, cx),
             name => {
                 self.ask_about_terminal(id, name, w, cx);
                 if let Some(Picker::Terminal(menu)) = &mut self.picker {
@@ -414,6 +415,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.naming_key(event, w, cx) {
+            return true;
+        }
         if self.picker.is_some() || !self.terminals.list.focus.is_focused(w) {
             return false;
         }
@@ -540,7 +544,11 @@ impl Workbench {
         div()
             .id("terminal-list")
             .rows("Terminals", count)
-            .key_context("TerminalTabs")
+            // The keys of the rows mean nothing while a name is typed.
+            .key_context(match self.terminals.naming {
+                Some(_) => "TerminalName",
+                None => "TerminalTabs",
+            })
             .track_focus(&list.focus)
             .relative()
             .flex_shrink_0()
@@ -573,7 +581,8 @@ impl Workbench {
                         let rows = rows.get(range).unwrap_or_default().iter();
                         rows.enumerate()
                             .map(|(ix, (id, line))| {
-                                app.terminal_row(*id, line, focused, cx)
+                                app.naming_row(*id, line, cx)
+                                    .unwrap_or_else(|| app.terminal_row(*id, line, focused, cx))
                                     .aria_position_in_set(first + ix)
                             })
                             .collect()

@@ -20,7 +20,7 @@ A bar marks the command you went to. Shells with [shell integration](#shells-tha
 These signs need a shell with [shell integration](#shells-that-tell-about-their-commands).
 
 - A dot is beside each command: blue if it went well, a red cross if it failed. The open circle belongs to the prompt or to a command that still runs. Rest the mouse on a sign to see when the command ran, how long it took and its exit code.
-- Click the sign to run the command again, or to copy the command, its output, or both. A right click also lets you hide the signs.
+- Click the sign to run the command again, or to copy the command, its output, or both. A program can invent a command line in its output. So Code GPUI asks before it runs one again that the shell didn't sign. A right click also lets you hide the signs.
 - Marks at the scroll bar show the same for all lines of the terminal. Those of failed commands are at its right side.
 - A bar is beside the command under the mouse and all it printed.
 - While you read long output, its command stays at the top. Click it to go there. **Toggle Sticky Scroll** or a right click turns this off. With `clear` and with programs that use the whole screen it is never there.
@@ -396,7 +396,8 @@ With two or more terminals, a list at their right shows each one with its icon a
 
 - Click a row to look at its terminal, and double-click to type there.
 - Alt+click splits a terminal, and a middle click stops it. Two buttons at the end of a row do the same. The row of a task has a third one that runs the task again.
-- Right-click a row to rename the terminal, change its icon or color, move it into the editor area, or take it out of a split.
+- Press F2 (Enter on macOS) or right-click a row to rename the terminal. Type the name in the row: Enter or a click elsewhere takes it, and Escape keeps the old one. An empty name brings back the usual one.
+- Right-click a row to change its icon or color, move it into the editor area, or take it out of a split.
 - Ctrl+click (⌘+click on macOS) more rows to choose them too, or Shift+click for all rows up to there. Stopping, splitting, an icon, a color and the width of the content then go to all of them. **Join Terminals** in their menu puts them beside each other.
 - Double-click the empty part of the list for a new terminal. Right-click it to move the list to the other side or to hide it.
 - Drag the border of the list. If it gets too narrow for names, it shows icons alone. Double-click the border to fit the longest name, and again for icons alone. The next start keeps the width. In a panel at the side, the list has a width of its own and starts with icons alone.

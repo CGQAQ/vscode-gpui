@@ -1,7 +1,7 @@
 //! The messages of a window: what its list keeps, which of them show up on
 //! their own, and what the bell tells.
 use super::text::Text;
-use crate::workbench::saving::conflict::Fix;
+use crate::workbench::{saving::conflict::Fix, terminals};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -83,6 +83,8 @@ pub enum Act {
     Speak(String),
     /// An answer for a program in a terminal.
     Program(Reply),
+    /// Runs a command line in a terminal, or does not.
+    Rerun(Option<(terminals::Id, String)>),
     /// Opens an address.
     Page(&'static str),
     /// Whether to serve a screen reader.

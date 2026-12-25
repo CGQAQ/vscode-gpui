@@ -155,13 +155,16 @@ impl Terminal {
         let aside = self.place.origin.x - self.bounds.origin.x;
         let colors = cx.global::<theme::Active>().terminal;
         let ink = |key: &str, dark, light| rgba(theme::ink(cx, key, dark, light));
-        let solid = (colors.bg << 8) | 255;
+        // The rows below don't shine through, whatever the theme has.
+        let own = theme::ink(cx, "terminalStickyScroll.background", 0, 0);
+        let back = theme::over(own, colors.bg);
         let contrast = cx.global::<theme::Active>().kind.starts_with("hc");
         let (dark, light) = match contrast {
             true => (0xe48b39ff, 0x0f4a85ff),
             false => (0x2a2d2eff, 0xf0f0f0ff),
         };
-        let hover = ink("terminalStickyScrollHover.background", dark, light);
+        let hover = theme::ink(cx, "terminalStickyScrollHover.background", dark, light);
+        let hover = theme::over(hover, back);
         let line_below = match contrast {
             true => ink("terminalStickyScroll.border", 0x6fc3dfff, 0x0f4a85ff),
             false => ink("terminalStickyScroll.border", 0, 0),
@@ -178,7 +181,7 @@ impl Terminal {
             .h(cell * f32::from(count) + px(6.))
             .pt(px(5.))
             .pl(px(16.))
-            .bg(ink("terminalStickyScroll.background", solid, solid))
+            .bg(rgb(back))
             .border_b_1()
             .border_color(line_below)
             .when(!contrast, |el| {
@@ -191,7 +194,7 @@ impl Terminal {
                 }])
             })
             .cursor_pointer()
-            .hover(|el| el.bg(hover))
+            .hover(|el| el.bg(rgb(hover)))
             .tooltip(|w, cx| Tooltip::new(SharedString::from("Navigate to Command")).build(w, cx))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(

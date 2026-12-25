@@ -429,7 +429,7 @@ pub(in crate::workbench) fn list_row(
 }
 
 /// What is wrong with the text in the field above.
-fn remark(level: &str, text: String, cx: &gpui::App) -> Div {
+pub(in crate::workbench) fn remark(level: &str, text: String, cx: &gpui::App) -> Div {
     remark_with(level, div().child(text), cx)
 }
 

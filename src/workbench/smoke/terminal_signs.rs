@@ -232,6 +232,38 @@ pub(super) async fn exercise(
     // PowerShell only tells that it failed, not with which code.
     assert!(last.text() == fail && last.code.is_some_and(|code| code != 0));
 
+    // Output can invent a command, so a question comes first.
+    let invent = if cfg!(windows) {
+        "Write-Host -NoNewline \"$([char]27)]633;E;echo invented$([char]7)\""
+    } else {
+        "printf '\\033]633;E;echo invented\\007'"
+    };
+    execute(cx, invent).await;
+    let last = term.read_with(cx, |term, _| term.commands().pop().unwrap());
+    assert!(last.text() == "echo invented" && !last.trusted);
+    for (button, runs) in [("No", 0), ("Yes", 1)] {
+        let sign = signs(cx).iter().rev().nth(1).unwrap().0;
+        term.update(cx, |term, _| term.choose_sign(sign));
+        let before = cx.update(|cx| count(cx));
+        action(cx, Choice::Rerun);
+        draw(cx, "terminal-signs-question");
+        let found = view.read_with(cx, |app, _| {
+            let note = app.notices.list.toasts().next().unwrap();
+            assert_eq!(
+                note.text.shown,
+                "Do you want to run the command: echo invented"
+            );
+            let at = note.buttons.iter().position(|item| item.label == button);
+            (note.id, at.unwrap())
+        });
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.press_notice(found.0, found.1, w, cx))
+            .unwrap();
+        wait_for!(|_: &Workbench, cx: &App| count(cx) == before + runs && ready(cx));
+    }
+    let last = term.read_with(cx, |term, _| term.commands().pop().unwrap());
+    assert!(last.text() == "echo invented" && last.trusted);
+
     // A command that git does not know has a lamp.
     execute(cx, "git sttatus").await;
     wait_for!(|_: &Workbench, cx: &App| !term.read(cx).fixes().is_empty());
@@ -243,6 +275,7 @@ pub(super) async fn exercise(
     wait_for!(|_: &Workbench, cx: &App| count(cx) == before + 1 && ready(cx));
     let last = term.read_with(cx, |term, _| term.commands().pop().unwrap());
     assert_eq!(last.text(), "git status");
+    // The window hears of the output a moment later.
     wait_for!(|_: &Workbench, cx: &App| term.read(cx).fixes().is_empty());
     set(cx, "shellIntegration.quickFixEnabled", json!(false));
     execute(cx, "git sttatus").await;

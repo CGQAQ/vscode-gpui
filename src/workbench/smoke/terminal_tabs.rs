@@ -223,11 +223,52 @@ pub(in crate::workbench) async fn exercise(
     // Another name, icon and color.
     let place = at(cx, 0);
     click(cx, place, left, none, 1);
-    press(cx, if mac { "enter" } else { "f2" });
-    typing(cx, "Server");
+    let field = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, cx| {
+            let naming = app.terminals.naming.as_ref();
+            naming.map(|naming| naming.input.read(cx).value().to_string())
+        })
+    };
+    let name = |cx: &mut AsyncApp, text: &str| {
+        let text = text.to_owned();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let input = app.terminals.naming.as_ref().unwrap().input.clone();
+                assert!(input.focus_handle(cx).is_focused(w));
+                input.update(cx, |input, cx| input.replace_all(text, w, cx));
+            })
+            .unwrap();
+        draw(cx, "");
+    };
+    let rename = if mac { "enter" } else { "f2" };
+    let usual = label(cx, first).title;
+    press(cx, rename);
+    assert_eq!(field(cx).as_ref(), Some(&usual));
+    name(cx, "Other");
+    press(cx, "escape");
+    assert_eq!((field(cx), focus(cx)), (None, LIST));
+    assert_eq!(label(cx, first).title, usual, "Escape keeps the name");
+    press(cx, rename);
+    name(cx, "Server");
     draw(cx, "terminal-tabs-rename");
     press(cx, "enter");
+    assert_eq!((field(cx), focus(cx)), (None, LIST));
     assert_eq!(label(cx, first).title, "Server");
+    press(cx, rename);
+    press(cx, "delete");
+    assert_eq!(field(cx).as_deref(), Some(""), "it deletes text");
+    assert_eq!(ids(cx).len(), 4);
+    draw(cx, "terminal-tabs-nameless");
+    press(cx, "enter");
+    assert_eq!(label(cx, first).title, usual, "no name is the usual one");
+    press(cx, rename);
+    name(cx, "Server");
+    let other = at(cx, 1);
+    click(cx, other, left, none, 1);
+    assert_eq!(field(cx), None);
+    assert_eq!(label(cx, first).title, "Server", "a click takes the name");
+    let place = at(cx, 0);
+    click(cx, place, left, none, 1);
     for (id, text, picture) in [
         (
             "workbench.action.terminal.changeIcon",

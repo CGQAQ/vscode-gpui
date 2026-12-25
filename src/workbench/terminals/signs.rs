@@ -2,7 +2,13 @@
 //! try, and of the command that stays in view.
 use super::*;
 use crate::terminal::{Command, Fix};
-use crate::workbench::locale::NativeMenu;
+use crate::workbench::{
+    locale::{NativeMenu, phrase},
+    notices::{
+        model::{Act, Button, Level, Notice},
+        text::Text,
+    },
+};
 use gpui::ClipboardItem;
 
 const HELP: &str = "https://code.visualstudio.com/docs/terminal/shell-integration";
@@ -129,6 +135,33 @@ impl Workbench {
         true
     }
 
+    /// Output can invent what the command was.
+    fn ask_to_rerun(&mut self, id: Id, command: String, cx: &mut Context<Self>) {
+        let ask = format!("Do you want to run the command: {command}");
+        let text = Text::plain(phrase(&ask));
+        let answers = [("Yes", Some((id, command))), ("No", None)];
+        let buttons = answers.map(|(label, command)| Button {
+            label: phrase(label).into_owned(),
+            act: Act::Rerun(command),
+        });
+        let notice = Notice::new(Level::Info, text).with_buttons(buttons.into());
+        self.post(notice, cx);
+    }
+
+    pub(in crate::workbench) fn rerun(
+        &mut self,
+        id: Id,
+        command: String,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(term) = self.terminals.panes.get(&id).map(|p| p.terminal.clone()) else {
+            return;
+        };
+        term.update(cx, |term, cx| term.run_command(command, true, cx));
+        w.focus(&term.focus_handle(cx), cx);
+    }
+
     pub(in crate::workbench) fn sign_action(
         &mut self,
         action: &SignAction,
@@ -167,8 +200,10 @@ impl Workbench {
             }
             (Choice::Rerun, Some(command)) => {
                 let text = command.text().to_owned();
-                term.update(cx, |term, cx| term.run_command(text, true, cx));
-                w.focus(&term.focus_handle(cx), cx);
+                match command.trusted {
+                    true => self.rerun(id, text, w, cx),
+                    false => self.ask_to_rerun(id, text, cx),
+                }
             }
             (Choice::CopyCommand, Some(command)) => copy(Some(command.text().to_owned()), cx),
             (Choice::CopyOutput, Some(command)) => copy(output(&command, cx), cx),

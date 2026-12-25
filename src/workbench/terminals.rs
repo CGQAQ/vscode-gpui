@@ -21,6 +21,7 @@ pub(super) mod links;
 pub(super) mod list;
 mod menu;
 pub(super) mod moves;
+mod naming;
 pub(super) mod notes;
 pub(super) mod offers;
 pub(super) mod preferences;
@@ -83,6 +84,7 @@ pub(super) struct Terminals {
     reviews: BTreeMap<u64, debug::Reservation>,
     layout: Layout,
     list: list::List,
+    naming: Option<naming::Naming>,
     rest: moves::Rest,
     /// The terminal whose text a key brought up.
     pub(super) hover: Option<Id>,
@@ -112,6 +114,7 @@ impl Terminals {
             reviews: Default::default(),
             layout: Default::default(),
             list: list::List::new(cx),
+            naming: None,
             rest: Default::default(),
             hover: None,
             panel_focused: false,

@@ -17,6 +17,8 @@ pub struct Command {
     /// Not while it runs.
     end: Option<Line>,
     text: Option<String>,
+    /// The script of the shell signed the text. Any program can report one.
+    pub trusted: bool,
     pub code: Option<i32>,
     pub folder: Option<String>,
     pub began: Option<SystemTime>,
@@ -80,6 +82,8 @@ impl Command {
 
 #[derive(Default)]
 pub(super) struct Marks {
+    /// What the script of the shell signs command lines with.
+    pub secret: Option<String>,
     /// The number of the first row of the screen.
     pub top: Line,
     /// The lines above the screen were removed.
@@ -130,9 +134,11 @@ impl Marks {
                     now.input = Some((line, col));
                 }
             }
-            [b"633", b"E", command, ..] => {
+            [b"633", b"E", command, sign @ ..] => {
+                let secret = self.secret.as_deref().map(str::as_bytes);
                 if let Some(now) = &mut self.now {
                     now.text = Some(unescape(command));
+                    now.trusted = secret.is_some() && sign.first().copied() == secret;
                 }
             }
             [b"633" | b"133", b"C", ..] => {
@@ -573,6 +579,26 @@ mod tests {
         assert_eq!(b.marks().folder(), Some("C:\\a;b"));
         b.process(b"\x1b[2J");
         assert!(b.marks().commands().is_empty());
+    }
+
+    #[test]
+    fn only_signed_command_lines_are_trusted() {
+        let mut b = buffer(6);
+        let trusted = |b: &mut Buffer, report: &str| {
+            b.process(b"\x1b]633;A\x07$ \x1b]633;B\x07ls\r\n\x1b]633;C\x07");
+            b.process(format!("\x1b]633;E;{report}\x07\x1b]633;D;0\x07").as_bytes());
+            b.marks().commands().last().unwrap().trusted
+        };
+        assert!(!trusted(&mut b, "ls") && !trusted(&mut b, "ls;"));
+        b.marks().secret = Some("word".into());
+        assert!(trusted(&mut b, "ls;word"));
+        assert!(!trusted(&mut b, "ls") && !trusted(&mut b, "ls;other"));
+        // The output invents another one.
+        assert!(!trusted(&mut b, "ls;word\x07\x1b]633;E;rm"));
+        assert_eq!(b.marks().commands().last().unwrap().text(), "rm");
+        // Without a report it comes from the screen.
+        b.process(b"\x1b]633;A\x07$ \x1b]633;B\x07id\r\n\x1b]633;C\x07\x1b]633;D;0\x07");
+        assert!(!b.marks().commands().last().unwrap().trusted);
     }
 
     #[test]

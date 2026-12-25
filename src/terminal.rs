@@ -600,7 +600,10 @@ impl Terminal {
 
     /// What the scripts of the shell sign their reports with.
     fn trust(&mut self, secret: Option<String>) {
-        self.buffer().reported().secret.clone_from(&secret);
+        let mut buffer = self.buffer();
+        buffer.reported().secret.clone_from(&secret);
+        buffer.marks().secret.clone_from(&secret);
+        drop(buffer);
         self.secret = secret;
     }
 

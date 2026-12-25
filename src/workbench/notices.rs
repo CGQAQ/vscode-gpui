@@ -457,6 +457,11 @@ impl Workbench {
             }
             (Act::Recommend(answer), _) => self.answer_recommendations(answer, w, cx),
             (Act::Page(url), _) => self.open_page(url, sites::From::Elsewhere, false, w, cx),
+            (Act::Rerun(command), _) => {
+                if let Some((id, command)) = command {
+                    self.rerun(id, command, w, cx);
+                }
+            }
             (Act::Speak(locale), _) => self.switch_language(Some(locale), w, cx),
             (Act::Find(id), _) => self.show_extension(&id, w, cx),
             (Act::Reader(answer), _) => self.answer_about_reader(answer, cx),

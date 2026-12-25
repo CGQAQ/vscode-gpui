@@ -594,15 +594,23 @@ impl Workbench {
 
     fn rename_terminal(&mut self, id: Id, name: &str, w: &mut Window, cx: &mut Context<Self>) {
         let name = name.trim();
-        let Some(pane) = self
-            .terminals
-            .panes
-            .get_mut(&id)
-            .filter(|_| !name.is_empty())
-        else {
+        if !name.is_empty() {
+            self.name_terminal(id, Some(name.to_owned()), w, cx);
+        }
+    }
+
+    /// Without a name, the terminal has its usual one again.
+    pub(super) fn name_terminal(
+        &mut self,
+        id: Id,
+        name: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pane) = self.terminals.panes.get_mut(&id) else {
             return;
         };
-        pane.face.name = Some(name.to_owned());
+        pane.face.name = name;
         self.name_terminals(cx);
         self.title(w);
         cx.notify();

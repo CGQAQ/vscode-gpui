@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.641.0
+
+F2 or **Rename...** in the list of terminals opens a field in the row itself. Enter or a click elsewhere takes the name, Escape keeps the old one, and an empty name brings back the usual one.
+
+**Rerun Command** asks first when the shell didn't sign the command line, because the output of a program can invent one.
+
+The command that stays at the top of a terminal covers the lines below it.
+
 ## 0.640.0
 
 A notebook can be open in several editors. **Split Editor**, **Open to the Side** and dragging a tab with **Ctrl** (⌥ on macOS) add one. All show the same cells, outputs, kernel, runs and unsaved changes, and **Undo** works in each. Only the last one that closes asks about unsaved changes.
