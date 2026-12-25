@@ -205,7 +205,7 @@ pub(super) async fn exercise(
         }
     );
     let found = show(cx, "reader-terminal-suggestions");
-    found.find("ListBox", "Suggestions");
+    found.find("ListBox", "Suggest");
     let said = view.update(cx, |app, _| app.signals.said());
     let is_first = said
         .last()

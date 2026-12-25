@@ -180,6 +180,7 @@ impl Workbench {
                 .map(|p| document::Stamp::read(p))
                 .collect::<Vec<_>>()
         };
+        self.renew_old_settings(&user);
         let mut stamps = stamps_of(&files);
         self.reload_settings(cx);
         cx.spawn(async move |this, cx| {

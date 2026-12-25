@@ -16,6 +16,7 @@ import { ConfigurationTarget } from 'vs/platform/configuration/common/configurat
 import { allowedSettings, forFolder, isPersonal } from './setting-scopes.mjs';
 import { folderFiles, named, newFile, readStandalone, standalone, standaloneSettings } from './standalone-settings.mjs';
 import { isElsewhere, isLocal } from './remote/settings.mjs';
+import { renewed } from './old-settings.mjs';
 import { containingFolder, hasWorkspace } from './workspace.mjs';
 import applicationKeys from './application-settings.json' with { type: 'json' };
 
@@ -184,6 +185,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     }
     let raw = scope === 'workspace' && file ? data.settings ?? {} : data;
     if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid settings object in ' + path);
+    raw = renewed(raw);
     if (scope === 'userLocal' && mode.remote !== undefined) raw = allowedSettings(raw, scopeOf, isLocal);
     if (scope !== 'userLocal') raw = allowedSettings(raw, scopeOf, typeof scope === 'number' ? forFolder : kind => !isPersonal(kind));
     if (scope === 'workspace' && file) raw = { ...raw, ...named('launch', data.launch), ...named('tasks', data.tasks) };
@@ -239,7 +241,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     const path = far.path(scope), old = previous[scope];
     const [text, ...more] = await Promise.all([far.read(path), ...far.kinds(scope).map(async kind => standaloneSettings(kind, await far.read(far.path(scope, kind))))]);
     const isFolder = typeof scope === 'number';
-    const raw = Object.assign(allowedSettings(sound(path, understand(text, far.label(path))), scopeOf, scope === 'userRemote' ? isElsewhere : isFolder ? forFolder : kind => !isPersonal(kind)), ...more);
+    const raw = Object.assign(allowedSettings(renewed(sound(path, understand(text, far.label(path)))), scopeOf, scope === 'userRemote' ? isElsewhere : isFolder ? forFolder : kind => !isPersonal(kind)), ...more);
     previous[scope] = raw;
     if (isFolder) configuration.folders[scope] = [far.folders[scope].uri, model(raw)];
     else configuration[scope] = model(raw);

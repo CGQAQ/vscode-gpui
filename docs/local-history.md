@@ -58,7 +58,7 @@ The same actions are in the Command Palette under **Local History**. They work w
 | `workbench.localHistory.exclude` | `{}` | Leaves out files that match a pattern, for example `{"**/private/**": true}`. A pattern can begin with a drive or, on macOS and Linux, be a whole path |
 | `workbench.localHistory.mergeWindow` | `10` | Seconds in which another save replaces the last entry |
 
-A folder can have its own values. A workspace can make the size limit smaller and exclude more files, but it cannot undo what your user settings leave out.
+A workspace or a folder can have its own values, which count more than those in your user settings. The patterns of all of them count together.
 
 Entries are plain text files in the folder `local-history` of the data directory. All windows and workspaces share them, so a file has its entries wherever you open it. Entries of a workspace from an older version are moved there when you open that workspace.
 

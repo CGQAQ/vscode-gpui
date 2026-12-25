@@ -124,6 +124,12 @@ If a file has a mistake, a message names the file. Everything that can be read a
 
 Settings can also be in groups: `"editor": { "tabSize": 2 }` means `"editor.tabSize": 2`. If a file has both, the later one counts.
 
+## Settings from an earlier version
+
+A `settings.json` that you bring from VS Code can have names and values that VS Code has replaced, such as `"editor.wordWrap": true` or `"editor.renderIndentGuides"`. They count as if they had the new ones, in every file and for each language. If a file has the old and the new name of a setting, the new one counts.
+
+When a window starts, your own `settings.json` also gets the new names and values. Its comments stay. If you have unsaved edits in it, it waits for the next start. Files of workspaces and folders stay as they are, because others may use them with other versions.
+
 ## Add a shortcut in JSON
 
 Run **Preferences: Open Keyboard Shortcuts (JSON)** and place the cursor between two rules. Press Ctrl+K Ctrl+K on Windows and Linux or ⌘K ⌘K on macOS, or click **Define Keybinding** in the lower right corner. Press the keys for the shortcut and then Enter. Escape clears the keys, and a second Escape closes the box.

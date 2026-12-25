@@ -141,6 +141,7 @@ impl Workbench {
             None => self.virtual_cursor(state),
         };
         let cursor = self.cursor_shape(path, language, chosen);
+        let cursor = cursor.at_rest(state.read(cx));
         let wraps = match local {
             Some(doc) => doc.wraps,
             None => self.virtual_wrap(state),

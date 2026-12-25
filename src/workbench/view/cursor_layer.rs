@@ -27,6 +27,20 @@ pub(in crate::workbench) struct Shape {
     /// Its height in pixels, or 0 for that of the line.
     pub height: f32,
     pub glide: Glide,
+    pub blinking: Blinking,
+}
+
+/// What a cursor does while nobody types.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(in crate::workbench) enum Blinking {
+    Flat,
+    Solid,
+    /// It fades.
+    Smooth,
+    /// The same, but more slowly.
+    Phase,
+    /// It gets smaller and larger.
+    Expand,
 }
 
 /// When the cursor moves to its new place over several frames.
@@ -39,9 +53,20 @@ pub(in crate::workbench) enum Glide {
 }
 
 impl Shape {
+    /// Where nobody can type, a cursor does not blink.
+    pub(in crate::workbench) fn at_rest(self, editor: &EditorState) -> Self {
+        match editor.is_editable() {
+            true => self,
+            false => Self {
+                blinking: Blinking::Solid,
+                ..self
+            },
+        }
+    }
+
     /// Whether the text component's own cursor already looks like this.
     pub(in crate::workbench) fn is_native(self) -> bool {
-        if self.height > 0. || self.glide != Glide::Never {
+        if self.height > 0. || self.glide != Glide::Never || self.blinking != Blinking::Flat {
             return false;
         }
         match self.style {
@@ -63,27 +88,101 @@ const PAUSE: u128 = 300;
 const INTERVAL: u128 = 500;
 // Redraws come a little after the change they follow.
 const EARLY: u128 = 100;
+/// How often a cursor fades or changes its size before it stays as it is.
+const TURNS: u128 = 20;
 
 fn shown(elapsed: u128) -> bool {
     let elapsed = elapsed + EARLY;
     elapsed < PAUSE || (elapsed - PAUSE) / INTERVAL % 2 == 1
 }
 
+/// How a cursor looks at one moment.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Look {
+    alpha: f32,
+    /// The part of its height.
+    tall: f32,
+    /// The next frame looks different.
+    changes: bool,
+}
+
+impl Look {
+    const PLAIN: Self = Self {
+        alpha: 1.,
+        tall: 1.,
+        changes: false,
+    };
+}
+
+impl Blinking {
+    fn parse(value: &serde_json::Value) -> Self {
+        match value.as_str() {
+            Some("solid") => Self::Solid,
+            Some("smooth") => Self::Smooth,
+            Some("phase") => Self::Phase,
+            Some("expand") => Self::Expand,
+            _ => Self::Flat,
+        }
+    }
+
+    /// The same movements as in VS Code. Between two parts of a turn, the
+    /// cursor goes away, and the next turn brings it back.
+    fn look(self, elapsed: u128) -> Look {
+        let (from, to) = match self {
+            Self::Smooth => (0.2, 0.6),
+            Self::Phase => (0.2, 0.9),
+            Self::Expand => (0.2, 0.8),
+            Self::Solid => return Look::PLAIN,
+            Self::Flat => {
+                let alpha = f32::from(u8::from(shown(elapsed)));
+                return Look {
+                    alpha,
+                    ..Look::PLAIN
+                };
+            }
+        };
+        let Some(time) = elapsed.checked_sub(INTERVAL) else {
+            return Look {
+                changes: true,
+                ..Look::PLAIN
+            };
+        };
+        let (turn, part) = (time / INTERVAL, (time % INTERVAL) as f32 / INTERVAL as f32);
+        if turn >= TURNS {
+            return Look::PLAIN;
+        }
+        let part = if turn % 2 == 1 { 1. - part } else { part };
+        let gone = ((part - from) / (to - from)).clamp(0., 1.);
+        let left = 1. - gone * gone * (3. - 2. * gone);
+        let (alpha, tall) = match self {
+            Self::Expand => (1., left),
+            _ => (left, 1.),
+        };
+        Look {
+            alpha,
+            tall,
+            changes: true,
+        }
+    }
+}
+
 impl Blink {
-    fn visible(&self, id: gpui::EntityId, editor: &EditorState) -> bool {
+    /// The milliseconds since something has changed.
+    fn time(&self, id: gpui::EntityId, editor: &EditorState) -> u128 {
         let range = editor.selected_range();
         let activity = (id, range.start, range.end, editor.text().len());
         match self.0.get() {
-            Some((last, since)) if last == activity => shown(since.elapsed().as_millis()),
+            Some((last, since)) if last == activity => since.elapsed().as_millis(),
             _ => {
                 self.0.set(Some((activity, Instant::now())));
-                true
+                0
             }
         }
     }
 }
 
 const DURATION: f32 = 0.08;
+pub(in crate::workbench) const BLINKING: &str = "editor.cursorBlinking";
 
 /// Cursors on their way, relative to the text, so that scrolling does not
 /// move them.
@@ -247,8 +346,18 @@ pub(in crate::workbench) fn layer(
                 {
                     return;
                 }
-                let steady = cx.theme().cursor_blink.is_steady();
-                if !blink.visible(state.entity_id(), editor) && !steady {
+                let time = blink.time(state.entity_id(), editor);
+                let look = match shape.blinking {
+                    Blinking::Flat if cx.theme().cursor_blink.is_steady() => Look::PLAIN,
+                    // Without movements, the redraws of the component do.
+                    Blinking::Solid => Look::PLAIN,
+                    _ if cx.reduce_motion() => Blinking::Flat.look(time),
+                    blinking => blinking.look(time),
+                };
+                if look.changes {
+                    w.request_animation_frame();
+                }
+                if look.alpha == 0. || look.tall == 0. {
                     return;
                 }
                 let Some(layout) = guide_layer::Layout::new(editor, &letters, w) else {
@@ -268,6 +377,15 @@ pub(in crate::workbench) fn layer(
                         cursors.push((bounds, text, shown));
                     }
                 }
+                for (_, _, shown) in &mut cursors {
+                    let less = shown.size.height * (1. - look.tall);
+                    shown.origin.y += less / 2.;
+                    shown.size.height -= less;
+                }
+                let color = Hsla {
+                    a: look.alpha * Hsla::from(rgba(color)).a,
+                    ..rgba(color).into()
+                };
                 let mut moving = false;
                 if shape.glide != Glide::Never && !cx.reduce_motion() {
                     let scroll = editor.scroll_offset();
@@ -289,10 +407,10 @@ pub(in crate::workbench) fn layer(
                     |w| {
                         for (bounds, text, shown) in cursors {
                             if shape.style == CursorStyle::BlockOutline {
-                                w.paint_quad(outline(shown, rgba(color), BorderStyle::Solid));
+                                w.paint_quad(outline(shown, color, BorderStyle::Solid));
                                 continue;
                             }
-                            w.paint_quad(fill(shown, rgba(color)));
+                            w.paint_quad(fill(shown, color));
                             let covers = shape.style == CursorStyle::Block
                                 || shape.style == CursorStyle::Line && shown.size.width > px(2.);
                             if moving || !covers || text.trim().is_empty() {
@@ -301,7 +419,10 @@ pub(in crate::workbench) fn layer(
                             let run = TextRun {
                                 len: text.len(),
                                 font: letters.font.clone(),
-                                color: rgba(under).into(),
+                                color: Hsla {
+                                    a: look.alpha,
+                                    ..rgba(under).into()
+                                },
                                 background_color: None,
                                 underline: None,
                                 strikethrough: None,
@@ -341,8 +462,6 @@ pub(in crate::workbench) fn elsewhere(
     letters: &Letters,
 ) -> impl IntoElement + use<> {
     let (state, letters) = (state.clone(), letters.clone());
-    let width = if shape.width > 0. { shape.width } else { 2. };
-    let shape = Shape { width, ..shape };
     canvas(
         |_, _, _| (),
         move |_, _, w, cx| {
@@ -397,7 +516,8 @@ fn place(
     };
     match shape.style {
         CursorStyle::Line => {
-            let width = px(shape.width).min(cell);
+            let width = if shape.width > 0. { shape.width } else { 2. };
+            let width = px(width).min(cell);
             let shift = if width >= px(2.) { px(1.) } else { px(0.) };
             let (origin, tall) = (origin - point(shift, px(0.)), tall(shape, height));
             Bounds::new(
@@ -463,6 +583,7 @@ impl Workbench {
                 Some("explicit") => Glide::Moved,
                 _ => Glide::Never,
             },
+            blinking: Blinking::parse(self.settings.at(path, BLINKING, language)),
         }
     }
 }
@@ -486,6 +607,32 @@ mod tests {
         ] {
             assert_eq!(shown(elapsed), visible, "{elapsed}");
         }
+    }
+
+    #[test]
+    fn cursors_fade_and_grow_like_in_vs_code() {
+        use Blinking::*;
+        assert!([Smooth, Phase, Expand].iter().all(|way| {
+            let first = way.look(499);
+            first.alpha == 1. && first.tall == 1. && first.changes
+        }));
+        let alpha = |way: Blinking, time| (way.look(time).alpha * 100.).round();
+        // Away after 60 or 90 of 100, and back in the next turn.
+        assert_eq!(
+            [600, 700, 800, 999].map(|t| alpha(Smooth, t)),
+            [100., 50., 0., 0.]
+        );
+        assert_eq!(
+            [1000, 1200, 1300, 1499].map(|t| alpha(Smooth, t)),
+            [0., 0., 50., 100.]
+        );
+        assert_eq!([600, 775, 950].map(|t| alpha(Phase, t)), [100., 50., 0.]);
+        let grown = Expand.look(750);
+        assert_eq!((grown.alpha, (grown.tall * 100.).round()), (1., 50.));
+        assert!(Smooth.look(10_499).changes);
+        assert_eq!(Smooth.look(10_500), Look::PLAIN);
+        assert_eq!(Solid.look(300), Look::PLAIN);
+        assert_eq!(Flat.look(300).alpha, 0.);
     }
 
     #[test]

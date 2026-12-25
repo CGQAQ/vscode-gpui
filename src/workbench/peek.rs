@@ -651,12 +651,21 @@ impl Workbench {
         }
     }
 
+    /// Whether the list stays open while files open from it. The editor that
+    /// it is in decides.
+    pub(super) fn peek_is_stable(&self) -> bool {
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
+        let language = doc.map_or("", |doc| doc.language());
+        let path = self.active_path();
+        self.settings.at(path, "editor.stablePeek", language) == true
+    }
+
     /// A double click in the preview opens the file there.
     pub(super) fn open_peek_preview(&mut self, side: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(preview) = self.peek.as_ref().and_then(|peek| peek.preview.as_ref()) else {
             return;
         };
-        if !side && self.settings.get("editor.stablePeek", "") == true {
+        if !side && self.peek_is_stable() {
             return;
         }
         let state = preview.editor.read(cx);

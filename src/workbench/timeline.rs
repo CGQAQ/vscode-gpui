@@ -14,6 +14,11 @@ use std::cmp::Reverse;
 use view_locations::Inner;
 
 const PAGE: usize = 50;
+/// The height of a row, and the fewest rows that a page has if the view
+/// decides how many there are.
+const ROW: f32 = 22.;
+const LEAST: usize = 20;
+const ON_SCROLL: &str = "timeline.pageOnScroll";
 const MAX_COMMITS: usize = 2000;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -117,6 +122,11 @@ pub(super) struct Timeline {
     pub focus: FocusHandle,
     #[cfg(feature = "smoke")]
     pub bounds: Vec<gpui::Bounds<gpui::Pixels>>,
+}
+
+fn fitting(height: f32, scrolls: bool) -> usize {
+    let rows = height / ROW + if scrolls { 1. } else { -1. };
+    (rows as usize).clamp(LEAST, MAX_COMMITS)
 }
 
 impl Timeline {
@@ -223,6 +233,16 @@ impl Timeline {
         self.target == Some(Target::Workspace)
     }
 
+    /// How many rows fill the view. With the next ones at its end, one more
+    /// keeps their row out of sight, and otherwise there is room for it.
+    fn fitting(&self, scrolls: bool) -> usize {
+        let shown = self.scroll.0.borrow().last_item_size;
+        fitting(
+            shown.map_or(0., |shown| f32::from(shown.item.height)),
+            scrolls,
+        )
+    }
+
     pub fn receive(&mut self, page: host::TimelinePage) {
         if self.id != page.id || self.target.is_none() || !self.host {
             return;
@@ -296,6 +316,8 @@ impl Workbench {
         if target.is_some() {
             self.read_excluded();
         }
+        let scrolls = self.settings.get(ON_SCROLL, "") != false;
+        let fitting = self.timeline.fitting(scrolls);
         let state = &mut self.timeline;
         state.id += 1;
         state.version += 1;
@@ -316,8 +338,7 @@ impl Workbench {
             .settings
             .at(state.path(), "timeline.pageSize", "")
             .as_u64()
-            .unwrap_or(PAGE as u64)
-            .clamp(1, MAX_COMMITS as u64) as usize;
+            .map_or(fitting, |size| size.clamp(1, MAX_COMMITS as u64) as usize);
         state.limit = state.page;
         state.git_more = false;
         state.provider_more = false;
@@ -453,12 +474,7 @@ impl Workbench {
     /// The last row can be seen, so the next ones come by themselves.
     pub(super) fn timeline_end_shown(&mut self, cx: &mut Context<Self>) {
         let state = &mut self.timeline;
-        if state.reaches_end()
-            && self
-                .settings
-                .at(self.timeline.path(), "timeline.pageOnScroll", "")
-                != false
-        {
+        if state.reaches_end() && self.settings.at(self.timeline.path(), ON_SCROLL, "") != false {
             self.refresh_timeline(true, cx);
         }
     }
@@ -653,5 +669,17 @@ impl Workbench {
         }
         cx.stop_propagation();
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_fills_the_view_or_has_twenty_rows() {
+        assert_eq!([0., 300.].map(|height| fitting(height, true)), [20, 20]);
+        assert_eq!(fitting(22. * 40., true), 41);
+        assert_eq!(fitting(22. * 40.9, false), 39);
     }
 }

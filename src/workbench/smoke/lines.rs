@@ -389,6 +389,25 @@ pub(super) async fn exercise(
             .await;
     }
     set(cx, "editor.cursorSmoothCaretAnimation", json!("off"));
+    // It gets smaller and larger, or it fades and comes back.
+    for (way, least, most) in [("expand", 0.15, 0.85), ("smooth", -1., 0.01)] {
+        set(cx, "editor.cursorBlinking", json!(way));
+        caret(cx, 7, 0);
+        let (mut left, mut back) = (false, false);
+        for _ in 0..400 {
+            let part = bar(cx) / whole;
+            left |= part > least && part < most;
+            back |= left && part > 0.95;
+            if back {
+                break;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(12))
+                .await;
+        }
+        assert!(left && back, "{way} {left} {back}");
+    }
+    set(cx, "editor.cursorBlinking", json!("solid"));
 
     // Problems: faded, struck out and underlined.
     let compare = |cx: &mut AsyncApp, line, change: &dyn Fn(&mut AsyncApp)| {

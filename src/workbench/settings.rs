@@ -118,11 +118,22 @@ fn plain_object(path: &Path) -> Result<Sound> {
     Ok((value, fault))
 }
 
-/// Finds the settings that are inside of others.
+/// Finds the settings that are inside of others, and those with old names.
 pub(super) fn spread(settings: &mut Value) {
+    unfold(settings);
+    if let Some(settings) = settings.as_object_mut() {
+        old::renew(settings);
+    }
+}
+
+fn unfold(settings: &mut Value) {
     static NAMES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-        let names = view::preferences::native().map(|row| row.key);
-        names.filter(|name| name.contains('.')).collect()
+        let mut names: Vec<_> = view::preferences::native().map(|row| row.key).collect();
+        names.extend(old::names().map(str::to_owned));
+        names.sort_unstable();
+        names.dedup();
+        names.retain(|name| name.contains('.'));
+        names
     });
     if let Some(settings) = settings.as_object_mut() {
         nested::spread(settings, &NAMES);
@@ -319,6 +330,7 @@ mod filters;
 pub(super) mod keys;
 mod language;
 mod nested;
+mod old;
 mod others;
 pub(super) mod preferred;
 pub(super) mod registered;

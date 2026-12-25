@@ -706,7 +706,8 @@ impl Workbench {
     }
 
     fn run_there(&mut self, run: Rc<Run>, w: &mut Window, cx: &mut Context<Self>) {
-        let follows = self.settings.get("terminal.integrated.focusAfterRun", "") == "terminal";
+        let then = self.settings.get("terminal.integrated.focusAfterRun", "");
+        let (follows, reads) = (then == "terminal", then == "accessible-buffer");
         let focus = w.focused(cx);
         let ready = |app: &Self| {
             let id = app.current_terminal_id()?;
@@ -742,6 +743,9 @@ impl Workbench {
             w.focus(&term.focus_handle(cx), cx);
         } else if let Some(focus) = focus {
             w.focus(&focus, cx);
+        }
+        if reads {
+            self.read_terminal(term, w, cx);
         }
         cx.notify();
     }

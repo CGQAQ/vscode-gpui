@@ -898,6 +898,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = settings_facts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_OLD_SETTINGS_PROBE").is_some() {
+        let launch = old_settings_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DEFAULT_KEYS_PROBE").is_some() {
         let launch = default_keys_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2786,6 +2790,8 @@ mod merge_sides_probe;
 mod more_editors_probe;
 #[path = "smoke/moved_pages.rs"]
 mod moved_pages_probe;
+#[path = "smoke/old_settings.rs"]
+mod old_settings_probe;
 #[path = "smoke/own_folds.rs"]
 mod own_folds_probe;
 #[path = "smoke/placed_cursors.rs"]
@@ -4377,6 +4383,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SETTINGS_FACTS_PROBE").is_some() {
         settings_facts_probe::exercise(&view, &root, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_OLD_SETTINGS_PROBE").is_some() {
+        old_settings_probe::exercise(&view, &root, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DEFAULT_KEYS_PROBE").is_some() {

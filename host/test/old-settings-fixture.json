@@ -1,0 +1,180 @@
+[
+ [
+  "nothing old",
+  {
+   "editor.wordWrap": "on",
+   "x.y": true,
+   "[rust]": {
+    "editor.hover.enabled": "off"
+   }
+  },
+  {
+   "editor.wordWrap": "on",
+   "x.y": true,
+   "[rust]": {
+    "editor.hover.enabled": "off"
+   }
+  }
+ ],
+ [
+  "values",
+  {
+   "editor.wordWrap": true,
+   "editor.lineNumbers": false,
+   "editor.quickSuggestions": false,
+   "editor.lightbulb.enabled": true,
+   "extensions.autoUpdate": "onlySelectedExtensions"
+  },
+  {
+   "editor.wordWrap": "on",
+   "editor.lineNumbers": "off",
+   "editor.quickSuggestions": {
+    "comments": "off",
+    "strings": "off",
+    "other": "off"
+   },
+   "extensions.autoUpdate": "off"
+  }
+ ],
+ [
+  "a language",
+  {
+   "[markdown]": {
+    "editor.wordWrap": true,
+    "editor.renderIndentGuides": false
+   },
+   "editor.wordWrap": "off"
+  },
+  {
+   "[markdown]": {
+    "editor.wordWrap": "on",
+    "editor.guides.indentation": false
+   },
+   "editor.wordWrap": "off"
+  }
+ ],
+ [
+  "several at once",
+  {
+   "editor.autoClosingBrackets": false,
+   "editor.autoSurround": "quotes"
+  },
+  {
+   "editor.autoClosingBrackets": "never",
+   "editor.autoClosingQuotes": "never",
+   "editor.autoSurround": "quotes"
+  }
+ ],
+ [
+  "a new name wins",
+  {
+   "editor.renderIndentGuides": true,
+   "editor.guides.indentation": false,
+   "audioCues.volume": 20,
+   "accessibility.signalOptions.volume": 70
+  },
+  {
+   "editor.guides.indentation": false,
+   "accessibility.signalOptions.volume": 70
+  }
+ ],
+ [
+  "parts of the window",
+  {
+   "workbench.activityBar.visible": false,
+   "workbench.editor.showTabs": false,
+   "workbench.editor.tabCloseButton": "left",
+   "zenMode.hideTabs": false
+  },
+  {
+   "workbench.activityBar.location": "hidden",
+   "workbench.editor.showTabs": "single",
+   "workbench.editor.tabActionLocation": "left"
+  }
+ ],
+ [
+  "members",
+  {
+   "editor.codeActionsOnSave": {
+    "source.fixAll": true,
+    "source.organizeImports": "always",
+    "source.other": false
+   }
+  },
+  {
+   "editor.codeActionsOnSave": {
+    "source.fixAll": "explicit",
+    "source.organizeImports": "always",
+    "source.other": "never"
+   }
+  }
+ ],
+ [
+  "kinds of suggestions",
+  {
+   "editor.suggest.filteredTypes": {
+    "keyword": false,
+    "text": false,
+    "snippet": true
+   },
+   "editor.suggest.showWords": true
+  },
+  {
+   "editor.suggest.showWords": true,
+   "editor.suggest.showKeywords": false
+  }
+ ],
+ [
+  "sounds",
+  {
+   "audioCues.save": "userGesture",
+   "accessibility.alert.save": "never",
+   "accessibility.alert.error": false,
+   "audioCues.format": "always",
+   "accessibility.signals.format": {
+    "sound": "never"
+   }
+  },
+  {
+   "accessibility.signals.save": {
+    "sound": "userGesture",
+    "announcement": "never"
+   },
+   "accessibility.signals.lineHasError": {
+    "announcement": "off"
+   },
+   "accessibility.signals.format": {
+    "sound": "never"
+   }
+  }
+ ],
+ [
+  "the bell",
+  {
+   "terminal.integrated.enableBell": true
+  },
+  {
+   "accessibility.signals.terminalBell": {
+    "sound": "on"
+   },
+   "terminal.integrated.enableVisualBell": true
+  }
+ ],
+ [
+  "another kind of value",
+  {
+   "editor.hover": {
+    "enabled": "off"
+   },
+   "editor.wordWrap": 3,
+   "zenMode.hideTabs": "x"
+  },
+  {
+   "editor.hover": {
+    "enabled": "off"
+   },
+   "editor.wordWrap": 3,
+   "zenMode.hideTabs": "x"
+  }
+ ]
+]

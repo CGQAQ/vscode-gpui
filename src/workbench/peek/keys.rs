@@ -109,7 +109,7 @@ impl Workbench {
         let context = Context {
             part: self.peek_part(w, cx),
             place: matches!(&self.peek, Some(peek) if matches!(peek.selected, Row::Place(_))),
-            stable: self.settings.get("editor.stablePeek", "") == true,
+            stable: self.peek_is_stable(),
             symbols: in_text && self.has_symbols(),
         };
         // The next key of a chord belongs to that chord.

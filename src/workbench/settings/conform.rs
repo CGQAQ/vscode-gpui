@@ -13,7 +13,7 @@ fn layers_of_settings_are_joined_the_same_way() {
     let names = ["editor.tabSize", "editor.quickSuggestions", "files.exclude"];
     for (layers, language, values) in examples::<(Vec<Value>, String, Vec<Vec<Value>>)>("joined") {
         let mut layers = layers;
-        layers.iter_mut().for_each(spread);
+        layers.iter_mut().for_each(unfold);
         let layers: Vec<_> = layers.iter().map(Some).collect();
         for (name, value) in names.into_iter().zip(values) {
             let found = language::joined(&layers, name, &language);

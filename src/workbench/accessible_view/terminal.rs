@@ -82,9 +82,18 @@ impl Shown {
 impl Workbench {
     pub(super) fn show_accessible_terminal(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let term = self.focused_terminal(w, cx);
-        let Some(term) = term.or_else(|| self.active_terminal()).cloned() else {
-            return;
-        };
+        if let Some(term) = term.or_else(|| self.active_terminal()).cloned() {
+            self.read_terminal(term, w, cx);
+        }
+    }
+
+    /// Show what this terminal says as a text.
+    pub(in crate::workbench) fn read_terminal(
+        &mut self,
+        term: Entity<Terminal>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let plain = term.read(cx).plain();
         let found = Found {
             topic: Topic::Terminal,

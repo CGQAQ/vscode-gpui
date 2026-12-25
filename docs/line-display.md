@@ -80,7 +80,7 @@ Arrows to fold code appear while the mouse is beside the text. Folded code alway
 | `editor.cursorStyle` | `line` | Shape of the cursor |
 | `editor.cursorWidth` | `0` | Width of a `line` cursor in pixels. `0` uses the usual width. |
 | `editor.cursorHeight` | `0` | Height of a line cursor in pixels. `0` is the whole line. |
-| `editor.cursorBlinking` | `blink` | How it blinks. `solid` keeps it visible. |
+| `editor.cursorBlinking` | `blink` | What it does while you don't type. `smooth` and `phase` let it fade, `expand` changes its size, and `solid` keeps it visible. In a file that you can't change, it always stays visible. |
 | `editor.cursorSmoothCaretAnimation` | `off` | `on` lets the cursor glide to its new place. `explicit` does so only when you move it, not while you type. |
 
 The cursor does not glide if your system asks for reduced motion.

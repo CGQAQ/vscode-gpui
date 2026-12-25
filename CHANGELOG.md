@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.728.0
+
+Settings with names and values from earlier versions of VS Code count, such as `"editor.wordWrap": true`, `"editor.renderIndentGuides": false` or `"zenMode.hideTabs": true`. About 90 of them are known, in the files of the user, the workspace, folders and other computers, and for each language. A new name wins over its old one.
+
+When a window starts, the `settings.json` of the user also gets the new names and values. Its comments stay as they are. The files of workspaces and folders don't change.
+
+`editor.cursorBlinking` knows `smooth` and `phase`, which let the cursor fade, and `expand`, which changes its size. A language can have its own value. In a file that can't be changed, the cursor stays visible. A cursor that glides to its new place has the usual width if no other one is set.
+
+`terminal.integrated.focusAfterRun` knows `accessible-buffer`. After a command ran the selected text, the text of the terminal opens for a screen reader.
+
+A workspace or a folder can turn on local history and set its own limit for the size of files, whatever the user's settings say.
+
+With `timeline.pageSize` set to `null`, the Timeline loads as many entries as fit into the view.
+
+`editor.stablePeek` and `editor.folding` can have a value for one language.
+
 ## 0.727.0
 
 Terminals can be dragged from the list of the panel into the editors of another window. Near an edge they get a group of their own there. On the desktop, a terminal stays where it was.

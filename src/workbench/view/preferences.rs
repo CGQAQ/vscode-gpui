@@ -1908,8 +1908,8 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "editor.cursorBlinking",
         title: "Editor · Cursor Blinking",
-        help: "Choose solid for a cursor that does not blink.",
-        values: &["blink", "solid"],
+        help: "What the cursor does while you don't type. It can blink, fade with smooth or phase, change its size with expand, or stay with solid.",
+        values: &["blink", "smooth", "phase", "expand", "solid"],
     },
     Setting {
         key: "editor.overtypeCursorStyle",
@@ -2715,8 +2715,8 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "terminal.integrated.focusAfterRun",
         title: "Terminal · Focus After Run",
-        help: "Go to the terminal after a command ran the selected text or the active file in it.",
-        values: &["none", "terminal"],
+        help: "Go to the terminal, or to its text for screen readers, after a command ran the selected text or the active file in it.",
+        values: &["none", "terminal", "accessible-buffer"],
     },
     Setting {
         key: "terminal.integrated.enableFileLinks",

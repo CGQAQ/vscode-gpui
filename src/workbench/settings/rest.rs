@@ -559,7 +559,7 @@ fn parts() -> Vec<Preference> {
         number(
             "timeline.pageSize",
             "Timeline · Page Size",
-            "How many entries of each source the Timeline view loads at once.",
+            "How many entries of each source the Timeline view loads at once. With null, it is as many as fit into the view.",
             50,
             (1., 2000.),
         ),

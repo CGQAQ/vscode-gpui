@@ -78,8 +78,8 @@ impl Entry {
 impl Workbench {
     fn history_store(&self) -> Result<Store> {
         ensure!(
-            self.settings.user["workbench.localHistory.enabled"] != false,
-            "Local history is disabled in user settings."
+            self.settings.get("workbench.localHistory.enabled", "") != false,
+            "Local history is disabled in the settings."
         );
         Store::new(&self.workspace.project)
     }
@@ -205,13 +205,8 @@ impl Workbench {
 
     fn history_size_allowed(&self, path: &Path, size: usize) -> bool {
         let key = "workbench.localHistory.maxFileSize";
-        let layers = [
-            &self.settings.user[key],
-            &self.settings.workspace[key],
-            self.settings.at(Some(path), key, ""),
-        ];
-        let limit = layers.into_iter().filter_map(Value::as_f64);
-        size as f64 <= limit.reduce(f64::min).unwrap_or(256.) * 1024.
+        let limit = self.settings.at(Some(path), key, "").as_f64();
+        size as f64 <= limit.unwrap_or(256.) * 1024.
     }
 
     // This runs only after a successful save. A failed history write cannot

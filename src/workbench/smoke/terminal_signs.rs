@@ -363,6 +363,16 @@ pub(super) async fn exercise(
             .unwrap();
         assert_eq!(focused, moves, "{value}");
     }
+    // The third way is its text for a screen reader.
+    set(cx, "focusAfterRun", json!("accessible-buffer"));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    run(cx, "workbench.action.terminal.runSelectedText");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .accessible_view()
+        .is_some());
+    draw(cx, "terminal-signs-text");
     println!(
         "Verified signs, menus, fixes, sticky commands and the scroll bar of terminals, their size while it changes, and drawn letters."
     );

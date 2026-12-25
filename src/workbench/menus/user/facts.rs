@@ -66,6 +66,7 @@ impl Workbench {
         let paused = self.debug.status == host::debug::Status::Paused;
         let tests = &self.testing.items;
         let path = self.active_path();
+        let language = doc.map_or("", |doc| doc.language());
         let shown = |part| self.part_visible(part);
         let page = |yes: fn(&Tab) -> bool| tab.is_some_and(yes);
         let flags = [
@@ -91,7 +92,7 @@ impl Workbench {
             ("isComposing", state.is_some_and(|s| s.is_composing())),
             (
                 "foldingEnabled",
-                self.settings.get("editor.folding", "") != false,
+                self.settings.at(path, "editor.folding", language) != false,
             ),
             ("inlineSuggestionVisible", self.inline.shown()),
             ("parameterHintsVisible", hint.is_some()),

@@ -352,7 +352,7 @@ Links to files open in the window of the terminal, and the views in the main win
 
 ## Run text and files from an editor
 
-**Run Selected Text In Active Terminal** runs the selection, or the line of the cursor. **Run Active File In Active Terminal** starts the file, with its path written the way your shell needs it. The editor keeps the keyboard, unless you set `terminal.integrated.focusAfterRun` to `terminal`. If there is no terminal, a new one opens.
+**Run Selected Text In Active Terminal** runs the selection, or the line of the cursor. **Run Active File In Active Terminal** starts the file, with its path written the way your shell needs it. The editor keeps the keyboard, unless you set `terminal.integrated.focusAfterRun` to `terminal`. With `accessible-buffer`, the text of the terminal opens for a screen reader. If there is no terminal, a new one opens.
 
 ## Run a command again
 
