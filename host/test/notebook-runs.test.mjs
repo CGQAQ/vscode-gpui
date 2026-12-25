@@ -4,11 +4,11 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
-async function setup(t) {
+async function setup(t, texts = [['plaintext', 'a'], ['plaintext', 'b']]) {
   const p = project(t);
   const h = await launch(t, p, '../examples/notebook-extension', 'test/notebook-edit-fixture');
   for (const name of ['one', 'two']) {
-    const cells = ['a', 'b'].map(text => ({ language: 'plaintext', text }));
+    const cells = texts.map(([language, text]) => ({ language, text }));
     writeFileSync(join(p.root, name + '.gpnb'), JSON.stringify({ cells }));
   }
   const open = async name => {
@@ -65,6 +65,17 @@ test('a kernel leaves out cells in a language that it does not have', async t =>
   await h.message();
   run('runThere');
   assert.deepEqual(await h.message(), { outputs: [null, null], success: [null, null] });
+  assert.ok(!h.pendingTypes().includes('pick'));
+  await h.stop();
+});
+
+test('a notebook with cells in several languages has a kernel that knows one of them', async t => {
+  const { h, open, run } = await setup(t, [['plaintext', 'a'], ['shellscript', 'b']]);
+  await open('one');
+  run('kernel');
+  await h.message();
+  run('runThere');
+  assert.deepEqual(await h.message(), { outputs: ['A', null], success: [true, null] });
   assert.ok(!h.pendingTypes().includes('pick'));
   await h.stop();
 });

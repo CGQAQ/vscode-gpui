@@ -718,10 +718,6 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     if (book.closed) return;
     let targets = batch(book, event).filter(({cell}) => cell.cellKind === CellKind.Code);
     if (!targets.length) throw new Error('Select a code cell to run');
-    // A kernel leaves out the cells in languages that it doesn't have.
-    const known = kernels.get(book.kernel)?.supportedLanguages;
-    if (known?.length) targets = targets.filter(({ cell }) => known.includes(cell.language));
-    if (!targets.length) return;
     const revision = book.revision;
     const isFree = () => !book.closed && !book.execution && !book.pendingEdit
       && targets.every(({ cell, index }) => !cell.running && book.cells[index] === cell);
@@ -729,8 +725,12 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     const current = () => isFree() && (!!boxOf(book) || book.revision === revision);
     if (!current()) return;
     const languages = [...new Set(targets.map(({ cell }) => cell.language))];
-    const selected = await runtime.select(book, {}, languages, current, true);
+    const selected = await runtime.select(book, {}, current, true, languages);
     if (!current() || selected == null) return;
+    // The kernel leaves out the cells in languages that it doesn't have.
+    const known = kernels.get(selected).supportedLanguages;
+    if (known?.length) targets = targets.filter(({ cell }) => known.includes(cell.language));
+    if (!targets.length) return;
     await formatting.beforeRun(book, targets.map(({ cell }) => cell));
     if (isFree() && book.kernel === selected && kernels.has(selected)) {
       await controllers.$executeCells(selected, book.uri, targets.map(({ cell }) => cell.handle));

@@ -159,11 +159,11 @@ Set `notebook.showCellStatusBar` to `visible` (default), `hidden` or `visibleAft
 
 Click a cell heading to select it. Shift-click another heading to extend the selection. Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual cells. Combine the modifier with Shift to add a range. **Select All** selects the entire notebook.
 
-Press **Ctrl+Enter** or click **Run Selected** to send the selected code cells to one compatible kernel, once each in document order. Markdown cells are skipped. **Stop Selected** forwards cancellation for running cells in the selection. **Delete Selected** removes all selected cells, including Markdown cells. The app asks before it deletes a cell that runs.
+Press **Ctrl+Enter** or click **Run Selected** to send the selected code cells to one kernel, once each in document order. Markdown cells are skipped, and so are cells in a language that the kernel does not know. **Stop Selected** forwards cancellation for running cells in the selection. **Delete Selected** removes all selected cells, including Markdown cells. The app asks before it deletes a cell that runs.
 
 The heading of a cell says how its last run went and how long it took. While a cell runs, the time goes on. Move the mouse over it to see when the run was, or set `notebook.cellExecutionTimeVerbosity` to `verbose` to always see it. This is not saved with the notebook.
 
-**Notebook: Select Kernel…** lists the kernels that fit. The selected one comes first, then those you used last. The next time a notebook opens, it has the same kernel again. **Developer: Clear Notebook Kernels MRU Cache** forgets the order of the list.
+**Notebook: Select Kernel…** lists the kernels for this kind of notebook. A notebook can have cells in several languages, even if the kernel knows only one of them. The selected one comes first, then those you used last. The next time a notebook opens, it has the same kernel again. **Developer: Clear Notebook Kernels MRU Cache** forgets the order of the list.
 
 Drag the heading of a cell to move it, or several if they are selected. Hold **Ctrl** (⌥ on macOS) when you let go to copy instead.
 

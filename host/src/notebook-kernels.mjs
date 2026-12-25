@@ -87,20 +87,21 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
     menusChanged();
   }
 
-  function matching(book, languages = []) {
+  /** The languages of the cells don't matter, because notebooks can have cells in several ones. */
+  function matching(book) {
     const priorities = affinities.get(key(book.uri));
-    return [...kernels.entries()].filter(([handle, k]) => k.notebookType === book.viewType
-      && priorities?.get(handle) !== -1
-      && (!k.supportedLanguages?.length || languages.every(language => k.supportedLanguages.includes(language))))
+    return [...kernels.entries()].filter(([handle, k]) => k.notebookType === book.viewType && priorities?.get(handle) !== -1)
       .sort(([a], [b]) => (priorities?.get(b) ?? 1) - (priorities?.get(a) ?? 1));
   }
   /** The kernel for a run without a question: the one that the notebook had
-   * before, the preferred one, or the only one. */
-  function suggested(book, choices) {
+   * before, the preferred one, the only one, or the only one that knows the languages of all cells that run. */
+  function suggested(book, choices, languages = []) {
     const own = memory.of(book);
     const before = choices.filter(([, k]) => k.id === own);
     const preferred = choices.filter(([handle]) => affinities.get(key(book.uri))?.get(handle) === 2);
-    return [before, preferred, choices].find(list => list.length === 1)?.[0][0];
+    const fitting = choices.filter(([, k]) => languages.length
+      && (!k.supportedLanguages?.length || languages.every(language => k.supportedLanguages.includes(language))));
+    return [before, preferred, choices, fitting].find(list => list.length === 1)?.[0][0];
   }
 
   /** The selected kernel comes first, then those that were used last. */
@@ -131,10 +132,10 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
     return kernels.get(book.kernel) ?? kernels.get(suggested(book, matching(book)));
   }
 
-  async function select(book, options = {}, languages = [], valid = () => true, automatic = false) {
+  async function select(book, options = {}, valid = () => true, automatic = false, languages) {
     if (!book || book.closed || !valid()) return;
     if (options.skipIfAlreadySelected && kernels.has(book.kernel)) return book.kernel;
-    const choices = matching(book, languages);
+    const choices = matching(book);
     let selected;
     if (options.id) {
       const extension = options.extension?.toLowerCase();
@@ -143,11 +144,11 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
       if (selected === undefined) return;
     } else if (automatic) {
       if (choices.some(([handle]) => handle === book.kernel)) return book.kernel;
-      selected = suggested(book, choices);
+      selected = suggested(book, choices, languages);
     }
     if (selected === undefined) {
       const row = await interact(book, 'kernel', async token => {
-        const rows = inOrder(book, matching(book, languages)).map(([handle, k]) => ({
+        const rows = inOrder(book, matching(book)).map(([handle, k]) => ({
           handle, label: k.label, detail: k.detail,
           description: (k.description || k.id) + (handle === book.kernel ? ' - Currently Selected' : ''),
         }));
@@ -160,7 +161,7 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
         rows.push(...actions.flat().filter(action => action?.command?.id),
           ...sourceMenu().map(({ id, title }) => ({ label: title, command: { id } })));
         if (!rows.length && !detecting(book)) {
-          throw new Error('No compatible notebook kernel for ' + (languages.join(', ') || book.viewType));
+          throw new Error('No compatible notebook kernel for ' + book.viewType);
         }
         return pick(detecting(book) ? 'Select Kernel · Detecting…' : 'Select Kernel', rows, token);
       });
@@ -173,14 +174,14 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
           : [{ $mid: MarshalledId.NotebookActionContext, uri: book.uri }];
         const result = await execute(row.command.id, args, () => !book.closed && valid());
         if (!valid() || book.closed) return;
-        const available = matching(book, languages);
+        const available = matching(book);
         if (typeof result === 'string') {
           const matches = available.filter(([, k]) => k.id === result || k.id.slice(k.id.indexOf('/') + 1) === result);
           if (matches.length === 1) selected = matches[0][0];
         } else if (available.some(([handle]) => handle === book.kernel)) selected = book.kernel;
       }
     }
-    if (selected === undefined || !matching(book, languages).some(([handle]) => handle === selected)) return;
+    if (selected === undefined || !matching(book).some(([handle]) => handle === selected)) return;
     if (selected === book.kernel) return selected;
     if (busy(book)) throw new Error('Stop notebook execution before switching kernels');
     dismiss(book);

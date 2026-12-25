@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.746.0
+
+A notebook can have cells in several languages, such as Python with a few cells for the shell, even if its kernel knows only one of them. **Run All** then runs the cells that the kernel knows and leaves out the others.
+
+If there are several kernels for a notebook, the only one that knows all languages of the cells is taken without a question.
+
 ## 0.745.0
 
 Definitions, references, implementations and type definitions of a name in a cell now open in a view below its line, as in files: with the text around each place, the list, F4 to go on to the next place, and Escape to go back. The cell gets taller for the view, and the page scrolls until you see all of it.
