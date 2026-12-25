@@ -173,7 +173,9 @@ exports.activate = context => {
           const editor = await window.showTextDocument(Uri.parse('layout-viewport:/' + file + '.txt'));
           return respond({ focused: editor.viewColumn });
         }
-        const editors = window.visibleTextEditors.slice().sort((a, b) => a.viewColumn - b.viewColumn);
+        // Both sides of a comparison are editors. The original isn't looked at here.
+        const editors = window.visibleTextEditors.filter(e => !e.document.uri.path.endsWith('/before.txt'))
+          .sort((a, b) => a.viewColumn - b.viewColumn);
         if (column !== undefined) {
           const editor = editors.find(e => e.viewColumn === column);
           editor.revealRange(new Range(line, 0, line, 0),

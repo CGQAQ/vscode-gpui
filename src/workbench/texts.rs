@@ -132,6 +132,7 @@ impl Tab {
     pub(super) fn view_key(&self) -> Option<&Path> {
         match self {
             Self::Linked(view) => view.key.as_deref(),
+            Self::Twin(book) => book.entered_key(),
             tab => tab.open_text()?.key(),
         }
     }

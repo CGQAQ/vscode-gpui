@@ -144,15 +144,12 @@ pub(super) async fn exercise(
     };
     open(cx, "size.ts");
     run(cx, "typescript.findAllFileReferences");
-    wait_for!(
-        |app: &Workbench, _: &App| app
-            .peek
-            .as_ref()
-            .is_some_and(|peek| peek.places.list.len() == 2)
-    );
+    wait_for!(|app: &Workbench, _: &App| {
+        let mut trees = app.trees.iter();
+        trees.any(|(tree, _)| app.tree_message_text(&tree.id) == "2 results in 2 files")
+    });
     draw(cx, "");
     draw(cx, "typescript-file-references");
-    key(cx, "escape");
 
     // A tag closes as soon as its first half is complete.
     open(cx, "tag.tsx");

@@ -7,7 +7,7 @@ use gpui::{Div, Modifiers, Stateful, div, px, relative, rgb};
 
 #[derive(Clone)]
 pub(super) struct Drag {
-    book: String,
+    view: String,
     handle: u64,
     label: SharedString,
 }
@@ -68,7 +68,7 @@ impl Notebook {
             }
         };
         let drag = Drag {
-            book: self.id.clone(),
+            view: self.view.clone(),
             handle: cell.handle,
             label,
         };
@@ -86,10 +86,10 @@ impl Notebook {
             return vec![];
         }
         let accent = crate::theme::palette(cx).accent;
-        let id = self.id.clone();
+        let view = self.view.clone();
         let handle = self.cells[index].handle;
         let area = |below: bool| {
-            let id = id.clone();
+            let view = view.clone();
             div()
                 .absolute()
                 .left_0()
@@ -106,7 +106,7 @@ impl Notebook {
                 })
                 .on_drop(cx.listener(move |app, drag: &Drag, w, cx| {
                     // Another notebook has cells with the same numbers.
-                    if drag.book == id {
+                    if drag.view == view {
                         app.drop_cell(drag, (handle, below), copies(w.modifiers()), w, cx);
                     }
                 }))
@@ -127,7 +127,7 @@ impl Workbench {
         let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
             return;
         };
-        if book.id != drag.book || drag.handle == over || book.disconnected {
+        if book.view != drag.view || drag.handle == over || book.disconnected {
             return;
         }
         let at = |handle| book.cells.iter().position(|cell| cell.handle == handle);

@@ -1,0 +1,323 @@
+//! Where the user was in an editor of a notebook: the selected cell, the
+//! place in the list, the cursors, and what is folded or collapsed. The next
+//! editor of the notebook in the same group starts there, also after a restart.
+use super::*;
+use gpui::px;
+use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
+
+/// Outputs can take so long until they have their height.
+const SETTLES: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct CellPlace {
+    index: usize,
+    folded: bool,
+    editing: bool,
+    input: bool,
+    output: bool,
+    lines: Option<bool>,
+    scrolls: Option<bool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    cursors: Vec<(Pos, Pos)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(in crate::workbench) struct Place {
+    focus: usize,
+    typing: bool,
+    /// The first cell in view, and how far below the start of the list it is.
+    top: (usize, f32),
+    /// Those that aren't like new ones.
+    cells: Vec<CellPlace>,
+}
+
+/// The list scrolls to a cell. That stays in place while the outputs above it
+/// grow, until the user scrolls.
+pub(super) struct Going {
+    cell: usize,
+    top: f32,
+    offset: Option<f32>,
+    until: Instant,
+}
+
+impl CellPlace {
+    fn of(index: usize, cell: &Cell, folded: bool, cx: &App) -> Self {
+        let (first, others) = document::selections(cell.editor.read(cx));
+        let mut cursors = vec![first];
+        cursors.extend(others);
+        if cursors == [Default::default()] {
+            cursors.clear();
+        }
+        let look = &cell.look;
+        Self {
+            index,
+            folded,
+            editing: look.editing && !look.by_find,
+            input: look.input,
+            output: look.output,
+            lines: look.lines,
+            scrolls: look.scrolls,
+            cursors,
+        }
+    }
+
+    fn is_new(&self) -> bool {
+        let new = Self {
+            index: self.index,
+            ..Default::default()
+        };
+        *self == new
+    }
+}
+
+impl Notebook {
+    pub(in crate::workbench) fn place_now(&self, cx: &App) -> Place {
+        let first = self.scroll.top_item();
+        let top = match (&self.going, self.scroll.bounds_for_item(first)) {
+            (Some(going), _) => (going.cell, going.top),
+            (None, Some(bounds)) => {
+                let top = bounds.top() + self.scroll.offset().y - self.scroll.bounds().top();
+                (first, f32::from(top))
+            }
+            (None, None) => (0, 0.),
+        };
+        let cells = self.cells.iter().enumerate();
+        let cells = cells.map(|(index, cell)| {
+            let folded = self.folded.contains(&cell.handle);
+            CellPlace::of(index, cell, folded, cx)
+        });
+        Place {
+            focus: self.selection.focus,
+            typing: self.in_text,
+            top,
+            cells: cells.filter(|cell| !cell.is_new()).collect(),
+        }
+    }
+
+    /// Whether it was on the screen, so that its place says something.
+    fn was_drawn(&self) -> bool {
+        self.scroll.bounds().size.height > px(0.)
+    }
+
+    /// Go back to a place. The file can have other cells by now.
+    pub(super) fn go_to(&mut self, place: Place, cx: &mut Context<Workbench>) {
+        let len = self.cells.len();
+        self.selection = Selection::single(place.focus, len);
+        self.in_text = place.typing;
+        self.folded.clear();
+        for cell in &mut self.cells {
+            cell.look = look::Look::default();
+        }
+        for kept in place.cells {
+            let Some(cell) = self.cells.get_mut(kept.index) else {
+                continue;
+            };
+            cell.look = look::Look {
+                editing: kept.editing && cell.markup,
+                by_find: false,
+                input: kept.input,
+                output: kept.output,
+                lines: kept.lines,
+                scrolls: kept.scrolls,
+            };
+            if kept.folded && cell.level.is_some() {
+                self.folded.insert(cell.handle);
+            }
+            if let Some((first, others)) = kept.cursors.split_first() {
+                multi_cursor::set(&cell.editor, *first, others, cx);
+                cell.doc.capture_selections(cx);
+            }
+        }
+        self.unfold_to(self.selection.focus);
+        self.last_place = None;
+        self.going = (len > 0).then(|| Going {
+            cell: place.top.0.min(len - 1),
+            top: place.top.1,
+            offset: None,
+            until: Instant::now() + SETTLES,
+        });
+    }
+
+    /// The list was moved for something else than the user.
+    pub(super) fn go_on(&mut self) {
+        if let Some(going) = &mut self.going {
+            going.offset = None;
+        }
+    }
+
+    /// Whether the list has to be drawn again.
+    fn arrive(&mut self) -> bool {
+        let Some(going) = &mut self.going else {
+            return false;
+        };
+        let now = self.scroll.offset();
+        let moved = going
+            .offset
+            .is_some_and(|y| (y - f32::from(now.y)).abs() > 1.);
+        if moved || Instant::now() > going.until {
+            self.going = None;
+            return false;
+        }
+        let Some(bounds) = self.scroll.bounds_for_item(going.cell) else {
+            return false;
+        };
+        let start = f32::from(bounds.top() - self.scroll.bounds().top());
+        let most = f32::from(self.scroll.max_offset().y);
+        let y = (going.top - start).clamp(-most, 0.);
+        going.offset = Some(y);
+        if (y - f32::from(now.y)).abs() < 0.5 {
+            return false;
+        }
+        self.scroll.set_offset(gpui::point(now.x, px(y)));
+        true
+    }
+}
+
+impl Tab {
+    /// Where the user was in the notebook of this tab when it was last drawn.
+    pub(in crate::workbench) fn last_place(&self) -> Option<Place> {
+        match self {
+            Self::Unopened(page) => page.place.clone(),
+            tab => tab.book()?.last_place.clone(),
+        }
+    }
+}
+
+impl Workbench {
+    /// After a frame, when the places of the cells are known.
+    pub(super) fn settle_place(&mut self, view: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(book) = self.view_mut(view) else {
+            return;
+        };
+        if book.arrive() {
+            cx.defer_here(w, |_, _, cx| cx.notify());
+        }
+        if book.can_have_twins() {
+            book.last_place = Some(book.place_now(cx));
+        }
+    }
+
+    /// The place to remember of an editor that closes.
+    pub(in crate::workbench) fn place_of_book(
+        &self,
+        ix: usize,
+        cx: &App,
+    ) -> Option<(PathBuf, Place)> {
+        let book = self.tabs[ix].book()?;
+        let shows = book.can_have_twins() && book.was_drawn();
+        Some((book.path.clone().filter(|_| shows)?, book.place_now(cx)))
+    }
+
+    /// The page in this tab waits for a notebook that was there.
+    pub(in crate::workbench) fn keep_place(&mut self, ix: usize, place: Option<Place>) {
+        if let Tab::Unopened(page) = &mut self.tabs[ix] {
+            page.place = place;
+        }
+    }
+
+    /// Put an editor of a notebook where it was, or stay at another cell that
+    /// it has to show.
+    pub(in crate::workbench) fn recall_place(
+        &mut self,
+        ix: usize,
+        place: Place,
+        stays: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_active = ix == self.active;
+        let fallback = self.focus.clone();
+        let Some(book) = self.tabs[ix].book_mut() else {
+            return;
+        };
+        let selection = book.selection.clone();
+        let list = book.list.as_ref().is_some_and(|list| list.is_focused(w));
+        book.go_to(place, cx);
+        if stays {
+            book.selection = selection;
+            book.in_text = false;
+            book.going = None;
+            book.unfold_to(book.selection.focus);
+        }
+        let mut events = book.look_events();
+        events.push(book.selection_event());
+        if is_active && list {
+            book.focus(&fallback, w, cx);
+        }
+        events.into_iter().for_each(|event| self.send(event));
+        cx.notify();
+    }
+
+    /// Show a notebook that is open now in the other tabs that waited for it.
+    pub(super) fn fill_pages(
+        &mut self,
+        id: &str,
+        path: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        while let Some(ix) = self.unopened_index(path) {
+            let place = self.tabs[ix].last_place();
+            let Some(own) = self.notebook_by_id(id) else {
+                return;
+            };
+            self.add_twin(own, w, cx);
+            self.tabs.swap_remove(ix);
+            if let Some(place) = place {
+                self.recall_place(ix, place, false, w, cx);
+            }
+            if ix == self.active {
+                self.activate(ix, w, cx);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "smoke")]
+impl Notebook {
+    pub(in crate::workbench) fn text_of(&self, index: usize) -> &str {
+        &self.cells[index].doc.text
+    }
+
+    pub(in crate::workbench) fn bounds_of_text(
+        &self,
+        index: usize,
+        cx: &App,
+    ) -> gpui::Bounds<gpui::Pixels> {
+        self.cells[index].editor.read(cx).input_bounds()
+    }
+
+    pub(in crate::workbench) fn top(&self, cx: &App) -> (usize, f32) {
+        self.place_now(cx).top
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_goes_through_a_session() {
+        let place = Place {
+            focus: 3,
+            typing: true,
+            top: (2, -14.5),
+            cells: vec![CellPlace {
+                index: 1,
+                folded: true,
+                lines: Some(false),
+                ..Default::default()
+            }],
+        };
+        let text = serde_json::to_string(&place).unwrap();
+        assert_eq!(serde_json::from_str::<Place>(&text).unwrap(), place);
+        assert_eq!(
+            serde_json::from_str::<Place>("{}").unwrap(),
+            Place::default()
+        );
+        assert!(!place.cells[0].is_new());
+    }
+}

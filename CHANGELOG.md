@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.640.0
+
+A notebook can be open in several editors. **Split Editor**, **Open to the Side** and dragging a tab with **Ctrl** (⌥ on macOS) add one. All show the same cells, outputs, kernel, runs and unsaved changes, and **Undo** works in each. Only the last one that closes asks about unsaved changes.
+
+Each editor of a notebook has its own selected cells, cursors, place in the list, folded sections, collapsed inputs and outputs, and **Find**. Outputs that are web pages have a page of their own in each editor.
+
+An editor of a notebook is where it was when you open the notebook again in the same group, or start the app again. `workbench.editor.sharedViewState` counts for notebooks too.
+
+For extensions, `window.visibleNotebookEditors` has every editor of a notebook on the screen, with its own selection and visible cells. `window.showNotebookDocument` with another column opens an editor there. `window.activeTextEditor` is the editor of the selected cell as soon as the cell is selected.
+
 ## 0.639.0
 
 **Backspace** takes one part from a letter that has several, such as a vowel in Thai, and the last person from an emoji of a family. With several cursors in an indentation, each one goes back to a tab stop by itself.

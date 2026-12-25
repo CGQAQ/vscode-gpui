@@ -501,7 +501,7 @@ impl Workbench {
                         tab_size(None, &doc.language),
                     );
                 }
-                Tab::Notebook(book) => {
+                Tab::Notebook(book) | Tab::Twin(book) => {
                     for doc in book.texts() {
                         add(&doc.editor, None, doc.language(), doc.indent.tab_size);
                     }

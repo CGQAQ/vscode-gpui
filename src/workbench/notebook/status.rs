@@ -10,6 +10,14 @@ use crate::{
 };
 use gpui::{Div, Role, Stateful, div, px, rgb};
 
+/// Whether two cells have the same labels, which come with a new target.
+pub(super) fn same(a: &Option<Box<Bar>>, b: &Option<Box<Bar>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.target == b.target,
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct Target {
     id: String,
@@ -18,6 +26,7 @@ struct Target {
     revision: u64,
 }
 
+#[derive(Clone)]
 pub(super) struct Bar {
     target: Target,
     left: Vec<StatusItem>,
@@ -162,11 +171,8 @@ impl Notebook {
 }
 
 impl Workbench {
-    pub(super) fn sync_notebook_viewport(&mut self, id: &str) {
-        let Some(ix) = self.notebook_by_id(id) else {
-            return;
-        };
-        let Tab::Notebook(book) = &mut self.tabs[ix] else {
+    pub(super) fn sync_notebook_viewport(&mut self, view: &str) {
+        let Some(book) = self.view_mut(view) else {
             return;
         };
         let start = book.scroll.top_item().min(book.cells.len());
@@ -176,7 +182,9 @@ impl Workbench {
             return;
         }
         book.viewport = Some(range);
-        self.send(json!({"type":"notebook","op":"viewport","id":id,"start":start,"end":end}));
+        let event = json!({"type":"notebook","op":"viewport","id":book.id,"view":view,
+            "start":start,"end":end});
+        self.send(event);
     }
 
     fn click_cell_status(

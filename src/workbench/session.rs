@@ -42,6 +42,8 @@ struct Entry {
     /// An extension reads the file again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     notebook: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    place: Option<super::notebook::Place>,
     /// Or as sound or a video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     media: Option<media::Kind>,
@@ -270,6 +272,8 @@ struct Snapshot {
     output: output::Memory,
     #[serde(default, skip_serializing_if = "view_states::Memory::is_empty")]
     view_states: view_states::Memory,
+    #[serde(default, skip_serializing_if = "view_states::Memory::is_empty")]
+    notebook_views: view_states::Books,
     #[serde(default)]
     graph: source_control::graph::Memory,
     #[serde(default, skip_serializing_if = "WorkingSets::is_empty")]
@@ -726,6 +730,7 @@ impl Workbench {
                         }
                         let path = match tab {
                             Tab::Search(page) => Some(page.path()?),
+                            Tab::Twin(_) => self.tabs[self.own_index(ix)?].notebook_path(),
                             tab => tab.notebook_path(),
                         };
                         if let Some(path) = path {
@@ -738,6 +743,7 @@ impl Workbench {
                                 path: Some(path.to_owned()),
                                 search,
                                 notebook: !search,
+                                place: tab.last_place(),
                                 selected: self.groups.selected(group) == Some(ix),
                                 pinned: slot < self.groups.pinned_count(group),
                                 preview: self.groups.preview(group) == Some(ix),
@@ -814,6 +820,7 @@ impl Workbench {
                             search: false,
                             image: None,
                             notebook: false,
+                            place: None,
                             media: None,
                             changes: None,
                             compared,
@@ -854,6 +861,7 @@ impl Workbench {
                 (pane, order)
             })
             .unzip();
+        let (view_states, notebook_views) = self.stored_views();
         Snapshot {
             webviews: self.webview_drafts(),
             panes,
@@ -893,7 +901,8 @@ impl Workbench {
             repository_order: self.repositories.order,
             repositories: self.repositories.finding.memory.clone(),
             output: self.output_memory(),
-            view_states: self.stored_views(),
+            view_states,
+            notebook_views,
             last_run: self.last_run().map(str::to_owned),
             graph: self.graph.memory.clone(),
             working_sets: self.working_sets.clone(),
@@ -998,7 +1007,7 @@ impl Workbench {
             editors = editors.unsaved();
         } else {
             self.pending_webviews = bounded_panels(state.webviews.into_iter());
-            self.view_states.stored = Some(state.view_states);
+            self.view_states.stored = Some((state.view_states, state.notebook_views));
         }
         self.wrap = state.wrap;
         self.debug.restore_watches(state.watches);
@@ -1178,6 +1187,13 @@ impl Workbench {
                 {
                     let why = unopened::Why::Notebook(None);
                     let ix = self.add_unopened(page, why, w, cx);
+                    self.keep_place(ix, entry.place);
+                    (ix, ix)
+                } else if let Some(path) = entry.path.as_deref()
+                    && entry.notebook
+                    && let Some(ix) = self.add_waiting_page(path)
+                {
+                    self.keep_place(ix, entry.place);
                     (ix, ix)
                 } else if entry.path.as_deref().is_some_and(is_kept_notebook) {
                     // Without its extension, nothing can show it.
@@ -2049,6 +2065,7 @@ mod tests {
             search: false,
             path,
             notebook: false,
+            place: None,
             linked: None,
             detached: None,
             part: None,
@@ -2330,6 +2347,7 @@ mod tests {
             terminal_list: Some([200., 46.]),
             view_locations: Default::default(),
             view_states: Default::default(),
+            notebook_views: Default::default(),
             panel_height: 100.,
             panel_placement: Default::default(),
             visible_panel: None,

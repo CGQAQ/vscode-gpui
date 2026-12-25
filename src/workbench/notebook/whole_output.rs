@@ -87,11 +87,8 @@ impl Workbench {
     }
 
     /// The outputs are only selected as long as they have the keyboard.
-    pub(super) fn sync_selected_outputs(&mut self, id: &str, w: &Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.notebook_by_id(id) else {
-            return;
-        };
-        if let Tab::Notebook(book) = &mut self.tabs[ix]
+    pub(super) fn sync_selected_outputs(&mut self, view: &str, w: &Window, cx: &mut Context<Self>) {
+        if let Some(book) = self.view_mut(view)
             && let Some(handle) = book.all_outputs
         {
             let chosen = book.cells.get(book.selection.focus);

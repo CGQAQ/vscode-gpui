@@ -368,11 +368,13 @@ impl Workbench {
     /// The tab with an editor, and the file that it shows.
     fn hovered(&self, editor: &Entity<EditorState>) -> Option<(usize, &Document)> {
         let shows = |tab: &Tab| {
-            tab.editor() == Some(editor) || tab.texts().any(|doc| doc.editor == *editor)
+            let twin = matches!(tab, Tab::Twin(book) if book.has_editor(editor));
+            twin || tab.editor() == Some(editor) || tab.texts().any(|doc| doc.editor == *editor)
         };
         let ix = self.tabs.iter().position(shows)?;
         let doc = match &self.tabs[ix] {
             Tab::Notebook(_) | Tab::Diff(..) => self.text_in(editor.entity_id())?,
+            Tab::Twin(_) => self.text_behind(editor.entity_id())?,
             _ => self.text_of(ix)?,
         };
         doc.key().is_some().then_some((ix, doc))

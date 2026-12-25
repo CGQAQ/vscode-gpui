@@ -192,6 +192,70 @@ impl Document {
         })
     }
 
+    /// The same text in another editor, which nothing listens to.
+    pub fn shadow(
+        &self,
+        editor: Entity<EditorState>,
+        debug_lines: gpui_kit::component::input::LineDecorationCollection,
+    ) -> Self {
+        Self {
+            view_id: editor.entity_id().as_u64(),
+            path: self.path.clone(),
+            address: self.address.clone(),
+            preloaded: false,
+            title: self.title.clone(),
+            editor,
+            link_layer: None,
+            occurrences: None,
+            debug_lines,
+            version: self.version,
+            saved: self.saved.clone(),
+            output_encoding: self.output_encoding,
+            unwritten: self.unwritten,
+            crlf: self.crlf,
+            eol_history: Default::default(),
+            indent: self.indent,
+            indent_defaults: self.indent_defaults,
+            line_numbers: self.line_numbers,
+            default_line_numbers: self.default_line_numbers,
+            cursor_style: self.cursor_style,
+            default_cursor_style: self.default_cursor_style,
+            wraps: self.wraps,
+            large: self.large,
+            disk_warning: false,
+            readonly: self.readonly,
+            mode: self.mode.clone(),
+            usual: self.usual,
+            guessed: self.guessed,
+            text: self.text.clone(),
+            selection: self.selection,
+            secondary: self.secondary.clone(),
+            marks: Default::default(),
+            edits: Default::default(),
+            snippet: None,
+            _subscriptions: vec![],
+        }
+    }
+
+    /// Take over what the text of another editor is now. Gives the text from
+    /// before if there is a new one.
+    pub fn follow(&mut self, own: &Self) -> Option<SharedString> {
+        self.version = own.version;
+        (self.crlf, self.large) = (own.crlf, own.large);
+        (self.indent, self.indent_defaults) = (own.indent, own.indent_defaults);
+        (self.usual, self.guessed) = (own.usual, own.guessed);
+        if self.address != own.address {
+            self.address.clone_from(&own.address);
+        }
+        if self.title != own.title {
+            self.title.clone_from(&own.title);
+        }
+        if self.mode != own.mode {
+            self.mode.clone_from(&own.mode);
+        }
+        (self.text != own.text).then(|| std::mem::replace(&mut self.text, own.text.clone()))
+    }
+
     /// How this text came from an earlier one, usually by the latest change.
     pub fn latest_edits(&self, old: &str) -> Tracked {
         if self.edits.fits(old, &self.text) {

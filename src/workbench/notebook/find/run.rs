@@ -261,7 +261,7 @@ impl Workbench {
     }
 
     fn refresh_find(&mut self, ix: usize, anew: bool, cx: &mut Context<Self>) {
-        let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
+        let Some(book) = self.tabs.get_mut(ix).and_then(Tab::book_mut) else {
             return;
         };
         let options = self
@@ -280,7 +280,7 @@ impl Workbench {
     /// After a frame: search what is new, mark it and scroll to the match.
     pub(in crate::workbench::notebook) fn sync_find(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.refresh_find(ix, false, cx);
-        let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
+        let Some(book) = self.tabs[ix].book_mut() else {
             return;
         };
         let marked = book.mark_formatted(cx);

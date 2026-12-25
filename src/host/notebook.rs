@@ -126,7 +126,7 @@ pub struct ComparedCell {
 }
 
 /// What comes before and after the number of a cell in its address.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Address {
     pub before: String,
     pub after: String,
@@ -230,7 +230,7 @@ pub struct SaveAsSource {
     pub unchanged: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct StatusItem {
     pub parts: Vec<super::StatusPart>,
     pub tooltip: Option<String>,
@@ -244,7 +244,7 @@ pub struct NotebookEvent {
     pub action: Action,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Kernel {
     /// Also of the only kernel, before it is selected.
@@ -308,6 +308,8 @@ pub enum Action {
         select: bool,
         #[serde(default)]
         selections: Vec<std::ops::Range<usize>>,
+        /// The editor, if not the one in use.
+        view: Option<String>,
     },
     Status {
         handle: u64,
@@ -320,6 +322,8 @@ pub enum Action {
         renderer_id: Option<String>,
         token: String,
         message: serde_json::Value,
+        /// The only editor that gets it.
+        view: Option<String>,
     },
     Output {
         handle: u64,

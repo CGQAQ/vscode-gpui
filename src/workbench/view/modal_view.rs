@@ -25,7 +25,7 @@ fn cutout(cx: &Context<Workbench>) -> Option<gpui::AnyElement> {
                         if Some(ix) == shown {
                             continue;
                         }
-                        if let Tab::Notebook(book) = tab {
+                        if let Some(book) = tab.book() {
                             book.exclude_overlay(bounds);
                         } else if let Tab::Browser(page) = tab {
                             page.browser.exclude_overlay(bounds);

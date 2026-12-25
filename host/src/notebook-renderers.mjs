@@ -149,43 +149,51 @@ export function createRenderers({ extensions, ext, books, notify, activate, kern
     if (size > Math.min(maxBytes, budget.bytes)) return;
     budget.bytes -= size;
     const token = randomUUID();
-    book.renderers.set(token, { handle, eligible, ready: new Set(), kernel: book.kernel, scripts: !!scripts.length });
+    book.renderers.set(token, { handle, eligible, pages: new Map(), kernel: book.kernel, scripts: !!scripts.length });
     return {
       mime, data: Buffer.from(valueBytes.buffer).toString('base64'),
       renderer: { id, token, modules, preloads: scripts, output: output.outputId ?? token, metadata },
     };
   }
 
-  async function receive(book, { op, token, rendererId, message }) {
+  // Each editor has a page of its own for an output. One that shows a single
+  // output stands for the editor in front.
+  async function receive(book, { op, token, view, rendererId, message }) {
     const slot = book.renderers.get(token);
     if (!slot || book.closed) return;
-    if (op === 'rendererFailed') return book.renderers.delete(token);
+    const page = slot.pages.get(view) ?? new Set();
+    const editor = () => (book.editors.get(view) ?? book.front).id;
+    if (op === 'rendererFailed') {
+      slot.pages.delete(view);
+      return book.editors.size < 2 && book.renderers.delete(token);
+    }
     if (op === 'kernelMessage') {
       if (slot.scripts && slot.kernel === book.kernel && kernels.has(slot.kernel)) {
-        return ext.ExtHostNotebookKernels.$acceptKernelMessageFromRenderer(slot.kernel, book.id, message);
+        return ext.ExtHostNotebookKernels.$acceptKernelMessageFromRenderer(slot.kernel, editor(), message);
       }
       return;
     }
     if (!slot.eligible.get(rendererId)?.module.messaging) return;
-    if (op === 'rendererDisabled') return slot.ready.delete(rendererId);
+    if (op === 'rendererDisabled') return page.delete(rendererId);
     if (op === 'rendererReady') {
-      slot.ready.add(rendererId);
+      slot.pages.set(view, page.add(rendererId));
       await activate('onRenderer:' + rendererId);
-    } else if (slot.ready.has(rendererId)) {
+    } else if (page.has(rendererId)) {
       await activate('onRenderer:' + rendererId);
-      if (!book.closed && book.renderers.has(token) && slot.ready.has(rendererId)) {
-        await ext.ExtHostNotebookRenderers.$postRendererMessage(book.id, rendererId, message);
+      if (!book.closed && book.renderers.has(token) && page.has(rendererId)) {
+        await ext.ExtHostNotebookRenderers.$postRendererMessage(editor(), rendererId, message);
       }
     }
   }
 
-  function send(editorId, rendererId, message, accepts) {
+  /** Send a message to the pages of one editor, or of all without an id. */
+  function send(editorId, rendererId, message, pagesOf) {
     let sent = false;
     for (const book of books.values()) {
-      if (book.closed || (editorId != null && book.id !== editorId)) continue;
+      if (book.closed || (editorId != null && !book.editors.has(editorId))) continue;
       for (const [token, slot] of book.renderers) {
-        if (accepts(slot)) {
-          notify(book, 'rendererMessage', { token, rendererId, message });
+        for (const view of pagesOf(slot, book)) {
+          notify(book, 'rendererMessage', { token, view, rendererId, message });
           sent = true;
         }
       }
@@ -195,11 +203,14 @@ export function createRenderers({ extensions, ext, books, notify, activate, kern
 
   const service = {
     $postMessage(editorId, rendererId, message) {
-      return send(editorId, rendererId, message, slot => slot.ready.has(rendererId));
+      return send(editorId, rendererId, message, ({ pages }, book) => [...pages.keys()].filter(view =>
+        pages.get(view).has(rendererId) && (editorId == null || (book.editors.get(view) ?? book.front).id === editorId)));
     },
   };
   function postKernelMessage(handle, editorId, message) {
-    return kernels.has(handle) && send(editorId, undefined, message, slot => slot.scripts && slot.kernel === handle);
+    // Without a name, the message goes to all pages.
+    return kernels.has(handle) && send(editorId, undefined, message, (slot, { editors }) =>
+      slot.scripts && slot.kernel === handle ? [editors.size > 1 ? editorId ?? undefined : undefined] : []);
   }
   return { matching, attach, clear, receive, service, postKernelMessage,
     prefer: (book, { mime, id }) => preferred.set(key(book, mime), id ?? builtin) };

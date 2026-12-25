@@ -87,10 +87,10 @@ impl Workbench {
         // The target holds the same file already when a moved tab is gone.
         let twin = selected.as_ref().and_then(|id| {
             let ix = self.tabs.iter().position(|tab| tab.tab_id() == *id)?;
-            let model = self.model_index(ix)?;
+            let model = self.own_index(ix)?;
             let twin = self.groups.indices(target).iter().copied();
             twin.into_iter()
-                .find(|&other| self.model_index(other) == Some(model))
+                .find(|&other| self.own_index(other) == Some(model))
                 .map(|other| self.tabs[other].tab_id())
         });
         for id in ids {

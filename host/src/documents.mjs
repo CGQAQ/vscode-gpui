@@ -402,7 +402,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (!docs.has(path)) return;
     // Older document snapshots and open replies did not carry a tab ID.
     // Preserve path-only addressing unless it would be ambiguous.
-    return { path, tabId: view?.targeted || layout?.paths.get(path)?.shared ? view?.tabId : undefined };
+    const known = view?.targeted || layout?.paths.get(path)?.shared || isCell(path);
+    return { path, tabId: known ? view?.tabId : undefined };
   }
 
   function textTarget(id) {
@@ -442,8 +443,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   async function focus(editor, delta = {}) {
     const positions = layout ? new Map(layout.positions) : editor ? [[editor, 0]] : [];
     // Each cell on the screen is a text editor too, in no column.
-    for (const { id, notebookId } of layout?.notebooks ?? []) {
-      for (const path of shownCells(notebookId)) if (docs.has(path)) positions.set(fileView(path, id), undefined);
+    for (const { id, notebookId, view = notebookId } of layout?.notebooks ?? []) {
+      for (const path of shownCells(view)) if (docs.has(path)) positions.set(fileView(path, id), undefined);
     }
     if (layout) for (const [id, column] of more.places()) positions.set(id, column);
     const selected = layout ? layout.selected : editor;

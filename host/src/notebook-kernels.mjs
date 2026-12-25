@@ -6,6 +6,7 @@ import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cance
 import { MarshalledId } from 'vs/base/common/marshallingIds.js';
 import { URI } from 'vs/base/common/uri.js';
 import { variablePageSize } from 'vs/workbench/contrib/notebook/common/notebookKernelService.js';
+import { bookOf } from './notebook-editors.mjs';
 
 export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads, memory, kernelChanged, variablesChanged }) {
   const tasks = new Map();
@@ -268,7 +269,7 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
       affinities.delete(key(book.uri));
     },
     commands: new Map([
-      ['_notebook.selectKernel', options => select(options?.notebookEditorId ? books.get(options.notebookEditorId) : active(), options)],
+      ['_notebook.selectKernel', options => select(options?.notebookEditorId ? bookOf(books, options.notebookEditorId) : active(), options)],
       ['notebook.interruptExecution', () => interrupt(active())],
       ['notebook.clearNotebookKernelsMRUCache', () => memory.clear()],
       ['_executeNotebookVariableProvider', uri => {

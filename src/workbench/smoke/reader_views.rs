@@ -133,6 +133,8 @@ pub(super) async fn exercise(
         assert_eq!(found.find("MenuItem", "File")["expanded"], false);
         found.find("Menu", "View");
         press(cx, &["down", "down"]);
+        row(cx, "", "Menu Bar", "Appearance");
+        press(cx, &["down"]);
         row(cx, "", "Menu Bar", "Editor Layout");
         press(cx, &["right"]);
         let found = row(cx, "reader-menu-rows", "Menu Bar", "Split Up");

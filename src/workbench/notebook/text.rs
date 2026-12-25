@@ -53,6 +53,7 @@ pub(super) struct Shown {
 
 /// A text with escape sequences as a cell printed it, or the stack of an
 /// error. Finding its colors and links takes time, so that is done once.
+#[derive(Clone)]
 pub(super) struct Printed {
     source: String,
     is_stack: bool,

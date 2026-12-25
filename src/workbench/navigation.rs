@@ -130,7 +130,7 @@ impl Tab {
             Self::Doc(doc) => doc.path.as_deref(),
             Self::Linked(view) => view.path.as_deref(),
             Self::Custom(editor) => editor.file(),
-            Self::Notebook(book) => book.path.as_deref(),
+            Self::Notebook(book) | Self::Twin(book) => book.path.as_deref(),
             Self::Search(page) => page.path(),
             Self::Unopened(page) => Some(&page.path),
             Self::Image(page) => Some(&page.path),

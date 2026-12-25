@@ -126,7 +126,7 @@ pub(super) async fn selection_source(
             a.command(&Cmd("editor.action.insertCursorBelow"), w, cx);
         })
         .unwrap();
-    expect_selection(view, cx, 1, "Command", &[[1, 6, 1, 6], [0, 8, 0, 6]]).await;
+    expect_selection(view, cx, 1, "Command", &[[1, 8, 1, 6], [0, 8, 0, 6]]).await;
     let (x, y) = point(cx, 0, 4);
     click(cx, x, y);
     expect_selection(view, cx, 1, "Mouse", &[[0, 4, 0, 4]]).await;

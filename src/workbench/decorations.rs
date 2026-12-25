@@ -722,7 +722,7 @@ impl Tab {
                 let doc = diff.modified_text().filter(|_| is_it)?;
                 Some((&doc.editor, doc.version))
             }
-            Self::Notebook(book) => {
+            Self::Notebook(book) | Self::Twin(book) => {
                 let doc = { book.shown_texts() }.find(|doc| doc.key() == Some(path))?;
                 Some((&doc.editor, doc.version))
             }
@@ -1014,7 +1014,7 @@ impl Workbench {
                 let found = match &more {
                     Some((editor, now)) => Some((editor, *now, false, String::new())),
                     None => found.map(|(tab, (editor, now))| {
-                        (editor, now, matches!(tab, Tab::Notebook(_)), tab.tab_id())
+                        (editor, now, tab.book().is_some(), tab.tab_id())
                     }),
                 };
                 let Some((editor, current_version, is_cell, view)) = found else {

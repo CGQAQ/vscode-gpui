@@ -114,6 +114,19 @@ pub(in crate::workbench) struct Before {
     offset: Point<Pixels>,
 }
 
+impl Outline {
+    /// Show the entries of another editor of the notebook.
+    pub(super) fn follow(&mut self, own: &Self) {
+        if self.version != own.version {
+            self.version = own.version;
+            self.entries = own.entries.clone();
+        }
+        if self.handles != own.handles {
+            self.handles.clone_from(&own.handles);
+        }
+    }
+}
+
 impl Notebook {
     pub(in crate::workbench) fn outline_version(&self) -> u64 {
         self.outline.version
@@ -262,6 +275,11 @@ impl Workbench {
         for group in 0..self.groups.len() {
             let Some(ix) = self.groups.selected(group) else {
                 continue;
+            };
+            // Any editor on the screen needs what only the leader keeps.
+            let ix = match self.tabs.get(ix).and_then(Tab::book) {
+                Some(_) => self.own_index(ix).unwrap_or(ix),
+                None => continue,
             };
             let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
                 continue;
@@ -466,7 +484,7 @@ impl Workbench {
 
     pub(in crate::workbench) fn point_away_from_cells(&mut self) {
         for tab in &mut self.tabs {
-            if let Tab::Notebook(book) = tab {
+            if let Some(book) = tab.book_mut() {
                 book.outline.pointed = None;
             }
         }

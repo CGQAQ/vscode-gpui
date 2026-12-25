@@ -90,10 +90,10 @@ export function cellChanges({ batch, cancel, changeModel, toModel, renderers, sh
       await changeModel(book, [{ kind: Change.ChangeCellLanguage, index, language }]);
     },
     /** How the editor shows a cell, for the conditions of commands. */
-    look(book, { handle, editing, input, output, lines }) {
+    look(book, { view, handle, editing, input, output, lines }) {
       const cell = book.cells.find(cell => cell.handle === handle);
       if (!cell) return;
-      book.looks.set(handle, { editing, input, output, lines });
+      (book.editors.get(view) ?? book.front).looks.set(handle, { editing, input, output, lines });
       book.cellRevision++;
       menusChanged();
     },

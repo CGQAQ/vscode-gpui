@@ -266,7 +266,21 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     let long: &'static str = Box::leak("long ".repeat(300).into_boxed_str());
     write(cx, &item, FILE, 2, long);
     command(cx, &item, "notebook.focusBottom");
-    command(cx, &item, "notebook.cell.execute");
+    // The host looks at the file with the settings later than the window, so
+    // the first output may still be written.
+    let refused = |cx: &App| {
+        let mut lines = item.1.read(cx).output.iter();
+        lines.any(|line| line.contains("Notebook too large to backup"))
+    };
+    for _ in 0..100 {
+        command(cx, &item, "notebook.cell.execute");
+        let pause = Duration::from_millis(100);
+        cx.background_executor().timer(pause).await;
+        if cx.update(|cx| refused(cx)) {
+            break;
+        }
+    }
+    settled(cx, "the limit of the host", refused).await;
     settled(cx, "the long output", |cx| {
         let app = item.1.read(cx);
         book(app, FILE).unwrap().sketch()[2].contains("=LONG")

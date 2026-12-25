@@ -111,11 +111,8 @@ pub(super) fn view(cell: &Cell, options: &Options, cx: &App) -> Option<impl Into
 
 impl Workbench {
     /// Draw again while the time of a cell on the screen goes on.
-    pub(super) fn sync_run_times(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(ix) = self.notebook_by_id(id) else {
-            return;
-        };
-        let Tab::Notebook(book) = &mut self.tabs[ix] else {
+    pub(super) fn sync_run_times(&mut self, view: &str, cx: &mut Context<Self>) {
+        let Some(book) = self.view_mut(view) else {
             return;
         };
         if book.clock.is_some() {
@@ -128,11 +125,11 @@ impl Workbench {
             return;
         };
         let pause = if now() - latest < 60_000. { TICK } else { SLOW };
-        let id = id.to_owned();
+        let view = view.to_owned();
         book.clock = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(pause).await;
             let _ = this.update(cx, |app, cx| {
-                if let Some(book) = app.book_by_id_mut(&id) {
+                if let Some(book) = app.view_mut(&view) {
                     book.clock = None;
                     cx.notify();
                 }

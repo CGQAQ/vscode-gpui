@@ -44,7 +44,9 @@ exports.activate = context => {
       if (viewColumn != null) {
         const shown = await v.window.showNotebookDocument(book, { viewColumn, preserveFocus,
           selections: index == null ? undefined : [new v.NotebookRange(index, index + 1)] });
-        if (editor && editor !== shown) throw new Error('Lost notebook editor identity');
+        // Another column gets another editor.
+        const same = !editor || editor.viewColumn === viewColumn;
+        if (editor && same !== (editor === shown)) throw new Error('Lost notebook editor identity');
         editor = shown;
         open.set(file, editor);
       } else if (tag === 'select') {

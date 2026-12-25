@@ -59,6 +59,8 @@ pub(super) struct Page {
     pub draft: bool,
     /// The file as text, which can't be changed.
     pub editor: Option<Entity<EditorState>>,
+    /// Where the notebook was when the last session ended.
+    pub place: Option<notebook::Place>,
     /// Looks whether a missing file is there again.
     _watch: Option<Task<()>>,
 }
@@ -358,10 +360,37 @@ impl Workbench {
                 path,
                 why,
                 editor: None,
+                place: None,
                 _watch: watch,
             })));
             self.tabs.len() - 1
         }
+    }
+
+    /// One more page that waits for the same notebook, in another group.
+    pub(super) fn add_waiting_page(&mut self, path: &Path) -> Option<usize> {
+        // Files that only exist for a session have another name in this one.
+        let same = |page: &Page| {
+            page.path == path
+                || session::is_kept_notebook(path) && page.path.file_name() == path.file_name()
+        };
+        let page = self.tabs.iter().find_map(|tab| match tab {
+            Tab::Unopened(page) if matches!(page.why, Why::Notebook(_)) && same(page) => Some(page),
+            _ => None,
+        })?;
+        self.unopened.last += 1;
+        let page = Page {
+            id: self.unopened.last,
+            path: page.path.clone(),
+            title: page.title.clone(),
+            why: Why::Notebook(None),
+            draft: page.draft,
+            editor: None,
+            place: None,
+            _watch: None,
+        };
+        self.tabs.push(Tab::Unopened(Box::new(page)));
+        Some(self.tabs.len() - 1)
     }
 
     /// The extension could not make the second page.

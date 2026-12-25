@@ -919,7 +919,7 @@ fn entry_path(tab: &Tab) -> Option<&Path> {
     match tab {
         // Validate each file once against its writable document, including
         // when a linked view comes first in the tab list.
-        Tab::Linked(_) => None,
+        Tab::Linked(_) | Tab::Twin(_) => None,
         Tab::Notebook(book) => book.path.as_deref(),
         _ => tab.path(),
     }
@@ -1031,6 +1031,7 @@ impl Workbench {
         }
         self.closed_editors.remap(old, new);
         self.view_states.closed.remap(old, new);
+        self.view_states.books.remap(old, new);
         self.quick.opened.remap(old, new);
         self.navigation.remap(old, new);
         for problems in [&mut self.problems, &mut self.quiet_problems] {

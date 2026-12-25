@@ -526,6 +526,7 @@ impl Workbench {
         match self.tabs.get(ix) {
             Some(Tab::Image(_)) => true,
             Some(Tab::Custom(page)) => !page.single && self.host.is_some(),
+            Some(Tab::Notebook(book) | Tab::Twin(book)) => book.can_have_twins(),
             _ => self.model_index(ix).is_some(),
         }
     }
@@ -533,6 +534,9 @@ impl Workbench {
     pub(super) fn add_copy(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) -> usize {
         if matches!(self.tabs[ix], Tab::Custom(_)) {
             return self.copy_page(ix, w, cx);
+        }
+        if self.tabs[ix].book().is_some() {
+            return self.add_twin(ix, w, cx);
         }
         let Tab::Image(page) = &self.tabs[ix] else {
             let copy = self.add_linked_view(ix, w, cx);

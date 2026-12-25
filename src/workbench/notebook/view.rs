@@ -143,7 +143,7 @@ impl Notebook {
             .settings
             .at(self.path.as_deref(), "notebook.showCellStatusBar", "")
             .as_str();
-        let notebook = self.id.clone();
+        let view = self.view.clone();
         let hidden = self.hidden();
         let mut sections = self.all_sections();
         let find = self.find.as_deref();
@@ -161,7 +161,7 @@ impl Notebook {
         );
         let headings = self.headings_view(options.indents_headings, cx);
         let list = div()
-            .id(SharedString::from(self.id.clone()))
+            .id(SharedString::from(self.view.clone()))
             .track_scroll(&self.scroll)
             .flex_1()
             .min_h_0()
@@ -452,12 +452,13 @@ impl Notebook {
             .children(self.prompt_box(app, &options, cx))
             .on_children_prepainted(cx.processor(
                 move |app, _: Vec<gpui::Bounds<gpui::Pixels>>, w, cx| {
-                    app.sync_notebook_viewport(&notebook);
-                    app.sync_cells(&notebook, w, cx);
-                    app.sync_selected_outputs(&notebook, w, cx);
-                    app.sync_headings(&notebook, w, cx);
-                    app.sync_run_times(&notebook, cx);
-                    app.follow_cells(&notebook, cx);
+                    app.sync_notebook_viewport(&view);
+                    app.sync_cells(&view, w, cx);
+                    app.sync_selected_outputs(&view, w, cx);
+                    app.settle_place(&view, w, cx);
+                    app.sync_headings(&view, w, cx);
+                    app.sync_run_times(&view, cx);
+                    app.follow_cells(&view, cx);
                 },
             ))
     }

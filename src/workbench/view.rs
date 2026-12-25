@@ -173,7 +173,7 @@ pub(super) fn cutout(_workbench: gpui::WeakEntity<Workbench>) -> Option<gpui::An
                             app.insets.exclude_overlay(bounds);
                         }
                         for (_, tab) in app.tabs_near(w) {
-                            if let Tab::Notebook(book) = tab {
+                            if let Some(book) = tab.book() {
                                 book.exclude_overlay(bounds);
                             } else if let Tab::Browser(page) = tab {
                                 page.browser.exclude_overlay(bounds);
@@ -1239,7 +1239,7 @@ impl Workbench {
                 colors.link,
             )
             .into_any_element(),
-            Tab::Notebook(_) => icon(
+            Tab::Notebook(_) | Tab::Twin(_) => icon(
                 self.product_icons.get("code", icons::CODE),
                 16.,
                 colors.link,
@@ -1437,7 +1437,7 @@ impl Workbench {
                             && !this
                                 .groups
                                 .showing(group)
-                                .is_some_and(|ix| matches!(this.tabs[ix], Tab::Linked(_)))
+                                .is_some_and(|ix| this.finishes_press(ix, e.position, cx))
                         {
                             this.focus_group_at(group, w, cx);
                         }
@@ -1446,13 +1446,16 @@ impl Workbench {
                         // Let the inactive editor finish hit testing and drag selection
                         // using its own layout before handing off the writable buffer.
                         if let Some(ix) = this.groups.showing(group)
-                            && matches!(this.tabs[ix], Tab::Linked(_))
+                            && matches!(this.tabs[ix], Tab::Linked(_) | Tab::Twin(_))
                             && this.groups.selected(group) != Some(this.active)
                         {
                             cx.defer_here(w, move |app, w, cx| {
                                 if group < app.groups.len()
                                     && app.groups.showing(group) == Some(ix)
-                                    && matches!(app.tabs.get(ix), Some(Tab::Linked(_)))
+                                    && matches!(
+                                        app.tabs.get(ix),
+                                        Some(Tab::Linked(_) | Tab::Twin(_))
+                                    )
                                 {
                                     app.focus_group_at(group, w, cx);
                                 }
@@ -1728,7 +1731,7 @@ impl Workbench {
                 )
                 .child(div().flex_1().min_h_0().child(editor.view(page, cx)))
             }
-            Tab::Notebook(book) => area
+            Tab::Notebook(book) | Tab::Twin(book) => area
                 .children(self.crumbs_view(group, &book.title, vec![], cx))
                 .child(book.render(self, width, cx)),
             Tab::Terminal(page) => area
@@ -2670,6 +2673,7 @@ impl Render for Workbench {
         self.wake_browsers(window, cx);
         self.sync_title(window, cx);
         self.sync_linked(window, cx);
+        self.tell_chosen_cell();
         self.sync_right_sides(window, cx);
         self.sync_finders(cx);
         self.sync_highlight_peers(cx);

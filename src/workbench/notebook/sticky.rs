@@ -25,6 +25,14 @@ impl Sticky {
     pub(super) fn keep(&mut self, index: usize) {
         self.kept = Some((index, TRIES));
     }
+
+    /// For another editor at the same place.
+    pub(super) fn copy(&self) -> Self {
+        Self {
+            rows: self.rows.clone(),
+            kept: None,
+        }
+    }
 }
 
 /// A cell in view, and where it starts and ends in the list.
@@ -217,15 +225,16 @@ impl Notebook {
 
 impl Workbench {
     /// After a frame, when the places of the cells are known.
-    pub(super) fn sync_headings(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.notebook_by_id(id) else {
+    pub(super) fn sync_headings(&mut self, view: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.notebook_view(view) else {
             return;
         };
-        let Tab::Notebook(book) = &mut self.tabs[ix] else {
+        let Some(book) = self.tabs[ix].book_mut() else {
             return;
         };
         let enabled = self.settings.at(book.path.as_deref(), ENABLED, "") == true;
         if (enabled || !book.sticky.rows.is_empty()) && book.move_headings(enabled) {
+            book.go_on();
             cx.defer_here(w, |_, _, cx| cx.notify());
         }
     }

@@ -23,7 +23,7 @@ impl Workbench {
         self.linked_undo.current = 0;
         let places = self.tabs.iter().filter(|tab| match tab {
             Tab::Notebook(book) => book.has_link(id),
-            Tab::Linked(_) => false,
+            Tab::Linked(_) | Tab::Twin(_) => false,
             tab => tab.text().is_some_and(|doc| doc.eol_history.has_link(id)),
         });
         let places = places.count();

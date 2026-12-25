@@ -36,7 +36,7 @@ struct Owner(SharedString);
 impl Owner {
     /// Bring the notebook to the front, with the keyboard in it.
     fn enter(&self, app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>) -> bool {
-        let Some(ix) = app.notebook_by_id(&self.0) else {
+        let Some(ix) = app.notebook_view(&self.0) else {
             return false;
         };
         if ix != app.active {
@@ -45,7 +45,7 @@ impl Owner {
         let has_keys = (app.notebook_state(w, cx))
             .is_some_and(|state| state.list || state.text || state.in_box);
         if !has_keys
-            && let Some(Tab::Notebook(book)) = app.tabs.get(ix)
+            && let Some(book) = app.tabs[ix].book()
             && let Some(find) = &book.find
         {
             w.focus(&find.query.focus_handle(cx), cx);
@@ -189,7 +189,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let find = book.find.as_deref().filter(|find| find.visible)?;
-        let owner = Owner(book.id.clone().into());
+        let owner = Owner(book.view.clone().into());
         let colors = crate::theme::palette(cx);
         let options = [
             (

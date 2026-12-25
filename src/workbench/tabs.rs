@@ -38,7 +38,7 @@ impl Tab {
             Self::Terminal(page) => page.tab_id(),
             Self::Browser(page) => page.id.clone(),
             Self::Search(page) => format!("search:{}", page.id()),
-            Self::Notebook(book) => format!("notebook:{}", book.id),
+            Self::Notebook(book) | Self::Twin(book) => format!("notebook:{}", book.view),
             Self::Settings(_) => "settings".into(),
             Self::Shortcuts(_) => "keybindings".into(),
             Self::Profiles(_) => "profiles".into(),
@@ -77,9 +77,9 @@ impl Tab {
             Self::Custom(editor) => {
                 json!({"kind":"custom","path":editor.path,"viewType":editor.pane.view_type})
             }
-            Self::Notebook(book) => {
-                let cell = book.entered_key();
-                json!({"kind":"notebook","path":book.path,"uri":book.untitled_uri,"viewType":book.view_type,"notebookId":book.id,"cell":cell,"inputUri":book.input_key()})
+            Self::Notebook(book) | Self::Twin(book) => {
+                let cell = book.active_key();
+                json!({"kind":"notebook","path":book.path,"uri":book.untitled_uri,"viewType":book.view_type,"notebookId":book.id,"view":book.view,"cell":cell,"inputUri":book.input_key()})
             }
             Self::Settings(_) => json!({"kind":"settings"}),
             Self::Shortcuts(_) => json!({"kind":"keybindings"}),
@@ -350,7 +350,12 @@ impl Workbench {
         } else if placement.preview == Some(true)
             && matches!(
                 self.tabs[ix],
-                Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) | Tab::Unopened(_) | Tab::Image(_)
+                Tab::Doc(_)
+                    | Tab::Linked(_)
+                    | Tab::Virtual(_)
+                    | Tab::Unopened(_)
+                    | Tab::Image(_)
+                    | Tab::Twin(_)
             )
             && let Some(old) = self.groups.preview_tab(ix)
             && match &self.tabs[old] {
@@ -364,7 +369,7 @@ impl Workbench {
                         !doc.dirty() && !doc.disk_warning && doc.editor.read(cx).value() == doc.text
                     }),
                 Tab::Unopened(_) | Tab::Image(_) => true,
-                Tab::Notebook(book) => book.can_give_way(),
+                Tab::Notebook(book) | Tab::Twin(book) => book.can_give_way(),
                 _ => false,
             }
         {
@@ -660,7 +665,7 @@ impl Workbench {
             if self.detached_unsynced(ix, cx)
                 || matches!(tab, Tab::Terminal(page) if self.terminal_running(page,cx))
                 || matches!(tab, Tab::Virtual(doc) if doc.saving())
-                || matches!(tab, Tab::Notebook(book) if book.saving())
+                || tab.book().is_some_and(notebook::Notebook::saving)
             {
                 return false;
             }

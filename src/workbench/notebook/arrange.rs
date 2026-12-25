@@ -529,6 +529,7 @@ impl Workbench {
         let mut events = Vec::new();
         if before != order {
             book.changed();
+            book.aims = true;
             events.push(
                 json!({"type":"notebook", "op":"arrange", "id":book.id, "order":order,
                 "cells":added}),

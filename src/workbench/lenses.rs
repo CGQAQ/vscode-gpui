@@ -285,7 +285,9 @@ impl Workbench {
                 Tab::Doc(doc) => vec![doc.editor.clone()],
                 Tab::Linked(view) => vec![view.editor.clone()],
                 Tab::Virtual(doc) => vec![doc.editor.clone()],
-                Tab::Notebook(book) => book.texts().map(|doc| doc.editor.clone()).collect(),
+                Tab::Notebook(book) | Tab::Twin(book) => {
+                    book.texts().map(|doc| doc.editor.clone()).collect()
+                }
                 _ => continue,
             };
             for editor in editors.into_iter().chain(other) {

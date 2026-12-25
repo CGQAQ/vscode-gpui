@@ -158,6 +158,7 @@ impl Workbench {
                 "CODE_GPUI_JUPYTER_PROBE",
                 "CODE_GPUI_NOTEBOOK_COMPARE_PROBE",
                 "CODE_GPUI_LANGUAGE_DETECTION_PROBE",
+                "CODE_GPUI_NOTEBOOK_EDITORS_PROBE",
                 "CODE_GPUI_NOTEBOOK_FILES_PROBE",
                 "CODE_GPUI_NOTEBOOK_FIND_PROBE",
                 "CODE_GPUI_NOTEBOOK_FORMAT_PROBE",
@@ -929,10 +930,9 @@ impl Workbench {
                 self.reply(request_id, ok, Value::Null);
             }
             Event::Notebook { event, request_id } => {
-                let id = event.id.clone();
-                self.notebook_event(event, window, cx);
+                let view = self.show_notebook(event, window, cx);
                 if let Some(request_id) = request_id {
-                    self.reply(request_id, self.notebook_by_id(&id).is_some(), Value::Null);
+                    self.reply(request_id, view.is_some(), json!({"view":view}));
                 }
             }
             Event::SelectProductIconTheme =>self.pick_icon_theme(file_icons::Kind::Product,window,cx),
@@ -1149,7 +1149,11 @@ impl Workbench {
                 self.reply(request_id, opened.is_some(), json!(id));
             }
             Event::Selection {path, tab_id, version, anchor, active_position, secondary} => {
-                let view = self.text_view_index(&path, tab_id.as_deref());
+                let twin = self.twin_text_at(&path, tab_id.as_deref());
+                if let Some(editor) = &twin {
+                    super::multi_cursor::set(editor, (anchor, active_position), &secondary, cx);
+                }
+                let view = self.text_view_index(&path, tab_id.as_deref()).filter(|_| twin.is_none());
                 self.in_text_at(&path, |app| {
                     if let Some(ix) = view
                         && let Some(doc) = app.text_of(ix)

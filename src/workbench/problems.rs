@@ -217,7 +217,7 @@ impl Panel {
 impl Workbench {
     fn problem_file(&self) -> Option<PathBuf> {
         match self.front_tab()? {
-            Tab::Notebook(book) => book
+            Tab::Notebook(book) | Tab::Twin(book) => book
                 .focused_key()
                 .or(book.path.as_deref())
                 .map(Path::to_owned),

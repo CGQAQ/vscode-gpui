@@ -6985,6 +6985,8 @@ enum Tab {
     Web(Box<WebPane>),
     Custom(Box<custom::CustomEditor>),
     Notebook(Box<notebook::Notebook>),
+    /// Another editor of a notebook, which follows the one in use.
+    Twin(Box<notebook::Notebook>),
     /// A file that can't be shown as text.
     Unopened(Box<unopened::Page>),
     Image(Box<media::Page>),
@@ -7015,6 +7017,7 @@ impl Tab {
             | Self::Search(_)
             | Self::Web(_)
             | Self::Notebook(_)
+            | Self::Twin(_)
             | Self::Extension(_)
             | Self::Shortcuts(_)
             | Self::Tool(_)
@@ -7042,7 +7045,7 @@ impl Tab {
             Self::Web(view) => &view.title,
             Self::Terminal(page) => &page.title,
             Self::Browser(page) => page.label(),
-            Self::Notebook(book) => &book.title,
+            Self::Notebook(book) | Self::Twin(book) => &book.title,
             Self::Custom(editor) => &editor.pane.title,
             Self::Unopened(page) => &page.title,
             Self::Image(page) => &page.title,
@@ -7056,7 +7059,7 @@ impl Tab {
             || matches!(self, Self::Search(page) if page.dirty)
             || self.doc().is_some_and(Document::dirty)
             || matches!(self, Self::Custom(page) if page.document.is_none() && page.dirty)
-            || matches!(self, Self::Notebook(book) if book.dirty)
+            || self.book().is_some_and(|book| book.dirty)
     }
 }
 

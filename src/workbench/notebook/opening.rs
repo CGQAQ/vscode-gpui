@@ -74,6 +74,10 @@ impl Workbench {
             return self.activate(ix, w, cx);
         }
         let old = find(self, !notebook).filter(|&ix| self.sibling_view(ix).is_none());
+        // Other editors of a notebook stay as they are.
+        let one = find(self, !notebook)
+            .filter(|&ix| old.is_none() && !notebook && self.own_index(self.active) == Some(ix))
+            .map(|_| self.tabs[self.active].tab_id());
         if let Some(ix) = old {
             if self.tabs[ix].dirty() {
                 let text = format!("Save {} before you open it in another editor.", name(path));
@@ -92,6 +96,10 @@ impl Workbench {
         }
         if old.is_some()
             && let Some(ix) = find(self, !notebook)
+        {
+            let next = self.discard_tab(ix, w, cx);
+            self.activate(next, w, cx);
+        } else if let Some(ix) = one.and_then(|id| self.tabs.iter().position(|t| t.tab_id() == id))
         {
             let next = self.discard_tab(ix, w, cx);
             self.activate(next, w, cx);
@@ -147,7 +155,9 @@ impl Workbench {
                 && let Why::Notebook(error) = &mut page.why
             {
                 *error = None;
-                paths.push(page.path.clone());
+                if !paths.contains(&page.path) {
+                    paths.push(page.path.clone());
+                }
             }
         }
         for path in paths {
@@ -164,12 +174,14 @@ impl Workbench {
         error: String,
         cx: &mut Context<Self>,
     ) {
-        if let Some(ix) = self.unopened_index(path)
-            && let Tab::Unopened(page) = &mut self.tabs[ix]
-            && let Why::Notebook(old) = &mut page.why
-        {
-            *old = Some(error);
-            cx.notify();
+        for tab in &mut self.tabs {
+            if let Tab::Unopened(page) = tab
+                && page.path == path
+                && let Why::Notebook(old) = &mut page.why
+            {
+                *old = Some(error.clone());
+                cx.notify();
+            }
         }
     }
 
@@ -183,8 +195,17 @@ impl Workbench {
     ) {
         match self.read_file(path) {
             Ok(contents) => {
+                let here = self.active;
+                let waits =
+                    matches!(self.tabs.get(here), Some(Tab::Unopened(page)) if page.path == path);
                 let ix = self.add_doc(Some(path.to_owned()), contents, w, cx);
                 let ix = self.replace_unopened(path, ix);
+                // Other groups wait for the same notebook.
+                while let Some(page) = self.unopened_index(path) {
+                    self.add_linked_view(ix, w, cx);
+                    self.tabs.swap_remove(page);
+                }
+                let ix = if waits { here } else { ix };
                 self.place_tab(ix, Default::default(), w, cx);
             }
             Err(why) => {
@@ -198,14 +219,19 @@ impl Workbench {
         &mut self,
         book: Notebook,
         mut placement: host::Placement,
+        stays: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        let id = book.id.clone();
         let path = book.page().map(Path::to_owned);
         self.tabs.push(Tab::Notebook(Box::new(book)));
         let mut ix = self.tabs.len() - 1;
-        if let Some(path) = path.filter(|path| self.unopened_index(path).is_some()) {
-            ix = self.replace_unopened(&path, ix);
+        let mut place = None;
+        let page = path.as_deref().and_then(|path| self.unopened_index(path));
+        if let Some(path) = path.as_deref().filter(|_| page.is_some()) {
+            place = page.and_then(|page| self.tabs[page].last_place());
+            ix = self.replace_unopened(path, ix);
             // The user may be somewhere else by now.
             let is_new = placement.column.is_none();
             placement.background |= is_new && self.active != ix;
@@ -213,6 +239,14 @@ impl Workbench {
         }
         let in_front = !placement.background;
         let ix = self.place_tab(ix, placement, w, cx);
+        let group = self.groups.group_of(ix);
+        let known = group.and_then(|group| self.known_place(ix, group));
+        if let Some(place) = place.or(known) {
+            self.recall_place(ix, place, stays, w, cx);
+        }
+        if let Some(path) = path {
+            self.fill_pages(&id, &path, w, cx);
+        }
         if in_front && self.guides.offers_layouts() {
             // The caller still counts on the places of the tabs.
             cx.defer_here(w, Self::show_layouts);

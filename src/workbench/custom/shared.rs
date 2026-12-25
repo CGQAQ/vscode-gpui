@@ -47,6 +47,9 @@ impl Workbench {
     pub(in crate::workbench) fn own_index(&self, ix: usize) -> Option<usize> {
         self.model_index(ix).or_else(|| {
             let tab = self.tabs.get(ix)?;
+            if let Some(book) = tab.book() {
+                return self.notebook_by_id(&book.id);
+            }
             self.tabs.iter().position(|other| other.same_binary(tab))
         })
     }

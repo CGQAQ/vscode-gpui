@@ -10,7 +10,7 @@ const SHARED: &str = "workbench.editor.sharedViewState";
 const MOST: usize = 100;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct State {
+pub(super) struct State {
     selections: Vec<(Pos, Pos)>,
     left: f32,
     top: f64,
@@ -53,24 +53,30 @@ impl State {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct File {
+struct File<S> {
     path: PathBuf,
     /// By the number of the group. The last one is the latest.
-    states: Vec<(u64, State)>,
+    states: Vec<(u64, S)>,
 }
 
 /// The file that was closed last is the last one. In a session the number of a
 /// group is its place.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub(super) struct Memory(Vec<File>);
+pub(super) struct Memory<S = State>(Vec<File<S>>);
 
-impl Memory {
+impl<S> Default for Memory<S> {
+    fn default() -> Self {
+        Self(vec![])
+    }
+}
+
+impl<S: Clone> Memory<S> {
     pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    fn keep(&mut self, path: &Path, group: u64, state: State) {
+    fn keep(&mut self, path: &Path, group: u64, state: S) {
         let at = self.0.iter().position(|file| file.path == path);
         let mut file = at.map(|at| self.0.remove(at)).unwrap_or_else(|| File {
             path: path.to_owned(),
@@ -83,7 +89,7 @@ impl Memory {
         self.0.drain(..many);
     }
 
-    fn find(&self, path: &Path, group: u64, shared: bool) -> Option<&State> {
+    fn find(&self, path: &Path, group: u64, shared: bool) -> Option<&S> {
         let states = &self.0.iter().find(|file| file.path == path)?.states;
         let own = states.iter().find(|(id, _)| *id == group);
         own.or_else(|| states.last().filter(|_| shared))
@@ -124,9 +130,13 @@ impl Memory {
 #[derive(Default)]
 pub(super) struct Views {
     pub closed: Memory,
+    /// The same for notebooks.
+    pub books: Books,
     /// What a session knows, until its groups are there.
-    pub stored: Option<Memory>,
+    pub stored: Option<(Memory, Books)>,
 }
+
+pub(super) type Books = Memory<notebook::Place>;
 
 impl Workbench {
     fn shares_views(&self) -> bool {
@@ -139,6 +149,12 @@ impl Workbench {
         // An editor in a comparison never had a place of its own.
         if self.quick.preview.active() || self.groups.is_inner(ix) {
             return;
+        }
+        if let Some(group) = self.groups.group_of(ix)
+            && let Some((path, place)) = self.place_of_book(ix, cx)
+        {
+            let group = self.groups.id(group);
+            return self.view_states.books.keep(&path, group, place);
         }
         let tab = &self.tabs[ix];
         let is_open = match tab {
@@ -210,24 +226,37 @@ impl Workbench {
         }
     }
 
+    /// Where the notebook of this tab was when it closed in a group.
+    pub(super) fn known_place(&self, ix: usize, group: usize) -> Option<notebook::Place> {
+        let group = self.groups.id(group);
+        let path = self.tabs[ix].book()?.path.as_deref()?;
+        let books = &self.view_states.books;
+        books.find(path, group, self.shares_views()).cloned()
+    }
+
     /// For the session, where groups have places instead of numbers.
-    pub(super) fn stored_views(&self) -> Memory {
-        (self.view_states.closed).renumbered(self.shares_views(), |id| {
-            self.groups.with_id(id).map(|group| group as u64)
-        })
+    pub(super) fn stored_views(&self) -> (Memory, Books) {
+        let place = |id| self.groups.with_id(id).map(|group| group as u64);
+        let shared = self.shares_views();
+        let Views { closed, books, .. } = &self.view_states;
+        (
+            closed.renumbered(shared, place),
+            books.renumbered(shared, place),
+        )
     }
 
     /// Call this when the groups of a session are there.
     pub(super) fn recall_views(&mut self) {
-        let Some(stored) = self.view_states.stored.take() else {
+        let Some((stored, books)) = self.view_states.stored.take() else {
             return;
         };
         let ids: Vec<_> = (0..self.groups.len())
             .map(|group| self.groups.id(group))
             .collect();
-        self.view_states.closed = stored.renumbered(self.shares_views(), |place| {
-            ids.get(usize::try_from(place).ok()?).copied()
-        });
+        let id = |place| ids.get(usize::try_from(place).ok()?).copied();
+        let shared = self.shares_views();
+        self.view_states.closed = stored.renumbered(shared, id);
+        self.view_states.books = books.renumbered(shared, id);
     }
 }
 

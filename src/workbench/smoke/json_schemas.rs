@@ -93,6 +93,14 @@ pub(super) async fn exercise(
     click(cx, at.x.into(), at.y.into());
     draw(cx, "json-schemas-status");
     key(cx, "escape");
+    // The server can say it once more, and then its old command is gone.
+    let revision = |app: &Workbench| app.language_status.revision;
+    let mut last = None;
+    while last != Some(view.read_with(cx, |app, _| revision(app))) {
+        last = Some(view.read_with(cx, |app, _| revision(app)));
+        let pause = Duration::from_millis(400);
+        cx.background_executor().timer(pause).await;
+    }
     press(cx, "Schema validated");
     wait_for!(|app: &Workbench, _: &App| entries(app).len() > 1);
     view.read_with(cx, |app, _| {

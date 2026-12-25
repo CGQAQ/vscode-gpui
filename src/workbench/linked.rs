@@ -28,7 +28,7 @@ pub(super) struct View {
     _selection: gpui::Subscription,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Position {
     ranges: Vec<(Range<usize>, bool)>,
     offset: gpui::Point<gpui::Pixels>,
@@ -164,6 +164,7 @@ impl Workbench {
         let mut views = self.linked_views();
         let view = views.find(|view| view.editor.entity_id() == editor);
         view.map(|view| view.owner.entity_id())
+            .or_else(|| self.source_of_twin(editor))
             .or_else(|| self.detached.source_behind(editor))
     }
 
@@ -220,6 +221,9 @@ impl Workbench {
     }
 
     pub(super) fn sibling_view(&self, ix: usize) -> Option<usize> {
+        if self.tabs.get(ix)?.book().is_some() {
+            return self.other_book(ix);
+        }
         let model = self.model_index(ix)?;
         if model != ix {
             return Some(model);
@@ -366,10 +370,14 @@ impl Workbench {
                 self.decorations.follow(&editor, &edits, version, cx);
             }
         }
+        self.sync_twins(w, cx);
         self.sync_halves(w, cx);
     }
 
     pub(super) fn promote_linked(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.tabs.get(ix), Some(Tab::Twin(_))) {
+            return self.promote_twin(ix, w, cx);
+        }
         if self.tabs.get(ix).and_then(Tab::followed).is_none() {
             return;
         }
@@ -403,7 +411,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        let shared = |tab: &Tab| matches!(tab, Tab::Linked(_) | Tab::Custom(_));
+        let shared = |tab: &Tab| matches!(tab, Tab::Linked(_) | Tab::Custom(_) | Tab::Twin(_));
         if !self.tabs.iter().any(shared) {
             return active;
         }
@@ -452,6 +460,7 @@ impl Workbench {
             if let Some(pane) = tab.pane() {
                 self.send(json!({"type":"dispose","id":pane.id}));
             }
+            self.tell_gone(&tab);
             self.groups.removed(ix);
             if active != NO_EDITOR && active > ix {
                 active -= 1;

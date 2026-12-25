@@ -173,7 +173,7 @@ impl Workbench {
         match &mut page.live {
             Live::Waiting => {
                 let token = page.token().to_owned();
-                self.change_pages(id, vec![(token, true)], look, w, cx);
+                self.change_pages(&renderer::alone(id), vec![(token, true)], look, w, cx);
             }
             Live::Shown(browser) => browser.follow(&look),
             Live::Crowded | Live::Failed => {}

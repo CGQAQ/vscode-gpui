@@ -106,7 +106,7 @@ impl Editors {
                 Tab::Browser(page) => page.url.clone(),
                 _ => {
                     let path = match tab {
-                        Tab::Notebook(book) => book.path.as_deref(),
+                        Tab::Notebook(book) | Tab::Twin(book) => book.path.as_deref(),
                         _ => tab.path(),
                     };
                     path.map(|p| {

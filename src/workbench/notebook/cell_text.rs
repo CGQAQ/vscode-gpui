@@ -82,6 +82,17 @@ impl Notebook {
         self.face(self.entered()?)?.doc.key()
     }
 
+    /// The key of the text that extensions know as the active one. A chosen
+    /// cell is enough for that, the keyboard doesn't have to be in it.
+    pub(in crate::workbench) fn active_key(&self) -> Option<&Path> {
+        self.active_text()?.key()
+    }
+
+    fn active_text(&self) -> Option<&Document> {
+        let cell = self.chosen()?;
+        (!cell.markup || cell.look.editing).then_some(&cell.doc)
+    }
+
     /// The key of the text of the selected cell.
     pub(in crate::workbench) fn focused_key(&self) -> Option<&Path> {
         self.chosen()?.doc.key()
@@ -259,16 +270,20 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.selection_input.mouse(editor.entity_id());
+        let enters = matches!(
+            event.button,
+            gpui::MouseButton::Left | gpui::MouseButton::Right
+        );
+        if enters {
+            self.enter_twin(editor.entity_id(), cx);
+        }
         let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
             return;
         };
         let Some(cell) = book.faces().find(|cell| cell.editor == *editor) else {
             return;
         };
-        if matches!(
-            event.button,
-            gpui::MouseButton::Left | gpui::MouseButton::Right
-        ) {
+        if enters {
             // The click is about this text, also if the cursor comes later.
             let (id, handle) = (book.id.clone(), cell.handle);
             self.enter_cell(&id, handle, cx);
@@ -287,6 +302,23 @@ impl Workbench {
         if self.tabs[ix].text().is_some() {
             self.send_indentation(ix);
             self.send_selection(ix);
+        } else if let Some(doc) = self.tabs[ix].book().and_then(Notebook::active_text) {
+            let mut event = doc.selection_event(self.selection_input.source(&doc.editor));
+            event["tabId"] = Value::Null;
+            self.send(event);
+        }
+    }
+
+    /// The same after another cell was chosen, wherever that came from.
+    pub(in crate::workbench) fn tell_chosen_cell(&mut self) {
+        let (Some(Tab::Notebook(book)), Some(last)) = (self.tabs.get(self.active), &self.last_tabs)
+        else {
+            return;
+        };
+        let front = self.groups.public(self.front_index());
+        let told = last["tabs"][front]["cell"].as_str();
+        if told != book.active_key().and_then(Path::to_str) {
+            self.tell_cell();
         }
     }
 }

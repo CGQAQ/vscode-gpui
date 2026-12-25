@@ -154,7 +154,10 @@ impl Workbench {
     ) -> Option<Box<dyn gpui::Action>> {
         use file_commands as file;
         let name = id.to_owned();
-        let splits = || self.model_index(ix).is_some() && !self.detached_tab(ix);
+        let splits = || {
+            let book = self.tabs[ix].book().map(notebook::Notebook::can_have_twins);
+            book.unwrap_or(self.model_index(ix).is_some()) && !self.detached_tab(ix)
+        };
         let to_panel = command == terminals::editor::TO_PANEL;
         if let Some(does) = command.strip_prefix("workbench.action.terminal.")
             && let Some(term) = self.tab_terminal(ix).filter(|_| !to_panel)

@@ -27,6 +27,7 @@ mod outputs;
 mod paging;
 mod parts;
 mod pictures;
+mod places;
 mod plain;
 mod preferences;
 mod preview;
@@ -43,6 +44,7 @@ mod stroke;
 mod text;
 mod texts;
 mod timing;
+mod twins;
 mod variables;
 use selection::Selection;
 mod view;
@@ -59,6 +61,7 @@ pub(super) use keys::{Pressed, key_of, listed};
 pub(super) use layout::PROFILE;
 pub(super) use layout::{GUIDED, Labels};
 pub(super) use outline::{Before, SectionAction, Shown};
+pub(super) use places::Place;
 pub(super) use preferences::{has_tag, preferences};
 pub(super) use sticky::TOGGLE as STICKY;
 pub(super) use texts::INDENTATION;
@@ -99,11 +102,18 @@ struct Cell {
     /// The parsed text of a Markdown cell, from when it was first shown.
     formatted: std::cell::OnceCell<Entity<TextViewState>>,
     pictures: pictures::Pictures,
+    /// Only in a twin.
+    source: Option<twins::Source>,
     _focus: Subscription,
 }
 
 pub(super) struct Notebook {
     pub(super) id: String,
+    /// The name of this editor. The first one has that of the notebook.
+    pub(super) view: String,
+    /// Whether the last step that moved cells tells every editor which of them
+    /// are selected.
+    aims: bool,
     pub(super) title: String,
     pub(super) dirty: bool,
     /// What is in the file, as long as undo can bring that back.
@@ -149,6 +159,8 @@ pub(super) struct Notebook {
     /// The output that the tab for one shows.
     preview: Option<Box<preview::Part>>,
     scroll: ScrollHandle,
+    going: Option<places::Going>,
+    last_place: Option<Place>,
     outline: outline::Outline,
     sticky: sticky::Sticky,
     viewport: Option<std::ops::Range<usize>>,
@@ -243,7 +255,7 @@ impl Notebook {
     }
 
     fn selection_event(&self) -> Value {
-        json!({"type":"notebook","op":"select","id":self.id,
+        json!({"type":"notebook","op":"select","id":self.id,"view":self.view,
                "selections":self.selection.ranges})
     }
 
@@ -290,7 +302,7 @@ impl Workbench {
 
     pub(super) fn disconnect_notebooks(&mut self) {
         for tab in &mut self.tabs {
-            if let Tab::Notebook(book) = tab {
+            if let Some(book) = tab.book_mut() {
                 book.disconnected = true;
                 book.kernel = Kernel::default();
                 book.saving_as = None;
@@ -410,6 +422,7 @@ impl Workbench {
             look: look::Look::default(),
             told: look::Told::default(),
             told_indent: cell_text::USUAL,
+            source: None,
             _focus: face.focus,
         };
         cell.set_text(face.sent);
@@ -721,6 +734,7 @@ impl Workbench {
                     .selection
                     .remap(&edit.before, book.cells.iter().map(|c| c.handle));
                 book.record(edit.before.clone(), old);
+                book.aims = false;
                 book.unfold_to(book.selection.focus);
                 if !book.cells.is_empty() && !book.is_interactive() {
                     book.scroll.scroll_to_item(book.selection.focus);
@@ -793,6 +807,7 @@ impl Workbench {
             }
             let mut replace = None;
             let mut close = false;
+            let mut others = vec![];
             if let Some(source) = source {
                 let Some(path) = path.as_ref() else { return };
                 let index = self.notebook_by_id(&source.id);
@@ -824,7 +839,7 @@ impl Workbench {
                     self.message("warn", format!("Saved a copy at {}. The original editor was kept because the notebook or destination changed.",path.display()),cx);
                     return;
                 }
-                self.send(json!({"type":"notebook","op":"close","id":source.id}));
+                others = self.leave_source(&source.id, window, cx);
             }
             if let Some(ix) = path.as_deref().and_then(|path| self.index(path)) {
                 if reopen.is_some() {
@@ -876,7 +891,9 @@ impl Workbench {
             }
             let prompt = input.map(|input| Box::new(self.make_prompt(*input, &home, window, cx)));
             let mut book = Notebook {
+                view: id.clone(),
                 id,
+                aims: false,
                 title,
                 path,
                 untitled_uri,
@@ -906,6 +923,8 @@ impl Workbench {
                 all_outputs: None,
                 preview: None,
                 scroll,
+                going: None,
+                last_place: None,
                 outline: Default::default(),
                 sticky: Default::default(),
                 viewport: None,
@@ -927,6 +946,7 @@ impl Workbench {
             if let Some(ix) = replace {
                 self.drop_draft(ix);
                 self.tabs[ix] = Tab::Notebook(Box::new(book));
+                self.renew_twins(ix, others, window, cx);
                 if close {
                     self.remove(ix, window, cx);
                 } else if self.active == ix {
@@ -936,7 +956,8 @@ impl Workbench {
                 }
                 return;
             }
-            let index = self.place_notebook(book, placement, window, cx);
+            let stays = cell.is_some() && reopen.is_none();
+            let index = self.place_notebook(book, placement, stays, window, cx);
             if let Some(slot) = reopen {
                 self.place_reopened(index, *slot);
             }
@@ -950,28 +971,19 @@ impl Workbench {
         };
         match action {
             Action::Opened { .. } => unreachable!(),
-            Action::Reveal {
-                placement,
-                cell,
-                selections,
-            } => {
-                if cell.is_some() || !selections.is_empty() {
-                    let old = book.selection.focus;
-                    book.selection = Selection::new(selections, cell, book.cells.len());
-                    book.in_text &= book.selection.focus == old;
-                    book.unfold_to(book.selection.focus);
-                    if !book.cells.is_empty() {
-                        book.scroll.scroll_to_item(book.selection.focus);
-                    }
-                }
-                self.place_tab(ix, placement, window, cx);
-                return;
-            }
+            Action::Reveal { .. } => unreachable!("an editor is chosen first"),
             Action::Position {
+                view,
                 cell,
                 select,
                 selections,
             } => {
+                let ix = view
+                    .and_then(|view| self.notebook_view(&view))
+                    .unwrap_or(ix);
+                let Some(book) = self.tabs[ix].book_mut() else {
+                    return;
+                };
                 let index = cell.min(book.cells.len().saturating_sub(1));
                 book.unfold_to(index);
                 if !book.cells.is_empty() {
@@ -1017,8 +1029,16 @@ impl Workbench {
                 token,
                 renderer_id,
                 message,
+                view,
             } => {
-                book.post_renderer_message(&token, renderer_id.as_deref(), &message);
+                let books = self.tabs.iter_mut().filter_map(Tab::book_mut);
+                let wanted = |book: &&mut Notebook| match &view {
+                    Some(view) => book.view == *view,
+                    None => book.id == id,
+                };
+                for book in books.filter(wanted) {
+                    book.post_renderer_message(&token, renderer_id.as_deref(), &message);
+                }
                 return;
             }
             Action::Output {
@@ -1193,10 +1213,11 @@ impl Notebook {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_late_save_reply_never_clears_new_changes_or_closes_the_tab() {
-        let mut book = Notebook {
+    pub(super) fn empty() -> Notebook {
+        Notebook {
             id: "book".into(),
+            view: "book".into(),
+            aims: false,
             title: "notes".into(),
             path: Some("notes.gpnb".into()),
             untitled_uri: None,
@@ -1226,6 +1247,8 @@ mod tests {
             all_outputs: None,
             preview: None,
             scroll: ScrollHandle::default(),
+            going: None,
+            last_place: None,
             viewport: None,
             clock: None,
             revision: 1,
@@ -1237,7 +1260,12 @@ mod tests {
             draft: Default::default(),
             outline: Default::default(),
             sticky: Default::default(),
-        };
+        }
+    }
+
+    #[test]
+    fn a_late_save_reply_never_clears_new_changes_or_closes_the_tab() {
+        let mut book = empty();
         book.changed();
         assert!(!book.saved(1, true));
         assert!(book.dirty);

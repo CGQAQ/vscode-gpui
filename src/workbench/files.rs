@@ -29,6 +29,8 @@ impl Workbench {
     pub(super) fn text_view_index(&self, path: &Path, tab_id: Option<&str>) -> Option<usize> {
         match tab_id {
             None => self.key_index(path),
+            // The first editor of a notebook has the texts of its cells.
+            Some(id) if id.starts_with("notebook:") => self.key_index(path),
             Some(id) => (0..self.tabs.len()).find(|&ix| {
                 matches!(
                     self.tabs[ix],
@@ -397,10 +399,14 @@ impl Workbench {
         let mut view = ix;
         let mut added = false;
         let new = matches!(&self.tabs[ix], Tab::Doc(doc) if existing.is_none() || doc.preloaded);
+        let opens = |tab: &Tab| match tab {
+            Tab::Doc(_) | Tab::Custom(_) => tab.doc().is_some_and(|doc| !doc.preloaded),
+            Tab::Notebook(book) => book.can_have_twins(),
+            _ => false,
+        };
         if existing.is_some()
             && (!placement.background || self.groups.is_inner(ix))
-            && matches!(&self.tabs[ix], Tab::Doc(_) | Tab::Custom(_))
-            && self.tabs[ix].doc().is_some_and(|doc| !doc.preloaded)
+            && opens(&self.tabs[ix])
         {
             (view, added) = self.view_to_open(ix, &mut placement, window, cx);
         }
@@ -427,7 +433,7 @@ impl Workbench {
         if auto && is_file && position.is_none() && placement.preview == Some(false) {
             self.record_recent(recent::Entry::File(path.clone()), cx);
         }
-        if let Tab::Notebook(book) = &mut self.tabs[view]
+        if let Some(book) = self.tabs[view].book_mut()
             && !is_file
         {
             book.enter_key(&path);
@@ -436,6 +442,11 @@ impl Workbench {
         let ix = self.place_tab(view, placement, window, cx);
         if shown && (new || added) {
             self.recall_view(ix, added, cx);
+            if let Some(group) = self.groups.group_of(ix)
+                && let Some(place) = self.known_place(ix, group)
+            {
+                self.recall_place(ix, place, !is_file, window, cx);
+            }
         }
         self.tell_cell();
         self.start_script_host(window, cx);
@@ -450,7 +461,7 @@ impl Workbench {
 
     /// Choose the view of an open file, or add one to the group that the file
     /// opens in. The second value tells whether the view is new.
-    fn view_to_open(
+    pub(super) fn view_to_open(
         &mut self,
         ix: usize,
         placement: &mut host::Placement,
@@ -459,7 +470,11 @@ impl Workbench {
     ) -> (usize, bool) {
         let shown = |app: &Self, group: usize| {
             let mut tabs = app.groups.indices(group).iter().copied();
-            tabs.find(|&slot| app.model_index(slot) == Some(ix))
+            tabs.find(|&slot| app.own_index(slot) == Some(ix))
+        };
+        let add = |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| match &app.tabs[ix] {
+            Tab::Notebook(_) => app.add_twin(ix, w, cx),
+            _ => app.add_linked_view(ix, w, cx),
         };
         if self.asks_for_modal(placement) {
             let above = self.groups.above().and_then(|group| shown(self, group));
@@ -467,7 +482,7 @@ impl Workbench {
             return match above {
                 Some(found) => (found, false),
                 None if self.detached_tab(ix) => (ix, false),
-                None => (self.add_linked_view(ix, window, cx), true),
+                None => (add(self, window, cx), true),
             };
         }
         let chosen = placement.column.filter(|&col| col >= 0 || col == -2);
@@ -483,7 +498,7 @@ impl Workbench {
         {
             let recent = self.groups.editor_order(editor_switch::Order::Recent);
             let mut recent = recent.into_iter();
-            let found = recent.find(|&slot| self.model_index(slot) == Some(ix));
+            let found = recent.find(|&slot| self.own_index(slot) == Some(ix));
             match found {
                 Some(found) => return (found, false),
                 // It is only in a comparison.
@@ -504,7 +519,7 @@ impl Workbench {
         } else {
             placement.column = target.map(|group| group as i32);
         }
-        (self.add_linked_view(ix, window, cx), true)
+        (add(self, window, cx), true)
     }
 
     /// The language that the settings give to new files.
@@ -1494,9 +1509,8 @@ impl Workbench {
             None => ix,
         };
         self.keep_view(ix, cx);
-        if self.tabs[ix].doc().is_some()
-            && let Some(other) = self.sibling_view(ix)
-        {
+        let owns = matches!(self.tabs[ix], Tab::Notebook(_)) || self.tabs[ix].doc().is_some();
+        if owns && let Some(other) = self.sibling_view(ix) {
             self.promote_linked(other, window, cx);
         }
         if let Tab::Notebook(book) = &self.tabs[ix] {
@@ -1505,6 +1519,7 @@ impl Workbench {
             self.drop_draft(ix);
         }
         let tab = self.tabs.remove(ix);
+        self.tell_gone(&tab);
         self.left_tab(&tab);
         if let Some(doc) = tab.doc() {
             self.git_merges.remove(&doc.editor.entity_id().as_u64());

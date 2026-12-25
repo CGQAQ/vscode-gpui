@@ -159,7 +159,7 @@ impl Flow {
         let changed = load.await.or_else(Stop::warn)?;
         self.app(|app, w, cx| {
             app.close_some(w, cx, |tab| {
-                let is_text = matches!(tab, Tab::Doc(_) | Tab::Linked(_) | Tab::Notebook(_));
+                let is_text = matches!(tab, Tab::Doc(_) | Tab::Linked(_)) || tab.book().is_some();
                 is_text && !tab.dirty() && tab.path().is_none_or(|path| !changed.contains(path))
             });
         })

@@ -65,7 +65,7 @@ impl Workbench {
         if eligible.is_empty() && !tabs.is_empty() {
             self.message(
                 "info",
-                "Only local text files, pictures and untitled drafts can be duplicated.",
+                "Only text files, notebooks, pictures and untitled drafts can be duplicated.",
                 cx,
             );
             return;

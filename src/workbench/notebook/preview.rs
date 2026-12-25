@@ -10,7 +10,7 @@ use std::{
     ops::Range,
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
 };
 
@@ -34,11 +34,12 @@ impl Drop for Charge {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Raster {
     pub image: Arc<RenderImage>,
     pub width: f32,
     pub height: f32,
-    _pixels: Charge,
+    _pixels: Arc<Charge>,
 }
 
 pub(super) enum Output {
@@ -52,6 +53,8 @@ pub(super) enum Output {
 
 /// One output of a cell.
 pub(super) struct Part {
+    /// The same in all editors of the notebook.
+    number: u64,
     /// The name that the host knows it by.
     pub id: String,
     /// Whether there are other ways to show it.
@@ -126,13 +129,13 @@ fn decode(data: Vec<u8>, format: ImageFormat, budget: &Budget) -> Option<Raster>
         image: Arc::new(RenderImage::new([image::Frame::new(bgra)])),
         width: width as f32,
         height: height as f32,
-        _pixels: charge,
+        _pixels: Arc::new(charge),
     })
 }
 
 // StyledText is intentionally inert. Never pass output to a browser, URL
 // loader or command handler. Images inside Markdown contribute only alt text.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct RichText {
     text: String,
     runs: Vec<(Range<usize>, HighlightStyle)>,
@@ -266,13 +269,39 @@ impl Part {
             (None, Some(header)) => Output::Error(header.into(), text),
             (None, None) => Output::Text(text),
         };
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         let scroll = ScrollHandle::new();
         scroll.scroll_to_bottom();
         Self {
+            number: NEXT.fetch_add(1, Ordering::Relaxed),
             id: std::mem::take(&mut item.id),
             choices: item.choices > 1,
             scrolls: item.scrolls,
             cut: item.cut,
+            open: false,
+            forced: false,
+            scroll,
+            output,
+        }
+    }
+
+    /// The same output for another editor.
+    fn twin(&self) -> Self {
+        let output = match &self.output {
+            Output::Text(text) => Output::Text(text.clone()),
+            Output::Error(header, stack) => Output::Error(header.clone(), stack.clone()),
+            Output::Markdown(text) => Output::Markdown(text.clone()),
+            Output::Raster(raster) => Output::Raster(raster.clone()),
+            Output::Page(page) => Output::Page(Box::new(page.twin())),
+        };
+        let scroll = ScrollHandle::new();
+        scroll.scroll_to_bottom();
+        Self {
+            number: self.number,
+            id: self.id.clone(),
+            choices: self.choices,
+            scrolls: self.scrolls,
+            cut: self.cut,
             open: false,
             forced: false,
             scroll,
@@ -293,6 +322,30 @@ impl Part {
         if let (Output::Page(page), Output::Page(old)) = (&mut self.output, &old.output) {
             page.height = old.height;
         }
+    }
+}
+
+/// Show the outputs that the cell has in another editor. Those that are here
+/// already stay as they are.
+pub(super) fn follow_all(parts: &mut Vec<Part>, own: &[Part]) {
+    let numbers = |parts: &[Part]| parts.iter().map(|part| part.number).collect::<Vec<_>>();
+    if parts.is_empty() && own.is_empty() || numbers(parts) == numbers(own) {
+        return;
+    }
+    let mut old: Vec<_> = std::mem::take(parts).into_iter().map(Some).collect();
+    for (index, part) in own.iter().enumerate() {
+        let is_it = |old: &Option<Part>| old.as_ref().is_some_and(|old| old.number == part.number);
+        let here = old.iter_mut().find(|old| is_it(old));
+        let here = here.and_then(Option::take);
+        parts.push(here.unwrap_or_else(|| {
+            let mut next = part.twin();
+            if let Some(Some(old)) = old.get(index)
+                && old.id == part.id
+            {
+                next.follow(old);
+            }
+            next
+        }));
     }
 }
 
@@ -438,6 +491,42 @@ mod tests {
         assert!(matches!(next.output, Output::Text(_)));
         next.follow(&old);
         assert!(next.open);
+    }
+
+    #[test]
+    fn another_editor_keeps_its_outputs_until_there_are_new_ones() {
+        let part = |text: &str, id: &str| {
+            let (text, id) = (text.into(), id.into());
+            Part::new(&mut Preview {
+                text,
+                id,
+                ..Default::default()
+            })
+        };
+        let texts = |parts: &[Part]| -> Vec<String> {
+            let text = |part: &Part| match &part.output {
+                Output::Text(text) => format!("{}{}", text.plain(), part.forced),
+                _ => unreachable!(),
+            };
+            parts.iter().map(text).collect()
+        };
+        let mut own = vec![part("a", "1"), part("b", "2")];
+        let mut parts = vec![];
+        follow_all(&mut parts, &own);
+        assert_eq!(texts(&parts), ["afalse", "bfalse"]);
+        parts[0].forced = true;
+        parts[1].forced = true;
+        follow_all(&mut parts, &own);
+        assert_eq!(texts(&parts), ["atrue", "btrue"]);
+        // A new text of the same output takes its state, another output not.
+        own = vec![part("a", "1"), part("c", "3")];
+        follow_all(&mut parts, &own);
+        assert_eq!(texts(&parts), ["atrue", "cfalse"]);
+        own.remove(0);
+        follow_all(&mut parts, &own);
+        assert_eq!(texts(&parts), ["cfalse"]);
+        follow_all(&mut parts, &[]);
+        assert!(parts.is_empty());
     }
 
     #[test]

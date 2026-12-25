@@ -111,12 +111,16 @@ impl Workbench {
         if target == source && self.groups.indices(source).get(slot) == Some(&ix) {
             return true;
         }
-        let sibling = self.model_index(ix).and_then(|model| {
+        let model = match self.tabs[ix].book() {
+            Some(_) => self.own_index(ix),
+            None => self.model_index(ix),
+        };
+        let sibling = model.and_then(|model| {
             self.groups
                 .indices(target)
                 .iter()
                 .copied()
-                .find(|&other| other != ix && self.model_index(other) == Some(model))
+                .find(|&other| other != ix && self.own_index(other) == Some(model))
         });
         let previous = self.front_tab().map(Tab::tab_id);
         self.keep_preview(ix, cx);

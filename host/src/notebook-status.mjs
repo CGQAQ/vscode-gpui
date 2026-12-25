@@ -5,7 +5,7 @@ import { statusParts } from './item-icons.mjs';
 
 // Commands (including opaque ExtHostCommands delegates) and their cache IDs
 // stay in this process. GPUI receives presentation data and revisioned slots.
-export function createNotebookStatus({ api, books, visible, notify, execute, dispatch, report }) {
+export function createNotebookStatus({ api, books, shown, notify, execute, dispatch, report }) {
   const providers = new Map();
   const editors = new Map();
   let revision = 0;
@@ -79,15 +79,20 @@ export function createNotebookStatus({ api, books, visible, notify, execute, dis
   function sync(book, invalidate = false) {
     const rows = editors.get(book) ?? new Map();
     const matching = [...providers].filter(([, provider]) => matches(provider, book));
-    const range = !book.closed && visible(book) && matching.length && book.viewport;
+    const ranges = book.closed || !matching.length ? [] : shown(book).flatMap(({ viewport }) => viewport ?? []);
     for (const [cell, row] of rows) {
-      if (range && row.index >= range.start && row.index < range.end && book.cells[row.index] === cell) continue;
+      const isShown = ranges.some(({ start, end }) => row.index >= start && row.index < end);
+      if (isShown && book.cells[row.index] === cell) continue;
       rows.delete(cell);
       for (const handle of row.queries.keys()) drop(row, handle);
       if (!book.closed) publish(row);
     }
-    if (range) {
-      for (let index = range.start; index < Math.min(range.end, book.cells.length); index++) {
+    const seen = new Set();
+    for (const { start, end } of ranges) {
+      for (let index = start; index < Math.min(end, book.cells.length); index++) {
+        // Two editors can show the same cell.
+        if (seen.has(index)) continue;
+        seen.add(index);
         const cell = book.cells[index];
         const row = rows.get(cell) ?? { book, cell, index, queries: new Map(), actions: [] };
         rows.set(cell, row);
@@ -106,7 +111,7 @@ export function createNotebookStatus({ api, books, visible, notify, execute, dis
     const entry = row?.actions[action];
     if (!entry || row.cell.handle !== handle || row.index !== index) return;
     const { command, query } = entry;
-    const current = () => !query.source && row.revision === revision && visible(book)
+    const current = () => !query.source && row.revision === revision && shown(book).length
       && book.cells[index] === row.cell && editors.get(book)?.get(row.cell) === row;
     if (!current()) return;
     const args = command.arguments?.length ? command.arguments : [{

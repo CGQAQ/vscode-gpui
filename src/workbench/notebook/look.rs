@@ -111,7 +111,7 @@ impl Notebook {
                 None => "inherit",
             };
             events.push(json!({"type":"notebook", "op":"look", "id":self.id,
-                "handle":cell.handle, "editing":editing, "input":input, "output":output,
+                "view":self.view, "handle":cell.handle, "editing":editing, "input":input, "output":output,
                 "lines":lines}));
         }
         events

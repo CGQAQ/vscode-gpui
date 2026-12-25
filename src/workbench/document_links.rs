@@ -96,6 +96,7 @@ impl Workbench {
         let mut kept = BTreeSet::new();
         let windows = self.window_texts().map(|(doc, _)| doc);
         let views = self.shown_views().map(|(doc, _)| doc);
+        let views = views.chain(self.shown_twin_texts());
         let shown = self.shown_texts().chain(self.compared_on_screen());
         for doc in shown.chain(views).chain(windows) {
             let path = doc.path.as_deref();
@@ -126,6 +127,8 @@ impl Workbench {
     /// Show the links in the other editors of a text, too.
     fn share_links(&mut self, cx: &mut Context<Self>) {
         let views = self.linked_views().map(|view| (&view.owner, &view.editor));
+        let twins = self.twin_texts().map(|(owner, doc)| (owner, &doc.editor));
+        let views = views.chain(twins);
         let views = Vec::from_iter(views.map(|(owner, editor)| (owner.clone(), editor.clone())));
         let inputs = Vec::from_iter(self.detached.inputs().cloned());
         let links = &mut self.links;

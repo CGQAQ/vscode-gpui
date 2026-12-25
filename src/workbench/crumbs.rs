@@ -353,7 +353,7 @@ impl Workbench {
         let ix = self.groups.selected(group)?;
         let doc = match self.tabs.get(ix)? {
             Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) => self.text_of(ix)?,
-            Tab::Notebook(book) => {
+            Tab::Notebook(book) | Tab::Twin(book) => {
                 let subject = Subject {
                     path: book.path.clone()?,
                     language: String::new(),
@@ -425,7 +425,7 @@ impl Workbench {
                 if std::mem::take(&mut pane.observing) {
                     self.send(json!({"type":"dismissCrumbs", "session":pane.session}));
                 }
-            } else if let Tab::Notebook(book) = &self.tabs[ix] {
+            } else if let Some(book) = self.tabs[ix].book() {
                 if pane.version != Some(version) {
                     pane.version = Some(version);
                     pane.tree = Tree::new(book.outline_entries());
@@ -459,7 +459,7 @@ impl Workbench {
             return;
         };
         let at = match &self.tabs[ix] {
-            Tab::Notebook(book) => book.outline_position(),
+            Tab::Notebook(book) | Tab::Twin(book) => book.outline_position(),
             tab => {
                 let Some(editor) = tab.editor() else { return };
                 let editor = editor.read(cx);

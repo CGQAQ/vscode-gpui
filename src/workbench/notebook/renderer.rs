@@ -1,6 +1,7 @@
 //! Interactive output uses the same native child webviews as extension panels.
 //! A single output owns its panel, its live token, and its IPC subscription.
 //! Only outputs near the screen have a panel, as each one is a browser.
+//! Every editor of a notebook has panels of its own.
 use super::*;
 use crate::host::notebook::Renderer;
 use base64::prelude::*;
@@ -92,6 +93,21 @@ impl Page {
         }
     }
 
+    /// The same output for another editor.
+    pub(super) fn twin(&self) -> Self {
+        Self {
+            info: self.info.clone(),
+            mime: self.mime.clone(),
+            data: self.data.clone(),
+            text: self.text.clone(),
+            height: self.height,
+            empty: self.empty,
+            state: None,
+            live: Live::Waiting,
+            place: Rc::default(),
+        }
+    }
+
     pub(super) fn is_picture(&self) -> bool {
         self.mime.starts_with("image/")
     }
@@ -113,6 +129,7 @@ pub(super) struct Browser {
     /// The settings and fonts that the page knows.
     look: Value,
     _receive: Task<()>,
+    _focus: Subscription,
 }
 
 impl Browser {
@@ -146,7 +163,7 @@ impl Browser {
     fn new(
         page: &Page,
         look: Value,
-        book: String,
+        view: String,
         window: &mut Window,
         cx: &mut Context<Workbench>,
     ) -> anyhow::Result<Self> {
@@ -183,11 +200,16 @@ impl Browser {
             "mime":page.mime,"data":&*page.data,"metadata":info.metadata,
             "modules":modules,"preloads":preloads,"look":look,
         }))?;
+        // A click in a page passes by the list of cells.
+        let (focus, home) = (panel.focus_handle(cx), view.clone());
+        let focus = cx.on_focus(&focus.clone(), window, move |app, w, cx| {
+            app.enter_page(&home, &focus, w, cx);
+        });
         let receive = cx.spawn_in(window, async move |this, cx| {
             let mut messaging = std::collections::HashSet::new();
             while let Ok(data) = events.recv().await {
                 let next = this.update_here(cx, |app, w, cx| {
-                    app.page_message(&book, &info, &data, &mut messaging, w, cx)
+                    app.page_message(&view, &info, &data, &mut messaging, w, cx)
                 });
                 match next {
                     Ok(Next::Go) => {}
@@ -200,14 +222,48 @@ impl Browser {
             panel,
             look,
             _receive: receive,
+            _focus: focus,
         })
     }
 }
 
+/// What the page of the tab for one output calls its editor.
+pub(super) fn alone(id: &str) -> String {
+    format!("preview:{id}")
+}
+
 impl Workbench {
+    /// The tab with the pages of an editor.
+    fn page_index(&self, view: &str) -> Option<usize> {
+        match view.strip_prefix("preview:") {
+            Some(id) => self.notebook_by_id(id),
+            None => self.notebook_view(view),
+        }
+    }
+
+    /// A page got the keyboard. Its editor becomes the active one.
+    fn enter_page(
+        &mut self,
+        view: &str,
+        focus: &FocusHandle,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shown = |ix: &usize| {
+            let group = self.groups.group_of(*ix);
+            *ix != self.active && group.is_some_and(|g| self.groups.selected(g) == Some(*ix))
+        };
+        if focus.is_focused(w)
+            && let Some(ix) = self.notebook_view(view).filter(shown)
+        {
+            self.activate(ix, w, cx);
+            w.focus(focus, cx);
+        }
+    }
+
     fn page_message(
         &mut self,
-        id: &str,
+        view: &str,
         info: &Renderer,
         data: &Value,
         messaging: &mut std::collections::HashSet<String>,
@@ -215,12 +271,13 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Next {
         let token = &info.token;
-        let Some(ix) = self.notebook_by_id(id) else {
+        let Some(ix) = self.page_index(view) else {
             return Next::Stop;
         };
-        let Tab::Notebook(book) = &mut self.tabs[ix] else {
+        let Some(book) = self.tabs[ix].book_mut() else {
             return Next::Stop;
         };
+        let (id, view) = (book.id.clone(), book.view.clone());
         // The tab for one output has no list of cells around it.
         let alone = book.preview.as_mut().and_then(|part| part.page_mut());
         let alone = alone.is_some_and(|page| page.token() == token);
@@ -258,7 +315,7 @@ impl Workbench {
                 let reason = data["reason"].as_str().unwrap_or("Activation failed");
                 self.log(format!("Notebook module {renderer}: {reason}"));
                 if messaging.remove(renderer) {
-                    self.send(json!({"type":"notebook","op":"rendererDisabled","id":id,"token":token,"rendererId":renderer}));
+                    self.send(json!({"type":"notebook","op":"rendererDisabled","id":id,"view":view,"token":token,"rendererId":renderer}));
                 }
             }
             Some("resize") => {
@@ -316,11 +373,11 @@ impl Workbench {
                 } else {
                     "rendererMessage"
                 };
-                self.send(json!({"type":"notebook","op":op,"id":id,"token":token,"rendererId":renderer,"message":data["message"]}));
+                self.send(json!({"type":"notebook","op":op,"id":id,"view":view,"token":token,"rendererId":renderer,"message":data["message"]}));
             }
             Some("failed") => {
                 page.live = Live::Failed;
-                self.send(json!({"type":"notebook","op":"rendererFailed","id":id,"token":token}));
+                self.send(json!({"type":"notebook","op":"rendererFailed","id":id,"view":view,"token":token}));
                 let reason = data["reason"].as_str().unwrap_or("Renderer failed");
                 let text = format!("Showing fallback output for {}. {reason}", info.id);
                 self.message("warn", text, cx);
@@ -334,12 +391,12 @@ impl Workbench {
 
     /// Open the pages that came near the screen in this frame, and close
     /// others for them.
-    pub(super) fn sync_pages(&mut self, id: &str, w: &Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.notebook_by_id(id) else {
+    pub(super) fn sync_pages(&mut self, view: &str, w: &Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.notebook_view(view) else {
             return;
         };
         let look = {
-            let Tab::Notebook(book) = &self.tabs[ix] else {
+            let Some(book) = self.tabs[ix].book() else {
                 return;
             };
             let has_pages = book.cells.iter().any(|cell| cell.pages().next().is_some());
@@ -348,10 +405,10 @@ impl Workbench {
             }
             self.page_look(book, cx)
         };
-        let Tab::Notebook(book) = &mut self.tabs[ix] else {
+        let Some(book) = self.tabs[ix].book_mut() else {
             return;
         };
-        let view = book.scroll.bounds();
+        let area = book.scroll.bounds();
         let mut pages: Vec<_> = book.cells.iter_mut().flat_map(Cell::pages_mut).collect();
         for page in &mut pages {
             if let Live::Shown(browser) = &mut page.live {
@@ -362,7 +419,7 @@ impl Workbench {
             .iter()
             .map(|page| (page.place.take(), matches!(page.live, Live::Shown(_))))
             .collect();
-        let plan = plan(&places, view);
+        let plan = plan(&places, area);
         let mut changes = Vec::new();
         for (page, wish) in pages.into_iter().zip(plan) {
             match (wish, &page.live) {
@@ -384,25 +441,25 @@ impl Workbench {
         }
         // Closing first keeps the number of browsers small.
         changes.sort_by_key(|(_, opens)| *opens);
-        self.change_pages(id, changes, look, w, cx);
+        self.change_pages(view, changes, look, w, cx);
     }
 
     /// Open pages, or close them.
     pub(super) fn change_pages(
         &self,
-        id: &str,
+        view: &str,
         changes: Vec<(String, bool)>,
         look: Value,
         w: &Window,
         cx: &mut Context<Self>,
     ) {
-        let id = id.to_owned();
+        let view = view.to_owned();
         // Windows handles other messages while a browser starts. Only in a
         // task do they leave the workbench alone.
         cx.spawn_in(w, async move |this, cx| {
             for (token, opens) in changes {
                 let changed = this.update_here(cx, |app, w, cx| {
-                    app.change_page(&id, &token, opens, &look, w, cx);
+                    app.change_page(&view, &token, opens, &look, w, cx);
                     cx.notify();
                 });
                 if changed.is_err() {
@@ -415,17 +472,17 @@ impl Workbench {
 
     fn change_page(
         &mut self,
-        id: &str,
+        view: &str,
         token: &str,
         opens: bool,
         look: &Value,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(ix) = self.notebook_by_id(id) else {
+        let Some(ix) = self.page_index(view) else {
             return;
         };
-        let Tab::Notebook(book) = &mut self.tabs[ix] else {
+        let Some(book) = self.tabs[ix].book_mut() else {
             return;
         };
         let Some((_, page)) = book.page_mut(token) else {
@@ -434,7 +491,7 @@ impl Workbench {
         if !opens {
             page.close();
         } else if !matches!(page.live, Live::Shown(_)) {
-            page.live = match Browser::new(page, look.clone(), id.to_owned(), w, cx) {
+            page.live = match Browser::new(page, look.clone(), view.to_owned(), w, cx) {
                 Ok(browser) => Live::Shown(Box::new(browser)),
                 Err(error) => {
                     eprintln!("Notebook renderer unavailable: {error}");

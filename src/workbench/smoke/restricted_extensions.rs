@@ -300,6 +300,10 @@ pub(super) async fn exercise(
         assert!(app.settings.workspace.get("free.path").is_none());
     });
 
+    // As soon as it runs again.
+    update(cx, &|app, w, cx| app.present_view(VIEW, false, w, cx));
+    wait_for!(|app: &Workbench, _: &App| rows(app) == ["restricted", "plain"]);
+
     // While extensions can't restart, those that run learn about the trust.
     // The others wait for the restart.
     update(cx, &|app, w, cx| {

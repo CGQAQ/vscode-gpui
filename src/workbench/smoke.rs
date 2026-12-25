@@ -633,6 +633,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_outputs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_EDITORS_PROBE").is_some() {
+        let launch = notebook_editors_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_LOOK_PROBE").is_some() {
         let launch = notebook_look_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2593,6 +2597,8 @@ mod notebook_cells_probe;
 mod notebook_compare_probe;
 #[path = "smoke/notebook_cursors.rs"]
 mod notebook_cursors_probe;
+#[path = "smoke/notebook_editors.rs"]
+mod notebook_editors_probe;
 #[path = "smoke/notebook_files.rs"]
 mod notebook_files_probe;
 #[path = "smoke/notebook_find.rs"]
@@ -3711,6 +3717,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_OUTPUTS_PROBE").is_some() {
         notebook_outputs_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_EDITORS_PROBE").is_some() {
+        notebook_editors_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_LOOK_PROBE").is_some() {
@@ -10621,20 +10631,25 @@ async fn exercise(
             r#""tag":"second","column":2,"selected":0,"active":2,"visible":[2,3],"group":2"#
         ) && app.notebook_index(&second) == Some(app.active));
         draw(cx, "notebook-columns");
-        run(cx, json!(["again", "a.gpnb", 4, true]));
+        // The chosen cell of a group that shows this notebook.
+        let chosen = |app: &Workbench, group: usize| {
+            let book = app.tabs[app.groups.selected(group)?].book()?;
+            (book.path.as_ref() == Some(&first)).then_some(book.selection.focus)
+        };
+        run(cx, json!(["again", "a.gpnb", 4, true, 1]));
         wait_for!(|app: &Workbench, _: &App| seen(
             app,
-            r#""tag":"again","column":4,"selected":1,"active":2,"visible":[2,4],"group":2"#
-        ) && app.groups.selected(3)
-            == app.notebook_index(&first)
-            && app.tabs.len() == 3);
+            r#""tag":"again","column":4,"selected":1,"active":2,"visible":[2,3,4],"group":2"#
+        ) && app.tabs.len() == 4
+            && [chosen(app, 2), chosen(app, 3)] == [Some(1), Some(1)]);
         key(cx, "cmd-1");
         wait_for!(|app: &Workbench, _: &App| app.groups.focused() == 0);
         run(cx, json!(["select", "a.gpnb"]));
         wait_for!(|app: &Workbench, _: &App| seen(
             app,
-            r#""tag":"select","column":4,"selected":0,"active":0,"visible":[2,4],"group":1"#
-        ) && matches!(app.tabs.get(1),Some(Tab::Notebook(book))if book.selection.focus==0));
+            r#""tag":"select","column":4,"selected":0,"active":0,"visible":[2,3,4],"group":1"#
+        ) && [chosen(app, 2), chosen(app, 3)]
+            == [Some(1), Some(0)]);
         key(cx, "cmd-2");
         wait_for!(|app: &Workbench, _: &App| app.notebook_index(&second) == Some(app.active));
         key(cx, "cmd-w");
@@ -10643,7 +10658,7 @@ async fn exercise(
         run(cx, json!(["after", "a.gpnb"]));
         wait_for!(
             |app: &Workbench, _: &App| seen(app, r#""tag":"after","column":3"#)
-                && app.groups.selected(2) == app.notebook_index(&first)
+                && [chosen(app, 1), chosen(app, 2)] == [Some(1), Some(0)]
         );
         assert_eq!(fs::read(&first).unwrap(), contents);
         println!(

@@ -463,11 +463,11 @@ impl Workbench {
     }
 
     /// Settings that the editors of cells can only take with the window.
-    pub(super) fn sync_cells(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.notebook_by_id(id) else {
+    pub(super) fn sync_cells(&mut self, view: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.notebook_view(view) else {
             return;
         };
-        let Tab::Notebook(book) = &self.tabs[ix] else {
+        let Some(book) = self.tabs[ix].book() else {
             return;
         };
         let options = self
@@ -485,6 +485,6 @@ impl Workbench {
         }
         self.sync_pictures(ix, cx);
         self.sync_find(ix, cx);
-        self.sync_pages(id, w, cx);
+        self.sync_pages(view, w, cx);
     }
 }

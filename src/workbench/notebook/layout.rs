@@ -223,7 +223,7 @@ impl Workbench {
                     true => self.named_notebook(arg),
                     false => Some(self.active),
                 };
-                if let Some(Tab::Notebook(book)) = ix.and_then(|ix| self.tabs.get_mut(ix)) {
+                if let Some(book) = ix.and_then(|ix| self.tabs.get_mut(ix)?.book_mut()) {
                     book.reset_pages();
                     cx.notify();
                 }

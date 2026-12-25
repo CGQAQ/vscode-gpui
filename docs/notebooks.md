@@ -87,9 +87,30 @@ Go into the outputs of a cell with the keyboard and press **Ctrl+A** (⌘A) to s
 
 Some kernels tell the place in the text where a cell failed. The app underlines it and lists the error under **Problems**, until the cell runs again, its text changes or its outputs are cleared. Select the cell in the list and press **Ctrl+.** (⌘.), or use **Notebook: Show Cell Failure Actions**, to go to that place and see the fixes that extensions have for it. Turn this off with `notebook.cellFailureDiagnostics`.
 
-## Editor groups
+## A notebook in several editors
 
-Extensions can inspect a local notebook with `workspace.openNotebookDocument` without opening a tab. Calling `window.showNotebookDocument` opens or moves the notebook in a chosen editor group and can leave focus in the original editor. Extensions receive the visible notebooks across groups and the active notebook in the focused group. Each notebook has one native editor. The first selection determines the active cell, and `revealRange` scrolls to the start of the requested range.
+**Split Editor**, **Open to the Side** and dragging a tab into another group while you hold **Ctrl** (⌥ on macOS) give a notebook one more editor. All of them show the same cells and outputs. They have the same kernel, the same unsaved changes and the same steps for **Undo**. If you type in one, the others show it at once.
+
+Each editor has these for itself:
+
+- the selected cells and the cursors in their texts
+- the place in the list
+- folded sections, collapsed inputs and outputs, and line numbers
+- Markdown cells that are open for editing
+- **Find**
+- the web pages of outputs. What you fill in on such a page stays in that editor.
+
+A new editor starts at the place of the one that you split. A new cell, or cells that you move, are selected in all editors.
+
+Closing an editor asks about unsaved changes only if it is the last one of the notebook. If you open the notebook again in the same group, or start the app again, each editor is where it was. With `workbench.editor.sharedViewState`, a group without a place of its own takes that of another one.
+
+**Save As…** gives the new file to all editors if the notebook had no file. Otherwise only the editor in front goes to the new file. The others show the old one without the changes.
+
+### For extensions
+
+`workspace.openNotebookDocument` reads a local notebook without a tab. `window.showNotebookDocument` opens an editor in the column that you name, or goes to the one that is there. `window.visibleNotebookEditors` has an entry for each editor on the screen, and `window.activeNotebookEditor` is the one with the focus. The first selection determines the active cell, and `revealRange` scrolls to the start of the requested range.
+
+`window.activeTextEditor` is the editor of the selected cell, also while the keyboard is in the list of cells. A Markdown cell has one only while you edit it.
 
 ## Layouts
 

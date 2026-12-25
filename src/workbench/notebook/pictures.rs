@@ -168,7 +168,7 @@ impl Workbench {
     /// Load the pictures of the Markdown cells that show formatted text.
     pub(super) fn sync_pictures(&mut self, ix: usize, cx: &mut Context<Self>) {
         let root = self.workspace.root.clone();
-        let Tab::Notebook(book) = &mut self.tabs[ix] else {
+        let Some(book) = self.tabs[ix].book_mut() else {
             return;
         };
         let folder = book.path.as_deref().and_then(Path::parent);

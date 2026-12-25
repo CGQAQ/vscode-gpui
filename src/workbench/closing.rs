@@ -97,7 +97,7 @@ impl Workbench {
             OTHER_GROUPS => every.filter(|&g| g != group).flat_map(unpinned).collect(),
             EVERYWHERE => (0..self.tabs.len())
                 .filter(|&i| {
-                    let model = |i: Option<usize>| i.and_then(|i| self.model_index(i));
+                    let model = |i: Option<usize>| i.and_then(|i| self.own_index(i));
                     let same = model(ix).is_some() && model(ix) == model(Some(i));
                     !self.groups.is_inner(i) && (Some(i) == ix || same)
                 })
@@ -180,7 +180,7 @@ impl Workbench {
     fn saving_now(&self, ix: usize) -> bool {
         match &self.tabs[ix] {
             Tab::Virtual(doc) => doc.saving(),
-            Tab::Notebook(book) => book.saving(),
+            Tab::Notebook(book) | Tab::Twin(book) => book.saving(),
             _ => false,
         }
     }
@@ -385,6 +385,10 @@ impl Workbench {
 
     /// Save or drop the changes in one editor, then close it.
     fn settle(&mut self, ix: usize, save: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let ix = match self.tabs[ix].book() {
+            Some(_) => self.own_index(ix).unwrap_or(ix),
+            None => ix,
+        };
         match &self.tabs[ix] {
             Tab::Notebook(_) => {
                 if let Err(error) = self.save_notebook(ix, true) {

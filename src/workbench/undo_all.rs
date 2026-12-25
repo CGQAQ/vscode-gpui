@@ -362,7 +362,7 @@ impl Workbench {
         let mut others = 0;
         for (ix, tab) in self.tabs.iter().enumerate() {
             let (path, ready, place) = match tab {
-                Tab::Linked(_) => continue,
+                Tab::Linked(_) | Tab::Twin(_) => continue,
                 Tab::Notebook(book) if book.has_link(id) => {
                     others += usize::from(!book.has_linked_text(id));
                     (
@@ -490,7 +490,7 @@ impl Workbench {
                 Some((id, _)) => (id, Place::Book(book.id.clone())),
                 None => return false,
             },
-            Some(Tab::Linked(_)) | None => return false,
+            Some(Tab::Linked(_) | Tab::Twin(_)) | None => return false,
             Some(tab) => {
                 let Some(doc) = tab.text() else {
                     return false;

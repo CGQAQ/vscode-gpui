@@ -31,6 +31,7 @@ const PROBES: &[(&str, &str)] = &[
     ("CODE_GPUI_SCREEN_READER_PROBE", "terminal-suggest"),
     ("CODE_GPUI_TERMINAL_SUGGEST_PROBE", "terminal-suggest"),
     ("CODE_GPUI_TERMINAL_TOLD_PROBE", "terminal-suggest"),
+    ("CODE_GPUI_TYPESCRIPT_PROJECTS_PROBE", "references-view"),
 ];
 
 /// All of them outside of workflows.

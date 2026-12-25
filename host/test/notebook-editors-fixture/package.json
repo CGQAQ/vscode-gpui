@@ -1,0 +1,13 @@
+{
+  "name": "notebook-editors",
+  "publisher": "code-gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "contributes": { "commands": [
+    { "command": "test.editors", "title": "Inspect Notebook Editors" },
+    { "command": "test.editorsShow", "title": "Show Notebook Beside" },
+    { "command": "test.editorsSelect", "title": "Select in Notebook Editor" },
+    { "command": "test.editorsType", "title": "Type in Notebook Cell" }
+  ] }
+}

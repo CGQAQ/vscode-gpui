@@ -19,6 +19,7 @@ import { createCellValues } from './notebook-values.mjs';
 import { createNotebookStatus } from './notebook-status.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
 import { createOutputs } from './notebook-outputs.mjs';
+import { bookOf, createNotebookEditors, describeEditors, firstEditor } from './notebook-editors.mjs';
 import { cellAddress, cellKey, forgetKeys } from './cell-texts.mjs';
 import { createInteractive, INTERACTIVE } from './interactive.mjs';
 import { boxOf, cellsAbove, makeScratch, REPL } from './repl.mjs';
@@ -135,7 +136,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     return Array.isArray(order) ? order.filter(mime => typeof mime === 'string') : [];
   } });
   const runtime = createNotebookKernels({ books, kernels, controllers, request, execute, send, report,
-    active: () => active, menusChanged, refreshPreloads, memory: createKernelMemory(kernelFile, report), variablesChanged: book => variables.kernelChanged(book),
+    active: () => editors.active(), menusChanged, refreshPreloads, memory: createKernelMemory(kernelFile, report), variablesChanged: book => variables.kernelChanged(book),
     kernelChanged(book) {
       interactive.kernelChanged(book);
       variables.kernelChanged(book);
@@ -143,7 +144,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   const setting = name => documentSettings(configuration, {}).getValue(name);
   const failures = createCellFailures({ problems, isWanted: () => setting('notebook.cellFailureDiagnostics') !== false,
     uriOf: (book, cell) => CellUri.generate(book.uri, cell.handle) });
-  const variables = createNotebookVariables({ kernels: runtime, active: () => active, isVisible: book => visible.has(book.id),
+  const variables = createNotebookVariables({ kernels: runtime, active: () => editors.active(), isVisible: book => editors.shown(book).length > 0,
     isBusy: runtime.busy, send, report, menu: variableMenu, execute, setContext,
     isWanted: book => !!book.repl || !!setting('notebook.variablesView') || !!setting('notebook.experimental.variablesView') });
   const values = createCellValues({ ...features.values, docs: features.docs, mode: () => setting('notebook.inlineValues'),
@@ -243,26 +244,34 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     if (restored && saved && digest(saved) !== draft.base) saved = undefined;
     return { data, saved, restored, base: restored ? draft.base : undefined, draft: draft?.file };
   }
-  let active;
-  let visible = new Set();
-  const status = createNotebookStatus({ api, books, visible: book => visible.has(book.id), notify, execute, dispatch, report });
+  const status = createNotebookStatus({ api, books, shown: book => editors.shown(book), notify, execute, dispatch, report });
+  const editors = createNotebookEditors({ api, books, selection, statusChanged: status.visibility,
+    activated(book, left) {
+      if (left) runtime.dismiss(left);
+      variables.activated(book);
+    } });
+  const { focus } = editors;
+  // Every selected group can show a notebook.
+  const syncEditors = async event => books.size
+    && editors.sync(event, columns => ext.ExtHostNotebookEditors.$acceptEditorViewColumns(columns));
 
-  async function viewport(book, { start, end }) {
+  async function viewport(book, { view, start, end }) {
     if (!book.attached || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)
         || start < 0 || end < start || end > book.cells.length) return;
-    if (book.viewport?.start === start && book.viewport?.end === end) return;
-    book.viewport = { start, end };
-    await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id,
-      { visibleRanges: { ranges: [book.viewport] } });
+    const editor = editors.named(book, view);
+    if (editor.viewport?.start === start && editor.viewport?.end === end) return;
+    editor.viewport = { start, end };
+    await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(editor.id,
+      { visibleRanges: { ranges: [editor.viewport] } });
     await syncCells(book);
     status.sync(book);
   }
 
-  /** The keys of the cells on the screen that show their text. */
+  /** The keys of the cells on the screen that show their text in an editor. */
   function shownCells(id) {
-    const book = books.get(id);
+    const book = bookOf(books, id);
     if (!book?.attached || book.closed) return [];
-    const { start, end = 0 } = book.viewport ?? {}, box = boxOf(book);
+    const { start, end = 0 } = editors.find(id)?.viewport ?? {}, box = boxOf(book);
     return [...book.cells.slice(start, end), ...box ? [box] : []].filter(cell => cell.cellKind === CellKind.Code)
       .map(cell => cellKey(book, cell));
   }
@@ -291,6 +300,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   function activeContext() {
+    const active = editors.active();
     if (!active || active.closed || !active.attached) return;
     const { id, uri, viewType, dirty, selections, input } = active;
     const cells = cellsAbove(active), hasBox = !!boxOf(active);
@@ -309,42 +319,6 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       notebookInterruptibleKernel: !!kernel?.supportsInterrupt, kernelHasVariableProvider: !!kernel?.hasVariableProvider,
       ...cellContext(active, cell, !!cell),
     } };
-  }
-
-  async function focus(book, editors = new Set(book ? [book.id] : [])) {
-    const change = {};
-    if (active !== book) {
-      if (active) runtime.dismiss(active);
-      active = book;
-      change.newActiveEditor = book?.id ?? null;
-      variables.activated(book);
-    }
-    if (visible.size !== editors.size || [...editors].some(id => !visible.has(id))) {
-      visible = editors;
-      change.visibleEditors = [...editors];
-    }
-    if (Object.keys(change).length) await delta(change);
-    if (change.visibleEditors) status.visibility();
-  }
-
-  // Every selected group can show a notebook. The editor in the focused
-  // group alone is active. Keep hidden editors' columns up to date too.
-  async function syncEditors({ tabs, groups, active: selected }) {
-    if (!books.size) return;
-    const editor = index => books.get(tabs[index]?.notebookId);
-    const columns = Object.create(null);
-    const next = new Set();
-    const layout = groups ?? [{ active: selected, indices: tabs.map((_, i) => i) }];
-    for (const [column, group] of layout.entries()) {
-      const shown = editor(group.active);
-      if (shown) next.add(shown.id);
-      for (const index of group.indices) {
-        const book = editor(index);
-        if (book && column !== book.column) columns[book.id] = book.column = column;
-      }
-    }
-    if (Object.keys(columns).length) await ext.ExtHostNotebookEditors.$acceptEditorViewColumns(columns);
-    await focus(editor(selected), next);
   }
 
   // Opening a document for inspection must not create or activate a tab.
@@ -448,22 +422,21 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   async function register({ uri, path, provided = false, serializer, viewType, data, saved, base, cell, copy, dirty = false, input, scratch, name, draft, restored }) {
     const book = {
-      id: randomUUID(), uri, path, provided, serializer, viewType, saved, base, draft, renderers: new Map(), retired: new Map(), looks: new Map(), picks: new Map(),
+      id: randomUUID(), uri, path, provided, serializer, viewType, saved, base, draft, renderers: new Map(), retired: new Map(), picks: new Map(),
       versionId: 1, revision: 0, cellRevision: 0, dirty, lasting: dirty, metadata: data.metadata, nextHandle: data.cells.length,
       cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })), input, name,
     };
     if (scratch) makeScratch(book);
-    const { id, cells, metadata, versionId } = book;
+    const { cells, metadata, versionId } = book;
     const index = Math.max(0, Math.min(cell ?? 0, cells.length - 1));
     const ranges = selection(book, copy?.selections);
-    book.selections = ranges.length ? ranges : single(book, index);
+    firstEditor(book, ranges.length ? ranges : single(book, index));
     const models = cells.map(c => toModel(book, c));
     await delta({
       addedDocuments: [{ uri, versionId, viewType, metadata: dirty ? {} : metadata, cells: dirty ? [] : models }],
-      addedEditors: [{ id, documentUri: uri, viewType,
-        selections: book.selections, visibleRanges: [{ start: 0, end: cells.length }] }],
+      addedEditors: describeEditors(book),
     });
-    books.set(id, book);
+    books.set(book.id, book);
     if (dirty) {
       // Code OSS creates the empty model first. The caller's NotebookData
       // then arrives as a dirty reset, observable by change listeners.
@@ -517,10 +490,10 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     const address = drafts.addressAt(path), kept = !address && await interactive.keptAt(path);
     const book = address ? await resolveDocument(URI.parse(address)) : kept ? await interactive.recall(kept) : await document(path, cell);
     const requested = selection(book, selections);
-    if (requested.length || cell != null) {
+    if (!book.attached && (requested.length || cell != null)) {
       await acceptSelections(book, requested.length ? requested : single(book, cell));
     }
-    send(display(book, { reopen, page, cell, selections: book.selections }));
+    send(display(book, { reopen, page, cell, selections: book.attached ? requested : book.selections }));
   }
 
   function single(book, index) {
@@ -528,11 +501,12 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     return [{ start, end: Math.min(start + 1, book.cells.length) }];
   }
 
-  async function acceptSelections(book, selections) {
-    if (!selections.length || (book.selections.length === selections.length &&
-      selections.every(({ start, end }, i) => start === book.selections[i].start && end === book.selections[i].end))) return;
-    book.selections = selections;
-    await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(book.id, { selections: { selections } });
+  async function acceptSelections(book, selections, editor = book.front) {
+    const old = editor.selections;
+    if (!selections.length || (old.length === selections.length &&
+      selections.every(({ start, end }, i) => start === old[i].start && end === old[i].end))) return;
+    editor.selections = selections;
+    await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(editor.id, { selections: { selections } });
     menusChanged();
   }
 
@@ -547,7 +521,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     const book = await resolveDocument(uri);
     if (viewType === REPL && !book.attached) await interactive.asRepl(book, options.label);
     const selections = selection(book, options.selections);
-    await acceptSelections(book, selections);
+    if (!book.attached) await acceptSelections(book, selections);
     // Native sends a tab snapshot before acknowledgement. Wait for it to
     // populate the actual column, including Beside and reused editors.
     const attached = book.attached;
@@ -560,7 +534,9 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       if (!attached) book.attached = false;
       throw new Error('Could not show notebook editor');
     }
-    return book.id;
+    const editor = editors.named(book, result.value?.view);
+    await acceptSelections(book, selections, editor);
+    return editor.id;
   }
 
   /** The commands that open something give their options alone or with the column. */
@@ -836,39 +812,35 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     values.clear(book);
     failures.changed(book);
     status.sync(book);
-    const next = new Set(visible);
-    next.delete(book.id);
-    await focus(active === book ? undefined : active, next);
+    await editors.hide(book);
     if (book.kernel != null) await controllers.$acceptNotebookAssociation(book.kernel, book.uri, false);
     for (const [key, value] of executions) if (value.book === book) executions.delete(key);
     books.delete(book.id);
     comparisons.touched(book);
     await syncCells(book);
     await interactive.closed(book);
-    await delta({ removedEditors: [book.id], removedDocuments: [book.uri] });
+    await delta({ removedEditors: [...book.editors.keys()], removedDocuments: [book.uri] });
   }
 
   /** The file has another name. The cells stay, with all that Undo can take back. */
   async function move(book, uri) {
-    const { id, viewType, kernel } = book, old = book.uri, was = { active, visible };
+    const { viewType, kernel } = book, old = book.uri;
     values.clear(book);
     book.uri = uri;
     if (book.path) book.path = uri.fsPath;
     forgetKeys(book);
-    const others = new Set(visible);
-    others.delete(id);
-    await focus(active === book ? undefined : active, others);
+    const back = await editors.hide(book);
     if (kernel != null) await controllers.$acceptNotebookAssociation(kernel, old, false);
-    await delta({ removedEditors: [id], removedDocuments: [old] });
-    const { versionId, metadata, cells, selections, dirty } = book;
+    await delta({ removedEditors: [...book.editors.keys()], removedDocuments: [old] });
+    const { versionId, metadata, cells, dirty } = book;
     await delta({
       addedDocuments: [{ uri, versionId, viewType, metadata, cells: cells.map(cell => toModel(book, cell)) }],
-      addedEditors: [{ id, documentUri: uri, viewType, selections, visibleRanges: [book.viewport ?? { start: 0, end: cells.length }] }],
+      addedEditors: describeEditors(book),
     });
     if (dirty) await documents.$acceptDirtyStateChanged(uri, true);
     if (kernel != null) await controllers.$acceptNotebookAssociation(kernel, uri, true);
     await syncCells(book);
-    await focus(was.active, was.visible);
+    await back();
     status.sync(book, true);
     comparisons.touched(book);
     menusChanged();
@@ -883,7 +855,10 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   providers.follow(books, {
     moved: startMove,
     // What is not saved stays, and saving makes the file again.
-    gone: book => { if (book.attached && !book.dirty) closeTab('notebook:' + book.id).catch(report); },
+    gone(book) {
+      if (!book.attached || book.dirty) return;
+      for (const view of [...book.editors.keys()]) closeTab('notebook:' + view).catch(report);
+    },
   });
 
   function saveTarget(book) {
@@ -1028,9 +1003,9 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     commands: new Map([...runtime.commands, ['_interactive.open', interactive.reveal],
       ['_executeDataToNotebook', async (type, bytes) => api.$dataToNotebook((await serializerFor(type)).handle, bytes, token)],
       ['_executeNotebookToData', async (type, data) => api.$notebookToData((await serializerFor(type)).handle, data, token)],
-      ['notebook.openVariablesView', () => variables.isKnown() ? execute('workbench.notebook.variables.focus', []) : runtime.variables(active)],
-      ['notebook.clearAllInlineValues', () => { if (active) values.clear(active); }]]),
-    ...cellCommands({ active: () => active, byUri, run, cancel, show, notify, request }),
+      ['notebook.openVariablesView', () => variables.isKnown() ? execute('workbench.notebook.variables.focus', []) : runtime.variables(editors.active())],
+      ['notebook.clearAllInlineValues', () => { if (editors.active()) values.clear(editors.active()); }]]),
+    ...cellCommands({ active: editors.active, byUri, run, cancel, show, notify, request }),
     /** Do something and wait for the cells that it starts. */
     async withRuns(act) {
       const before = new Set(runs);
@@ -1112,7 +1087,9 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         case 'output': return dispatch(outputAction(book, event));
         case 'select':
           return acceptSelections(book, Array.isArray(event.selections)
-            ? selection(book, event.selections) : single(book, event.index ?? 0));
+            ? selection(book, event.selections) : single(book, event.index ?? 0), editors.named(book, event.view));
+        case 'editor': return editors.opened(book, event);
+        case 'editorGone': return editors.left(book, event.view);
         case 'text': return (event.handle === book.input?.handle ? interactive.edit : edit)(book, event);
         case 'clean': return !book.lasting && !book.saving && book.revision === event.revision && cleaned(book);
         case 'selectKernel': return dispatch(runtime.select(book));
@@ -1176,22 +1153,22 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       MainThreadNotebookEditors: {
         $tryShowNotebookDocument: show,
         async $trySetSelections(id, ranges) {
-          const book = books.get(id);
-          if (!book?.attached) return;
+          const book = bookOf(books, id), editor = editors.find(id);
+          if (!editor || !book.attached) return;
           const selections = selection(book, ranges);
           if (!selections.length) return;
-          notify(book, 'position', { cell: selections[0].start, select: true, selections });
+          notify(book, 'position', { view: id, cell: selections[0].start, select: true, selections });
           // Assignment changes the local API before this call. A clamped
           // selection still needs an acknowledgement when it equals the old one.
-          book.selections = selections;
+          editor.selections = selections;
           menusChanged();
           await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(id, { selections: { selections } });
         },
         $tryRevealRange(id, range) {
-          const book = books.get(id);
+          const book = bookOf(books, id);
           if (!book?.attached) return;
           const [target] = selection(book, [range]);
-          if (target) notify(book, 'position', { cell: target.start, select: false });
+          if (target) notify(book, 'position', { view: id, cell: target.start, select: false });
         },
       },
       MainThreadNotebookKernels: {

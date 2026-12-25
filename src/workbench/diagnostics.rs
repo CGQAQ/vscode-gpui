@@ -52,7 +52,9 @@ impl Workbench {
         let mut texts = Vec::new();
         for (ix, tab) in self.tabs.iter().enumerate() {
             match tab {
-                Tab::Notebook(book) => texts.extend(book.texts().map(|doc| (&doc.editor, doc))),
+                Tab::Notebook(book) | Tab::Twin(book) => {
+                    texts.extend(book.texts().map(|doc| (&doc.editor, doc)));
+                }
                 Tab::Virtual(doc) if doc.page.is_some() => {
                     texts.extend(tab.texts().map(|doc| (&doc.editor, doc)));
                 }
