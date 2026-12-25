@@ -1,5 +1,6 @@
 //! How a breakpoint looks, and the source that it belongs to.
 use super::*;
+use host::debug::InstructionBreakpoint;
 
 pub(super) const LOG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 0L16 8 8 16 0 8Z"/></svg>"#;
 pub(super) const CONDITIONAL: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1ZM5 5v6l6-3Z"/></svg>"#;
@@ -9,7 +10,7 @@ pub(super) const OUTLINE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" vi
 
 impl Breakpoint {
     pub(in crate::workbench) fn mark(&self, is_inactive: bool) -> (&'static str, Tone) {
-        let tone = Tone::of(self.enabled && !is_inactive, self.verified);
+        let tone = Tone::of(self.enabled && !is_inactive, self.works());
         if tone == Tone::On && self.pending {
             return ("debug/outline.svg", tone);
         }
@@ -87,47 +88,151 @@ impl SourceBinding {
         glyph(self.marker())
     }
 
-    pub(in crate::workbench) fn summary(&self) -> String {
-        summary(
-            &self.message,
-            &self.condition,
-            &self.hit_condition,
-            &self.log_message,
-        )
+    pub(in crate::workbench) fn words(&self) -> Words<'_> {
+        Words {
+            enabled: self.enabled,
+            works: self.verified,
+            note: self.message.as_deref(),
+            condition: self.condition.as_deref(),
+            hits: self.hit_condition.as_deref(),
+            log: self.log_message.as_deref(),
+            ..Words::default()
+        }
+    }
+}
+
+impl Breakpoint {
+    pub(in crate::workbench) fn words(&self) -> Words<'_> {
+        Words {
+            works: self.works(),
+            note: self.note(),
+            ..self.binding.words()
+        }
     }
 }
 
 impl FunctionBreakpoint {
-    pub(in crate::workbench) fn summary(&self) -> String {
-        summary(
-            &self.message,
-            &self.condition,
-            &self.hit_condition,
-            &self.log_message,
-        )
+    pub(in crate::workbench) fn words(&self) -> Words<'_> {
+        Words {
+            kind: Kind::Function,
+            enabled: self.enabled,
+            works: self.verified,
+            note: self.message.as_deref(),
+            condition: self.condition.as_deref(),
+            hits: self.hit_condition.as_deref(),
+            log: self.log_message.as_deref(),
+            after: None,
+        }
     }
 }
 
-pub(super) fn summary(
-    message: &Option<String>,
-    condition: &Option<String>,
-    hit_condition: &Option<String>,
-    log_message: &Option<String>,
-) -> String {
-    let mut entries = vec![];
-    if let Some(message) = message {
-        entries.push(message.to_owned());
+impl DataBreakpoint {
+    pub(in crate::workbench) fn words(&self) -> Words<'_> {
+        Words {
+            kind: Kind::Data,
+            enabled: self.enabled,
+            works: self.verified,
+            note: self.message.as_deref(),
+            condition: self.condition.as_deref(),
+            hits: self.hit_condition.as_deref(),
+            ..Words::default()
+        }
     }
-    if let Some(value) = condition {
-        entries.push(format!("Condition: {value}"));
+}
+
+impl InstructionBreakpoint {
+    pub(in crate::workbench) fn words(&self) -> Words<'_> {
+        Words {
+            kind: Kind::Instruction(&self.address),
+            enabled: self.enabled,
+            works: self.verified,
+            note: self.message.as_deref(),
+            ..Words::default()
+        }
     }
-    if let Some(value) = hit_condition {
-        entries.push(format!("Hit count: {value}"));
+}
+
+#[derive(Clone, Copy, Default)]
+pub(in crate::workbench) enum Kind<'a> {
+    #[default]
+    Source,
+    Function,
+    Data,
+    Instruction(&'a str),
+}
+
+/// What the rows and tips say about a breakpoint.
+#[derive(Clone, Default)]
+pub(in crate::workbench) struct Words<'a> {
+    pub kind: Kind<'a>,
+    pub enabled: bool,
+    pub works: Option<bool>,
+    pub note: Option<&'a str>,
+    pub condition: Option<&'a str>,
+    pub hits: Option<&'a str>,
+    pub log: Option<&'a str>,
+    /// The breakpoint that has to be hit first.
+    pub after: Option<String>,
+}
+
+impl Words<'_> {
+    fn conditions(&self) -> Vec<String> {
+        let line =
+            |title: &str, value: Option<&str>| value.map(|value| format!("{title}: {value}"));
+        [
+            line("Log Message", self.log),
+            line("Condition", self.condition),
+            line("Hit Count", self.hits),
+            line("Hit after breakpoint", self.after.as_deref()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
-    if let Some(value) = log_message {
-        entries.push(format!("Log: {value}"));
+
+    /// The small line of a row.
+    pub fn summary(&self) -> String {
+        let note = self.note.map(str::to_owned);
+        let mut all: Vec<_> = note.into_iter().chain(self.conditions()).collect();
+        all.dedup();
+        all.join(" | ")
     }
-    entries.join(" · ")
+
+    /// The tip, as in Code - OSS. One without anything special has its place.
+    pub fn tip(&self, is_inactive: bool, place: &str) -> String {
+        let name = if self.log.is_some() {
+            "Logpoint"
+        } else {
+            "Breakpoint"
+        };
+        if !self.enabled || is_inactive {
+            return format!("Disabled {name}");
+        }
+        if self.works == Some(false) {
+            return self
+                .note
+                .map_or_else(|| format!("Unverified {name}"), str::to_owned);
+        }
+        let first = match self.kind {
+            Kind::Source => None,
+            Kind::Function => Some("Function Breakpoint".to_owned()),
+            Kind::Data => Some("Data Breakpoint".to_owned()),
+            Kind::Instruction(address) => {
+                Some(format!("Instruction breakpoint at address {address}"))
+            }
+        };
+        let mut lines: Vec<_> = match self.kind {
+            Kind::Source => vec![],
+            _ => self.note.map(str::to_owned).or(first).into_iter().collect(),
+        };
+        lines.extend(self.conditions());
+        match (self.kind, self.note) {
+            (Kind::Source, Some(note)) if lines.is_empty() => note.to_owned(),
+            (Kind::Source, Some(note)) => format!("{}, {note}", lines.join("\n")),
+            _ if lines.is_empty() => place.to_owned(),
+            _ => lines.join("\n"),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

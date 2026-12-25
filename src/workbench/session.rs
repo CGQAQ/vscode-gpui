@@ -255,6 +255,8 @@ struct Snapshot {
     #[serde(default)]
     watches: Vec<String>,
     #[serde(default)]
+    breakpoints: Vec<host::debug::Breakpoint>,
+    #[serde(default)]
     function_breakpoints: Vec<host::debug::FunctionBreakpoint>,
     #[serde(default)]
     data_breakpoints: Vec<host::debug::DataBreakpoint>,
@@ -729,6 +731,7 @@ impl Workbench {
             closed_editors: self.closed_editors.snapshot(),
             recent_files: self.quick.opened.files(),
             suggestions: self.completion.memory.clone(),
+            breakpoints: self.debug.points.clone(),
             function_breakpoints: self.debug.functions.clone(),
             data_breakpoints: self.debug.persisted_data(),
             exception_settings: self.debug.exception_settings.clone(),
@@ -863,6 +866,7 @@ impl Workbench {
         }
         self.wrap = state.wrap;
         self.debug.restore_watches(state.watches);
+        self.debug.restore_points(state.breakpoints);
         self.debug.restore_functions(state.function_breakpoints);
         self.debug.restore_data(state.data_breakpoints);
         self.debug.exception_settings = state.exception_settings;
@@ -1448,6 +1452,16 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
                 condition: Some("TypeError".into()),
                 mode: None,
             });
+        app.debug.points.push(host::debug::Breakpoint {
+            id: "line".into(),
+            path: "/a.rs".into(),
+            binding: host::debug::SourceBinding {
+                line: 7,
+                verified: Some(true),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
         app.debug.functions.push(host::debug::FunctionBreakpoint {
             id: "saved".into(),
             function_name: "print".into(),
@@ -1531,6 +1545,8 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             Some("TypeError")
         );
         assert!(app.debug.exceptions.is_empty());
+        assert_eq!(app.debug.points[0].line, 7);
+        assert_eq!(app.debug.points[0].verified, None);
         assert_eq!(app.debug.functions[0].function_name, "print");
         assert_eq!(app.debug.functions[0].hit_condition.as_deref(), Some("2"));
         assert_eq!(app.debug.functions[0].verified, None);
@@ -1987,6 +2003,7 @@ mod tests {
             split: 0.6,
             stacked: false,
             watches: vec![],
+            breakpoints: vec![],
             function_breakpoints: vec![],
             data_breakpoints: vec![],
             exception_settings: vec![],

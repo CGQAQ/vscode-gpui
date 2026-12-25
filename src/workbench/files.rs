@@ -949,6 +949,7 @@ impl Workbench {
         let editor = doc.editor.entity_id();
         self.colors_edited(editor, &edits);
         self.folds_edited(editor, &edits);
+        self.move_points(ix, &old, &edits, cx);
         self.publish_change(ix, &spans, window, cx);
         self.decorations_edited(ix, &edits, cx);
         self.tests_edited(ix, &edits, cx);
@@ -1240,6 +1241,7 @@ impl Workbench {
         if renamed && self.host.is_none() {
             self.start_script_host(window, cx);
         }
+        self.sync_debug_markers(cx);
         self.sync_diagnostics(cx);
         self.title(window);
         self.refresh_git(cx);

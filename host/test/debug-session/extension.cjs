@@ -18,9 +18,9 @@ function adapter({ configuration, name }) {
       const respond = body => send({ type: 'response', request_seq: message.seq, command, success: true, body });
       if (['disconnect', 'restart', 'terminateThreads', 'launch', 'attach', 'setBreakpoints'].includes(command)) {
         const { restart, terminateDebuggee, suspendDebuggee, threadIds, arguments: again, breakpoints } = args;
-        const lines = breakpoints?.map(bp => bp.line);
+        const lines = args.lines ?? breakpoints?.map(bp => bp.line);
         seen.push([name + ' ' + command, { restart, terminateDebuggee, suspendDebuggee, threadIds,
-          value: again?.value ?? args.value, lines }]);
+          value: again?.value ?? args.value, lines, modified: args.sourceModified || undefined }]);
       }
       switch (command) {
         case 'initialize':
@@ -39,7 +39,7 @@ function adapter({ configuration, name }) {
         case 'stackTrace':
           return respond({ stackFrames: [{ id: 1, name: 'main', line: 1, column: 1, source: { path: configuration.program } }] });
         case 'scopes': return respond({ scopes: [] });
-        case 'setBreakpoints': return respond({ breakpoints: args.breakpoints.map((bp, id) => ({ id, verified: true, ...bp })) });
+        case 'setBreakpoints': return respond({ breakpoints: args.breakpoints.map((bp, id) => ({ id, verified: true, ...bp, ...configuration.moves?.[bp.line] })) });
         case 'restart':
           respond({});
           return stop(1);

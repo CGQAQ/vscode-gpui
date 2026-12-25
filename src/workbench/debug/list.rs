@@ -118,9 +118,9 @@ impl Debugger {
             .map(|point| Row::Exception(point.filter.clone()))
             .chain(functions.map(|point| Row::Function(point.id.clone())))
             .chain(data.map(|point| Row::Data(point.id.clone())))
-            .chain(instructions.map(|point| Row::Instruction(point.id.clone())))
             .chain(generated.map(|point| Row::Generated(point.id.clone())))
             .chain(self.file_rows())
+            .chain(instructions.map(|point| Row::Instruction(point.id.clone())))
             .collect()
     }
 }

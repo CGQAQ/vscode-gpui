@@ -7,6 +7,17 @@ use std::{
     sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
+static NEXT: AtomicU64 = AtomicU64::new(1);
+const PREFIX: &str = "native-point-";
+
+/// Another breakpoint has this ID from now on.
+pub(super) fn know(id: &str) {
+    let number = id.strip_prefix(PREFIX).and_then(|n| n.parse::<u64>().ok());
+    if let Some(number) = number.filter(|n| *n < u64::MAX) {
+        NEXT.fetch_max(number + 1, Relaxed);
+    }
+}
+
 /// Names count every kind of breakpoint, not only the ones of files.
 #[derive(Debug, Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,18 +65,15 @@ impl Change {
 
 impl Breakpoint {
     pub(super) fn new(path: PathBuf, line: usize) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
-            id: format!("native-point-{}", NEXT.fetch_add(1, Relaxed)),
+            id: format!("{PREFIX}{}", NEXT.fetch_add(1, Relaxed)),
             path,
-            column: None,
-            triggered_by: None,
-            pending: false,
             binding: SourceBinding {
                 line,
                 enabled: true,
                 ..Default::default()
             },
+            ..Self::default()
         }
     }
 
@@ -241,14 +249,18 @@ impl Debugger {
                 point.enabled = enabled;
             }
         }
+        self.sort_points();
+    }
+
+    pub(super) fn sort_points(&mut self) {
         self.points.sort_by(order);
     }
 
     /// The host has all breakpoints, but not in the order of the list.
-    pub(super) fn receive_points(&mut self, mut points: Vec<Breakpoint>) {
-        points.sort_by(order);
+    pub(super) fn receive_points(&mut self, points: Vec<Breakpoint>) {
         self.texts.take();
         self.points = points;
+        self.sort_points();
     }
 
     /// The breakpoint after or before a line, in this file and then in the

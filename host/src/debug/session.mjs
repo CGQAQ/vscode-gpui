@@ -80,23 +80,24 @@ export class Session {
   get supportsFunctions() { return !!this.#capabilities.supportsFunctionBreakpoints; }
   get supportsLocations() { return this.configured && !!this.#capabilities.supportsBreakpointLocationsRequest; }
 
+  /** Why the debugger can't have this breakpoint, in the words of VS Code. */
   unsupported(point) {
+    const kind = 'Breakpoints of this type are not supported by the debugger';
     if (point.type === 'data') {
-      if (!this.supportsData) return 'data breakpoints';
-      if (point.logMessage || point.mode) return 'data breakpoint modes or logpoints';
+      if (!this.supportsData) return 'Data breakpoints not supported by this debug type';
+      if (point.logMessage || point.mode) return kind;
     }
-    if (point.type === 'instruction' && !this.supportsInstructions) return 'instruction breakpoints';
+    if (point.type === 'instruction' && !this.supportsInstructions) return 'Instruction breakpoints not supported by this debug type';
     if (point.type === 'function') {
-      if (!this.supportsFunctions) return 'function breakpoints';
+      if (!this.supportsFunctions) return 'Function breakpoints not supported by this debug type';
       // DAP FunctionBreakpoint has no logMessage or mode. Never turn such
       // an extension breakpoint into an unconditional stop.
-      if (point.logMessage) return 'function logpoints';
-      if (point.mode) return 'function breakpoint modes';
-      if (!point.functionName?.trim()) return 'empty function names';
+      if (point.logMessage || point.mode) return kind;
+      if (!point.functionName?.trim()) return 'This breakpoint has no function';
     }
-    if (point.condition && !this.#capabilities.supportsConditionalBreakpoints) return 'conditional breakpoints';
-    if (point.hitCondition && !this.#capabilities.supportsHitConditionalBreakpoints) return 'hit counts';
-    if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
+    if (point.condition && !this.#capabilities.supportsConditionalBreakpoints) return kind;
+    if (point.hitCondition && !this.#capabilities.supportsHitConditionalBreakpoints) return kind;
+    if (point.logMessage && !this.#capabilities.supportsLogPoints) return kind;
   }
 
   constructor({ api, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {

@@ -8,3 +8,20 @@ export function isHit(bp, result, ids, frame) {
   return line >= frame.line && line <= (frame.endLine ?? frame.line)
     && (!column || (column >= frame.column && column <= (frame.endColumn ?? frame.column)));
 }
+
+/**
+ * What the sessions say about one breakpoint. The places that they agree on count more than a program that
+ * can't stop there. If the places differ, the breakpoint stays where it was set.
+ */
+export function merged(results) {
+  const set = results.filter(result => result.verified);
+  if (!set.length) return results[0];
+  const places = new Set(set.map(({ line, column }) => line + ':' + column));
+  return places.size === 1 ? set[0] : undefined;
+}
+
+/** Where a debugger has set a breakpoint. */
+export function boundPlace(result, column) {
+  if (!result?.verified || !(result.line > 0)) return;
+  return { line: result.line, column: result.column > 0 ? result.column : column };
+}

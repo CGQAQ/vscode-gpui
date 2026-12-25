@@ -1053,7 +1053,7 @@ impl Workbench {
         let summary = point
             .message
             .clone()
-            .or_else(|| failed.then(|| "Unverified exception breakpoint".to_owned()))
+            .or_else(|| failed.then(|| "Unverified Exception Breakpoint".to_owned()))
             .or_else(|| point.condition.clone());
         let help = match &summary {
             Some(detail) => format!("{help}\n{detail}"),
@@ -1132,10 +1132,8 @@ impl Workbench {
             (true, Some(false)) => (&*UNVERIFIED, Tone::Unverified.color(cx)),
             _ => (&*FUNCTION, Tone::On.color(cx)),
         };
-        let summary = point.summary();
-        let help = format!("Function: {}\n{summary}", point.function_name)
-            .trim_end()
-            .to_owned();
+        let words = point.words();
+        let (summary, help) = (words.summary(), words.tip(is_inactive, ""));
         let menu_id = point.id.clone();
         let edit = FunctionEdit::at(&point.id, FunctionField::FunctionName);
         let toggle = FunctionEdit::at(&point.id, FunctionField::Enabled);
@@ -1234,10 +1232,7 @@ impl Workbench {
             _ => (&*DATA, Tone::On.color(cx)),
         };
         let summary = point.summary();
-        let help = format!(
-            "Data breakpoint · {} · {}\n{summary}",
-            point.debug_type, point.label
-        );
+        let help = point.words().tip(is_inactive, "");
         let menu_id = point.id.clone();
         let has_address = point.address.is_some();
         let toggle = DataEdit::at(&point.id, DataField::Enabled);

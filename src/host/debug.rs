@@ -1,24 +1,69 @@
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 // DAP source locations are one-based. Convert only at the native editor boundary.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct Spot {
+    pub line: usize,
+    pub column: Option<usize>,
+}
+
+/// It is kept and sent with the place that the user has chosen.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Breakpoint {
     #[serde(default)]
     pub id: String,
     pub path: PathBuf,
     /// A place on the line in UTF-16 code units. The whole line has none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column: Option<usize>,
     /// Another breakpoint that has to be hit first.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triggered_by: Option<String>,
     /// The other breakpoint was not hit yet in this run.
-    #[serde(default, skip_serializing)]
+    #[serde(default)]
     pub pending: bool,
+    /// Where the debugger has set it.
+    pub bound: Option<Spot>,
+    /// Where the user has set it, if it is shown at another place.
+    #[serde(skip)]
+    pub asked: Option<Spot>,
+    /// The file has changes that the debugger doesn't know.
+    #[serde(skip)]
+    pub is_stale: bool,
     #[serde(flatten)]
     pub binding: SourceBinding,
+}
+
+impl Serialize for Breakpoint {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Row<'a> {
+            id: &'a str,
+            path: &'a Path,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            column: Option<usize>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            triggered_by: Option<&'a str>,
+            #[serde(flatten)]
+            binding: SourceBinding,
+        }
+        let (line, column) = match self.asked {
+            Some(spot) => (spot.line, spot.column),
+            None => (self.binding.line, self.column),
+        };
+        Row {
+            id: &self.id,
+            path: &self.path,
+            column,
+            triggered_by: self.triggered_by.as_deref(),
+            binding: SourceBinding {
+                line,
+                ..self.binding.clone()
+            },
+        }
+        .serialize(serializer)
+    }
 }
 
 impl std::ops::Deref for Breakpoint {
@@ -47,7 +92,7 @@ pub struct GeneratedBreakpoint {
     pub binding: SourceBinding,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceBinding {
     pub line: usize,

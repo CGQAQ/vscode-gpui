@@ -8,15 +8,13 @@ impl DataBreakpoint {
         let access = match self.access_type {
             Some(AccessType::Read) => "Read",
             Some(AccessType::Write) => "Write",
-            Some(AccessType::ReadWrite) => "Read or write",
-            None => "Access",
+            Some(AccessType::ReadWrite) => "Access",
+            None => "",
         };
-        let extra = points::summary(&self.message, &self.condition, &self.hit_condition, &None);
-        if extra.is_empty() {
-            access.into()
-        } else {
-            format!("{access} · {extra}")
-        }
+        let extra = self.words().summary();
+        let parts = [access, &extra];
+        let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+        parts.join(" | ")
     }
 }
 

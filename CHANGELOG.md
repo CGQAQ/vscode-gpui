@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.658.0
+
+Breakpoints stay with their line when you add or delete lines above it, also with Undo and when another program changes the file. They are there again when you open the folder the next time, with their conditions and messages.
+
+While a program runs, a breakpoint is on the line where the debugger has set it. If the file has changed since the program started, the breakpoint says so, and saving the file sends the new places to the debugger.
+
+**Breakpoints** in Run and Debug shows the folder of a file beside its name.
+
 ## 0.657.0
 
 Links, words and suggestions of the terminal were compared with VS Code's own code, with more than 150,000 examples.

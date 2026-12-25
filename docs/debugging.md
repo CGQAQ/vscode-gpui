@@ -29,6 +29,10 @@ Click to the left of a line number, or press **F9** for the line of the cursor. 
 
 A breakpoint with a condition or a message asks before it goes, so that you can turn it off instead.
 
+A breakpoint stays with its line while you edit the file, and it is there again when you open the folder the next time.
+
+While a program runs, the breakpoint is on the line where the debugger can stop. If you change the file, the breakpoint is shown as unverified, because the program still has the old text. Save the file and restart the program to use it again.
+
 Breakpoints need a language that has a debugger. Set `debug.allowBreakpointsEverywhere` to `true` to set them in any other file too. Settings files and logs never have breakpoints.
 
 ### Stop only when it matters

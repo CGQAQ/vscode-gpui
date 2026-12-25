@@ -60,8 +60,10 @@ test('independent stdio adapters share frame IDs but keep stacks, control, verif
   action('next', { sessionId: front.id });
   await until('state', u => u.reason === 'step');
   await value(2);
+  // The other program can't stop there. One that can is enough.
   action('focus', { id: back.id });
-  await until('points', u => u.points[0].verified === false);
+  const { points } = await until('points');
+  assert.equal(points[0].verified, true);
   const stack = await until('stack');
   assert.ok(stack.context.startsWith(back.id + ':'));
   assert.equal(stack.frames[0].path, join(p.root, 'Back.counter'));
@@ -74,7 +76,6 @@ test('independent stdio adapters share frame IDs but keep stacks, control, verif
   h.command('counter.inspect');
   assert.deepEqual(await h.message(), { name: 'Back', frame: 7, value: 12, breakpoints: 1 });
   action('stop');
-  await until('points', u => u.points[0].verified === true);
   await until('state', u => u.name === 'Front' && u.status === 'paused');
   await value(2);
   action('continue');
@@ -97,13 +98,14 @@ test('parallel inline launch, capability changes and adapter breakpoint IDs stay
   assert.equal(first.active, true);
   assert.deepEqual(first.protocol, { id: 0, verified: true });
   assert.deepEqual(second.requests, []);
-  assert.match(second.protocol.message, /function breakpoints/);
+  assert.match(second.protocol.message, /^Function breakpoints not supported/);
   action('focus', { id: back.id });
   await until('state', u => u.name === 'Back');
   h.command('inline.enableFunctions');
   await until('points', u => u.functions[0]?.verified);
   h.command('inline.unbindFunction');
-  await until('points', u => u.functions[0]?.message === 'Symbol unloaded');
+  // The other program still has it.
+  await until('points', u => u.functions[0]?.verified && !u.functions[0].message);
   [second, first] = await inspect();
   assert.equal(first.protocol.verified, true);
   assert.equal(second.protocol.verified, false);

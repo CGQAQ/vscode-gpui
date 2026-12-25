@@ -1,6 +1,6 @@
 //! The breakpoints in Run and Debug.
 use super::*;
-use crate::workbench::debug::{glyph, list, list::Row, memory_range, tree};
+use crate::workbench::debug::{Words, glyph, list, list::Row, memory_range, tree};
 use gpui::ClickEvent;
 use view_locations::Builtin;
 
@@ -188,25 +188,19 @@ impl Workbench {
             let name = spoken_point(&point.label, "", point.enabled);
             list = add(list, row, name, bar.close(inner, cx), cx);
         }
-        for point in &self.debug.instructions {
-            let row = Row::Instruction(point.id.clone());
-            let bar = buttons(&row);
-            let inner = self.instruction_point(point, cx);
-            let place = format!("Instruction at {}", point.address);
-            let more = point.message.as_deref().unwrap_or_default();
-            let name = spoken_point(&place, more, point.enabled);
-            list = add(list, row, name, bar.close(inner, cx), cx);
-        }
         for point in &self.debug.generated {
             let row = Row::Generated(point.id.clone());
-            let mut summary = point.binding.summary();
-            if point.requested != point.binding.line {
+            let binding = &point.binding;
+            let words = binding.words();
+            let mut summary = words.summary();
+            if point.requested != binding.line {
                 if !summary.is_empty() {
-                    summary.push_str(" · ");
+                    summary.push_str(" | ");
                 }
                 summary.push_str(&format!("Requested line {}", point.requested));
             }
-            let binding = &point.binding;
+            let source = format!("Debug source · {}:{}", point.title, binding.line);
+            let tip = words.tip(self.debug.is_inactive, &source);
             let place = format!("{}, line {}", point.title, binding.line);
             let name = spoken_point(&place, &summary, binding.enabled);
             let tone = binding.tone(self.debug.is_inactive);
@@ -214,13 +208,12 @@ impl Workbench {
             let inner = self.source_row(
                 &row,
                 (binding.glyph(), tone, binding.enabled),
-                point.title.clone(),
+                (point.title.clone(), String::new()),
                 badge(
                     self.debug.mode_label(binding.mode.as_deref()),
                     binding.line.to_string(),
                 ),
-                summary,
-                format!("Debug source · {}:{}", point.title, binding.line),
+                [summary, tip],
                 cx,
             );
             list = add(list, row, name, bar.close(inner, cx), cx);
@@ -241,35 +234,34 @@ impl Workbench {
                 continue;
             };
             let (marker, tone) = point.mark(self.debug.is_inactive);
-            let title = match self.debug.is_tree {
-                true => self.point_text(point, cx),
-                false => name(&point.path),
-            };
-            let mut summary = point.summary();
-            if let Some(other) = point
-                .triggered_by
-                .as_deref()
-                .and_then(|id| self.debug.point(id))
-            {
-                if !summary.is_empty() {
-                    summary.push_str(" · ");
+            let relative = |path: &Path| self.workspace.project.relative(path);
+            // The row above has the name of the file.
+            let (title, folder) = match self.debug.is_tree {
+                true => (self.point_text(point, cx), String::new()),
+                false => {
+                    let folder = relative(&point.path);
+                    let folder = folder.parent().unwrap_or(Path::new(""));
+                    (name(&point.path), folder.display().to_string())
                 }
-                summary.push_str(&format!("After {}:{}", name(&other.path), other.line));
-            }
+            };
+            let other = point.triggered_by.as_deref();
+            let other = other.and_then(|id| self.debug.point(id));
+            let words = Words {
+                after: other
+                    .map(|other| format!("{}: {}", relative(&other.path).display(), other.line)),
+                ..point.words()
+            };
+            let summary = words.summary();
+            let tip = words.tip(self.debug.is_inactive, &point.path.display().to_string());
             let mode = self.debug.mode_label(point.mode.as_deref());
             let place = place_words(point.line, point.column);
             let spoken = match self.debug.is_tree {
                 // The row above has the name of the file.
                 true => roles::words([&*place, &title]),
-                false => roles::words([&*title, &place]),
+                false => roles::words([&*title, &*folder, &place]),
             };
             let more = roles::words([mode.unwrap_or_default(), &summary]);
             let spoken = spoken_point(&spoken, &more, point.enabled);
-            let help = if summary.is_empty() {
-                point.path.display().to_string()
-            } else {
-                format!("{}\n{summary}", point.path.display())
-            };
             let is_tree = self.debug.is_tree;
             let place = match point.column {
                 Some(column) => format!("{}:{column}", point.line),
@@ -280,14 +272,22 @@ impl Workbench {
             let inner = self.source_row(
                 &row,
                 (glyph(marker), tone, point.enabled),
-                title,
+                (title, folder),
                 place,
-                summary,
-                help,
+                [summary, tip],
                 cx,
             );
             let inner = inner.when(is_tree, |s| s.pl(px(20. + self.indent_of(1))));
             list = add(list, row, spoken, bar.close(inner, cx), cx);
+        }
+        for point in &self.debug.instructions {
+            let row = Row::Instruction(point.id.clone());
+            let bar = buttons(&row);
+            let inner = self.instruction_point(point, cx);
+            let place = format!("Instruction at {}", point.address);
+            let more = point.message.as_deref().unwrap_or_default();
+            let name = spoken_point(&place, more, point.enabled);
+            list = add(list, row, name, bar.close(inner, cx), cx);
         }
         list
     }
@@ -431,10 +431,9 @@ impl Workbench {
         &self,
         target: &Row,
         (glyph, tone, enabled): (&'static [u8], Tone, bool),
-        file: String,
+        (file, folder): (String, String),
         place: String,
-        summary: String,
-        help: String,
+        [summary, tip]: [String; 2],
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
@@ -447,7 +446,7 @@ impl Workbench {
             .px(px(9.))
             .cursor_pointer()
             .hover(|s| s.hovered(colors))
-            .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
             .child(
                 self.in_row(
@@ -467,7 +466,20 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .when(!enabled, |s| s.text_color(rgb(colors.dim)))
-                    .child(div().truncate().child(file))
+                    .child(row().gap(px(6.)).child(div().truncate().child(file)).when(
+                        !folder.is_empty(),
+                        |s| {
+                            s.child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(11.))
+                                    .text_color(rgb(colors.dim))
+                                    .child(folder),
+                            )
+                        },
+                    ))
                     .when(!summary.is_empty(), |s| {
                         s.child(
                             div()

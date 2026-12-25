@@ -14,6 +14,7 @@ import { exceptionFilters } from './exceptions.mjs';
 import { cursorLocation } from './cursor.mjs';
 import { breakpointModes } from './modes.mjs';
 import { debugMenus } from './menus.mjs';
+import { boundPlace, merged } from './hits.mjs';
 import { plain, sourcePoint, windowPoints } from './points.mjs';
 import { debugTerminals } from './terminals.mjs';
 import { Session } from './session.mjs';
@@ -62,7 +63,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const scripts = loadedScripts(sessions, publish);
   const files = windowPoints({
     contributions: extensions.flatMap(item => item.contributes?.breakpoints || []), debuggers: contributions, menus, breakpoints,
-    active: () => active, change, sync, group: bp => pointGroup(bp), resend: () => track(resend()), notify: notifyPoints, publish,
+    active: () => active, change, sync, group: bp => pointGroup(bp),
+    changedSource: path => track(Promise.all([...sessions.values()].map(session => sync(session, path, true)))), resend: () => track(resend()), notify: notifyPoints, publish,
   });
   const reviews = launchReviews({ pick, saveEditors, runDebugTask, dispatch, report, sessions });
   const groups = new Map();
@@ -80,12 +82,17 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const DATA = Symbol('data'), INSTRUCTIONS = Symbol('instructions');
   const pointGroup = bp => ({ data: DATA, instruction: INSTRUCTIONS })[bp.type] ?? bp.generated ?? bp.path;
 
+  function resultOf(bp) {
+    if (bp.owner) return active?.results.get(bp.id);
+    return merged([...sessions.values()].map(session => session.results.get(bp.id)).filter(Boolean));
+  }
+
   function notifyPoints() {
     const points = [], functions = [], data = [], instructions = [], virtual = [];
     for (const bp of breakpoints.values()) {
       const { id, path, line, character, triggeredBy, functionName, mode, enabled, condition, hitCondition, logMessage } = bp;
       if (bp.owner && bp.owner !== active?.id) continue;
-      const result = active?.results.get(id);
+      const result = resultOf(bp);
       const common = { verified: result?.verified, message: result?.message, enabled, condition, hitCondition, logMessage, mode };
       if (bp.type === 'function') functions.push({ id, functionName, ...common });
       else if (bp.type === 'data') {
@@ -96,6 +103,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         virtual.push({ id, uri: bp.generated.uri, session: bp.owner, title: bp.generated.info.title,
           line: generated.resolvedLine(bp, result), requested: line + 1, ...common });
       } else points.push({ id, path, line: line + 1, column: character > 0 ? character + 1 : undefined, triggeredBy,
+        bound: boundPlace(result, character > 0 ? character + 1 : undefined),
         pending: active && !result && files.waits(active, bp) || undefined, ...common });
     }
     publish({ kind: 'points', points, functions, data, instructions, generated: virtual, activated: files.activated });
@@ -113,7 +121,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   }
 
   // A slow response to an earlier edit cannot verify a later one.
-  async function sync(session, path) {
+  async function sync(session, path, sourceModified = false) {
     const { syncing, results } = session;
     if (!session.configured || session.dto.configuration.noDebug) return;
     if (path instanceof GeneratedSource && !path.live(session)) return;
@@ -128,7 +136,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       }
       if (path === DATA && (point.debugType !== session.dto.type || (point.owner && point.owner !== session.id))) continue;
       const unsupported = session.unsupported(point);
-      if (unsupported) results.set(point.id, { verified: false, message: 'Adapter does not support ' + unsupported });
+      if (unsupported) results.set(point.id, { verified: false, message: unsupported });
       else enabled.push(point);
     }
     try {
@@ -143,7 +151,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         }));
         cursorIndex = session.cursor.merge(path, rows);
         try {
-          result = await session.request('setBreakpoints', { source, breakpoints: rows });
+          result = await session.request('setBreakpoints', { source, breakpoints: rows, lines: rows.map(row => row.line), sourceModified });
         } catch (error) {
           if (!(path instanceof GeneratedSource)) throw error;
           if (session.stopping || syncing.get(path) !== token) return;
@@ -219,7 +227,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   }
   function change(...rows) { return track(applyChange(...rows)); }
 
-  async function applyChange(added, removed, changed = []) {
+  /** `later` leaves it to the next save to tell the programs. */
+  async function applyChange(added, removed, changed = [], later = false) {
     changed = [...changed, ...files.unlink(removed, changed)];
     const rearmed = changed.filter(bp => breakpoints.get(bp.id)?.triggeredBy !== bp.triggeredBy).map(bp => bp.id);
     const paths = new Set(), data = [];
@@ -249,7 +258,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       changedGroup(bp);
       breakpoints.set(dto.id, bp);
     }
-    for (const session of sessions.values()) {
+    if (!later) for (const session of sessions.values()) {
       for (const path of affected(session)) session.syncing.delete(path);
       files.rearm(session, rearmed);
       for (const id of removed) session.results.delete(id);
@@ -259,6 +268,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     // Extensions do not know breakpoints on instructions.
     const known = rows => rows.filter(row => row.type !== 'instruction');
     await api.$acceptBreakpointsDelta({ added: known(added), removed, changed: known(changed) });
+    if (later) return;
     await Promise.all([...sessions.values()].flatMap(session => affected(session).map(path => sync(session, path))));
   }
 
@@ -625,6 +635,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       // A file move resynchronizes source locations only.
       case 'sync': return files.restore(event.points);
       case 'points': return files.apply(event);
+      case 'move': return files.move(event);
       case 'activate': return files.activate(event.value === true);
       case 'locations': return files.locations(event);
       case 'restoreExceptions': return exceptions.restore(event.settings);
@@ -881,6 +892,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     hover: (...args) => active?.hover(...args),
     /** The user saved a file. A new configuration shows at once. */
     saved(path) {
+      void files.saved(path);
       if (path === workspace.configuration?.fsPath || workspace.folders.some(folder => launchPath(folder) === path)) showLaunch();
     },
     isActive: () => !!active,

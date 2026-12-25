@@ -255,7 +255,7 @@ test('editing an extension point preserves identity and never downgrades unsuppo
   h.result(picker, 0);
   await points(bp => bp?.verified);
   h.send({ type: 'debug', action: 'edit', path: p.path, line: 2, field: 'logMessage', value: 'message' });
-  await points(bp => bp?.verified === false && bp.message.includes('logpoints'));
+  await points(bp => bp?.verified === false && bp.message === 'Breakpoints of this type are not supported by the debugger');
   h.command('inline.changes');
   assert.deepEqual(await h.message(), { changed: true, logMessage: 'message' });
   await h.stop();
@@ -405,13 +405,11 @@ test('extension function breakpoints honor adapter capabilities, binding events 
   await until('state', u => u.status === 'running');
   h.command('inline.addFunctions');
   const { functions } = await until('points', u =>
-    u.functions.length === 4 && u.functions.every(bp => bp.verified === false && /function breakpoints/.test(bp.message)));
+    u.functions.length === 4 && u.functions.every(bp => bp.verified === false && /^Function breakpoints not supported/.test(bp.message)));
   assert.deepEqual((await inspect()).requests, []);
   h.command('inline.enableFunctions');
   const enabled = await until('points', u => u.functions[0]?.verified);
-  assert.match(enabled.functions[1].message, /conditional/);
-  assert.match(enabled.functions[2].message, /hit counts/);
-  assert.match(enabled.functions[3].message, /logpoints/);
+  for (const bp of enabled.functions.slice(1, 4)) assert.match(bp.message, /^Breakpoints of this type are not supported/);
   const id = functions[0].id;
   h.send({ type: 'debug', action: 'function', id, field: 'functionName', value: 'updated' });
   await until('points', u => u.functions[0]?.verified && u.functions[0].functionName === 'updated');
@@ -590,7 +588,7 @@ test('data IDs respect capability changes, adapters with no access list and the 
   action('start');
   h.result(await h.next('pick'), 0);
   await until('dataSupport', u => !u.supported);
-  await until('points', u => /data breakpoints/.test(u.data[0]?.message));
+  await until('points', u => /^Data breakpoints not supported/.test(u.data[0]?.message));
   const { context } = await until('stack');
   await until('variables', u => u.parent === 1);
   const add = name => action('dataInfo', { context, parent: 1, name });
@@ -600,7 +598,7 @@ test('data IDs respect capability changes, adapters with no access list and the 
   assert.deepEqual(initial.points, [{ dataId: 'old', enabled: true, condition: 'x > 2', hitCondition: '3' }]);
   h.command('inline.enableData');
   await until('dataSupport', u => u.supported);
-  await until('points', u => /conditional/.test(u.data[0]?.message));
+  await until('points', u => /^Breakpoints of this type are not supported/.test(u.data[0]?.message));
   h.command('inline.removeData');
   await until('points', u => !u.data.length);
   add('constant');
@@ -613,7 +611,7 @@ test('data IDs respect capability changes, adapters with no access list and the 
   assert.deepEqual(bound.requests.slice(-2), [{ variablesReference: 1, name: 'x' }, [{ dataId: 'transient' }]]);
   assert.deepEqual(bound.protocol, { id: 0, verified: true });
   action('data', { id: data[0].id, field: 'hitCondition', value: '10' });
-  await until('points', u => /hit counts/.test(u.data[0]?.message));
+  await until('points', u => /^Breakpoints of this type are not supported/.test(u.data[0]?.message));
   const updated = await inspect();
   assert.equal(updated.changed, true);
   assert.deepEqual(updated.points, [{ dataId: 'transient', hitCondition: '10', enabled: true }]);

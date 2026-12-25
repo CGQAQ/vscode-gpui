@@ -289,12 +289,14 @@ impl Workbench {
                 Tone::of(point.enabled && !self.debug.is_inactive, point.verified),
                 point.enabled,
             ),
-            point.address.clone(),
+            (point.address.clone(), String::new()),
             (self.debug.mode_label(point.mode.as_deref()))
                 .unwrap_or_default()
                 .to_owned(),
-            point.message.clone().unwrap_or_default(),
-            format!("Instruction breakpoint at address {}", point.address),
+            [
+                point.message.clone().unwrap_or_default(),
+                point.words().tip(self.debug.is_inactive, ""),
+            ],
             cx,
         )
     }

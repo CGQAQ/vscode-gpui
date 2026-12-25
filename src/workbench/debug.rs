@@ -6,6 +6,7 @@ pub(crate) mod disassembly;
 pub(crate) mod edit;
 pub(crate) mod exception_box;
 mod exceptions;
+mod follow;
 mod functions;
 mod inline;
 mod launcher;
@@ -44,7 +45,7 @@ use host::debug::{
 };
 pub(super) use launcher::INSTALL as INSTALL_DEBUGGERS;
 pub(super) use list::step;
-pub(super) use points::{Tone, glyph};
+pub(super) use points::{Tone, Words, glyph};
 pub(super) use session::session_menu;
 use std::{
     borrow::Cow,
@@ -442,10 +443,9 @@ impl Debugger {
             point.message = None;
         }
         for point in &mut self.points {
-            point.verified = None;
-            point.message = None;
-            point.pending = false;
+            point.unbind();
         }
+        self.sort_points();
         self.places.forget();
     }
 }

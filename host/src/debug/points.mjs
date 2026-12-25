@@ -20,10 +20,12 @@ export function sourcePoint({ id, path, line, column, enabled = true, condition,
   };
 }
 
-export function windowPoints({ breakpoints, contributions, debuggers = [], menus, active, change, sync, group, resend, notify, publish }) {
+export function windowPoints({ breakpoints, contributions, debuggers = [], menus, active, change, sync, changedSource, group, resend, notify, publish }) {
   // The waiting breakpoints of each session that it can stop at by now.
   const reached = new WeakMap();
   let activated = true, known;
+  // Files whose breakpoints have moved with the text. Programs hear of it when the file is saved.
+  const moved = new Set();
 
   const waits = (session, bp) => !!bp.triggeredBy && !reached.get(session)?.has(bp.id);
 
@@ -66,6 +68,19 @@ export function windowPoints({ breakpoints, contributions, debuggers = [], menus
     await change(added.filter(row => typeof row.path === 'string').map(row => sourcePoint(row)),
       removed.filter(id => breakpoints.has(id)), rows);
     if (all) await resend();
+  }
+
+  /** Breakpoints have moved with the text of a file. */
+  async function move({ path, points, later }) {
+    const rows = points.filter(row => breakpoints.get(row.id)?.path === path)
+      .map(row => ({ ...plain(breakpoints.get(row.id)), ...sourcePoint({ ...row, path }) }));
+    if (later) moved.add(path);
+    await change([], [], rows, later);
+  }
+
+  /** The file has the text that the breakpoints belong to. */
+  function saved(path) {
+    return moved.delete(path) ? changedSource(path) : undefined;
   }
 
   /** The window has all breakpoints of files. Keep what extensions know about the ones that stay. */
@@ -115,7 +130,7 @@ export function windowPoints({ breakpoints, contributions, debuggers = [], menus
   }
 
   return {
-    apply, restore, locations, refreshLanguages, waits, hit,
+    apply, restore, move, saved, locations, refreshLanguages, waits, hit,
     get activated() { return activated; },
     async activate(value) {
       setActivated(value);

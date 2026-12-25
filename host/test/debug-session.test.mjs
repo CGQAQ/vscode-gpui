@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { merged } from '../src/debug/hits.mjs';
 import { launch, project } from './helpers.mjs';
 
 const FIXTURE = resolve('test/debug-session');
@@ -326,4 +327,49 @@ test('the console learns where text comes from, and copies the whole value of an
   await f.start(1);
   assert.equal(await copy({ context: await paused() }), 'a long…');
   await f.h.stop();
+});
+
+test('breakpoints show where the debugger has set them, and move with the text', async t => {
+  const moves = { 3: { line: 4, column: 7 }, 9: { verified: false, line: 1, message: 'No code' } };
+  const f = await fixture(t, [{ name: 'App', moves }]);
+  const { path } = f.p;
+  const row = (id, line) => ({ id, path, line, enabled: true });
+  f.send('points', { added: [row('a', 3), row('b', 5), row('c', 9)] });
+  await f.start();
+  const bound = await f.update('points', u => u.points.every(point => point.verified !== undefined));
+  assert.deepEqual(bound.points.map(({ line, verified, bound, message }) => [line, verified, bound, message]), [
+    [3, true, { line: 4, column: 7 }, undefined],
+    [5, true, { line: 5 }, undefined],
+    [9, false, undefined, 'No code'],
+  ]);
+  const seen = async () => {
+    f.h.command('session.seen');
+    const { seen } = await f.h.message();
+    return seen.filter(([name]) => name.endsWith('setBreakpoints')).map(([, args]) => args);
+  };
+  assert.deepEqual(await seen(), [{ lines: [3, 5, 9] }]);
+  // A line was added above two of them. The program has the old text until the file is saved.
+  f.send('move', { path, points: [row('b', 6), row('c', 10)], later: true });
+  assert.deepEqual((await f.update('points')).points.map(point => point.line), [3, 6, 10]);
+  assert.deepEqual(await seen(), []);
+  f.h.send({ type: 'save', path });
+  await f.update('points', u => u.points[2].verified);
+  assert.deepEqual(await seen(), [{ lines: [3, 6, 10], modified: true }]);
+  f.h.send({ type: 'save', path });
+  // Another program has changed the file.
+  f.send('move', { path, points: [row('a', 2)], later: false });
+  await f.update('points', u => u.points[0].bound?.line === 2);
+  assert.deepEqual(await seen(), [{ lines: [2, 6, 10] }]);
+  f.send('stop');
+  await f.state('idle');
+  await f.h.stop();
+});
+
+test('with several programs a breakpoint stays where it was set, unless they agree', () => {
+  const at = (line, verified = true) => ({ verified, line });
+  assert.deepEqual(merged([at(1, false), at(4)]), at(4));
+  assert.deepEqual(merged([at(4), at(4)]), at(4));
+  assert.equal(merged([at(4), at(5)]), undefined);
+  assert.deepEqual(merged([at(1, false), at(2, false)]), at(1, false));
+  assert.equal(merged([]), undefined);
 });

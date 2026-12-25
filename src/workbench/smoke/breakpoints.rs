@@ -321,6 +321,43 @@ pub(super) async fn exercise(
     });
     assert!(logged);
 
+    // A line above them takes them along. The debugger doesn't know the new
+    // text, so none of them counts until it is as before.
+    let first = |cx: &mut AsyncApp, text: &'static str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let editor = app.tabs[app.active].doc().unwrap().editor.clone();
+                editor.update(cx, |state, cx| {
+                    state.set_selected_range(0..0, cx);
+                    state.insert(text, w, cx);
+                });
+                app.changed(app.active, w, cx);
+            })
+            .unwrap();
+        draw(cx, "");
+    };
+    let works = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, _| {
+            let points = app.debug.points.iter();
+            points.map(|point| point.works()).collect::<Vec<_>>()
+        })
+    };
+    let before = point_lines(cx);
+    assert_eq!(works(cx), [Some(true); 5]);
+    first(cx, "\n");
+    let below: Vec<_> = before.iter().map(|(line, at)| (line + 1, *at)).collect();
+    assert_eq!(point_lines(cx), below);
+    assert_eq!(works(cx), [Some(false); 5]);
+    draw(cx, "breakpoints-moved");
+    command(cx, "undo");
+    assert_eq!(point_lines(cx), before);
+    wait_for!(|app: &Workbench, _: &App| {
+        app.debug
+            .points
+            .iter()
+            .all(|point| point.works() == Some(true))
+    });
+
     // The list, its keys and its commands.
     command(cx, "debug.view");
     let choose = |cx: &mut AsyncApp, line: usize, column: Option<usize>| {

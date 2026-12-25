@@ -183,7 +183,8 @@ test('generated breakpoints preserve Source metadata, resolve moved lines, and d
   assert.equal(bp.requested, 1);
   const snapshot = await points();
   assert.deepEqual(snapshot.requests, [{
-    source: { name: 'Generated', sourceReference: 41, adapterData: { revision: 7 } }, breakpoints: [{ line: 1 }],
+    source: { name: 'Generated', sourceReference: 41, adapterData: { revision: 7 } }, lines: [1], breakpoints: [{ line: 1 }],
+    sourceModified: false,
   }]);
   assert.equal(snapshot.points[0].raw.line, 2);
   assert.equal(snapshot.points[0].uri, doc.uri);
@@ -219,7 +220,8 @@ test('editing generated points never aliases disk or sends stale model identity 
   const { requests, points: [bp] } = await points();
   assert.equal(requests.length, 2);
   assert.deepEqual(requests[1], {
-    source: { name: 'generated.py', path, sourceReference: 42 }, breakpoints: [{ line: 1, condition: 'new' }],
+    source: { name: 'generated.py', path, sourceReference: 42 }, lines: [1], breakpoints: [{ line: 1, condition: 'new' }],
+    sourceModified: false,
   });
   assert.equal(bp.condition, 'new');
   edit('reject');
