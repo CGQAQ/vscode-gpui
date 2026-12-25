@@ -74,6 +74,8 @@ function registerFiles(context) {
       delete() {}, rename() {}, createDirectory() {},
     }),
     workspace.onDidSaveTextDocument(doc => { if (doc.uri.scheme === 'scratch') saves++; }),
+    commands.registerCommand('test.fileSystems', () => log(['file', 'scratch', 'nowhere'].map(scheme =>
+      workspace.fs.isWritableFileSystem(scheme) ?? null))),
     commands.registerCommand('test.openScratch', () => open(uri)),
     commands.registerCommand('test.delayScratch', () => { delay = new Promise(resolve => { resume = resolve; }); }),
     commands.registerCommand('test.resumeScratch', () => { delay = undefined; resume(); }),

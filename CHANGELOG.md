@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.683.0
+
+**Outline names its providers.** If several extensions give symbols for a file, Outline and the breadcrumbs have a row with the name of each one, and its symbols are inside.
+
+**Stop while a test is debugged** cancels the run of the test, so that its extension can clean up. A second Stop ends the program. When the run ends, its program ends as well, and Restart runs the test again.
+
+**Colors for large files arrive faster**: extensions that can tell what has changed since their last semantic tokens are asked only for that.
+
+Extensions decide where a cell of a notebook stands when they show it. Tasks that name their own shell can say how it quotes (`shellQuoting`). Languages that set the closing part of a comment in the old way (`docComment`) get it. `workspace.fs.isWritableFileSystem('file')` has an answer from the start.
+
+A key that came while Outline got shorter could end the app. It doesn't any more.
+
 ## 0.682.0
 
 **Auto Save** also saves notebooks and the editors of extensions: after a delay, when you go to another editor or when you leave the window. A notebook that could not be saved waits until you save it yourself. While Auto Save works after a delay, the lines with your cursor keep their trailing whitespace, and formatters and code actions don't run, as in VS Code. A change of another setting no longer stops the delay of a file that waits to be saved.

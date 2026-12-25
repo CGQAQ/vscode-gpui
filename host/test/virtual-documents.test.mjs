@@ -8,6 +8,13 @@ const fixture = resolve('test/virtual-fixture');
 const editor = (id, uri) => ({ id, kind: 'virtual', uri, title: 'notes.txt' });
 const empty = { type: 'tabs', active: -1, tabs: [], groups: [{ id: 1, indices: [], active: -1 }] };
 
+test('extensions know which file systems can be written', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.command('test.fileSystems');
+  assert.deepEqual(await h.message(), [true, true, null]);
+  await h.stop();
+});
+
 test('showTextDocument publishes a provider tab, selection and live text, with no file edits', async t => {
   const p = project(t);
   const h = await launch(t, p, fixture);

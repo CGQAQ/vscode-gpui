@@ -79,7 +79,7 @@ The buttons in a header appear while you point at the view or use it with the ke
 
 ### Outline
 
-**Outline** lists the symbols of the active editor. A language extension has to provide them. Click a symbol to go to it, double-click to select all of it, or hold Ctrl (⌘ on macOS) to open it to the side.
+**Outline** lists the symbols of the active editor. A language extension has to provide them. Click a symbol to go to it, double-click to select all of it, or hold Ctrl (⌘ on macOS) to open it to the side. If several extensions provide symbols, each has a row with its name around them.
 
 | Key | Action |
 | --- | --- |

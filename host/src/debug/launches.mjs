@@ -79,7 +79,7 @@ export function launchReviews({ pick, saveEditors, runDebugTask, dispatch, repor
       if (!plan || !valid(parent, token)) return;
       const group = {
         members: new Set(), restarting: new Set(), cleanups: [], watchers: new Map(), posts: [], starting: true,
-        name: plan.name, stopAll: plan.stopAll, parent,
+        name: plan.name, stopAll: plan.stopAll, parent, testRun: event.options?.testRun?.runId,
         managed: !!parent && event.options.lifecycleManagedByParent === true,
         mergeConsole: !!parent && event.options.repl === 'mergeWithParent',
         // DebugSessionOptions describe the workbench, not the adapter's

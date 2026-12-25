@@ -22,7 +22,7 @@ import { GeneratedSource, generatedSources } from './generated.mjs';
 import { debugSources } from './source.mjs';
 import { debugVisualizers } from './visualizers.mjs';
 
-export function createDebug({ ext, init, configuration, docs, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft, execute }) {
+export function createDebug({ ext, init, configuration, docs, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft, execute, testRuns }) {
   const api = ext.ExtHostDebugService;
   const terminals = debugTerminals({ send, request, workspace });
   const providers = new Map();
@@ -459,22 +459,42 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     return session;
   }
 
+  /**
+   * Tests end with their run, not with their program. So the first Stop cancels
+   * the run, and its end stops the program. A second one goes to the program.
+   */
+  const asked = new WeakSet();
+  function leaveToRun(session) {
+    const run = groups.get(session)?.testRun;
+    if (!run || asked.has(session) || !testRuns.isLive(run)) return false;
+    asked.add(session);
+    dispatch(testRuns.cancel(run));
+    return true;
+  }
+  testRuns.onEnd(run => {
+    const left = [...sessions.values()].filter(session => groups.get(session)?.testRun === run);
+    if (left.length) dispatch(stopSessions(left));
+  });
+
   function stop(id, { wholeGroup = false, how } = {}) {
     if (!id) {
       reviews.cancel();
-      return stopSessions(sessions.values());
+      return stopSessions([...sessions.values()].filter(session => !leaveToRun(session)));
     }
     const between = restarting.find(id);
     if (between) return reviews.cancel(between);
     const session = sessions.get(id);
     if (!session) return;
     const owner = manager(session);
-    return stopSessions(wholeGroup ? groups.get(owner).members : [owner], { how });
+    const chosen = wholeGroup ? [...groups.get(owner).members] : [owner];
+    return stopSessions(how ? chosen : chosen.filter(session => !leaveToRun(session)), { how });
   }
 
   /** Without a running program this starts one, as in Code - OSS. */
   function restart(id, event) {
     const session = sessions.get(id);
+    const run = session && groups.get(manager(session))?.testRun;
+    if (run) return testRuns.again(run);
     if (session) return restarting.restart(manager(session));
     if (!sessions.size && !restarting.rows().length) return start({ ...event, startedByUser: true });
   }
@@ -575,6 +595,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         ended: launched => ended(session, group, launched, event.file),
       });
       if (group.parent) session.dto.parent = group.parent;
+      group.testRun ??= groups.get(sessions.get(group.parent))?.testRun;
       session.isAgain = !!replaces;
       restarting.remember(session, launch, event);
       label(session);
@@ -915,7 +936,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     isActive: () => !!active,
     addWatch: expression => publish({ kind: 'addWatch', expression }),
     cancelReviews() { reviews.cancel(); terminals.reset(); },
-    shutdown() { reviews.shutdown(); return stop(); },
+    shutdown() { reviews.shutdown(); return stopSessions(sessions.values()); },
     service: {
       ...visualizers.service,
       $registerDebugTypes(debugTypes) {

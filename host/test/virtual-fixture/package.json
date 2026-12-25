@@ -8,6 +8,7 @@
   "contributes": {
     "commands": [
       { "command": "test.virtual", "title": "Show snapshot" },
+      { "command": "test.fileSystems", "title": "File systems" },
       { "command": "test.inspectSnapshot", "title": "Inspect snapshot", "icon": "$(eye)" }
     ],
     "menus": {

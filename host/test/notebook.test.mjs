@@ -273,6 +273,9 @@ test('notebook show waits for placement, tracks visible groups, moves a live edi
   assert.deepEqual((await h.next('notebook')).event, { op: 'position', id: first.event.id, view: first.event.id, cell: 1, select: false });
   assert.deepEqual(await h.message(), { tag: 'select', column: 4, selected: 0, active: 0,
     visible: [2, 4], group: 1, changes: [['active', 0]] });
+  h.send({ type: 'command', id: 'test.notebookColumns', args: ['reveal', 'a.gpnb', null, 3, 1] });
+  assert.deepEqual((await h.next('notebook')).event, { op: 'position', id: first.event.id, view: first.event.id, cell: 1, select: false, place: 3 });
+  await h.message();
   h.send({ type: 'notebook', op: 'close', id: second.event.id });
   tabs.pop();
   snapshot(0, [0], [], [1]);

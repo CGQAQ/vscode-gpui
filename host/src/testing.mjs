@@ -233,6 +233,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     changed();
   }
 
+  const ends = new Set();
   function finish(id) {
     const entry = runs.get(id);
     if (!entry) return;
@@ -244,6 +245,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     kept.changed();
     editor.finish(id, entry.source?.token.isCancellationRequested);
     changed();
+    for (const end of ends) end(id);
   }
 
   async function run({ targets, exclude = [...view.hidden], group = Group.Run, preserveFocus }, token) {
@@ -577,5 +579,22 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     },
     $getCoverageDetails: history.details,
   };
-  return { service, action, commands, opened: marks.sync, shutdown() { marks.stop(); kept.stop(); editor.clear(); continuous.stop(); } };
+  /** For the debugger: programs of tests belong to their run. */
+  const debugged = {
+    isLive: id => runs.has(id),
+    cancel: id => action({ op: 'cancel', id }),
+    onEnd: listener => ends.add(listener),
+    async again(id) {
+      if (runs.has(id)) {
+        const ended = new Promise(resolve => {
+          ends.add(function end(run) { if (run === id && ends.delete(end)) resolve(); });
+        });
+        await debugged.cancel(id);
+        await ended;
+      }
+      return action({ op: 'rerun', id });
+    },
+  };
+
+  return { service, action, commands, debugged, opened: marks.sync, shutdown() { marks.stop(); kept.stop(); editor.clear(); continuous.stop(); } };
 }

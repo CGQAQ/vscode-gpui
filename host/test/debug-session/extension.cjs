@@ -69,6 +69,25 @@ exports.activate = context => {
     }),
     vscode.commands.registerCommand('session.seen', () => show({ seen: seen.splice(0), live })),
     vscode.commands.registerCommand('session.print', (...bodies) => vscode.debug.activeDebugSession.customRequest('print', bodies)),
+    vscode.commands.registerCommand('session.test', config => {
+      const tests = vscode.tests.createTestController('session', 'Session');
+      const item = tests.createTestItem('one', 'One');
+      tests.items.add(item);
+      let last;
+      const debug = async request => {
+        const run = tests.createTestRun(request, 'Debugged');
+        run.started(item);
+        run.token.onCancellationRequested(() => {
+          show('cancelled');
+          if (!config.patient) run.end();
+        });
+        last = run;
+        await vscode.debug.startDebugging(vscode.workspace.workspaceFolders[0], config, { testRun: run });
+      };
+      const profile = tests.createRunProfile('Debug', vscode.TestRunProfileKind.Debug, debug, true);
+      context.subscriptions.push(tests, vscode.commands.registerCommand('session.endTest', () => { last.end(); }));
+      return debug(new vscode.TestRunRequest([item], undefined, profile));
+    }),
     vscode.commands.registerCommand('session.start', (config, options) =>
       vscode.debug.startDebugging(vscode.workspace.workspaceFolders[0], config, options).then(ok => show({ ok }))),
   );

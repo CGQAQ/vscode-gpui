@@ -1165,11 +1165,11 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
           menusChanged();
           await ext.ExtHostNotebookEditors.$acceptEditorPropertiesChanged(id, { selections: { selections } });
         },
-        $tryRevealRange(id, range) {
+        $tryRevealRange(id, range, place) {
           const book = bookOf(books, id);
           if (!book?.attached) return;
           const [target] = selection(book, [range]);
-          if (target) notify(book, 'position', { view: id, cell: target.start, select: false });
+          if (target) notify(book, 'position', { view: id, cell: target.start, select: false, place: place || undefined });
         },
       },
       MainThreadNotebookKernels: {

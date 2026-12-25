@@ -104,6 +104,8 @@ pub struct LanguageRules {
     /// Brackets that are colored, if not all of them are.
     pub colored: Option<Vec<[String; 2]>>,
     pub pairs: Option<Vec<ClosingPair>>,
+    /// One more pair, for comments.
+    pub doc: Option<ClosingPair>,
     pub before: Option<String>,
     pub surround: Option<Vec<[String; 2]>>,
     pub indent: Option<IndentSource>,

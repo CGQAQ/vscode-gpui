@@ -37,8 +37,15 @@ const KINDS: [(&str, char); 29] = [
 ];
 
 impl host::Symbol {
+    /// A row of the Outline for all symbols of one provider. The host makes it
+    /// if there are several.
+    pub(super) fn is_provider(&self) -> bool {
+        self.kind as usize == KINDS.len()
+    }
+
     pub(super) fn kind_label(&self) -> &'static str {
-        KINDS.get(self.kind as usize).map_or("Symbol", |k| k.0)
+        let other = if self.is_provider() { "" } else { "Symbol" };
+        KINDS.get(self.kind as usize).map_or(other, |k| k.0)
     }
 
     pub(super) fn glyph(&self) -> Option<&'static [u8]> {

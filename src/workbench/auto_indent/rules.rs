@@ -98,6 +98,12 @@ impl<'a> Layers<'a> {
     }
 
     fn pairs(self) -> Vec<host::ClosingPair> {
+        let mut pairs = self.usual_pairs();
+        pairs.extend(self.find(|r| r.doc.as_ref()).cloned());
+        pairs
+    }
+
+    fn usual_pairs(self) -> Vec<host::ClosingPair> {
         if let Some(pairs) = self.find(|r| r.pairs.as_ref()) {
             return pairs.clone();
         }

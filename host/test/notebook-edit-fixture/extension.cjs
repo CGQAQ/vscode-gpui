@@ -52,6 +52,8 @@ exports.activate = context => {
       } else if (tag === 'select') {
         editor.selection = new v.NotebookRange(0, 1);
         editor.revealRange(new v.NotebookRange(1, 2));
+      } else if (tag === 'reveal') {
+        editor.revealRange(new v.NotebookRange(index, index + 1), preserveFocus);
       }
       return v.window.showInformationMessage(JSON.stringify({
         tag, column: editor?.viewColumn ?? 0, selected: editor?.selection.start ?? 0,

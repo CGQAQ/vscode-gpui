@@ -267,6 +267,33 @@ pub(super) async fn exercise(
     draw(cx, "");
     assert!(kept(cx).is_empty());
 
+    // An extension shows a cell, and says where it has to stand.
+    run(cx, "notebook.action.toggleNotebookStickyScroll");
+    let reveal = |cx: &mut AsyncApp, cell: usize, place: u8| {
+        let id = view.read_with(cx, |app, _| book(app).id.clone());
+        let event = json!({"id":id, "op":"position", "cell":cell, "select":false, "place":place});
+        let event = serde_json::from_value(event).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.notebook_event(event, w, cx))
+            .unwrap();
+        for _ in 0..3 {
+            draw(cx, "");
+        }
+        view.read_with(cx, |app, _| {
+            let [list, cell] = book(app).stands(cell).unwrap();
+            let above = f32::from(cell.top() - list.top());
+            (above, f32::from(list.bottom() - cell.bottom()))
+        })
+    };
+    let (above, below) = reveal(cx, 5, 1);
+    assert!((above - below).abs() < 2., "{above} {below}");
+    let (above, _) = reveal(cx, 5, 3);
+    assert!(above.abs() < 2., "{above}");
+    // This one is in view already.
+    assert_eq!(reveal(cx, 5, 2).0, above);
+    assert_eq!(reveal(cx, 5, 0).0, above);
+    run(cx, "notebook.focusTop");
+
     // Commands for a whole section.
     let sketch = |cx: &mut AsyncApp| view.read_with(cx, |app, _| book(app).sketch());
     click_row(cx, 5, 90., 1);

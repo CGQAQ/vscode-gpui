@@ -556,6 +556,9 @@ impl Workbench {
             return;
         };
         let symbol = &pane.tree.item(row.item).symbol;
+        if symbol.is_provider() {
+            return;
+        }
         if let Some(Tab::Notebook(book)) = self.tabs.get(self.active) {
             let (id, symbol) = (book.id.clone(), symbol.clone());
             let before = self.book_place().map(Before::Cells);
@@ -808,10 +811,13 @@ impl Workbench {
             }
             Rows::Symbols { rows, .. } => {
                 let pane = self.crumbs.pane(list.group);
-                let Some((pane, row)) = pane.zip(rows.get(row)) else {
+                let Some((pane, found)) = pane.zip(rows.get(row)) else {
                     return;
                 };
-                let symbol = pane.tree.item(row.item).symbol.clone();
+                let symbol = pane.tree.item(found.item).symbol.clone();
+                if symbol.is_provider() {
+                    return self.turn_crumb_row(row);
+                }
                 self.leave_crumbs(side, w, cx);
                 self.show_crumb_symbol(&symbol, side, w, cx);
             }
@@ -882,6 +888,9 @@ impl Workbench {
             }
             Some(Part::Symbol(ix)) => {
                 let symbol = pane.tree.item(*ix).symbol.clone();
+                if symbol.is_provider() {
+                    return self.open_crumb(at + 1, w, cx);
+                }
                 self.leave_crumbs(false, w, cx);
                 self.show_crumb_symbol(&symbol, false, w, cx);
             }

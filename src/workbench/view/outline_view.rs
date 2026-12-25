@@ -236,6 +236,7 @@ impl Workbench {
         let symbol = &item.symbol;
         let colors = theme::palette(cx);
         let revision = state.revision;
+        let is_provider = symbol.is_provider();
         let problem = item.trouble.map(|trouble| {
             let color = if trouble.error {
                 theme::tint(cx, "list.errorForeground", 0xf88070, 0xb01011)
@@ -279,7 +280,10 @@ impl Workbench {
             _ => false,
         };
         let tools = self.entry_tools(symbol, index, cx);
-        let title = format!("{} ({})", symbol.name, symbol.kind_label().to_lowercase());
+        let title = match is_provider {
+            true => symbol.name.clone(),
+            false => format!("{} ({})", symbol.name, symbol.kind_label().to_lowercase()),
+        };
         let problems = match problem {
             Some((0, _)) => Some("Contains elements with problems".to_owned()),
             Some((1, _)) => Some("1 problem in this element".into()),
@@ -308,7 +312,7 @@ impl Workbench {
                     Some(chevron) => s.child(chevron),
                     None => s.child(div().w(px(16.)).flex_shrink_0()),
                 })
-                .when(options.icons, |s| {
+                .when(options.icons && !is_provider, |s| {
                     let glyph = match runs {
                         true => self.product_icons.get("sync", icons::sync()),
                         false => symbol.glyph().unwrap_or(icons::INFO),

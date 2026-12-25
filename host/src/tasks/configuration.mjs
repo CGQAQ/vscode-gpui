@@ -248,7 +248,7 @@ export function plan(task, layout, file, inputs, shell, shown) {
     const kind = shellName(executable), powershell = ['powershell', 'pwsh'].includes(kind), prompt = kind === 'cmd';
     const usual = own.path ? own.args ?? [] : powershell ? ['-NoProfile', '-NonInteractive'] : [];
     const defaults = [...usual, ...powershell ? ['-Command'] : prompt ? ['/d', '/c'] : ['-c']];
-    const line = commandLine(execution, sub, executable, options.shell?.quoting);
+    const line = commandLine(execution, sub, executable, options.shell?.quoting ?? options.shellQuoting);
     if (!line.trim()) throw new Error('The task command is empty');
     const flags = (options.shellArgs ?? defaults).map(sub);
     args = [...flags, line];

@@ -41,7 +41,7 @@ exports.activate = context => {
         return [new SymbolInformation('answer', SymbolKind.Variable, new Range(3, 6, 3, 12), doc.uri)];
       }
     },
-  });
+  }, { label: 'Old answers' });
   const tree = languages.registerDocumentSymbolProvider(selector, {
     provideDocumentSymbols(doc, token) {
       if (!pause) return hierarchy(doc);

@@ -5,6 +5,9 @@ import { SymbolKind, SymbolTag } from 'vs/editor/common/languages.js';
 import { EditPositions } from './text-edits.mjs';
 import { resourceOf } from './texts.mjs';
 
+/** The kind of a row for all symbols of a provider. Those before it are symbols and cells. */
+const PROVIDER = 29;
+
 const display = (value, limit) => typeof value === 'string'
   ? value.slice(0, limit).replace(/[\u0000-\u001f]/g, ' ').trim().toWellFormed() : '';
 
@@ -54,6 +57,19 @@ function outline(roots, text) {
   return items;
 }
 
+/** With several providers, each one has its symbols in a row with its name. */
+function grouped(groups, text) {
+  if (groups.length < 2) return outline(groups[0]?.symbols ?? [], text);
+  return groups.flatMap(({ label, symbols }) => {
+    const items = outline(symbols, text).map(item => ({ ...item, depth: item.depth + 1 }));
+    if (!items.length) return [];
+    const [{ start, body: [from] }] = items;
+    const to = items.reduce((last, { body: [, end] }) => (end.line - last.line || end.character - last.character) > 0 ? end : last, from);
+    const name = display(label, 256) || 'Unknown Outline Provider';
+    return [{ depth: 0, kind: PROVIDER, name, body: [from, to], start, end: start }, ...items];
+  });
+}
+
 function flatten(roots, text, includeBody = false) {
   const positions = new EditPositions(text);
   const items = [];
@@ -95,7 +111,7 @@ function flatten(roots, text, includeBody = false) {
 }
 
 export function createDocumentSymbols({ ext, docs, active, activate, providers, send }) {
-  const registry = new Map();
+  const registry = new Map(), labels = new Map();
   let pending;
   const listeners = [];
   // Visible editors observe outlines independently of the navigation picker.
@@ -105,30 +121,34 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
   const outlines = new Map();
   const observer = ({ view, session }) => view === 'crumbs' ? 'crumbs' + session : view ? 'view' : session;
 
-  async function query(doc, state) {
+  const ordered = symbols => symbols.filter(s => Range.isIRange(s?.range))
+    .sort((a, b) => Range.compareRangesUsingStarts(a.range, b.range));
+
+  /** What each provider has found, if that is something. */
+  async function groups(doc, state) {
     await activate('onLanguage:' + doc.languageId);
     if (state?.source.token.isCancellationRequested) return [];
     const uri = resourceOf(doc.path);
-    const groups = await Promise.all(providers(registry, doc).map(async handle => {
+    const found = await Promise.all(providers(registry, doc).map(async handle => {
       const source = state && new CancellationTokenSource(state.source.token);
       state?.queries.set(handle, source);
       try {
         const symbols = await ext.ExtHostLanguageFeatures.$provideDocumentSymbols(
           handle, uri, source?.token ?? CancellationToken.None);
-        if (registry.has(handle) && Array.isArray(symbols)) return symbols;
+        if (registry.has(handle) && Array.isArray(symbols)) return { label: labels.get(handle), symbols: ordered(symbols) };
       } catch (error) {
         if (!source?.token.isCancellationRequested) console.warn(error);
       } finally {
         state?.queries.delete(handle);
         source?.dispose();
       }
-      return [];
     }));
-    // The public command consumes the original hierarchy. The upstream
-    // adapter already converts legacy SymbolInformation[] to a symbol tree.
-    return groups.flat().filter(s => Range.isIRange(s?.range))
-      .sort((a, b) => Range.compareRangesUsingStarts(a.range, b.range));
+    return found.filter(group => group?.symbols.length);
   }
+
+  // The public command consumes the original hierarchy. The upstream
+  // adapter already converts legacy SymbolInformation[] to a symbol tree.
+  const query = async (doc, state) => ordered((await groups(doc, state)).flatMap(group => group.symbols));
 
   function cancel() {
     pending?.source.cancel();
@@ -192,11 +212,11 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
     let ranges = [];
     let items = [];
     try {
-      const roots = await query(doc, state);
+      const found = await groups(doc, state);
       if (valid() && view) {
-        items = outline(roots, state.text);
+        items = grouped(found, state.text);
       } else if (valid()) {
-        ranges = flatten(roots, state.text, true)
+        ranges = flatten(ordered(found.flatMap(group => group.symbols)), state.text, true)
           .filter(item => item.start.line < item.body[1].line)
           .map(item => [item.start.line, item.body[1].line]);
       }
@@ -234,12 +254,14 @@ export function createDocumentSymbols({ ext, docs, active, activate, providers, 
 
   return {
     services: {
-      $registerDocumentSymbolProvider(handle, selector) {
+      $registerDocumentSymbolProvider(handle, selector, label) {
         registry.set(handle, selector);
+        labels.set(handle, label);
         changed();
       },
     },
     unregister(handle) {
+      labels.delete(handle);
       if (registry.delete(handle)) changed();
       pending?.queries.get(handle)?.cancel();
     },

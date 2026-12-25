@@ -1,6 +1,7 @@
 // Editing rules from a language-configuration.json file or from an
 // extension's languages.setLanguageConfiguration call, in one compact shape:
 //   pairs     [open, close, 'string comment']  closed automatically
+//   doc       [open, close]  one more pair, for comments
 //   before    characters that allow closing a pair in front of them
 //   surround  [open, close]  put around a selection
 //   colored   [open, close]  brackets that have a color for their depth
@@ -72,10 +73,8 @@ export function languageRules(data) {
   const result = {};
   const support = data?.__characterPairSupport;
   const set = (key, value) => { if (value) result[key] = value; };
-  // The older way to say that a comment for the documentation closes itself.
-  const comment = data?.__electricCharacterSupport?.docComment;
-  const pairs = list(data?.autoClosingPairs ?? support?.autoClosingPairs);
-  set('pairs', (comment ? [...pairs ?? [], comment] : pairs)?.map(closing).filter(Boolean));
+  set('pairs', list(data?.autoClosingPairs ?? support?.autoClosingPairs)?.map(closing).filter(Boolean));
+  set('doc', pair(data?.__electricCharacterSupport?.docComment));
   set('surround', list(data?.surroundingPairs)?.map(around).filter(Boolean));
   set('colored', list(data?.colorizedBracketPairs, 64)?.map(pair).filter(Boolean));
   if (short(data?.autoCloseBefore)) result.before = data.autoCloseBefore;

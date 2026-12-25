@@ -10,6 +10,12 @@ const activate = () => {
     new v.ProcessExecution(process.execPath, ['-e', 'console.log(process.env.WOOD, process.env.COLOR)'], { env: { WOOD: wood } }));
   v.tasks.registerTaskProvider('nest', { provideTasks: () => [nest('oak', { secret: 1 }), nest('fir'),
     new v.Task({ type: 'wing' }, v.TaskScope.Workspace, 'No feathers', 'birds', new v.ShellExecution('echo'))] });
+  v.commands.registerCommand('nest.quote', () => {
+    // Only these quotes make a text for Node.js of the argument.
+    const shell = { executable: process.execPath, shellArgs: ['-p'], shellQuoting: { strong: '`' } };
+    const run = new v.ShellExecution('String', [{ value: 'from a node', quoting: v.ShellQuoting.Strong }], shell);
+    return v.tasks.executeTask(new v.Task({ type: 'nest', wood: 'ash', size: 1 }, v.TaskScope.Workspace, 'Quote', 'birds', run));
+  });
   v.commands.registerCommand('nest.list', async () => {
     const tasks = await v.tasks.fetchTasks();
     v.window.showInformationMessage(JSON.stringify(tasks.map(({ name, definition, group }) => [name, definition, group?.id])));
@@ -21,7 +27,7 @@ async function start(t, tasks, activation = activate) {
   mkdirSync(extension);
   writeFileSync(join(extension, 'package.json'), JSON.stringify({
     publisher: 'gpui', name: 'nests', version: '1.0.0', engines: { vscode: '^1.80.0' }, main: './extension.cjs', activationEvents: ['*'],
-    contributes: { commands: [{ command: 'nest.list', title: 'List' }], taskDefinitions: [
+    contributes: { commands: [{ command: 'nest.list', title: 'List' }, { command: 'nest.quote', title: 'Quote' }], taskDefinitions: [
       { type: 'nest', required: ['wood', 'size'], properties: { wood: { type: 'string' }, size: { type: 'number' }, color: { type: 'string' } } },
       { type: 'wing', required: ['feathers'], properties: { feathers: { type: 'array' } } }, { required: [] },
     ] },
@@ -46,6 +52,22 @@ test('tasks have the properties that their extension declares, and tasks without
   assert.match(warnings[0], /tasks\.json: Error: the task identifier .* is missing the required property 'feathers'\. The task identifier will be ignored\.$/);
   assert.equal(logs.filter(text => text.includes("required property 'feathers'")).length, 1);
   assert.equal(logs.filter(text => text.includes('without a `type`')).length, 1);
+  await h.stop();
+});
+
+test('a shell of an extension has its own quotes', async t => {
+  const h = await start(t, []);
+  h.command('nest.quote');
+  const confirm = await h.next('taskConfirm');
+  assert.deepEqual(confirm.command.slice(1), ['-p', 'String `from a node`']);
+  h.result(confirm, true);
+  let output = '';
+  for (;;) {
+    const { event } = await h.next('task');
+    if (event.op === 'ended') break;
+    output += event.text ?? '';
+  }
+  assert.match(output, /from a node/);
   await h.stop();
 });
 

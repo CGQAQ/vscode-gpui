@@ -987,6 +987,7 @@ impl Workbench {
                 view,
                 cell,
                 select,
+                place,
                 selections,
             } => {
                 let ix = view
@@ -998,8 +999,7 @@ impl Workbench {
                 let index = cell.min(book.cells.len().saturating_sub(1));
                 book.unfold_to(index);
                 if !book.cells.is_empty() {
-                    book.scroll.scroll_to_item(index);
-                    book.sticky.keep(index);
+                    book.reveal_at(index, place);
                 }
                 if select {
                     let in_list = book.list.as_ref().is_some_and(|f| f.is_focused(window));

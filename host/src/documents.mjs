@@ -1217,6 +1217,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       for (const doc of virtual.dirty()) dirty.push('virtual:' + doc.uri.toString());
       return (await Promise.all(dirty.map(id => save(id)))).every(Boolean);
     },
+    announceFiles: disk.announce,
     prepareCopy: transfers.prepareCopy, clearCopy: transfers.clearCopy,
     paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste, changeTransfer: transfers.changeTransfer,
     /** The commands of the editor itself treat the cells of notebooks alone. */

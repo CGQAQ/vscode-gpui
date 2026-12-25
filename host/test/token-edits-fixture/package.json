@@ -1,0 +1,15 @@
+{
+  "name": "token-edits-fixture",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "activationEvents": ["*"],
+  "main": "extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "tokens.asked", "title": "Asked" },
+      { "command": "tokens.api", "title": "Ask" },
+      { "command": "tokens.break", "title": "Break" }
+    ]
+  }
+}

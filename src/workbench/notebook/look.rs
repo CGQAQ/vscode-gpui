@@ -145,6 +145,39 @@ impl Notebook {
         }
     }
 
+    /// Scroll to a cell. The places are those of `NotebookEditorRevealType`.
+    pub(super) fn reveal_at(&mut self, index: usize, place: u8) {
+        const CENTER: u8 = 1;
+        const CENTER_IF_OUTSIDE: u8 = 2;
+        const TOP: u8 = 3;
+        let view = self.scroll.bounds();
+        let Some(cell) = self.scroll.bounds_for_item(index).filter(|_| place != 0) else {
+            // This one may still have to be laid out.
+            self.scroll.scroll_to_item(index);
+            return self.sticky.keep(index);
+        };
+        let top = cell.top() + self.scroll.offset().y;
+        let is_inside = top >= view.top() && top + cell.size.height <= view.bottom();
+        match place {
+            TOP => {
+                self.scroll.scroll_to_top_of_item(index);
+                self.sticky.keep(index);
+            }
+            CENTER_IF_OUTSIDE if is_inside => {}
+            CENTER | CENTER_IF_OUTSIDE => self.center(index),
+            _ => {}
+        }
+    }
+
+    /// The list, and a cell in it.
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn stands(
+        &self,
+        index: usize,
+    ) -> Option<[gpui::Bounds<gpui::Pixels>; 2]> {
+        Some([self.scroll.bounds(), self.place_of(index)?])
+    }
+
     pub(super) fn center(&mut self, index: usize) {
         let view = self.scroll.bounds();
         if let Some(cell) = self.scroll.bounds_for_item(index) {

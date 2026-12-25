@@ -65,7 +65,7 @@ exports.activate = context => context.subscriptions.push(
 }
 
 /// The parts of the active group.
-fn parts(app: &Workbench) -> String {
+pub(super) fn parts(app: &Workbench) -> String {
     let Some(pane) = app.crumbs.pane(app.groups.focused()) else {
         return String::new();
     };
@@ -80,7 +80,7 @@ fn parts(app: &Workbench) -> String {
 }
 
 /// The rows of the open list. A star marks the selected one.
-fn rows(app: &Workbench) -> String {
+pub(super) fn rows(app: &Workbench) -> String {
     let Some(list) = &app.crumbs.list else {
         return String::new();
     };

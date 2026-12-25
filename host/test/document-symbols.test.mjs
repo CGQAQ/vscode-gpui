@@ -136,12 +136,20 @@ test('the Outline view gets every symbol with its depth and range', async t => {
   assert.deepEqual(event, observe);
   const animal = { depth: 0, name: 'Animal', kind: 4, detail: 'class Animal', body: [pos(0, 0), pos(2, 1)], start: pos(0, 6), end: pos(0, 12) };
   const speak = { depth: 1, name: 'speak', kind: 5, detail: 'speak()', body: [pos(1, 2), pos(1, 19)], start: pos(1, 9), end: pos(1, 14) };
-  assert.deepEqual(items, [animal, speak, { ...answer, depth: 0, body: [answer.start, answer.end] }]);
+  const own = { ...answer, depth: 0, body: [answer.start, answer.end] };
+  const title = 'Document symbol provider test';
+  // With several providers, each one has a row with its name.
+  const row = (name, { start, body }) => ({ depth: 0, name, kind: 29, body, start, end: start });
+  const inside = item => ({ ...item, depth: item.depth + 1 });
+  assert.deepEqual(items.filter(item => item.kind === 29).toSorted((a, b) => a.name < b.name ? -1 : 1),
+    [row(title, animal), row('Old answers', own)]);
+  const rows = [[row('Old answers', own), inside(own)], [row(title, animal), inside(animal), inside(speak)]];
+  assert.deepEqual(items, items[0].name === title ? rows.reverse().flat() : rows.flat());
   // An editor with the same session has its own observer.
   h.send({ ...observe, type: 'stickyOutline' });
   assert.deepEqual((await h.next('stickyOutline')).ranges, [[0, 2]]);
   h.command('test.removeSymbols');
-  assert.deepEqual((await h.next('outline')).items, [items[2]]);
+  assert.deepEqual((await h.next('outline')).items, [own]);
   h.send({ type: 'dismissOutline' });
   h.send({ ...observe, version: 9 });
   h.send(observe);

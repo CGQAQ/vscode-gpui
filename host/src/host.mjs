@@ -413,6 +413,7 @@ const testing = createTesting({ ext, activate, send, dispatch, request, menus, p
 const debug = createDebug({
   ext, init: { ...init, extensions: { ...init.extensions, allExtensions: starters } }, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus, places: rowPlaces,
   resolveInputs: inputs.resolve, resolveVariables: tasks.resolveVariables, runDebugTask: tasks.runDebugTask, execute,
+  testRuns: testing.debugged,
   saveAll: () => saves.$saveAll(false),
   async saveDraft() {
     const tab = tabs.active(), doc = docs.activeDocument();
@@ -985,6 +986,7 @@ const host = new ExtensionHostMain({
   fsExists: async path => existsSync(path), fsRealpath: fs.realpath,
 }, null);
 
+docs.announceFiles();
 await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
 // The link service publishes its initial rules when constructed. Wait for
 // the extension side to register and configure its receiver first.

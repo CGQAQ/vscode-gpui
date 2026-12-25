@@ -4,6 +4,7 @@
   "contributes": {
     "commands": [
       { "command": "session.seen", "title": "Seen Requests" },
+      { "command": "session.test", "title": "Test" },
       { "command": "session.start", "title": "Start" }
     ],
     "debuggers": [{

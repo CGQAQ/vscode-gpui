@@ -5,6 +5,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { decodeSemanticTokensDto } from 'vs/editor/common/services/semanticTokensDto.js';
 import { EditPositions } from './text-edits.mjs';
+import { changeTokens, tokenBaselines } from './token-baselines.mjs';
 import { createTokenStyles } from './token-styles.mjs';
 import { documentSettings } from './settings.mjs';
 import { resourceOf } from './texts.mjs';
@@ -75,6 +76,8 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
   const queries = editorQueries(docs, send);
   const { fresh, cancel, invalidate, dismiss } = queries;
 
+  const release = (handle, id) => features.$releaseDocumentSemanticTokens(handle, id).catch(console.warn);
+  const baselines = tokenBaselines(release);
   const styles = createTokenStyles();
   const look = doc => (type, modifiers) => styles.name(type, modifiers, doc.languageId);
   function enabled(doc) {
@@ -108,7 +111,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
     if (events.has(eventHandle)) refresh();
   }
 
-  async function query(doc, range, token, { rangeOnly, legendOnly, positions } = {}) {
+  async function query(doc, range, token, { rangeOnly, legendOnly, positions, editor } = {}) {
     await activate('onLanguage:' + doc.languageId);
     const current = () => !token.isCancellationRequested && fresh(doc);
     if (!current()) return;
@@ -133,17 +136,21 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
       if (!current()) return;
       if (!legends.has(handle)) continue;
       try {
-        // Request full snapshots so that unrelated editors, extension API
-        // queries and cancelled refreshes never share a delta baseline.
+        // Only editors ask for changes. Extensions get everything.
+        const before = editor && matches.length ? baselines.take(handle, doc.path) : undefined;
         const buffer = matches.length
-          ? await features.$provideDocumentSemanticTokens(handle, uri, 0, token)
+          ? await features.$provideDocumentSemanticTokens(handle, uri, before?.id ?? 0, token)
           : await features.$provideDocumentRangeSemanticTokens(handle, uri, range, token);
         if (!buffer) continue;
         const dto = decodeSemanticTokensDto(buffer);
-        if (matches.length && dto.id) features.$releaseDocumentSemanticTokens(handle, dto.id).catch(console.warn);
-        if (dto.type === 'full' && current() && legends.has(handle)) {
-          return { legend: legends.get(handle), buffer, data: dto.data };
+        const data = dto.type === 'full' ? dto.data : before && changeTokens(before.data, dto.deltas);
+        if (!legends.has(handle)) continue;
+        if (matches.length && dto.id) {
+          if (editor && data) baselines.keep(handle, doc.path, dto.id, data);
+          else release(handle, dto.id);
         }
+        if (!data) console.warn('A provider of semantic tokens changes some that do not exist.');
+        else if (current()) return { legend: legends.get(handle), buffer, data };
       } catch (error) {
         if (!token.isCancellationRequested) console.warn(error);
       }
@@ -185,7 +192,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
         positions.offset(range.endLineNumber, range.endColumn);
       } catch { return; }
       const [result, rows] = await Promise.all([
-        enabled(doc) ? query(doc, range, token) : undefined,
+        enabled(doc) ? query(doc, range, token, { editor: true }) : undefined,
         grammars.tokenize(doc.languageId, doc.text, token,
           documentSettings(configuration, doc).getValue('editor.maxTokenizationLineLength')),
       ]);
@@ -205,6 +212,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
     unregister(handle) {
       if (!legends.delete(handle)) return;
       full.delete(handle);
+      baselines.forget(handle);
       ranged.delete(handle);
       for (const [event, owner] of events) if (owner === handle) events.delete(event);
       refresh();

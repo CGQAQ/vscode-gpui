@@ -106,21 +106,32 @@ impl Tree {
         &self.items[index].id
     }
 
-    /// The symbols around a position from the outside in. The first one of a
-    /// hidden kind ends the way.
-    pub fn path_at(&self, position: Pos, hidden: &dyn Fn(u32) -> bool) -> Vec<usize> {
-        let mut path = vec![];
-        let mut level = &self.roots;
-        while let Some(index) = level.iter().copied().find(|index| {
+    /// The symbols around a position from the outside in. A provider is only
+    /// there with one of its symbols.
+    fn around(&self, position: Pos) -> Vec<usize> {
+        let holds = |index: &usize| {
             let (start, end) = self.items[*index].symbol.extent();
             start <= position && position <= end
-        }) {
-            if hidden(self.items[index].symbol.kind) {
-                break;
-            }
+        };
+        let is_there = |index: &usize| {
+            let item = &self.items[*index];
+            holds(index) && (!item.symbol.is_provider() || item.children.iter().any(holds))
+        };
+        let mut path = vec![];
+        let mut level = &self.roots;
+        while let Some(index) = level.iter().copied().find(is_there) {
             path.push(index);
             level = &self.items[index].children;
         }
+        path
+    }
+
+    /// The symbols around a position from the outside in. The first one of a
+    /// hidden kind ends the way.
+    pub fn path_at(&self, position: Pos, hidden: &dyn Fn(u32) -> bool) -> Vec<usize> {
+        let mut path = self.around(position);
+        let end = |index: &usize| hidden(self.items[*index].symbol.kind);
+        path.truncate(path.iter().position(end).unwrap_or(path.len()));
         path
     }
 
@@ -143,6 +154,10 @@ impl Tree {
         items.sort_by_cached_key(|ix| {
             let symbol = symbol(ix);
             let place = symbol.extent();
+            if symbol.is_provider() {
+                // These keep the order that they come in.
+                return (None, *ix as u32, name_key(""), Default::default());
+            }
             let name = name_key(&symbol.name);
             match sort {
                 Sort::Position => (Some(place), 0, name, place),
@@ -201,15 +216,7 @@ impl Tree {
     /// The innermost symbol around the position, or the nearest one around it
     /// that has a row.
     pub fn row_at(&self, rows: &[Row], position: Pos) -> Option<usize> {
-        let mut found = None;
-        let mut level = &self.roots;
-        while let Some(index) = level.iter().copied().find(|index| {
-            let (start, end) = self.items[*index].symbol.extent();
-            start <= position && position <= end
-        }) {
-            found = Some(index);
-            level = &self.items[index].children;
-        }
+        let mut found = self.around(position).last().copied();
         while let Some(index) = found {
             if let Some(row) = rows.iter().position(|row| row.item == index) {
                 return Some(row);
@@ -233,6 +240,11 @@ impl Tree {
         for index in symbols {
             if problems.is_empty() {
                 break;
+            }
+            if self.items[index].symbol.is_provider() {
+                // The same text has symbols of each of them.
+                self.share(self.items[index].children.clone(), &mut problems.clone());
+                continue;
             }
             let (start, end) = self.items[index].symbol.extent();
             let mut own: Vec<_> = problems
@@ -409,6 +421,44 @@ mod tests {
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[2].hits, [2, 3]);
         assert_eq!(rows[1].hits, [0; 0]);
+    }
+
+    #[test]
+    fn several_providers_have_a_row_each() {
+        let provider = 29;
+        let mut tree = tree(&[
+            (0, "Words", provider, 3, 5),
+            (1, "late", 5, 3, 5),
+            (0, "Classes", provider, 0, 9),
+            (1, "Zoo", 4, 0, 1),
+            (1, "Bear", 4, 5, 9),
+        ]);
+        let none = HashSet::new();
+        let by_name = View {
+            sort: Sort::Name,
+            ..view(&none)
+        };
+        let rows = ["- Words", " late", "- Classes", " Bear", " Zoo"];
+        assert_eq!(shown(&tree, &by_name), rows);
+        // Between their symbols, no provider counts.
+        let at = |line| {
+            let path = tree.path_at(pos(line, 1), &|_| false);
+            let names = path.iter().map(|ix| tree.item(*ix).symbol.name.as_str());
+            names.collect::<Vec<_>>().join(" ")
+        };
+        let places = [1, 2, 3, 5, 8].map(at);
+        let expected = [
+            "Classes Zoo",
+            "",
+            "Words late",
+            "Words late",
+            "Classes Bear",
+        ];
+        assert_eq!(places, expected);
+        // Each of them has the problems of the text.
+        tree.set_troubles(vec![(pos(5, 2), pos(5, 4), true)]);
+        let has_one = (0..5).map(|ix| tree.item(ix).trouble.is_some());
+        assert!(has_one.eq([false, true, false, false, true]));
     }
 
     #[test]

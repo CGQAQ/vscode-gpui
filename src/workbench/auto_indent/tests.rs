@@ -19,6 +19,16 @@ fn languages() -> Languages {
     languages
 }
 
+#[test]
+fn a_pair_for_comments_comes_after_the_brackets() {
+    let mut languages = languages();
+    let doc = json!({"brackets": [["{", "}"]], "doc": ["/**", " */"]});
+    languages.change(ELECTRIC.into(), serde_json::from_value(doc).unwrap());
+    let rules = languages.get(ELECTRIC);
+    let pairs = rules.pairs.iter().map(|pair| [&*pair.open, &*pair.close]);
+    assert_eq!(pairs.collect::<Vec<_>>(), [["{", "}"], ["/**", " */"]]);
+}
+
 pub(super) fn indent(insert_spaces: bool, tab_size: usize) -> Indent {
     Indent {
         tab_size,

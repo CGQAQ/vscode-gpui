@@ -502,6 +502,8 @@ impl Workbench {
             return;
         }
         view.tree = Tree::new(items);
+        // These stand for symbols that are gone. The next frame has new ones.
+        view.rows.clear();
         view.status = Status::Ready;
         view.stale = true;
         cx.notify();
@@ -618,6 +620,10 @@ impl Workbench {
         }
         let path = target.path.clone();
         let symbol = &view.tree.item(found.item).symbol;
+        if symbol.is_provider() {
+            view.select(row);
+            return cx.notify();
+        }
         let (start, end) = if whole {
             symbol.extent()
         } else {

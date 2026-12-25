@@ -306,6 +306,9 @@ pub enum Action {
     Position {
         cell: usize,
         select: bool,
+        /// Where `revealRange` wants the cell.
+        #[serde(default)]
+        place: u8,
         #[serde(default)]
         selections: Vec<std::ops::Range<usize>>,
         /// The editor, if not the one in use.

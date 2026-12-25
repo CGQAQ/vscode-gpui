@@ -78,6 +78,12 @@ export function createFileService({ ext, activate, request, trusted }) {
 
   return {
     files, service,
+    /** The hosts miss what comes before they start. */
+    announce() {
+      for (const { scheme, capabilities } of files.listCapabilities()) {
+        void ext.ExtHostFileSystemInfo.$acceptProviderInfos({ scheme, path: '/' }, capabilities);
+      }
+    },
     /** Gets what happened to each file, one after the other. */
     onDidRun(callback) { follow = callback; },
     settled: () => settled,

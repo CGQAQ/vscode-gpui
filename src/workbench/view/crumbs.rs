@@ -226,7 +226,7 @@ impl Workbench {
             Part::Symbol(item) => {
                 let symbol = &pane.tree.item(*item).symbol;
                 let glyph = symbol.glyph().unwrap_or(icons::INFO);
-                let image = icons
+                let image = (icons && !symbol.is_provider())
                     .then(|| icon(glyph, 14., symbol.color(colors.dim, cx)).into_any_element());
                 (image, symbol.name.clone())
             }
@@ -367,7 +367,7 @@ impl Workbench {
                 let detail = symbol.detail.as_deref().unwrap_or_default();
                 line(row.depth, row.open, cx)
                     .says(roles::words([&*symbol.name, symbol.kind_label(), detail]))
-                    .when(icons, |s| {
+                    .when(icons && !symbol.is_provider(), |s| {
                         s.child(icon(glyph, 16., symbol.color(colors.sidebar_text, cx)))
                     })
                     .child(text(symbol.name.clone()).when(symbol.deprecated, |s| s.line_through()))

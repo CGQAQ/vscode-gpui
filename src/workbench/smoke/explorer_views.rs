@@ -26,7 +26,7 @@ pub(super) fn launch(root: &Path) -> Launch {
         "name":"symbols","publisher":"fixture","version":"1.0.0","engines":{"vscode":"*"},
         "main":"./extension.cjs","activationEvents":["*"],
         "contributes":{
-            "commands":[{"command":"symbols.list","title":"List This Editor"}],
+            "commands":[{"command":"symbols.list","title":"List This Editor"},{"command":"symbols.words","title":"Words"}],
             "menus":{"openEditors/context":[{"command":"symbols.list","when":"resourceExtname == .js"}]}
         }
     }"#,
@@ -64,6 +64,11 @@ exports.activate = context => {
   const problems = languages.createDiagnosticCollection('zoo');
   context.subscriptions.push(problems,
     languages.registerDocumentSymbolProvider('javascript', { provideDocumentSymbols: symbols }),
+    commands.registerCommand('symbols.words', () => {
+      const words = doc => symbols(doc).filter(symbol => symbol.name === 'area');
+      const provider = languages.registerDocumentSymbolProvider('javascript', { provideDocumentSymbols: words }, { label: 'Words' });
+      context.subscriptions.push(provider, commands.registerCommand('symbols.fewer', () => provider.dispose()));
+    }),
     commands.registerCommand('symbols.problems', () => {
       const at = (line, severity) => new Diagnostic(new Range(line, 2, line, 6), 'Fixture', severity);
       problems.set(window.activeTextEditor.document.uri, [
@@ -353,6 +358,45 @@ pub(super) async fn exercise(
     draw(cx, "explorer-views-empty");
     open(cx, "zoo.js");
     wait_until!(view, cx, shows(&["+Zoo", "+animals", "area", "new"]));
+
+    // A second provider gets a row with its name, and so does the first one.
+    let ask = |cx: &mut AsyncApp, id: &str| {
+        view.read_with(cx, |app, _| app.send(json!({"type":"command","id":id})));
+    };
+    ask(cx, "symbols.words");
+    let place = |app: &Workbench, name: &str| outline(app).iter().position(|row| row == name);
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        let next = place(app, "Words").map(|at| outline(app)[at + 1].clone());
+        next.as_deref() == Some(" area") && place(app, " Zoo").is_some()
+    });
+    draw(cx, "explorer-views-providers");
+    let row = view.read_with(cx, |app, _| place(app, "symbols").unwrap());
+    let before = view.read_with(cx, |app, _| caret(app));
+    click_row(cx, Section::Outline, row, 80., 1, none);
+    view.read_with(cx, |app, _| {
+        assert_eq!(caret(app), before);
+        assert_eq!(selected(app).unwrap(), "symbols");
+    });
+    // The breadcrumbs have the names too, and Enter only opens and closes them.
+    let list = |app: &Workbench, _: &App| crumbs_probe::rows(app);
+    let path = |app: &Workbench, _: &App| crumbs_probe::parts(app).ends_with("symbols new");
+    wait_until!(view, cx, path);
+    command(cx, "breadcrumbs.focusAndSelect");
+    let whole = "symbols Zoo animals area *new Words";
+    assert_eq!(view.read_with(cx, list), whole);
+    draw(cx, "explorer-views-crumbs");
+    for pressed in ["home", "enter"] {
+        key(cx, pressed);
+        draw(cx, "");
+    }
+    assert_eq!(view.read_with(cx, list), "*symbols Words");
+    key(cx, "escape");
+    view.read_with(cx, |app, _| assert_eq!(caret(app), before));
+    ask(cx, "symbols.fewer");
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        outline(app).first().is_some_and(|row| row.ends_with("Zoo"))
+    });
+    command(cx, outline::COLLAPSE);
 
     // The edge above the Outline moves with the pointer.
     let (top, height) = view.read_with(cx, |app, _| {

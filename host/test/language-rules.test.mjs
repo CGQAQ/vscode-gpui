@@ -23,6 +23,9 @@ test('a configuration becomes compact rules and drops what cannot be followed', 
     onEnterRules: [{ beforeText: 'a' }, { beforeText: { pattern: 'a', flags: 'gi' }, action: { indentAction: 2, removeText: -1 } }],
   }), { pairs: [['(', ')'], ['{', '}', 'comment']], surround: [], before: '', enter: [{ before: ['a', 'i'], action: 'indentOutdent' }] });
   assert.deepEqual(languageRules({ colorizedBracketPairs: [['<', '>'], ['(', 1], 'x', ['', '']] }), { colored: [['<', '>']] });
+  const doc = { scope: 'comment', open: '/**', lineStart: ' * ', close: ' */' };
+  assert.deepEqual(languageRules({ __electricCharacterSupport: { docComment: doc } }), { doc: ['/**', ' */'] });
+  assert.equal(languageRules({ __electricCharacterSupport: { docComment: { ...doc, close: undefined } } }), undefined);
   // An empty list turns the colors off, which is not the same as no list.
   assert.deepEqual(languageRules({ colorizedBracketPairs: [] }), { colored: [] });
 });
@@ -31,7 +34,7 @@ test('older and unusual rules are followed as in VS Code', () => {
   assert.deepEqual(languageRules({
     __electricCharacterSupport: { docComment: { open: '/**', close: ' */' } },
     autoClosingPairs: [{ open: '{', close: '}' }], surroundingPairs: [['<', ''], { open: '«', close: '' }, { open: '(', close: ')' }, ['', '>']],
-  }), { pairs: [['{', '}'], ['/**', ' */']], surround: [['<', ''], ['«', ''], ['(', ')']] });
+  }), { pairs: [['{', '}']], doc: ['/**', ' */'], surround: [['<', ''], ['«', ''], ['(', ')']] });
 });
 
 test('native receives declared rules at startup and later ones by key', async t => {
