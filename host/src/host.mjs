@@ -976,6 +976,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   dataChannels.refresh();
   notebooks.settingsChanged();
   tunnels.settingsChanged();
+  if (!gate.restricted) debug.settingsChanged();
   terminals.refreshCompletions();
   menus.refresh();
   themes.refresh();

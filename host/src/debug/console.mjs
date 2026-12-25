@@ -1,3 +1,5 @@
+import { fuzzyScoreGracefulAggressive } from 'vs/base/common/filters.js';
+
 // Debug adapters speak UTF-16. Resolve edits against the exact input sent
 // with the request, then hand the GPUI input UTF-8 byte ranges.
 function boundary(text, offset) {
@@ -21,22 +23,23 @@ export function consoleTriggers(capabilities) {
   return Array.isArray(triggers) ? triggers.slice(0, 64).filter(t => valid(t, 16) && t) : ['.'];
 }
 
+/** The offsets that a suggestion replaces, by the rules of Code - OSS: `start` counts from 0 in the whole text. */
+function rangeOf(text, cursor, start, length) {
+  if (typeof start !== 'number') {
+    const line = text.slice(0, cursor).lastIndexOf('\n') + 1;
+    return [Math.max(line, cursor - length), cursor];
+  }
+  const inside = offset => Math.min(offset, text.length);
+  return [inside(start), Math.max(cursor, inside(start + length))];
+}
+
 function replacement(text, cursor, candidate) {
   const { label, length = 0, selectionLength = 0 } = candidate;
   const insert = candidate.text || label;
   if (!valid(label, 512) || !label || !valid(insert, 4096) ||
       !Number.isSafeInteger(length) || length < 0 || !Number.isSafeInteger(selectionLength) || selectionLength < 0) return;
-  let start = cursor - length;
-  if (candidate.start !== undefined) {
-    if (!Number.isSafeInteger(candidate.start) || candidate.start < 0) return;
-    // initialize requests one-based columns. Some adapters give a raw
-    // zero-based model offset as consumed by Code - OSS's REPL widget.
-    start = Math.max(0, candidate.start - 1);
-    if (candidate.start + length === cursor && length &&
-      !insert.toLowerCase().startsWith(text.slice(start, cursor).toLowerCase()) &&
-      insert.toLowerCase().startsWith(text.slice(candidate.start, cursor).toLowerCase())) start = candidate.start;
-  }
-  const end = Math.max(cursor, start + length);
+  if (candidate.start !== undefined && (!Number.isSafeInteger(candidate.start) || candidate.start < 0)) return;
+  const [start, end] = rangeOf(text, cursor, candidate.start, length);
   const selection = candidate.selectionStart ?? insert.length;
   if (start > cursor || !boundary(text, start) || !boundary(text, end) || /[\r\n]/.test(text.slice(start, end)) ||
       !boundary(insert, selection) || !boundary(insert, selection + selectionLength)) return;
@@ -46,15 +49,26 @@ function replacement(text, cursor, candidate) {
     anchor: bytes(insert, selection), head: bytes(insert, selection + selectionLength) };
 }
 
+/** How well a suggestion fits what is already there, or nothing if it doesn't. */
+function score(text, cursor, { start, length, label }) {
+  const [from, to] = rangeOf(text, cursor, start, length ?? 0);
+  const word = text.slice(from, cursor), at = word.search(/[^ \t]/);
+  if (at < 0) return 0;
+  // A range that the debugger names is part of the suggestion already.
+  const all = start && length ? text.slice(from, start + length) + label : label;
+  return fuzzyScoreGracefulAggressive(word, word.toLowerCase(), at, all, all.toLowerCase(), 0)?.[0];
+}
+
+const order = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+
 export function consoleItems({ text, offset }, targets) {
   const items = [];
-  if (Array.isArray(targets)) {
-    for (const candidate of targets.slice(0, 1024)) {
-      if (!candidate) continue;
-      const item = replacement(text, offset, candidate);
-      if (item) items.push({ item, sort: valid(candidate.sortText, 512) && candidate.sortText || item.label });
-      if (items.length === 100) break;
-    }
+  for (const candidate of Array.isArray(targets) ? targets.slice(0, 1024) : []) {
+    const item = candidate && replacement(text, offset, candidate);
+    const fits = item && score(text, offset, candidate);
+    if (fits === undefined || !item) continue;
+    items.push({ item, fits, sort: (valid(candidate.sortText, 512) && candidate.sortText || item.label).toLowerCase() });
   }
-  return items.sort((a, b) => a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0).map(({ item }) => item);
+  items.sort((a, b) => b.fits - a.fits || order(a.sort, b.sort) || order(a.item.label, b.item.label));
+  return items.slice(0, 100).map(({ item }) => item);
 }

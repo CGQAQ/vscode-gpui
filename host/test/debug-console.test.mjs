@@ -38,22 +38,23 @@ async function setup(t, options = {}) {
 
 test('console preserves UTF-16 replacement and selection offsets, sort order and frame zero', async t => {
   const { h, complete, inspect, pause, until } = await setup(t, { completions: [
-    { label: 'owner', detail: 'worker', type: 'variable', sortText: 'b', start: 4, length: 3 },
-    { label: 'wrap', text: 'f(🌕)', selectionStart: 2, selectionLength: 2, sortText: 'a', length: 2 },
-    { label: 'extend', start: 4, sortText: 'c' },
-    { label: 'legacy start', text: 'owner', start: 3, length: 2, sortText: 'd' },
-    null, { label: 'x', start: 2 }, { label: 'x', length: 999 }, { label: 'x', start: 7 },
+    { label: 'owner', detail: 'worker', type: 'variable', sortText: 'b', start: 3, length: 3 },
+    { label: 'ow()', text: 'f(🌕)', selectionStart: 2, selectionLength: 2, sortText: 'a', length: 2 },
+    { label: 'overwrite', start: 3, sortText: 'c' }, { label: 'other', start: 3 },
+    { label: '🌕.own', length: 999, sortText: 'e' },
+    null, { label: 'x', start: 1 }, { label: 'x', start: 7 },
     { label: '🌕', selectionStart: 1 }, { label: 'bad\nline' }, { label: 'x', selectionLength: 1 },
   ] });
   const context = await pause();
   complete(context, 1, '🌕.own', 5);
   const menu = await until('consoleItems');
-  assert.deepEqual(menu.items.map(i => i.label), ['wrap', 'owner', 'extend', 'legacy start']);
-  assert.deepEqual(menu.items[0], { label: 'wrap', detail: '', type: 'property', insert: 'f(🌕)',
+  assert.deepEqual(menu.items.map(i => i.label), ['🌕.own', 'ow()', 'owner', 'overwrite']);
+  const at = label => menu.items.find(item => item.label === label);
+  assert.deepEqual(at('ow()'), { label: 'ow()', detail: '', type: 'property', insert: 'f(🌕)',
     start: 5, end: 7, anchor: 2, head: 6 });
-  assert.deepEqual(menu.items[1], { label: 'owner', detail: 'worker', type: 'variable', insert: 'owner',
+  assert.deepEqual(at('owner'), { label: 'owner', detail: 'worker', type: 'variable', insert: 'owner',
     start: 5, end: 8, anchor: 5, head: 5 });
-  assert.deepEqual(menu.items.slice(2).map(i => [i.start, i.end]), [[5, 7], [5, 7]]);
+  assert.deepEqual([at('🌕.own'), at('overwrite')].map(i => [i.start, i.end]), [[0, 7], [5, 7]]);
   const [request] = await inspect();
   assert.deepEqual(request, { seq: request.seq, command: 'completions', text: '🌕.own', line: 1, column: 6, frameId: 0 });
   await h.stop();
@@ -111,7 +112,7 @@ test('running REPL works with no frame, live capabilities and local cancellation
 
 test('multiline input sends the caret line and column but applies offsets to the complete buffer', async t => {
   const { h, complete, initial, inspect, until } = await setup(t, { completions: [
-    { label: 'new', start: 5, length: 2 }, { label: 'cross-line', start: 2 },
+    { label: 'new', start: 4, length: 2 }, { label: 'cross-line', start: 2 },
   ] });
   complete(initial.context, 10, '🌕.\nx1', 5);
   const { items } = await until('consoleItems');

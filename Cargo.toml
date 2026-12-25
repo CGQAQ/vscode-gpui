@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.664.0"
+version = "0.665.0"
 edition = "2024"
 publish = false
 default-run = "code-gpui"

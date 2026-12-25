@@ -296,7 +296,7 @@ impl Workbench {
         let (debug, repl) = (&self.debug, &self.repl);
         if repl.lines_focus.is_focused(w) {
             let rows = repl.rows()?;
-            let at = rows.current().and_then(|id| rows.index(id));
+            let at = rows.current().and_then(|row| rows.index(row));
             return Some((Rows::Lines(rows.list.clone()), at));
         }
         let scroll = |inner| self.debug_scroll(inner);

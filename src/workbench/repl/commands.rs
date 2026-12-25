@@ -58,10 +58,10 @@ impl Repl {
 
     /// The line in a row, and whether it is chosen. The list asks for this
     /// while it is drawn, so its rows must stay as they are.
-    pub(in crate::workbench) fn row(&self, index: usize) -> Option<(u64, &Line, bool)> {
+    pub(in crate::workbench) fn row(&self, index: usize) -> Option<(Key, &Line, bool)> {
         let rows = self.consoles.current()?.rows.borrow();
-        let id = rows.id(index)?;
-        Some((id, self.line(id)?, rows.is_chosen(id)))
+        let key = rows.key(index)?;
+        Some((key, self.line(key.0)?, rows.is_chosen(key)))
     }
 
     pub(in crate::workbench) fn line(&self, id: u64) -> Option<&Line> {
@@ -73,12 +73,18 @@ impl Repl {
         let Some(rows) = self.rows() else {
             return String::new();
         };
-        let lines = rows
-            .ids()
-            .filter(|id| !chosen || rows.is_chosen(*id))
-            .filter_map(|id| self.line(id))
-            .map(|line| line.text.trim_end());
-        lines.collect::<Vec<_>>().join("\n")
+        let mut lines = vec![];
+        for (id, inside) in rows.keys().filter(|key| !chosen || rows.is_chosen(*key)) {
+            let Some(line) = self.line(id) else {
+                continue;
+            };
+            if inside == 0 {
+                lines.extend((0..line.count).map(|_| line.text.trim_end().to_owned()));
+            } else if let Some(value) = line.inside(inside) {
+                lines.push(value.item.said());
+            }
+        }
+        lines.join("\n")
     }
 
     /// How many lines the filter lets through, and how many there are. A group
@@ -86,7 +92,7 @@ impl Repl {
     pub(in crate::workbench) fn filter_counts(&self) -> Option<(usize, usize)> {
         let log = &self.consoles.current()?.log;
         let lines = || log.lines().iter().filter(|line| line.depth == 0);
-        let shown = lines().filter(|line| line.is_answer() || self.filter.shows(&line.text));
+        let shown = lines().filter(|line| line.shows_with(&self.filter));
         let counts = (shown.count(), lines().count());
         (counts.0 != counts.1).then_some(counts)
     }
@@ -101,16 +107,19 @@ impl Repl {
         self.find_word.as_ref()?;
         let lines = self.lines_with_text();
         let current = self.rows()?.current();
-        let at = lines.iter().position(|id| Some(*id) == current);
+        let at = lines.iter().position(|key| Some(*key) == current);
         Some((at, lines.len()))
     }
 
-    fn lines_with_text(&self) -> Vec<u64> {
+    fn lines_with_text(&self) -> Vec<Key> {
         let (Some(word), Some(rows)) = (&self.find_word, self.rows()) else {
             return vec![];
         };
-        let has = |id: &u64| self.line(*id).is_some_and(|line| word.is_match(&line.text));
-        rows.ids().filter(has).collect()
+        let has = |key: &Key| {
+            let line = self.line(key.0).filter(|_| key.1 == 0);
+            line.is_some_and(|line| word.is_match(&line.text))
+        };
+        rows.keys().filter(has).collect()
     }
 
     /// Choose the next line with the text, and start again after the last one.
@@ -120,8 +129,8 @@ impl Repl {
             return;
         };
         let next = match rows.current() {
-            Some(id) if backwards => lines.iter().rfind(|other| **other < id),
-            Some(id) => lines.iter().find(|other| **other > id),
+            Some(key) if backwards => lines.iter().rfind(|other| **other < key),
+            Some(key) => lines.iter().find(|other| **other > key),
             None => None,
         };
         let first = if backwards {
@@ -129,9 +138,9 @@ impl Repl {
         } else {
             lines.first()
         };
-        if let Some(id) = next.or(first) {
-            rows.choose(*id, false);
-            rows.reveal(*id);
+        if let Some(key) = next.or(first) {
+            rows.choose(*key, false);
+            rows.reveal(*key);
         }
     }
 
@@ -149,7 +158,7 @@ impl Repl {
         }
         self.find_word = word;
         let current = self.rows().and_then(|rows| rows.current());
-        let line = current.and_then(|id| self.line(id));
+        let line = current.and_then(|key| self.line(key.0));
         let word = self.find_word.as_ref();
         if !line.is_some_and(|line| word.is_none_or(|word| word.is_match(&line.text))) {
             self.find_next(false);
@@ -176,7 +185,7 @@ impl Workbench {
             PASTE => self.paste_in_console(window, cx),
             COLLAPSE => {
                 if let Some(console) = self.repl.consoles.current_mut() {
-                    console.log.close_groups();
+                    console.log.close_all();
                 }
             }
             _ => {
@@ -217,16 +226,20 @@ impl Workbench {
     }
 
     fn copy_console_lines(&mut self, cx: &mut Context<Self>) {
-        let ids = self
-            .repl
-            .rows()
-            .map(|rows| rows.chosen().collect::<Vec<_>>());
-        let Some(ids) = ids.filter(|ids| !ids.is_empty()) else {
-            return;
+        let chosen: Vec<_> = match self.repl.rows() {
+            Some(rows) => rows.chosen().collect(),
+            None => return,
+        };
+        let expression = match chosen[..] {
+            [] => return,
+            [(id, inside)] => self.repl.line(id).and_then(|line| match inside {
+                0 => line.expression.clone(),
+                row => line.inside(row)?.item.evaluate_name.clone(),
+            }),
+            _ => None,
         };
         let text = self.repl.visible_text(true);
-        let line = self.repl.line(ids[0]).filter(|_| ids.len() == 1);
-        match line.and_then(|line| line.expression.as_ref()) {
+        match expression {
             // The debugger can have more of the value than it shows.
             Some(expression) if self.repl.enabled() => self.send(
                 json!({"type":"debug","action":"copyValue","context":self.repl.context,
@@ -282,24 +295,79 @@ impl Workbench {
 
     pub(in crate::workbench) fn choose_console_line(
         &mut self,
-        id: u64,
+        row: Key,
         extends: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Some(mut rows) = self.repl.rows() {
-            rows.choose(id, extends);
+            rows.choose(row, extends);
         }
         window.focus(&self.repl.lines_focus, cx);
         cx.notify();
     }
 
-    pub(in crate::workbench) fn toggle_console_group(&mut self, id: u64, cx: &mut Context<Self>) {
-        let open = self.repl.line(id).and_then(|line| line.group);
-        if let (Some(open), Some(console)) = (open, self.repl.consoles.current_mut()) {
-            console.log.open_group(id, !open);
-            cx.notify();
+    /// Show the line of the program that wrote something.
+    pub(in crate::workbench) fn open_console_place(
+        &mut self,
+        place: &host::debug::Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(uri) = &place.uri {
+            self.send(json!({"type":"debug","action":"openSource","uri":uri,
+                "line":place.line,"column":place.column}));
+        } else if let Some(path) = &place.path {
+            let place = Pos {
+                line: place.line.saturating_sub(1),
+                character: place.column.saturating_sub(1),
+            };
+            self.open_file(path, Some(place), window, cx);
         }
+    }
+
+    /// Open or close a group or a value.
+    pub(in crate::workbench) fn toggle_console_row(&mut self, row: Key, cx: &mut Context<Self>) {
+        let Some(console) = self.repl.consoles.current_mut() else {
+            return;
+        };
+        if let Some((session, reference)) = console.log.toggle(row) {
+            let console = console.id.clone();
+            self.send(
+                json!({"type":"debug","action":"consoleValues","session":session,
+                "console":console,"line":row.0,"id":reference}),
+            );
+        }
+        cx.notify();
+    }
+
+    /// The keys that open and close rows, as in other trees.
+    fn fold_console_row(&mut self, name: &str, cx: &mut Context<Self>) -> bool {
+        let current = self.repl.rows().and_then(|rows| rows.current());
+        let Some((row, line)) = current.and_then(|row| Some((row, self.repl.line(row.0)?))) else {
+            return false;
+        };
+        let value = line.inside(row.1);
+        let open = match &value {
+            Some(value) => value.item.expands().then_some(value.is_open),
+            None => line.is_open(),
+        };
+        let around = value.and_then(|_| Some((row.0, line.tree.as_ref()?.parent(row.1))));
+        match (name, open, around) {
+            ("enter" | "space", Some(_), _)
+            | ("right", Some(false), _)
+            | ("left", Some(true), _) => {
+                self.toggle_console_row(row, cx);
+            }
+            ("left", _, Some(around)) => {
+                if let Some(mut rows) = self.repl.rows() {
+                    rows.choose(around, false);
+                    rows.reveal(around);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     pub(in crate::workbench) fn console_part_key(
@@ -366,20 +434,10 @@ impl Workbench {
                 }
             }
             (Part::Lines, _) if plain || shift => {
-                let current = self.repl.rows().and_then(|rows| rows.current());
-                let group = current.and_then(|id| Some((id, self.repl.line(id)?.group?)));
-                match (group, name) {
-                    (Some((id, _)), "enter" | "space") if plain => {
-                        self.toggle_console_group(id, cx);
-                    }
-                    (Some((id, false)), "right") | (Some((id, true)), "left") if plain => {
-                        self.toggle_console_group(id, cx);
-                    }
-                    _ => {
-                        let rows = self.repl.rows();
-                        if !rows.is_some_and(|mut rows| rows.walk(name, shift)) {
-                            return false;
-                        }
+                if !plain || !self.fold_console_row(name, cx) {
+                    let rows = self.repl.rows();
+                    if !rows.is_some_and(|mut rows| rows.walk(name, shift)) {
+                        return false;
                     }
                 }
             }

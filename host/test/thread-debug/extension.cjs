@@ -29,6 +29,7 @@ function createDebugAdapterDescriptor({ configuration }) {
             supportsConditionalBreakpoints: !!configuration.cursor,
             supportsGotoTargetsRequest: !!configuration.jump,
             supportsCompletionsRequest: !!configuration.console,
+            supportsANSIStyling: configuration.styling,
             supportsEvaluateForHovers: !!configuration.hover,
             supportsCancelRequest: !!configuration.cancel,
             supportsStepBack: !!configuration.reverse,
@@ -77,6 +78,11 @@ function createDebugAdapterDescriptor({ configuration }) {
           { name: 'Unrelated', variablesReference: 34, line: 5, column: 1, endLine: 10, endColumn: 1 },
         ] : [{ name: 'Locals', variablesReference: 31 }] });
         case 'variables':
+          if (configuration.values) {
+            const variables = configuration.values[args.variablesReference];
+            return variables ? reply({ variables }) : send({ type: 'response', request_seq: request.seq,
+              command, success: false, message: 'No such values' });
+          }
           if (configuration.inlineScopes) controls.push({ command, ...args });
           if (configuration.nested) {
             controls.push({ command, ...args });
@@ -112,6 +118,11 @@ function createDebugAdapterDescriptor({ configuration }) {
             return reply({ result: configuration.value ?? threads.get(selected), type: 'string', variablesReference: 0 });
           }
           if (configuration.console && args.context === 'repl') controls.push({ command, ...args });
+          if (args.expression in (configuration.answers ?? {})) {
+            const body = configuration.answers[args.expression];
+            return body ? reply(body) : send({ type: 'response', request_seq: request.seq, command,
+              success: false, message: 'Unknown symbol' });
+          }
           return reply({ result: threads.get(selected) ?? 'global', variablesReference: 0 });
         case 'pause':
           controls.push({ command, ...args });
@@ -255,6 +266,12 @@ exports.activate = context => {
     debug.registerDebugConfigurationProvider('threaded', {
       provideDebugConfigurations: folder => [{ name: 'Found in ' + folder.name, type: 'threaded', request: 'launch' }],
     }, vscode.DebugConfigurationProviderTriggerKind.Dynamic),
+    debug.registerDebugConfigurationProvider('older', {
+      resolveDebugConfiguration: (_, config) => ({ ...config, type: 'threaded', isOlder: true }),
+    }),
+    debug.registerDebugConfigurationProvider('threaded', {
+      resolveDebugConfiguration: (_, config) => config.isOlder ? { ...config, name: config.name + ', resolved' } : config,
+    }),
     debug.onDidChangeActiveStackItem(item => focus.push(serialize(item))),
     commands.registerCommand('threaded.event', (event, body) => debug.activeDebugSession.customRequest('event', { event, body })),
     commands.registerCommand('threaded.flush', () => debug.activeDebugSession.customRequest('flush')),

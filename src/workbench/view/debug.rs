@@ -7,10 +7,10 @@ mod notebook_variables;
 mod point_widget;
 mod points;
 mod scripts;
-mod values;
+pub(super) mod values;
 use super::*;
 use crate::workbench::debug::{
-    DataEdit, DataField, FunctionEdit, FunctionField, Tone, Toolbar, data_menu,
+    DataEdit, DataField, FramePart, FunctionEdit, FunctionField, Tone, Toolbar, data_menu,
     disassembly::OPEN as OPEN_DISASSEMBLY,
     function_menu,
     list::List,
@@ -21,7 +21,8 @@ use crate::workbench::debug::{
 };
 use crate::workbench::locale::NativeMenu;
 use crate::workbench::menus::{MenuSpot, between};
-use gpui::{ScrollHandle, canvas};
+use gpui::{AnyElement, ScrollHandle, canvas};
+use std::ops::Range;
 use std::{rc::Rc, sync::LazyLock};
 static GRIP: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb04}').unwrap());
 static DATA: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eaa9}').unwrap());
@@ -373,6 +374,33 @@ impl Workbench {
         bar.close(line, cx)
     }
 
+    /// The row that shows the frames behind it.
+    fn quiet_frames(&self, group: Range<usize>, indent: f32, cx: &mut Context<Self>) -> AnyElement {
+        let colors = theme::palette(cx);
+        let row = StackRow::Quiet(self.debug.frames[group.start].id);
+        let is_chosen = self.debug.stack.chosen.as_ref() == Some(&row);
+        let name = self.debug.quiet_name(group.clone());
+        list_row(group.start, false, colors)
+            .says(name.clone())
+            .follows(is_chosen, self)
+            .relative()
+            .flex_shrink_0()
+            .pl(px(indent))
+            .when(is_chosen, |s| {
+                s.bg(rgb(colors.hover)).outlined(colors).child(in_view(
+                    &self.debug.stack,
+                    self.debug_scroll(Inner::CallStack),
+                ))
+            })
+            .text_color(rgb(colors.link))
+            .child(name)
+            .on_click(cx.listener(move |app, _, w, cx| {
+                app.choose_stack_row(row.clone(), w, cx);
+                app.open_stack_row(&row, w, cx);
+            }))
+            .into_any_element()
+    }
+
     fn frame_rows(
         &self,
         mut body: Stateful<Div>,
@@ -380,7 +408,16 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        for (i, frame) in self.debug.frames.iter().enumerate() {
+        for part in self.debug.frame_parts() {
+            let i = match part {
+                FramePart::One(ix) => ix,
+                FramePart::Quiet(group) => {
+                    let row = self.quiet_frames(group, indent, cx);
+                    body = body.child(row);
+                    continue;
+                }
+            };
+            let frame = &self.debug.frames[i];
             let id = frame.id;
             let is_chosen = self.debug.stack.chosen == Some(StackRow::Frame(id));
             let is_selected = Some(id) == self.debug.selected;
@@ -388,17 +425,9 @@ impl Workbench {
             let context = self.debug.context.clone();
             let target = json!({"session":self.debug.session_id, "frame":id});
             let spot = MenuSpot::new(STACK, frame.menu, target);
-            let location = frame
-                .path
-                .as_deref()
-                .map(|p| format!("{}:{}", name(p), frame.line))
-                .or_else(|| {
-                    frame
-                        .source_name
-                        .as_ref()
-                        .map(|s| format!("{s}:{}", frame.line))
-                })
-                .unwrap_or_default();
+            let location = self.debug.frame_place(frame);
+            let tip = frame.tip();
+            let is_dim = frame.quiet || tip.is_empty();
             let bar = self.row_buttons(
                 "frame",
                 self.debug.stack.focus.as_ref().filter(|_| is_chosen),
@@ -418,9 +447,21 @@ impl Workbench {
                             self.debug_scroll(Inner::CallStack),
                         ))
                 })
+                .when(is_dim, |s| s.text_color(rgb(colors.dim)))
+                .when(frame.label, |s| s.italic())
                 .child(div().truncate().child(frame.name.clone()))
                 .child(spacer())
-                .child(div().truncate().text_color(rgb(colors.dim)).child(location))
+                .child(
+                    div()
+                        .id(("frame-place", i))
+                        .truncate()
+                        .text_color(rgb(colors.dim))
+                        .child(location)
+                        .when(!tip.is_empty(), |s| {
+                            s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                                .tooltip_show_delay(tip_delay::delay())
+                        }),
+                )
                 .on_mouse_down(MouseButton::Right, {
                     let restart = restart.clone();
                     cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
@@ -763,7 +804,7 @@ impl Workbench {
         if self.debug.status != Status::Idle {
             let paused = self.debug.status == Status::Paused;
             let state = if paused {
-                self.debug.reason.as_deref().unwrap_or("Paused")
+                self.debug.words.as_deref().unwrap_or("Paused")
             } else if self.debug.status == Status::Starting {
                 "Starting…"
             } else {

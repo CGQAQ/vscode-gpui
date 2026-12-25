@@ -6,8 +6,16 @@ use regex::{Regex, RegexBuilder};
 #[derive(Clone, Default)]
 pub(in crate::workbench) struct Filter {
     pub text: String,
-    include: Vec<Regex>,
-    exclude: Vec<Regex>,
+    include: Vec<Word>,
+    exclude: Vec<Word>,
+}
+
+/// It is somewhere in a line, or a line such as `getUserName` begins with
+/// names that have its letters, such as `gun`.
+#[derive(Clone)]
+struct Word {
+    pattern: Regex,
+    initials: Option<Vec<char>>,
 }
 
 /// A text to look for, without regard to capital letters.
@@ -27,6 +35,70 @@ fn pattern(word: &str, has_wildcards: bool) -> Option<Regex> {
     RegexBuilder::new(&text).case_insensitive(true).build().ok()
 }
 
+/// More of a line is not looked at for initials.
+const INITIALS: usize = 60;
+
+impl Word {
+    fn new(text: &str) -> Option<Self> {
+        let count = |fits: fn(&char) -> bool| text.chars().filter(fits).count();
+        let capitals = count(char::is_ascii_uppercase);
+        let is_plain = capitals == 0 || count(char::is_ascii_lowercase) == 0;
+        let fits = if is_plain && count(|c| matches!(c, ' ' | '\t' | '\r' | '\n')) == 0 {
+            text.encode_utf16().count() <= 30
+        } else {
+            capitals <= 5
+        };
+        Some(Self {
+            pattern: pattern(text, true)?,
+            initials: fits.then(|| text.to_lowercase().chars().collect()),
+        })
+    }
+
+    fn is_in(&self, line: &str) -> bool {
+        self.pattern.is_match(line)
+            || (self.initials.as_ref()).is_some_and(|word| has_initials(word, line))
+    }
+}
+
+/// Whether the letters of a word lead through a text from one start of a name
+/// to the next, as Code - OSS filters lists.
+fn has_initials(word: &[char], text: &str) -> bool {
+    let mut text: Vec<char> = text.trim().chars().take(INITIALS).collect();
+    let share = |fits: fn(&char) -> bool| {
+        text.iter().filter(|c| fits(c)).count() as f32 / text.len().max(1) as f32
+    };
+    let (upper, lower) = (
+        share(char::is_ascii_uppercase),
+        share(char::is_ascii_lowercase),
+    );
+    let numbers = share(char::is_ascii_digit);
+    if lower <= 0.2 || upper >= 0.8 || upper + lower + numbers <= 0.6 || numbers >= 0.2 {
+        if lower > 0. || upper <= 0.6 {
+            return false;
+        }
+        text.iter_mut().for_each(|c| c.make_ascii_lowercase());
+    }
+    let starts = |at: usize| {
+        text[at].is_ascii_uppercase()
+            || text[at].is_ascii_digit()
+            || at > 0 && !text[at - 1].is_ascii_alphanumeric()
+    };
+    // Where the next letter can be. The first one can also begin the text.
+    let mut open: Vec<bool> = (0..text.len()).map(|at| at == 0 || starts(at)).collect();
+    for (index, letter) in word.iter().enumerate() {
+        let fits = |at: &usize| open[*at] && text[*at].to_lowercase().eq([*letter]);
+        let Some(first) = (0..text.len()).find(fits) else {
+            return false;
+        };
+        if index + 1 == word.len() {
+            return true;
+        }
+        let follows = |at: usize| at > 0 && fits(&(at - 1)) || at > first && starts(at);
+        open = (0..text.len()).map(follows).collect();
+    }
+    true
+}
+
 impl Filter {
     pub fn new(text: &str) -> Self {
         let mut filter = Self {
@@ -35,18 +107,18 @@ impl Filter {
         };
         for word in split_patterns(text) {
             if let Some(word) = word.strip_prefix('!') {
-                filter.exclude.extend(pattern(word, true));
+                filter.exclude.extend(Word::new(word));
             } else {
                 // A backslash is for a word that starts with an exclamation mark.
                 let word = word.strip_prefix('\\').unwrap_or(word);
-                filter.include.extend(pattern(word, true));
+                filter.include.extend(Word::new(word));
             }
         }
         filter
     }
 
     pub fn shows(&self, line: &str) -> bool {
-        let has = |words: &[Regex]| words.iter().any(|word| word.is_match(line));
+        let has = |words: &[Word]| words.iter().any(|word| word.is_in(line));
         !has(&self.exclude) && (self.include.is_empty() || has(&self.include))
     }
 }
@@ -71,6 +143,7 @@ mod tests {
         assert!(shows("\\!bang", "a !bang") && !shows("\\!bang", "a bang"));
         assert!(shows("a.c", "a.c") && !shows("a.c", "abc"));
         assert!(shows("!", "x"));
+        assert!(shows("gun", "getUserName") && !shows("gnu", "getUserName"));
     }
 
     #[test]

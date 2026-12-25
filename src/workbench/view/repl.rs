@@ -1,7 +1,8 @@
+mod line;
 use super::*;
 use crate::workbench::{
     locale::Textarea,
-    repl::{self, Line, Look},
+    repl::{self, Key, Line, Look, Tone},
 };
 use gpui::{HighlightStyle, MouseMoveEvent, StyledText};
 use gpui_kit::component::Sizable;
@@ -42,32 +43,53 @@ fn line_menu(can_paste: bool) -> NativeMenu {
 impl Workbench {
     fn console_row(
         &self,
-        (id, line, is_chosen): (u64, &Line, bool),
+        (key, line, is_chosen): (Key, &Line, bool),
         wraps: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let mark = HighlightStyle {
-            background_color: Some(gpui::rgba(0xea5c_0055).into()),
-            ..HighlightStyle::default()
+        let (id, inside) = key;
+        let value = line.inside(inside);
+        let depth = line.depth + value.as_ref().map_or(0, |value| value.depth());
+        let open = match &value {
+            Some(value) => value.item.expands().then_some(value.is_open),
+            None => line.is_open(),
         };
-        let places = self.repl.found_in(&line.text).into_iter();
-        let words = StyledText::new(line.text.clone()).with_highlights(places.map(|at| (at, mark)));
+        let first = inside == 0;
+        let typed = line.tone == Tone::Typed;
+        let said = match &value {
+            Some(value) => value.item.said(),
+            None => line.said().into_owned(),
+        };
+        let words = match &value {
+            None => self.console_text(id, line, cx),
+            Some(value) => {
+                let [name, kind, text] = self.value_text(value.item, colors.panel, cx);
+                let shows_kind = value.item.kind.is_some() && self.shows_types();
+                let parts = row().gap(px(4.)).child(name);
+                let parts = parts.when(shows_kind, |s| s.child(kind)).child(text);
+                parts.into_any_element()
+            }
+        };
         let content = row()
-            .id(("console-line", id))
+            .id(gpui::ElementId::NamedInteger(
+                "console-line".into(),
+                id << 16 | inside as u64,
+            ))
             .role(Role::ListItem)
-            .when(self.reading.asked(), |s| s.says(line.text.clone()))
-            .when_some(line.group, |s, open| s.aria_expanded(open))
+            .when(self.reading.asked(), |s| s.says(said))
+            .when_some(open, |s, open| s.aria_expanded(open))
             .relative()
             .w_full()
             .items_start()
             .gap(px(5.))
             .pl(px(
-                EDGE + self.indent_of(line.depth) - f32::from(line.group.is_some()) * ARROW
+                EDGE + self.indent_of(depth) - f32::from(open.is_some() || typed) * ARROW
             ))
             .pr(px(EDGE))
             .when(is_chosen, |s| s.chosen(colors))
-            .when_some(line.group, |s, open| {
+            .when(typed, |s| s.child(self.typed_icon(cx).ml(px(-5.))))
+            .when_some(open, |s, open| {
                 let glyph = if open {
                     icons::CHEVRON_DOWN
                 } else {
@@ -81,13 +103,14 @@ impl Workbench {
                 .cursor_pointer()
                 .on_click(cx.listener(
                     move |app, event: &gpui::ClickEvent, _, cx| {
-                        if event.click_count() == 1 && !event.modifiers().shift {
-                            app.toggle_console_group(id, cx);
+                        let keys = event.modifiers();
+                        if event.click_count() == 1 && !keys.shift && !keys.secondary(cx) {
+                            app.toggle_console_row(key, cx);
                         }
                     },
                 ))
             })
-            .when(line.count > 1, |s| {
+            .when(first && line.count > 1, |s| {
                 s.child(count_badge(line.count as u64, colors).mt(px(1.)))
             })
             .child(
@@ -97,26 +120,29 @@ impl Workbench {
                     .when(!wraps, |s| s.whitespace_nowrap())
                     .child(words),
             )
-            .children(self.row_guides(EDGE - ARROW - 7., line.depth, cx));
+            .children(
+                (line.place.as_ref().filter(|_| first)).map(|place| self.line_place(place, cx)),
+            )
+            .children(self.row_guides(EDGE - ARROW - 7., depth, cx));
         content
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
-                    app.choose_console_line(id, event.modifiers.shift, w, cx);
+                    app.choose_console_line(key, event.modifiers.shift, w, cx);
                 }),
             )
             .on_mouse_move(cx.listener(move |app, event: &MouseMoveEvent, w, cx| {
                 // A divider that is dragged can pass over the lines too.
                 if event.dragging() && !cx.has_active_drag() && app.repl.lines_focus.is_focused(w) {
-                    app.choose_console_line(id, true, w, cx);
+                    app.choose_console_line(key, true, w, cx);
                 }
             }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    if !app.repl.rows().is_some_and(|rows| rows.is_chosen(id)) {
-                        app.choose_console_line(id, false, w, cx);
+                    if !app.repl.rows().is_some_and(|rows| rows.is_chosen(key)) {
+                        app.choose_console_line(key, false, w, cx);
                     }
                     let menu = line_menu(app.repl.enabled());
                     menu_key::show("console", menu, event.position, w, cx);
@@ -133,8 +159,12 @@ impl Workbench {
             let fonts = cx.text_system();
             let letter = fonts.ch_advance(fonts.resolve_font(&text.font), px(text.size));
             let letter = letter.unwrap_or(px(text.size));
-            let lines = rows.ids().filter_map(|id| self.repl.line(id));
-            let widths = lines.map(|l| letter * l.columns as f32 + px(self.indent_of(l.depth)));
+            let lines = rows.keys().filter(|(_, inside)| *inside == 0);
+            let lines = lines.filter_map(|(id, _)| self.repl.line(id));
+            let widths = lines.map(|l| {
+                let place = l.place.as_ref().map_or(0, |_| 24);
+                letter * (l.columns + place) as f32 + px(self.indent_of(l.depth))
+            });
             // The rest is for the edges and the number of a line that repeats.
             widths.fold(px(0.), gpui::Pixels::max) + px(2. * EDGE + 48.)
         });

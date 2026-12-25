@@ -47,6 +47,7 @@ pub mod suggest;
 mod targets;
 mod win32;
 pub use actions::{Shell, sequence};
+pub(crate) use contrast::readable;
 pub use ending::End;
 pub use extension::{Selected, TerminalEvent};
 pub use fixed::count as fixed_count;

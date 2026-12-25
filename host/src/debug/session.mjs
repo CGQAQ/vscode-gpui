@@ -6,6 +6,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { exceptionInfo } from './exception-info.mjs';
 import { disassemble, readMemory } from './instructions.mjs';
 import { completionArgs, consoleItems, consoleTriggers } from './console.mjs';
+import { ConsoleLines } from './console-lines.mjs';
 import { Threads } from './threads.mjs';
 import { inlineScopes } from './inline-values.mjs';
 import { hoverMarkdown } from './hover.mjs';
@@ -18,6 +19,7 @@ const PAGE_SIZE = 50;
 const MAX_FRAMES = 1000;
 /** After these a frame shows even if the debugger says that it does not matter. */
 const PLANNED = ['breakpoint', 'step', 'function breakpoint'];
+const words = text => typeof text === 'string' && text.trim() ? text.toWellFormed().slice(0, 1024) : undefined;
 
 export class Session {
   #seq = 0;
@@ -100,7 +102,10 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return kind;
   }
 
-  constructor({ api, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
+  /** The epoch from which on the console evaluates at the same place. */
+  #place = 0;
+
+  constructor({ api, send, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     this.menus = menus;
     this.terminals = terminals;
@@ -127,6 +132,13 @@ export class Session {
       folderUri, configuration: config,
     };
     this.exceptions = createExceptions(this);
+    this.console = new ConsoleLines(this, send);
+  }
+
+  /** Whether escape sequences are styles. A debugger that says nothing means only its output. */
+  isStyled(otherwise) {
+    const styled = this.#capabilities.supportsANSIStyling;
+    return typeof styled === 'boolean' ? styled : otherwise;
   }
 
   get id() { return this.dto.id; }
@@ -143,7 +155,7 @@ export class Session {
   #state(status, reason) {
     this.status = status;
     this.reason = reason;
-    this.publish({ kind: 'state', name: this.label, status, reason, exception: this.#exception?.id });
+    this.publish({ kind: 'state', name: this.label, status, reason, words: this.stopWords, exception: this.#exception?.id });
     this.#publishConsole();
     this.#publishException();
     this.#publishThreads();
@@ -328,7 +340,7 @@ export class Session {
         this.#initialized = true;
         return this.#configureIfReady();
       case 'output':
-        if (body.category !== 'telemetry') this.#print(body);
+        if (body.category !== 'telemetry') this.console.print(body);
         break;
       case 'stopped':
         // Restore even for unrelated stops. A slow adapter must not block
@@ -401,13 +413,16 @@ export class Session {
     }
   }
 
-  #invalidateFrame() {
+  #invalidateFrame(quiet = false) {
+    if (!quiet) {
+      this.#place = this.#epoch + 1;
+      this.cancelCompletions();
+    }
     this.visualizers.clear(this);
     this.#scopes.clear();
     this.setInlineFrame(undefined);
     this.#scopeLoad = undefined;
     this.#hover?.cancel();
-    this.cancelCompletions();
     this.loaded.cancel();
     this.#pendingTarget?.source.cancel();
     this.#dataSource?.dispose(true);
@@ -461,6 +476,7 @@ export class Session {
     }
     const event = { text, description };
     const stop = { reason: typeof reason === 'string' ? reason.slice(0, 256) : 'Paused' };
+    stop.words = words(description)?.slice(0, 256) ?? (reason && stop.reason !== 'Paused' ? 'Paused on ' + stop.reason : 'Paused');
     stop.byInstruction = reason === 'instruction breakpoint' ||
       (reason === 'step' && this.#granularities.get(threadId) === 'instruction');
     if (reason === 'exception') {
@@ -548,11 +564,12 @@ export class Session {
       if (source) this.#sources.set(frame.id, source);
       const path = source ? undefined : sourcePath(frame.source?.path);
       if (path) this.#localSources.set(path, frame.source);
-      const skip = ['label', 'subtle'].includes(frame.presentationHint);
+      const hint = frame.presentationHint, label = hint === 'label';
+      const quiet = ['deemphasize', 'subtle'].includes(hint ?? frame.source?.presentationHint);
       this.#frames.push({
-        id: frame.id, name: frame.name, skip,
-        canRestart: frame.canRestart !== false && !skip,
-        path,
+        id: frame.id, name: frame.name, skip: label || quiet, quiet, label,
+        canRestart: frame.canRestart !== false && !label && hint !== 'subtle',
+        path, place: words(frame.source?.name), origin: words(frame.source?.origin), hasColumn: frame.column > 0,
         uri: source?.uri.toString(), sourceName: source?.title,
         line: Math.max(1, frame.line || 1), column: Math.max(1, frame.column || 1),
         endLine: frame.endLine || undefined, endColumn: frame.endColumn || undefined,
@@ -619,7 +636,7 @@ export class Session {
     if (context != null && context !== this.context) return;
     const frame = this.#frames.find(frame => frame.id === id);
     if (!this.#pauseId || !frame) return;
-    const epoch = this.#invalidateFrame();
+    const epoch = this.#invalidateFrame(quiet);
     this.#frame = id;
     const stop = this.#threads.stops.get(this.#thread);
     stop.frame = id;
@@ -630,7 +647,7 @@ export class Session {
     this.publish({ kind: 'stack', frames: this.#frames.map(frame => ({ ...frame, menu: this.menus.frame(frame) })), selected: id, context: this.context, more: this.#more, reveal, stopped, quiet,
       byInstruction: stopped && stop.byInstruction });
     this.#publishFrameSupport();
-    this.#publishConsole();
+    if (!quiet) this.#publishConsole();
     if (this.focused()) await this.api.$acceptStackFrameFocus({
       kind: 'stackFrame', sessionId: this.id, threadId: this.#thread, frameId: id,
     });
@@ -754,7 +771,11 @@ export class Session {
   }
 
   get threadCount() { return this.#threads.size; }
+  /** What the window says about the stop, such as "Paused on breakpoint". */
+  get stopWords() { return this.status === 'paused' ? this.#threads.stops.get(this.#thread)?.words : undefined; }
+
   get frameCount() { return this.#frames.length; }
+  get hasMoreFrames() { return this.#more; }
 
   /** Whether a thread waits, if there is such a thread. */
   threadStopped(id) {
@@ -864,10 +885,11 @@ export class Session {
   }
 
   // Keep a console even for an adapter with no stack frames, or one
-  // supporting evaluation while running. Every transition expires its token.
+  // supporting evaluation while running. Every transition expires its token,
+  // but not when only the values of the same place are read again.
   get consoleContext() {
     if (this.focused() && !this.#stopping && ['paused', 'running'].includes(this.status)) {
-      return this.id + ':' + this.#epoch;
+      return this.id + ':' + this.#place;
     }
   }
 
@@ -976,23 +998,14 @@ export class Session {
     this.publish({ kind: 'consoleItems', context, id, items: consoleItems({ text, offset }, reply?.targets) });
   }
 
-  /** Pieces of a line belong together only if the program wrote them to the same place. */
-  #print({ output, category, group }) {
-    this.publish({
-      kind: 'output', text: output || '', stream: ['stderr', 'console'].includes(category) ? category : 'stdout',
-      group: ['start', 'startCollapsed', 'end'].includes(group) ? group : undefined,
-    });
-  }
-
   async evaluate(expression, context) {
     if (!context || context !== this.consoleContext || typeof expression !== 'string' || !expression.trim()) return;
     this.cancelCompletions();
-    this.publish({ kind: 'output', text: '> ' + expression, input: true });
-    try {
-      const { result } = await this.request('evaluate', { expression, frameId: this.#frame, context: 'repl' });
-      if (!this.#stopping) this.publish({ kind: 'output', text: String(result), expression });
-    } catch (error) {
-      if (!this.#stopping) this.publish({ kind: 'output', text: error.message, expression });
+    const frame = this.context ? this.#frame : undefined;
+    const done = await this.console.evaluate(expression, this.#frame);
+    // The expression can have changed other values.
+    if (done && frame != null && this.context && frame === this.#frame) {
+      await this.selectFrame(frame, this.context, { quiet: true });
     }
   }
 

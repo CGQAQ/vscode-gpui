@@ -232,17 +232,28 @@ pub struct ExceptionDetail {
     pub stack_trace: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Frame {
     pub menu: Option<usize>,
     #[serde(default)]
     pub can_restart: bool,
-    /// The debugger says that it does not matter.
+    /// The commands for the next frame pass it.
     #[serde(default)]
     pub skip: bool,
+    /// The debugger says that it does not matter.
+    #[serde(default)]
+    pub quiet: bool,
+    /// It is a line between frames.
+    #[serde(default)]
+    pub label: bool,
     pub uri: Option<String>,
     pub source_name: Option<String>,
+    /// What the debugger calls its source, and where that comes from.
+    pub place: Option<String>,
+    pub origin: Option<String>,
+    #[serde(default)]
+    pub has_column: bool,
     pub id: i64,
     pub name: String,
     pub path: Option<PathBuf>,
@@ -279,7 +290,7 @@ pub struct InstructionBreakpoint {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Variable {
     /// The numbers of its menus in Variables and in Watch.
     pub menu: Option<usize>,
@@ -400,19 +411,37 @@ pub struct Output {
     pub input: bool,
     /// What the user typed to get this.
     pub expression: Option<String>,
+    /// This is a value of the program and not text that it wrote.
+    pub value: bool,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    /// The number of the values inside of it.
+    pub reference: i64,
+    /// The debugger has no answer.
+    pub failed: bool,
+    /// Its escape sequences are colors and other styles.
+    pub styled: bool,
+    /// The line of the program that wrote it.
+    pub source: Option<Place>,
 }
 
-impl Output {
-    pub fn is_answer(&self) -> bool {
-        self.input || self.expression.is_some()
-    }
+/// A line of a file, or of a text that only the debugger has.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Place {
+    pub name: String,
+    pub path: Option<PathBuf>,
+    pub uri: Option<String>,
+    pub line: usize,
+    pub column: usize,
 }
 
 /// A configuration or a compound that the user can start.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Launch {
     pub name: String,
-    /// The folder of its launch.json. Without it, it is in the file of the workspace.
+    /// The folder of its launch.json, or `user` for the settings of the user.
+    /// Without it, it is in the file of the workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
     /// What the folder is called, if there are several.
@@ -560,6 +589,8 @@ pub enum Update {
         name: String,
         status: Status,
         reason: Option<String>,
+        /// The same for the user, such as "Paused on step".
+        words: Option<String>,
     },
     FrameSupport {
         context: String,
@@ -637,5 +668,12 @@ pub enum Update {
         console: String,
         #[serde(flatten)]
         output: Output,
+    },
+    /// The values inside of a line of the console.
+    ConsoleValues {
+        console: String,
+        line: u64,
+        parent: i64,
+        items: Vec<Variable>,
     },
 }

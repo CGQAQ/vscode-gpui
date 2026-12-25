@@ -101,8 +101,25 @@ export function debugSources({ docs, send, request, init, sessions, setting }) {
     }
   }
 
+  /** Show the line of a text that a debugger named in the console. */
+  async function openPrinted({ uri, line, column }) {
+    const session = sessions.get(new URLSearchParams(URI.parse(uri).query).get('session'));
+    const info = session?.console.source(uri);
+    const fail = text => send({ type: 'message', level: 'warn', text });
+    if (!info || session.stopping) return fail('Unable to resolve the resource without a debug session');
+    const current = () => !session.stopping;
+    try {
+      const document = await load(session, info);
+      if (!current()) return;
+      session.generated.remember(session, info);
+      await docs.virtual.showDebugSource({ ...document, uri: info.uri, line, column, current });
+    } catch (error) {
+      if (current()) fail('Could not load ' + info.title + ' from ' + session.label + ': ' + error.message);
+    }
+  }
+
   return {
-    revealSource,
+    revealSource, openPrinted,
     createLoadedSources: session => loadedSources({ session, docs, send, request, load, sourceInfo,
       folders: () => init.workspace.folders }),
   };

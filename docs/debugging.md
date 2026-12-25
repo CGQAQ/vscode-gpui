@@ -129,6 +129,12 @@ Select an expression while the program is paused and right-click it.
 
 If a program has more than one thread, **Call Stack** shows them all, with the frames below the selected one. Left and Right hide and show the frames, and so does the arrow of the thread. **Collapse All** in the title hides them until the program stops again.
 
+### Files in the call stack
+
+Each frame has its file, line and column beside it. If two files have the same name, their folders tell them apart. Hold the mouse over a file to see its whole path.
+
+A debugger can say that some frames do not matter, such as those of a library. Several of them next to each other are one row, such as **Show 5 More**. Click it to see them.
+
 ### Copy the call stack
 
 Right-click a row in **Call Stack** and choose **Copy Call Stack** to copy all its lines as text.
@@ -257,6 +263,10 @@ The console shows what a program prints and the values of what you type. It foll
 
 A line that a program repeats is there once, with a number beside it. Some programs print groups of lines. Click a group to open or close it, or press Enter on it.
 
+Lines keep the colors and styles that the program gives them. If the debugger knows which line of your code wrote something, its file and number are at the right. Click them to go there. Hold Ctrl, or ⌘ on macOS, and click an address or the name of a file in the text to open it.
+
+A value with parts has an arrow. Click it, or press Right, to see what is inside.
+
 ### Type an expression
 
 Press Enter to evaluate and Shift+Enter for another line. With Up and Down you get back what you typed before.
@@ -276,6 +286,7 @@ Press Ctrl+F in the console and type in **Filter**. Only lines with that text st
 | Filter | Shows |
 | --- | --- |
 | `error` | Lines with this text, in small or capital letters |
+| `gun` | Also lines with a name such as `getUserName`, by its first letters |
 | `error, warning` | Lines with one of them |
 | `!debug` | Lines without this text |
 | `GET*404` | Lines with both texts in this order |

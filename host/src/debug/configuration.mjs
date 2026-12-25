@@ -5,7 +5,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { containingFolder, firstFolder, namedFolder } from '../workspace.mjs';
 import { programPaths, unresolved } from '../tasks/configuration.mjs';
 import { hostTokens } from '../tasks/inputs.mjs';
-import { configurations, isSame, launchPath, optionsOf, platformOptions, targetOf, visible } from './choices.mjs';
+import { configurations, isSame, launchPath, launchSection, optionsOf, platformOptions, targetOf, visible } from './choices.mjs';
 
 // DAP startDebugging reuses the requesting adapter. Apply platform overrides
 // first so they cannot silently switch the reviewed request or debugger type.
@@ -72,36 +72,41 @@ function substitute(config, workspace, folder, file, inputs) {
 // Resolve the entire graph before invoking any provider, task or adapter.
 // A compound can reference a unique configuration anywhere in the workspace.
 // Duplicate names require a folder qualifier unless the local scope wins.
-function members({ compound, folder }, options, workspace) {
-  if (!Array.isArray(compound.configurations) || !compound.configurations.length ||
-      (compound.stopAll !== undefined && typeof compound.stopAll !== 'boolean')) {
-    throw new Error('Invalid debug compound: ' + compound.name);
-  }
-  const selected = new Set();
+function members({ compound, folder, isUser }, options) {
+  const selected = [];
   for (const ref of compound.configurations) {
     const name = typeof ref === 'string' ? ref : ref?.name;
-    if (typeof name !== 'string' || !name.trim() ||
-        (typeof ref === 'object' && (typeof ref.folder !== 'string' || !ref.folder.trim()))) {
-      throw new Error('Invalid configuration reference in ' + compound.name);
+    // A compound that has its own name in the list doesn't start itself.
+    if (name === compound.name) continue;
+    let matches = options.filter(item => item.config && item.config.name === name);
+    if (ref?.folder) {
+      matches = matches.filter(item => item.folder?.name === ref.folder);
+      if (matches.length !== 1) {
+        throw new Error(`Can not find folder with name '${ref.folder}' for configuration '${name}' in compound '${compound.name}'.`);
+      }
     }
-    let matches = options.filter(item => item.config?.name === name);
-    if (typeof ref === 'object') {
-      const root = namedFolder(workspace, ref.folder);
-      matches = matches.filter(item => item.folder?.uri.fsPath === root);
-    } else {
-      const local = matches.filter(item => item.folder === folder);
-      if (local.length) matches = local;
+    const local = matches.filter(item => item.folder === folder && item.isUser === isUser);
+    if (matches.length > 1 && local.length) matches = local;
+    if (!matches.length) throw new Error(`Could not find launch configuration '${name}' in the workspace.`);
+    if (matches.length > 1) {
+      throw new Error(`There are multiple launch configurations '${name}' in the workspace. Use folder name to qualify the configuration.`);
     }
-    if (matches.length !== 1) {
-      throw new Error((matches.length ? 'Ambiguous' : 'Unknown') + ' configuration in ' + compound.name + ': ' + name);
-    }
-    if (selected.has(matches[0])) throw new Error('Duplicate configuration in ' + compound.name + ': ' + name);
-    selected.add(matches[0]);
+    selected.push(matches[0]);
   }
-  return [...selected];
+  return selected;
 }
 
-export function launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen }) {
+/** Why a configuration cannot start, in the words of Code - OSS. */
+function problemOf({ type, request }, types) {
+  if (request !== 'launch' && request !== 'attach') {
+    return request ? `Attribute 'request' has an unsupported value '${request}' in the chosen debug configuration.`
+      : "Attribute 'request' is missing from the chosen debug configuration.";
+  }
+  if (!type) return "Missing property 'type' for the chosen launch configuration.";
+  if (!types.has(type)) return `Configured debug type '${type}' is not supported.`;
+}
+
+export function launchPicker({ workspace, configuration, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen }) {
   const { scopeLabel } = choices;
   return async ({ file, requested, folderUri, noDebug, startedByUser, wanted, browses, query }, token) => {
     const uri = URI.revive(folderUri);
@@ -144,13 +149,14 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
         if (folder === scoped || !(outside || names.has(folder.name))) continue;
         options.push(...optionsOf(configurations(launchPath(folder)), folder));
       }
-      if (outside && workspace.configuration) options.push(...optionsOf(configurations(workspace.configuration.fsPath, true)));
+      if (outside) options.push(...choices.shared());
     }
-    const selected = compound ? members(choice, options, workspace) : [choice];
+    const selected = compound ? members(choice, options) : [choice];
+    if (!selected.length) return;
     // Other extension hosts may still be starting.
     if (selected.some(({ config }) => !types.has(config.type))) await activate('onDebug');
     for (const { config } of selected) {
-      if (!types.has(config.type)) throw new Error('Load a trusted debugger extension for ' + config.type);
+      if (!config.type || typeof config.type !== 'string') throw new Error(problemOf({ ...config, type: undefined }, types));
     }
     const launches = [];
     // Providers and interactive input prompts share a picker. Finish them
@@ -160,7 +166,7 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
       const launch = await resolveLaunch(item);
       if (!launch) return;
       if (selected.some(other => other !== item && other.config.name === item.config.name)) {
-        launch.scope = scopeLabel(item.folder);
+        launch.scope = scopeLabel(item.folder, item.isUser);
       }
       launches.push(launch);
     }
@@ -186,24 +192,30 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
     }
     return { launches, name: compound?.name, stopAll: compound?.stopAll, preLaunchTask: compound?.preLaunchTask, folderUri: choice.folder?.uri };
 
-    async function resolveLaunch({ config, folder, inputs, isDynamic }) {
-      const type = config.type;
+    async function resolveLaunch({ config, folder, inputs, isDynamic, isUser }) {
+      let { type } = config;
       const name = config.name, original = JSON.stringify(config);
       // Configuration providers see Run Without Debugging before they
       // substitute variables, as does the final DAP launch or attach.
       if (noDebug === true) config.noDebug = true;
       await activate('onDebug');
       await activate('onDebugResolve');
-      await activate('onDebugResolve:' + type);
+      // Those of the type come first. They can change it, and then the others of the new type follow.
+      for (const seen = new Set(); !seen.has(type); type = config.type) {
+        seen.add(type);
+        await activate('onDebugResolve:' + type);
+        for (const wanted of [type, '*']) {
+          for (const [handle, provider] of providers) {
+            if (!provider.resolve || provider.type !== wanted) continue;
+            config = await api.$resolveDebugConfiguration(handle, folder?.uri, config, token);
+            if (!config) return;
+          }
+        }
+        if (!config.type) return;
+      }
       await activate('onDebugAdapterProtocolTracker');
       await activate('onDebugAdapterProtocolTracker:' + type);
-      for (const [handle, provider] of providers) {
-        if (provider.resolve && (provider.type === type || provider.type === '*')) {
-          config = await api.$resolveDebugConfiguration(handle, folder?.uri, config, token);
-          if (!config) return;
-        }
-      }
-      const base = folder?.uri.fsPath ?? dirname(workspace.configuration.fsPath);
+      const base = folder?.uri.fsPath ?? (workspace.configuration ? dirname(workspace.configuration.fsPath) : homedir());
       // Extension-supplied configurations can also reference inputs declared
       // by the selected folder. Avoid touching launch.json for unrelated runs.
       if (inputs == null && folder && JSON.stringify(config).includes('${input:')) {
@@ -214,7 +226,7 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
         kind: 'debug', definitions: inputs, values, prompts,
         aliases: contributions.find(item => item.type === type && item.variables)?.variables,
         review: () => ({
-          name: config.name || type, cwd: base, source: [scopeLabel(folder), 'Debug configuration'].filter(Boolean).join(' · '),
+          name: config.name || type, cwd: base, source: [scopeLabel(folder, isUser), 'Debug configuration'].filter(Boolean).join(' · '),
         }),
       });
       // A picker can take the focus, so the selection counts from before.
@@ -232,15 +244,17 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
       // Resolve local working directories without changing the host process cwd.
       if (config.request === 'launch' && config.cwd === undefined) config.cwd = base;
       else if (typeof config.cwd === 'string') config.cwd = resolve(base, config.cwd);
-      for (const [handle, provider] of providers) {
-        if (provider.substituted && (provider.type === type || provider.type === '*')) {
+      const { request: asks } = config;
+      for (const wanted of [type, '*']) {
+        for (const [handle, provider] of providers) {
+          if (!provider.substituted || provider.type !== wanted) continue;
           config = await api.$resolveDebugConfigurationWithSubstitutedVariables(handle, folder?.uri, config, token);
           if (!config) return;
         }
       }
-      if (config.type !== type || !['launch', 'attach'].includes(config.request)) {
-        throw new Error('Expected a launch or attach configuration for ' + type);
-      }
+      type = config.type;
+      const problem = problemOf({ type, request: asks }, types);
+      if (problem) throw new Error(problem);
       if (config.debugServer) {
         throw new Error('debugServer is unavailable in this workbench.');
       }
@@ -251,8 +265,9 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
         /** Whether the file has another configuration with this name by now. */
         isChanged() {
           const file = folder ? launchPath(folder) : workspace.configuration?.fsPath;
-          if (!name || !file || isDynamic || typeof requested === 'object') return false;
-          const found = configurations(file, !folder).configurations?.find(item => item?.name === name);
+          if (!name || !(file || isUser) || isDynamic || typeof requested === 'object') return false;
+          const { configurations: items } = isUser ? launchSection(configuration.userLocal.getValue('launch')) : configurations(file, !folder);
+          const found = items.find(item => item.name === name);
           return !!found && JSON.stringify(platformOptions(found)) !== original;
         },
         validateAdapter() {

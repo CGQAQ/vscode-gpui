@@ -7,6 +7,7 @@ pub(crate) mod edit;
 pub(crate) mod exception_box;
 mod exceptions;
 mod follow;
+mod frames;
 mod functions;
 mod inline;
 mod launcher;
@@ -34,6 +35,7 @@ pub(crate) use commands::{in_editor, keys};
 pub(super) use data::{DataEdit, DataField, data_menu};
 pub(super) use edit::BreakpointEdit;
 use edit::generated_menu;
+pub(super) use frames::Part as FramePart;
 pub(super) use functions::{FunctionEdit, FunctionField, function_menu};
 use gpui::{App, AssetSource, MouseButton, MouseDownEvent, rgb};
 use gpui_kit::component::input::{
@@ -106,6 +108,8 @@ pub(super) struct Debugger {
     pub context: Option<String>,
     pub name: String,
     pub reason: Option<String>,
+    /// Why the program stopped, for the user.
+    pub words: Option<String>,
     pub points: Vec<Breakpoint>,
     /// All breakpoints are off, without a change to each of them.
     pub is_inactive: bool,
@@ -148,6 +152,8 @@ pub(super) struct Debugger {
     pub modes: Vec<host::debug::Mode>,
     pub frames: Vec<Frame>,
     pub more_frames: bool,
+    /// Frames that do not matter, but the user wants to see them.
+    shown_frames: HashSet<i64>,
     pub scroll: gpui::ScrollHandle,
     /// Those of lists that someone moved to another place.
     pub scrolls: [gpui::ScrollHandle; 4],
@@ -395,6 +401,7 @@ impl Debugger {
         self.exception_info = None;
         self.exception_box = None;
         self.frames.clear();
+        self.shown_frames.clear();
         self.more_frames = false;
         self.supports_restart = false;
         self.supports_targets = false;
@@ -658,6 +665,7 @@ impl Workbench {
                 name,
                 status,
                 reason,
+                words,
             } => {
                 self.clear_debug_hover(cx);
                 self.repl.configure(None, None);
@@ -673,6 +681,7 @@ impl Workbench {
                 self.debug.exception_stop = exception;
                 self.debug.status = status;
                 self.debug.reason = reason;
+                self.debug.words = words;
                 if breaks {
                     self.signal(signals::Signal::DebugBreak, cx);
                 }
@@ -738,7 +747,11 @@ impl Workbench {
                 context,
             } => {
                 self.clear_debug_hover(cx);
-                self.preserve_console_focus(window, cx);
+                // The place is the same, and the console goes on with it.
+                if !quiet {
+                    self.preserve_console_focus(window, cx);
+                    self.repl.configure(None, None);
+                }
                 if stopped {
                     self.raise_at_stop(window, cx);
                 }
@@ -774,7 +787,6 @@ impl Workbench {
                     self.unfold(Inner::CallStack);
                     self.debug.stack.reveal.set(true);
                 }
-                self.repl.configure(None, None);
                 self.debug.frames = frames;
                 self.debug.more_frames = more;
                 self.debug.selected = Some(selected);
@@ -805,6 +817,12 @@ impl Workbench {
                 self.repl.append(&session, &console, &output, limits);
                 return;
             }
+            Update::ConsoleValues {
+                console,
+                line,
+                parent,
+                items,
+            } => return self.repl.receive_values(&console, line, parent, items),
         }
         self.sync_debug_markers(cx);
     }

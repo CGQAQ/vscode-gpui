@@ -77,7 +77,10 @@ impl Workbench {
                 matches!(self.tabs.get(self.active), Some(Tab::Notebook(_))),
             ),
             ("secondarySideBarVisible", self.secondary.visible),
-            ("threadHasMultipleStackFrames", self.debug.frames.len() > 1),
+            (
+                "threadHasMultipleStackFrames",
+                self.debug.frames.len() > 1 || self.debug.more_frames,
+            ),
             (
                 "focusedStackFrameHasInstructionReference",
                 frame.is_some_and(|frame| frame.instruction.is_some()),

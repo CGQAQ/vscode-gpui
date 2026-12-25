@@ -52,6 +52,14 @@ impl ValueRow<'_> {
 }
 
 impl Variable {
+    /// Its name and value, as Code - OSS copies them.
+    pub(in crate::workbench) fn said(&self) -> String {
+        match self.name.as_str() {
+            "" => self.value.clone(),
+            name => format!("{name}: {}", self.value),
+        }
+    }
+
     /// Whether it has values of its own to show.
     pub(in crate::workbench) fn expands(&self) -> bool {
         !self.lazy

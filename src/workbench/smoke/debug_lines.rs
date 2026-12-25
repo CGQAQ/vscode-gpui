@@ -10,7 +10,7 @@ pub(super) fn launch(root: &Path) -> Launch {
     let text = json!({"configurations":[
         {"name":"Printer","type":"session","request":"launch","program":base.join("demo.counter"),
             "stops":true,"can":{"supportsCompletionsRequest":true},
-            "answers":{},"completions":[{"label":"total","type":"variable","start":1,"length":2}]},
+            "answers":{},"completions":[{"label":"total","type":"variable","start":0,"length":2}]},
     ]});
     fs::write(base.join(".vscode/launch.json"), format!("{text:#}\n")).unwrap();
     launch
@@ -18,9 +18,10 @@ pub(super) fn launch(root: &Path) -> Launch {
 
 /// The text of the rows on the screen, with a number for one that repeats.
 fn shown(app: &Workbench) -> Vec<String> {
-    let ids: Vec<_> = app.repl.rows().unwrap().ids().collect();
-    ids.into_iter()
-        .map(|id| match app.repl.line(id).unwrap() {
+    let keys: Vec<_> = app.repl.rows().unwrap().keys().collect();
+    keys.into_iter()
+        .map(|(id, row)| match app.repl.line(id).unwrap() {
+            line if row > 0 => line.inside(row).unwrap().item.said(),
             line if line.count > 1 => format!("{} ×{}", line.text, line.count),
             line => line.text.to_string(),
         })
@@ -205,7 +206,8 @@ pub(super) async fn exercise(
         draw(cx, "");
         view.read_with(cx, |app, _| app.repl.visible_text(true))
     };
-    let three = "tick\nRequests\nGET /cats 200";
+    let ticks = "tick\ntick\ntick\ntick";
+    let three = format!("{ticks}\nRequests\nGET /cats 200");
     assert_eq!(choose(cx, 1, 3, false), three);
     assert_eq!(choose(cx, 4, 3, true), "GET /cats 200\nGET /dogs 404");
     press(cx, &["down", "down", "right"]);
@@ -222,7 +224,8 @@ pub(super) async fn exercise(
     );
     command(cx, "debug.copyConsole");
     let copy = copied(cx).unwrap();
-    assert!(copy.starts_with("Loading...\ntick\nRequests\nword") && copy.ends_with("\nready"));
+    assert!(copy.starts_with(&format!("Loading...\n{ticks}\nRequests\nword")));
+    assert!(copy.ends_with("\nready"));
 
     // The filter leaves lines out, and Escape brings them back.
     press(cx, &["escape", "cmd-f"]);
@@ -304,7 +307,7 @@ pub(super) async fn exercise(
         view.read_with(cx, |app, _| {
             let rows = app.repl.rows().unwrap();
             let top = rows.list.logical_scroll_top().item_ix;
-            (rows.id(top), rows.list.is_following_tail())
+            (rows.key(top), rows.list.is_following_tail())
         })
     };
     let (end, follows) = top(cx);

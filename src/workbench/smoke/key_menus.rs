@@ -306,7 +306,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| app
         .repl
         .rows()
-        .is_some_and(|rows| rows.ids().count() > 0));
+        .is_some_and(|rows| rows.keys().count() > 0));
     press(cx, "end");
     let (about, at) = menu!("menu");
     assert_eq!(about, "console");

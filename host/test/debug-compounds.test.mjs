@@ -206,10 +206,8 @@ test('compound task approval precedes member tasks and all adapters', async t =>
 });
 
 for (const [configurations, message] of [
-  [['Front', 'Missing'], /Unknown configuration/],
-  [['Front', 'Front'], /Duplicate configuration/],
-  [['Front', 'Pair'], /Unknown configuration/],
-  [[], /Invalid debug compound/],
+  [['Front', 'Missing'], /Could not find launch configuration 'Missing' in the workspace\./],
+  [['Front', { name: 'Back', folder: 'other' }], /Can not find folder with name 'other' for configuration 'Back' in compound 'Pair'\./],
 ]) {
   test('invalid compound rejected before launch: ' + JSON.stringify(configurations), async t => {
     const { h, choose } = await fixture(t, { configurations });

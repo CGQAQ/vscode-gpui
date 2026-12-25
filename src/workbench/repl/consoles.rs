@@ -2,7 +2,7 @@
 //! the transcript. Keep both identities so that focus and output are
 //! independent and a background adapter cannot steal the input field.
 use super::*;
-use host::debug::Session;
+use host::debug::{Session, Variable};
 use std::cell::RefCell;
 use transcript::Transcript;
 
@@ -90,8 +90,8 @@ impl Consoles {
 
     #[cfg(any(test, feature = "smoke"))]
     pub fn output(&self) -> &VecDeque<Line> {
-        static EMPTY: VecDeque<Line> = VecDeque::new();
-        self.current().map_or(&EMPTY, |c| c.log.lines())
+        let none = || &*Box::leak(Box::default());
+        self.current().map_or_else(none, |c| c.log.lines())
     }
 
     pub fn append(&mut self, session: &str, owner: &str, output: &Output, limits: Limits) {
@@ -99,7 +99,14 @@ impl Consoles {
             return;
         }
         if let Some(item) = self.items.iter_mut().find(|c| c.live && c.id == owner) {
-            item.log.append(output, limits);
+            item.log.append(session, output, limits);
+        }
+    }
+
+    /// The debugger says what is inside of a value.
+    pub fn receive(&mut self, owner: &str, line: u64, parent: i64, items: Vec<Variable>) {
+        if let Some(item) = self.items.iter_mut().find(|c| c.id == owner) {
+            item.log.receive(line, parent, items);
         }
     }
 

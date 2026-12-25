@@ -10,6 +10,8 @@ pub(crate) const COLLAPSE: &str = "callStack.collapse";
 pub(crate) enum StackRow {
     Thread(i64),
     Frame(i64),
+    /// Frames that do not matter, by the first of them.
+    Quiet(i64),
     /// Load more frames of the thread.
     More,
 }
@@ -42,7 +44,10 @@ pub(super) fn is_part(id: &str) -> bool {
 impl Debugger {
     pub(in crate::workbench) fn stack_rows(&self) -> Vec<StackRow> {
         let frames = || {
-            let frames = self.frames.iter().map(|frame| StackRow::Frame(frame.id));
+            let frames = self.frame_parts().into_iter().map(|part| match part {
+                FramePart::One(ix) => StackRow::Frame(self.frames[ix].id),
+                FramePart::Quiet(group) => StackRow::Quiet(self.frames[group.start].id),
+            });
             frames.chain(self.more_frames.then_some(StackRow::More))
         };
         if self.threads.len() < 2 {
@@ -70,7 +75,7 @@ impl Debugger {
         self.closed_thread = closed;
         // The chosen row went into the thread.
         if let Some(id) = closed
-            && matches!(self.stack.chosen, Some(StackRow::Frame(_) | StackRow::More))
+            && !matches!(self.stack.chosen, None | Some(StackRow::Thread(_)))
         {
             self.stack.chosen = Some(StackRow::Thread(id));
         }
@@ -164,6 +169,11 @@ impl Workbench {
                 }
             }
             StackRow::Frame(id) => self.select_debug_frame(*id),
+            StackRow::Quiet(id) => {
+                self.debug.show_frames(*id);
+                self.debug.stack.chosen = Some(StackRow::Frame(*id));
+                cx.notify();
+            }
             StackRow::More => self.debug_action("callStackMore", window, cx),
         }
     }
@@ -313,17 +323,13 @@ mod tests {
 
     fn frame(id: i64, name: &str, path: Option<&str>, source: Option<&str>) -> Frame {
         Frame {
-            can_restart: false,
-            skip: false,
-            uri: None,
             source_name: source.map(str::to_owned),
             id,
             name: name.into(),
             path: path.map(Into::into),
             line: 4,
             column: 1,
-            instruction: None,
-            menu: None,
+            ..Default::default()
         }
     }
 

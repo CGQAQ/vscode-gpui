@@ -24,6 +24,43 @@ fn spot_of(pane: Pane, row: &ValueRow, context: Option<&String>) -> MenuSpot {
     }
 }
 
+/// The color of a value by its type, or by how it looks.
+pub(in crate::workbench::view) fn color_of(kind: Option<&str>, value: &str) -> &'static str {
+    let (first, last) = (value.chars().next(), value.chars().last());
+    let is_text = value.len() > 1 && first == last && matches!(first, Some('"' | '\''));
+    match kind {
+        Some("number") => "debugTokenExpression.number",
+        Some("boolean") => "debugTokenExpression.boolean",
+        Some("string") => "debugTokenExpression.string",
+        _ if is_number(value) => "debugTokenExpression.number",
+        _ if value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("false") => {
+            "debugTokenExpression.boolean"
+        }
+        _ if is_text => "debugTokenExpression.string",
+        _ => "debugTokenExpression.value",
+    }
+}
+
+/// Whether JavaScript reads the text as a number.
+fn is_number(text: &str) -> bool {
+    let text = text.trim();
+    let whole = text.get(..2).and_then(|start| {
+        let base = match start {
+            "0x" | "0X" => 16,
+            "0o" | "0O" => 8,
+            "0b" | "0B" => 2,
+            _ => return None,
+        };
+        let digits = &text[2..];
+        Some(!digits.is_empty() && digits.chars().all(|c| c.is_digit(base)))
+    });
+    whole.unwrap_or_else(|| {
+        let has_word = |c: char| c.is_ascii_alphabetic() && !matches!(c, 'e' | 'E');
+        text.trim_start_matches(['+', '-']) == "Infinity"
+            || !text.contains(has_word) && text.parse::<f64>().is_ok()
+    })
+}
+
 impl Workbench {
     pub(in crate::workbench::view) fn value_list(
         &self,
@@ -63,33 +100,40 @@ impl Workbench {
             .children(lines.into_iter().flatten())
     }
 
-    fn shows_types(&self) -> bool {
+    pub(in crate::workbench::view) fn shows_types(&self) -> bool {
         self.settings.get("debug.showVariableTypes", "") == true
     }
 
     /// The name, the type if it is wanted, and the value.
-    fn value_text(&self, item: &host::debug::Variable, cx: &gpui::App) -> [Stateful<Div>; 3] {
-        let colors = theme::palette(cx);
+    pub(in crate::workbench::view) fn value_text(
+        &self,
+        item: &host::debug::Variable,
+        surface: u32,
+        cx: &gpui::App,
+    ) -> [Stateful<Div>; 3] {
         let shows_type = self.shows_types();
         let kind = item.kind.as_ref().filter(|_| shows_type);
         let part = |id: &'static str| div().id(id).min_w_0().truncate();
-        let red = theme::named(cx, "debugTokenExpression.error", colors.sidebar);
+        let color = |name| rgb(theme::named(cx, name, surface));
+        let look = match item.failed {
+            true => "debugTokenExpression.error",
+            false => color_of(item.kind.as_deref(), &item.value),
+        };
         [
             part("name")
                 .flex_shrink_0()
                 .max_w(gpui::relative(0.6))
-                .text_color(rgb(colors.link))
+                .text_color(color("debugTokenExpression.name"))
                 .child(match kind {
+                    _ if item.name.is_empty() || item.value.is_empty() => item.name.clone(),
                     Some(_) => format!("{}:", item.name),
-                    None => item.name.clone(),
+                    None => format!("{} =", item.name),
                 }),
             part("type")
-                .text_color(rgb(colors.dim))
+                .text_color(color("debugTokenExpression.type"))
                 .when_some(kind, |s, kind| s.child(format!("{kind} ="))),
             part("value")
-                .font_family(fonts::mono(cx))
-                .text_size(px(12.))
-                .when(item.failed, |s| s.text_color(rgb(red)))
+                .text_color(color(look))
                 .child(item.value.clone()),
         ]
     }
@@ -123,7 +167,8 @@ impl Workbench {
             Pane::Watch => Inner::Watch,
         });
         let is_chosen = list.chosen.as_ref() == Some(trail);
-        let [name, kind, value] = self.value_text(item, cx);
+        let [name, kind, value] = self.value_text(item, colors.sidebar, cx);
+        let value = value.font_family(fonts::mono(cx)).text_size(px(12.));
         let has_kind = item.kind.is_some() && self.shows_types();
         let click = trail.clone();
         let menu = trail.clone();

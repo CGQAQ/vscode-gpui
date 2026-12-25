@@ -1,10 +1,14 @@
 //! The console input has its own history and completion lifetime. It must
 //! never edit a source buffer or apply a suggestion from a different pause.
+pub(super) mod ansi;
+#[cfg(test)]
+mod cases;
 mod commands;
 mod consoles;
 mod filter;
 mod rows;
 mod transcript;
+mod trees;
 use super::*;
 pub(super) use commands::{FILTER, FIND, Part, handles};
 use consoles::Consoles;
@@ -15,7 +19,7 @@ use host::debug::{ConsoleItem, Output};
 use regex::Regex;
 pub(super) use rows::{Look, Rows};
 use std::ops::Range;
-pub(super) use transcript::{Limits, Line, preferences};
+pub(super) use transcript::{Key, Limits, Line, Tone, preferences};
 
 pub(super) struct Repl {
     pub input: Entity<TextareaState>,
@@ -233,6 +237,16 @@ impl Repl {
 
     pub(super) fn append(&mut self, session: &str, owner: &str, output: &Output, limits: Limits) {
         self.consoles.append(session, owner, output, limits);
+    }
+
+    pub(super) fn receive_values(
+        &mut self,
+        console: &str,
+        line: u64,
+        parent: i64,
+        items: Vec<host::debug::Variable>,
+    ) {
+        self.consoles.receive(console, line, parent, items);
     }
 
     pub(super) fn label(&self) -> Option<String> {

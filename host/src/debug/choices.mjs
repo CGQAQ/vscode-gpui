@@ -7,17 +7,30 @@ import { getVisibleAndSorted } from 'vs/workbench/contrib/debug/common/debugUtil
 
 const DYNAMIC = 'onDebugDynamicConfigurations';
 
-/** The part of a file with configurations and compounds. */
+/** The folder of what the settings of the user can start. */
+const USER = 'user';
+
+/** The entries with a name. One that another entry has too gets a number. */
+function named(list) {
+  const seen = new Map();
+  return (Array.isArray(list) ? list : []).filter(item => typeof item?.name === 'string').map(item => {
+    const count = seen.get(item.name) ?? 0;
+    seen.set(item.name, count + 1);
+    return count ? { ...item, name: item.name + ' (' + count + ')' } : item;
+  });
+}
+
+/** What somebody wrote about launches, without the entries that nobody can start. */
+export const launchSection = value => ({
+  configurations: named(value?.configurations), inputs: value?.inputs,
+  compounds: named(value?.compounds).filter(({ configurations }) => Array.isArray(configurations) && configurations.length),
+});
+
+/** The part of a file with configurations and compounds. A mistake loses only what is around it. */
 export function configurations(file, workspaceFile = false) {
-  if (!existsSync(file)) return {};
-  const errors = [];
-  const value = parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true });
-  if (errors.length) throw new Error('Invalid debug configuration file: ' + file);
-  if (workspaceFile && value?.launch === undefined) return {};
-  const launch = workspaceFile ? value.launch : value;
-  if (launch?.configurations === undefined && Array.isArray(launch?.compounds)) launch.configurations = [];
-  if (!Array.isArray(launch?.configurations) || !Array.isArray(launch.compounds ?? [])) throw new Error('Invalid launch configurations in ' + file);
-  return launch;
+  if (!existsSync(file)) return launchSection();
+  const value = parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''), [], { allowTrailingComma: true });
+  return launchSection(workspaceFile ? value?.launch : value);
 }
 
 // Show the effective program and adapter type in the native picker, including
@@ -33,24 +46,17 @@ export function platformOptions(value) {
   return config;
 }
 
-export function optionsOf({ configurations: configs = [], inputs, compounds = [] }, folder) {
-  const options = [];
-  for (const candidate of configs) {
-    const config = platformOptions(candidate);
-    if (!config.type || typeof config.type !== 'string' ||
-        (config.name !== undefined && typeof config.name !== 'string')) throw new Error('Invalid debug configuration');
-    options.push({ config, folder, inputs });
-  }
-  for (const compound of compounds) {
-    if (typeof compound?.name !== 'string' || !compound.name.trim()) throw new Error('Invalid debug compound');
-    options.push({ compound, folder });
-  }
-  return options;
+export function optionsOf({ configurations: configs = [], inputs, compounds = [] }, folder, isUser) {
+  return [
+    ...configs.filter(item => item && typeof item === 'object')
+      .map(item => ({ config: platformOptions(item), folder, inputs, isUser })),
+    ...compounds.map(compound => ({ compound, folder, isUser })),
+  ];
 }
 
 export const launchPath = folder => join(folder.uri.fsPath, '.vscode', 'launch.json');
-const nameOf = ({ compound, config }) => compound?.name ?? (config.name || config.type);
-const folderOf = ({ folder }) => folder?.uri.toString();
+const nameOf = ({ compound, config }) => compound?.name ?? (config.name || config.type || '');
+const folderOf = ({ folder, isUser }) => isUser ? USER : folder?.uri.toString();
 /** The words by which the window remembers an option. */
 export const targetOf = item => ({ name: nameOf(item), folder: folderOf(item) });
 export const isSame = (item, target) => !!target && nameOf(item) === target.name && folderOf(item) === (target.folder || undefined);
@@ -61,9 +67,9 @@ export function visible(options) {
   return getVisibleAndSorted(rows).map(({ option }) => option);
 }
 
-export function launchChoices({ workspace, contributions, extensions, providers, activate, api, request, addConfiguration }) {
-  function scopeLabel(folder) {
-    if (!folder) return workspace.configuration ? 'Workspace' : '';
+export function launchChoices({ workspace, configuration, contributions, extensions, providers, activate, api, request, addConfiguration }) {
+  function scopeLabel(folder, isUser) {
+    if (!folder) return !workspace.configuration ? '' : isUser ? 'User Settings' : 'Workspace';
     if (workspace.folders.length === 1 && !workspace.configuration) return '';
     if (workspace.folders.some(other => other !== folder && other.name === folder.name)) {
       return folder.name + ' (' + folder.uri.fsPath + ')';
@@ -71,11 +77,16 @@ export function launchChoices({ workspace, contributions, extensions, providers,
     return folder.name;
   }
 
-  /** All that the files of these folders have, and of the workspace if there is no single folder. */
+  /** What is not in a folder: in the file of the workspace, and in the settings of the user. */
+  function shared() {
+    const inWorkspace = workspace.configuration ? optionsOf(configurations(workspace.configuration.fsPath, true)) : [];
+    return [...inWorkspace, ...optionsOf(launchSection(configuration.userLocal.getValue('launch')), undefined, true)];
+  }
+
+  /** All that the files of these folders have, and what is in no folder if there is no single one. */
   function fromFiles(folders, isScoped) {
     const options = folders.flatMap(folder => optionsOf(configurations(launchPath(folder)), folder));
-    if (!isScoped && workspace.configuration) options.push(...optionsOf(configurations(workspace.configuration.fsPath, true)));
-    return options;
+    return isScoped ? options : [...options, ...shared()];
   }
 
   // What the user started or chose last. The window keeps it for the next time.
@@ -84,13 +95,9 @@ export function launchChoices({ workspace, contributions, extensions, providers,
   /** What Run and Debug offers to start: the last choice, or the first configuration. */
   function current(target) {
     if (target) recent = target;
-    try {
-      const options = visible(fromFiles(workspace.folders));
-      const option = options.find(item => isSame(item, recent)) ?? options[0];
-      return option && { ...targetOf(option), scope: scopeLabel(option.folder) || undefined };
-    } catch {
-      // The start tells what is wrong with the file.
-    }
+    const options = visible(fromFiles(workspace.folders));
+    const option = options.find(item => isSame(item, recent)) ?? options[0];
+    return option && { ...targetOf(option), scope: scopeLabel(option.folder, option.isUser) || undefined };
   }
 
   /** Debuggers that find configurations by themselves. */
@@ -119,17 +126,17 @@ export function launchChoices({ workspace, contributions, extensions, providers,
       break;
     }
     const { ok, value } = await request({ type: 'pick', title: 'Run and Debug', placeholder: 'Select Launch Configuration',
-      items: options.map((option, handle) => ({ handle, label: nameOf(option), description: scopeLabel(option.folder) })) }, token);
+      items: options.map((option, handle) => ({ handle, label: nameOf(option), description: scopeLabel(option.folder, option.isUser) })) }, token);
     // The files do not have it, so it cannot be found by its name later.
     return ok && options[value] && { ...options[value], isDynamic: true };
   }
 
   function row(option) {
-    const { config, compound, folder } = option;
+    const { config, compound, folder, isUser } = option;
     const targets = compound && Array.isArray(compound.configurations)
       ? compound.configurations.map(ref => typeof ref === 'string' ? ref : ref?.folder + '/' + ref?.name) : [];
     const details = compound ? ['Compound', ...targets] : [config.type, config.request, config.program];
-    return { option, label: nameOf(option), description: [scopeLabel(folder), ...details].filter(Boolean).join(' · ') };
+    return { option, label: nameOf(option), description: [scopeLabel(folder, isUser), ...details].filter(Boolean).join(' · ') };
   }
 
   /** The rows that Code - OSS has around the configurations of the files. */
@@ -162,5 +169,5 @@ export function launchChoices({ workspace, contributions, extensions, providers,
     return chosen?.run ? await chosen.run(token) || undefined : chosen?.option;
   }
 
-  return { scopeLabel, fromFiles, current, choose };
+  return { scopeLabel, shared, fromFiles, current, choose };
 }

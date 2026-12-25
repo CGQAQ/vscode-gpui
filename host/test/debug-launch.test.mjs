@@ -7,8 +7,12 @@ import { fileUri, launch, project } from './helpers.mjs';
 
 const config = (name, more) => ({ name, type: 'threaded', request: 'launch', ...more });
 
-async function setup(t, content, { settings = {}, fixture = 'thread-debug' } = {}) {
+async function setup(t, content, { settings = {}, user, fixture = 'thread-debug' } = {}) {
   const p = project(t);
+  if (user) {
+    mkdirSync(join(p.dir, 'state'), { recursive: true });
+    writeFileSync(join(p.dir, 'state', 'settings.json'), JSON.stringify(user));
+  }
   const file = join(p.root, '.vscode', 'launch.json');
   mkdirSync(join(p.root, '.vscode'));
   if (content) writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
@@ -52,6 +56,65 @@ test('presentation hides, groups and orders what can be started', async t => {
   assert.equal((await until('launch')).launch.name, 'Both');
   const { sessions } = await until('sessions', u => u.sessions.length === 2);
   assert.deepEqual(sessions.map(session => session.name).sort(), ['Part', 'Plain']);
+  await isRunning();
+  await h.stop();
+});
+
+test('mistakes in launch.json lose only what is around them, and names stay apart', async t => {
+  const own = process.platform === 'win32' ? 'linux' : 'windows';
+  const { h, action, until, isRunning } = await setup(t, `{
+    // A comma is missing.
+    "configurations": [${JSON.stringify(config('One'))} ${JSON.stringify(config('Two', { [own]: { presentation: { hidden: true } } }))},
+      null, 7, { "type": "threaded" }, ${JSON.stringify(config('One'))}, { "name": "Odd", "request": "launch" }],
+    "compounds": [null, { "name": "None" }, { "name": "Empty", "configurations": [] },
+      { "name": "Twice", "configurations": ["One (1)", "One (1)", "Twice"] }],
+  `);
+  action('start');
+  const picker = await h.next('pick');
+  assert.deepEqual(picker.items.map(item => item.label), ['One', 'Two', 'One (1)', 'Odd', 'Twice']);
+  h.result(picker, 3);
+  assert.equal((await h.next('error')).text, "Missing property 'type' for the chosen launch configuration.");
+  action('start');
+  h.result(await h.next('pick'), 4);
+  const { sessions } = await until('sessions', u => u.sessions.length === 2);
+  assert.ok(sessions.every(session => session.name.startsWith('One (1)')));
+  await isRunning();
+  await h.stop("Error: Missing property 'type' for the chosen launch configuration.");
+});
+
+for (const [wrong, text] of [
+  [{ request: 'run' }, "Attribute 'request' has an unsupported value 'run' in the chosen debug configuration."],
+  [{ request: undefined }, "Attribute 'request' is missing from the chosen debug configuration."],
+  [{ type: 'other' }, "Configured debug type 'other' is not supported."],
+]) {
+  test('a configuration that cannot start says why: ' + text, async t => {
+    const { h, folder, action } = await setup(t, { configurations: [config('Wrong', wrong)] });
+    action('start', { wanted: { name: 'Wrong', folder } });
+    assert.equal((await h.next('error')).text, text);
+    await h.stop('Error: ' + text);
+  });
+}
+
+test('the settings of the user have configurations for every folder', async t => {
+  const { h, action, until, isRunning } = await setup(t, { configurations: [config('Here')] }, {
+    user: { launch: { configurations: [config('Mine')] } },
+  });
+  action('launch', { recent: { name: 'Mine', folder: 'user' } });
+  assert.deepEqual((await until('launch')).launch, { name: 'Mine', folder: 'user' });
+  action('start');
+  const picker = await h.next('pick');
+  assert.deepEqual(picker.items.map(item => item.label), ['Here', 'Mine']);
+  h.result(picker, 1);
+  await isRunning();
+  await h.stop();
+});
+
+test('the providers of a new type follow when another one changes the type', async t => {
+  const { h, action, until, isRunning } = await setup(t, { configurations: [config('Old', { type: 'older' })] });
+  action('start');
+  h.result(await h.next('pick'), 0);
+  const { sessions } = await until('sessions', u => u.sessions.length === 1);
+  assert.equal(sessions[0].name, 'Old, resolved');
   await isRunning();
   await h.stop();
 });

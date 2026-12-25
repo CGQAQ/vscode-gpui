@@ -2,7 +2,7 @@
 //! and which of them are chosen.
 use super::{
     filter::Filter,
-    transcript::{Row, Transcript},
+    transcript::{Key, Row, Transcript},
 };
 use crate::workbench::{debug::step, fonts::Text};
 use gpui::{FollowMode, ListAlignment, ListState, px};
@@ -22,7 +22,7 @@ pub(in crate::workbench) struct Rows {
     seen: (u64, u64),
     look: Option<Look>,
     /// Where the choice starts and ends.
-    chosen: Option<(u64, u64)>,
+    chosen: Option<(Key, Key)>,
 }
 
 impl Default for Rows {
@@ -42,8 +42,8 @@ impl Default for Rows {
 /// What to replace so that a list keeps its place: first the old lines that
 /// went away, then the rows in the middle that differ.
 fn changes(old: &[Row], new: &[Row]) -> (usize, Range<usize>, usize) {
-    let first = new.first().map_or(u64::MAX, |row| row.id);
-    let gone = old.partition_point(|row| row.id < first);
+    let first = new.first().map_or(u64::MAX, |row| row.key.0);
+    let gone = old.partition_point(|row| row.key.0 < first);
     let old = &old[gone..];
     let same = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let (rest, more) = (old[same..].iter().rev(), new[same..].iter().rev());
@@ -86,39 +86,39 @@ impl Rows {
         }
     }
 
-    pub fn ids(&self) -> impl Iterator<Item = u64> {
-        self.rows.iter().map(|row| row.id)
+    pub fn keys(&self) -> impl Iterator<Item = Key> {
+        self.rows.iter().map(|row| row.key)
     }
 
-    pub fn id(&self, index: usize) -> Option<u64> {
-        self.rows.get(index).map(|row| row.id)
+    pub fn key(&self, index: usize) -> Option<Key> {
+        self.rows.get(index).map(|row| row.key)
     }
 
-    pub fn index(&self, id: u64) -> Option<usize> {
-        self.rows.binary_search_by_key(&id, |row| row.id).ok()
+    pub fn index(&self, key: Key) -> Option<usize> {
+        self.rows.binary_search_by_key(&key, |row| row.key).ok()
     }
 
     /// The row where the choice ends.
-    pub fn current(&self) -> Option<u64> {
+    pub fn current(&self) -> Option<Key> {
         let (_, end) = self.chosen?;
         self.index(end).map(|_| end)
     }
 
-    pub fn chosen(&self) -> impl Iterator<Item = u64> {
-        self.ids().filter(|id| self.is_chosen(*id))
+    pub fn chosen(&self) -> impl Iterator<Item = Key> {
+        self.keys().filter(|key| self.is_chosen(*key))
     }
 
-    pub fn is_chosen(&self, id: u64) -> bool {
+    pub fn is_chosen(&self, key: Key) -> bool {
         self.chosen
-            .is_some_and(|(a, b)| (a.min(b)..=a.max(b)).contains(&id))
+            .is_some_and(|(a, b)| (a.min(b)..=a.max(b)).contains(&key))
     }
 
-    pub fn choose(&mut self, id: u64, extends: bool) {
+    pub fn choose(&mut self, key: Key, extends: bool) {
         let start = self
             .chosen
             .filter(|_| extends)
-            .map_or(id, |(start, _)| start);
-        self.chosen = Some((start, id));
+            .map_or(key, |(start, _)| start);
+        self.chosen = Some((start, key));
     }
 
     pub fn choose_all(&mut self) {
@@ -126,27 +126,27 @@ impl Rows {
             .rows
             .first()
             .zip(self.rows.last())
-            .map(|(a, b)| (a.id, b.id));
+            .map(|(a, b)| (a.key, b.key));
     }
 
     pub fn choose_none(&mut self) {
         self.chosen = None;
     }
 
-    pub fn reveal(&self, id: u64) {
-        if let Some(index) = self.index(id) {
+    pub fn reveal(&self, key: Key) {
+        if let Some(index) = self.index(key) {
             self.list.scroll_to_reveal_item(index);
         }
     }
 
     /// Choose the row that a key leads to.
     pub fn walk(&mut self, key: &str, extends: bool) -> bool {
-        let at = self.current().and_then(|id| self.index(id));
-        let Some(id) = step(self.rows.len(), at, key).and_then(|at| self.id(at)) else {
+        let at = self.current().and_then(|row| self.index(row));
+        let Some(row) = step(self.rows.len(), at, key).and_then(|at| self.key(at)) else {
             return false;
         };
-        self.choose(id, extends);
-        self.reveal(id);
+        self.choose(row, extends);
+        self.reveal(row);
         true
     }
 }
@@ -170,7 +170,7 @@ mod tests {
             ..Output::default()
         };
         let collapses = true;
-        log.append(&output, Limits { lines, collapses });
+        log.append("a", &output, Limits { lines, collapses });
     }
 
     #[test]
@@ -192,18 +192,18 @@ mod tests {
         let mut text = log("a\nb\nc\nd\n", 9);
         let mut rows = Rows::default();
         rows.sync(&text, &Filter::default(), 0);
-        assert_eq!((rows.ids().count(), rows.list.item_count()), (4, 4));
+        assert_eq!((rows.keys().count(), rows.list.item_count()), (4, 4));
         assert!(rows.walk("up", false));
-        assert_eq!(rows.current(), Some(3));
+        assert_eq!(rows.current(), Some((3, 0)));
         rows.walk("up", true);
         rows.walk("up", true);
-        assert_eq!(rows.chosen().collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!(rows.chosen().collect::<Vec<_>>(), [(1, 0), (2, 0), (3, 0)]);
         write(&mut text, "e\n", 9);
         rows.sync(&text, &Filter::default(), 0);
         assert_eq!(rows.chosen().count(), 3);
         rows.sync(&text, &Filter::new("!b"), 1);
-        assert_eq!(rows.chosen().collect::<Vec<_>>(), [2, 3]);
-        assert!(rows.is_chosen(2) && !rows.is_chosen(0));
+        assert_eq!(rows.chosen().collect::<Vec<_>>(), [(2, 0), (3, 0)]);
+        assert!(rows.is_chosen((2, 0)) && !rows.is_chosen((0, 0)));
         rows.choose_all();
         assert_eq!(rows.chosen().count(), 4);
         rows.choose_none();

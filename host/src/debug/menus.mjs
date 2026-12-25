@@ -25,7 +25,7 @@ const plain = ({ name, variablesReference, memoryReference, value, type, evaluat
 const sessionKeys = session => ({
   callStackItemType: 'session', callStackSessionIsAttach: session.attached, callStackItemStopped: session.status === 'paused',
   callStackSessionHasOneThread: session.threadCount === 1,
-  threadHasMultipleStackFrames: session.threadCount === 1 && session.frameCount > 1,
+  threadHasMultipleStackFrames: session.threadCount === 1 && (session.frameCount > 1 || session.hasMoreFrames),
 });
 const threadKeys = stopped => ({ callStackItemType: 'thread', callStackItemStopped: stopped });
 const frameKeys = frame => ({ callStackItemType: 'stackFrame', stackFrameSupportsRestart: frame.canRestart });

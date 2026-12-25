@@ -54,10 +54,12 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   };
   const launchFile = launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting,
     written: () => showLaunch() });
-  const choices = launchChoices({ workspace, contributions, extensions, providers, activate, api, request,
+  const choices = launchChoices({ workspace, configuration, contributions, extensions, providers, activate, api, request,
     addConfiguration: folder => folder ? launchFile.add(folder.uri) : launchFile.addToWorkspace() });
+  const ownLaunches = () => JSON.stringify(configuration.userLocal.getValue('launch'));
+  let launches = ownLaunches();
   const showLaunch = target => publish({ kind: 'launch', launch: choices.current(target) });
-  const pick = launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions,
+  const pick = launchPicker({ workspace, configuration, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions,
     choices, chosen: showLaunch });
   const modes = breakpointModes(publish);
   const scripts = loadedScripts(sessions, publish);
@@ -300,7 +302,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         const { id, label, reason, loaded, attached, detaches, suspends } = session;
         const status = sessions.has(id) ? session.status : 'starting';
         const group = groups.get(session);
-        return { id, name: label, status, reason, loadedSources: loaded.available(), console: consoleOwner(session),
+        return { id, name: label, status, reason: session.stopWords ?? reason, loadedSources: loaded.available(), console: consoleOwner(session),
           attached, detaches, suspends, menu: sessions.has(id) ? rowMenus.session(session) : undefined,
           group: group.id, groupName: group.name, stopAll: group.stopAll,
           parent: sessions.has(group.parent) ? group.parent : undefined, managed: group.managed,
@@ -342,7 +344,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     if (update.kind === 'sources') return scripts.changed();
     if (update.kind === 'sourceSupport' || update.kind === 'state') scripts.look(session);
     if (update.kind === 'sourceSupport' || update.kind === 'sessionSupport') return notifySessions();
-    if (update.kind === 'sourceRemoved') return publish(update);
+    if (['sourceRemoved', 'consoleValues'].includes(update.kind)) return publish(update);
     if (update.kind === 'state' || rowMenus.changes(session)) notifySessions();
     if (update.kind === 'threads' && session === active) updateContext();
     if (update.kind === 'output') {
@@ -553,7 +555,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   async function begin(event, group, launches, { destination, replaces } = {}) {
     const members = launches.map(launch => {
       const session = new Session({
-        api, menus: rowMenus, visualizers, terminals, generated, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
+        api, send, menus: rowMenus, visualizers, terminals, generated, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
         focused: () => active === session,
         setInlineFrame: frame => {
           if (active === session) docs.inlayHints.setInlineFrame(frame);
@@ -792,6 +794,15 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       case 'completions': return active?.completions(event);
       case 'cancelCompletions': return active?.cancelCompletions(event.id);
       case 'repl': return active?.evaluate(event.expression, event.context);
+      case 'consoleValues': {
+        const session = sessions.get(event.session);
+        if (session) return session.console.open(event);
+        const { console, line, id } = event;
+        const text = "No debugger available, can not send 'variables'";
+        return publish({ kind: 'consoleValues', console, line, parent: id,
+          items: [{ name: '', value: text, reference: 0, failed: true }] });
+      }
+      case 'openSource': return sources.openPrinted(event);
       case 'evaluate': {
         const session = active;
         if (!session) return;
@@ -895,6 +906,12 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       void files.saved(path);
       if (path === workspace.configuration?.fsPath || workspace.folders.some(folder => launchPath(folder) === path)) showLaunch();
     },
+    /** The settings of the user can have configurations too. */
+    settingsChanged() {
+      const now = ownLaunches();
+      if (now !== launches) showLaunch();
+      launches = now;
+    },
     isActive: () => !!active,
     addWatch: expression => publish({ kind: 'addWatch', expression }),
     cancelReviews() { reviews.cancel(); terminals.reset(); },
@@ -932,7 +949,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         if (!session) throw new Error('Debug session ended');
         return session.request(command, args);
       },
-      $appendDebugConsole(text) { active?.publish({ kind: 'output', text, stream: 'stdout' }); },
+      $appendDebugConsole(output) { active?.console.print({ output }); },
       $getDebugProtocolBreakpoint: (id, bp) => sessions.get(id)?.results.get(bp),
       async $registerBreakpoints(groups) {
         const removed = [];

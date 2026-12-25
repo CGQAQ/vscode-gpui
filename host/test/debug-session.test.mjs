@@ -373,3 +373,36 @@ test('with several programs a breakpoint stays where it was set, unless they agr
   assert.deepEqual(merged([at(1, false), at(2, false)]), at(1, false));
   assert.equal(merged([]), undefined);
 });
+
+test('the call stack says why a program stopped and which frames do not matter', async t => {
+  const source = (name, more) => ({ name, path: resolve(name), ...more });
+  const frame = (id, more) => ({ id, name: 'f' + id, line: 3, column: 1, ...more });
+  const frames = [
+    frame(1, { source: source('a.js', { presentationHint: 'deemphasize', origin: 'library' }) }),
+    frame(2, { source: source('b.js', { name: 'src/b.js' }), column: 0 }),
+    frame(3, { source: source('c.js', { presentationHint: 'deemphasize' }), presentationHint: 'normal' }),
+    frame(4, { source: source('d.js'), presentationHint: 'subtle' }),
+    frame(5, { presentationHint: 'label' }),
+  ];
+  const f = await fixture(t, [{ name: 'App', stops: true, frames }, { name: 'Other', stops: true, stopped: { description: 'Paused at the start' } }]);
+  await f.start();
+  assert.equal((await f.state('paused')).words, 'Paused on entry');
+  const { rows } = await f.update('threads', u => u.rows.some(row => row.paused));
+  assert.deepEqual(rows.filter(row => row.paused).map(row => row.reason), ['Paused on entry']);
+  const { frames: shown, selected } = await f.update('stack');
+  assert.equal(selected, 2);
+  assert.deepEqual(shown.map(({ quiet, label, skip, place, origin, hasColumn }) => [quiet, label, skip, place, origin, hasColumn]), [
+    [true, false, true, 'a.js', 'library', true],
+    [false, false, false, 'src/b.js', undefined, false],
+    [false, false, false, 'c.js', undefined, true],
+    [true, false, true, 'd.js', undefined, true],
+    [false, true, true, undefined, undefined, true],
+  ]);
+  f.send('stop');
+  await f.state('idle');
+  await f.start(1);
+  assert.equal((await f.state('paused')).words, 'Paused at the start');
+  f.send('stop');
+  await f.state('idle');
+  await f.h.stop();
+});

@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '..'), host = join(root, 'host');
 /** The files that the unit tests of the app read. */
 const parts = {
+  console: 'src/workbench/repl/cases.json',
   problems: 'src/workbench/problems/cases.json',
 };
 const notice = 'From the unit tests of Code - OSS, Copyright (c) Microsoft Corporation, MIT License. See host/CODE-OSS-LICENSE.txt.';

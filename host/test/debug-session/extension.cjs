@@ -10,7 +10,7 @@ function adapter({ configuration, name }) {
   live++;
   const send = message => emitter.fire({ seq: ++seq, ...message });
   const event = (name, body) => send({ type: 'event', event: name, body });
-  const stop = threadId => event('stopped', { reason: 'entry', threadId });
+  const stop = threadId => event('stopped', { reason: 'entry', threadId, ...configuration.stopped });
   return {
     onDidSendMessage: emitter.event,
     handleMessage(message) {
@@ -37,7 +37,7 @@ function adapter({ configuration, name }) {
           return configuration.stops && stop(1);
         case 'threads': return respond({ threads });
         case 'stackTrace':
-          return respond({ stackFrames: [{ id: 1, name: 'main', line: 1, column: 1, source: { path: configuration.program } }] });
+          return respond({ stackFrames: configuration.frames ?? [{ id: 1, name: 'main', line: 1, column: 1, source: { path: configuration.program } }] });
         case 'scopes': return respond({ scopes: [] });
         case 'setBreakpoints': return respond({ breakpoints: args.breakpoints.map((bp, id) => ({ id, verified: true, ...bp, ...configuration.moves?.[bp.line] })) });
         case 'restart':

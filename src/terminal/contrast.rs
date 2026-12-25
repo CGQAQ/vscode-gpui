@@ -32,7 +32,7 @@ fn go(mut fg: u32, back: f64, least: f64, darker: bool) -> (u32, f64) {
     }
 }
 
-pub(super) fn readable(fg: u32, bg: u32, least: f64) -> u32 {
+pub(crate) fn readable(fg: u32, bg: u32, least: f64) -> u32 {
     let (front, back) = (luminance(fg), luminance(bg));
     if ratio(front, back) >= least {
         return fg;

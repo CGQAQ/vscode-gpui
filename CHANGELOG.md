@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.665.0
+
+The Debug Console shows the colors and styles that programs send: 256 and 24-bit colors, bold, italic, underlined, crossed out, dimmed and inverted. Addresses and file names are links, and the file and line that wrote something are at the right.
+
+Values in the Debug Console open and close like in **Variables**, also those that a program writes with `console.log`. Lines that a program repeats are counted, and groups open and close. The filter finds the same lines as VS Code's.
+
+The call stack folds frames that a debugger marks as unimportant into one row, such as **Show 5 More**. Frames of files with the same name show their folders.
+
+`launch.json` fills in the same defaults as VS Code, and mistakes in it have the same messages.
+
 ## 0.664.0
 
 Windows of their own have the title bar of the main window, in the colors of the theme: with the field for Quick Open, the buttons to go back and forward, and those for compact mode and for staying on top.
