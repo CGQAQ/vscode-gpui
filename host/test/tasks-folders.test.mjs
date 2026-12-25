@@ -60,11 +60,8 @@ test('task API reports all scopes and executes the selected folder and workspace
   h.result(folder, true);
   assert.equal(await finish(h), p.second);
   h.send({ type: 'task', op: 'pick' });
-  const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(i => i.description), [
-    'App · .vscode/tasks.json', 'Library · .vscode/tasks.json', 'Team.code-workspace',
-  ]);
-  h.result(pick, 2);
+  const pick = await h.take('shared');
+  assert.deepEqual(pick.items.map(i => i.description), ['Library', 'App', 'Team.code-workspace']);
   const shared = await h.next('taskConfirm');
   assert.equal(shared.cwd, p.second);
   h.result(shared, true);
@@ -100,9 +97,8 @@ test('invalid folder task files and missing named roots do not run a task in the
   const h = await launch(t, p);
   h.send({ type: 'task', op: 'pick' });
   assert.match((await h.next('message')).text, /tasks.json: Invalid JSONC/);
-  const pick = await h.next('pick');
+  const pick = await h.take('bad');
   assert.deepEqual(pick.items.map(i => i.label), ['bad']);
-  h.result(pick, 0);
   assert.match((await h.next('error')).text, /Unknown workspace folder: missing/);
 });
 
@@ -115,7 +111,8 @@ test('same-name problem matchers keep diagnostics separate across folders', asyn
   const h = await launch(t, p);
   for (const index of [0, 1]) {
     h.send({ type: 'task', op: 'pick' });
-    h.result(await h.next('pick'), index);
+    // The second list has the task of the first folder at the top.
+    await h.take(index);
     h.result(await h.next('taskConfirm'), true);
     await finish(h);
     const { items } = await h.next('diagnostics');

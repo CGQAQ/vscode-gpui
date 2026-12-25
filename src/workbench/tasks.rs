@@ -129,6 +129,9 @@ pub(super) struct Tasks {
     next: u64,
     discovery: u64,
     folder: configure::automatic::FolderTasks,
+    /// The notifications of the system, which the checks don't show.
+    #[cfg(feature = "smoke")]
+    pub told: Vec<String>,
 }
 
 impl Tasks {
@@ -249,7 +252,7 @@ impl Tasks {
 
     fn update(&mut self, event: TaskEvent) {
         match event {
-            TaskEvent::Detected { .. } | TaskEvent::Log { .. } => {}
+            TaskEvent::Detected { .. } | TaskEvent::Log { .. } | TaskEvent::Finished { .. } => {}
             TaskEvent::FolderReviewed { token } => self.folder.finish(token),
             TaskEvent::Reveal { run } => {
                 if let Some(id) = run
@@ -543,6 +546,14 @@ impl Workbench {
         }
     }
 
+    fn task_finished(&mut self, text: String, w: &Window, cx: &mut Context<Self>) {
+        if !self.is_in_use(w) {
+            front::alert(text.clone(), w, cx);
+            #[cfg(feature = "smoke")]
+            self.tasks.told.push(text);
+        }
+    }
+
     pub(super) fn task_event(
         &mut self,
         event: TaskEvent,
@@ -551,6 +562,9 @@ impl Workbench {
     ) {
         if let TaskEvent::Detected { token, items } = event {
             return self.detected_tasks(token, items, window, cx);
+        }
+        if let TaskEvent::Finished { text } = event {
+            return self.task_finished(text, window, cx);
         }
         let reveal = matches!(event, TaskEvent::Reveal { .. });
         let ended = matches!(event, TaskEvent::Ended { .. });

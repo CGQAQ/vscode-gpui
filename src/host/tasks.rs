@@ -36,6 +36,10 @@ pub enum TaskEvent {
     Reveal {
         run: Option<String>,
     },
+    /// A task took long enough to tell somebody who does something else.
+    Finished {
+        text: String,
+    },
     Log {
         level: String,
         text: String,

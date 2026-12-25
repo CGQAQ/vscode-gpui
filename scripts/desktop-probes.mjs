@@ -641,6 +641,8 @@ export const probes = [
     'Verified tasks of the user, the groups clean and rebuild, the log and running the task of a terminal again.'],
   ['terminals', 'TASK_LOOKS', 'smoke/task_looks.rs',
     'Verified a password of a task, one terminal for several tasks, two side by side, a second run and a view for problems.'],
+  ['terminals', 'TASK_LIST', 'smoke/task_list.rs',
+    'Verified the list of tasks, its question about the output, saved files, the last tasks and the notification at the end.'],
   ['terminals', 'TASK_INPUTS', 'smoke.rs',
     'Verified native task inputs, command cancellation, retry and separate process review.'],
   ['terminals', 'TASK_PARALLEL', 'smoke.rs',

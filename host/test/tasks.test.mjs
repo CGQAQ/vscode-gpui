@@ -210,12 +210,12 @@ test('Unknown variables stay for the shell, and those without a value say why', 
     { label: 'File', type: 'shell', command: 'echo ${fileBasename}' }]);
   const h = await launch(t, p);
   h.send({ type: 'task', op: 'pick' });
-  h.result(await h.next('pick'), 0);
+  await h.take('Unknown');
   const review = await h.next('taskConfirm');
   assert.equal(review.command.at(-1), 'echo ${HOME} ${other:thing}');
   h.result(review, false);
   h.send({ type: 'task', op: 'pick' });
-  h.result(await h.next('pick'), 1);
+  await h.take('File');
   assert.match((await h.next('error')).text, /Variable \$\{fileBasename\} can not be resolved. Please open an editor./);
   await h.stop(/Error: Variable [^\n]*/);
 });

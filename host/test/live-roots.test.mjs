@@ -104,14 +104,14 @@ test('native changes keep workspace file identity and rebind file watchers, sett
   assert.deepEqual(added.trusted, [true, true, true]);
   h.send({ type: 'task', op: 'pick' });
   const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(item => item.description), ['project · .vscode/tasks.json', 'Extra · .vscode/tasks.json']);
+  assert.deepEqual(pick.items.map(item => item.description), ['project', 'Extra']);
   await change(2, [second], [], [first.path]);
-  h.result(pick, 0);
+  h.result(pick, pick.items[0].handle);
   h.send({ type: 'workspaceChanged', revision: 1, folders: [first] });
   h.send({ type: 'workspaceChanged', revision: 2, folders: [first] });
   h.send({ type: 'task', op: 'pick' });
   const current = await h.next('pick');
-  assert.deepEqual(current.items.map(item => item.description), ['Extra · .vscode/tasks.json']);
+  assert.deepEqual(current.items.map(item => item.description), ['Extra']);
   h.result(current, 0, false);
   const watched = join(extra, 'new.watch');
   writeFileSync(join(first.path, 'removed.watch'), '');

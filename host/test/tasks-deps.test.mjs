@@ -15,9 +15,8 @@ async function setup(t, tasks, ...extensions) {
   const h = await launch(t, p, ...extensions);
   async function choose() {
     h.send({ type: 'task', op: 'pick', group: 'build' });
-    const pick = await h.next('pick');
+    const pick = await h.take('build');
     assert.deepEqual(pick.items.map(item => item.label), ['build']);
-    h.result(pick, 0);
   }
   const log = join(p.root, 'log');
   const lines = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [];

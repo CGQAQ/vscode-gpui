@@ -9,11 +9,9 @@ function configure(folder, tasks, inputs) {
   writeFileSync(join(folder, '.vscode/tasks.json'), JSON.stringify({ tasks, inputs }));
 }
 
-async function choose(h, handle = 0) {
+async function choose(h, row = 0) {
   h.send({ type: 'task', op: 'pick' });
-  const picker = await h.next('pick');
-  assert.equal(picker.title, 'Run Task');
-  h.result(picker, handle);
+  assert.equal((await h.take(row)).placeholder, 'Select the task to run');
 }
 
 async function finish(h) {
@@ -116,7 +114,7 @@ test('Task input definitions belong to their folder or workspace file, including
   p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(folders), CODE_GPUI_WORKSPACE_FILE: file };
   const h = await launch(t, p, resolve('../examples/tasks-extension'));
   for (const [index, value] of ['App', 'Library', 'shared'].entries()) {
-    await choose(h, index);
+    await choose(h, row => row.description === (value === 'shared' ? 'Test.code-workspace' : value));
     const input = await h.next('pick');
     // Folders share the last answer to a question with the same name.
     assert.equal(input.initialValue, ['App', 'App', 'Library'][index]);
@@ -138,14 +136,14 @@ test('Malformed and unknown inputs fail before any prompt or review, and the las
   ]);
   const h = await launch(t, p);
   for (const [i, expected] of [/requires a command ID/, /Undefined input variable 'missing' encountered/, /must include 'options'/, /can only be of type/].entries()) {
-    await choose(h, i);
+    await choose(h, bad[i]);
     assert.match((await h.next('error')).text, expected);
   }
-  await choose(h, bad.length);
+  await choose(h, 'ok');
   const review = await h.next('taskConfirm');
   assert.equal(review.name, 'ok');
   h.result(review, false);
-  await choose(h, bad.length + 1);
+  await choose(h, 'twice');
   const twice = await h.next('pick');
   assert.equal(twice.initialValue, 'second');
   h.result(twice, undefined, false);
@@ -267,14 +265,14 @@ test('Cancellation during a pending command releases the task slot and ignores a
   const p = project(t);
   configure(p.root, [echo('Slow', '${input:value}'), echo('Next', 'next')], [command({ defer: true })]);
   const h = await launch(t, p, inputExtension);
-  await choose(h);
+  await choose(h, 'Slow');
   const pending = await h.next('taskConfirm');
   const reviewId = pending.requestId;
   h.result(pending, true);
   assert.equal(await h.message(), 'waiting');
   h.send({ type: 'cancelInput', id: reviewId });
   assert.deepEqual((await h.next('task')).event, { op: 'inputDone', id: reviewId, ok: false });
-  await choose(h, 1);
+  await choose(h, 'Next');
   h.command('input.resume');
   const review = await h.next('taskConfirm');
   assert.equal(review.name, 'Next');
@@ -288,17 +286,17 @@ test('A cancelled or non-string command result never starts a task', async t => 
   configure(p.root, [echo('None', '${input:none}'), echo('Bad', '${input:value}'), echo('Next', 'ok')],
     [{ ...command({}), id: 'none' }, command({ value: 42 })]);
   const h = await launch(t, p, inputExtension);
-  await choose(h);
+  await choose(h, 'None');
   h.result(await h.next('taskConfirm'), true);
   assert.equal((await h.next('task')).event.ok, false);
   h.command('input.calls');
   assert.deepEqual(await h.message(), [{}]);
-  await choose(h, 1);
+  await choose(h, 'Bad');
   const bad = await h.next('taskConfirm');
   assert.equal(bad.inputCommand, true);
   h.result(bad, true);
   assert.match((await h.next('error')).text, /must return a string/);
-  await choose(h, 2);
+  await choose(h, 'Next');
   const next = await h.next('taskConfirm');
   assert.equal(next.name, 'Next');
   h.result(next, false);

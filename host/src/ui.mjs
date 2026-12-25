@@ -125,7 +125,7 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
   }
   return {
     start: status.start, tips: { status: status.tip, pick: quick.tip },
-    panels, openExternal, problems: problems.own, choose: quick.choose, listsReady: quick.ready, modalMessage: native.modalMessage, writeClipboard: native.writeClipboard,
+    panels, openExternal, problems: problems.own, choose: quick.choose, open: quick.open, listsReady: quick.ready, modalMessage: native.modalMessage, writeClipboard: native.writeClipboard,
     copyShare: native.copyShare, saveAsPrompt: native.saveAsPrompt, readForPaste: native.readForPaste,
     events: { ...quick.events, ...panels.events, ...native.events, ...output.events, statusClick: status.click, windowState },
     showView: panels.showView,

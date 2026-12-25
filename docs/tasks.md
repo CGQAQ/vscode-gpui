@@ -1,6 +1,6 @@
 # Tasks and extension terminals
 
-Use **Tasks: Run Task** to choose a task. **Tasks: Run Build Task** (⇧⌘B) and **Tasks: Run Test Task** filter the list by group. The host starts on demand even if you have no extensions loaded.
+Use **Tasks: Run Task** to [choose a task](#choose-a-task). **Tasks: Run Build Task** (⇧⌘B) and **Tasks: Run Test Task** filter the list by group. The host starts on demand even if you have no extensions loaded.
 
 The host checks registered task capabilities and task-definition conditions before review and again before starting a task. It resolves local executable locations and editor variables before showing the plan. Extensions using the `taskProblemMatcherStatus` proposal receive start and end events for each watch cycle. Custom terminal execution can finish through a process exit or an explicit completion for the matching task ID.
 
@@ -14,7 +14,29 @@ Watch the output and exit status in **Tasks**, use **Copy Output** to copy it, a
 
 On Windows, shell tasks default to Windows PowerShell without a startup profile. You can [choose another shell](#choose-the-shell-for-tasks). Use a process task to pass arguments directly to an executable. **Stop** uses Windows taskkill to end the running task and its child processes. If taskkill is unavailable, only the launched process is stopped.
 
-The scripts of a `package.json` are in the list without any setup. [Gulp, Grunt and Jake](built-in-extensions.md#gulp-grunt-and-jake) can be there, too.
+The scripts of a `package.json` are in the list without any setup, behind **npm**. [Gulp, Grunt and Jake](built-in-extensions.md#gulp-grunt-and-jake) can be there, too.
+
+## Choose a task
+
+The list begins with the tasks that ran last in this workspace, then come those of your `tasks.json` files. Below them is a row for each kind of task that extensions know, such as **npm** or **typescript**. Choose it to see its tasks. **Go back** returns to the first list, and **Show All Tasks...** gets the tasks of all extensions at once.
+
+Each row of a task has buttons. The gear opens the task in its `tasks.json`. For a task of an extension it adds one there first, which you can then change. The cross removes a task from the ones that ran last, and the pin keeps a row at the top of the list.
+
+Some tasks don't say how to find problems in their output. When you choose such a task, a second list offers all the problem matchers. Your choice goes into `tasks.json`, which opens at this place. You can also go on without one, for this time, for this task or for all tasks of its kind.
+
+These settings change the list and what comes with a task:
+
+| Setting | What it does |
+| --- | --- |
+| `task.quickOpen.history` | How many of the last tasks are at the top, `30` at most. With `0` there are none |
+| `task.quickOpen.detail` | `false` leaves out the second line with the `detail` of a task |
+| `task.quickOpen.skip` | `true` runs a task without the list if it is the only one |
+| `task.quickOpen.showAll` | `true` shows the tasks of all extensions at once. This can take longer |
+| `task.autoDetect` | `off` doesn't ask extensions for their tasks. Those that `tasks.json` names still work |
+| `task.problemMatchers.neverPrompt` | `true` never asks how to find problems. `{ "shell": true }` leaves out the question for one kind of task |
+| `task.saveBeforeRun` | `always` saves your files before a task, `never` does not and `prompt` asks. Files without a name are left out |
+| `task.notifyWindowOnTaskCompletion` | When a task ends that ran for this many milliseconds and you use another program, the system shows a notification. `0` is for every task, `-1` for none. It is `60000` at first, one minute |
+| `task.verboseLogging` | `true` writes every step of a task to [its log](#see-what-happened) |
 
 ## Configure tasks
 

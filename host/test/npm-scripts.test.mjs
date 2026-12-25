@@ -158,7 +158,9 @@ test('Gulp, Grunt and Jake offer their tasks when a setting turns them on', asyn
   p.env = { CODE_GPUI_BUILTIN_EXTENSIONS: 'gulp,grunt,jake' };
   const h = await launch(t, p);
   h.command('workbench.action.tasks.runTask');
-  const labels = (await h.next('pick')).items.map(item => `${item.description.split(' ')[0]}: ${item.label}`);
+  const kinds = (await h.take('Show All Tasks...')).items.map(item => item.label);
+  for (const kind of ['gulp', 'grunt', 'jake']) assert.ok(kinds.includes(kind), kind + ' in ' + kinds);
+  const labels = (await h.rows()).items.map(item => item.label);
   for (const label of ['gulp: build-gulp', 'grunt: build-grunt', 'jake: build-jake']) assert.ok(labels.includes(label), label + ' in ' + labels);
   await h.stop();
 });

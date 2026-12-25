@@ -18,7 +18,7 @@ async function setup(t, tasks, ...extensions) {
   /** Runs a task to its end. */
   async function run(index = 0) {
     h.send({ type: 'task', op: 'pick' });
-    h.result(await h.next('pick'), index);
+    await h.take(tasks[index].label);
     h.result(await h.next('taskConfirm'), true);
     while ((await h.next('task')).event.op !== 'ended');
   }
@@ -98,7 +98,7 @@ test('what a compiler says about closed files shows once the editor closes', asy
   h.send({ type: 'command', id: 'own.set', args: ['test.js'] });
   assert.equal(await h.message(), 'set');
   h.send({ type: 'task', op: 'pick' });
-  h.result(await h.next('pick'), 0);
+  await h.take('watch');
   h.result(await h.next('taskConfirm'), true);
   const names = items => items.map(item => item[0] + ' ' + item[4]).sort();
   assert.deepEqual(names(await problems(items => items.length === 2)), ['other.js other', 'test.js Mine']);

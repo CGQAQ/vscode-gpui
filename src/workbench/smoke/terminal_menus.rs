@@ -24,7 +24,9 @@ pub(in crate::workbench) fn launch(root: &Path) -> Launch {
         true => (std::env::var("ComSpec").unwrap(), vec!["/d", "/c", "ver"]),
         false => ("/bin/echo".to_owned(), vec!["Hello"]),
     };
-    let task = json!({"label":"Greet","type":"process","command":command,"args":args});
+    let task = json!({
+        "label":"Greet","type":"process","command":command,"args":args,"problemMatcher":[]
+    });
     let tasks = json!({"version":"2.0.0","tasks":[task]}).to_string();
     fs::create_dir_all(base.join(".vscode")).unwrap();
     fs::write(base.join(".vscode/tasks.json"), tasks).unwrap();

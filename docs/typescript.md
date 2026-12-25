@@ -115,7 +115,7 @@ The server starts again when you change one of these.
 
 ## Build a project
 
-Choose **Terminal → Run Task…**. Each `tsconfig.json` has two tasks that you don't need to write: **build** compiles the project once, and **watch** does so after every change. Their problems appear in **Problems**, also for files that aren't open.
+Choose **Terminal → Run Task…**, then **typescript**. Each `tsconfig.json` has two tasks that you don't need to write: **build** compiles the project once, and **watch** does so after every change. Their problems appear in **Problems**, also for files that aren't open.
 
 The tasks run the `tsc` in `node_modules` of the project, or else the one that is installed for all projects. Set `js/ts.tsc.autoDetect` to `build`, `watch` or `off` to list fewer tasks.
 

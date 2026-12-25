@@ -5,6 +5,7 @@ import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
 import { SPEECH_LANGUAGES } from 'vs/workbench/contrib/speech/common/speechService.js';
 import { checkFiles, commitProfileFiles, profileFile, profileLimit } from './profile-files.mjs';
 import { decodeExtensions, encodeExtensions, installedRows, missingRows } from './profile-extensions.mjs';
+import { taskRanges, taskToggles, taskVariants } from './tasks/settings.mjs';
 import colorThemes from './theme-rules.json' with { type: 'json' };
 import { appendShortcuts, decodeShortcuts, encodeShortcuts, shortcutRows } from './profile-shortcuts.mjs';
 
@@ -107,7 +108,7 @@ const toggles = new Set([
   'debug.enableStatusBarColor', 'debug.console.closeOnEnd', 'debug.allowBreakpointsEverywhere',
   'debug.console.wordWrap', 'debug.console.historySuggestions', 'debug.console.collapseIdenticalLines',
   'debug.showVariableTypes', 'debug.focusWindowOnBreak', 'debug.focusEditorOnBreak', 'debug.openExplorerOnEnd',
-  'debug.closeReadonlyTabsOnEnd', 'debug.hideSlowPreLaunchWarning',
+  'debug.closeReadonlyTabsOnEnd', 'debug.hideSlowPreLaunchWarning', ...taskToggles,
   'debug.showBreakpointsInOverviewRuler', 'debug.showInlineBreakpointCandidates', 'debug.disassemblyView.showSourceCode',
   'debug.showSubSessionsInToolBar', 'debug.hideLauncherWhileDebugging',
   'search.searchOnType', 'search.smartCase', 'search.showLineNumbers', 'search.useReplacePreview',
@@ -183,6 +184,7 @@ const toggles = new Set([
   'breadcrumbs.showOperators', 'breadcrumbs.showTypeParameters',
 ]);
 const ranges = new Map([
+  ...taskRanges,
   ['accessibility.signalOptions.volume', [0, 100]], ['accessibility.voice.speechTimeout', [0, 2147483647]],
   ['accessibility.dimUnfocused.opacity', [0.2, 1]], ['editor.multiCursorLimit', [1, 100000]], ['editor.selectionHighlightMaxLength', [0, 2147483647]],
   ['editor.lineNumbersMinChars', [1, 300]], ['editor.cursorHeight', [0, 100]],
@@ -459,7 +461,7 @@ const variants = new Map([
   ['debug.console.acceptSuggestionOnEnter', ['off', 'on']],
   ['debug.onTaskErrors', ['prompt', 'debugAnyway', 'showErrors', 'abort']],
   ['debug.saveBeforeStart', ['allEditorsInActiveGroup', 'nonUntitledEditorsInActiveGroup', 'none']],
-  ['debug.confirmOnExit', ['never', 'always']],
+  ['debug.confirmOnExit', ['never', 'always']], ...taskVariants,
   ['debug.toolBarLocation', ['floating', 'docked', 'commandCenter', 'hidden']],
   ['debug.breakpointsView.presentation', ['list', 'tree']],
   ['debug.gutterMiddleClickAction', ['logpoint', 'conditionalBreakpoint', 'triggeredBreakpoint', 'none']],

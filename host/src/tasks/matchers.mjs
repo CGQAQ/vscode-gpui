@@ -54,6 +54,9 @@ export function registerMatchers(extensions, tell) {
   }
 }
 
+/** The matchers that somebody can choose for a task. */
+export const allMatchers = () => ProblemMatcherRegistry.keys().map(name => ProblemMatcherRegistry.get(name)).filter(matcher => !matcher.deprecated);
+
 /** The matcher that a task of an extension names. */
 export function namedMatcher(name) {
   const matcher = ProblemMatcherRegistry.get(name.replace(/^\$/, ''));

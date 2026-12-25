@@ -13,7 +13,7 @@ async function setup(t, tasks, ...extensions) {
   const h = await launch(t, p, ...extensions);
   async function start(index = 0, approved = true) {
     h.send({ type: 'task', op: 'pick' });
-    h.result(await h.next('pick'), index);
+    await h.take(tasks[index].label);
     h.result(await h.next('taskConfirm'), approved);
     if (approved) assert.equal((await h.next('task')).event.op, 'started');
   }
@@ -324,7 +324,7 @@ test('A multiline watcher says what is wrong with its loops, and errors block it
     { ...task('Run', [], 'process.exit(7)'), dependsOn: 'Compile' },
   ]);
   h.send({ type: 'task', op: 'pick' });
-  h.result(await h.next('pick'), 2);
+  await h.take('Run');
   assert.match((await h.next('message')).text, /The loop property is only supported on the last line matcher/);
   for (const name of ['Compile', 'Run']) {
     const request = await h.next('taskConfirm');

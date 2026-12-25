@@ -1,5 +1,7 @@
 //! Brings a window to the front.
+mod alert;
 use crate::workbench::services;
+pub(in crate::workbench) use alert::alert;
 use gpui::{App, Window};
 
 /// GPUI presses Alt for this, because Windows then lets every program do it.

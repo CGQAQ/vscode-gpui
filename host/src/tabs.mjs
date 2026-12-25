@@ -172,6 +172,7 @@ export function createTabs({ ext, request }) {
 
   return {
     active: () => groups.find(group => group.isActive)?.tabs.find(tab => tab.isActive),
+    isAnyDirty: () => groups.some(group => group.tabs.some(tab => tab.isDirty)),
     initialize: () => api.$acceptEditorTabModel(groups),
     sync,
     service: {

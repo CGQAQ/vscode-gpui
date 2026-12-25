@@ -108,6 +108,7 @@ import { extensionRows } from './extension-rows.mjs';
 import { gitRows } from './git-rows.mjs';
 import { createInputResolver, lastAnswers } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
+import { recentTasks } from './tasks/recent.mjs';
 import { userTasks } from './standalone-settings.mjs';
 import { createScm } from './scm.mjs';
 import { createTesting } from './testing.mjs';
@@ -379,7 +380,12 @@ const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve,
   activeFile: docs.activeFile, userFile: userTasks(dataDir), send, request, report, dispatch, ui,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),
   ownSetting: key => configuration.userLocal.getValue(key),
-  openFile: path => docs.showTextDocument(URI.file(path)), showProblems: () => execute('workbench.actions.view.problems') });
+  openFile: (path, options) => docs.showTextDocument(typeof path === 'string' ? URI.file(path) : path, options),
+  showProblems: () => execute('workbench.actions.view.problems'), execute,
+  recent: recentTasks(join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'recent-tasks.json')),
+  isDirty: tabs.isAnyDirty, saveAll: () => saves.$saveAll(false), isUnsaved: path => docs.isDirty(path), textOf: path => docs.text(path),
+  saveSetting: (key, value) => settings.service.$updateConfigurationOption(
+    configuration.workspace.getValue(key) === undefined ? ConfigurationTarget.USER : ConfigurationTarget.WORKSPACE, key, value) });
 
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
 const scm = createScm({ ext, activate, execute, send, dispatch, menus, places: rowPlaces, docs, diff, multiDiff, request, watchEditors });

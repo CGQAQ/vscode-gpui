@@ -15,6 +15,7 @@ import { registerModes } from './modes.mjs';
 import builtinModes from './languages.json' with { type: 'json' };
 import languageDefaults from './language-defaults.json' with { type: 'json' };
 import { automation } from './tasks/configuration.mjs';
+import { taskDefaults } from './tasks/settings.mjs';
 import { identity } from './machine-id.mjs';
 import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
@@ -981,7 +982,7 @@ export async function setup(workspace, roots, report, mode) {
   defaults['debug.hideSlowPreLaunchWarning'] = false;
   defaults['debug.saveBeforeStart'] = 'allEditorsInActiveGroup';
   defaults['debug.confirmOnExit'] = 'never';
-  Object.assign(defaults, languageDefaults);
+  Object.assign(defaults, taskDefaults, languageDefaults);
   const languages = new Set(builtinModes.map(mode => mode.id));
   for (const { description: { contributes } } of extensions) {
     for (const lang of many(contributes?.languages)) languages.add(lang.id);

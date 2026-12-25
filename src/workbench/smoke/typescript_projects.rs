@@ -46,11 +46,14 @@ pub(super) fn launch(root: &Path) -> Launch {
         let path = base.join("node_modules/.bin/tsc");
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
+    // The one with the view of references isn't there, only its setting.
+    let setting =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("host/test/references-setting-fixture");
     Launch {
         files: vec![base.join("view.ts").into()],
         project: workspace::Project::open(vec![base]).unwrap(),
         disable_extensions: false,
-        extensions: vec![],
+        extensions: vec![setting],
     }
 }
 
@@ -167,8 +170,11 @@ pub(super) async fn exercise(
     // The project can be built with a task that nobody had to write.
     run(cx, "workbench.action.tasks.runTask");
     wait_for!(|app: &Workbench, _: &App| entries(app).len() > 1);
+    choose(cx, "typescript", "");
+    let build = "tsc: build - tsconfig.json";
+    wait_for!(|app: &Workbench, _: &App| entries(app).iter().any(|item| item.label == build));
     draw(cx, "typescript-tasks");
-    choose(cx, "build - tsconfig.json", "");
+    choose(cx, build, "");
     wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
     view.update(cx, |app, cx| {
         app.answer_task(app.tasks.reviewing().unwrap(), true, cx)

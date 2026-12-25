@@ -22,16 +22,16 @@ function profile(t) {
   return { ...project(t), env: { CODE_GPUI_TASK_TERMINALS: '1' } };
 }
 
-async function choose(h, index = 0) {
+async function choose(h, row = 0) {
   h.send({ type: 'task', op: 'pick' });
-  h.result(await h.next('pick'), index);
+  await h.take(row);
   const confirm = await h.next('taskConfirm');
   h.result(confirm, true);
   return confirm;
 }
 
-async function approve(h, index = 0) {
-  const confirm = await choose(h, index);
+async function approve(h, row = 0) {
+  const confirm = await choose(h, row);
   await task(h, 'started');
   return confirm;
 }
@@ -48,7 +48,7 @@ test('native task terminals launch the reviewed argv, stream UTF-8 diagnostics, 
     ],
   }));
   const h = await launch(t, p);
-  const review = await approve(h);
+  const review = await approve(h, 'Compile');
   const open = await terminal(h, 'open');
   assert.deepEqual([open.shell, ...open.args], review.command);
   assert.equal(open.task, true);
@@ -66,7 +66,7 @@ test('native task terminals launch the reviewed argv, stream UTF-8 diagnostics, 
   assert.match((await task(h, 'output')).text, /warning: 🌕/);
   assert.equal((await task(h, 'ended')).code, 0);
   assert.equal((await h.next('diagnostics')).items[0].message, '🌕');
-  const second = await approve(h, 1);
+  const second = await approve(h, 'Test');
   const shell = await terminal(h, 'open');
   assert.equal(shell.replaces, open.id);
   assert.equal(shell.message, '\x1b[0m\x1b[7m * \x1b[0m Executing task: ' + second.command.at(-1) + ' \x1b[0m\n\r\r\n');
@@ -84,7 +84,7 @@ test('native task terminals launch the reviewed argv, stream UTF-8 diagnostics, 
   assert.match((await terminal(h, 'title')).name, /code 5/);
   assert.equal((await terminal(h, 'show')).id, shell.id);
   assert.equal((await task(h, 'ended')).code, 5);
-  await approve(h, 2);
+  await approve(h, 'Hidden');
   const hidden = await terminal(h, 'open');
   assert.equal(hidden.replaces, shell.id);
   assert.equal((await terminal(h, 'close')).id, shell.id);
@@ -110,8 +110,8 @@ test('a terminal looks as its task says, and a key closes it after the end', asy
   const h = await launch(t, p);
   const exit = (id, code = 0) => h.send({ type: 'terminal', id, op: 'exit', code });
   const ended = async () => { let end; do { end = (await h.next('task')).event; } while (end.op !== 'ended'); };
-  async function run(index, code) {
-    await approve(h, index);
+  async function run(label, code) {
+    await approve(h, label);
     const open = await terminal(h, 'open');
     if (open.replaces) assert.equal((await terminal(h, 'close')).id, open.replaces);
     if (code !== undefined) {
@@ -120,31 +120,31 @@ test('a terminal looks as its task says, and a key closes it after the end', asy
     }
     return open;
   }
-  const own = await run(0, 0);
+  const own = await run('Own', 0);
   assert.equal(own.message, undefined);
   assert.deepEqual([own.icon, own.color], ['rocket', 'terminal.ansiGreen']);
   await ended();
   // Another task doesn't use it, but the same one does.
-  const fresh = await run(1, 0);
+  const fresh = await run('New', 0);
   assert.equal(fresh.replaces, undefined);
   await terminal(h, 'title');
   await ended();
-  const again = await run(0, 0);
+  const again = await run('Own', 0);
   assert.equal(again.replaces, own.id);
   await ended();
-  assert.equal((await run(1, 0)).replaces, undefined);
+  assert.equal((await run('New', 0)).replaces, undefined);
   await terminal(h, 'title');
   await ended();
   // Two of a group are side by side, and each uses the place of the one before.
-  const left = await run(2);
+  const left = await run('Left');
   assert.equal(left.icon, 'beaker');
   assert.equal(left.parentId, undefined);
-  const right = await run(3);
+  const right = await run('Right');
   assert.equal(right.parentId, left.id);
   exit(right.id);
   await terminal(h, 'data');
   await ended();
-  const next = await run(3);
+  const next = await run('Right');
   assert.deepEqual([next.replaces, next.clear, next.parentId], [right.id, true, undefined]);
   for (const { id } of [next, left]) {
     exit(id);
@@ -155,7 +155,7 @@ test('a terminal looks as its task says, and a key closes it after the end', asy
   }
   // Problems bring up a view.
   const problem = Buffer.from('test.js:1:1: error: bad\r\n').toString('base64');
-  const loud = await run(4);
+  const loud = await run('Loud');
   h.send({ type: 'terminal', id: loud.id, op: 'shellOutput', data: problem });
   exit(loud.id);
   await terminal(h, 'data');
@@ -164,7 +164,7 @@ test('a terminal looks as its task says, and a key closes it after the end', asy
   assert.equal(command.id, 'workbench.actions.view.problems');
   h.result(command);
   await ended();
-  const silent = await run(5);
+  const silent = await run('Silent');
   h.send({ type: 'terminal', id: silent.id, op: 'shellOutput', data: problem });
   exit(silent.id);
   await terminal(h, 'data');
@@ -274,7 +274,7 @@ test('a task says how it is doing', async t => {
   const print = (id, text) => h.send({ type: 'terminal', id, op: 'shellOutput', data: Buffer.from(text).toString('base64') });
   const exit = (id, code) => h.send({ type: 'terminal', id, op: 'exit', code });
 
-  await choose(h);
+  await choose(h, 'Watch');
   const watch = await next('open');
   assert.deepEqual(await state(), ['running', undefined]);
   print(watch.id, "a.ts(1,2): error TS1005: ';' expected.\nFound 1 error. Watching for file changes.\n");
@@ -287,12 +287,12 @@ test('a task says how it is doing', async t => {
   assert.deepEqual(await state(), [undefined, undefined], 'it is over, and nothing was wrong');
 
   // Nothing would ever say that this one is done.
-  await choose(h, 1);
+  await choose(h, 'Serve');
   const serve = await next('open');
   exit(serve.id, 3);
   assert.deepEqual(await state(), ['errors', undefined]);
 
-  await choose(h, 2);
+  await choose(h, 'Lint');
   const lint = await next('open');
   assert.deepEqual(await state(), ['running', undefined]);
   print(lint.id, 'a.c:1:1: warning: careful\n');

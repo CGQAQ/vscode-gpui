@@ -88,7 +88,7 @@ test('rerun never crosses folders and an empty history falls back to the task pi
   const h = await launch(t, p);
   repeat(h);
   const picker = await h.next('pick');
-  const lib = picker.items.find(item => item.description.startsWith('Lib'));
+  const lib = picker.items.find(item => item.description === 'Lib');
   h.result(picker, lib.handle);
   assert.equal(await finish(h, await h.next('taskConfirm')), 'Lib');
   configure(library, [processTask('Build', 'Edited')]);

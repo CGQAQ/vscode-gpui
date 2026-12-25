@@ -107,7 +107,7 @@ test('review resolves task variables through the active editor and folder, then 
     text: 'one\nfoo 🌕', dirty: false, active: true,
     anchor: { line: 1, character: 4 }, activePosition: { line: 1, character: 6 } });
   h.command('workbench.action.tasks.runTask');
-  h.result(await h.next('pick'), 0);
+  await h.take('review');
   const prompt = await h.next('pick');
   h.send({ type: 'blur' });
   h.result(prompt, '${selectedText}');
@@ -173,13 +173,13 @@ test('matcher status events use the original task execution and report errors se
   }));
   const h = await launch(t, p, p.dir);
   assert.equal(await invoke(h, 'listen'), 'ok');
-  for (const [handle, expected] of [
-    ['start', ['end', true]],
-    ['start', ['end', true], 'start', ['end', false]],
-    [],
-  ].entries()) {
+  for (const [label, expected] of Object.entries({
+    Compile: ['start', ['end', true]],
+    Watch: ['start', ['end', true], 'start', ['end', false]],
+    Plain: [],
+  })) {
     h.send({ type: 'task', op: 'pick' });
-    h.result(await h.next('pick'), handle);
+    await h.take(label);
     h.result(await h.next('taskConfirm'), true);
     assert.deepEqual(await h.message(), expected);
   }
@@ -195,7 +195,7 @@ test('a custom completion cannot bypass task approval or finish a native process
   }));
   const h = await launch(t, p, p.dir);
   h.send({ type: 'task', op: 'pick' });
-  h.result(await h.next('pick'), 0);
+  await h.take('Native');
   const review = await h.next('taskConfirm');
   // A same-name workspace file outside PATH must not become the executable.
   assert.deepEqual(review.command, ['missing-command']);
@@ -217,7 +217,7 @@ test('withdrawing shell support invalidates a pending task review', async t => {
   }));
   const h = await launch(t, p, p.dir);
   h.send({ type: 'task', op: 'pick' });
-  h.result(await h.next('pick'), 0);
+  await h.take('Shell');
   const review = await h.next('taskConfirm');
   assert.equal(await invoke(h, 'disable'), 'ok');
   h.result(review, true);

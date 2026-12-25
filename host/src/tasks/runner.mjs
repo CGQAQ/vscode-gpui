@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
-import { ended } from './states.mjs';
+import { ended, running } from './states.mjs';
 
 const executeFile = promisify(execFile);
 
@@ -80,9 +80,11 @@ export async function reserve(job, api) {
   await api.$onWillStartTask(job.callback ?? id, id);
 }
 
-export async function run(job, api, send, terminals) {
+/** `tell` hears of each step, by the names of Code - OSS. */
+export async function run(job, api, send, terminals, tell) {
   const { execution, plan } = job;
   const { id, task } = execution;
+  const background = !!task.isBackground;
   const buffer = outputBuffer(send);
   let problems, notifications = Promise.resolve();
   function matcherStatus(hasErrors) {
@@ -95,8 +97,19 @@ export async function run(job, api, send, terminals) {
   }
   function output(chunk, stream = 0) {
     buffer.append(chunk);
+    if (!background && !looked) {
+      looked = true;
+      tell(job, 'problemMatcherStarted');
+    }
     problems?.append(chunk, stream);
   }
+  async function processStarted(pid) {
+    tell(job, 'processStarted');
+    await api.$onDidStartTaskProcess({ id, processId: pid });
+  }
+  if (plan.custom) tell(job, 'customExecutionAccepted');
+  tell(job, 'acquiredInput');
+  let looked = false, hasBegun = false, isActive = !background || !!job.matcher.active;
   let code;
   let error;
   send({ op: 'started', name: task.name });
@@ -106,16 +119,23 @@ export async function run(job, api, send, terminals) {
       job.terminal = await terminals.desktopTask(job, output, async pid => {
         if (!job.pid && pid > 0) {
           job.pid = pid;
-          await api.$onDidStartTaskProcess({ id, processId: pid });
+          await processStarted(pid);
         }
       });
     } else if (plan.custom) job.terminal = await terminals.task(task.name, output);
     // Code - OSS reconstructs native task events using a CustomExecution map
     // indexed by the execution id. Leave the original provider DTO untouched.
     const event = job.callback ? { id, task: { ...task, _id: id } } : execution;
+    hasBegun = true;
+    tell(job, 'start');
+    if (isActive) tell(job, 'active');
     await api.$onDidStartTask(event, job.terminal?.id ?? -1, plan.definition ?? task.definition);
+    tell(job, 'changed');
     if (job.cancelled) return;
     problems = job.matcher.start(job.watch, () => job.cancelled, matcherStatus, (state, count, errors) => {
+      isActive = state === running;
+      tell(job, isActive ? 'active' : 'inactive');
+      if (!isActive) tell(job, errors ? 'problemMatcherFoundErrors' : 'problemMatcherEnded');
       job.terminal?.tell?.(state);
       job.terminal?.found?.(count, errors);
     });
@@ -142,7 +162,7 @@ export async function run(job, api, send, terminals) {
     });
     job.child = child;
     job.pid = child.pid;
-    if (job.pid) await api.$onDidStartTaskProcess({ id, processId: job.pid });
+    if (job.pid) await processStarted(job.pid);
     await closed;
   } catch (err) {
     error = err.message;
@@ -150,12 +170,17 @@ export async function run(job, api, send, terminals) {
   } finally {
     if (job.terminal) await job.terminal.stop().catch(err => { error ??= err.message; });
     buffer.flush();
+    if (hasBegun) for (const kind of ['changed', 'processEnded', ...isActive ? ['inactive'] : []]) tell(job, kind);
     if (job.pid) {
       try { await api.$onDidEndTaskProcess({ id, exitCode: code }); }
       catch (err) { error ??= err.message; }
     }
     job.exitFailed = !!error || !!code;
     job.hasErrors = await problems?.finish();
+    if (hasBegun && !background) tell(job, job.hasErrors ? 'problemMatcherFoundErrors' : 'problemMatcherEnded');
+    tell(job, 'end');
+    if (plan.custom) tell(job, 'customExecutionFinished');
+    if (job.cancelled) tell(job, 'terminated');
     if (!error) job.terminal?.tell?.(ended(code, problems?.worst() ?? 0, task.isBackground));
     if (!job.cancelled) job.terminal?.found?.(problems?.count() ?? 0, job.hasErrors, code);
     await notifications;

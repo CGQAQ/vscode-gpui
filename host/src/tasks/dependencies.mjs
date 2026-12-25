@@ -110,7 +110,7 @@ export async function stopGroup(group, force = false) {
 
 // Each graph has one combined log in the native panel. Each executable still
 // receives its own task/process events through the upstream extension API.
-export async function runGroup(group, api, emit, terminals) {
+export async function runGroup(group, api, emit, terminals, tell = () => {}) {
   const { root, active } = group;
   if (group.cancelled) {
     emit({ op: 'ended', cancelled: true });
@@ -118,7 +118,7 @@ export async function runGroup(group, api, emit, terminals) {
   }
   if (!root.children.length && !root.matcher?.watching) {
     active.add(root);
-    return run(root, api, emit, terminals);
+    return run(root, api, emit, terminals, tell);
   }
   const busy = new Map(), watchers = [];
   let failed;
@@ -170,12 +170,17 @@ export async function runGroup(group, api, emit, terminals) {
       if (!job.plan) {
         await api.$onDidStartTask(execution, -1, task.definition);
       }
+      const depends = child => {
+        if (!busy.has(child)) tell(job, 'dependsOnStarted');
+        return start(child);
+      };
       if (task.order === 'sequence') {
         for (const child of children) {
-          await start(child);
+          await depends(child);
           if (skipped()) return;
         }
-      } else await Promise.all(children.map(start));
+      } else await Promise.all(children.map(depends));
+      if (!skipped() && !job.plan) for (const kind of ['acquiredInput', 'end']) tell(job, kind);
       if (skipped() || !job.plan) return;
       active.add(job);
       job.started = true;
@@ -184,7 +189,7 @@ export async function runGroup(group, api, emit, terminals) {
         if (event.op === 'started') log('\n▶ ' + task.name + '\n');
         else if (event.op === 'output') emit(event);
         else end = event;
-      }, terminals);
+      }, terminals, tell);
       if (end.error || end.cancelled || (end.code != null && end.code !== 0)) {
         await fail(job, end.error ?? 'Exit code ' + end.code, end.code);
       }

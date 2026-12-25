@@ -18,7 +18,8 @@ test('CustomExecution callbacks use their upstream task ID, finish with output a
     if (fromExtension) h.command('fixture.customTask');
     else {
       h.send({ type: 'task', op: 'pick' });
-      h.result(await h.next('pick'), 0);
+      await h.take('sample-pty');
+      await h.take(0);
     }
     const confirm = await h.next('taskConfirm');
     assert.equal(confirm.name, 'Custom');

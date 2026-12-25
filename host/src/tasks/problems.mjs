@@ -14,7 +14,7 @@ import { FileLocationKind } from 'vs/workbench/contrib/tasks/common/problemMatch
 import { StartStopProblemCollector, WatchingProblemCollector } from 'vs/workbench/contrib/tasks/common/problemCollectors.js';
 import { firstFolder, namedFolder } from '../workspace.mjs';
 import { taskFolder } from './configuration.mjs';
-import { namedMatcher, note, registerMatchers, taskIssues, taskMatchers } from './matchers.mjs';
+import { allMatchers, namedMatcher, note, registerMatchers, taskIssues, taskMatchers } from './matchers.mjs';
 import { problemSearch } from './problem-search.mjs';
 import { running, waiting } from './states.mjs';
 
@@ -109,8 +109,9 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         matchers.push(matcher);
       } catch (error) { warn(error); }
     }
+    const monitors = task.isBackground ? matchers.flatMap(matcher => matcher.watching ?? []) : [];
     return {
-      watching: !!task.isBackground && matchers.some(matcher => matcher.watching),
+      watching: !!monitors.length, active: monitors.some(monitor => monitor.activeOnStart),
       looks: matchers.length > 0,
       start(watch, cancelled, notify, tell) {
         if (matchers.length) return collect(matchers, task.isBackground, watch, cancelled, reportStatus ? notify : undefined, tell);
@@ -265,6 +266,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     for (const issue of issues) warn(note(issue));
     if (issues.size) warn(new Error(`There are issues with task "${task.name}". See the output for more details.`));
   };
+  make.named = allMatchers;
   /** A task can have more to say about a file once it is closed. */
   make.closed = path => closed.fire({ uri: URI.file(path) });
   return make;

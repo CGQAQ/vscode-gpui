@@ -1,4 +1,5 @@
 //! Settings that the page once left to the file.
+mod tasks;
 use super::*;
 use crate::workbench::file_commands::Shell;
 use collection::{choice_schema, switch_schema, text_schema};
@@ -126,6 +127,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         .chain(files())
         .chain(network())
         .chain(parts())
+        .chain(tasks::rows())
         .chain(cfg!(windows).then(alt_gr))
 }
 

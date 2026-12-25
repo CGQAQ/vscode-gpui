@@ -90,7 +90,8 @@ export function testStates(h) {
 }
 
 // `handle` takes events before a test sees them, if it returns something.
-export async function launch(t, { dir, root, hosts, env, preload, handle }, ...extensions) {
+// With `matchers` the test answers how to read the output of its tasks.
+export async function launch(t, { dir, root, hosts, env, preload, handle, matchers }, ...extensions) {
   const observe = process.env.CODE_GPUI_PROTOCOL_TRACE ? ['--import', './protocol/observe.mjs'] : [];
   if (preload) observe.push('--import', preload);
   const child = spawn(process.execPath, [...observe, '--experimental-vm-modules', 'dist/host.mjs', root, ...extensions], {
@@ -121,6 +122,10 @@ export async function launch(t, { dir, root, hosts, env, preload, handle }, ...e
         if (done) assert.fail(`Expected ${types.join(' or ')}. Queued ${JSON.stringify(queue)}. Log ${log}`);
         const event = JSON.parse(value);
         if (handle?.(event)) continue;
+        if (!matchers && event.placeholder?.startsWith('Select for which kind of errors')) {
+          result(event, [0]);
+          continue;
+        }
         // A modal error is an interactive request awaiting an answer.
         if (event.type === 'message' && event.level === 'error') {
           if (!types.includes('error')) assert.fail(event.text + '\n' + log);
@@ -144,6 +149,20 @@ export async function launch(t, { dir, root, hosts, env, preload, handle }, ...e
     else tell('active', [value]);
     tell('accept');
   }
+  /** The next list that has all of its rows. */
+  async function rows() {
+    let list;
+    do list = await next('pick'); while (list.options?.busy);
+    return list;
+  }
+  /** Chooses a row of the next list: its label, its place or a test for it. */
+  async function take(wanted) {
+    const list = await rows();
+    const row = list.items[wanted] ?? list.items.find(typeof wanted === 'function' ? wanted : row => row.label === wanted);
+    assert.ok(row, wanted + ' is not in ' + JSON.stringify(list.items));
+    result(list, list.options?.live ? [row.handle] : row.handle);
+    return list;
+  }
   // Somebody reads it and closes it.
   async function told() {
     const event = await next('message');
@@ -151,7 +170,7 @@ export async function launch(t, { dir, root, hosts, env, preload, handle }, ...e
     return event;
   }
   return {
-    send, next, ready, result, told,
+    send, next, ready, result, told, take, rows,
     pendingTypes: () => queue.map(event => event.type),
     command: id => send({ type: 'command', id, args: [] }),
     message: async () => JSON.parse((await told()).text),

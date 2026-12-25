@@ -1,9 +1,15 @@
 import { slowTask, startsAnyway } from './before-debug.mjs';
+import { askForMatcher, asksForMatcher, saving } from './before-run.mjs';
+import { createCustomizer, place } from './customize.mjs';
 import { customize, means, taskDefinitions } from './definitions.mjs';
+import { finishedText, isLong, taskEvents } from './events.mjs';
+import { createTaskPicker } from './picker.mjs';
+import { isSame, trace } from './recent.mjs';
 import { identity, matchesTask, refreshTask, rememberTask } from './repeat.mjs';
 import { createHash } from 'node:crypto';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { taskMatchers } from './matchers.mjs';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
 import { automation, fileScope, folderOrigin, taskFolder, unchanged, visiblePlan, workspaceTasks } from './configuration.mjs';
@@ -15,6 +21,7 @@ import { limitOf, runToEnd } from './limits.mjs';
 import { defaultTasks } from './defaults.mjs';
 import { raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { URI } from 'vs/base/common/uri.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { localProgressId } from '../ui-native.mjs';
 import { finishWatchers, matchTask, prepareGroup, preparePlans, runGroup, stopGroup } from './dependencies.mjs';
@@ -22,10 +29,20 @@ import { finishWatchers, matchTask, prepareGroup, preparePlans, runGroup, stopGr
 // How long an extension may take to start or to list its tasks.
 const PATIENCE = 5000;
 const READY = Symbol('ready');
+const NEVER = 'task.problemMatchers.neverPrompt';
+const MATCHER_HELP = 'https://code.visualstudio.com/docs/editor/tasks#_defining-a-problem-matcher';
+const CONFIGURE = 'workbench.action.tasks.configureTaskRunner';
+const RUN = 'Select the task to run';
+/** What the lists of the groups say, and what they offer without a task. */
+const groupTexts = {
+  build: ['Select the build task to run', 'No build task to run found. Configure Build Task...', 'workbench.action.tasks.configureDefaultBuildTask'],
+  test: ['Select the test task to run', 'No test task to run found. Configure Tasks...', 'workbench.action.tasks.configureDefaultTestTask'],
+};
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function createTasks({ ext, menus, activate, resolveInputs, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
-  userFile, send, request, report, dispatch: run, setting, ownSetting, ui, openFile, showProblems }) {
+  userFile, send, request, report, dispatch: run, setting, ownSetting, ui, openFile, showProblems,
+  recent, isDirty, saveAll, isUnsaved, textOf, saveSetting, execute }) {
   const api = { __proto__: ext.ExtHostTask, $onDidStartTask: ({ id, task }, ...about) =>
     ext.ExtHostTask.$onDidStartTask({ id, task: told(task, workspace) }, ...about) };
   const systems = createTaskSystems(api, workspace, menus);
@@ -52,20 +69,35 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   }));
   const matchers = createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn });
   const multi = () => !!workspace.configuration || workspace.folders.length > 1;
+  const detects = () => setting('task.autoDetect') === 'on';
+  const verbose = text => { if (setting('task.verboseLogging')) emit({ op: 'log', level: 'info', text }); };
+  const tell = taskEvents({ log: verbose, finished(task, ms) {
+    if (isLong(ms, setting('task.notifyWindowOnTaskCompletion'))) emit({ op: 'finished', text: finishedText(task.name, ms) });
+  } });
+  const save = saving({ setting, isDirty, saveAll, ask: ui.modalMessage });
+  const customizer = createCustomizer({ folderOf: task => taskFolder(task, workspace), setting, isDirty: isUnsaved, textOf, show: openFile });
   function sourceLabel(task, label) {
     const folder = multi() && taskFolder(task, workspace);
     return folder ? folder.name + ' · ' + label : label;
   }
   let disconnected = false;
 
-  async function fetchTasks(filter, includeHidden = false) {
+  /** The tasks of the files as they are written there, without a start of an extension. */
+  async function configuredTasks(say = warn) {
+    const jsonSupported = await systems.jsonSupported();
+    const tasks = (await workspaceTasks(workspace, say, systems, userFile))
+      .filter(task => enabled(task.definition.type) && (jsonSupported || !task.execution));
+    return tasks.filter(task => {
+      if (!task.execution && !task.compound) task.definition = definitions.complete(task.definition);
+      return task.definition;
+    });
+  }
+
+  async function fetchTasks(filter, includeHidden = false, say) {
     const started = generation;
     const include = type => !filter?.type || type === filter.type;
     const isNamed = task => !!filter?.type && task.source.label === filter.type;
-    const jsonSupported = await systems.jsonSupported();
-    let configured = (await workspaceTasks(workspace, warn, systems, userFile))
-      .filter(task => enabled(task.definition.type) && (jsonSupported || !task.execution));
-
+    let configured = await configuredTasks(say);
     const needed = configured.some(t => t.dependencies && include(t.definition.type)) ? () => true : include;
     configured = configured.filter(t => needed(t.definition.type));
     const types = new Set(['*', ...configured.map(t => t.definition.type)]);
@@ -74,7 +106,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     await raceTimeout(Promise.all([...types].map(type => activate('onTaskType:' + type))), PATIENCE);
     const valid = Object.fromEntries([...types, ...providers.values()].filter(enabled).map(type => [type, true]));
     const given = [], collected = [];
-    const asked = [...providers].filter(([, type]) => needed(type) && enabled(type)).map(async ([handle, type]) => {
+    const asked = [...providers].filter(([, type]) => needed(type) && enabled(type) && detects()).map(async ([handle, type]) => {
       const late = () => definitions.tell(`The task provider for "${type}" tasks takes too long. Its tasks are left out.`);
       return [type, await raceTimeout(api.$provideTasks(handle, valid).catch(warn), PATIENCE, late)];
     });
@@ -93,9 +125,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     const folderOf = task => taskFolder(task, workspace) ?? (multi() ? undefined : workspace.folders[0]);
     for (let task of configured) {
       if (!task.execution && !task.compound) {
-        const definition = definitions.complete(task.definition);
-        if (!definition) continue;
-        task.definition = definition;
+        const { definition } = task;
         let resolved = given.find(other => means(task, other, folderOf));
         for (const [handle, type] of resolved ? [] : providers) {
           if (type === definition.type) resolved = await api.$resolveTask(handle, task).catch(error => definitions.tell(error.message));
@@ -103,7 +133,8 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         }
         if (resolved) {
           task = { ...customize(resolved, task), _id: resolved._id ?? fingerprint(resolved),
-            [inputDefinitions]: task[inputDefinitions], [folderOrigin]: task[folderOrigin], [fileScope]: task[fileScope] };
+            [inputDefinitions]: task[inputDefinitions], [folderOrigin]: task[folderOrigin], [fileScope]: task[fileScope],
+            [place]: { ...task[place], guess: undefined } };
         }
       }
       collected.push(task);
@@ -237,6 +268,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       throw new Error('Task execution was not approved');
     }
     job.started = true;
+    recent.add(trace(job.execution.task, labelOf(job.execution.task)), historyLimit());
     if (!job.phase) {
       const task = job.execution.task;
       previous = job.saved = rememberTask(task, discovered.has(task), job.run);
@@ -264,7 +296,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       if (event.op === 'ended') outcome = event;
       if (event.op === 'started') event.repeatable = !job.phase;
       emit({ ...event, run: job.run });
-    }, owned || terminals).then(() => outcome).finally(() => release(job));
+    }, owned || terminals, tell).then(() => outcome).finally(() => release(job));
     job.done = done;
     return { job, done };
   }
@@ -272,9 +304,97 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   // A plan is for one task as it was in its file.
   const planKey = task => identity(task) + fingerprint([task.definition, task.execution]);
 
-  async function launch(task, plans) {
+  // Saved files can have changed the task. What somebody just chose for its
+  // output stays, even if the file could not take it.
+  async function launch(task, { plans, isSaved, then } = {}) {
+    if (!isSaved && await save() && discovered.has(task)) {
+      const saved = await refreshTask(rememberTask(task, true), fetchTasks);
+      if (saved && then && !saved[taskMatchers]?.length) {
+        saved[taskMatchers] = task[taskMatchers];
+        saved.isBackground ||= task.isBackground;
+      }
+      task = saved ?? task;
+    }
     const group = await prepare(task, undefined, undefined, plans);
+    if (then) dispatch(then());
     if (group) dispatch(begin(group).done);
+  }
+
+  const historyLimit = () => Math.max(0, Math.trunc(setting('task.quickOpen.history') ?? 30));
+  /** The name of a task in the lists. Those of extensions have their source before it. */
+  const labelOf = task => task[place]?.label ?? task[place]?.guess ?? task.source.label + ': ' + task.name;
+
+  /** What the lists say beside a task: where it comes from, if that isn't clear. */
+  function describe(task) {
+    const { scope } = task.source;
+    if (task[place] && scope === TaskScope.Global) return 'User';
+    if (task[place] && scope === TaskScope.Workspace) return basename(workspace.configuration.fsPath);
+    if (multi()) return taskFolder(task, workspace)?.name;
+  }
+
+  /** The order of the folders, and that of the names in each. */
+  function compare(a, b) {
+    const [first, second] = [a, b].map(task => taskFolder(task, workspace)?.index ?? (task[place] ? 0 : -1));
+    if (first !== second) return first - second;
+    return first < 0 ? 0 : labelOf(a).localeCompare(labelOf(b));
+  }
+
+  const picker = createTaskPicker({
+    ui, recent, setting, limit: historyLimit, compare, labelOf, describe, configured: configuredTasks, isOwn: task => !!task[place],
+    fetch: filter => fetchTasks(filter),
+    kinds: () => detects() ? [...definitions.kinds.keys()].filter(enabled) : [],
+    configure: row => dispatch(configureRow(row)),
+    async enable(kind) {
+      const answer = await ui.modalMessage('warn', `Task detection for ${kind} tasks causes files in any workspace you open to be run as code. `
+        + `Enabling ${kind} task detection is a user setting and will apply to any workspace you open. \n\n Do you want to enable ${kind} task detection for all workspaces?`,
+        undefined, [{ handle: 0, title: '&&Yes' }, { handle: 1, title: 'No', isCloseAffordance: true }]);
+      if (answer !== 0) return false;
+      await saveSetting(kind + '.autoDetect', 'on');
+      await new Promise(resolve => setTimeout(resolve, 100));
+      return true;
+    },
+  });
+
+  /** The whole task for a row: the lists know some only from their file or from the last time. */
+  async function resolve({ task, trace: known }) {
+    const wanted = known ?? trace(task, labelOf(task)), at = task?.[place];
+    // The list has already told what is wrong with the files.
+    const say = error => warn(Object.assign(error, { quiet: true }));
+    const candidates = (await fetchTasks({ type: wanted.type }, true, say)).filter(other => isSame(wanted, trace(other, labelOf(other))));
+    const spot = at => at && [at.path, at.list, at.index];
+    const found = candidates.find(other => isDeepStrictEqual(spot(other[place]), spot(at))) ?? candidates[0];
+    if (!found) throw new Error(`There is no task provider registered for tasks of type "${wanted.type}".`);
+    return found;
+  }
+
+  /** Shows a task in its file. One of an extension comes there first. */
+  async function configureRow(row) {
+    if (row.task?.[place]) return customizer.open(row.task);
+    const task = row.task ?? await resolve(row);
+    if (task[place]) return customizer.open(task);
+    if (taskFolder(task, workspace)) await (await customizer.write(task, labelOf(task)))();
+  }
+
+  /** Runs what somebody chose, after the question about its output if nobody answered that before. */
+  async function runChosen(task) {
+    if (!asksForMatcher(task, setting(NEVER), workspace)) return launch(task);
+    const start = generation, kind = task.definition.type;
+    const { writes, never, learn } = await askForMatcher(kind, matchers.named(), ui.choose);
+    if (disconnected || start !== generation) return;
+    if (learn) return execute('vscode.open', [URI.parse(MATCHER_HELP)]);
+    if (never) {
+      const old = setting(NEVER);
+      await saveSetting(NEVER, { ...typeof old === 'object' ? old : undefined, [never]: true });
+    }
+    if (!writes) return launch(task);
+    const then = await customizer.write(task, labelOf(task), writes).catch(error => {
+      send({ type: 'message', level: 'error', text: error.message });
+      return async () => {};
+    });
+    const other = { ...task, [taskMatchers]: writes.problemMatcher, isBackground: writes.isBackground ?? task.isBackground };
+    discovered.add(other);
+    if (catalogs.has(task)) catalogs.set(other, catalogs.get(task));
+    return launch(other, { then });
   }
 
   // A debugger must wait for the whole reviewed graph, including process exit,
@@ -282,6 +402,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   // to resolve a label belonging to a different launch configuration.
   async function runDebugTask({ phase, ref, folderUri, file, token }) {
     if (disconnected || token.isCancellationRequested) return false;
+    await save();
     const tasks = await fetchTasks(undefined, true);
     if (disconnected || token.isCancellationRequested) return false;
     // The user's own tasks are there for every launch configuration.
@@ -387,7 +508,10 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     // A stale panel can outlive its history entry. Never fall back to
     // another task when a particular completed run was requested.
     if (run != null && !saved) return;
-    if (!saved) return choose();
+    if (!saved) {
+      await save(true);
+      return choose();
+    }
     const key = running?.run ?? run ?? 'rerun';
     if (repeating.has(key)) return;
     const ticket = {};
@@ -398,6 +522,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         await running.done;
       }
       if (disconnected || repeating.get(key) !== ticket) return;
+      await save(key === 'rerun');
       const task = await refreshTask(saved, fetchTasks);
       if (disconnected || repeating.get(key) !== ticket) return;
       if (!task) {
@@ -405,7 +530,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
           text: 'Cannot uniquely identify “' + saved.name + '” in its original workspace folder. Choose a task again.' });
         return;
       }
-      return launch(task, saved.plans);
+      return launch(task, { plans: saved.plans, isSaved: true });
     } finally {
       if (repeating.get(key) === ticket) repeating.delete(key);
     }
@@ -469,6 +594,8 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         return;
       }
       if (disconnected || start !== generation) return;
+      await save();
+      if (disconnected || start !== generation) return;
       const group = await prepare(task, undefined, token);
       if (group && !disconnected && start === generation) dispatch(begin(group).done);
     } finally {
@@ -498,33 +625,43 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   }
 
   async function choose(group, filter) {
-    const selectionGeneration = generation;
-    let available = (await fetchTasks()).filter(task => !group || task.group?._id === group);
-    if (disconnected || generation !== selectionGeneration) return;
+    const start = generation, isStale = () => disconnected || generation !== start;
+    const [placeholder, label, configures] = groupTexts[group] ?? [RUN, 'Configure a Task', CONFIGURE];
+    const fallback = { label, task: null, icon: group ? undefined : { id: 'plus' } };
+    let available;
+    if (group || filter || setting('task.quickOpen.showAll')) {
+      available = (await fetchTasks()).filter(task => !group || task.group?._id === group);
+      if (isStale()) return;
+    }
     if (filter) {
       const exact = available.filter(task => matchesTask(task, filter));
-      if (exact.length === 1) {
-        return launch(exact[0]);
+      if (exact.length === 1) return launch(exact[0]);
+      if (exact.length) available = exact;
+      else {
+        const type = typeof filter === 'object' ? filter.type : undefined, name = typeof filter === 'object' ? filter.task : filter;
+        if (type) available = available.filter(task => task.definition.type === type);
+        if (!setting('task.quickOpen.showAll')) return take(await picker.pick({ placeholder, fallback, type, name }));
+        return take(await picker.pickFrom(available, { placeholder, fallback, name }));
       }
-      available = exact.length ? exact : available.filter(task => matchesTask(task, filter, true));
     }
-    if (!available.length) {
-      send({ type: 'message', level: 'info', text: 'No matching tasks. Add tasks to .vscode/tasks.json or load a task provider.' });
-      return;
-    }
-    if (group && !filter) {
+    if (!available) return take(await picker.pick({ placeholder, fallback }));
+    if (group) {
       const defaults = defaultTasks(available, activeFile(), workspace);
       // launch always goes through review. Ambiguities retain the task picker.
       if (defaults.length === 1) return launch(defaults[0]);
       if (defaults.length) available = defaults;
+      else if (!available.length && !groupTexts[group]) {
+        return send({ type: 'message', level: 'info', text: 'No matching tasks. Add tasks to .vscode/tasks.json or load a task provider.' });
+      }
     }
-    const selection = await request({
-      type: 'pick', title: 'Run Task', placeholder: 'Select a task to review',
-      items: available.map((task, handle) => ({ handle, label: task.name,
-        description: [sourceLabel(task, task.source.label), task.detail].filter(Boolean).join(' · ') })),
-    });
-    const task = selection.ok && available[selection.value];
-    if (task && !disconnected && generation === selectionGeneration) return launch(task);
+    return take(await picker.pickFrom(available, { placeholder, fallback }));
+
+    async function take(row) {
+      if (!row || isStale()) return;
+      if (row.task === null) return execute(configures, []);
+      const task = discovered.has(row.task) ? row.task : await resolve(row);
+      if (!isStale()) return runChosen(task);
+    }
   }
 
   return {
@@ -587,6 +724,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       $createTaskId: fingerprint,
       $fetchTasks: async filter => (await fetchTasks(filter, true)).map(task => told(task, workspace)),
       async $getTaskExecution(value) {
+        await save();
         const group = await prepare(value);
         if (!group) throw new Error('Task run cancelled');
         // Require both the approved task and its unique launch handle.

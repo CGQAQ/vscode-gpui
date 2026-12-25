@@ -401,6 +401,7 @@ export const nativeCommands = new Set([
   'workbench.action.showLogs', 'workbench.action.openLogFile', 'workbench.action.exportLogs', 'workbench.action.importLog',
   'workbench.action.setLogLevel', 'workbench.action.setDefaultLogLevel', 'workbench.action.openLogsFolder',
   'workbench.action.openExtensionLogsFolder', 'workbench.action.openSessionLogFile',
+  'workbench.action.tasks.configureTaskRunner', 'workbench.action.tasks.configureDefaultBuildTask', 'workbench.action.tasks.configureDefaultTestTask',
   'workbench.action.tasks.showLog', 'workbench.action.tasks.toggleProblems', 'workbench.action.tasks.openUserTasks',
   'workbench.action.tasks.openWorkspaceFileTasks', 'workbench.action.tasks.rerunForActiveTerminal',
   'workbench.action.terminal.new', 'workbench.action.terminal.toggleTerminal', 'workbench.action.terminal.split',

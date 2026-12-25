@@ -5,7 +5,7 @@ use gpui::AsyncApp;
 
 fn task(label: &str, code: i32, fields: Value) -> Value {
     let script = format!("console.log('This is {label}'); process.exitCode = {code}");
-    let mut task = json!({"label":label,"type":"process","command":"node","args":["-e",script]});
+    let mut task = json!({"label":label,"type":"process","command":"node","args":["-e",script],"problemMatcher":[]});
     let fields = fields.as_object().unwrap().clone();
     task.as_object_mut().unwrap().extend(fields);
     task
@@ -84,7 +84,7 @@ pub(super) async fn exercise(
 
     // They run beside the ones of the folder.
     run(cx, "runTask");
-    wait_for!(|app: &Workbench, _: &App| app.choices.len() == 3);
+    wait_for!(|app: &Workbench, _: &App| app.choices.len() >= 3);
     draw(cx, "user-task-list");
     let greet = view.read_with(cx, |app, _| {
         let row = app.choices.iter().position(|row| row.title == "Greet");

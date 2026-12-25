@@ -27,7 +27,7 @@ async function fixture(t, tasks, folders = false) {
   const h = await launch(t, p);
   async function choose(index = 0) {
     h.send({ type: 'task', op: 'pick' });
-    h.result(await h.next('pick'), index);
+    await h.take(tasks[index].label);
   }
   async function start(index = 0) {
     await choose(index);

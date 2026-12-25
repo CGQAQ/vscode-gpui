@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.666.0
+
+**Run Task** has the list of VS Code. The tasks that ran last are at the top, then come those of `tasks.json`. Below them is a row for each kind of task that extensions know. Only the kind that you choose starts its extension, so the list is there at once. Buttons in its rows pin a task to the top, open it in its `tasks.json`, or remove it from the last ones.
+
+The app asks how to find problems in the output of a task that doesn't say it. The answer goes into `tasks.json`, and comments stay.
+
+Unsaved files are saved before a task runs. `task.saveBeforeRun` can turn that off or let the app ask.
+
+A notification of the system tells that a long task is done while you use another program.
+
+These settings are new: `task.autoDetect`, `task.saveBeforeRun`, `task.quickOpen.detail`, `task.quickOpen.history`, `task.quickOpen.skip`, `task.quickOpen.showAll`, `task.problemMatchers.neverPrompt`, `task.notifyWindowOnTaskCompletion` and `task.verboseLogging`.
+
 ## 0.665.0
 
 The Debug Console shows the colors and styles that programs send: 256 and 24-bit colors, bold, italic, underlined, crossed out, dimmed and inverted. Addresses and file names are links, and the file and line that wrote something are at the right.

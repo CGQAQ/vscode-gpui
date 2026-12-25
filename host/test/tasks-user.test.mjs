@@ -67,10 +67,9 @@ test('tasks of the user run in every folder and leave names and defaults to the 
   h.command('workbench.action.tasks.runTask');
   const pick = await h.next('pick');
   assert.deepEqual(pick.items.map(item => [item.label, item.description]), [
-    ['Prepare', '.vscode/tasks.json'], ['Build', '.vscode/tasks.json'],
-    ['Lint', 'User'], ['Prepare', 'User'], ['All', 'User'], ['Start', 'User'],
+    ['All', 'User'], ['Build', undefined], ['Lint', 'User'], ['Prepare', undefined], ['Prepare', 'User'], ['Start', 'User'],
   ]);
-  h.result(pick, 2);
+  h.result(pick, pick.items[2].handle);
   const review = await h.next('taskConfirm');
   assert.deepEqual([review.source, review.cwd], ['User', p.root]);
   h.result(review, false, false);
@@ -92,10 +91,10 @@ test('clean and rebuild run the tasks of their groups, and a broken file is in t
   assert.match(text, /state.tasks\.json: Invalid JSONC$/);
   const only = await h.next('pick');
   assert.deepEqual(only.items.map(item => item.label), ['Sweep']);
-  h.result(only, 0);
+  h.result(only, only.items[0].handle);
   assert.deepEqual(await reviews(h), ['swept']);
   h.command('workbench.action.tasks.rebuild');
-  assert.deepEqual((await h.next('pick')).items.map(item => item.label), ['Again', 'Afresh']);
+  assert.deepEqual((await h.next('pick')).items.map(item => item.label), ['Afresh', 'Again']);
   await h.stop();
 });
 

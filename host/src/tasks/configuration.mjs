@@ -8,7 +8,8 @@ import { Platform } from 'vs/base/common/platform.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { parse as parseTasks, TaskConfigSource } from 'vs/workbench/contrib/tasks/common/taskConfiguration.js';
-import { RunOnOptions, RuntimeType } from 'vs/workbench/contrib/tasks/common/tasks.js';
+import { RunOnOptions, RuntimeType, TaskGroup } from 'vs/workbench/contrib/tasks/common/tasks.js';
+import { place } from './customize.mjs';
 import { configured } from './definitions.mjs';
 import { inputDefinitions } from './inputs.mjs';
 import { Reporter, taskIssues, taskMatchers } from './matchers.mjs';
@@ -62,6 +63,7 @@ export async function workspaceTasks(workspace, warn, systems, userFile) {
       if (config == null && source.scope === TaskScope.Workspace) continue;
       const platform = systems.platform(typeof source.scope === 'number' ? undefined : source.scope);
       const root = typeof source.scope === 'number' ? firstFolder(workspace) : source.scope;
+      const above = source.scope === TaskScope.Workspace ? ['tasks'] : [];
       const read = configuredTasks(config, source, root, platforms[platform] ?? platforms[process.platform],
         error => warn(Object.assign(error, { message: path + ': ' + error.message })));
       let hash;
@@ -70,6 +72,7 @@ export async function workspaceTasks(workspace, warn, systems, userFile) {
           hash ??= digest(text);
           task[folderOrigin] = { folder, path, digest: hash, index: task.index };
         }
+        Object.assign(task[place], { path, list: [...above, ...task[place].list] });
         delete task.index;
         tasks.push(task);
       }
@@ -125,13 +128,20 @@ function converted(task, element, source, inputs, platform) {
   return dto;
 }
 
+/** VS Code's name in its list for a task that its own file doesn't name. */
+const guessed = ({ _label, configures }) => _label || [configures.type, ...Object.values(without(configures, new Set(['type', '_key'])))].join(': ');
+
 function configuredTasks(config, source, folder, { name, system }, problem) {
   if (config?.version === '0.1.0') throw new Error('Tasks of the version 0.1.0 are ignored. Use the version 2.0.0');
   const { custom, configured } = parseTasks({ uri: folder }, undefined, system, config ?? {}, new Reporter(problem), TaskConfigSource.TasksJson, keys);
   return [...custom, ...configured].map(task => {
-    const { index, element } = task._source.config;
+    const { hasDefinedMatchers, configurationProperties: { name: label, group }, _source: { config: { index, element } } } = task;
+    const isIn = file => file?.tasks?.[index] === element, isUsual = isIn(config);
+    const list = isUsual ? ['tasks'] : isIn(config[name]) ? [name, 'tasks'] : [];
+    const at = { list, index: list.length ? index : undefined, label: label || undefined, guess: label ? undefined : guessed(task),
+      isGuessedBuild: group === TaskGroup.Build, hasMatcher: element.problemMatcher !== undefined || hasDefinedMatchers };
     // Those that are only for one system come last, or the command of a file without tasks.
-    return Object.assign(converted(task, element, source, config[name]?.inputs ?? config.inputs, name), { index: config.tasks?.[index] === element ? index : config.tasks?.length ?? 0 });
+    return Object.assign(converted(task, element, source, config[name]?.inputs ?? config.inputs, name), { index: isUsual ? index : config.tasks?.length ?? 0, [place]: at });
   }).sort((one, other) => one.index - other.index);
 }
 

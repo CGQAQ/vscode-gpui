@@ -290,10 +290,10 @@ test('each project has tasks to build it and to watch it, which list problems of
   await problems(items => items.length === 1);
   const run = async name => {
     h.send({ type: 'task', op: 'pick' });
-    const pick = await h.next('pick');
-    assert.deepEqual(pick.items.map(item => [item.label, item.description]),
-      [['Compile', 'tsc'], ['watch - tsconfig.json', 'tsc']]);
-    h.result(pick, pick.items.findIndex(item => item.label === name));
+    await h.take('typescript');
+    const pick = await h.take(name);
+    assert.deepEqual(pick.items.map(item => item.label), ['Compile', 'tsc: watch - tsconfig.json', 'Go back ↩']);
+    h.result(await h.next('saveRequest'));
     h.result(await h.next('taskConfirm'), true);
   };
   const ended = async () => {
@@ -306,7 +306,7 @@ test('each project has tasks to build it and to watch it, which list problems of
     ['app.ts', 'open.ts'].map(name => [join(root, name), 0, 'error', 'ts']));
   await ended();
 
-  await run('watch - tsconfig.json');
+  await run('tsc: watch - tsconfig.json');
   while (!/ready. Watching for changes/.test((await h.next('task')).event.text));
   write('app.ts', 'export const name: string = 1;\n');
   await problems(items => items.some(item => /'number' is not assignable to type 'string'/.test(item.message)));
@@ -321,8 +321,9 @@ test('a setting lists only the tasks that build or that watch', async t => {
     edit('app.ts', 'export const count = 1;');
     await ask('hover', pos(0, 14));
     h.send({ type: 'task', op: 'pick' });
-    const pick = await h.next('pick');
-    assert.deepEqual(pick.items.map(item => item.label), [found + ' - tsconfig.json']);
+    await h.take('typescript');
+    const pick = await h.rows();
+    assert.deepEqual(pick.items.map(item => item.label), ['tsc: ' + found + ' - tsconfig.json', 'Go back ↩']);
     h.result(pick, undefined, false);
     await h.stop();
   }

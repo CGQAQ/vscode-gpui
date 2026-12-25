@@ -56,7 +56,7 @@ test('tasks.json changes a task of an extension that can only list its tasks', a
   assert.deepEqual(text.map(([name, , group]) => [name, group]), [['oak nest', 'build'], ['fir nest', null]]);
   h.send({ type: 'task', op: 'pick', group: 'build' });
   const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(item => item.label), ['oak nest']);
+  assert.deepEqual(pick.items.map(item => item.label), ['birds: oak nest']);
   h.result(pick, pick.items[0].handle);
   const confirm = await h.next('taskConfirm');
   assert.deepEqual(confirm.environment.toSorted(), ['COLOR', 'WOOD']);

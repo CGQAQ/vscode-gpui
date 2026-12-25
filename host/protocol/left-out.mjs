@@ -2,6 +2,8 @@
 // its reason. Be strict: what somebody could miss stays in the tables of
 // `parity.md`. A name that ends in `*` stands for all names that start so.
 export const leftOut = [
+  ['Tasks', 'VS Code declares this setting and never reads it: nothing measures how long an extension needs for its tasks.', 'task.slowProviderWarning'],
+  ['Tasks', 'The programs of tasks end with the app, so there is none to connect to again.', 'task.reconnection'],
   ['Names of parts', 'They name an editor, a view, a log, a stored value or a line of a menu that only tells a state, or nothing in VS Code uses them, or their key does nothing. The command that shows a view is its name with `.focus`, and the tables count that.', `
     debug.hoverWidget debug.replAccessibilityAnnouncer editor.action.goToLocation externalCommand notebook.cell.nullAction
     notebook.contrib.editorStatus notebook.diff.cell.switchOutputRenderingStyle notebook.editor.contrib.emptyCellEditorHint

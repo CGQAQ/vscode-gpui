@@ -61,7 +61,7 @@ Click a script to see it in its file. The buttons of a row run it or debug it. A
 
 To debug a script you need the extension JavaScript Debugger. Without it, a message offers to show it in the Extensions view.
 
-Rest the mouse on the name of a script in a `package.json` for **Run Script** and **Debug Script**. The scripts are also in the list of **Tasks: Run Task**.
+Rest the mouse on the name of a script in a `package.json` for **Run Script** and **Debug Script**. The scripts are also in the list of **Tasks: Run Task**, behind **npm**.
 
 Rest the mouse on the name of a dependency to see what the package does and its latest version. The editor asks your package registry for this, and for names and versions while you type. Turn off `npm.fetchOnlinePackageInfo` to stop all of these requests.
 
@@ -79,7 +79,7 @@ Rest the mouse on the name of a dependency to see what the package does and its 
 
 ## Gulp, Grunt and Jake
 
-Set `gulp.autoDetect`, `grunt.autoDetect` or `jake.autoDetect` to `on` in your own settings, and **Tasks: Run Task** lists the tasks of these programs. To find them, the editor runs the program in your folder.
+Set `gulp.autoDetect`, `grunt.autoDetect` or `jake.autoDetect` to `on` in your own settings, and **Tasks: Run Task** lists the tasks of these programs, behind the name of the program. To find them, the editor runs the program in your folder.
 
 ## Settings and other configuration files
 

@@ -19,7 +19,7 @@ async function review(t, own, workspace, tasks) {
   const found = [];
   for (let at = 0; at < tasks.length; at++) {
     if (at) h.send({ type: 'task', op: 'pick' });
-    h.result(await h.next('pick'), at);
+    await h.take(tasks[at].label);
     const ask = await h.next('taskConfirm');
     found.push({ command: ask.command, environment: ask.environment });
     h.result(ask, false);
