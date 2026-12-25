@@ -221,6 +221,7 @@ mod tasks;
 mod terminals;
 mod test_filter;
 mod test_marks;
+mod test_notes;
 mod test_results;
 mod test_tree;
 mod test_view;
@@ -6485,6 +6486,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "alt-h",
     ),
     (
+        "testing.toggleInlineTestOutput",
+        "Test: Toggle Inline Test Output",
+        "cmd-; cmd-i",
+    ),
+    (
         "testing.collapsePeekStack",
         "Test: Collapse Stack Frames",
         "",
@@ -7373,6 +7379,7 @@ pub struct Workbench {
     test_filter: test_filter::Filter,
     test_tree: test_tree::Tree,
     test_marks: test_marks::Marks,
+    test_notes: test_notes::Notes,
     status: Vec<StatusItem>,
     language_status: view::language_status::LanguageStatus,
     output: VecDeque<String>,
@@ -7685,6 +7692,7 @@ impl Workbench {
             test_filter: test_filter::Filter::new(window, cx),
             test_tree: test_tree::Tree::new(cx),
             test_marks: Default::default(),
+            test_notes: Default::default(),
             status: Default::default(),
             language_status: view::language_status::LanguageStatus::load(),
             output: Default::default(),

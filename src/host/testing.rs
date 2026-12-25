@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -99,6 +99,8 @@ pub struct Task {
 pub struct Written {
     pub task: usize,
     pub text: String,
+    /// The line that it is about, if no test wrote it.
+    pub at: Option<Place>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -107,6 +109,13 @@ pub struct Place {
     pub path: Option<PathBuf>,
     pub start: crate::document::Pos,
     pub end: crate::document::Pos,
+}
+
+impl Place {
+    /// Its file, or its URI if that is no file.
+    pub fn name(&self) -> &Path {
+        self.path.as_deref().unwrap_or(Path::new(&self.uri))
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -145,6 +154,8 @@ pub enum Message {
         task: usize,
         from: usize,
         to: usize,
+        /// The line that it is about.
+        at: Option<Place>,
     },
     Error(Box<Failure>),
 }
@@ -174,6 +185,20 @@ pub struct Failure {
 pub struct Frame {
     pub label: String,
     pub at: Option<Place>,
+    /// Whether nobody knows its line.
+    #[serde(default)]
+    pub rough: bool,
+}
+
+impl Failure {
+    /// The files that it is about, with a line in each. Only the first line in
+    /// a file counts.
+    pub fn places(&self) -> impl Iterator<Item = (&Path, usize)> {
+        let frames = self.stack.iter().filter(|frame| !frame.rough);
+        let frames = frames.filter_map(|frame| frame.at.as_ref());
+        let places = self.location.iter().chain(frames);
+        places.map(|at| (at.name(), at.start.line))
+    }
 }
 
 #[derive(Debug, Deserialize)]

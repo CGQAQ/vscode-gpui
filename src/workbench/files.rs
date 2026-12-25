@@ -954,6 +954,7 @@ impl Workbench {
         self.publish_change(ix, &spans, window, cx);
         self.decorations_edited(ix, &edits, cx);
         self.tests_edited(ix, &edits, cx);
+        self.notes_edited(ix, &edits, cx);
         self.merge_edited(ix, is_replayed, cx);
         self.draft_changed(ix, window, cx);
         self.names_edited(ix, &old, &edits, is_replayed, window, cx);

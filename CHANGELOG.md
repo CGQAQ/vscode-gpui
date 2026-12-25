@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.671.0
+
+After a run, a line that failed has a red box at its end with the reason, such as `5 != 4`. A click opens the whole message below the line.
+
+What tests write for a line is shown in grey behind it. **Test: Toggle Inline Test Output** (`Ctrl+; Ctrl+I`) hides it and shows it again. The messages move with their lines while you type, and go away when you change the test that they are about.
+
+With `testing.showAllMessages`, the messages of all runs are shown and not only those of the last one.
+
 ## 0.670.0
 
 A mistake in `keybindings.json` only touches what is around it. Everything else in the file applies, and a message names the file and the mistake. The app doesn't write to such a file until you have corrected it.

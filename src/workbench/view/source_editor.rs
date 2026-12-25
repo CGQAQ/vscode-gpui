@@ -185,6 +185,8 @@ impl Workbench {
         let marks = (fit.is_none())
             .then(|| self.test_marks_layer(state, &letters, lines, icons, cx))
             .flatten();
+        let note_lines = self.test_notes_lines(state, &letters, cx);
+        let notes = self.test_notes_layer(state, &letters, cx);
         let content = pointer::keys(&self.pointer, state, div());
         let content = self
             .keys_of(state, cx)
@@ -236,6 +238,7 @@ impl Workbench {
                     follows: false,
                 },
             ))
+            .children(note_lines)
             .children(below)
             .children(edit_marks)
             .child(hover_card::listen(state, cx.weak_entity()))
@@ -267,6 +270,7 @@ impl Workbench {
                 None => lines::over(state, lines, letters.clone()).into_any_element(),
             })
             .children(above)
+            .children(notes)
             .child(decorations::hints::clicks(target, cx.weak_entity()))
             .children(
                 self.typing_target(state)

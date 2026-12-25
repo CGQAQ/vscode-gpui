@@ -8,6 +8,7 @@ const PREVIOUS: &str = "testing.goToPreviousMessage";
 const COLLAPSE: &str = "testing.collapsePeekStack";
 const OPEN: &str = "testing.openMessageInEditor";
 const HISTORY: &str = "testing.toggleTestingPeekHistory";
+const INLINE: &str = "testing.toggleInlineTestOutput";
 const CLOSE: &str = "editor.closeTestPeek";
 const PEEK: &str = "testing.openOutputPeek";
 const OUTPUT: &str = "testing.showMostRecentOutput";
@@ -21,13 +22,26 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
     needs_peek(id)
         || matches!(
             id,
-            OPEN | HISTORY | PEEK | OUTPUT | LAYOUT | RUN_STACK | DEBUG_STACK | PANEL | VIEW
+            OPEN | HISTORY
+                | INLINE
+                | PEEK
+                | OUTPUT
+                | LAYOUT
+                | RUN_STACK
+                | DEBUG_STACK
+                | PANEL
+                | VIEW
         )
 }
 
 /// These only work while a peek is open.
 pub(in crate::workbench) fn needs_peek(id: &str) -> bool {
     matches!(id, NEXT | PREVIOUS | COLLAPSE | CLOSE)
+}
+
+/// This one needs a run, whatever it says.
+pub(in crate::workbench) fn needs_run(id: &str) -> bool {
+    id == INLINE
 }
 
 /// What can be done with a row.
@@ -213,6 +227,7 @@ impl Workbench {
             HISTORY => {
                 self.results.memory.history ^= true;
             }
+            INLINE => self.results.memory.inline_output ^= true,
             LAYOUT => {
                 let left = self.settings.get("testing.resultsView.layout", "") == "treeLeft";
                 let next = if left { "treeRight" } else { "treeLeft" };

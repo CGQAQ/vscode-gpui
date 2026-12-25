@@ -3438,6 +3438,12 @@ const SETTINGS: &[Setting] = &[
         values: &["run", "debug", "runWithCoverage", "contextMenu"],
     },
     Setting {
+        key: "testing.showAllMessages",
+        title: "Testing · Show All Messages",
+        help: "Show the messages of all test runs behind their lines, not only those of the last one.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "testing.countBadge",
         title: "Testing · Count Badge",
         help: "Which tests of the last run the number at the Testing icon counts.",

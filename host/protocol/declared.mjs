@@ -151,8 +151,9 @@ export function declared(upstream, scope) {
     };
     // Functions that take the ID first, or an object with it.
     each(commands, `\\bregister\\w*(?:Command|Action|KeybindingRule|Alias)\\w*\\(\\s*(?:\\{\\s*(?:[a-z]\\w*: [^,\\n]+,\\s*)?id:\\s*)?${name}\\s*[,}]`);
-    // Classes, and objects made of a class of commands.
-    for (const match of text.matchAll(new RegExp(`super\\(\\s*(?:\\{\\s*(?:\\.\\.\\.\\w+,\\s*)?id:\\s*)?${name}\\s*[,)}]`, 'g'))) {
+    // Classes, and objects made of a class of commands. Some have options
+    // before the object with the ID.
+    for (const match of text.matchAll(new RegExp(`super\\(\\s*(?:\\{[^{}]*\\},\\s*(?=\\{))?(?:\\{\\s*(?:\\.\\.\\.\\w+,\\s*)?id:\\s*)?${name}\\s*[,)}]`, 'g'))) {
       const before = text.slice(0, match.index);
       const base = before.slice(before.lastIndexOf('class ')).match(/^class\b[^{]*?\bextends\s+(\w+)/)?.[1];
       const kind = base && command(base, path);

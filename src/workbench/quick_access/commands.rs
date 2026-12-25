@@ -320,6 +320,7 @@ impl Workbench {
             || notebook::is_listed_elsewhere(id)
             || self.hides_settings_command(id)
             || (test_results::needs_peek(id) && self.results.peek.is_none())
+            || (test_results::needs_run(id) && self.results.runs.is_empty())
             || (coverage::needs_coverage(id) && !self.coverage.is_open())
             || self.hides_profile_command(id)
             || self.hides_theme_command(id)

@@ -34,6 +34,9 @@ test('a run tells its tasks, tests, messages and which output is whose', async t
   assert.equal(output, '\x1b[1mStarting\x1b[0m 4 tests\r\n\x1b[32madded\x1b[0m 1 and 2\r\n');
   const [wrote] = tests.get('adds numbers').messages;
   assert.equal(output.slice(wrote.from, wrote.to), '\x1b[32madded\x1b[0m 1 and 2\r\n');
+  // The lines that output is about. What a test wrote is with the test.
+  assert.deepEqual([wrote.at.path, wrote.at.start.line], [p.math, 3]);
+  assert.deepEqual(run.output.map(({ at }) => at?.start.line), [0, undefined]);
 
   const divides = tests.get('divides numbers');
   assert.deepEqual(divides.parents, ['Math']);
@@ -43,6 +46,7 @@ test('a run tells its tasks, tests, messages and which output is whose', async t
   assert.deepEqual([wrong.location.start, wrong.location.end], [{ line: 7, character: 2 }, { line: 7, character: 13 }]);
   assert.deepEqual(wrong.stack.map(f => [f.label, f.at?.start.line, f.at?.start.character, f.at?.uri]), [
     ['divide', 1, 9, fileUri(p.math)], ['runner', 4, 2, fileUri(join(p.root, 'missing.js'))], ['native code', undefined, undefined, undefined]]);
+  assert.deepEqual(wrong.stack.map(f => f.rough), [undefined, undefined, true]);
 
   const [lines, rich] = tests.get('joins lines').messages;
   assert.deepEqual([lines.text, lines.expected, lines.actual, lines.markdown], ['Lines differ', 'one\ntwo\nthree', 'one\n2\nthree', false]);

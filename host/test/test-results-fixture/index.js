@@ -30,11 +30,11 @@ exports.activate = context => {
     const cases = items => items.flatMap(item => item.children.size ? cases([...item.children].map(([, child]) => child)) : item);
     const without = new Set(cases(request.exclude ?? []));
     const wanted = new Set(cases(request.include ?? [maths, texts]).filter(item => !without.has(item)));
-    run.appendOutput('\x1b[1mStarting\x1b[0m ' + wanted.size + ' tests\r\n');
+    run.appendOutput('\x1b[1mStarting\x1b[0m ' + wanted.size + ' tests\r\n', new Location(math, new Position(0, 0)));
     for (const item of wanted) {
       run.started(item);
       if (item === adds) {
-        run.appendOutput('\x1b[32madded\x1b[0m 1 and 2\r\n', undefined, item);
+        run.appendOutput('\x1b[32madded\x1b[0m 1 and 2\r\n', new Location(math, item.range), item);
         run.passed(item, 4);
       } else if (item === divides) {
         const wrong = new TestMessage('\x1b[31mCannot divide\x1b[0m by zero');

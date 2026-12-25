@@ -9,12 +9,17 @@ mod viewer;
 use super::*;
 use host::testing::{Failure, Message, Place, RunPatch, State, Task};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::rc::Rc;
 
-pub(super) use commands::{Act, RowAction, handles, needs_peek, spots_of};
+pub(super) use commands::{Act, RowAction, handles, needs_peek, needs_run, spots_of};
 pub(super) use peek::{CODE, FRAME, HEADER, Peek};
 pub(super) use tree::{Kind, Tree, worst};
 pub(super) use viewer::{Body, Snippet, Viewer};
+
+/// What was written for a line, by the task, the file and the line.
+type Located = BTreeMap<(usize, PathBuf, usize), Rc<str>>;
 
 pub(super) struct Test {
     pub menu: Option<usize>,
@@ -28,6 +33,7 @@ pub(super) struct Test {
     pub failures: Vec<Failure>,
     /// The parts of the output of a task that this test wrote.
     output: Vec<(usize, std::ops::Range<usize>)>,
+    pub located: Located,
 }
 
 impl Test {
@@ -79,6 +85,8 @@ pub(super) struct Run {
     pub tests: Vec<Test>,
     logs: Vec<log::Log>,
     index: HashMap<String, usize>,
+    /// What no test has written.
+    pub located: Located,
 }
 
 impl Run {
@@ -103,6 +111,11 @@ impl Run {
             if let Some(log) = self.logs.get_mut(part.task) {
                 log.push(&part.text);
             }
+            if let Some(at) = &part.at {
+                let line = (part.task, at.name().to_owned(), at.start.line);
+                let text = || viewer::plain(&part.text).into();
+                self.located.entry(line).or_insert_with(text);
+            }
         }
         let mut failed = Vec::new();
         for test in patch.tests {
@@ -118,6 +131,7 @@ impl Run {
                     states: Vec::new(),
                     failures: Vec::new(),
                     output: Vec::new(),
+                    located: Located::new(),
                 });
                 self.tests.len() - 1
             });
@@ -132,11 +146,18 @@ impl Run {
             own.states = test.states;
             for message in test.messages {
                 match message {
-                    Message::Output { task, from, to } => match own.output.last_mut() {
-                        // Lines often come one by one.
-                        Some((of, range)) if *of == task && range.end == from => range.end = to,
-                        _ => own.output.push((task, from..to)),
-                    },
+                    Message::Output { task, from, to, at } => {
+                        if let (Some(at), Some(log)) = (at, self.logs.get(task)) {
+                            let line = (task, at.name().to_owned(), at.start.line);
+                            own.located
+                                .insert(line, viewer::plain(log.part(&(from..to))).into());
+                        }
+                        match own.output.last_mut() {
+                            // Lines often come one by one.
+                            Some((of, range)) if *of == task && range.end == from => range.end = to,
+                            _ => own.output.push((task, from..to)),
+                        }
+                    }
                     Message::Error(mut failure) => {
                         failure.title = viewer::title(&failure);
                         own.failures.push(*failure);
@@ -183,6 +204,8 @@ pub(super) struct Memory {
     pub split: f32,
     pub filter: String,
     pub fuzzy: bool,
+    /// Whether what tests write is shown behind its lines.
+    pub inline_output: bool,
     /// How the Test Coverage view is sorted.
     pub coverage_order: coverage::Order,
 }
@@ -194,6 +217,7 @@ impl Default for Memory {
             split: 0.5,
             filter: String::new(),
             fuzzy: false,
+            inline_output: true,
             coverage_order: Default::default(),
         }
     }
@@ -212,6 +236,8 @@ impl std::ops::Deref for Runs {
 
 pub(super) struct Results {
     pub runs: Runs,
+    /// Counts what the extension host has said about them.
+    pub changes: u64,
     pub tree: Tree,
     pub viewer: Viewer,
     pub peek: Option<Peek>,
@@ -224,7 +250,7 @@ pub(super) struct Results {
 
 /// What changed with the last message of the extension host.
 #[derive(Default)]
-struct News {
+pub(super) struct News {
     started: Vec<String>,
     failed: Vec<Subject>,
 }
@@ -233,6 +259,7 @@ impl Results {
     pub fn new(cx: &mut Context<Workbench>) -> Self {
         Self {
             runs: Runs::default(),
+            changes: 0,
             tree: Tree::default(),
             viewer: Viewer::default(),
             peek: None,
@@ -309,7 +336,7 @@ impl Runs {
         self.run(&subject.run)?.logs.get(subject.task)
     }
 
-    fn apply(&mut self, patches: Vec<RunPatch>, removed: &[String]) -> News {
+    pub(super) fn apply(&mut self, patches: Vec<RunPatch>, removed: &[String]) -> News {
         let mut news = News::default();
         for patch in patches {
             let ix = match self.iter().position(|run| run.id == patch.id) {
@@ -327,6 +354,7 @@ impl Runs {
                         tests: Vec::new(),
                         logs: Vec::new(),
                         index: HashMap::new(),
+                        located: Located::new(),
                     });
                     self.len() - 1
                 }
@@ -459,6 +487,7 @@ impl Workbench {
     pub(super) fn clear_results(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_test_peek(window, cx);
         self.results.runs = Runs::default();
+        self.results.changes += 1;
         self.results.tree = Tree::default();
         self.results.viewer.clear();
         self.leave_empty_results();
@@ -479,6 +508,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let news = self.results.runs.apply(runs, &removed);
+        self.results.changes += 1;
         self.results.tree.rebuild(&self.results.runs);
         let newest = news.started.last().cloned();
         if let Some(id) = &newest {

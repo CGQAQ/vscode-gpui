@@ -102,7 +102,7 @@ const toggles = new Set([
   'zenMode.fullScreen', 'zenMode.centerLayout', 'zenMode.hideStatusBar', 'zenMode.hideActivityBar',
   'zenMode.hideLineNumbers', 'zenMode.restore', 'zenMode.silentNotifications',
   'testing.automaticallyOpenPeekViewDuringAutoRun', 'testing.showCoverageInExplorer', 'testing.coverageToolbarEnabled',
-  'testing.coverageMinimapEnabled', 'testing.gutterEnabled', 'testing.followRunningTest',
+  'testing.coverageMinimapEnabled', 'testing.gutterEnabled', 'testing.showAllMessages', 'testing.followRunningTest',
   'testing.alwaysRevealTestOnStateChange', 'testing.saveBeforeTest', 'comments.useRelativeTime', 'comments.visible', 'comments.maxHeight',
   'comments.collapseOnResolve',
   'debug.enableStatusBarColor', 'debug.console.closeOnEnd', 'debug.allowBreakpointsEverywhere',

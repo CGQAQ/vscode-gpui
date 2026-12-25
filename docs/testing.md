@@ -98,6 +98,14 @@ Click a failed test in Testing, or press **Ctrl+; Ctrl+M** for the message close
 
 **Test: Collapse Stack Frames** hides the code of the call stack. The message closes by itself when its test runs again.
 
+## Messages behind the lines
+
+After a run, the line that failed has a red box at its end with the reason, such as `5 != 4`. Click it to open the whole message below the line. What a test writes for a line is there in grey, up to 128 characters. Rest the mouse on it to read all of it, or click it to open the output of its test.
+
+Press **Ctrl+; Ctrl+I**, or run **Test: Toggle Inline Test Output**, to hide the output or to show it again. The boxes with errors stay.
+
+All of this moves with its lines while you type. If you change such a line, or something in its test, the messages of that test go away until it runs again. If a test has only an error and no output, the error stays when you change what is below it.
+
 ## Filter tests
 
 Type in the field above the tests, or run **Test: Filter Tests**. The rules are:
@@ -160,6 +168,7 @@ Other extensions can work with the tests, for example to offer a button that run
 | `testing.resultsView.layout` | Put the list on the right with `treeRight` or on the left with `treeLeft` |
 | `testing.gutterEnabled` | Show tests beside the line numbers. On by default |
 | `testing.defaultGutterClickAction` | What a click on such a test does: `run`, which is the default, `debug`, `runWithCoverage` or `contextMenu`. With **Alt**, a click debugs the test, or runs it if the setting is `debug` |
+| `testing.showAllMessages` | Show the messages of all runs behind their lines, not only those of the last run. Off by default |
 | `testing.countBadge` | Which tests the number at the Testing icon counts: `failed`, which is the default, `passed` or `skipped`. `off` shows none |
 | `testing.followRunningTest` | Select the test that runs in Testing. If its group is closed, the group is selected. Off by default |
 | `testing.alwaysRevealTestOnStateChange` | Open the groups around it too. Off by default |
@@ -172,6 +181,6 @@ Other extensions can work with the tests, for example to offer a button that run
 
 ## Limits
 
-Each task of a run keeps the last megabyte of its output. The panel shows its last 3,000 lines. A message with more than 400 lines is cut, and a link opens all of it. A message in the code does not move when you add lines above it.
+Each task of a run keeps the last megabyte of its output. The panel shows its last 3,000 lines. A message with more than 400 lines is cut, and a link opens all of it. An open message in the code does not move when you add lines above it. Comparisons show no messages behind their lines.
 
 Coverage colors the active editor only. It goes away for a file that you change, so run the tests again after saving. A file that several tasks report has a row for each of them, and the totals of folders and of Explorer count all of them.

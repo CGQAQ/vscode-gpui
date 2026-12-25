@@ -232,6 +232,15 @@ impl Rooms {
         width
     }
 
+    /// How wide everything is that comes after the cursor at a place.
+    pub fn behind(&mut self, at: usize, letters: &Letters, w: &Window) -> Pixels {
+        let first = (self.list).partition_point(|room| (room.at, room.after) < (at, true));
+        let here = self.list[first..].iter().take_while(|room| room.at == at);
+        let labels: Vec<_> = here.map(|room| room.label.clone()).collect();
+        let widths = labels.iter().map(|label| self.width(label, letters, w));
+        widths.fold(px(0.), |sum, width| sum + width)
+    }
+
     /// The contents in a part of the text, with how far they are from the
     /// cursor at their place.
     pub fn within(

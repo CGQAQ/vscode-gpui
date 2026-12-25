@@ -442,6 +442,7 @@ mod tests {
                 start: Pos { line, character: 0 },
                 end: Pos { line, character: 0 },
             }),
+            rough: false,
         };
         let text = "0\n1\n2\n3\n4\n5\n";
         let seen = snippet(&frame(3), Some(text));

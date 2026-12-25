@@ -937,6 +937,7 @@ export async function setup(workspace, roots, report, mode) {
   defaults['testing.resultsView.layout'] = 'treeRight';
   defaults['testing.gutterEnabled'] = true;
   defaults['testing.defaultGutterClickAction'] = 'run';
+  defaults['testing.showAllMessages'] = false;
   defaults['testing.countBadge'] = 'failed';
   defaults['testing.followRunningTest'] = false;
   defaults['testing.alwaysRevealTestOnStateChange'] = false;

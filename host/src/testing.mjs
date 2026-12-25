@@ -539,7 +539,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     $appendOutputToRun(id, task, output, location, testId) {
       const entry = runs.get(id);
       if (!entry) return;
-      feed.output(id, task, output.toString(), testId);
+      feed.output(id, task, output.toString(), testId, location);
       changed();
       // Keep located output in the live result without duplicating an
       // unbounded process log. The editor has the rolling tail.

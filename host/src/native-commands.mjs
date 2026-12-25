@@ -589,6 +589,7 @@ export const nativeCommands = new Set([
   'workbench.panel.testResults', 'workbench.panel.testResults.view.focus', 'testing.openOutputPeek',
   'testing.showMostRecentOutput', 'testing.goToNextMessage', 'testing.goToPreviousMessage',
   'testing.collapsePeekStack', 'testing.openMessageInEditor', 'testing.toggleTestingPeekHistory',
+  'testing.toggleInlineTestOutput',
   'testing.toggleResultsViewLayout', 'testing.callStack.run', 'testing.callStack.debug',
   'testing.runAtCursor', 'testing.debugAtCursor', 'testing.coverageAtCursor', 'testing.runCurrentFile',
   'testing.debugCurrentFile', 'testing.coverageCurrentFile', 'testing.editFocusedTest',

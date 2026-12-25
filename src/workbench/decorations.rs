@@ -286,6 +286,29 @@ impl Decorations {
         editors.find_map(|(handle, owner)| (handle.entity_id() == editor).then_some(owner))
     }
 
+    /// Know what stands between the letters of an editor.
+    pub(super) fn watch(&mut self, editor: &Entity<EditorState>, cx: &mut App) {
+        if self.of(editor.entity_id()).is_none() {
+            let owner = self.editors.entry(editor.downgrade());
+            owner.or_default().listen(editor, cx);
+            editor.update(cx, |state, cx| state.refresh(cx));
+        }
+    }
+
+    /// How wide everything is that comes behind the letters at a place.
+    pub(super) fn behind(
+        &self,
+        editor: EntityId,
+        at: usize,
+        letters: &fonts::Letters,
+        w: &Window,
+    ) -> Pixels {
+        let owner = self.of(editor);
+        owner.map_or(px(0.), |owner| {
+            owner.rooms.borrow_mut().behind(at, letters, w)
+        })
+    }
+
     #[cfg(feature = "smoke")]
     pub(super) fn active_layers(&self) -> usize {
         self.editors

@@ -25,6 +25,7 @@ function content(message) {
     stack: (message.stackTrace ?? []).map(({ label, uri, position }) => ({
       label, at: place(uri && { uri, range: { startLineNumber: position?.lineNumber ?? 1, startColumn: position?.column ?? 1,
         endLineNumber: position?.lineNumber ?? 1, endColumn: position?.column ?? 1 } }),
+      rough: !position || undefined,
     })),
   };
 }
@@ -52,16 +53,17 @@ export function resultFeed({ send, runnable, menus }) {
   }
 
   // Tests remember which part of the output of their task they wrote.
-  function output(id, task, value, testId) {
+  function output(id, task, value, testId, location) {
     const run = runs.get(id);
     if (!run) return;
     const text = value.toWellFormed();
     const from = run.written.get(task) ?? 0;
     const to = from + Buffer.byteLength(text);
     run.written.set(task, to);
-    run.output.push({ task, text });
+    const at = place(location);
+    run.output.push({ task, text, at: testId ? undefined : at });
     run.changed = true;
-    if (testId) test(id, testId).push({ task, from, to });
+    if (testId) test(id, testId).push({ task, from, to, at });
   }
 
   function patch(id, { result, options, order, tests, output, covered }) {

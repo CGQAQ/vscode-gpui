@@ -1299,6 +1299,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = test_marks_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TEST_NOTES_PROBE").is_some() {
+        let launch = test_notes_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TEST_VIEW_PROBE").is_some() {
         let launch = test_view_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2854,6 +2858,8 @@ mod terminal_windows_probe;
 mod test_commands_probe;
 #[path = "smoke/test_marks.rs"]
 mod test_marks_probe;
+#[path = "smoke/test_notes.rs"]
+mod test_notes_probe;
 #[path = "smoke/test_results.rs"]
 mod test_results_probe;
 #[path = "smoke/test_view.rs"]
@@ -4453,6 +4459,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TEST_MARKS_PROBE").is_some() {
         test_marks_probe::exercise(handle, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TEST_NOTES_PROBE").is_some() {
+        test_notes_probe::exercise(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TEST_VIEW_PROBE").is_some() {

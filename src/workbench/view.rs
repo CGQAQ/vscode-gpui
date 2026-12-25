@@ -103,6 +103,7 @@ mod tab_style;
 mod terminal_drag;
 mod terminal_title;
 pub(super) mod test_marks;
+mod test_notes;
 mod test_results;
 mod testing;
 mod text_area;
@@ -2646,6 +2647,7 @@ impl Render for Workbench {
         self.sync_timeline(cx);
         self.sync_variables(cx);
         self.sync_test_filter(cx);
+        self.sync_test_notes(cx);
         self.sync_timeline_context(window);
         self.sync_developer(cx);
         self.sync_notices(window, cx);

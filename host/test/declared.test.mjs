@@ -40,6 +40,9 @@ class Shown extends Base {
   static readonly ID = 'workbench.action.sample.base';
   constructor() { super({ id: Shown.ID, title: 'Shown' }); }
 }
+class Related extends Base {
+  constructor() { super({ openInPeek: false }, { id: 'workbench.action.sample.related', title: 'Related' }); }
+}
 class Retry extends Action {
   constructor() { super('workbench.files.action.sampleRetry', 'Retry'); }
 }
@@ -75,8 +78,8 @@ configurationRegistry.registerConfiguration({
 `);
   const { commands, settings, others } = declared(root, /chat/);
   assert.deepEqual([...commands.keys()].sort(),
-    ['workbench.action.sample.base', 'workbench.action.sample.hide', 'workbench.action.sample.show',
-      'workbench.action.sample.sort.foundTime', 'workbench.explorer.sampleView.focus']);
+    ['workbench.action.sample.base', 'workbench.action.sample.hide', 'workbench.action.sample.related',
+      'workbench.action.sample.show', 'workbench.action.sample.sort.foundTime', 'workbench.explorer.sampleView.focus']);
   assert.deepEqual([...settings.keys()].sort(), ['files.sampleGroup', 'files.sampleInlined', 'files.sampleLimit']);
   assert.deepEqual(Object.fromEntries([...others].map(([id, { kind }]) => [id, kind])), {
     'workbench.action.sample.never': 'unread', 'workbench.files.action.sampleRetry': 'button',
