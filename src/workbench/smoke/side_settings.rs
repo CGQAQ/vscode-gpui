@@ -445,6 +445,39 @@ pub(super) async fn exercise(
     compare(cx, "before.js", "test.js");
     wait_for!(|app: &Workbench, _: &App| covered(app) == [true, false, true]);
     draw(cx, "side-settings-covered");
+    // A view for places in this file has the colors, too.
+    let range = |line: usize, to: usize| json!({ "start": { "line": line, "character": 0 }, "end": { "line": line, "character": to } });
+    let link = |line: usize, to: usize| {
+        json!({
+            "targetUri": uri("test.js"),
+            "targetRange": range(line, to),
+            "targetSelectionRange": range(line, to),
+        })
+    };
+    let places = json!({
+        "path": base.join("right.js"), "position": { "line": 30, "character": 6 }, "best": 0, "multiple": "peek",
+        "noResults": null, "peek": true, "links": [link(1, 6), link(3, 7)],
+    });
+    let shown = view
+        .downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.show_locations(serde_json::from_value(places).unwrap(), w, cx)
+        })
+        .unwrap();
+    assert!(shown);
+    let peeked = |app: &Workbench| {
+        let preview = app.peek.as_ref()?.preview.as_ref()?;
+        app.coverage
+            .hits(&preview.editor)
+            .map(|hits| hits.lines.len())
+    };
+    wait_for!(|app: &Workbench, _: &App| peeked(app).is_some_and(|lines| lines > 1));
+    draw(cx, "side-settings-peek");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.close_peek(w, cx))
+        .unwrap();
+    compare(cx, "before.js", "test.js");
+    wait_for!(|app: &Workbench, _: &App| covered(app) == [true, false, true]);
     // The colors of a changed file go away everywhere.
     run(cx, ids::PRIMARY);
     key(cx, "x");
@@ -471,6 +504,6 @@ pub(super) async fn exercise(
     });
     assert!(level > 3, "{level}");
     println!(
-        "Verified settings of editors in comparisons, lists of changes and the merge editor: space, scroll bars, scrolling in steps, selections, pasted text, and coverage in every editor of a file."
+        "Verified settings of editors in comparisons, lists of changes and the merge editor: space, scroll bars, scrolling in steps, selections, pasted text, and coverage in every editor of a file and in a view for its places."
     );
 }

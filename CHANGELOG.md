@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.737.0
+
+A file in a view for definitions or references shows which lines the tests ran, with the same colors as an editor.
+
 ## 0.736.0
 
 Debuggers only show where they are of use. If the extension says that a debugger doesn't fit this folder or this computer, the lists leave it out, and a configuration for it says so instead of starting. A debugger can also hide only from the list for a new configuration.

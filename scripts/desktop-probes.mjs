@@ -493,7 +493,7 @@ export const probes = [
   ['editor', 'PAGE_DIFFS', 'smoke/page_diffs.rs',
     'Verified editors of extensions side by side: changes in Git, saving, Undo, another window, new, deleted and broken files, commits, two files, versions of an extension, another extension host and the setting for texts, and in a list of changes inlay hints, code lenses and columns with the keyboard.'],
   ['editor', 'SIDE_SETTINGS', 'smoke/side_settings.rs',
-    'Verified settings of editors in comparisons, lists of changes and the merge editor: space, scroll bars, scrolling in steps, selections, pasted text, and coverage in every editor of a file.'],
+    'Verified settings of editors in comparisons, lists of changes and the merge editor: space, scroll bars, scrolling in steps, selections, pasted text, and coverage in every editor of a file and in a view for its places.'],
   ['editor', 'PDF', 'smoke/pdf.rs',
     'Verified PDF files: keys, links that ask, matches of a text, changes on disk, files that are no PDF, a script that does nothing, and pages without a network.'],
   ['editor', 'UNOPENED', 'smoke/unopened.rs',

@@ -1,5 +1,6 @@
-//! Coverage in the editors beside the active one and in comparisons. All of
-//! them use the same answer for a file.
+//! Coverage in the editors beside the active one, in comparisons and in the
+//! view for definitions and references. All of them use the same answer for a
+//! file.
 use super::*;
 use gpui::{SharedString, WeakEntity};
 use std::collections::BTreeSet;
@@ -146,6 +147,18 @@ impl Workbench {
                 {
                     add(doc, &view.editor);
                 }
+            }
+        }
+        if let Some(preview) = self.peek.as_ref().and_then(|peek| peek.preview.as_ref()) {
+            let report = match self.text_at(&preview.path) {
+                Some(doc) => self.covered_doc(doc),
+                None => self.covered_file(&preview.path, None),
+            };
+            if let Some(report) = report {
+                let id = &report.file.id;
+                let text = places.texts.entry(id.clone());
+                text.or_insert_with(|| preview.text.clone());
+                (places.editors).insert(preview.editor.downgrade(), id.clone());
             }
         }
         for (seat, path, text) in self.compared_files() {

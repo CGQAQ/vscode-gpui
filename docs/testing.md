@@ -192,4 +192,4 @@ Other extensions can work with the tests, for example to offer a button that run
 
 Each task of a run keeps the last megabyte of its output. The panel shows its last 3,000 lines. A message with more than 400 lines is cut, and a link opens all of it. In comparisons and lists of files with changes, messages are behind the lines of the modified text. A click on an error in a list opens the file with the message.
 
-Coverage goes away for a file that you change, so run the tests again after saving. An open definition or reference inside of another editor has no colors for it. A file that several tasks report has a row for each of them, and the totals of folders and of Explorer count all of them.
+Coverage goes away for a file that you change, so run the tests again after saving. A file that several tasks report has a row for each of them, and the totals of folders and of Explorer count all of them.

@@ -32,7 +32,7 @@ pub(super) struct Preview {
     pub path: PathBuf,
     pub language: String,
     pub editor: Entity<EditorState>,
-    text: SharedString,
+    pub text: SharedString,
     /// The places in this file.
     marks: TextDecorationCollection,
 }
