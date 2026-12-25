@@ -188,6 +188,8 @@ export const probes = [
   // explorer
   ['explorer', 'FILE_DECORATIONS', 'smoke.rs',
     'Verified Explorer, parent folder and editor tab decoration requests, refresh and disposal.'],
+  ['explorer', 'FILE_MARKS', 'smoke/file_marks.rs',
+    'Verified letters, dots and colors of files in lists, tabs and views.'],
   ['explorer', 'FILE_DROP', 'smoke.rs',
     'Verified Explorer and platform file drops, Shift-drop at a UTF-16 position and native provider edits.'],
   ['explorer', 'FILE_EDITS', 'smoke/file_edits.rs',

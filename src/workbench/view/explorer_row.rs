@@ -122,30 +122,8 @@ impl Workbench {
             .as_ref()
             .is_some_and(|clip| entry.parts().any(|part| clip.cut(part)));
         let found = theme::color(cx, "list.highlightForeground", colors.sidebar, colors.link);
-        let known = self.repositories.around(&path);
-        let git = known.map_or(&self.git, |known| self.state_of(known));
-        let status = git
-            .changes
-            .iter()
-            .rev()
-            .find(|change| change.path == path)
-            .map(|change| change.status.as_str())
-            .filter(|_| self.git_setting_on("decorations.enabled"));
-        let shows = |key| self.settings.at(Some(&path), key, "") != false;
         // The selection of the list with the keyboard has its own color.
         let held = selected && self.has_keyboard(&self.explorer.focus);
-        let color = match status.filter(|_| shows("explorer.decorations.colors")) {
-            _ if held => colors.row_text(true, colors.sidebar_text),
-            status => status
-                .and_then(|status| theme::git(cx, status, colors.sidebar))
-                .unwrap_or_else(|| colors.row_text(selected, colors.sidebar_text)),
-        };
-        let badge = status.filter(|_| shows("explorer.decorations.badges"));
-        // A problem in the file is more important than a change.
-        let mark = self
-            .problem_mark(&path)
-            .filter(|_| !held && shows("explorer.decorations.colors"));
-        let letter = (mark.and_then(|mark| mark.color(colors.sidebar, cx))).unwrap_or(color);
         let folder = if entry.is_dir {
             path.clone()
         } else {
@@ -194,7 +172,7 @@ impl Workbench {
                 file_drop::source(s, path.clone(), cx)
             })
             .pl(px(10. + self.indent_of(entry.depth)))
-            .text_color(rgb(color))
+            .text_color(rgb(colors.row_text(selected, colors.sidebar_text)))
             .children(chevron)
             .map(|s| {
                 if entry.is_dir {
@@ -227,13 +205,9 @@ impl Workbench {
                 self.joined_folders(entry, cx)
             })
             .when(entry.is_dir, |s| s.children(self.found_badge(&path, cx)))
-            .map(|s| self.decorate_file_row(s, &path, "explorer", cx))
-            .when(held, |s| s.text_color(rgb(color)))
+            .map(|s| self.mark_file(s, &path, (In::Explorer, held), cx))
             .map(|s| self.tip(s, (List::Files, ix), self.path_tip(&path), cx))
             .children(self.coverage_badge(&path, cx))
-            .when_some(badge, |s, text| {
-                s.child(label(text.to_string()).text_color(rgb(letter)))
-            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {

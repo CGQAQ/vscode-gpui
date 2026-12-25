@@ -88,7 +88,7 @@ pub(super) fn source(
     }
     let mut types = tree.drag_types.clone();
     let multiple = tree.selection.len() > 1 && tree.selection.contains(&item.handle);
-    if item.resource || (multiple && selected_resource) {
+    if item.resource.is_some() || (multiple && selected_resource) {
         types.push("text/uri-list".into());
     }
     let drag = TreeDrag {

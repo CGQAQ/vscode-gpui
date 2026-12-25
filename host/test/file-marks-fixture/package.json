@@ -1,0 +1,12 @@
+{
+  "publisher": "fixture",
+  "name": "marks",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "commands": [{ "command": "marks.stop", "title": "Take the Marks Away" }],
+    "views": { "explorer": [{ "id": "marks.shelf", "name": "Shelf" }] }
+  }
+}

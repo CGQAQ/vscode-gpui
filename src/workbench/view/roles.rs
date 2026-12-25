@@ -2,7 +2,7 @@
 //! only if that has both an id and a role. A plain text has neither, but
 //! `gpui::text!` gives it both.
 use super::*;
-use crate::workbench::{locale::say, reading, source_control::changes};
+use crate::workbench::{locale::say, reading};
 use gpui::{
     Role,
     accesskit::{Node, NodeId},
@@ -235,13 +235,7 @@ impl Workbench {
 
     /// What Git or an extension says about a file.
     pub(in crate::workbench) fn state_words(&self, path: &Path) -> String {
-        let change = self.git.changes.iter().rev().find(|c| c.path == path);
-        let decoration = self.file_decorations.entries.get(path);
-        words(
-            (change.map(changes::word).into_iter())
-                .chain(self.problem_mark(path).map(|mark| mark.words()).as_deref())
-                .chain(decoration.and_then(|entry| entry.tooltip.as_deref())),
-        )
+        words(self.file_face(path).words().iter().map(String::as_str))
     }
 
     pub(super) fn explorer_words(&self, entry: &workspace::tree::Entry) -> String {

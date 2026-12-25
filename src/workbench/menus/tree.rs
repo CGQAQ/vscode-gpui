@@ -102,7 +102,7 @@ mod tests {
             "actions":[{"primary":[],"context":[]},{"primary":[],"context":[]},{"primary":[],"context":[]}],
             "rows":(["a","b","c"].map(|handle| json!({
                 "menu":if handle == "c" { 1 } else { 2 }, "handle":handle,
-                "label":handle,"depth":0,"branch":false,"expanded":false,"resource":false
+                "label":handle,"depth":0,"branch":false,"expanded":false
             })))
         })).unwrap();
         for (index, item) in tree.rows.iter().enumerate() {
@@ -124,7 +124,7 @@ mod tests {
             "id":"sample", "token":"first", "version":2, "title":"Tree",
             "dragTypes":[], "dropTypes":[],
             "actions":[{"primary":[],"context":[]},{"primary":[],"context":[]}],
-            "rows":[{"menu":1,"handle":"42","label":"Item","depth":0,"branch":false,"expanded":false,"resource":false}]
+            "rows":[{"menu":1,"handle":"42","label":"Item","depth":0,"branch":false,"expanded":false}]
         })).unwrap();
         let title = TreeTarget::new(&tree, None);
         let row = TreeTarget::new(&tree, Some(0));

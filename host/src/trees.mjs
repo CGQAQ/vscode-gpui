@@ -6,6 +6,7 @@ import { treeItems } from './tree-items.mjs';
 import { picture, shortName } from './item-icons.mjs';
 import { plainTip } from './rich-tips.mjs';
 import { messageParts } from './tree-message.mjs';
+import { keyOf } from './texts.mjs';
 import { extUri } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
@@ -151,7 +152,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
         }
         const expanded = isOpen(item);
         rows.push({
-          handle, menu: menu.index(item), branch, expanded, depth, resource: !!resourceUri, checked: checkbox?.isChecked,
+          handle, menu: menu.index(item), branch, expanded, depth, resource: resourceUri && keyOf(URI.revive(resourceUri)), checked: checkbox?.isChecked,
           boxTip: checkbox?.tooltip || undefined, boxSpoken: checkbox?.accessibilityInformation?.label,
           label: item.label?.label ?? basename(resourceUri?.path || handle), highlights: item.label?.highlights,
           icon: iconOf(item),

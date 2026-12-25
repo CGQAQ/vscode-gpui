@@ -106,7 +106,7 @@ If you install another extension with the ID `vscode.git`, extensions use that o
 | `git.enabled` | `true` | Uses Git at all. Extensions notice a change after you reload the window. |
 | `git.path` | `null` | The Git program to use, as a full path. A list also works. The first file that exists counts. Only your user settings can choose it. |
 | `git.autorefresh` | `true` | Looks for changes by itself |
-| `git.decorations.enabled` | `true` | Shows the state of files in the Explorer with colors and letters |
+| `git.decorations.enabled` | `true` | Shows the state of files with colors and letters in the [Explorer](explorer.md) and in other lists, and what Git ignores in gray |
 | `git.defaultBranchName` | `main` | The first branch of a new repository. If it is empty, the configuration of Git decides. |
 | `git.defaultCloneDirectory` | `null` | The folder that a clone offers first. `~` is your home folder. |
 | `git.statusLimit` | `10000` | How many changes the list can have. `0` has no limit. |

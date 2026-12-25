@@ -50,7 +50,7 @@ Press **Ctrl+↓** to go from the filter to the list and **Ctrl+↑** to come ba
 
 ## See which files have problems
 
-A file with errors or warnings has their color in Explorer, in Open Editors, on its tab and in the results of a search. The number beside the name counts them. A folder with such a file has the color too, and a dot. If a file is also changed, its letter comes after the number.
+A file with errors or warnings has their color in Explorer, in Open Editors, on its tab and in the results of a search. The number beside the name counts them, also in Source Control. A folder with such a file has the color too, and a dot. If a file is also changed, its letter comes after the number.
 
 Set `problems.decorations.enabled` to `false` to hide all this. The settings `explorer.decorations.colors` and `explorer.decorations.badges` hide only one of them in Explorer, and there are the same two for [tabs](tabs.md).
 

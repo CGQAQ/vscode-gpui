@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.693.0
+
+**Marks of files are the same in every list.** The colors, letters and tips for changes, problems and what extensions say stand in Explorer, in **Open Editors**, on tabs, in breadcrumbs, in the results of a search, in Source Control, in **Refactor Preview**, in the Timeline and in the views of extensions.
+
+- A folder shows a dot if something in it stands out. Its tip says "Contains emphasized items".
+- Names that Git ignores are gray.
+- Extensions can mark things that are no files, for example the rows of their own views. A comparison has the marks of its new side on its tab.
+- Letters of several extensions are joined with commas, and their tips with a dot.
+- A screen reader hears what the marks of a tab mean.
+
 ## 0.692.0
 
 **You can install extensions on the other computer.** In a window with a folder of another computer, **Install** puts an extension where it runs, and what it needs goes along. The question before that names the computer. Language packs go to both.

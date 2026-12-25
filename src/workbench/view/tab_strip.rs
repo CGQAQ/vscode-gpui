@@ -293,10 +293,11 @@ impl Workbench {
             _ if compact => Some(name.clone()),
             Tab::Browser(page) => Some(page.tooltip()),
             Tab::Virtual(doc) if doc.debug_session.is_none() && doc.draft.is_none() => {
-                Some(doc.path_label().into_owned())
+                let label = doc.path_label().into_owned();
+                Some(self.tip_with_marks(label, Path::new(&doc.uri)))
             }
-            _ => (tab.decoration_path())
-                .and_then(|path| self.file_decorations.entries.get(path)?.tooltip.clone()),
+            Tab::Virtual(_) => None,
+            _ => (tab.marked()).map(|path| self.path_tip(&path)),
         };
         if style.index && !single {
             name = format!("{}: {name}", slot + 1);
@@ -460,8 +461,8 @@ impl Workbench {
                             colors.dim,
                         ))
                     })
-                    .when_some(tab.decoration_path(), |s, path| {
-                        self.decorate_file_row(s, path, "workbench.editor", cx)
+                    .when_some(tab.marked(), |s, path| {
+                        self.mark_file(s, &path, (In::Tabs, false), cx)
                     })
                     .when_some(folder, |s, path| {
                         let mut folder = div();

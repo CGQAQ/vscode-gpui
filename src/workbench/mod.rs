@@ -7328,6 +7328,8 @@ pub struct Workbench {
     rights: diff::right::Rights,
     decorations: decorations::Decorations,
     file_decorations: file_decorations::Files,
+    git_marks: source_control::marks::Marks,
+    ignored_names: source_control::marks::Ignored,
     #[cfg(feature = "smoke")]
     encoding_bounds: Option<gpui::Bounds<gpui::Pixels>>,
     #[cfg(feature = "smoke")]
@@ -7650,6 +7652,8 @@ impl Workbench {
             rights: Default::default(),
             decorations: Default::default(),
             file_decorations: Default::default(),
+            git_marks: Default::default(),
+            ignored_names: Default::default(),
             #[cfg(feature = "smoke")]
             encoding_bounds: None,
             #[cfg(feature = "smoke")]

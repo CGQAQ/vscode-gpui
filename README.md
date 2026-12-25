@@ -521,7 +521,7 @@ The profile stores up to 100 entries in `recent.json`. A temporary text preview 
 
 ## Manage files in Explorer
 
-Extensions can show badges, colors and tooltips on files in Explorer and on editor tabs. A dot on a folder can indicate a decorated child. Set `explorer.decorations.badges`, `explorer.decorations.colors`, `workbench.editor.decorations.badges` or `workbench.editor.decorations.colors` to `false` to hide a particular indicator.
+Extensions can show badges, colors and tooltips on files in Explorer, on editor tabs, in lists such as Search and Source Control, and on the rows of their own views. A dot on a folder can indicate a decorated child. Set `explorer.decorations.badges`, `explorer.decorations.colors`, `workbench.editor.decorations.badges` or `workbench.editor.decorations.colors` to `false` to hide a particular indicator.
 
 Click a file once in Explorer or Search to preview it in an italic tab. Double-click the file or its tab, edit it, or press **⌘K Enter** to keep it open. Each editor group has one preview. Use **Workbench · Enable Preview** in Settings to turn previews off. **Workbench · Preview From Quick Open** opts Quick Open into the same behavior. A file that another editor group already shows [opens a second view](docs/tabs.md#where-files-open) in the active group.
 

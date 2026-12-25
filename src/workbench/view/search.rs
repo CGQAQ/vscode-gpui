@@ -460,6 +460,7 @@ impl Workbench {
         let key = found.key(matches)?;
         let selected = results.is_chosen(&key);
         let cursor = results.cursor.as_ref() == Some(&key);
+        let held = selected && self.has_keyboard(&self.found.focus);
         let generation = self.search.generation;
         let group = SharedString::from(format!("search-row-{ix}"));
         let spoken = match &found.item {
@@ -544,7 +545,7 @@ impl Workbench {
                     .children(self.file_icons.folder(path, root, found.open, cx))
                     .child(div().truncate().child(name.clone()))
                     .children(inline)
-                    .map(|s| self.decorate_file_row(s, path, "search", cx))
+                    .map(|s| self.mark_file(s, path, (In::Search, held), cx))
                     .child(spacer())
                     .child(badge(*files))
             }
@@ -573,7 +574,7 @@ impl Workbench {
                             .child(place)
                     }))
                     .children(inline)
-                    .map(|s| self.decorate_file_row(s, path, "search", cx))
+                    .map(|s| self.mark_file(s, path, (In::Search, held), cx))
                     .child(spacer())
                     .child(badge(found.hits.len()))
             }

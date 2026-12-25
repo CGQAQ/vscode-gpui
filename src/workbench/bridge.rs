@@ -712,7 +712,7 @@ impl Workbench {
             }
             Event::FileDecorationProviders { enabled } => {
                 self.file_decorations.enable(enabled);
-                self.sync_file_decorations(f32::from(window.viewport_size().height));
+                self.watch_names(f32::from(window.viewport_size().height), cx);
             }
             Event::TimelineCommand { id, path } => self.timeline_command(&id, path, window, cx),
             Event::Timeline(page) => self.timeline.receive(*page),

@@ -1,6 +1,9 @@
 //! What `git status` writes, read piece by piece and only up to a limit.
 use super::*;
-use std::io::{BufRead, BufReader};
+use std::{
+    collections::HashSet,
+    io::{BufRead, BufReader, Write},
+};
 
 /// What the settings say about reading a repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,6 +92,45 @@ pub(in crate::workbench) fn ignores(root: &Path, path: &Path) -> bool {
     check.is_ok_and(|status| status.success())
 }
 
+/// Which of these files and folders Git leaves out. Those that it follows
+/// anyway don't count.
+pub(in crate::workbench) fn ignored(root: &Path, paths: &[PathBuf]) -> Result<HashSet<PathBuf>> {
+    let mut child = git(root)
+        .args([
+            "--no-literal-pathspecs",
+            "check-ignore",
+            "-v",
+            "-z",
+            "--stdin",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("Could not start Git")?;
+    let mut names = vec![];
+    for path in paths {
+        names.extend(path.to_string_lossy().bytes());
+        names.push(0);
+    }
+    let mut stdin = child.stdin.take().unwrap();
+    // Git can write before it has read all.
+    std::thread::spawn(move || stdin.write_all(&names));
+    let output = child.wait_with_output()?;
+    // It says 1 if it leaves none of them out.
+    ensure!(
+        matches!(output.status.code(), Some(0 | 1)),
+        "Git exited with {}",
+        output.status
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    let words: Vec<_> = text.split('\0').collect();
+    // The file with the rule, its line, the rule and the name.
+    let (records, _) = words.as_chunks::<4>();
+    let left_out = records.iter().filter(|record| !record[2].starts_with('!'));
+    Ok(left_out.map(|record| record[3].into()).collect())
+}
+
 impl Repository {
     /// While another Git works on the index, all files can look changed.
     pub(super) fn is_locked(repo: &Path) -> bool {
@@ -122,6 +164,39 @@ mod tests {
 
     fn name_of(path: &Path) -> String {
         path.file_name().unwrap().to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn names_that_git_leaves_out() {
+        let (_dir, root) = repo();
+        put(&root, ".gitignore", "target/\n*.log\n!kept.log\n");
+        for file in [
+            "target/a.txt",
+            "b.log",
+            "kept.log",
+            "followed.log",
+            "ä c.log",
+            "d.txt",
+        ] {
+            put(&root, file, "");
+        }
+        run(&root, &["add", "--force", "followed.log"]);
+        let all = [
+            "target",
+            "target/a.txt",
+            "b.log",
+            "kept.log",
+            "followed.log",
+            "ä c.log",
+            "d.txt",
+        ];
+        let paths = all.map(|name| root.join(Path::new(name)));
+        let found = ignored(&root, &paths).unwrap();
+        let found: Vec<_> = (all.iter().zip(&paths))
+            .filter_map(|(name, path)| found.contains(path).then_some(*name))
+            .collect();
+        assert_eq!(found, ["target", "target/a.txt", "b.log", "ä c.log"]);
+        assert!(ignored(&root, &[root.join("d.txt")]).unwrap().is_empty());
     }
 
     fn lines(range: std::ops::Range<usize>) -> String {

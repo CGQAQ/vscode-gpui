@@ -22,6 +22,7 @@ pub(super) mod helper;
 mod helper_settings;
 mod limit_settings;
 pub(super) mod limits;
+pub(super) mod marks;
 pub(super) mod merge;
 mod message;
 pub(super) mod message_check;
@@ -177,6 +178,7 @@ impl Workbench {
 
     /// Look for changes after something happened that may have made some.
     pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
+        self.ignored_names.forget();
         let is_known = !self.git.branch.is_empty();
         if is_known && !self.git_setting_on("autorefresh") {
             return;

@@ -353,10 +353,13 @@ impl Workbench {
                         .into_owned(),
                     false => name(&row.path),
                 };
+                let held = list.selected == Some(index);
                 line(row.depth, row.open, cx)
                     .says(title.clone())
                     .children(image)
-                    .child(text(title))
+                    .child(text(title).flex_1())
+                    .map(|s| self.mark_file(s, &row.path, (In::Explorer, held), cx))
+                    .map(|s| self.tip(s, (Lists::Crumbs, index), self.path_tip(&row.path), cx))
             }
             Rows::Symbols { rows, .. } => {
                 let row = rows.get(index)?;

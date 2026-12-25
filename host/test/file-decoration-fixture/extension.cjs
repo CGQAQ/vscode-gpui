@@ -18,7 +18,8 @@ exports.activate = context => {
     primary = window.registerFileDecorationProvider({
       onDidChangeFileDecorations: changes.event,
       async provideFileDecoration(uri, token) {
-        const name = workspace.asRelativePath(uri, false).replaceAll('\\', '/');
+        const name = uri.scheme === 'memo' ? uri.toString()
+          : workspace.asRelativePath(uri, false).replaceAll('\\', '/');
         const badge = values.has(name) ? values.get(name) : /^(test.js|notes.txt)$/.test(name) ? 'D' : '';
         if (badge === 'slow') {
           const listener = token.onCancellationRequested(() => { cancelled++; });
@@ -47,7 +48,7 @@ exports.activate = context => {
       changes.fire(undefined);
     } else {
       values.set(name, value);
-      changes.fire(Uri.joinPath(root, name));
+      changes.fire(name.startsWith('memo:') ? Uri.parse(name) : Uri.joinPath(root, name));
     }
   });
   register('stop', () => {

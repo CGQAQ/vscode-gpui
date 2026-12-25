@@ -35,7 +35,7 @@ impl Workbench {
         let (name, key) = (format!("tree-{}", tree.id), &tree.rows[index].handle);
         let bar = self.row_buttons(name, focus.map(|focus| &focus.body), key);
         let buttons = self.tree_buttons(tree, Some(index), None, cx);
-        let row = row.group("tree-actions").child(spacer()).children(buttons);
+        let row = row.group("tree-actions").children(buttons);
         bar.close(row, cx)
     }
 

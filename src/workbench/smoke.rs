@@ -371,6 +371,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = extension_shells_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_FILE_MARKS_PROBE").is_some() {
+        let launch = file_marks_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EXTENSION_TREES_PROBE").is_some() {
         let launch = extension_trees_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2545,6 +2549,8 @@ mod file_dialogs_probe;
 mod file_edits;
 #[path = "smoke/file_list.rs"]
 mod file_list_probe;
+#[path = "smoke/file_marks.rs"]
+mod file_marks_probe;
 #[path = "smoke/find.rs"]
 mod find_probe;
 #[path = "smoke/fonts.rs"]
@@ -3610,6 +3616,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_SHELLS_PROBE").is_some() {
         extension_shells_probe::exercise(&view, cx, draw, &root).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_FILE_MARKS_PROBE").is_some() {
+        file_marks_probe::exercise(handle, &view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_TREES_PROBE").is_some() {

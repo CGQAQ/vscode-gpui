@@ -150,6 +150,9 @@ pub struct FileDecoration {
     pub badge: Option<String>,
     pub tooltip: Option<String>,
     pub color: Option<String>,
+    /// Something in the folder stands out.
+    #[serde(default)]
+    pub inside: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1225,7 +1228,8 @@ pub struct TreeActions {
 #[derive(Debug, Deserialize)]
 pub struct TreeRow {
     pub menu: usize,
-    pub resource: bool,
+    /// The path or the address of what the row stands for.
+    pub resource: Option<PathBuf>,
     pub handle: String,
     pub label: String,
     /// Parts of the label that stand out, in UTF-16 units.
@@ -1825,6 +1829,8 @@ pub struct TimelineItem {
     /// It is a version of a file that can be opened.
     #[serde(default)]
     pub comparable: bool,
+    /// The path or the address of what the row stands for.
+    pub resource: Option<PathBuf>,
 }
 
 /// What a row of an extension stands for.

@@ -31,9 +31,11 @@ fn commit(root: &Path, message: &str) -> String {
     run(root, &["rev-parse", "HEAD"])
 }
 
-/// A file that is in no commit yet.
+/// A file that is in no commit yet. Its folder comes with it.
 pub(in crate::workbench) fn put(root: &Path, file: &str, text: &str) {
-    fs::write(root.join(file), text).unwrap();
+    let path = root.join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
 }
 
 pub(in crate::workbench) fn write(root: &Path, value: &str) -> String {

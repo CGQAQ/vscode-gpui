@@ -5,6 +5,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { TimelineTriggerKind } from 'vs/workbench/contrib/timeline/common/timeline.js';
 import { timelineMenus } from './timeline-menus.mjs';
 import { codicon } from './extensions.mjs';
+import { keyOf } from './texts.mjs';
 
 export const timelineCommands = new Set(['timeline.focus', 'files.openTimeline', 'timeline.refresh',
   'timeline.toggleFollowActiveEditor', 'timeline.showWorkspaceTimeline']);
@@ -82,7 +83,7 @@ export function createTimeline({ ext, send, activate, execute, read, dispatch, l
         const icon = item.themeIcon && codicon('$(' + item.themeIcon.id + ')');
         const resource = item.resourceUri && URI.revive(item.resourceUri);
         const data = { key, label: title, description, tooltip, timestamp: item.timestamp, action,
-          comparable: !!resource, ...icon };
+          comparable: !!resource, resource: resource && keyOf(resource), ...icon };
         state.entries.set(item.handle, { command, data, state, handle: item.handle, source: id,
           contextValue: item.contextValue, resource });
       }

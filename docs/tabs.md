@@ -136,7 +136,7 @@ Right-click the empty part of the tab bar to show several tabs, one or none, and
 | `workbench.editor.tabActionReserveSpace` | With `false`, tabs that aren't active have no empty room for the close button. It appears on top of the name when you point at the tab. |
 | `workbench.editor.titleScrollbarVisibility` | The thin scroll bar below tabs and breadcrumbs appears while you point at them. `visible` always shows it when something is out of view, and `hidden` never does. |
 | `workbench.editor.titleScrollbarSizing` | `large` makes these scroll bars easier to grab. |
-| `workbench.editor.decorations.badges` and `decorations.colors` | Show or hide the letters and the colors for changes and problems. |
+| `workbench.editor.decorations.badges` and `decorations.colors` | Show or hide the letters and the colors for changes, problems and marks of extensions. |
 | `workbench.editor.alwaysShowEditorActions` | Shows the buttons beside the tabs of every group. Otherwise only the group with the keyboard has them, and the others have just **…**. |
 | `workbench.editor.doubleClickTabToToggleEditorGroupSizes` | Double-clicking a tab enlarges its group with `expand`, fills the editor area with `maximize`, or does nothing with `off`. |
 

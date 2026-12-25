@@ -140,7 +140,7 @@ Extensions get the results of the Search view as text with `search.action.getSea
 | `search.showLineNumbers` | Show the line of each match |
 | `search.useReplacePreview` | Set to `false` to replace and open matches without a comparison |
 | `search.actionsPosition` | Place the buttons of a row behind its text in a wide view |
-| `search.decorations.colors`, `search.decorations.badges` | Show the Git status of files in the results |
+| `search.decorations.colors`, `search.decorations.badges` | Show the colors and the letters of files in the results, for changes, problems and marks of extensions |
 | `search.seedWithNearestWord` | Search for the word at the cursor when nothing is selected |
 | `search.seedOnFocus` | Use the selected text whenever the view opens |
 | `search.ripgrep.maxThreads` | Limit the threads that read files. Zero chooses a number |

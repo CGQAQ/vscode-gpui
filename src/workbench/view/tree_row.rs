@@ -117,7 +117,8 @@ impl Workbench {
         let mut rows = tree.rows.iter();
         Marks {
             cursor: tree.at().filter(|_| self.focused_tree(w) == Some(ix)),
-            file: several && rows.any(|row| row.resource && tree.selection.contains(&row.handle)),
+            file: several
+                && rows.any(|row| row.resource.is_some() && tree.selection.contains(&row.handle)),
         }
     }
 
@@ -173,12 +174,21 @@ impl Workbench {
             .when_some(item.description.clone(), |s, text| {
                 s.child(beside(text, cx))
             })
+            .child(spacer())
+            .when_some(item.resource.as_ref(), |s, path| {
+                let held = selected && marks.cursor.is_some();
+                self.mark_file(s, path, (In::Explorer, held), cx)
+            })
             .map(|s| {
                 if item.asks {
                     let ask = json!({"of":"tree","id":tree.id,"handle":item.handle});
                     return self.asked_tip(s, (list, row), ask, cx);
                 }
                 let text = item.tooltip.clone().unwrap_or_else(|| item.label.clone());
+                let text = match &item.resource {
+                    Some(path) => self.tip_with_marks(text, path),
+                    None => text,
+                };
                 self.tip(s, (list, row), text, cx)
             })
             .map(|s| self.tree_row_actions(s, tree, row, cx))

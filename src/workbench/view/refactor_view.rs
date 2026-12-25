@@ -338,6 +338,7 @@ impl Workbench {
         };
         let path = file.place.path.clone().unwrap_or_default();
         let place = folder.as_deref().unwrap_or_default();
+        let line = self.mark_file(line, &path, (In::Preview, false), cx);
         let line = line
             .says(roles::words([&*title, details, place]))
             .child(self.file_icons.file(&path, document::language(&path), cx))

@@ -80,7 +80,7 @@ impl Workbench {
             }
             Key::Folder(_, path) => {
                 let line = self.folder_line((line, ix), path, found, cx);
-                if self.scm.active.is_none() {
+                let line = if self.scm.active.is_none() {
                     let shown = self.shows_actions(Some(&key));
                     let line = line.group("change").child(spacer());
                     let own = self.row_bar(toolbars::rows::FOLDER, cx);
@@ -93,8 +93,9 @@ impl Workbench {
                     let shown = self.shows_actions(Some(&key));
                     self.scm_actions_in(line.child(spacer()), *target, Some(path), shown, cx)
                 } else {
-                    line
-                }
+                    line.child(spacer())
+                };
+                self.mark_file(line, path, (In::Changes, false), cx)
             }
             Key::File(..) => match (target.as_mut(), provided) {
                 (Some(target), Some(group)) => {
@@ -208,7 +209,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let open = row.open == Some(true);
-        let tip = path.to_string_lossy().into_owned();
+        let tip = self.path_tip(path);
         let line = line
             .says(row.names.clone())
             .pl(px(4. + self.indent_of(row.depth)))
@@ -259,6 +260,9 @@ impl Workbench {
                     .when(!tree, |s| s.child(resource.folder.clone())),
             )
             .map(|s| self.scm_row_actions(s, target, self.shows_actions(Some(key)), cx))
-            .children(look)
+            .map(|s| match look {
+                Some(look) => s.child(look),
+                None => self.mark_file(s, path, (In::Provided, false), cx),
+            })
     }
 }

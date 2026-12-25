@@ -30,7 +30,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 pub(in crate::workbench) use blame::Blame;
 pub(in crate::workbench) use foresee::Move;
-pub(in crate::workbench) use status::{Reading, ignores};
+pub(in crate::workbench) use status::{Reading, ignored, ignores};
 use std::{
     collections::BTreeSet,
     ffi::OsString,

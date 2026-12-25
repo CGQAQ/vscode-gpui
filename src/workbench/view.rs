@@ -29,6 +29,7 @@ mod explorer_row;
 mod extension;
 pub(super) mod far_tabs;
 mod file_drop;
+mod file_marks;
 mod find_row;
 pub(super) mod find_widget;
 mod gallery;
@@ -141,6 +142,7 @@ use crate::workbench::empty_view::Item;
 use crate::workbench::locale::{Input, Tooltip, text_menu};
 use arrangement::ActivityBar;
 use browsers::OPEN_FILE;
+use file_marks::In;
 use gpui::{
     Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, NavigationDirection, Role,
     Stateful, WindowControlArea, div, px, relative, rgb, uniform_list,
@@ -940,69 +942,6 @@ impl Workbench {
             .child(self.dress(list_commands::List::Tree(ix), rows, cx))
     }
 
-    fn decorate_file_row(
-        &self,
-        mut row: Stateful<Div>,
-        path: &Path,
-        place: &str,
-        cx: &Context<Self>,
-    ) -> Stateful<Div> {
-        let item = self.file_decorations.entries.get(path);
-        let mark = self.problem_mark(path);
-        if item.is_none() && mark.is_none() {
-            return row;
-        }
-        let palette = theme::palette(cx);
-        let surface = match place {
-            "workbench.editor" => palette.tab,
-            _ => palette.sidebar,
-        };
-        let [badges, colors] =
-            ["badges", "colors"].map(|kind| format!("{place}.decorations.{kind}"));
-        if self.settings.at(Some(path), &colors, "") != false
-            && let Some(color) = (mark.and_then(|mark| mark.color(surface, cx))).or_else(|| {
-                let id = item?.color.as_deref()?;
-                theme::named_color(cx, id, surface)
-            })
-        {
-            row = row.text_color(rgb(color));
-        }
-        if self.settings.at(Some(path), &badges, "") == false {
-            return row;
-        }
-        let own = item.and_then(|item| item.badge.clone());
-        let number = mark.and_then(problems::Mark::badge);
-        let all: Vec<_> = number.into_iter().chain(own).collect();
-        if !all.is_empty() {
-            row = row.child(
-                div()
-                    .flex_shrink_0()
-                    .max_w(px(58.))
-                    .truncate()
-                    .text_size(px(11.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(all.join(", ")),
-            );
-        } else if mark.is_some() {
-            let color = mark.and_then(|mark| mark.color(surface, cx));
-            let color = color.unwrap_or(palette.dim);
-            let dot = self
-                .product_icons
-                .get("circle-filled", icons::CIRCLE_FILLED);
-            row = row.child(div().opacity(0.4).child(icon(dot, 14., color)));
-        }
-        row
-    }
-
-    /// The path of a file, and what a decoration says about it.
-    fn path_tip(&self, path: &Path) -> String {
-        let more = self.file_decorations.entries.get(path);
-        let problems = self.problem_mark(path).map(problems::Mark::words);
-        let more = more.and_then(|item| item.tooltip.clone());
-        let parts = [Some(crate::remote::label(path)), problems, more];
-        parts.into_iter().flatten().collect::<Vec<_>>().join(" • ")
-    }
-
     /// Explorer: the files, with the other views around them.
     fn tree(&self, cx: &mut Context<Self>) -> Div {
         let files = if self.workspace.project.is_empty() {
@@ -1109,7 +1048,7 @@ impl Workbench {
                     .when(!self.workspace.project.multi(), |s| {
                         let root = &self.workspace.root;
                         let tip = self.path_tip(root);
-                        self.decorate_file_row(s, root, "explorer", cx)
+                        self.mark_file(s, root, (In::Explorer, false), cx)
                             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                             .tooltip_show_delay(tip_delay::delay())
                     })
@@ -2656,8 +2595,7 @@ impl Render for Workbench {
         self.sync_notices(window, cx);
         self.focused = window.focused(cx);
         self.behind = !window.is_window_active();
-        let size = window.viewport_size();
-        self.sync_file_decorations(f32::from(size.height));
+        self.sync_file_decorations(window, cx);
         self.clamp_parts(window);
         self.sync_customize(window);
         self.sync_secondary(window, cx);

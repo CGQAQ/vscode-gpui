@@ -6,7 +6,9 @@ Shortcuts are for Windows unless noted. The settings below are also in Settings.
 
 A folder that contains only one other folder shares its row, for example `java\com\acme`. Click a part of the row to choose that folder, or use the left and right arrow keys. Set `explorer.compactFolders` to `false` to give every folder its own row.
 
-Changed files have a color and a letter from source control, and extensions can add their own. Set `explorer.decorations.colors` or `explorer.decorations.badges` to `false` to hide either.
+Changed files have a color and a letter from source control, and extensions can add their own. A folder with such files has the color of the first one, and a dot. Names that Git ignores are gray. Rest the mouse on a name to see what the marks mean.
+
+You see the same marks in Open Editors, breadcrumbs and views of extensions, on [tabs](tabs.md), in the results of a [search](search.md) and in Source Control. Set `explorer.decorations.colors` or `explorer.decorations.badges` to `false` to hide either in the Explorer and in these views. Tabs and Search have settings of their own.
 
 `explorer.sortOrder` decides what comes first:
 

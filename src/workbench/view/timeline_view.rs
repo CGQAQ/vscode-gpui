@@ -279,6 +279,13 @@ impl Workbench {
                         .child(detail.clone()),
                 )
             })
+            .map(|s| match entry {
+                Row::Provider(host::TimelineItem {
+                    resource: Some(path),
+                    ..
+                }) => self.mark_file(s, path, (In::Explorer, at), cx),
+                _ => s,
+            })
             .child(
                 div()
                     .flex_shrink_0()

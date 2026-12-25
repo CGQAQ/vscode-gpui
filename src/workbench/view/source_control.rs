@@ -298,6 +298,7 @@ impl Workbench {
         let opens = self.git_setting_on("showInlineOpenFileAction");
         let bar = &self.row_bar(toolbars::rows::RESOURCE, cx);
         let tip = group.map_or_else(|| self.change_tip(change), |g| g.detail());
+        let tip = self.tip_with_marks(tip, path);
         let title = group.map_or_else(|| name(path), |g| g.label(self.git_root()));
         line.says(roles::words([&*title, &dir, changes::word(change)]))
             .group("change")
@@ -351,6 +352,7 @@ impl Workbench {
                 false => self.act_buttons(s, bar, (ix, key), shown, cx),
             })
             .children(self.added_buttons(bar, (ix, key), shown, cx))
+            .map(|s| self.mark_file(s, path, (In::Changes, false), cx))
             .child(
                 label(status)
                     .flex_shrink_0()

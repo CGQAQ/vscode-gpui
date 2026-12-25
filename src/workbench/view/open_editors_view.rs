@@ -217,7 +217,8 @@ impl Workbench {
                     .and_then(Path::parent)
                     .map(|folder| self.workspace.project.label(folder))
                     .filter(|folder| !folder.is_empty());
-                let tip = tab.path().map(|path| self.path_tip(path));
+                let tip = tab.marked().map(|path| self.path_tip(&path));
+                let held = selected && self.has_keyboard(&self.open_editors.focus);
                 let slot = self
                     .groups
                     .indices(group)
@@ -241,8 +242,8 @@ impl Workbench {
                             .text_color(rgb(colors.dim))
                             .children(folder),
                     )
-                    .when_some(tab.decoration_path(), |s, path| {
-                        self.decorate_file_row(s, path, "explorer", cx)
+                    .when_some(tab.marked(), |s, path| {
+                        self.mark_file(s, &path, (In::Explorer, held), cx)
                     })
                     .when_some(tip, |s, tip| self.tip(s, (List::Editors, index), tip, cx))
                     .on_mouse_up(

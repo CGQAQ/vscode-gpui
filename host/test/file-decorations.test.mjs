@@ -31,10 +31,11 @@ test('file badges, colors, propagation, provider merge, selective changes and di
   change('test.js', 'A');
   await snapshot(1, p.path, 'A');
   h.command('decoration.extra');
-  const combined = await snapshot(1, p.path, 'A, 2');
-  assert.equal(combined.get(p.path).tooltip, 'Review test.js • Another provider');
+  // The newest provider comes first.
+  const combined = await snapshot(1, p.path, '2, A');
+  assert.equal(combined.get(p.path).tooltip, 'Another provider • Review test.js');
   change('reset');
-  await snapshot(1, p.path, 'D, 2');
+  await snapshot(1, p.path, '2, D');
   h.command('decoration.stop');
   await snapshot(1, p.path, 'D');
   change('test.js', '');
@@ -60,6 +61,26 @@ test('collapsed folders can inherit reported children, and updates follow viewpo
   watch(2, [child]);
   change('src/item.ts', '');
   assert.equal((await snapshot(3, folder, undefined)).size, 0);
+  await h.stop();
+});
+
+test('things that are no files have marks, and a folder with some in it has only a dot', async t => {
+  const { h, p, change, watch, snapshot } = await setup(t);
+  const [shelf, book] = ['memo:/shelf', 'memo:/shelf/book?page%3D2'];
+  watch(1, [shelf, book, 'no address', p.path]);
+  await snapshot(1, p.path, 'D');
+  change(book, 'B');
+  const found = await snapshot(1, book, 'B');
+  assert.equal(found.get(book).inside, undefined);
+  assert.deepEqual(found.get(shelf), {
+    path: shelf, badge: '●', color: 'editorWarning.foreground', tooltip: 'Contains emphasized items', inside: true,
+  });
+  change(shelf, 'S');
+  await new Promise(resolve => setTimeout(resolve, 100));
+  watch(2, [shelf]);
+  assert.equal((await snapshot(2, shelf, '●')).size, 1);
+  change(book, '');
+  assert.equal((await snapshot(2, shelf, 'S')).get(shelf).tooltip, 'Review memo:/shelf');
   await h.stop();
 });
 

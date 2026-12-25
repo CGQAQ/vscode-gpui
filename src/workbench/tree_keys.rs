@@ -225,7 +225,7 @@ mod tests {
         let rows: Vec<_> = (rows.iter())
             .map(|(name, depth, open)| {
                 json!({
-                    "menu":0, "resource":false, "handle":name, "label":name, "depth":depth,
+                    "menu":0, "handle":name, "label":name, "depth":depth,
                     "branch":open.is_some(), "expanded":*open == Some(true),
                 })
             })
