@@ -1,18 +1,10 @@
 //! What is staged or changed but in no commit yet, and what the menu of a
 //! row of Git does.
 use super::{compare::Version, *};
-use crate::workbench::{locale::say, menus::items::Row as Entry};
 use gpui::ClipboardItem;
 use source_control::Change;
 
-pub(in crate::workbench) const COMMANDS: [(&str, &str); 6] = [
-    ("git.timeline.openDiff", "Open Changes"),
-    ("git.timeline.viewCommit", "Open Commit"),
-    ("git.timeline.compareWithSelected", "Compare with Selected"),
-    ("git.timeline.selectForCompare", "Select for Compare"),
-    ("git.timeline.copyCommitId", "Copy Commit Hash"),
-    ("git.timeline.copyCommitMessage", "Copy Commit Message"),
-];
+pub(in crate::workbench) const VIEW: &str = "git.timeline.viewCommit";
 
 /// A change of the file that is in no commit yet.
 #[derive(Clone, PartialEq)]
@@ -37,6 +29,12 @@ pub(in crate::workbench) struct GitRow {
     id: &'static str,
     version: u64,
     index: usize,
+}
+
+impl GitRow {
+    pub fn new(id: &'static str, version: u64, index: usize) -> Self {
+        Self { id, version, index }
+    }
 }
 
 fn now() -> i64 {
@@ -68,44 +66,21 @@ impl Timeline {
     }
 
     /// Whether the menu of a row can compare it with an earlier choice.
-    fn compares_with_chosen(&self) -> bool {
+    pub(in crate::workbench) fn compares_with_chosen(&self) -> bool {
         let chosen = self.chosen.as_ref();
         chosen.is_some_and(|(path, _)| self.path() == Some(path))
     }
 
-    /// What the menu of a commit has, or of changes that are in none yet, in
-    /// the groups of the Git extension. All files of the commit can only show
-    /// if its repository is open.
-    pub(in crate::workbench) fn git_rows(&self, index: usize, opens: bool) -> Vec<Entry> {
-        let is_commit = match self.rows.get(index) {
-            Some(Row::Commit(_)) => true,
-            Some(Row::Open(_)) => false,
-            _ => return vec![],
-        };
-        if self.selection.many() && self.selection.contains(index) {
-            return vec![];
+    /// What VS Code calls a row, for the conditions of its menu.
+    pub(in crate::workbench) fn kind(&self, row: &Row) -> &'static str {
+        match row {
+            Row::Commit(_) if self.path().is_none() => "git:workspace:commit",
+            Row::Commit(_) => "git:file:commit",
+            Row::Open(open) if open.change.staged => "git:file:index",
+            Row::Open(_) => "git:file:working",
+            Row::Local(_) => "localHistory:item",
+            Row::Provider(_) => "",
         }
-        let entries = COMMANDS.into_iter().filter_map(|(id, title)| {
-            let (place, fits) = match id {
-                "git.timeline.openDiff" => (("1_actions", 1.), true),
-                "git.timeline.viewCommit" => (("1_actions", 2.), is_commit && opens),
-                "git.timeline.compareWithSelected" => {
-                    (("3_compare", 1.), self.compares_with_chosen())
-                }
-                "git.timeline.selectForCompare" => (("3_compare", 2.), true),
-                "git.timeline.copyCommitId" => (("5_copy", 1.), is_commit),
-                _ => (("5_copy", 2.), is_commit),
-            };
-            let version = self.version;
-            fits.then(|| Entry {
-                place,
-                title: say(title).into(),
-                action: Box::new(GitRow { id, version, index }),
-                enabled: true,
-                checked: false,
-            })
-        });
-        entries.collect()
     }
 }
 
@@ -202,7 +177,7 @@ impl Workbench {
                 let version = state.version;
                 self.open_timeline_item(version, index, w, cx);
             }
-            ("git.timeline.viewCommit", Row::Commit(_)) => {
+            (VIEW, Row::Commit(_)) => {
                 if let Some(commit) = self.timeline_commit(index) {
                     self.open_commit(commit, w, cx);
                 }
@@ -236,15 +211,7 @@ mod tests {
 
     #[test]
     fn a_menu_belongs_to_the_rows_that_were_there() {
-        let row = |version| GitRow {
-            id: COMMANDS[0].0,
-            version,
-            index: 1,
-        };
+        let row = |version| GitRow::new(VIEW, version, 1);
         assert!(row(1) == row(1) && row(1) != row(2));
-        // Two titles would be the same entry for somebody who reads them.
-        let titles: std::collections::BTreeSet<_> =
-            COMMANDS.iter().map(|(_, title)| title).collect();
-        assert_eq!(titles.len(), COMMANDS.len());
     }
 }

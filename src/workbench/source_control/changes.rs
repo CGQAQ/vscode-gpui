@@ -974,30 +974,6 @@ impl Workbench {
         let messages = self.changes.messages.entry(place).or_default();
         messages.replaced(before, after);
     }
-
-    pub(in crate::workbench) fn view_and_sort(&self) -> NativeMenu {
-        let look = self.change_look();
-        let tree = look.mode == Mode::Tree;
-        let sort = |menu: NativeMenu, title: &'static str, sort, id| {
-            if tree {
-                menu.menu_with_disabled(title, true, Box::new(Cmd(id)))
-            } else {
-                menu.menu_with_check(title, look.sort == sort, Box::new(Cmd(id)))
-            }
-        };
-        let mut menu = NativeMenu::new();
-        if self.all_repositories().len() > 1 {
-            let order = self.sort_repositories(NativeMenu::new());
-            menu = menu.submenu("Repositories", order).separator();
-        }
-        let menu = menu
-            .menu_with_check("View as List", !tree, Box::new(Cmd(LIST)))
-            .menu_with_check("View as Tree", tree, Box::new(Cmd(TREE)))
-            .separator();
-        let menu = sort(menu, "Sort Changes by Name", Sort::Name, BY_NAME);
-        let menu = sort(menu, "Sort Changes by Path", Sort::Path, BY_PATH);
-        sort(menu, "Sort Changes by Status", Sort::Status, BY_STATUS)
-    }
 }
 
 #[cfg(test)]

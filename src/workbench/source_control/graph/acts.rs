@@ -1,7 +1,10 @@
 //! What can be done with a commit of the graph, and with its names.
 use super::*;
-use crate::workbench::locale::NativeMenu;
 use flow::{Flow, Step, Stop};
+use menus::{
+    items::{Facts, Row},
+    rows::{RowMenu, commands_in},
+};
 use ref_changes::End;
 
 const CHECKOUT: &str = "git.graph.checkout";
@@ -51,6 +54,16 @@ fn fits(id: &str, kind: RefKind) -> bool {
     }
 }
 
+/// The group of a name in a menu.
+pub(in crate::workbench) fn category(kind: RefKind) -> &'static str {
+    match kind {
+        RefKind::Branch => "branches",
+        RefKind::Remote => "remote branches",
+        RefKind::Tag => "tags",
+        RefKind::Commit => "",
+    }
+}
+
 #[cfg(feature = "smoke")]
 impl OnCommit {
     pub fn new(id: &'static str, commit: &str) -> Self {
@@ -63,55 +76,43 @@ impl OnCommit {
 }
 
 impl Workbench {
-    pub(in crate::workbench) fn graph_menu(&self, node: &Node) -> NativeMenu {
-        let menu = NativeMenu::new().menu("Open Changes", Box::new(Cmd(VIEW)));
-        if !node.real() {
-            return menu;
-        }
-        let on = |id, name: Option<&Ref>| {
+    /// The menu of a commit, with a menu for the names that each command can
+    /// be about.
+    pub(in crate::workbench) fn graph_menu(&self, node: &Node) -> RowMenu {
+        let commit = node.commit.id.clone();
+        let on = move |id, name: Option<&Ref>| -> Box<dyn gpui::Action> {
             Box::new(OnCommit {
                 id,
-                commit: node.commit.id.clone(),
+                commit: commit.clone(),
                 name: name.map(|name| name.id.clone()),
             })
         };
-        let names = |menu: NativeMenu, title: &'static str, id| {
+        let act = on.clone();
+        let mut menu = RowMenu::new("SCMHistoryItemContext").act(move |id| {
+            Some(match id {
+                VIEW | COPY_ID | COPY_MESSAGE => Box::new(Cmd(id)),
+                _ => act(id, None),
+            })
+        });
+        for (id, entry) in commands_in("SCMHistoryItemRefContext") {
             let names = node.names.iter().map(|(name, _)| name);
-            let mut names = names.filter(|name| fits(id, name.kind)).peekable();
-            if names.peek().is_none() {
-                return menu;
-            }
-            let list = names.fold(NativeMenu::new(), |list, name| {
-                list.name(name.name.clone(), on(id, Some(name)))
+            let names = names.filter(|name| {
+                let facts = [
+                    ("scmProvider", "git".into()),
+                    ("scmHistoryItemRef", name.id.clone().into()),
+                ];
+                entry.is_shown(&Facts::default().with(facts))
             });
-            menu.submenu(title, list)
-        };
-        let refs = self.graph.refs();
-        let menu = names(menu.separator(), "Checkout", CHECKOUT)
-            .menu("Checkout (Detached)", on(DETACH, None))
-            .separator()
-            .menu("Create Branch...", on(BRANCH, None));
-        let menu = names(menu, "Delete Branch", DELETE_BRANCH)
-            .separator()
-            .menu("Create Tag...", on(TAG, None));
-        names(menu, "Delete Tag", DELETE_TAG)
-            .separator()
-            .menu("Cherry Pick", on(PICK, None))
-            .separator()
-            .menu_with_disabled(
-                "Compare with Remote",
-                refs.remote.is_none(),
-                on(WITH_REMOTE, None),
-            )
-            .menu_with_disabled(
-                "Compare with Merge Base",
-                refs.base.is_none(),
-                on(WITH_BASE, None),
-            )
-            .menu("Compare with...", on(WITH_REF, None))
-            .separator()
-            .menu("Copy Commit ID", Box::new(Cmd(COPY_ID)))
-            .menu("Copy Commit Message", Box::new(Cmd(COPY_MESSAGE)))
+            let rows = names.map(|name| Row {
+                place: (category(name.kind), 0.),
+                title: name.name.clone().into(),
+                action: on(id, Some(name)),
+                enabled: true,
+                checked: false,
+            });
+            menu = menu.submenu((entry.group, entry.order), entry.title, rows);
+        }
+        menu
     }
 
     pub(in crate::workbench) fn run_on_commit(

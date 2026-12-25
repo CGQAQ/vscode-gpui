@@ -23,6 +23,8 @@ struct Bar {
     ids: Vec<SharedString>,
     /// The one that Tab goes to: the first, or the one that was used last.
     stop: Option<SharedString>,
+    /// The one that was used last. It can be off or away for a moment.
+    used: Option<SharedString>,
     /// The list, if these are the buttons of a row, and what names the row.
     list: Option<FocusHandle>,
     row: String,
@@ -31,6 +33,11 @@ struct Bar {
 }
 
 impl Bar {
+    /// Whether the button that was used last is there again.
+    fn returns(&self) -> bool {
+        self.stop != self.used && self.used.as_ref().is_some_and(|id| self.ids.contains(id))
+    }
+
     fn next(&self, at: usize, key: &str) -> Option<usize> {
         let last = self.ids.len().checked_sub(1).filter(|last| *last > 0)?;
         Some(match key {
@@ -97,6 +104,9 @@ impl Bars {
         let mut all = self.all.borrow_mut();
         let bar = all.entry(name.clone()).or_default();
         bar.stop.take_if(|stop| !bar.ids.contains(stop));
+        if bar.returns() {
+            bar.stop = bar.used.clone();
+        }
         bar.ids.clear();
         (bar.list, bar.row) = (list, row);
         self.turns.set(self.turns.get() + 1);
@@ -109,7 +119,8 @@ impl Bars {
         let name = self.drawn.borrow_mut().pop();
         let all = self.all.borrow();
         let bar = name.and_then(|name| all.get(&name));
-        if bar.is_some_and(|bar| bar.stop.as_ref().is_some_and(|at| !bar.ids.contains(at))) {
+        let is_gone = |bar: &Bar| bar.stop.as_ref().is_some_and(|at| !bar.ids.contains(at));
+        if bar.is_some_and(|bar| is_gone(bar) || bar.returns()) {
             self.gone.set(true);
         }
     }
@@ -190,6 +201,7 @@ impl Bars {
         let at = bar.ids.iter().position(|one| one == id)?;
         let next = bar.ids[bar.next(at, key)?].clone();
         bar.stop = Some(next.clone());
+        bar.used = bar.stop.clone();
         Some(next)
     }
 }

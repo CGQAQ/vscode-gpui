@@ -2,7 +2,7 @@
 // `>` with a menu, alone or after the menu that has it, or the beginning of
 // several commands with a *.
 export const menuReasons = [
-  { why: 'Only extensions have entries in these menus. They appear with the first one.', names: ['>EditorContextShare', '>EditorContextCopy', '>EditorTitleContextShare', '>ExplorerContextShare', '>EditorTitleRun'] },
+  { why: 'Only extensions have entries in these menus. They appear with the first one.', names: ['>EditorContextShare', '>EditorContextCopy', '>EditorTitleContextShare', '>ExplorerContextShare', '>EditorTitleRun', '>SCMResourceContextShare'] },
   { why: 'The page has buttons for this, so it is not in the menu of the title.', names: [
     'EditorTitle workbench.action.closeActiveEditor', 'EditorTitle workbench.action.unpinEditor', 'EditorTitle workbench.action.splitEditor', 'EditorTitle workbench.action.lockEditorGroup',
     'EditorTitle workbench.action.unlockEditorGroup', 'EditorTitle workbench.action.createTerminalEditorSameGroup', 'EditorTitle workbench.action.toggleMaximizeEditorGroup',
@@ -16,6 +16,7 @@ export const menuReasons = [
   { why: 'All ports of the app are on this computer, so none can be public.', names: ['>TunnelPrivacy'] },
   { why: 'A button of its own opens the list of sources.', names: ['>TimelineFilterSubMenu'] },
   { why: 'It belongs to the web page that a window of VS Code is.', names: ['workbench.action.toggleDevTools'] },
+  { why: 'The symbols in it come from an extension with an unfinished API.', names: ['workbench.scm.action.toggleShowStructuralDiff'] },
   { why: 'It opens the chat.', names: ['workbench.action.askVScode'] },
   { why: 'Only the releases of VS Code know the addresses, so the comparison does not see them.', names: [
     'update.showCurrentReleaseNotes', 'workbench.action.keybindingsReference', 'workbench.action.openDocumentationUrl', 'workbench.action.openRequestFeatureUrl', 'workbench.action.openTipsAndTricksUrl',

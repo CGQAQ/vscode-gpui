@@ -1,29 +1,14 @@
-//! The message for a commit with its button, and the buttons and menus that
-//! stage, unstage and discard.
+//! The message for a commit with its button.
 use super::*;
 use crate::workbench::source_control::{
     commits::{self, After},
-    elsewhere, files, groups,
     protection::Guard,
-    several,
-    staging::{self, Act},
     syncing::Next,
 };
 
-use toolbars::{Bar, rows};
-
-const DISCARD: char = '\u{eae2}';
 const CLOUD_UPLOAD: char = '\u{eac3}';
 const LOCK: char = '\u{ea75}';
 const SYNC: char = '\u{ea77}';
-
-fn glyph(act: Act) -> &'static [u8] {
-    match act {
-        Act::Stage => icons::ADD,
-        Act::Unstage => icons::DASH,
-        Act::Discard => icons::drawn(DISCARD),
-    }
-}
 
 /// A part of the button below the message.
 fn part(id: &'static str, spoken: &str, enabled: bool, cx: &gpui::App) -> Stateful<Div> {
@@ -221,110 +206,6 @@ impl Workbench {
             })
     }
 
-    pub(super) fn commit_menu(&self) -> NativeMenu {
-        let add = |menu: NativeMenu, all: &[(&'static str, &'static str)]| {
-            all.iter().fold(menu, |menu, (id, title)| {
-                menu.menu(*title, Box::new(Cmd(id)))
-            })
-        };
-        let menu = add(
-            NativeMenu::new(),
-            &[
-                ("git.commit", "Commit"),
-                ("git.commitStaged", "Commit Staged"),
-                ("git.commitAll", "Commit All"),
-                ("git.undoCommit", "Undo Last Commit"),
-            ],
-        );
-        let mut menu = add(
-            menu.separator(),
-            &[
-                ("git.commitAmend", "Commit (Amend)"),
-                ("git.commitStagedAmend", "Commit Staged (Amend)"),
-                ("git.commitAllAmend", "Commit All (Amend)"),
-            ],
-        );
-        menu = add(
-            menu.separator(),
-            &[
-                ("git.commitSigned", "Commit (Signed Off)"),
-                ("git.commitStagedSigned", "Commit Staged (Signed Off)"),
-                ("git.commitAllSigned", "Commit All (Signed Off)"),
-            ],
-        );
-        if self.git_setting_on("allowNoVerifyCommit") {
-            menu = add(
-                menu.separator(),
-                &[
-                    ("git.commitNoVerify", "Commit (No Verify)"),
-                    ("git.commitStagedNoVerify", "Commit Staged (No Verify)"),
-                    ("git.commitAllNoVerify", "Commit All (No Verify)"),
-                ],
-            );
-        }
-        menu
-    }
-
-    pub(super) fn all_changes_menu(&self) -> NativeMenu {
-        NativeMenu::new()
-            .menu("Stage All Changes", Box::new(Cmd("git.stageAll")))
-            .menu("Unstage All Changes", Box::new(Cmd("git.unstageAll")))
-            .menu("Discard All Changes", Box::new(Cmd("git.cleanAll")))
-    }
-
-    fn act_button(
-        &self,
-        id: (&'static str, usize),
-        title: &'static str,
-        act: Act,
-        shown: bool,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let colors = theme::palette(cx);
-        let busy = self.git_update.is_some() || self.git_commit.running;
-        tool_button(id, title, cx)
-            .size(px(20.))
-            .when(!shown, |s| {
-                s.invisible().group_hover("change", |s| s.visible())
-            })
-            .child(icon(
-                glyph(act),
-                16.,
-                if busy { colors.dim } else { colors.text },
-            ))
-    }
-
-    /// The buttons of a file, or of a folder with all files in it.
-    pub(super) fn act_buttons(
-        &self,
-        line: Stateful<Div>,
-        bar: &Bar,
-        (ix, key): (usize, &Key),
-        shown: bool,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let (Key::Folder(group, path) | Key::File(group, path)) = key else {
-            return line;
-        };
-        let acts = staging::acts_on(*group).iter();
-        line.children(acts.filter_map(|act| {
-            let (group, path, act) = (*group, path.clone(), *act);
-            let name = match act {
-                Act::Discard => "discard",
-                _ => "index",
-            };
-            let button = self
-                .act_button((name, ix), act.title(), act, shown, cx)
-                .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
-                    cx.stop_propagation();
-                    let changes = app.changes_below(group, &path);
-                    app.act_on_changes(act, changes, w, cx);
-                }));
-            let run = Some(Box::new(Cmd(act.row_command())) as Box<dyn gpui::Action>);
-            self.on_row(bar, name, (act.command(), act.title()), run, button, cx)
-        }))
-    }
-
     /// Both sides have renamed the file, so staging it would not be enough.
     pub(super) fn rename_button(
         &self,
@@ -345,86 +226,5 @@ impl Workbench {
                 app.compare_change(change.clone(), true, w, cx);
             }));
         self.in_row("index", button, cx)
-    }
-
-    pub(super) fn group_buttons(
-        &self,
-        line: Stateful<Div>,
-        (ix, group): (usize, usize),
-        shown: bool,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let bar = &self.row_bar(rows::GROUP, cx);
-        let run = |id| Some(Box::new(Cmd(id)) as Box<dyn gpui::Action>);
-        let actions = self.group_actions(group).into_iter();
-        let view = several::command_of(group).and_then(|(id, title)| {
-            let button = self
-                .files_button((id, group), title, cx)
-                .when(!shown, |s| {
-                    s.invisible().group_hover("change", |s| s.visible())
-                })
-                .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
-                    cx.stop_propagation();
-                    app.git_command(id, w, cx);
-                }));
-            self.on_row(bar, id, (id, title), run(id), button, cx)
-        });
-        line.children(view)
-            .children(actions.filter_map(|(id, title, act)| {
-                let button = self.act_button((id, group), title, act, shown, cx);
-                let button = button.on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
-                    cx.stop_propagation();
-                    app.git_command(id, w, cx);
-                }));
-                self.on_row(bar, id, (id, title), run(id), button, cx)
-            }))
-            .children(self.added_buttons(bar, (ix, &Key::Group(group)), shown, cx))
-    }
-
-    pub(super) fn git_row_menu(&self, key: &Key) -> NativeMenu {
-        let menu = NativeMenu::new();
-        let group = key.group();
-        if let Key::Group(_) = key {
-            let menu = match several::command_of(group) {
-                Some((id, title)) => menu.menu(title, Box::new(Cmd(id))).separator(),
-                None => menu,
-            };
-            let actions = self.group_actions(group).into_iter();
-            return actions.fold(menu, |menu, (id, title, _)| {
-                menu.menu(title, Box::new(Cmd(id)))
-            });
-        }
-        let mut menu = menu;
-        if matches!(key, Key::File(..)) {
-            menu = menu
-                .menu("Open Changes", Box::new(Cmd(staging::ROW_CHANGES)))
-                .menu("Open File", Box::new(Cmd(staging::ROW_FILE)));
-            if group != groups::MERGE {
-                menu = menu.menu("Open File (HEAD)", Box::new(Cmd(files::ROW_HEAD)));
-            }
-            menu = menu.separator();
-        }
-        let acts = staging::acts_on(group).iter().rev();
-        let mut menu = acts.fold(menu, |menu, act| {
-            menu.menu(act.title(), Box::new(Cmd(act.row_command())))
-        });
-        if !matches!(group, groups::STAGED | groups::MERGE) {
-            menu = menu.menu("Add to .gitignore", Box::new(Cmd(files::ROW_IGNORE)));
-        }
-        if group != groups::UNTRACKED && matches!(key, Key::File(..)) {
-            menu = menu
-                .separator()
-                .menu(
-                    file_commands::REVEAL_TITLE,
-                    Box::new(Cmd(files::REVEAL_OUTSIDE)),
-                )
-                .menu("Reveal in Explorer View", Box::new(Cmd(files::REVEAL)));
-        }
-        if self.change_of_worktree().is_some() {
-            menu = menu
-                .separator()
-                .menu("Compare with Workspace", Box::new(Cmd(elsewhere::COMPARE)));
-        }
-        menu
     }
 }

@@ -1,10 +1,11 @@
 //! The menus and the buttons of rows in views. The table has the entries of
 //! the app, and those of extensions stand between them.
 use super::{
-    items::{Fact, Facts, Items, Row, Runs, TABLE},
+    items::{Entry, Fact, Facts, Items, Row, Runs, TABLE},
     spots::{MenuSpot, SpotCommand, split},
     *,
 };
+use crate::workspace::tree::loose_key;
 use std::rc::Rc;
 
 /// The group whose entries are buttons on the row.
@@ -40,15 +41,47 @@ pub(in crate::workbench) fn tools_in(menu: &str, group: &str, facts: &Facts) -> 
         Runs::Menu(_) => None,
     });
     let mut tools: Vec<_> = tools.collect();
-    tools.sort_by(|a, b| a.order.total_cmp(&b.order));
+    let title = |tool: &Tool| loose_key(&translated(tool.title));
+    tools.sort_by(|a, b| (a.order.total_cmp(&b.order)).then_with(|| title(a).cmp(&title(b))));
     tools
 }
+
+/// The button of a row that opens another menu, if it has one: this menu and
+/// the title.
+pub(in crate::workbench) fn opener(
+    menu: &str,
+    facts: &Facts,
+) -> Option<(&'static str, &'static str)> {
+    let mut entries = TABLE.get(menu).into_iter().flatten();
+    entries.find_map(|entry| match entry.runs {
+        Runs::Menu(name) if entry.group == BUTTONS && entry.is_shown(facts) => {
+            Some((name, entry.title))
+        }
+        _ => None,
+    })
+}
+
+/// The commands of a menu with their entries, for a place that makes a menu of
+/// each.
+pub(in crate::workbench) fn commands_in(
+    menu: &str,
+) -> impl Iterator<Item = (&'static str, &'static Entry)> {
+    let entries = TABLE.get(menu).into_iter().flatten();
+    entries.filter_map(|entry| match entry.runs {
+        Runs::Command(id) => Some((user::canonical(id), entry)),
+        Runs::Menu(_) => None,
+    })
+}
+
+/// The place of a menu that isn't in the table, its title and its entries.
+type Inner = ((&'static str, f64), &'static str, Vec<Row>);
 
 /// A menu of the table for one row.
 pub(in crate::workbench) struct RowMenu {
     name: &'static str,
     facts: Vec<Fact>,
     more: Vec<Row>,
+    inner: Vec<Inner>,
     /// Another title for one of the entries.
     title: Option<(&'static str, &'static str)>,
     act: Act,
@@ -61,6 +94,7 @@ impl RowMenu {
             name,
             facts: vec![],
             more: vec![],
+            inner: vec![],
             title: None,
             act: Rc::new(|id| Some(Box::new(Cmd(id)))),
         }
@@ -84,6 +118,20 @@ impl RowMenu {
     /// Entries that VS Code doesn't have.
     pub fn more(mut self, rows: impl IntoIterator<Item = Row>) -> Self {
         self.more.extend(rows);
+        self
+    }
+
+    /// A menu in the menu, if it has entries.
+    pub fn submenu(
+        mut self,
+        place: (&'static str, f64),
+        title: &'static str,
+        rows: impl IntoIterator<Item = Row>,
+    ) -> Self {
+        let rows: Vec<_> = rows.into_iter().collect();
+        if !rows.is_empty() {
+            self.inner.push((place, title, rows));
+        }
         self
     }
 
@@ -112,6 +160,9 @@ impl Workbench {
         facts.list(menu.name, menu.more);
         let mut items = Items::of(menu.name, &facts, &*menu.act);
         items.leave_out(BUTTONS);
+        for (place, title, rows) in menu.inner {
+            items.submenu(place, title, rows);
+        }
         if let Some((title, other)) = menu.title {
             items.rename(title, other);
         }
@@ -125,6 +176,34 @@ impl Workbench {
         w: &Window,
         cx: &App,
     ) -> NativeMenu {
+        self.items_and(menu, added, w, cx).build()
+    }
+
+    /// The same before it is built, for a place that leaves something out.
+    pub(in crate::workbench) fn items_with(
+        &self,
+        menu: RowMenu,
+        spot: Option<&MenuSpot>,
+        w: &Window,
+        cx: &App,
+    ) -> Items {
+        let added = spot.map(|spot| (spot, self.spot_entries(spot)));
+        self.items_and(menu, added, w, cx)
+    }
+
+    /// A menu whose conditions only ask for what it brings, and for settings.
+    pub(in crate::workbench) fn plain_menu(&self, menu: RowMenu) -> NativeMenu {
+        let facts = self.plain_facts().with(menu.facts);
+        Items::of(menu.name, &facts, &*menu.act).build()
+    }
+
+    fn items_and(
+        &self,
+        menu: RowMenu,
+        added: Option<(&MenuSpot, &[MenuEntry])>,
+        w: &Window,
+        cx: &App,
+    ) -> Items {
         let mut items = self.row_items(menu, w, cx);
         if let Some((spot, entries)) = added {
             let (_, entries) = split(spot.place, entries);
@@ -136,7 +215,7 @@ impl Workbench {
                 (item.title.clone(), Box::new(command))
             });
         }
-        items.build()
+        items
     }
 }
 

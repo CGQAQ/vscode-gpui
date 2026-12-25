@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.711.0
+
+**The title of Source Control has VS Code's buttons**: one that goes from list to tree and back, **Commit**, and **Refresh**. With several repositories, each one has its own buttons and its own **…** menu in the row with its name.
+
+**The menus of Source Control have the entries, order and names of VS Code**: for repositories, groups, folders, files, branches, stashes, tags, worktrees, and for commits and their files in the graph. Entries of extensions stand between them. The menu of a commit in Timeline follows VS Code, too.
+
+- The graph can fetch from all remotes with one more button. Its buttons that can't do anything right now are gray and stay in their place.
+- Right-click a button in the graph or in the row of a repository to hide it. It waits in the **…** menu then.
+- **Stash** has a menu at its button in the list of repositories: stash all, only what is staged, or untracked files too.
+- **Copy Commit ID** in the graph is called **Copy Commit Hash** now. **Open Changes** of a group is only a button.
+- The graph pulls and pushes for its own repository, also when another one is active.
+
 ## 0.710.0
 
 **Drag whole groups.** Take the empty end of a tab bar to move all of its tabs: into another group, between its tabs, to a side of it, or out of the window, where the group gets a window of its own. Hold **Ctrl** (**Option** on macOS) to leave the group where it is and put copies there.

@@ -1,6 +1,6 @@
 use super::*;
 use menus::{items::flag, rows::RowMenu};
-use timeline::{Row, actions::Actions};
+use timeline::{Row, actions::Actions, git::GitRow};
 
 const OPEN_COMMIT: &str = "Open Commit";
 
@@ -61,15 +61,23 @@ impl Workbench {
         let row = state.rows.get(index)?;
         let chosen = state.selection.contains(index);
         let several = chosen && state.selection.many();
-        let (kind, entries) = match row {
-            Row::Local(_) if chosen => ("localHistory:item", state.selected_entries()),
-            Row::Local(entry) => ("localHistory:item", vec![entry.clone()]),
-            _ => ("", vec![]),
+        let entries = match row {
+            Row::Local(_) if chosen => state.selected_entries(),
+            Row::Local(entry) => vec![entry.clone()],
+            _ => vec![],
         };
+        let version = state.version;
+        // All files of a commit can only show if its repository is open.
+        let opens = self.timeline_commit(index).is_some();
         let compared = self.local_history.compared.is_some();
         let menu = RowMenu::new("TimelineItemContext")
             .with([
-                ("timelineItem", kind.into()),
+                ("timelineItem", state.kind(row).into()),
+                ("git.missing", flag(false)),
+                (
+                    "git.timeline.selectedForCompare",
+                    flag(state.compares_with_chosen()),
+                ),
                 ("resourceScheme", "file".into()),
                 ("listMultiSelection", flag(several)),
                 ("localHistoryItemSelectedForCompare", flag(compared)),
@@ -78,8 +86,13 @@ impl Workbench {
                     flag(state.comparable_at(index)),
                 ),
             ])
-            .more(state.git_rows(index, self.timeline_commit(index).is_some()))
             .act(move |id| {
+                if id == timeline::git::VIEW && !opens {
+                    return None;
+                }
+                if id.starts_with("git.timeline.") {
+                    return Some(Box::new(GitRow::new(id, version, index)));
+                }
                 let own = local_history::HistoryCommand::of(id, &entries);
                 Some(match own {
                     Some(command) => Box::new(command),

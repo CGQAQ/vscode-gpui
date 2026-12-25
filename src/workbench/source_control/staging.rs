@@ -2,7 +2,7 @@
 use super::*;
 use crate::workbench::explorer::MOVE_TO_TRASH;
 use flow::{Flow, Step, Stop};
-use groups::{CHANGES, MERGE, STAGED, UNTRACKED};
+use groups::{CHANGES, MERGE, STAGED};
 use repository::Move;
 use std::io::BufRead;
 
@@ -15,8 +15,8 @@ pub(in crate::workbench) enum Act {
 
 /// What the menu of a row does with it.
 pub(in crate::workbench) const ROW_STAGE: &str = "codeGPUI.git.stageRow";
-const ROW_UNSTAGE: &str = "codeGPUI.git.unstageRow";
-const ROW_DISCARD: &str = "codeGPUI.git.discardRow";
+pub(in crate::workbench) const ROW_UNSTAGE: &str = "codeGPUI.git.unstageRow";
+pub(in crate::workbench) const ROW_DISCARD: &str = "codeGPUI.git.discardRow";
 pub(in crate::workbench) const ROW_CHANGES: &str = "codeGPUI.git.openRowChanges";
 pub(in crate::workbench) const ROW_FILE: &str = "codeGPUI.git.openRowFile";
 
@@ -26,23 +26,6 @@ impl Act {
             Self::Stage => "Stage Changes",
             Self::Unstage => "Unstage Changes",
             Self::Discard => "Discard Changes",
-        }
-    }
-
-    /// The command that extensions and settings know.
-    pub fn command(self) -> &'static str {
-        match self {
-            Self::Stage => "git.stage",
-            Self::Unstage => "git.unstage",
-            Self::Discard => "git.clean",
-        }
-    }
-
-    pub fn row_command(self) -> &'static str {
-        match self {
-            Self::Stage => ROW_STAGE,
-            Self::Unstage => ROW_UNSTAGE,
-            Self::Discard => ROW_DISCARD,
         }
     }
 }
@@ -532,6 +515,30 @@ impl Workbench {
         }
     }
 
+    /// What a button of a row does with its file, or with all files below its
+    /// folder.
+    pub(in crate::workbench) fn change_command(
+        &mut self,
+        id: &str,
+        group: usize,
+        path: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((act, Which::Chosen)) = parse(id) {
+            return self.act_on_changes(act, self.changes_below(group, path), w, cx);
+        }
+        let mut changes = self.changes_in(group, path);
+        let Some(change) = changes.find(|change| change.path == path).cloned() else {
+            return;
+        };
+        drop(changes);
+        match id {
+            "git.openChange" => self.compare_change(change, true, w, cx),
+            _ => self.open_change(&change, w, cx),
+        }
+    }
+
     pub(super) fn staging_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         let Some((act, which)) = parse(id) else {
             return;
@@ -577,43 +584,6 @@ impl Workbench {
             self.act_on_changes(act, wanted, w, cx);
         }
         act.is_some()
-    }
-
-    /// What the buttons and the menu of a group do.
-    pub(in crate::workbench) fn group_actions(
-        &self,
-        group: usize,
-    ) -> Vec<(&'static str, &'static str, Act)> {
-        use Act::*;
-        let mixed = self.untracked() == groups::Untracked::Mixed;
-        match group {
-            STAGED => vec![("git.unstageAll", "Unstage All Changes", Unstage)],
-            MERGE => vec![("git.stageAllMerge", "Stage All Merge Changes", Stage)],
-            UNTRACKED => vec![
-                (
-                    "git.cleanAllUntracked",
-                    "Discard All Untracked Changes",
-                    Discard,
-                ),
-                (
-                    "git.stageAllUntracked",
-                    "Stage All Untracked Changes",
-                    Stage,
-                ),
-            ],
-            _ if mixed => vec![
-                ("git.cleanAll", "Discard All Changes", Discard),
-                ("git.stageAll", "Stage All Changes", Stage),
-            ],
-            _ => vec![
-                (
-                    "git.cleanAllTracked",
-                    "Discard All Tracked Changes",
-                    Discard,
-                ),
-                ("git.stageAllTracked", "Stage All Tracked Changes", Stage),
-            ],
-        }
     }
 }
 

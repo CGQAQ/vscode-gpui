@@ -1,20 +1,44 @@
 // Compare the entries that Code OSS registers for its menus with those of this
 // editor, for each system. The app has them in src/workbench/menus/table.txt.
 // `-- --rows=EditorContext` writes the rows of a menu for that table.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { source as codeOss, version } from '../code-oss.mjs';
+import { root, source as codeOss, version } from '../code-oss.mjs';
+import { unpack } from '../unpack.mjs';
 import { areaOf } from './declared.mjs';
 import { outOfScope } from './key-reasons.mjs';
 import { areas, leftOut } from './left-out.mjs';
 import { menuReasons, noPlace, others } from './menu-reasons.mjs';
-import { registered, systems } from './registered.mjs';
+import { manifests, registered, systems } from './registered.mjs';
 import { constants, same, terms, written } from './terms.mjs';
 
 process.chdir(join(import.meta.dirname, '..'));
 const option = name => process.argv.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 const theirs = option('registered') ? JSON.parse(readFileSync(option('registered'), 'utf8')) : await registered();
 const names = Object.values(systems);
+
+// Where extensions can add something. The fixture has an entry for each place.
+const declared = readFileSync(join(codeOss, 'src/vs/workbench/services/actions/common/menusExtensionPoint.ts'), 'utf8');
+const places = [...declared.matchAll(/^\t\tkey: '([^']+)',\n\t\tid: MenuId\.(?:for\(')?(\w+)/gm)].map(([, name, menu]) => ({ name, menu }));
+
+/** The app has its own Git. These are the entries of VS Code's Git extension outside of editors. */
+function ofGit() {
+  const files = ['package.json', 'package.nls.json'].map(name => '/extensions/git/' + name);
+  if (!files.every(file => existsSync(codeOss + file))) unpack(files.map(file => root + file));
+  const { contributes, text } = manifests().find(({ name }) => name === 'git');
+  const commands = new Map(contributes.commands.map(item => [item.command, item]));
+  const submenus = new Map(contributes.submenus.map(item => [item.id, item]));
+  return Object.entries(contributes.menus).flatMap(([name, items]) => {
+    const menu = /^(scm|timeline)\//.test(name) ? places.find(place => place.name === name)?.menu : submenus.has(name) && name;
+    if (!menu) return [];
+    return items.map(({ command, submenu, group = '', when }) => {
+      const at = group.lastIndexOf('@'), own = commands.get(command);
+      return { menu, id: command, submenu, group: at > 0 ? group.slice(0, at) : group, order: at > 0 ? Number(group.slice(at + 1)) || 0 : 0,
+        title: text(own ? own.title : submenus.get(submenu).label), when, enabled: own?.enablement, file: 'extensions/git/package.json' };
+    });
+  });
+}
+const git = ofGit();
 
 const isLeftOut = ({ id = '', submenu = '', file }) => [file, id, submenu].some(text => outOfScope.test(text))
   || leftOut.some(({ title }) => areas[areaOf(file.replace(/^vs\//, ''))] === title);
@@ -33,7 +57,7 @@ const read = item => ({
   menu: item.menu, runs: item.id ?? '>' + item.submenu, group: item.group ?? '', order: item.order ?? 0,
   title: plain(isBar(item.menu) ? item.bar : item.title), when: item.when ?? '', can: item.enabled ?? '', on: item.toggled ?? '', file: item.file,
 });
-const wanted = Object.fromEntries(names.map(system => [system, theirs[system].menus.filter(item => !isLeftOut(item)).map(read)]));
+const wanted = Object.fromEntries(names.map(system => [system, [...theirs[system].menus, ...git].filter(item => !isLeftOut(item)).map(read)]));
 
 if (option('rows')) {
   const flags = { Windows: 'isWindows', Mac: 'isMac', Linux: 'isLinux' }, rows = new Map();
@@ -113,12 +137,9 @@ for (const system of names) for (const { menu, runs } of wanted[system]) {
   if (!compared.has(menu)) rest.set(menu, (rest.get(menu) ?? new Set()).add(runs));
 }
 
-// Where extensions can add something. The fixture has an entry for each place.
-const declared = readFileSync(join(codeOss, 'src/vs/workbench/services/actions/common/menusExtensionPoint.ts'), 'utf8');
-const places = [...declared.matchAll(/^\t\tkey: '([^']+)',/gm)].map(([, name]) => name);
 const { contributes } = JSON.parse(readFileSync('test/every-menu-fixture/package.json', 'utf8'));
-const absent = noPlace.map(({ why, names }) => ({ why, names: places.filter(name => names.some(text => text.endsWith('*') ? name.startsWith(text.slice(0, -1)) : text === name)) }));
-const unknown = places.filter(name => !contributes.menus[name] && !absent.some(({ names }) => names.includes(name)));
+const absent = noPlace.map(({ why, names }) => ({ why, names: places.map(({ name }) => name).filter(name => names.some(text => text.endsWith('*') ? name.startsWith(text.slice(0, -1)) : text === name)) }));
+const unknown = places.map(({ name }) => name).filter(name => !contributes.menus[name] && !absent.some(({ names }) => names.includes(name)));
 
 const lines = kind => [...found[kind]].flatMap(([menu, rows]) => [
   `<details><summary>${menu} · ${rows.size}</summary>`, '',
@@ -132,7 +153,7 @@ const report = [
   '# Menus', '',
   'Generated by `npm run menus --prefix host` from the pinned Code OSS sources and from `src/workbench/menus/table.txt`. Built-in Chat,'
   + ' agents, telemetry and Microsoft account services are left out. Entries of the built-in extensions are not in it: the app reads the'
-  + ' same manifests.', '', summary, '',
+  + ' same manifests. Only Git is part of the app, so its entries in Source Control and Timeline are compared too.', '', summary, '',
   '## Missing', '', 'The menu does not have the entry here.', '', ...lines('missing'),
   '## Different', '', 'The entry has another group, order, title or condition here.', '', ...lines('other'),
   '## Only here', '', 'VS Code does not have the entry, or adds it in a way that the comparison does not see.', '', ...lines('extra'),

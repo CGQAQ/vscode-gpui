@@ -108,7 +108,7 @@ pub(super) fn split<'a>(
     entries: &'a [MenuEntry],
 ) -> (Vec<&'a MenuEntry>, Vec<&'a MenuEntry>) {
     let is_button = |entry: &MenuEntry| match place {
-        "scm/repositories/title" | "scm/history/title" | "viewContainer/title" => {
+        "scm/title" | "scm/repositories/title" | "scm/history/title" | "viewContainer/title" => {
             entry.group == "navigation"
         }
         "mergeEditor/result/title" => entry.group == "primary",
@@ -363,6 +363,18 @@ impl Workbench {
                 }));
             self.in_header(more, cx)
         })
+    }
+
+    /// The same with the place of each among the buttons of the app.
+    pub(in crate::workbench) fn spot_title_tools(
+        &self,
+        spot: &MenuSpot,
+        cx: &mut Context<Self>,
+    ) -> Vec<(Option<f64>, Stateful<Div>)> {
+        let (entries, _) = split(spot.place, self.spot_entries(spot));
+        let orders: Vec<_> = entries.iter().map(|entry| Some(entry.order)).collect();
+        let buttons = self.spot_title_buttons(spot, cx);
+        orders.into_iter().zip(buttons).collect()
     }
 
     pub(in crate::workbench) fn spot_title_buttons(

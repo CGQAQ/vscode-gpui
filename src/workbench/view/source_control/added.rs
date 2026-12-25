@@ -3,16 +3,16 @@ use super::*;
 use crate::workbench::source_control::{
     artifacts::{Group, Item, What},
     graph::{
-        RefKind,
+        RefKind, acts,
         lanes::{Kind, Node},
     },
     ref_rows::Look,
 };
 use menus::MenuSpot;
-use toolbars::{Bar, rows};
+use toolbars::Bar;
 
 /// What VS Code calls the group.
-fn group_name(group: Group) -> &'static str {
+pub(super) fn group_name(group: Group) -> &'static str {
     match group {
         Group::Branches => "branches",
         Group::Stashes => "stashes",
@@ -22,7 +22,7 @@ fn group_name(group: Group) -> &'static str {
 }
 
 impl Workbench {
-    fn git_spot(&self, key: &Key) -> Option<MenuSpot> {
+    pub(super) fn git_spot(&self, key: &Key) -> Option<MenuSpot> {
         let (place, path) = match key {
             Key::Group(_) => ("scm/resourceGroup/context", Path::new("")),
             Key::Folder(_, path) => ("scm/resourceFolder/context", &**path),
@@ -40,13 +40,6 @@ impl Workbench {
         let files: Vec<_> = files.collect();
         spot.target = json!({"group":group, "files":files});
         Some(spot)
-    }
-
-    pub(super) fn add_to_row(&self, menu: NativeMenu, key: &Key) -> NativeMenu {
-        match self.git_spot(key) {
-            Some(spot) => self.spot_menu(menu, &spot),
-            None => menu,
-        }
     }
 
     pub(super) fn added_buttons(
@@ -69,17 +62,6 @@ impl Workbench {
         buttons
     }
 
-    /// The menu of the view and that of a repository.
-    pub(super) fn add_to_repository(
-        &self,
-        menu: NativeMenu,
-        place: &'static str,
-        root: &Path,
-    ) -> NativeMenu {
-        let spot = MenuSpot::new(place, Some(0), json!({"root":root}));
-        self.spot_menu(menu, &spot)
-    }
-
     pub(super) fn graph_spot(&self) -> MenuSpot {
         let root = self.graph.root();
         MenuSpot::new("scm/history/title", Some(0), json!({"root":root}))
@@ -88,15 +70,12 @@ impl Workbench {
     pub(super) fn commit_spot(&self, node: &Node) -> MenuSpot {
         let commit = &node.commit;
         let names = commit.refs.iter().filter_map(|name| {
-            let category = match name.kind {
-                RefKind::Branch => "branches",
-                RefKind::Remote => "remote branches",
-                RefKind::Tag => "tags",
-                RefKind::Commit => return None,
-            };
-            Some(json!({
-                "id":name.id, "name":name.name, "revision":name.commit, "category":category
-            }))
+            let category = acts::category(name.kind);
+            (name.kind != RefKind::Commit).then(|| {
+                json!({
+                    "id":name.id, "name":name.name, "revision":name.commit, "category":category
+                })
+            })
         });
         let names: Vec<_> = names.collect();
         let id = self.reference_look().short(&commit.id).to_owned();
@@ -163,18 +142,5 @@ impl Workbench {
         });
         let menu = 2 * group as usize + usize::from(checked_out);
         MenuSpot::new("scm/artifact/context", Some(menu), target)
-    }
-
-    pub(super) fn repository_added(
-        &self,
-        root: &Path,
-        cx: &mut Context<Self>,
-    ) -> Vec<Stateful<Div>> {
-        let spot = MenuSpot::new("scm/repository", Some(0), json!({"root":root}));
-        let bar = self.row_bar(rows::REPOSITORY, cx);
-        let place = ("repository", false);
-        let mut buttons = self.spot_buttons_on(Some(&bar), &spot, place, cx);
-        buttons.extend(self.hidden_in_row(&bar, place, |_, _, _| {}, cx));
-        buttons
     }
 }

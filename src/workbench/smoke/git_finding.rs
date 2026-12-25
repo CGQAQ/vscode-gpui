@@ -152,7 +152,8 @@ pub(super) async fn exercise(
     });
     assert_eq!(f32::from(area.size.height), 66.);
     let (right, top) = (f32::from(area.right()), f32::from(area.top()));
-    click(cx, right - 20., top + 55.);
+    // The branch stands before the button with the menu.
+    click(cx, right - 60., top + 55.);
     wait_for!(|app: &Workbench, cx: &App| {
         app.git_root() == work.join("web") && app.picker.is_some() && message(app, cx).is_empty()
     });

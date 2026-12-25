@@ -7,40 +7,6 @@ use crate::workbench::source_control::repositories::{Id, Repo};
 use together::ROW;
 
 impl Workbench {
-    /// Closes the rows of all repositories, or opens them again.
-    pub(in crate::workbench::view) fn fold_button(
-        &self,
-        bar: &Bar,
-        cx: &mut Context<Self>,
-    ) -> Option<Stateful<Div>> {
-        let (any, all) = self.changes.together.folds();
-        let (id, title, name, glyph) = if all {
-            let title = "Expand All Repositories";
-            (
-                together::EXPAND_ALL,
-                title,
-                "expand-all",
-                icons::expand_all(),
-            )
-        } else {
-            let title = "Collapse All Repositories";
-            (
-                together::COLLAPSE_ALL,
-                title,
-                "collapse-all",
-                icons::COLLAPSE,
-            )
-        };
-        let color = theme::palette(cx).icon;
-        if !any {
-            return None;
-        }
-        let button = tool_button(id, title, cx)
-            .child(icon(self.product_icons.get(name, glyph), 16., color))
-            .on_click(cx.listener(move |app, _, w, cx| app.changes_command(id, w, cx)));
-        self.on_bar(bar, id, title, button, cx)
-    }
-
     /// A row of the list, whatever repository it belongs to. The first row on
     /// screen draws a field that begins above it.
     pub(in crate::workbench) fn change_line(
@@ -81,7 +47,8 @@ impl Workbench {
             .pl(px(4.))
             .child(self.fold_mark((List::Changes, ix), self.chevron(found.open, cx), cx));
         let line = self.tip(line, (List::Changes, ix), repo.title(), cx);
-        let line = self.repository_content(line, (ix, glyph), &repo, provider, cx);
+        let menu = toolbars::CHANGES;
+        let line = self.repository_content(line, (ix, glyph), (&repo, menu), provider, cx);
         bar.close(line, cx)
             .on_click(cx.listener(move |app, event, w, cx| {
                 if !app.takes_pinned(List::Changes, ix, event, w, cx) {

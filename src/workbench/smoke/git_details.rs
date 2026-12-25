@@ -284,13 +284,15 @@ pub(super) async fn exercise(
         timeline(app).last().is_some_and(|row| row == "second")
     });
     draw(cx, "git-timeline-dates");
-    view.read_with(cx, |app, _| {
-        let time = app.timeline.rows.last().unwrap().timestamp();
-        assert_eq!(time, 981_173_106_000);
-        for row in [0, 1, second] {
-            assert!(!app.timeline.git_rows(row, false).is_empty());
-        }
-    });
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let time = app.timeline.rows.last().unwrap().timestamp();
+            assert_eq!(time, 981_173_106_000);
+            for row in [0, 1, second] {
+                assert!(app.timeline_item_menu(row, w, cx).is_some());
+            }
+        })
+        .unwrap();
     let commit = tip(&own, "tree");
     key(cx, "end");
     command(cx, "git.timeline.copyCommitId");

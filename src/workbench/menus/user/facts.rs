@@ -185,6 +185,7 @@ impl Workbench {
             .chain(self.page_facts(cx))
             .chain(self.rest_facts(w, cx))
             .chain(self.window_facts())
+            .chain(self.git_state_facts(cx))
             .chain(self.editor_facts(self.active, cx))
             .collect()
     }

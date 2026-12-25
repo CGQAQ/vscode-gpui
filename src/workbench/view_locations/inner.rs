@@ -203,17 +203,21 @@ impl Workbench {
         self.unfold(inner);
     }
 
-    /// How wide a view is.
     pub(in crate::workbench) fn inner_width(&self, inner: Inner) -> f32 {
+        self.view_width(inner.view())
+    }
+
+    /// How wide a view is.
+    pub(in crate::workbench) fn view_width(&self, view: &str) -> f32 {
         let layout = &self.view_locations;
-        match layout.side(inner.view()) {
+        match layout.side(view) {
             Side::Primary => self.sidebar_width,
             Side::Secondary => self.secondary.width,
             side => {
                 let bounds = layout.panes.bounds.borrow();
-                let shared = layout.shown(&self.stack_of(inner.view())).len() > 1;
+                let shared = layout.shown(&self.stack_of(view)).len() > 1;
                 let beside = shared && self.side_across(side);
-                let own = bounds.get(inner.view()).filter(|_| beside);
+                let own = bounds.get(view).filter(|_| beside);
                 own.map_or(layout.panes.strip.panel_width(), |own| {
                     f32::from(own.size.width)
                 })

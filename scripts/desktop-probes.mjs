@@ -737,6 +737,8 @@ export const probes = [
     'Verified suggestions of commands, files and folders in shells, their keys, details, buttons and settings.'],
   ['terminals', 'TERMINAL_TABS', 'smoke/terminal_tabs.rs',
     'Verified the list of terminals, its width, mouse and keys, names from templates, and icons and colors of terminals.'],
+  ['git', 'SCM_MENUS', 'smoke/scm_menus.rs',
+    'Verified the menus and buttons of Source Control: its title, changes, repositories, branches, stashes, tags, worktrees and the graph.'],
   ['layout', 'VIEW_MENUS', 'smoke/view_menus.rs',
     'Verified the menus and buttons of rows in Search, Problems, Testing, Comments, Timeline and Ports, with what extensions add.'],
   ['terminals', 'TERMINAL_MENUS', 'smoke/terminal_menus.rs',

@@ -1,126 +1,17 @@
 //! The rows for branches, stashes, tags and worktrees in the list of
 //! repositories.
 use super::*;
-use crate::workbench::locale::NativeMenu;
 use crate::workbench::source_control::{
     artifacts::{Group, Item, Line, Part, What},
     ref_rows::Look,
     repositories::{Id, Repo},
 };
+use menus::{
+    items::Fact,
+    rows::{RowMenu, opener, tools},
+};
 
-/// Titles and commands in the menu of a row. Lines are between the groups.
-type Entries = &'static [&'static [(&'static str, &'static str)]];
-
-const BRANCH: Entries = &[
-    &[
-        ("Checkout", "git.repositories.checkout"),
-        ("Checkout (Detached)", "git.repositories.checkoutDetached"),
-    ],
-    &[
-        ("Merge", "git.repositories.merge"),
-        ("Rebase", "git.repositories.rebase"),
-    ],
-    &[
-        ("Create from...", "git.repositories.createFrom"),
-        ("Delete", "git.repositories.deleteBranch"),
-    ],
-    &[("Compare with...", "git.repositories.compareRef")],
-    &[
-        ("Copy Branch Name", "git.repositories.copyBranchName"),
-        ("Copy Commit Hash", "git.repositories.copyCommitHash"),
-    ],
-];
-
-const TAG: Entries = &[
-    &[
-        ("Checkout", "git.repositories.checkout"),
-        ("Checkout (Detached)", "git.repositories.checkoutDetached"),
-    ],
-    &[("Delete", "git.repositories.deleteTag")],
-    &[("Compare with...", "git.repositories.compareRef")],
-    &[
-        ("Copy Commit Hash", "git.repositories.copyCommitHash"),
-        ("Copy Tag Name", "git.repositories.copyTagName"),
-    ],
-];
-
-const STASH: Entries = &[
-    &[("View Stash", "git.repositories.stashView")],
-    &[
-        ("Apply Stash", "git.repositories.stashApply"),
-        ("Pop Stash", "git.repositories.stashPop"),
-    ],
-    &[("Drop Stash", "git.repositories.stashDrop")],
-    &[
-        ("Copy Branch Name", "git.repositories.stashCopyBranchName"),
-        ("Copy Stash Name", "git.repositories.copyStashName"),
-    ],
-];
-
-const TREE: Entries = &[
-    &[
-        ("Open", "git.repositories.openWorktree"),
-        (
-            "Open in New Window",
-            "git.repositories.openWorktreeInNewWindow",
-        ),
-    ],
-    &[("Delete", "git.repositories.deleteWorktree")],
-    &[
-        (
-            "Copy Branch Name",
-            "git.repositories.worktreeCopyBranchName",
-        ),
-        (
-            "Copy Commit Hash",
-            "git.repositories.worktreeCopyCommitHash",
-        ),
-        ("Copy Worktree Path", "git.repositories.worktreeCopyPath"),
-    ],
-];
-
-fn entries(group: Group) -> Entries {
-    match group {
-        Group::Branches => BRANCH,
-        Group::Stashes => STASH,
-        Group::Tags => TAG,
-        Group::Worktrees => TREE,
-    }
-}
-
-/// The button at the end of a row: its title, its command and its picture.
-type Button = (&'static str, &'static str, (&'static str, char));
-
-fn button(part: &Part) -> Option<Button> {
-    const PLUS: (&str, char) = ("plus", '\u{ea60}');
-    const OPENED: (&str, char) = ("folder-opened", '\u{eaf7}');
-    Some(match part {
-        Part::Group(Group::Branches) => ("Create Branch...", "git.repositories.createBranch", PLUS),
-        Part::Group(Group::Tags) => ("Create Tag...", "git.repositories.createTag", PLUS),
-        Part::Group(Group::Stashes) => ("Stash", "", PLUS),
-        Part::Group(Group::Worktrees) => (
-            "Create Worktree...",
-            "git.repositories.createWorktree",
-            PLUS,
-        ),
-        Part::Folder(..) => return None,
-        Part::Item(Group::Branches | Group::Tags, _) => (
-            "Checkout",
-            "git.repositories.checkout",
-            ("target", '\u{ebf8}'),
-        ),
-        Part::Item(Group::Stashes, _) => (
-            "Apply Stash",
-            "git.repositories.stashApply",
-            ("git-stash-apply", '\u{ec27}'),
-        ),
-        Part::Item(Group::Worktrees, _) => (
-            "Open in New Window",
-            "git.repositories.openWorktreeInNewWindow",
-            OPENED,
-        ),
-    })
-}
+const STASH: &str = "git.repositories.stash";
 
 fn glyph(group: Group) -> (&'static str, char) {
     match group {
@@ -162,7 +53,6 @@ impl Workbench {
         let age = item.and_then(|item| item.age(above, look.now));
         let at = self.repositories.at == Some(repo.id) && self.repositories.part == line.part;
         let shown = at && self.repositories.focused;
-        let enabled = !self.git_is_busy(cx) && !checked_out;
         let spot = repo.root.as_deref().and_then(|root| match &part {
             Part::Group(group) => Some(self.artifacts_spot(root, *group)),
             Part::Folder(..) => None,
@@ -171,11 +61,20 @@ impl Workbench {
                 Some(self.artifact_spot(root, group, item, checked_out, look))
             }
         });
-        let own_bar = match &part {
+        let key = (repo.id, &part);
+        let bar = self.row_buttons("artifact", at.then_some(&self.repositories.focus), &key);
+        let own_menu = match &part {
             Part::Group(_) => toolbars::rows::ARTIFACTS,
             _ => toolbars::rows::ARTIFACT,
         };
-        let own_bar = self.row_bar(own_bar, cx);
+        let own_bar = self.row_bar(own_menu, cx);
+        let tools = match &part {
+            Part::Folder(..) => vec![],
+            _ => {
+                let facts = self.artifact_facts(id, group, checked_out, cx);
+                self.artifact_tools(&own_bar, (own_menu, facts), (ix, id, &part), cx)
+            }
+        };
         let hidden = move |s: Stateful<Div>| {
             s.when(!shown, |s| {
                 s.invisible().group_hover("artifact", |s| s.visible())
@@ -201,8 +100,6 @@ impl Workbench {
         let (own, menu_part) = (part.clone(), part.clone());
         let menu_name = name.clone();
         let spoken = roles::words([&*name, &about]);
-        let key = (repo.id, &part);
-        let bar = self.row_buttons("artifact", at.then_some(&self.repositories.focus), &key);
         let row = list_row(ix, at, colors)
             .says(spoken)
             .branch(line.depth, line.open)
@@ -244,30 +141,7 @@ impl Workbench {
                     .child(text);
                 s.child(if same { hidden(text) } else { text })
             })
-            .when_some(button(&part), |s, (title, command, glyph)| {
-                let part = part.clone();
-                let button = tool_button(("artifact-button", ix), title, cx)
-                    .size(px(18.))
-                    .child(icon(picture(glyph), 15., colors.sidebar_text))
-                    .when(!enabled, |s| s.opacity(0.5))
-                    .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
-                        cx.stop_propagation();
-                        app.choose_artifact(id, part.clone(), w, cx);
-                        if command.is_empty() {
-                            app.stash_menu(cx).show(event.position(), w, cx);
-                        } else {
-                            app.artifact_command(command, w, cx);
-                        }
-                    }));
-                let name = if command.is_empty() { title } else { command };
-                let run = Box::new(Cmd(command)) as Box<dyn gpui::Action>;
-                let run = enabled.then_some(run);
-                let button = self.on_row(&own_bar, "button", (name, title), run, button, cx);
-                if command.is_empty() {
-                    own_bar.opens(self.stash_menu(cx));
-                }
-                s.children(button.map(hidden))
-            })
+            .children(tools.into_iter().map(hidden))
             .when_some(spot.as_ref(), |s, spot| {
                 s.children(self.spot_buttons_on(Some(&own_bar), spot, ("artifact", shown), cx))
             })
@@ -298,63 +172,66 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    let added = |spot| !app.spot_entries(spot).is_empty();
-                    match menu_part {
-                        Part::Item(..) => {}
-                        Part::Group(_) if spot.as_ref().is_some_and(added) => {}
-                        _ => return,
-                    }
+                    // The folders of names have no menu.
+                    let Some(spot) = spot.clone() else {
+                        return;
+                    };
                     app.repositories.at = Some(Id::Git(id));
                     app.repositories.part = Some(menu_part.clone());
-                    let menu = match menu_part {
-                        Part::Item(group, _) => app.artifact_menu(group, cx),
-                        _ => NativeMenu::new(),
-                    };
-                    match spot.clone() {
-                        Some(spot) => {
-                            app.ask_and_show(&menu_name, menu, spot, event.position, w, cx);
-                        }
-                        None => menu_key::show(&menu_name, menu, event.position, w, cx),
-                    }
+                    let facts = app.artifact_facts(id, group, checked_out, cx);
+                    let menu = RowMenu::new(own_menu).with(facts);
+                    app.ask_and_show(&menu_name, menu, spot, event.position, w, cx);
                 }),
             );
         Some(row)
     }
 
-    fn artifact_menu(&self, group: Group, cx: &gpui::App) -> NativeMenu {
-        let busy = self.git_is_busy(cx);
-        let item = self.artifact();
-        let checked_out = item.is_some_and(|(repo, item)| self.is_checked_out(repo, item));
-        let mut menu = NativeMenu::new();
-        for (ix, entries) in entries(group).iter().enumerate() {
-            if ix > 0 {
-                menu = menu.separator();
+    fn artifact_tools(
+        &self,
+        bar: &toolbars::Bar,
+        (menu, facts): (&'static str, Vec<Fact>),
+        (ix, id, part): (usize, usize, &Part),
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let all = self.plain_facts().with(facts.iter().cloned());
+        let tools = tools(menu, &all).into_iter();
+        let mut tools: Vec<_> = tools
+            .map(|tool| (tool.id, tool.title, tool.enabled))
+            .collect();
+        tools.extend(opener(menu, &all).map(|(name, title)| (name, title, true)));
+        let color = theme::palette(cx).sidebar_text;
+        let buttons = tools.into_iter().filter_map(|(command, title, enabled)| {
+            let (name, glyph) = git_menus::glyph(command);
+            let glyph = self.product_icons.get(name, glyph);
+            let (part, facts) = (part.clone(), facts.clone());
+            let stash = move |app: &Self| {
+                let menu = RowMenu::new(STASH).with(facts.iter().cloned());
+                app.plain_menu(menu)
+            };
+            let own = (command == STASH).then(|| stash(self));
+            let button = tool_button((command, ix), title, cx)
+                .size(px(18.))
+                .child(icon(glyph, 15., color))
+                .when(!enabled, |s| s.opacity(0.5))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.choose_artifact(id, part.clone(), w, cx);
+                    if command == STASH {
+                        app.open_menu(STASH, stash(app), w, cx);
+                    } else if enabled {
+                        app.artifact_command(command, w, cx);
+                    }
+                }));
+            // A button with a menu has no command.
+            let name = if own.is_some() { title } else { command };
+            let run = enabled.then(|| Box::new(Cmd(command)) as Box<dyn gpui::Action>);
+            let button = self.on_row(bar, "button", (name, title), run, button, cx);
+            if let Some(menu) = own {
+                bar.opens(menu);
             }
-            for (title, id) in *entries {
-                let needs_other = matches!(
-                    *id,
-                    "git.repositories.checkout"
-                        | "git.repositories.deleteBranch"
-                        | "git.repositories.deleteTag"
-                );
-                let off = !title.starts_with("Copy") && (busy || needs_other && checked_out);
-                menu = menu.menu_with_disabled(*title, off, Box::new(Cmd(id)));
-            }
-        }
-        menu
-    }
-
-    fn stash_menu(&self, cx: &gpui::App) -> NativeMenu {
-        let busy = self.git_is_busy(cx);
-        NativeMenu::new()
-            .menu_with_disabled("Stash", busy, Box::new(Cmd("git.stash")))
-            .separator()
-            .menu_with_disabled("Stash Staged", busy, Box::new(Cmd("git.stashStaged")))
-            .menu_with_disabled(
-                "Stash (Include Untracked)",
-                busy,
-                Box::new(Cmd("git.stashIncludeUntracked")),
-            )
+            button
+        });
+        buttons.collect()
     }
 }
 

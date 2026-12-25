@@ -738,35 +738,17 @@ impl Workbench {
                 ))
             })
             .when(side == Sidebar::Git, |s| {
-                if self.trust.trusted && (has_folder || self.scm.active.is_some()) {
-                    s.child(self.git_actions_button(&bar, cx))
-                } else {
-                    s.children(self.guests_button(Builtin::Git, &bar, cx))
-                }
+                s.children(self.git_title(&bar, cx))
             })
-            .when(
-                match side {
-                    Sidebar::Explorer => has_folder,
-                    Sidebar::Git => has_folder || self.scm.active.is_some(),
-                    _ => false,
-                },
-                |s| {
-                    let refresh = tool_button(("refresh", place as usize), "Refresh", cx)
-                        .child(icon(
-                            self.product_icons.get("refresh", icons::REFRESH),
-                            16.,
-                            colors.icon,
-                        ))
-                        .on_click(cx.listener(move |app, _, _, cx| app.refresh_side(side, cx)));
-                    let (id, title) = match side {
-                        Sidebar::Git => ("git.refresh", "Refresh"),
-                        _ => ("refresh", "Refresh Explorer"),
-                    };
-                    s.children(self.on_bar(&bar, id, title, refresh, cx))
-                },
-            )
-            .when(side == Sidebar::Git, |s| {
-                s.children(self.fold_button(&bar, cx))
+            .when(side == Sidebar::Explorer && has_folder, |s| {
+                let refresh = tool_button(("refresh", place as usize), "Refresh", cx)
+                    .child(icon(
+                        self.product_icons.get("refresh", icons::REFRESH),
+                        16.,
+                        colors.icon,
+                    ))
+                    .on_click(cx.listener(move |app, _, _, cx| app.refresh_side(side, cx)));
+                s.children(self.on_bar(&bar, "refresh", "Refresh Explorer", refresh, cx))
             })
             .when(side == Sidebar::Explorer && has_folder, |s| {
                 s.children(tool(
@@ -2765,6 +2747,7 @@ impl Workbench {
             .on_action(cx.listener(Self::run_git_row))
             .on_action(cx.listener(Self::run_history_menu))
             .on_action(cx.listener(Self::run_on_commit))
+            .on_action(cx.listener(Self::run_on_repository))
             .on_action(cx.listener(Self::run_scm_compare))
             .on_action(
                 cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),

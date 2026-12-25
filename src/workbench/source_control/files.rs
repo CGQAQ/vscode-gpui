@@ -9,13 +9,6 @@ pub(in crate::workbench) const ROW_IGNORE: &str = "codeGPUI.git.ignoreRow";
 
 /// Show the selected file in Explorer, or where the system shows files.
 pub(in crate::workbench) const REVEAL: &str = "git.revealInExplorer";
-pub(in crate::workbench) const REVEAL_OUTSIDE: &str = if cfg!(target_os = "macos") {
-    "git.revealFileInOS.mac"
-} else if cfg!(windows) {
-    "git.revealFileInOS.windows"
-} else {
-    "git.revealFileInOS.linux"
-};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {

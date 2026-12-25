@@ -686,17 +686,6 @@ impl Workbench {
         }
         cx.notify();
     }
-
-    pub(in crate::workbench) fn selection_modes(&self, menu: NativeMenu) -> NativeMenu {
-        let several = self.chooses_several();
-        menu.separator()
-            .menu_with_check("Select Single Repository", !several, Box::new(Cmd(SINGLE)))
-            .menu_with_check(
-                "Select Multiple Repositories",
-                several,
-                Box::new(Cmd(MULTIPLE)),
-            )
-    }
 }
 
 #[cfg(test)]

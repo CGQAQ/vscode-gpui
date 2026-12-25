@@ -2,7 +2,6 @@
 //! provide. Source Control shows one of them, that of the active editor unless
 //! someone chooses another one.
 use super::*;
-use crate::workbench::locale::NativeMenu;
 use crate::workspace::{
     Project,
     tree::{NameKey, file_key, path_key},
@@ -535,19 +534,6 @@ impl Workbench {
             _ => {}
         }
         cx.notify();
-    }
-
-    pub(in crate::workbench) fn sort_repositories(&self, menu: NativeMenu) -> NativeMenu {
-        let order = self.repository_order();
-        let rows = [
-            ("Sort by Discovery Time", Order::DiscoveryTime, BY_TIME),
-            ("Sort by Name", Order::Name, BY_NAME),
-            ("Sort by Path", Order::Path, BY_PATH),
-        ];
-        let menu = rows.into_iter().fold(menu, |menu, (title, own, id)| {
-            menu.menu_with_check(title, order == own, Box::new(Cmd(id)))
-        });
-        self.selection_modes(menu)
     }
 
     pub(in crate::workbench) fn repository_context(&self) -> (String, &'static str) {

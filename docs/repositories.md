@@ -18,6 +18,8 @@ On macOS, use Cmd instead of Ctrl. The window remembers your choice for its fold
 
 Click the name of a repository above its changes to close or open them. A button in the title of Source Control does this for all repositories.
 
+The buttons at the end of that row are for this repository: **Commit**, **Refresh**, and a **…** menu with everything else that Git can do. If the list shows only one repository, they stand in the title of Source Control. In a narrow side bar, the first two are in the menu.
+
 To see one repository at a time, set `scm.repositories.selectionMode` to `single`. **Select Single Repository** in the **…** menu does the same, under **View & Sort** and **Repositories**.
 
 ## Which repositories open
@@ -72,8 +74,8 @@ Rest the mouse on a row to see its button:
 | --- | --- | --- |
 | **Branches**, **Tags**, **Worktrees** | Makes a new one | |
 | **Stashes** | Puts changes aside | |
-| A branch | Checks it out | Merge, rebase, create a branch from it, delete, compare with another branch or tag, copy its name or commit |
-| A tag | Checks it out | Delete, compare with another branch or tag, copy its name or commit |
+| A branch | Checks it out | Check out its commit, merge, rebase, create a branch from it, delete, compare with another branch or tag, copy its name or commit |
+| A tag | Checks it out | Check out its commit, delete, compare with another branch or tag, copy its name or commit |
 | A stash | Applies it | View, pop, drop, copy its name or branch |
 | A worktree | Opens it in a new window | Open, delete, copy its path, branch or commit |
 
@@ -95,7 +97,7 @@ To keep one repository, give `scm.setActiveProvider` a shortcut in `keybindings.
 
 Open the **…** menu above the list and choose **View & Sort**, then **Repositories**, to sort by discovery time, name or path. Discovery time is the order in which the window found them. The window remembers your choice.
 
-Right-click a repository to open a terminal in its folder.
+Right-click a repository to open a terminal in its folder. Its **…** button has the same commands as the one in the title of Source Control.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

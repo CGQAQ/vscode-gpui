@@ -3,18 +3,18 @@ mod added;
 mod artifacts;
 mod commit;
 pub(in crate::workbench) mod commit_card;
+pub(in crate::workbench) mod git_menus;
 mod graph;
 mod list;
 mod message;
 pub(in crate::workbench) mod pointing;
 mod providers;
 mod repositories;
-mod submenus;
 mod together;
 use super::*;
 use crate::workbench::list_commands::List;
 use crate::workbench::locale::Textarea;
-use crate::workbench::source_control::{Change, changes::Key, finding, staging, start};
+use crate::workbench::source_control::{Change, changes::Key, finding, start};
 use gpui::{AnimationExt as _, ClickEvent, rgba};
 use gpui_kit::component::input::TextareaState;
 use menus::MenuSpot;
@@ -98,52 +98,6 @@ impl Workbench {
             Some(old) => format!("{} → {}", inside(old), inside(&change.path)),
             None => inside(&change.path),
         }
-    }
-
-    pub(super) fn git_actions_button(&self, bar: &Bar, cx: &mut Context<Self>) -> Stateful<Div> {
-        let git = self.scm.active.is_none() && self.git_enabled(self.git_root());
-        let busy = git && (self.git_update.is_some() || self.git_commit.running);
-        let bar = bar.clone();
-        let more = tool_button("git.actions", "Views and More Actions…", cx)
-            .child(icon(icons::ELLIPSIS, 16., theme::palette(cx).text))
-            .when(busy, |s| s.opacity(0.5))
-            .on_click(cx.listener(move |app, _, w, cx| {
-                if busy {
-                    return;
-                }
-                let mut menu = bar.above().submenu("View & Sort", app.view_and_sort());
-                if let Some(views) = app.guests_menu(Builtin::Git) {
-                    menu = menu.submenu("Views", views);
-                }
-                // The list has no title of its own here.
-                let list = !app.view_locations.away(Inner::Repositories);
-                let title = MenuSpot::new(LIST_TITLE, Some(0), json!({}));
-                let add_title = |menu| match list {
-                    true => app.spot_menu_whole(menu, &title),
-                    false => menu,
-                };
-                if !git {
-                    return app.open_menu("git", add_title(menu), w, cx);
-                }
-                menu = menu.separator();
-                if app.repositories.all.len() > 1 {
-                    menu = menu
-                        .menu("Select Repository…", Box::new(Cmd("git.selectRepository")))
-                        .separator();
-                }
-                if !app.repositories.finding.closed.is_empty() {
-                    let reopen = Box::new(Cmd(finding::REOPEN));
-                    menu = menu.menu("Reopen Closed Repositories…", reopen).separator();
-                }
-                menu = app.add_first_items(menu);
-                menu = menu
-                    .submenu("Commit", app.commit_menu())
-                    .submenu("Changes", app.all_changes_menu());
-                let menu = app.add_last_items(app.add_branch_menus(menu));
-                let menu = app.add_to_repository(menu, "scm/title", app.git_root());
-                app.open_menu("git", add_title(menu), w, cx);
-            }));
-        self.in_header(more, cx)
     }
 
     pub(super) fn changes(&self, cx: &mut Context<Self>) -> Div {
@@ -285,18 +239,12 @@ impl Workbench {
             .parent()
             .map_or_else(String::new, |p| p.to_string_lossy().into_owned());
         let group = self.git.rename_for(change);
-        let renamed = group.is_some_and(|rename| rename.both());
         let status = match change.conflict {
             true => "!",
             false => &change.status,
         };
         let status_color = theme::git(cx, status, colors.sidebar).unwrap_or(colors.modified);
         let status = status.to_owned();
-        let open = change.clone();
-        // A click on the row does the other one of these.
-        let compares = !self.git_setting_on("openDiffOnClick");
-        let opens = self.git_setting_on("showInlineOpenFileAction");
-        let bar = &self.row_bar(toolbars::rows::RESOURCE, cx);
         let tip = group.map_or_else(|| self.change_tip(change), |g| g.detail());
         let tip = self.tip_with_marks(tip, path);
         let title = group.map_or_else(|| name(path), |g| g.label(self.git_root()));
@@ -327,36 +275,7 @@ impl Workbench {
                             .child(folder),
                     ),
             )
-            .when(opens && (compares || change.status != "D"), |s| {
-                let (tip, glyph, name, run) = if compares {
-                    let run = staging::ROW_CHANGES;
-                    ("Open Changes", icons::DIFF, "git.openChange", run)
-                } else {
-                    let run = staging::ROW_FILE;
-                    ("Open File", icons::GO_TO_FILE, "git.openFile2", run)
-                };
-                let button = tool_button(("open-change", ix), tip, cx)
-                    .size(px(20.))
-                    .when(!shown, |s| {
-                        s.invisible().group_hover("change", |s| s.visible())
-                    })
-                    .child(icon(glyph, 15., colors.text))
-                    .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
-                        cx.stop_propagation();
-                        if compares {
-                            app.compare_change(open.clone(), true, w, cx);
-                        } else {
-                            app.open_change(&open, w, cx);
-                        }
-                    }));
-                let run = Some(Box::new(Cmd(run)) as Box<dyn gpui::Action>);
-                s.children(self.on_row(bar, "open", (name, tip), run, button, cx))
-            })
-            .map(|s| match renamed {
-                true => s.child(self.rename_button(ix, change, shown, cx)),
-                false => self.act_buttons(s, bar, (ix, key), shown, cx),
-            })
-            .children(self.added_buttons(bar, (ix, key), shown, cx))
+            .map(|s| self.change_tools(s, (ix, key), Some(change), shown, cx))
             .map(|s| self.mark_file(s, path, (In::Changes, false), cx))
             .child(
                 label(status)

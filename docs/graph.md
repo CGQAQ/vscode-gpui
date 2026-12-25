@@ -20,7 +20,7 @@ The same card shows in the [Timeline](timeline.md) of a file, and in the status 
 
 Click a commit to see its files, and a file to compare it with the version before. A merge is compared with its first parent. The rows for incoming and outgoing changes show all of their files together.
 
-Rest the mouse on a commit and click the button at the end of its row to see all of its files in one tab. The rows for incoming and outgoing changes have this button too, and **Open Changes** in the menu does the same. **Open File** in the header of a file shows it as it is in that commit. A file below its commit has the same button and menu entry.
+Rest the mouse on a commit and click the button at the end of its row to see all of its files in one tab. **Open Changes** in its menu does the same. The rows for incoming and outgoing changes have this button too, but no menu. **Open File** in the header of a file shows it as it is in that commit. A file below its commit has the same button and menu entry.
 
 The arrow keys work too. Right and Left open and close a commit, Enter opens a comparison, and typing jumps to a message. Press F3 to [find a commit](lists.md#find-a-name-in-a-tree) by a part of its message or by its author. Right-click a commit for what you can do with it.
 
@@ -30,12 +30,12 @@ The arrow keys work too. Right and Left open and close a commit, Enter opens a c
 | --- | --- |
 | **Checkout** | Lists the branches and tags of the commit and checks out the one that you choose. For a branch of a remote, this is the local branch that follows it, or a new one. |
 | **Checkout (Detached)** | Checks out the commit itself |
-| **Create Branch...** | Asks for a name and starts a branch at this commit |
+| **Create Branch…** | Asks for a name and starts a branch at this commit |
 | **Delete Branch** | Lists the branches of the commit and deletes one, here or on the remote |
-| **Create Tag...** | Gives the commit a tag |
+| **Create Tag…** | Gives the commit a tag |
 | **Delete Tag** | Lists its tags and deletes one |
 | **Cherry Pick** | Applies the commit to the current branch |
-| **Copy Commit ID**, **Copy Commit Message** | Copies it |
+| **Copy Commit Hash**, **Copy Commit Message** | Copies it |
 
 **Checkout**, **Delete Branch** and **Delete Tag** are only there if the commit has such a name. The current branch and its remote branch can't be deleted here.
 
@@ -45,7 +45,7 @@ The same menu compares a commit in one tab with all files that differ:
 
 - **Compare with Remote** takes the remote branch of the current branch.
 - **Compare with Merge Base** takes the branch that the current one comes from, the orange one.
-- **Compare with...** lets you choose a branch or a tag.
+- **Compare with…** lets you choose a branch or a tag.
 
 The tab lists what the commit has changed since it left the other branch. The left side shows a file as it is in the other branch now. If there are no such changes, a message says so.
 
@@ -57,7 +57,7 @@ The graph starts from the current branch, its remote branch and the usual one. C
 
 With several repositories, the graph shows the active one. Click its name above the graph to choose another one that stays. **Auto** goes back to the active one. This works while Source Control shows [several repositories](repositories.md) together.
 
-Two more buttons are for the current branch: one pulls, the other pushes or publishes it. If the side bar is narrow, they are in the **…** menu.
+Three more buttons are for the remotes. The first one fetches from all of them. The other two pull the current branch, and push or publish it. If the side bar is narrow, they are in the **…** menu.
 
 The target button goes to the current commit, and the button beside it reads the graph again. If branches move while you read further down, the graph stays where it is and says **Outdated**.
 

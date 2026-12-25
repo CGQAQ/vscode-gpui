@@ -4,6 +4,22 @@ use super::*;
 use crate::workbench::{frame::bar, menus::items::TABLE, open_editors::Key, view::popup_menu};
 use gpui::{AsyncApp, Focusable, point, px};
 
+/// What only a row or its view knows, in the order of the alphabet. Only a merge
+/// has a layout, and only Jupyter names its kernels.
+const OF_PLACES: &str = "\
+    breakWhenValueIsAccessedSupported breakWhenValueIsReadSupported canReply \
+    debugSetExpressionSupported debugSetVariableSupported \
+    explorerResourceAvailableEditorIds explorerResourceReadonly focusedView \
+    gitFreshRepository gitState jupyter.kernel.isjupyter listDoubleSelection \
+    listMultiSelection mergeEditorLayout portChangable protocolChangable \
+    scmArtifactGroup scmArtifactGroupId scmArtifactIsHistoryItemRef scmHistoryItemRef \
+    scmProvider scmProviderContext scmProviderHasRootUri scmResourceGroup \
+    scmResourceState terminalSplitTerminal testing.canRefresh \
+    testing.hasNonDefaultProfile testing.isParentRunningContinuously \
+    testing.isRefreshing testing.peekHasStack testing.testItemHasUri \
+    testing.testItemIsHidden timelineForWorkspace timelineHasWorkspaceProvider \
+    timelineItem variableEvaluateNamePresent variableIsReadonly variableValue view";
+
 pub(super) fn launch(root: &Path) -> Launch {
     let base = root.with_file_name("menus");
     fs::create_dir_all(base.join("sub")).unwrap();
@@ -68,8 +84,7 @@ pub(super) async fn exercise(
     let at = point(px(300.), px(60.));
     let reveal = file_commands::REVEAL_TITLE;
 
-    // Everything that the table asks for has a value. The menus of lists know
-    // the row, only a merge has a layout, and only Jupyter names its kernels.
+    // Everything else that the table asks for has a value.
     let lost = with!(cx, |app, w, c| {
         let facts = app.facts(0, w, c);
         let names = TABLE.values().flatten().flat_map(|entry| entry.names());
@@ -78,39 +93,8 @@ pub(super) async fn exercise(
         lost.dedup();
         lost.into_iter().map(str::to_owned).collect::<Vec<_>>()
     });
-    assert_eq!(
-        lost,
-        [
-            "breakWhenValueIsAccessedSupported",
-            "breakWhenValueIsReadSupported",
-            "canReply",
-            "debugSetExpressionSupported",
-            "debugSetVariableSupported",
-            "explorerResourceAvailableEditorIds",
-            "explorerResourceReadonly",
-            "focusedView",
-            "jupyter.kernel.isjupyter",
-            "listDoubleSelection",
-            "listMultiSelection",
-            "mergeEditorLayout",
-            "portChangable",
-            "protocolChangable",
-            "terminalSplitTerminal",
-            "testing.canRefresh",
-            "testing.hasNonDefaultProfile",
-            "testing.isParentRunningContinuously",
-            "testing.isRefreshing",
-            "testing.peekHasStack",
-            "testing.testItemHasUri",
-            "testing.testItemIsHidden",
-            "timelineForWorkspace",
-            "timelineHasWorkspaceProvider",
-            "timelineItem",
-            "variableEvaluateNamePresent",
-            "variableIsReadonly",
-            "variableValue",
-        ]
-    );
+    let expected: Vec<_> = OF_PLACES.split_whitespace().collect();
+    assert_eq!(lost, expected);
 
     // Explorer, with a file, a folder and the root.
     let explorer = |cx: &mut AsyncApp, name: &str| {

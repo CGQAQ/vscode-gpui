@@ -4,15 +4,15 @@ Source Control shows every changed file. Click one to compare it, or move with t
 
 ## List or tree
 
-Open the **…** menu above the list, or right-click below it, and choose **View & Sort**. **View as Tree** shows files in their folders. A folder that holds nothing but another folder shares its row.
+**View as Tree** shows files in their folders. A folder that holds nothing but another folder shares its row. **View as List** shows all files below each other. A button above the list goes from one to the other. Both are also in the **…** menu under **View & Sort**, and in the menu of a right click below the list.
 
-**View as List** shows all files below each other. Sort them by path, by name or by status. Each window remembers its choice for its folder.
+There you also sort the files by path, by name or by status. Each window remembers its choice for its folder.
 
 In a Git repository, each row has buttons to stage, unstage and discard. The [guide to commits](commits.md) explains them.
 
 ## All files of a group in one tab
 
-**Open Changes**, **Open Staged Changes** and **Open Untracked Changes** show every file of a group in one tab, one below the other. They are the first button of a Git group, in its menu, and in the Command Palette. A click with the middle mouse button on a file opens its group at that file. [Comparisons](comparisons.md) describes how to move in such a tab.
+**Open Changes**, **Open Staged Changes** and **Open Untracked Changes** show every file of a group in one tab, one below the other. They are the first button of a Git group, and in the Command Palette. A click with the middle mouse button on a file opens its group at that file. [Comparisons](comparisons.md) describes how to move in such a tab.
 
 The header of each file has buttons to stage, unstage or discard it. The list follows the repository while you see it, also when another program or another tab changes a file. This goes on when the side bar shows another repository.
 

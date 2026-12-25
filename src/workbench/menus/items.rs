@@ -31,6 +31,8 @@ pub(in crate::workbench) fn runs(id: &str) -> bool {
                 | "testing.run"
                 | "testing.debug"
                 | "testing.coverage"
+                | source_control::graph::COPY_ID
+                | source_control::graph::COPY_MESSAGE
         )
 }
 
@@ -319,6 +321,25 @@ impl Items {
                 enabled,
                 checked: false,
             },
+        });
+    }
+
+    /// A menu whose entries stand for names, such as those of branches.
+    pub fn submenu(
+        &mut self,
+        (group, order): (&str, f64),
+        title: &'static str,
+        rows: impl IntoIterator<Item = Row>,
+    ) {
+        let mut inner = Self::default();
+        for row in rows {
+            inner.push(row.place, row.title, row.action, row.enabled);
+        }
+        self.0.push(Item {
+            group: group.into(),
+            order,
+            title: translated(title),
+            kind: Kind::Submenu(inner),
         });
     }
 

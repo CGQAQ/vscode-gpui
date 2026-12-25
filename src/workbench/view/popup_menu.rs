@@ -62,8 +62,20 @@ pub(in crate::workbench) fn workbench_of(w: &Window, cx: &App) -> Option<WeakEnt
 /// What the open menu shows, line by line.
 #[cfg(feature = "smoke")]
 pub(in crate::workbench) fn shown(w: &Window, cx: &App) -> Option<Vec<String>> {
+    shown_in("", w, cx)
+}
+
+/// The same for the menu in it with this title.
+#[cfg(feature = "smoke")]
+pub(in crate::workbench) fn shown_in(title: &str, w: &Window, cx: &App) -> Option<Vec<String>> {
     let popup = slot(w, cx)?.as_ref()?.read(cx);
-    let names = popup.menus[0].items.iter().map(|item| match item {
+    let all = &popup.menus[0];
+    let mut inner = all.items.iter().filter_map(|item| match item {
+        OwnedMenuItem::Submenu(menu) if menu.name == title => Some(menu),
+        _ => None,
+    });
+    let menu = if title.is_empty() { all } else { inner.next()? };
+    let names = menu.items.iter().map(|item| match item {
         OwnedMenuItem::Separator => "-".to_owned(),
         item => menu_bar::label(item).to_owned(),
     });

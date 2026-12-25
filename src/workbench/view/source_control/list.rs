@@ -1,8 +1,9 @@
 //! The rows of changes: groups, folders and files of Git or a provider.
 use super::*;
 use crate::workbench::list_commands::List;
-use crate::workbench::source_control::changes::{self, Key, Row};
-use menus::ScmTarget;
+use crate::workbench::source_control::changes::{Key, Row};
+use menus::{ScmTarget, rows::RowMenu};
+use toolbars::rows;
 
 /// Space before a file in a list.
 const START: f32 = 21.;
@@ -38,7 +39,7 @@ impl Workbench {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|app, event: &gpui::MouseDownEvent, w, cx| {
-                    app.view_and_sort().show(event.position, w, cx);
+                    app.view_and_sort(w, cx).show(event.position, w, cx);
                 }),
             )
             .child(self.dress(List::Changes, rows, cx));
@@ -85,9 +86,7 @@ impl Workbench {
                 let line = if self.scm.active.is_none() {
                     let shown = self.shows_actions(Some(&key));
                     let line = line.group("change").child(spacer());
-                    let own = self.row_bar(toolbars::rows::FOLDER, cx);
-                    self.act_buttons(line, &own, (ix, &key), shown, cx)
-                        .children(self.added_buttons(&own, (ix, &key), shown, cx))
+                    self.change_tools(line, (ix, &key), None, shown, cx)
                 } else if let (Some(target), Some(menu)) =
                     (&mut target, provided.and_then(|group| group.folders))
                 {
@@ -146,19 +145,23 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut menu = match target {
-            Some(target) => match key {
-                Key::Folder(_, path) => self.add_scm_menu(NativeMenu::new(), target, Some(path)),
-                _ => self.scm_menu(target),
-            },
-            None => self.add_to_row(self.git_row_menu(key), key),
-        };
-        if matches!(key, Key::Group(_)) && self.changes.is_tree() {
-            if !menu.is_empty() {
-                menu = menu.separator();
+        let menu = match target {
+            Some(target) => {
+                let menu = match key {
+                    Key::Folder(_, path) => {
+                        self.add_scm_menu(NativeMenu::new(), target, Some(path))
+                    }
+                    _ => self.scm_menu(target),
+                };
+                let own = matches!(key, Key::Group(_)).then(|| RowMenu::new(rows::GROUP));
+                let own = own.map(|own| self.menu_of(own, None, w, cx));
+                menu.then(own.unwrap_or_default())
             }
-            menu = menu.menu("Collapse All", Box::new(Cmd(changes::COLLAPSE)));
-        }
+            None => {
+                let menu = self.change_row_menu(key, cx);
+                self.menu_of(menu, self.git_spot(key).as_ref(), w, cx)
+            }
+        };
         if !menu.is_empty() {
             menu_key::show(&format!("{key:?}"), menu, position, w, cx);
         }
@@ -198,7 +201,7 @@ impl Workbench {
             .child(spacer())
             .map(|s| match target {
                 Some(target) => self.scm_row_actions(s, target, shown, cx),
-                None => self.group_buttons(s.group("change"), (ix, row.key.group()), shown, cx),
+                None => self.change_tools(s.group("change"), (ix, &row.key), None, shown, cx),
             })
             .child(count_badge(count as u64, theme::palette(cx)))
     }

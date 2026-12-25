@@ -1,6 +1,7 @@
 //! The graph of commits below the changes.
 use super::{
     find_row::{mark_color, marked},
+    git_menus::OnRepository,
     *,
 };
 use crate::workbench::list_commands::List;
@@ -9,16 +10,22 @@ use crate::workbench::source_control::graph::{
     lanes::{self, Color, HEIGHT, Kind, Lane, Node, Step, WIDTH},
 };
 use gpui::{Bounds, PathBuilder, Pixels, Point, StyledText, canvas, fill, point, rgba, size};
+use menus::rows::{RowMenu, Tool, tools_in};
 use std::f32::consts::FRAC_1_SQRT_2;
 
 const HEADER: f32 = 25.;
 /// Below this width some buttons are in the menu.
-const ROOM: f32 = 240.;
+const ROOM: f32 = 265.;
 /// Space before the first line of the graph.
 const START: f32 = 2.;
 /// The usual background of badges in dark and light themes.
 const DARK: u32 = 0x616161ff;
 const LIGHT: u32 = 0xccccccff;
+
+/// Whether a button is about the remotes. They hide first without room.
+fn remote(tool: &Tool) -> bool {
+    tool.id.starts_with("git.")
+}
 
 fn color(color: Color, cx: &gpui::App) -> u32 {
     let ink = |key: &str, dark, light| theme::ink(cx, key, dark, light);
@@ -431,63 +438,62 @@ impl Workbench {
         &self,
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
-        let colors = theme::palette(cx);
-        let state = &self.graph;
         let bar = self.toolbar(toolbars::GRAPH, cx);
-        let mut tools = vec![];
-        tools.extend(self.repository_picker(cx));
-        if !state.nodes.is_empty() {
-            let tip = state.filter().tip(state.refs());
-            let shown = state.filter().label(state.refs());
-            let glyph = self.product_icons.get("git-branch", icons::GIT_BRANCH);
-            let id = ("graph-names", graph::NAMES);
-            let words = roles::words(["History Item Reference Picker", &shown]);
-            let names = picker(id, glyph, shown, tip, words, cx);
-            tools.push(self.in_header(names, cx));
-            if state.has_head() {
-                tools.extend(self.head_tool(
-                    &bar,
-                    graph::CURRENT,
-                    self.product_icons.get("target", icons::target()),
-                    "Go to Current History Item",
-                    cx,
-                ));
-            }
-        }
-        if self.graph_is_wide() {
-            tools.extend(self.remote_buttons(&bar, cx));
-        }
-        tools.extend(self.head_tool(
-            &bar,
-            graph::REFRESH,
-            self.product_icons.get("refresh", icons::REFRESH),
-            "Refresh",
-            cx,
-        ));
-        let added = self.graph_spot();
-        tools.extend(self.spot_title_buttons(&added, cx));
-        let more = tool_button("graph-more", "Views and More Actions…", cx)
-            .child(icon(
-                self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                16.,
-                colors.text,
-            ))
-            .on_click(cx.listener(move |app, _, w, cx| {
-                let tree = app.graph.is_tree();
-                let mut menu = bar.above();
-                if !app.graph_is_wide() && app.enter_graph(w, cx) {
-                    for (id, title, _, enabled) in app.remote_actions() {
-                        menu = menu.menu_with_disabled(title, !enabled, Box::new(Cmd(id)));
-                    }
-                    menu = menu.separator();
+        let facts = self.plain_facts().with(self.graph_names(cx));
+        let is_wide = self.graph_is_wide();
+        let tools = tools_in(toolbars::GRAPH, "navigation", &facts).into_iter();
+        let (shown, narrow): (Vec<_>, Vec<_>) = tools.partition(|tool| is_wide || !remote(tool));
+        let mut own = vec![];
+        for tool in shown {
+            let picker = match tool.id {
+                graph::REPOSITORY => self.repository_picker(cx),
+                graph::NAMES => Some(self.names_picker(cx)),
+                _ => {
+                    let root = self.graph.root().filter(|_| remote(&tool));
+                    let button = self.title_button(&bar, &tool, root, cx);
+                    own.extend(button.map(|button| (tool.order, button)));
+                    continue;
                 }
-                let menu = menu
-                    .menu_with_check("View as List", !tree, Box::new(Cmd(graph::LIST)))
-                    .menu_with_check("View as Tree", tree, Box::new(Cmd(graph::TREE)));
-                app.open_menu("graph", app.spot_menu(menu, &added), w, cx);
-            }));
-        tools.push(self.in_header(more, cx));
-        tools
+            };
+            let run = tool.enabled.then(|| Box::new(Cmd(tool.id)) as Box<_>);
+            let picker = picker.map(|s| s.when(!tool.enabled, |s| s.opacity(0.4)));
+            let button = picker
+                .and_then(|button| self.on_bar_as(&bar, tool.id, tool.title, run, button, cx));
+            own.extend(button.map(|button| (tool.order, button)));
+        }
+        let added = self.graph_spot();
+        let buttons = self.spot_title_tools(&added, cx);
+        let mut buttons = menus::between(own, buttons);
+        let more = self.more_button("graph-more", cx);
+        let more = more.on_click(cx.listener(move |app, _, w, cx| {
+            let root = app.graph.root().map(Path::to_owned);
+            let rest = narrow.iter().map(|tool| {
+                let title = crate::workbench::locale::translated(tool.title);
+                let run = root.as_ref().map(|root| OnRepository::on(root, tool.id));
+                (title, !tool.enabled, run)
+            });
+            let above = rest.fold(bar.above(), |menu, (title, off, run)| match run {
+                Some(run) => menu.entry(title, false, off, run),
+                None => menu,
+            });
+            let menu = RowMenu::new(toolbars::GRAPH).with(app.graph_names(cx));
+            let mut items = app.items_with(menu, Some(&added), w, cx);
+            items.leave_out("navigation");
+            app.open_menu("graph", items.after(above), w, cx);
+        }));
+        buttons.push(self.in_header(more, cx));
+        buttons
+    }
+
+    /// Which names the graph shows.
+    fn names_picker(&self, cx: &gpui::App) -> Stateful<Div> {
+        let state = &self.graph;
+        let tip = state.filter().tip(state.refs());
+        let shown = state.filter().label(state.refs());
+        let glyph = self.product_icons.get("git-branch", icons::GIT_BRANCH);
+        let id = ("graph-names", graph::NAMES);
+        let words = roles::words(["History Item Reference Picker", &shown]);
+        picker(id, glyph, shown, tip, words, cx)
     }
 
     /// Whether the title has room for the buttons that pull and push.
@@ -507,46 +513,7 @@ impl Workbench {
         let id = ("graph-repository", graph::REPOSITORY);
         let words = roles::words(["Repository", &repo.name]);
         let name = repo.name.clone();
-        let button = picker(id, glyph, name, repo.name, words, cx);
-        Some(self.in_header(button, cx))
-    }
-
-    /// To bring commits here, and to bring them to the remote.
-    fn remote_actions(&self) -> [(&'static str, &'static str, (&'static str, char), bool); 2] {
-        let refs = self.graph.refs();
-        let has_remote = refs.remote.is_some();
-        let is_free = self.git_update.is_none();
-        let enabled = is_free && has_remote && self.graph.has_head();
-        let second = if has_remote {
-            ("git.pushRef", "Push", ("repo-push", '\u{eb41}'), enabled)
-        } else {
-            let sign = ("cloud-upload", '\u{eac3}');
-            ("git.publish", "Publish Branch…", sign, is_free)
-        };
-        let pull = ("git.pullRef", "Pull", ("repo-pull", '\u{eb40}'), enabled);
-        [pull, second]
-    }
-
-    fn remote_buttons(&self, bar: &Bar, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let actions = self.remote_actions().into_iter();
-        let buttons = actions.filter_map(|(id, title, (name, glyph), enabled)| {
-            let glyph = self.product_icons.get(name, icons::drawn(glyph));
-            let color = theme::palette(cx).text;
-            // The button to publish is also below the message of a commit.
-            let button = tool_button(SharedString::from(format!("graph.{id}")), title, cx)
-                .child(icon(glyph, 16., color))
-                .when(!enabled, |s| s.opacity(0.4))
-                .when(enabled, |s| {
-                    s.on_click(cx.listener(move |app, _, w, cx| {
-                        if app.enter_graph(w, cx) {
-                            app.git_command(id, w, cx);
-                        }
-                    }))
-                });
-            let run = enabled.then(|| Box::new(Cmd(id)) as Box<dyn gpui::Action>);
-            self.on_bar_as(bar, id, title, run, button, cx)
-        });
-        buttons.collect()
+        Some(picker(id, glyph, name, repo.name, words, cx))
     }
 
     fn graph_row(&self, ix: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -618,15 +585,16 @@ impl Workbench {
                             let Some(node) = app.graph.nodes.get(node) else {
                                 return;
                             };
-                            let menu = app.graph_menu(node);
+                            // Rows for what comes in and goes out have none.
                             if !node.real() {
-                                return menu_key::show("commit", menu, event.position, w, cx);
+                                return;
                             }
+                            let menu = app.graph_menu(node).with(app.graph_names(cx));
                             let spot = app.commit_spot(node);
                             app.ask_and_show("commit", menu, spot, event.position, w, cx);
                         } else if app.graph_has_file(ix) {
-                            let menu = NativeMenu::new();
-                            let menu = menu.menu("Open File", Box::new(Cmd(graph::FILE)));
+                            let menu = RowMenu::new(toolbars::rows::COMMIT_FILE);
+                            let menu = app.menu_of(menu, None, w, cx);
                             menu_key::show("commit", menu, event.position, w, cx);
                         }
                     }),

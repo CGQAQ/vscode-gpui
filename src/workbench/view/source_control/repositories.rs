@@ -1,10 +1,8 @@
 //! The list of repositories above the changes.
 use super::*;
-use crate::workbench::locale::NativeMenu;
 use crate::workbench::source_control::{
     artifacts::Line,
-    finding,
-    repositories::{self, Id, Kind, Repo},
+    repositories::{Id, Kind, Repo},
 };
 use menus::ScmTarget;
 
@@ -163,7 +161,8 @@ impl Workbench {
             .when(at, |s| s.border_color(rgb(colors.accent)))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay());
-        let line = self.repository_content(line, (ix, glyph), &repo, provider, cx);
+        let menu = toolbars::rows::REPOSITORY;
+        let line = self.repository_content(line, (ix, glyph), (&repo, menu), provider, cx);
         bar.close(line, cx)
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                 app.choose_repository(id, event.modifiers(), w, cx);
@@ -193,12 +192,12 @@ impl Workbench {
         })
     }
 
-    /// The name of a repository, its branch, and what else its row has.
+    /// The name of a repository, its branch, and the buttons of this menu.
     pub(super) fn repository_content(
         &self,
         line: Stateful<Div>,
         (ix, glyph): (usize, &[u8]),
-        repo: &Repo,
+        (repo, menu): (&Repo, &'static str),
         provider: Option<ScmTarget>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -216,8 +215,6 @@ impl Workbench {
             Id::Provider(_) => None,
         };
         let items = known.and_then(|known| self.repository_items(known));
-        let root = repo.root.as_ref().filter(|_| matches!(id, Id::Git(_)));
-        let added = root.map(|root| self.repository_added(root, cx));
         line.group("repository")
             .child(icon(glyph, 14., colors.sidebar_text))
             .child(div().min_w_0().truncate().child(repo.name.clone()))
@@ -250,7 +247,10 @@ impl Workbench {
                     })
                 }))
             })
-            .children(added.into_iter().flatten())
+            .when_some(known, |s, known| {
+                let own = (known.id, &*known.place.root);
+                s.children(self.repository_tools(ix, own, menu, cx))
+            })
             .when(repo.count >= least, |s| {
                 s.child(count_badge(repo.count, colors))
             })
@@ -265,7 +265,7 @@ impl Workbench {
     ) {
         cx.stop_propagation();
         (self.repositories.at, self.repositories.part) = (Some(repo.id), None);
-        let menu = self.repository_menu(repo, self.title_of(repo.id));
+        let menu = self.repository_menu(repo, w, cx);
         if !menu.is_empty() {
             menu_key::show(&repo.name, menu, event.position, w, cx);
         }
@@ -316,61 +316,5 @@ impl Workbench {
             true => self.in_row(name, button, cx),
             false => button,
         }
-    }
-
-    fn repository_menu(&self, repo: &Repo, provider: Option<ScmTarget>) -> NativeMenu {
-        let mut menu = NativeMenu::new();
-        if let Some(target) = provider {
-            menu = self.scm_menu(target);
-            let own = ScmTarget {
-                menu: ScmTarget::CONTEXT,
-                ..target
-            };
-            menu = self.add_scm_menu(menu, own, None);
-        }
-        let Some(root) = &repo.root else {
-            return menu;
-        };
-        if !menu.is_empty() {
-            menu = menu.separator();
-        }
-        if matches!(repo.id, Id::Git(_)) {
-            menu = menu.menu("Close Repository", Box::new(Cmd(finding::CLOSE_ROW)));
-            if self.repositories.all.len() > 1 {
-                let command = Cmd(finding::CLOSE_OTHER_ROWS);
-                menu = menu.menu("Close Other Repositories", Box::new(command));
-            }
-            menu = menu.separator();
-        }
-        if matches!(repo.id, Id::Git(_)) && repo.kind == Kind::Worktree {
-            menu = menu
-                .menu(
-                    "Open Worktree in Current Window",
-                    Box::new(Cmd(finding::TREE_HERE)),
-                )
-                .menu(
-                    "Open Worktree in New Window",
-                    Box::new(Cmd(finding::TREE_NEW)),
-                );
-            if self.main_of(root).is_some() {
-                menu = menu.menu("Delete Worktree", Box::new(Cmd(finding::TREE_DELETE)));
-            }
-            menu = menu.separator();
-        }
-        let kind = self
-            .settings
-            .get("terminal.sourceControlRepositoriesKind", "");
-        if kind == "external" || kind == "both" {
-            let command = Cmd(repositories::TERMINAL);
-            menu = menu.menu("Open in External Terminal", Box::new(command));
-        }
-        if kind != "external" {
-            let command = Cmd(repositories::SHELL);
-            menu = menu.menu("Open in Integrated Terminal", Box::new(command));
-        }
-        if matches!(repo.id, Id::Git(_)) {
-            menu = self.add_to_repository(menu, "scm/sourceControl", root);
-        }
-        menu
     }
 }
