@@ -49,6 +49,8 @@ impl Workbench {
         let height = f32::from(state.line_height()?);
         let content = self.point_widget_view(widget, rows - 1, height, cx);
         let (reveal, area) = (widget.reveal.clone(), widget.area.clone());
+        let owner = cx.weak_entity();
+        let in_cell = self.cell_behind(editor.entity_id()).is_some();
         let editor = editor.clone();
         let layer = canvas(
             move |_, w, cx| {
@@ -69,7 +71,15 @@ impl Workbench {
                 };
                 let top = top + h * above as f32;
                 let height = h * rows as f32;
-                if reveal.take() {
+                let reveals = reveal.take();
+                if reveals && in_cell {
+                    let (owner, editor) = (owner.clone(), editor.clone());
+                    w.defer(cx, move |_, cx| {
+                        let _ = owner.update(cx, |app, cx| {
+                            app.show_below_line(&editor, line, above + rows + 1, cx);
+                        });
+                    });
+                } else if reveals {
                     // The line above and one below stay visible too.
                     let hidden = top + height + h - bounds.bottom();
                     let room = top - h * (above + 1) as f32 - bounds.top();

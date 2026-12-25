@@ -64,6 +64,27 @@ test('a debugger without a restart of its own ends the program and starts it aga
   await f.h.stop();
 });
 
+test('a program can stop in the cell of a notebook, which has an address', async t => {
+  const cell = 'vscode-notebook-cell:/c%3A/my%20plan.ipynb#W2sZmlsZQ%3D%3D';
+  const frame = path => ({ id: 1, name: 'cell', line: 2, column: 1, source: { name: 'made up', path } });
+  const f = await fixture(t, [{ name: 'App', stops: true, frames: [frame(cell)], can: { supportsBreakpointLocationsRequest: true } }]);
+  f.send('points', { added: [{ id: 'one', path: cell, line: 2, enabled: true }] });
+  const { points } = await f.update('points', ({ points }) => points.length);
+  assert.deepEqual([points[0].path, points[0].line], [cell, 2]);
+  await f.start();
+  const { frames } = await f.update('stack');
+  assert.deepEqual([frames[0].path, frames[0].line], [cell, 2]);
+  f.send('locations', { path: cell, lines: [2] });
+  const places = await f.update('locations');
+  assert.deepEqual([places.path, places.columns], [cell, [3]]);
+  f.h.command('session.seen');
+  const { seen } = await f.h.message();
+  assert.deepEqual(seen.find(([name]) => name.endsWith('setBreakpoints')), ['App setBreakpoints', { lines: [2], cell }]);
+  f.send('stop');
+  await f.state('idle');
+  await f.h.stop();
+});
+
 test('a question about places waits for a debugger that is not ready', async t => {
   const f = await fixture(t, [{ name: 'App', late: 300, can: { supportsBreakpointLocationsRequest: true } }]);
   await f.start();

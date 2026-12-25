@@ -7,23 +7,28 @@ use crate::{host::debug::Session, workbench::view::roles};
 /// each other out before anybody hears them.
 const MANY: usize = 3;
 
-fn added(point: &Breakpoint) -> String {
-    let (line, file) = (point.line, crate::remote::label(&point.path));
+fn added(debug: &Debugger, point: &Breakpoint) -> String {
+    let file = debug.source_label(&point.path, crate::remote::label);
+    let line = point.line;
     format!("Added breakpoint, line {line}, file {file}")
 }
 
-fn removed(point: &Breakpoint) -> String {
-    let (line, file) = (point.line, crate::remote::label(&point.path));
+fn removed(debug: &Debugger, point: &Breakpoint) -> String {
+    let file = debug.source_label(&point.path, crate::remote::label);
+    let line = point.line;
     format!("Removed breakpoint, line {line}, file {file}")
 }
 
 /// Call it before the change.
 fn points(debug: &Debugger, change: &Change) -> Vec<String> {
     let old = change.removed.iter().filter_map(|id| debug.point(id));
-    let old: Vec<_> = old.map(removed).collect();
+    let old: Vec<_> = old.map(|point| removed(debug, point)).collect();
     match old.len() {
         count if count > MANY => vec![format!("Removed {count} breakpoints")],
-        _ => change.added.iter().map(added).chain(old).collect(),
+        _ => {
+            let new = change.added.iter().map(|point| added(debug, point));
+            new.chain(old).collect()
+        }
     }
 }
 
@@ -78,11 +83,10 @@ impl Workbench {
             return;
         };
         let path = frame.path.as_deref();
-        let doc = path
-            .and_then(|path| self.index(path))
-            .and_then(|ix| self.tabs[ix].doc());
+        let doc = path.and_then(|path| self.text_at(path));
         let line = doc.and_then(|doc| doc.text.lines().nth(frame.line.checked_sub(1)?));
         let file = match (&frame.source_name, path) {
+            (_, Some(path)) if texts::is_cell(path) => self.debug.source_name(path),
             (Some(name), _) => name.clone(),
             (None, Some(path)) => name(path),
             (None, None) => frame.name.clone(),

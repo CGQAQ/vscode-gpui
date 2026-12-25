@@ -269,7 +269,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
           bp.generated = generated.resolve(uri);
           if (!bp.generated) throw new Error('Generated source is no longer available.');
           bp.owner = bp.generated.owner;
-        } else bp.path = uri.scheme === 'vscode-remote' ? keyOf(uri) : filePath(uri);
+        } else bp.path = ['vscode-remote', 'vscode-notebook-cell'].includes(uri.scheme) ? keyOf(uri) : filePath(uri);
       }
       changedGroup(bp);
       breakpoints.set(dto.id, bp);

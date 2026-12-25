@@ -93,17 +93,28 @@ impl Breakpoint {
     }
 }
 
-/// The order of the list: by file name, then by place.
-fn order(a: &Breakpoint, b: &Breakpoint) -> Ordering {
-    let file = |point: &Breakpoint| name(&point.path).to_lowercase();
-    file(a)
-        .cmp(&file(b))
-        .then_with(|| a.path.cmp(&b.path))
-        .then(a.line.cmp(&b.line))
-        .then(a.column.cmp(&b.column))
-}
-
 impl Debugger {
+    /// Which file comes first. Cells have the order of their page.
+    fn compare(&self, a: &Path, b: &Path) -> Ordering {
+        match (self.spot(a), self.spot(b)) {
+            (Some(a), Some(b)) if a.file == b.file => a.number.cmp(&b.number),
+            _ => a.cmp(b),
+        }
+    }
+
+    /// The order of the list: by file name, then by place.
+    fn order(&self, a: &Breakpoint, b: &Breakpoint) -> Ordering {
+        let file = |point: &Breakpoint| {
+            let cell = self.spot(&point.path);
+            name(cell.as_ref().map_or(&point.path, |cell| &cell.file)).to_lowercase()
+        };
+        file(a)
+            .cmp(&file(b))
+            .then_with(|| self.compare(&a.path, &b.path))
+            .then(a.line.cmp(&b.line))
+            .then(a.column.cmp(&b.column))
+    }
+
     /// Every breakpoint that has an identity, and whether it is on.
     fn switches(&self) -> impl Iterator<Item = (&str, bool)> {
         let points = self.points.iter().map(|p| (p.id.as_str(), p.enabled));
@@ -253,7 +264,9 @@ impl Debugger {
     }
 
     pub(super) fn sort_points(&mut self) {
-        self.points.sort_by(order);
+        let mut points = std::mem::take(&mut self.points);
+        points.sort_by(|a, b| self.order(a, b));
+        self.points = points;
     }
 
     /// The host has all breakpoints, but not in the order of the list.
@@ -273,12 +286,12 @@ impl Debugger {
         if forward {
             all()
                 .find(|p| p.path == path && p.line > line)
-                .or_else(|| all().find(|p| p.path.as_path() > path))
+                .or_else(|| all().find(|p| self.compare(&p.path, path).is_gt()))
                 .or_else(|| all().next())
         } else {
             let last = |found: &dyn Fn(&&Breakpoint) -> bool| all().filter(|p| found(p)).last();
             last(&|p| p.path == path && p.line < line)
-                .or_else(|| last(&|p| p.path.as_path() < path))
+                .or_else(|| last(&|p| self.compare(&p.path, path).is_lt()))
                 .or_else(|| last(&|_| true))
         }
     }

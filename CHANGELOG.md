@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.747.0
+
+Cells of notebooks can have breakpoints now, if an extension brings a debugger for their language: click to the left of a line or press F9. Conditions, messages and breakpoints inside a line work as in files.
+
+When a program stops in a cell, the page scrolls to the line. The cell shows values at the ends of its lines, says what is under the mouse, and shows an exception below its line. **Run and Debug** names a cell by its notebook and its place, such as "plan.ipynb • Cell 3", and **Go to Next Breakpoint** goes through cells and files.
+
+Breakpoints go along when you move a cell and go away with a deleted one. They are there again when you open the notebook the next time.
+
 ## 0.746.0
 
 A notebook can have cells in several languages, such as Python with a few cells for the shell, even if its kernel knows only one of them. **Run All** then runs the cells that the kernel knows and leaves out the others.

@@ -34,6 +34,7 @@ impl Workbench {
             self.sync_point_widget(w, cx);
         }
         self.sync_folding(w, cx);
+        self.sync_cell_points(cx);
         self.sync_new_points(cx);
         self.sync_compared_texts(w, cx);
         self.sync_covered(cx);

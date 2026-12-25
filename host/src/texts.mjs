@@ -13,8 +13,10 @@ export const resourceOf = key => {
   const text = key.replace(side, '');
   return isAbsolute(text) ? URI.file(text) : URI.parse(text, true);
 };
-/** The window names a file of another computer, or one of an extension, by its address. */
-export const fileUri = path => isAddress(path) ? URI.parse(path, true) : URI.file(path);
+/** The text of a cell in a notebook. */
+export const isCell = key => !!key?.startsWith('vscode-notebook-cell:');
+/** The window names a file of another computer, or one of an extension, by its address. So it does with cells. */
+export const fileUri = path => isAddress(path) || isCell(path) ? URI.parse(path, true) : URI.file(path);
 export const keyOf = uri => uri.scheme === 'file' ? uri.fsPath : uri.toString();
 /** The same, if it is a file at all. */
 export const fileKey = uri => ['file', 'vscode-remote'].includes(uri.scheme) ? keyOf(uri) : undefined;
@@ -22,6 +24,8 @@ export const isUntitled = key => !!key?.startsWith('untitled:');
 export const isFile = key => !!key && isAbsolute(key);
 /** A file of this computer, of the other one, or in the folder of an extension. */
 export const isAnyFile = key => isFile(key) || isAddress(key);
+/** Where a program can stop. */
+export const isSource = key => isAnyFile(key) || isCell(key);
 
 /** How well a language filter fits a text. A cell also fits by its notebook. */
 export const rank = (selector, doc) => score(selector, doc.uri ?? resourceOf(doc.path), doc.languageId, true,

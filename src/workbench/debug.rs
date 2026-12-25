@@ -1,4 +1,5 @@
 pub(super) mod beside;
+mod cells;
 mod change;
 mod commands;
 mod cursor;
@@ -117,6 +118,8 @@ pub(super) struct Debugger {
     /// Why the program stopped, for the user.
     pub words: Option<String>,
     pub points: Vec<Breakpoint>,
+    /// The cells of notebooks with breakpoints or frames.
+    cells: HashMap<PathBuf, cells::Spot>,
     /// All breakpoints are off, without a change to each of them.
     pub is_inactive: bool,
     /// Languages with a debugger, once the extensions are there.
@@ -627,7 +630,6 @@ impl Workbench {
             } => {
                 self.debug.languages = Some(languages);
                 self.debug.debuggers = debuggers;
-                return;
             }
             Update::Locations {
                 session,
@@ -780,7 +782,7 @@ impl Workbench {
                     && !stays
                     && frame.uri.is_none()
                     && let Some(path) = &frame.path
-                    && (path.is_absolute() || crate::remote::is(path))
+                    && (path.is_absolute() || crate::remote::is(path) || texts::is_cell(path))
                 {
                     let pos = Pos {
                         line: frame.line.saturating_sub(1),
@@ -806,6 +808,8 @@ impl Workbench {
                 self.debug.selected = Some(selected);
                 self.debug.clear_values();
                 self.debug.context = Some(context);
+                self.learn_cells();
+                self.pause_cells();
                 if stopped {
                     self.say_stop(cx);
                 }
@@ -853,7 +857,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor)
+        if let Some(editor) = self.tabs.get(self.active).and_then(Tab::source_editor)
             && let Some(line) = beside::pressed(editor.read(cx), event)
         {
             self.press_line(line, event, window, cx);
@@ -868,7 +872,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) {
+        if let Some(editor) = self.tabs.get(self.active).and_then(Tab::source_editor) {
             let tests = match event.button {
                 MouseButton::Right => None,
                 _ => self.tests_take(editor, row, cx),

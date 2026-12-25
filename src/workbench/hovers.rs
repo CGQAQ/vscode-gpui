@@ -662,7 +662,8 @@ impl Workbench {
         };
         let (path, version) = (&subject.key, subject.version);
         let silent = self.host.is_none();
-        let context = match self.active_path() == Some(path) {
+        // A cell has it wherever the user works.
+        let context = match self.active_path() == Some(path) || texts::is_cell(path) {
             true => self.debug.local_frame_context(path),
             false => None,
         };

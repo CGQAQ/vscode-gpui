@@ -38,16 +38,17 @@ impl Frame {
         let name = self.path.as_ref()?.file_name()?;
         Some(name.to_string_lossy())
     }
-
-    pub(in crate::workbench) fn tip(&self) -> String {
-        let path = self.path.as_deref().map(workspace::full_label);
-        let place = path.or_else(|| self.source().map(Cow::into_owned));
-        let lines = [place, self.origin.clone()];
-        lines.into_iter().flatten().collect::<Vec<_>>().join("\n")
-    }
 }
 
 impl Debugger {
+    pub(in crate::workbench) fn frame_tip(&self, frame: &Frame) -> String {
+        let path = frame.path.as_deref();
+        let path = path.map(|path| self.source_label(path, workspace::full_label));
+        let place = path.or_else(|| frame.source().map(Cow::into_owned));
+        let lines = [place, frame.origin.clone()];
+        lines.into_iter().flatten().collect::<Vec<_>>().join("\n")
+    }
+
     pub(in crate::workbench) fn frame_parts(&self) -> Vec<Part> {
         let is_hidden = |frame: &Frame| {
             frame.quiet && self.selected != Some(frame.id) && !self.shown_frames.contains(&frame.id)
@@ -102,6 +103,7 @@ impl Debugger {
             return "Unknown Source".into();
         };
         let name = match &frame.path {
+            Some(path) if texts::is_cell(path) => self.source_name(path),
             Some(path) => {
                 let others = self.frames.iter().filter(|other| {
                     other.path.is_some()

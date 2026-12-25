@@ -70,6 +70,7 @@ impl Cell {
             source.editor = own.editor.clone();
         }
         (self.running, self.success) = (own.running, own.success);
+        self.paused = own.paused;
         take(&mut self.last, &own.last);
         take(&mut self.output, &own.output);
         if !status::same(&self.status, &own.status) {
@@ -268,8 +269,7 @@ impl Workbench {
         let doc = &own.doc;
         let start = shown.position(cx);
         let folds = tracked::Folds::capture(shown.editor.read(cx));
-        let icons = self.settings.has_icon_column(doc.place(), doc.language());
-        let points = self.debug.markers(doc.path.as_deref(), icons, cx);
+        let points = (self.debug).markers(doc.source(), self.has_lane(doc), cx);
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
                 .language(doc.highlighter().to_owned())
@@ -311,6 +311,7 @@ impl Workbench {
             running: own.running,
             success: own.success,
             last: own.last.clone(),
+            paused: own.paused,
             status: own.status.clone(),
             look: look::Look::default(),
             extent: Default::default(),

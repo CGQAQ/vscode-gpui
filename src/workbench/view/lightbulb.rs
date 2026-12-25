@@ -41,7 +41,7 @@ impl Workbench {
             count: text.lines_len(),
             line: &line,
             folded: &|row| editor.row_bounds(row).is_none(),
-            taken: (doc.path.as_deref())
+            taken: (doc.source())
                 .is_some_and(|path| self.has_picture(&bulb.editor, path, cursor.row, cx)),
             space: space.into(),
             tab: doc.indent.tab_size,

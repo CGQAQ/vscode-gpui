@@ -27,9 +27,16 @@ pub(in crate::workbench) struct Places {
     /// The marks that every editor has made room for.
     shown: HashMap<EntityId, Vec<Mark>>,
     rulers: HashMap<EntityId, ruler::Ruler>,
+    /// Whether each cell of a notebook has a column for icons.
+    lanes: HashMap<EntityId, bool>,
 }
 
 impl Places {
+    /// Whether the marks of a cell fit its column.
+    pub(in crate::workbench) fn knows_lane(&self, editor: EntityId, lane: bool) -> bool {
+        self.lanes.get(&editor) == Some(&lane)
+    }
+
     #[cfg(feature = "smoke")]
     pub(in crate::workbench) fn has_ruler(&self, editor: EntityId) -> bool {
         self.rulers.contains_key(&editor)
@@ -52,6 +59,11 @@ pub(in crate::workbench) struct Mark {
     pub point: Option<String>,
     icon: &'static str,
     tone: Tone,
+}
+
+/// Where marks need room in the text.
+fn places(marks: &[Mark]) -> Vec<(usize, usize)> {
+    marks.iter().map(|mark| (mark.line, mark.column)).collect()
 }
 
 /// Which breakpoints and free places of one line get an icon in the text.
@@ -267,19 +279,18 @@ impl Workbench {
                 }
             }
             let marks = self.marks_of(doc, cx);
-            let place = |marks: &[Mark]| -> Vec<_> {
-                marks.iter().map(|mark| (mark.line, mark.column)).collect()
-            };
             for editor in &editors {
                 let shown = self.debug.places.shown.entry(editor.entity_id());
                 let last = std::mem::replace(shown.or_default(), marks.clone());
-                if place(&last) != place(&marks) {
+                if places(&last) != places(&marks) {
                     editor.update(cx, |state, cx| state.refresh(cx));
                 }
             }
         }
         self.debug.places.rulers.retain(|id, _| open.contains(id));
+        self.mark_cells(&mut open, &mut asks, cx);
         self.debug.places.shown.retain(|id, _| open.contains(id));
+        self.debug.places.lanes.retain(|id, _| open.contains(id));
         for id in open {
             self.debug.places.shown.entry(id).or_default();
         }
@@ -289,6 +300,44 @@ impl Workbench {
                 json!({"type":"debug","action":"locations","path":path,"lines":lines,
                 "sessionId":self.debug.session_id}),
             );
+        }
+    }
+
+    /// Bring the cells of notebooks up to date, in all their editors.
+    fn mark_cells(
+        &mut self,
+        open: &mut HashSet<EntityId>,
+        asks: &mut Vec<(PathBuf, Vec<usize>)>,
+        cx: &mut Context<Self>,
+    ) {
+        for tab in &self.tabs {
+            let Some(book) = tab.book() else { continue };
+            let lanes = self.lanes(book.texts());
+            for (doc, lane) in book.texts().zip(lanes) {
+                let id = doc.editor.entity_id();
+                open.insert(id);
+                self.debug.places.lanes.insert(id, lane);
+                let path = doc.source();
+                doc.debug_lines
+                    .set_provider(self.debug.markers(path, lane, cx), cx);
+                if let Some(path) = path
+                    && matches!(tab, Tab::Notebook(_))
+                    && self.host.is_some()
+                    && self.shows_places(doc)
+                {
+                    let lines = self.debug.ask(path, doc.version);
+                    if !lines.is_empty() {
+                        asks.push((path.to_owned(), lines));
+                    }
+                }
+                let marks = self.marked(id).map(|doc| self.marks_of(doc, cx));
+                let marks = marks.unwrap_or_default();
+                let shown = self.debug.places.shown.entry(id).or_default();
+                if places(shown) != places(&marks) {
+                    doc.editor.update(cx, |state, cx| state.refresh(cx));
+                }
+                *shown = marks;
+            }
         }
     }
 
@@ -309,7 +358,7 @@ impl Workbench {
     }
 
     fn marks_of(&self, doc: &Document, cx: &App) -> Vec<Mark> {
-        let Some(path) = &doc.path else {
+        let Some(path) = doc.source() else {
             return vec![];
         };
         let text = doc.editor.read(cx).text();
@@ -323,7 +372,10 @@ impl Workbench {
     }
 
     fn marked(&self, editor: EntityId) -> Option<&Document> {
-        self.tab_behind(editor)?.doc()
+        match self.tab_behind(editor) {
+            Some(tab) => tab.doc(),
+            None => self.cell_behind(editor),
+        }
     }
 
     /// Where the text has room for icons, and how many characters wide it is.
@@ -449,7 +501,8 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = self.marked(editor).and_then(|doc| doc.path.clone()) else {
+        let path = self.marked(editor).and_then(Document::source);
+        let Some(path) = path.map(Path::to_owned) else {
             return;
         };
         let point = mark.point.as_deref().and_then(|id| self.debug.point(id));

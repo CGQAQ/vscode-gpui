@@ -350,7 +350,7 @@ impl Workbench {
             let placement = host::Placement::default();
             self.open_file_as(path, Some(place), false, placement, window, cx)?;
         }
-        self.tabs.get(self.active)?.editor().cloned()
+        self.tabs.get(self.active)?.source_editor().cloned()
     }
 
     /// Put the text of the chosen kind into the input.
@@ -418,7 +418,8 @@ impl Workbench {
                 let wanted = widget.answers.trigger.as_ref();
                 let at = points.iter().position(|point| Some(&point.id) == wanted);
                 entries.extend(points.into_iter().map(|point| {
-                    let file = self.workspace.project.label(&point.path);
+                    let label = |file: &Path| self.workspace.project.label(file);
+                    let file = self.debug.source_label(&point.path, label);
                     let text = self.point_text(point, cx);
                     Entry {
                         choice: Choice::Trigger(Some(point.id.clone())),
@@ -591,8 +592,14 @@ impl Workbench {
             return;
         };
         let mut tabs = self.tabs.iter();
-        let ix = tabs.position(|tab| tab.editor() == Some(&widget.editor));
+        let ix = tabs.position(|tab| tab.has_editor(&widget.editor));
         let is_shown = ix.is_some_and(|ix| {
+            // A cell can be in a section that is folded now.
+            let book = self.tabs[ix].book();
+            let cell = book.and_then(|book| Some((book, book.cell_with(&widget.editor)?)));
+            cell.is_none_or(|(book, cell)| book.has_text_of(cell))
+        });
+        let is_shown = ix.filter(|_| is_shown).is_some_and(|ix| {
             let group = self.groups.group_of(ix);
             group.is_some_and(|group| self.groups.selected(group) == Some(ix))
         });

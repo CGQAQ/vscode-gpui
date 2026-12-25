@@ -109,7 +109,12 @@ impl Workbench {
     /// A right click on a number selects its line, unless something is
     /// selected there.
     pub(in crate::workbench) fn select_for_menu(&mut self, row: usize, cx: &mut Context<Self>) {
-        let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor).cloned() else {
+        let Some(editor) = self
+            .tabs
+            .get(self.active)
+            .and_then(Tab::source_editor)
+            .cloned()
+        else {
             return;
         };
         editor.update(cx, |state, cx| {

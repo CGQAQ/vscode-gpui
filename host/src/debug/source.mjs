@@ -5,7 +5,7 @@ import { posix } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { loadedSources } from './loaded-sources.mjs';
 import { detectMode } from '../modes.mjs';
-import { fileUri, isAnyFile, keyOf } from '../texts.mjs';
+import { fileUri, isCell, isSource, keyOf } from '../texts.mjs';
 
 /** How a debugger hears of a file that the window names. */
 export function fileSource(key) {
@@ -21,13 +21,15 @@ export function fileSource(key) {
 export function sourcePath(path, computer) {
   if (typeof path === 'string') return computer.far ? undefined : path;
   const uri = path && URI.revive(path);
-  return uri && (uri.scheme === 'file' || computer.has(uri)) ? keyOf(uri) : undefined;
+  if (!uri) return;
+  const key = keyOf(uri);
+  return uri.scheme === 'file' || isCell(key) || computer.has(uri) ? key : undefined;
 }
 
 /** The same if the window can open it. */
 export function sourceFile(path, computer) {
   const key = sourcePath(path, computer);
-  return isAnyFile(key) ? key : undefined;
+  return isSource(key) ? key : undefined;
 }
 
 /** What to call a source without a name, even if it is no file. */

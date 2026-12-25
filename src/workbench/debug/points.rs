@@ -264,7 +264,7 @@ impl Target {
                     version: doc.version,
                 })
             }
-            tab => Some(Self::File(tab.doc()?.path.clone()?)),
+            tab => Some(Self::File(tab.source_text()?.source()?.to_owned())),
         }
     }
 

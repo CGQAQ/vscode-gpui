@@ -35,7 +35,7 @@ fn place(id: &'static str, row: usize, top: Pixels, height: Pixels, tip: String)
 }
 
 impl Workbench {
-    pub(super) fn point_marks_layer(
+    pub(in crate::workbench) fn point_marks_layer(
         &self,
         state: &Entity<EditorState>,
         letters: &Letters,
@@ -45,7 +45,7 @@ impl Workbench {
     ) -> Option<impl IntoElement + use<>> {
         let Beside { points, stop, adds } = self.points_beside(state.entity_id())?;
         let text = self.text_behind(state.entity_id())?;
-        if !(self.settings).has_icon_column(text.path.as_deref(), text.language())
+        if !(self.settings).has_icon_column(text.place(), text.language())
             || points.is_empty() && !adds
         {
             return None;

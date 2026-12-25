@@ -44,6 +44,7 @@ mod spoken;
 pub(super) mod staged;
 mod status;
 mod sticky;
+mod stops;
 mod stroke;
 mod text;
 mod texts;
@@ -96,6 +97,8 @@ struct Cell {
     running: bool,
     success: Option<bool>,
     last: LastRun,
+    /// A debugger has stopped in it, so the time of this run says nothing.
+    paused: bool,
     status: Option<Box<status::Bar>>,
     look: look::Look,
     extent: extent::Extent,
@@ -436,6 +439,7 @@ impl Workbench {
             running: false,
             success: None,
             last: data.last,
+            paused: false,
             status: None,
             look: look::Look::default(),
             extent: Default::default(),
@@ -454,7 +458,7 @@ impl Workbench {
     }
 
     /// The text of a cell got the keyboard, by a click or from a command.
-    fn enter_cell(&mut self, id: &str, handle: u64, cx: &mut Context<Self>) {
+    pub(super) fn enter_cell(&mut self, id: &str, handle: u64, cx: &mut Context<Self>) {
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -1085,6 +1089,7 @@ impl Workbench {
                     }
                     let ended = cell.running && !running;
                     cell.running = running;
+                    cell.paused &= running;
                     cell.success = success;
                     cell.last = last;
                     if success == Some(false) {

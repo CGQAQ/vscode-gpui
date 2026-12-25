@@ -42,7 +42,7 @@ impl Workbench {
     ) -> Option<AnyElement> {
         let shown = self.exception_in(editor)?;
         let (line, rows) = self.exception_rows(editor)?;
-        let is_active = self.tabs.get(self.active).and_then(Tab::editor) == Some(editor);
+        let is_active = self.tabs.get(self.active).and_then(Tab::source_editor) == Some(editor);
         let state = editor.read(cx);
         let below = [self.quick_diff_rows(editor), self.peek_rows(editor, cx)];
         let below = below.into_iter().flatten().filter(|(at, _)| *at == line);
@@ -58,6 +58,7 @@ impl Workbench {
         let (reveal, areas, known) = (shown.reveal.clone(), shown.areas(), shown.rows.clone());
         let (takes_focus, focus) = (shown.takes_focus.clone(), shown.focus.clone());
         let owner = cx.weak_entity();
+        let in_cell = self.cell_behind(editor.entity_id()).is_some();
         let editor = editor.clone();
         let layer = canvas(
             move |_, w, cx| {
@@ -103,7 +104,15 @@ impl Workbench {
                     return None;
                 }
                 let height = h * rows as f32;
-                if is_active && reveal.take() {
+                let reveals = is_active && reveal.take();
+                if reveals && in_cell {
+                    let (owner, editor) = (owner.clone(), editor.clone());
+                    w.defer(cx, move |_, cx| {
+                        let _ = owner.update(cx, |app, cx| {
+                            app.show_below_line(&editor, line, above + rows + 1, cx);
+                        });
+                    });
+                } else if reveals {
                     // The line above and one below stay visible too.
                     let hidden = top + height + h - bounds.bottom();
                     let room = top - h * (above + 1) as f32 - bounds.top();

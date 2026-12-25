@@ -92,7 +92,7 @@ pub(super) fn view(cell: &Cell, options: &Options, cx: &App) -> Option<impl Into
         .size(px(14.))
         .text_color(rgb(color));
     let time = told(&cell.last, cell.running, options.says_when, now());
-    let time = time.map(|(text, more)| {
+    let time = time.filter(|_| !cell.paused).map(|(text, more)| {
         let time = div().id(("run-time", cell.handle)).child(text);
         match more.is_empty() {
             true => time,
@@ -120,7 +120,8 @@ impl Workbench {
         }
         let seen = book.viewport.clone().unwrap_or(0..book.cells.len());
         let cells = book.cells.get(seen).unwrap_or_default().iter();
-        let starts = cells.filter_map(|cell| cell.last.started.filter(|_| cell.running));
+        let starts =
+            cells.filter_map(|cell| cell.last.started.filter(|_| cell.running && !cell.paused));
         let Some(latest) = starts.reduce(f64::max) else {
             return;
         };
@@ -145,6 +146,7 @@ impl Notebook {
         let cell = &self.cells[index];
         let phase = phase(cell.running, cell.success, &cell.last)?;
         let time = told(&cell.last, cell.running, verbose, now());
+        let time = time.filter(|_| !cell.paused);
         Some(format!("{phase:?} {}", time.unwrap_or_default().0))
     }
 

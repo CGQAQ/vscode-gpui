@@ -128,10 +128,16 @@ impl Workbench {
         editor: &Entity<EditorState>,
     ) -> Option<&ExceptionBox> {
         let shown = self.debug.exception_box.as_ref()?;
-        let tab = self.tabs.iter().find(|tab| tab.editor() == Some(editor))?;
+        let tab = self.tabs.iter().find(|tab| tab.editor() == Some(editor));
         let is_here = match (&shown.source, tab) {
-            (Source::Virtual(uri), Tab::Virtual(doc)) => &doc.uri == uri,
-            (Source::File(path), Tab::Doc(_) | Tab::Linked(_)) => tab.path() == Some(path),
+            (Source::Virtual(uri), Some(Tab::Virtual(doc))) => &doc.uri == uri,
+            (Source::File(path), Some(tab @ (Tab::Doc(_) | Tab::Linked(_)))) => {
+                tab.path() == Some(path)
+            }
+            (Source::File(path), None) => {
+                let doc = self.cell_behind(editor.entity_id());
+                doc.is_some_and(|doc| doc.source() == Some(path))
+            }
             _ => false,
         };
         is_here.then_some(shown)

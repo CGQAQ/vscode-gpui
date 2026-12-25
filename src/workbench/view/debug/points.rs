@@ -191,14 +191,16 @@ impl Workbench {
             let (title, folder) = match self.debug.is_tree {
                 true => (self.point_text(point, cx), String::new()),
                 false => {
-                    let folder = point.path.parent();
-                    let folder = folder.map(|folder| self.workspace.project.label(folder));
-                    (name(&point.path), folder.unwrap_or_default())
+                    let folder = self.debug.source_folder(&point.path);
+                    let folder = folder.map(|folder| self.workspace.project.label(&folder));
+                    let title = self.debug.source_name(&point.path);
+                    (title, folder.unwrap_or_default())
                 }
             };
             let words = self.point_words(point);
             let summary = words.summary();
-            let tip = words.tip(self.debug.is_inactive, &workspace::full_label(&point.path));
+            let place = (self.debug).source_label(&point.path, workspace::full_label);
+            let tip = words.tip(self.debug.is_inactive, &place);
             let mode = self.debug.mode_label(point.mode.as_deref());
             let place = place_words(point.line, point.column);
             let spoken = match self.debug.is_tree {
@@ -250,8 +252,10 @@ impl Workbench {
             None => "some disabled",
         };
         let count = roles::counted(points.len(), "breakpoint");
-        let folder = path.parent().map(|dir| self.workspace.project.label(dir));
-        roles::words([&*name(path), &*count, state, &*folder.unwrap_or_default()])
+        let folder = self.debug.source_folder(path);
+        let folder = folder.map(|dir| self.workspace.project.label(&dir));
+        let title = self.debug.source_name(path);
+        roles::words([&*title, &*count, state, &*folder.unwrap_or_default()])
     }
 
     /// The row above the breakpoints of a file.
@@ -259,8 +263,10 @@ impl Workbench {
         let colors = theme::palette(cx);
         let is_open = self.debug.is_open(path);
         let state = tree::state(&self.debug.points_in(path));
-        let relative = self.workspace.project.label(path);
-        let folder = path.parent().map(|dir| self.workspace.project.label(dir));
+        let label = |path: &Path| self.workspace.project.label(path);
+        let relative = self.debug.source_label(path, label);
+        let title = self.debug.source_name(path);
+        let folder = self.debug.source_folder(path).map(|dir| label(&dir));
         let folder = folder.unwrap_or_default();
         let target = Row::File(path.to_owned());
         let switched = target.clone();
@@ -288,7 +294,7 @@ impl Workbench {
             .child(
                 div()
                     .id("switch-file")
-                    .ticked(Role::CheckBox, name(path), state == Some(true))
+                    .ticked(Role::CheckBox, title.clone(), state == Some(true))
                     .w(px(18.))
                     .text_center()
                     .child(mark)
@@ -297,7 +303,7 @@ impl Workbench {
                         app.row_command("debug.toggleBreakpoint", &switched, w, cx);
                     })),
             )
-            .child(div().flex_shrink_0().child(name(path)))
+            .child(div().flex_shrink_0().child(title))
             .child(
                 div()
                     .flex_1()

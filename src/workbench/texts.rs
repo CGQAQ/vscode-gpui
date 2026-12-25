@@ -18,9 +18,56 @@ pub(super) fn key_of(uri: &lsp_types::Uri) -> Option<PathBuf> {
     }
 }
 
+/// The address of a cell in a notebook starts with this.
+const CELL: &str = "vscode-notebook-cell:";
+
+/// Whether a key is the address of a cell.
+pub(super) fn is_cell(key: &Path) -> bool {
+    key.to_str().is_some_and(|key| key.starts_with(CELL))
+}
+
+/// How an address names the cell with this number. That has base seven, and
+/// the letter in front tells its length, which lets addresses sort in the
+/// order of the numbers.
+pub(super) fn cell_part(number: u64) -> String {
+    let mut digits = Vec::new();
+    let mut rest = number;
+    while rest > 0 || digits.is_empty() {
+        digits.push(char::from(b'0' + (rest % 7) as u8));
+        rest /= 7;
+    }
+    let pad = b"WXYZabcdef".get(digits.len() - 1).unwrap_or(&b'z');
+    digits.push(char::from(*pad));
+    digits.into_iter().rev().collect()
+}
+
+/// The notebook in the address of a cell, and the number of the cell.
+pub(super) fn cell_address(key: &Path) -> Option<(PathBuf, u64)> {
+    use base64::prelude::*;
+    let (book, cell) = key.to_str()?.strip_prefix(CELL)?.split_once('#')?;
+    let (number, scheme) = cell.split_once('s')?;
+    let number = u64::from_str_radix(number.get(1..)?, 7).ok()?;
+    let scheme = percent_encoding::percent_decode_str(scheme).decode_utf8();
+    let scheme = BASE64_URL_SAFE.decode(scheme.ok()?.as_bytes()).ok()?;
+    let address = format!("{}:{book}", String::from_utf8(scheme).ok()?);
+    let file = match address.starts_with("file:") {
+        true => url::Url::parse(&address).ok()?.to_file_path().ok()?,
+        false => address.into(),
+    };
+    Some((file, number))
+}
+
+/// The address of another cell in the same notebook.
+pub(super) fn with_number(key: &Path, number: u64) -> Option<PathBuf> {
+    let (book, cell) = key.to_str().filter(|_| is_cell(key))?.split_once('#')?;
+    let (_, scheme) = cell.split_once('s')?;
+    Some(format!("{book}#{}s{scheme}", cell_part(number)).into())
+}
+
 /// The commands of the language of a text, whose keys also work in cells.
 pub(crate) fn in_every_text(id: &str) -> bool {
     id == linked_editing::START
+        || debug::in_editor(id)
         || id == menu_key::SHOW
         || code_actions::handles(id)
         || line_commands::is_command(id)
@@ -31,8 +78,7 @@ pub(crate) fn in_every_text(id: &str) -> bool {
 pub(super) fn same_file(a: &Path, b: &Path) -> bool {
     let book = |key: &Path| {
         let (book, _) = key.to_str()?.split_once('#')?;
-        book.starts_with("vscode-notebook-cell:")
-            .then(|| book.to_owned())
+        book.starts_with(CELL).then(|| book.to_owned())
     };
     a == b || book(a).is_some_and(|a| Some(a) == book(b))
 }
@@ -188,7 +234,7 @@ impl Workbench {
     }
 
     /// The notebook of a cell, and the number of the cell from one.
-    fn cell_at(&self, key: &Path) -> Option<(&notebook::Notebook, usize)> {
+    pub(super) fn cell_at(&self, key: &Path) -> Option<(&notebook::Notebook, usize)> {
         let Tab::Notebook(book) = &self.tabs[self.key_index(key)?] else {
             return None;
         };
@@ -310,6 +356,30 @@ mod tests {
         assert!(!same(cell, "vscode-notebook-cell:/b.ipynb#W1sZmlsZQ%3D%3D"));
         assert!(same("a#1", "a#1"));
         assert!(!same("a#1", "a#2"));
+    }
+
+    #[test]
+    fn the_address_of_a_cell_names_its_notebook_and_its_number() {
+        let parts = [0, 6, 7, 48, 49, 400].map(cell_part);
+        assert_eq!(parts, ["W0", "W6", "X10", "X66", "Y100", "Z1111"]);
+        let folder = std::env::temp_dir();
+        let book = url::Url::from_file_path(folder.join("my plan.ipynb")).unwrap();
+        let key = |cell: &str| PathBuf::from(format!("{CELL}{}#{cell}", book.path()));
+        let cell = key("X12sZmlsZQ%3D%3D");
+        assert!(is_cell(&cell) && !is_cell(&folder));
+        assert_eq!(cell_address(&cell), Some((folder.join("my plan.ipynb"), 9)));
+        assert_eq!(with_number(&cell, 3), Some(key("W3sZmlsZQ%3D%3D")));
+        // The notebook of an extension, and one that was never saved.
+        let there = format!("{CELL}//server/a.ipynb#W4sbWVtZnM%3D");
+        let there = cell_address(Path::new(&there));
+        assert_eq!(there, Some(("memfs://server/a.ipynb".into(), 4)));
+        let new = format!("{CELL}Untitled-1.ipynb#W0sdW50aXRsZWQ%3D");
+        let new = cell_address(Path::new(&new));
+        assert_eq!(new, Some(("untitled:Untitled-1.ipynb".into(), 0)));
+        for other in ["vscode-notebook-cell:/a.ipynb", "/a.ipynb#W0sZmlsZQ%3D%3D"] {
+            assert_eq!(cell_address(Path::new(other)), None);
+            assert_eq!(with_number(Path::new(other), 1), None);
+        }
     }
 
     #[test]

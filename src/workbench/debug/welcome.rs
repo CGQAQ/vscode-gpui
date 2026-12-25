@@ -93,7 +93,7 @@ impl Workbench {
             debuggers: self.debug.debuggers.as_deref().or(unknown),
             language: match tab {
                 Some(Tab::Virtual(doc)) => Some(doc.language.as_str()),
-                Some(tab) => tab.doc().map(Document::language),
+                Some(tab) => tab.source_text().map(Document::language),
                 None => None,
             },
             keys: self.palette_shortcut("debug.start", keys, cx),

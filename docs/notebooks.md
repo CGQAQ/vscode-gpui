@@ -169,6 +169,14 @@ Drag the heading of a cell to move it, or several if they are selected. Hold **C
 
 Extensions can use `NotebookEditor.selections` and `window.onDidChangeNotebookEditorSelection` with multiple ranges. End indexes are exclusive. Inserting or removing other cells keeps surviving selected cells selected, even when that splits a range.
 
+## Breakpoints in cells
+
+A program can stop in a cell as in a file, if an extension brings a debugger for the language of the cell. Such cells have room for breakpoints on the left. Click there, or press **F9** for the line of the cursor. Conditions, messages and places inside a line work too, see [Breakpoints](debugging.md#breakpoints). The command that runs a cell with the debugger comes from the extension.
+
+When the program stops, the page scrolls to the line, and the cell gets the cursor. The cell shows values at the ends of its lines, answers when you rest the mouse on a name, and shows an exception below the line that caused it. While the program waits, the heading of the cell does not say how long it runs.
+
+**Run and Debug** names a cell by its notebook and its place on the page, such as "plan.ipynb • Cell 3". Breakpoints go along when you move a cell, and go away when you delete it. When you open the notebook the next time, they are there again. If another program changed the order of the cells meanwhile, they are in the cells that have their places now.
+
 ## Work with the keyboard
 
 A notebook has two modes. In the list you select whole cells, and letters are commands. In the text of a cell you type. A notebook opens in the list. The app uses the commands, keys and conditions of VS Code.

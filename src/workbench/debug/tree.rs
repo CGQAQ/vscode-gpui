@@ -97,11 +97,17 @@ impl Workbench {
         at: usize,
         cx: &App,
     ) -> Result<String, &'static str> {
-        let found = match self.index(path).and_then(|ix| self.tabs[ix].doc()) {
+        let is_cell = texts::is_cell(path);
+        let doc = match is_cell {
+            true => self.text_at(path),
+            false => self.index(path).and_then(|ix| self.tabs[ix].doc()),
+        };
+        let found = match doc {
             Some(doc) => {
                 let text = doc.editor.read(cx).text();
                 (at < text.lines_len()).then(|| text.slice_line(at).to_string())
             }
+            None if is_cell => return Err("(the notebook is closed)"),
             None => {
                 let there = crate::remote::is(path);
                 if there {

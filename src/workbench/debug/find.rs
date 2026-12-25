@@ -88,10 +88,10 @@ impl Debugger {
                 let point = self.generated.iter().find(|point| point.id == *id);
                 point.map(|point| format!("{}:{}", point.title, point.binding.line))
             }
-            Row::File(path) => Some(name(path)),
+            Row::File(path) => Some(self.source_name(path)),
             Row::Source(id) => {
                 let point = self.point(id);
-                point.map(|point| format!("{}:{}", name(&point.path), point.line))
+                point.map(|point| format!("{}:{}", self.source_name(&point.path), point.line))
             }
         };
         vec![find.unwrap_or_default()]

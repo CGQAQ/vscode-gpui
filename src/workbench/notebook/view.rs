@@ -534,7 +534,8 @@ impl Notebook {
         let numbers = cell.look.has_lines(options);
         let look = app.settings.lines(path, &cell.language, false);
         let look = look.in_cell(numbers, self.can_fold(cell));
-        let has_column = numbers || look.folding;
+        let lane = app.has_lane(&cell.doc);
+        let has_column = numbers || look.folding || lane;
         let cursor = app.cursor_shape(path, &cell.language, None);
         let cursor = cursor.at_rest(cell.editor.read(cx));
         let letters = app.letters(path, &cell.language, cx);
@@ -564,13 +565,135 @@ impl Notebook {
         let drawn = app.decorations.drawn(cell.editor.entity_id(), cx);
         let has_icons = drawn.as_ref().is_some_and(decorations::Drawn::has_icons);
         let icons = match has_icons {
+            true if lane => {
+                let text = cell.editor.read(cx).text();
+                app.lane_beside(drawn.as_ref(), &[], text, cell.doc.source())
+            }
             true => decorations::Icons::Beside,
             false => decorations::Icons::Hidden,
         };
+        let points = lane.then(|| app.point_marks_layer(&cell.editor, &letters, look, icons, cx));
         let keys = pointer::keys(&app.pointer, &cell.editor, div());
         let keys = app.keys_of(&cell.editor, cx).all(keys);
         let pressed = cell.editor.clone();
         let (owner, target) = (cx.weak_entity(), cell.editor.entity_id());
+        let inside = clipboard::actions(
+            keys,
+            cx.weak_entity(),
+            &cell.editor,
+            &app.pointer,
+            app.clipboard(path, &cell.language, tab_size),
+        )
+        .capture_any_mouse_down(cx.listener(move |app, event, w, cx| {
+            app.cell_mouse_down(&pressed, event, w, cx);
+        }))
+        .relative()
+        .size_full()
+        .children(wrap_column.map(|_| word_wrap::column::beside(&cell.editor, space.bar_width())))
+        .when(icons == decorations::Icons::Beside, |area| {
+            area.pl(px(metrics.height * decoration_layer::COLUMN))
+        })
+        .child(lines::under(&cell.editor, look, !cursor.is_native()))
+        .child(selection_layer::layer(
+            &cell.editor,
+            letters.clone(),
+            app.settings.selection_style(path, &cell.language),
+            &app.echoes,
+            selection_layer::Marked {
+                hovered: app.hovers.marked(&cell.editor),
+                names: app.linked_names(&cell.editor).to_vec(),
+                acted: app.action_marks(&cell.editor, cx),
+                found: find.and_then(|find| find.in_text(cell.handle)),
+                follows,
+            },
+        ))
+        .children(
+            (drawn.clone())
+                .map(|drawn| decoration_layer::under(&cell.editor, letters.clone(), drawn)),
+        )
+        .child(hover_card::listen(&cell.editor, cx.weak_entity()))
+        .children(
+            (app.control_letters.is_shown(cell.editor.entity_id()))
+                .then(|| control_layer::under(&cell.editor, letters.clone())),
+        )
+        .child(pointer::before(&app.pointer, &cell.editor, mouse))
+        .child(crate::workbench::folding::keep(
+            &cell.editor,
+            app.fold_source(&cell.editor, cx),
+            cx,
+        ))
+        .child(scrolling::prepare(
+            &cell.editor,
+            space,
+            metrics.height,
+            wrap_column,
+            &app.motion,
+        ))
+        .child(
+            Editor::new(&cell.editor)
+                .aria_label(self.name_of(cell))
+                .readonly(self.is_past(cell))
+                .context_menu(move |menu, w, cx| match owner.upgrade() {
+                    Some(app) => app.read(cx).text_menu(target, w, cx).in_text(w, cx),
+                    None => menu,
+                })
+                .appearance(false)
+                .bordered(false)
+                // The box around it has the space.
+                .xsmall()
+                .size_full()
+                .when_some(wrap_column, |editor, width| editor.w(width).max_w_full())
+                .font(letters.font.clone())
+                .text_size(letters.size)
+                .line_height(px(metrics.height))
+                .when(has_column, |editor| {
+                    let count = cell.editor.read(cx).text().lines_len();
+                    editor.gutter_style(lines::gutter(&look, count, letters.size))
+                })
+                .text_color(rgb(colors.text)),
+        )
+        .when(has_column, |area| {
+            area.child(lines::over(&cell.editor, look, letters.clone()))
+        })
+        .children(drawn.map(|drawn| {
+            decoration_layer::over(&cell.editor, letters.clone(), look, icons, vec![], drawn)
+        }))
+        .child(decorations::hints::clicks(target, cx.weak_entity()))
+        .child(typing::layer(&cell.editor, cx.weak_entity()))
+        .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
+        .children(points.flatten())
+        .children(fold_tips::layer(&cell.editor, look))
+        .children(app.lightbulb_layer(&cell.editor, cx))
+        .children(app.peek_layer(&cell.editor, cx))
+        .children(app.point_layer(&cell.editor, cx))
+        .children(
+            (app.control_letters.is_shown(cell.editor.entity_id()))
+                .then(|| control_layer::over(&cell.editor, letters.clone())),
+        )
+        .child(guide_layer::layer(
+            &cell.editor,
+            letters.clone(),
+            app.settings
+                .guides(path, &cell.language, Some(cell.doc.indent)),
+            app.brackets.of(cell.editor.entity_id()).cloned(),
+            None,
+        ))
+        .children({
+            // A twin has the lenses of the text that it shows.
+            let own = app.text_behind(cell.editor.entity_id());
+            app.lens_layer(&cell.editor, own.unwrap_or(&cell.doc), cx)
+        })
+        .children(follows.then(|| cursor_layer::elsewhere(&cell.editor, cursor, &letters)))
+        .children(cursor_layer::layer(
+            &cell.editor,
+            cursor,
+            &letters,
+            &app.cursor_blink,
+            &app.cursor_trips,
+        ));
+        let inside = app.with_exception(&cell.editor, inside, cx);
+        let inside = app.with_point_widget(&cell.editor, inside, cx);
+        let known = (space, metrics.height, lines);
         div()
             .h(px((metrics.height * rows as f32).ceil() + 14.))
             .border_1()
@@ -579,131 +702,6 @@ impl Notebook {
             .bg(rgb(colors.panel))
             .overflow_hidden()
             .p(px(6.))
-            .child(extent::Area::new(
-                cell,
-                (space, metrics.height, lines),
-                &app.motion,
-                clipboard::actions(
-                    keys,
-                    cx.weak_entity(),
-                    &cell.editor,
-                    &app.pointer,
-                    app.clipboard(path, &cell.language, tab_size),
-                )
-                .capture_any_mouse_down(cx.listener(move |app, event, w, cx| {
-                    app.cell_mouse_down(&pressed, event, w, cx);
-                }))
-                .relative()
-                .size_full()
-                .children(
-                    wrap_column.map(|_| word_wrap::column::beside(&cell.editor, space.bar_width())),
-                )
-                .when(has_icons, |area| {
-                    area.pl(px(metrics.height * decoration_layer::COLUMN))
-                })
-                .child(lines::under(&cell.editor, look, !cursor.is_native()))
-                .child(selection_layer::layer(
-                    &cell.editor,
-                    letters.clone(),
-                    app.settings.selection_style(path, &cell.language),
-                    &app.echoes,
-                    selection_layer::Marked {
-                        hovered: app.hovers.marked(&cell.editor),
-                        names: app.linked_names(&cell.editor).to_vec(),
-                        acted: app.action_marks(&cell.editor, cx),
-                        found: find.and_then(|find| find.in_text(cell.handle)),
-                        follows,
-                    },
-                ))
-                .children(
-                    (drawn.clone())
-                        .map(|drawn| decoration_layer::under(&cell.editor, letters.clone(), drawn)),
-                )
-                .child(hover_card::listen(&cell.editor, cx.weak_entity()))
-                .children(
-                    (app.control_letters.is_shown(cell.editor.entity_id()))
-                        .then(|| control_layer::under(&cell.editor, letters.clone())),
-                )
-                .child(pointer::before(&app.pointer, &cell.editor, mouse))
-                .child(crate::workbench::folding::keep(
-                    &cell.editor,
-                    app.fold_source(&cell.editor, cx),
-                    cx,
-                ))
-                .child(scrolling::prepare(
-                    &cell.editor,
-                    space,
-                    metrics.height,
-                    wrap_column,
-                    &app.motion,
-                ))
-                .child(
-                    Editor::new(&cell.editor)
-                        .aria_label(self.name_of(cell))
-                        .readonly(self.is_past(cell))
-                        .context_menu(move |menu, w, cx| match owner.upgrade() {
-                            Some(app) => app.read(cx).text_menu(target, w, cx).in_text(w, cx),
-                            None => menu,
-                        })
-                        .appearance(false)
-                        .bordered(false)
-                        // The box around it has the space.
-                        .xsmall()
-                        .size_full()
-                        .when_some(wrap_column, |editor, width| editor.w(width).max_w_full())
-                        .font(letters.font.clone())
-                        .text_size(letters.size)
-                        .line_height(px(metrics.height))
-                        .when(has_column, |editor| {
-                            let count = cell.editor.read(cx).text().lines_len();
-                            editor.gutter_style(lines::gutter(&look, count, letters.size))
-                        })
-                        .text_color(rgb(colors.text)),
-                )
-                .when(has_column, |area| {
-                    area.child(lines::over(&cell.editor, look, letters.clone()))
-                })
-                .children(drawn.map(|drawn| {
-                    decoration_layer::over(
-                        &cell.editor,
-                        letters.clone(),
-                        look,
-                        icons,
-                        vec![],
-                        drawn,
-                    )
-                }))
-                .child(decorations::hints::clicks(target, cx.weak_entity()))
-                .child(typing::layer(&cell.editor, cx.weak_entity()))
-                .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
-                .children(fold_tips::layer(&cell.editor, look))
-                .children(app.lightbulb_layer(&cell.editor, cx))
-                .children(app.peek_layer(&cell.editor, cx))
-                .children(
-                    (app.control_letters.is_shown(cell.editor.entity_id()))
-                        .then(|| control_layer::over(&cell.editor, letters.clone())),
-                )
-                .child(guide_layer::layer(
-                    &cell.editor,
-                    letters.clone(),
-                    app.settings
-                        .guides(path, &cell.language, Some(cell.doc.indent)),
-                    app.brackets.of(cell.editor.entity_id()).cloned(),
-                    None,
-                ))
-                .children({
-                    // A twin has the lenses of the text that it shows.
-                    let own = app.text_behind(cell.editor.entity_id());
-                    app.lens_layer(&cell.editor, own.unwrap_or(&cell.doc), cx)
-                })
-                .children(follows.then(|| cursor_layer::elsewhere(&cell.editor, cursor, &letters)))
-                .children(cursor_layer::layer(
-                    &cell.editor,
-                    cursor,
-                    &letters,
-                    &app.cursor_blink,
-                    &app.cursor_trips,
-                )),
-            ))
+            .child(extent::Area::new(cell, known, &app.motion, inside))
     }
 }

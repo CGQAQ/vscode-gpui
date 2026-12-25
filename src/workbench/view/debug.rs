@@ -398,7 +398,7 @@ impl Workbench {
             let target = json!({"session":self.debug.session_id, "frame":id});
             let spot = MenuSpot::new(STACK, frame.menu, target);
             let location = self.debug.frame_place(frame);
-            let tip = frame.tip();
+            let tip = self.debug.frame_tip(frame);
             let is_dim = frame.quiet || tip.is_empty();
             let bar = self.row_buttons(
                 "frame",

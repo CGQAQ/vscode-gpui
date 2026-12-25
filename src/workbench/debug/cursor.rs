@@ -45,8 +45,13 @@ impl Workbench {
                 (None, Some(source.uri.clone()), source.current(cx).1)
             }
             _ => {
-                let doc = tab.doc()?;
-                (Some(doc.path.clone()?), None, doc.current_selection(cx).1)
+                let doc = tab.source_text()?;
+                let path = doc.source()?.to_owned();
+                // A cell is no program that could start.
+                if self.debug.status == Status::Idle && texts::is_cell(&path) {
+                    return None;
+                }
+                (Some(path), None, doc.current_selection(cx).1)
             }
         };
         Some(DebugCursor {

@@ -8,7 +8,7 @@ use gpui::{
 use gpui_kit::component::input::{GutterColumn, InputHitArea};
 
 /// The place beside a row, in the column for icons or over the numbers.
-fn beside(editor: &EditorState, row: usize, wanted: GutterColumn) -> Point<Pixels> {
+pub(super) fn beside(editor: &EditorState, row: usize, wanted: GutterColumn) -> Point<Pixels> {
     let row = editor.row_bounds(row).unwrap();
     let left = editor.input_bounds().left();
     let mut places = (0..200).map(|x| point(left + px(x as f32), row.center().y));

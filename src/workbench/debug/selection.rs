@@ -23,7 +23,7 @@ impl Workbench {
             );
             return;
         }
-        let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) else {
+        let Some(editor) = self.tabs.get(self.active).and_then(Tab::source_editor) else {
             self.message("info", "Open an editor and select text first.", cx);
             return;
         };
@@ -40,13 +40,13 @@ impl Workbench {
             self.evaluate_in_console(text, window, cx);
         } else if !selected.is_empty() {
             self.watch_text(&selected, window, cx);
-        } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
-            && doc.path.is_some()
+        } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::source_text)
+            && let Some(path) = doc.source()
         {
             // An extension knows which text around the cursor is an expression.
             let position = doc.current_selection(cx).1;
             self.send(
-                json!({"type":"language","feature":"watchExpression","path":doc.path,
+                json!({"type":"language","feature":"watchExpression","path":path,
                 "version":doc.version,"position":position}),
             );
         } else {

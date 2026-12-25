@@ -800,7 +800,7 @@ impl Workbench {
             closed_editors: self.closed_editors.snapshot(),
             recent_files: self.quick.opened.files(),
             suggestions: self.completion.memory.clone(),
-            breakpoints: self.debug.points.clone(),
+            breakpoints: self.lasting_points(),
             function_breakpoints: self.debug.functions.clone(),
             data_breakpoints: self.debug.persisted_data(),
             exception_settings: self.debug.exception_settings.clone(),

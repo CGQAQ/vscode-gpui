@@ -209,13 +209,13 @@ impl Workbench {
         let Some(doc) = self.tabs[ix].text() else {
             return;
         };
-        let Some(path) = &doc.path else {
+        let Some(path) = doc.source() else {
             return;
         };
-        if !self.debug.points.iter().any(|point| &point.path == path) {
+        if !self.debug.points.iter().any(|point| point.path == path) {
             return;
         }
-        let (path, new) = (path.clone(), doc.text.clone());
+        let (path, new) = (path.to_owned(), doc.text.clone());
         let is_stale = self.is_changed(&path);
         // A cell has no file that is saved, so it waits for the next run.
         let later = is_stale || matches!(self.tabs[ix], Tab::Notebook(_));

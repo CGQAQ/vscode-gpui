@@ -784,7 +784,18 @@ impl Workbench {
         if !self.settings.has_icon_column(path, language) {
             return Icons::Hidden;
         }
-        let marked = path.map(|path| self.debug.marked_rows(path));
+        self.lane_beside(drawn, tests, text, path)
+    }
+
+    /// The same for a text that has the column. `key` is what debuggers call it.
+    pub(super) fn lane_beside(
+        &self,
+        drawn: Option<&Drawn>,
+        tests: &[usize],
+        text: &Rope,
+        key: Option<&Path>,
+    ) -> Icons {
+        let marked = key.map(|key| self.debug.marked_rows(key));
         let marked = marked.unwrap_or_default();
         let has_test = marked.iter().any(|row| tests.contains(row));
         match has_test || drawn.is_some_and(|drawn| drawn.needs_lane(text, &marked)) {

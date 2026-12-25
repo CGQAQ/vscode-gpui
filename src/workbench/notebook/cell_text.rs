@@ -28,19 +28,10 @@ pub(super) struct Home {
 
 impl Home {
     /// The address of a cell, such as `vscode-notebook-cell:/a.ipynb#W2sZmlsZQ%3D%3D`.
-    /// The handle has base seven, and the letter in front tells its length,
-    /// which lets addresses sort in the order of the handles.
     pub fn key(&self, handle: u64) -> Option<PathBuf> {
         let Address { before, after } = self.address.as_ref()?;
-        let mut digits = Vec::new();
-        let mut rest = handle;
-        while rest > 0 || digits.is_empty() {
-            digits.push(char::from(b'0' + (rest % 7) as u8));
-            rest /= 7;
-        }
-        let pad = b"WXYZabcdef".get(digits.len() - 1).unwrap_or(&b'z');
-        let digits: String = digits.into_iter().rev().collect();
-        Some(format!("{before}{}{digits}{after}", char::from(*pad)).into())
+        let cell = crate::workbench::texts::cell_part(handle);
+        Some(format!("{before}{cell}{after}").into())
     }
 }
 
@@ -106,7 +97,7 @@ impl Notebook {
         self.active_text()?.key()
     }
 
-    fn active_text(&self) -> Option<&Document> {
+    pub(super) fn active_text(&self) -> Option<&Document> {
         let cell = self.chosen()?;
         (!cell.markup || cell.look.editing).then_some(&cell.doc)
     }
@@ -290,11 +281,17 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_on_peek(event.position) {
-            // This is about another text.
+        if self.is_on_peek(event.position)
+            || self.is_on_exception(event.position)
+            || self.is_on_point_widget(event.position)
+        {
+            // This is about something else than the text.
             return self.enter_twin(editor.entity_id(), cx);
         }
         self.selection_input.mouse(editor.entity_id());
+        if self.press_in_cell(editor, event, w, cx) {
+            return;
+        }
         let enters = matches!(
             event.button,
             gpui::MouseButton::Left | gpui::MouseButton::Right

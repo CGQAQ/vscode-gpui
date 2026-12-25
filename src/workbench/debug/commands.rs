@@ -221,6 +221,10 @@ impl Debugger {
 
 impl Workbench {
     pub(super) fn change_points(&mut self, change: &Change, cx: &mut Context<Self>) {
+        change
+            .added
+            .iter()
+            .for_each(|point| self.learn_cell(&point.path));
         self.say_points(change, cx);
         self.debug.apply(change);
         if self.host.is_some() {
@@ -232,12 +236,12 @@ impl Workbench {
 
     /// Whether the active editor can have breakpoints.
     fn can_break(&self) -> bool {
-        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        let doc = self.tabs.get(self.active).and_then(Tab::source_text);
         doc.is_some_and(|doc| self.can_break_in(doc))
     }
 
     pub(super) fn can_break_in(&self, doc: &Document) -> bool {
-        let (path, language) = (doc.path.as_deref(), doc.language());
+        let (path, language) = (doc.place(), doc.language());
         let everywhere = self
             .settings
             .at(path, "debug.allowBreakpointsEverywhere", language)
@@ -286,7 +290,7 @@ impl Workbench {
         };
         let line = match &self.tabs[self.active] {
             Tab::Virtual(doc) => doc.current(cx).1.line + 1,
-            tab => tab.doc().unwrap().current_selection(cx).1.line + 1,
+            tab => tab.source_text().unwrap().current_selection(cx).1.line + 1,
         };
         if let Target::File(path) = &target {
             let is_new = self.debug.on_line(path, line).next().is_none();
@@ -371,10 +375,10 @@ impl Workbench {
 
     /// Commands that depend on the exact place of the cursor.
     fn cursor_point(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::source_text) else {
             return;
         };
-        let Some(path) = doc.path.clone() else {
+        let Some(path) = doc.source().map(Path::to_owned) else {
             return;
         };
         let at = doc.current_selection(cx).1;
@@ -426,11 +430,12 @@ impl Workbench {
     }
 
     fn go_to_point(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::source_text) else {
             return;
         };
         let line = doc.current_selection(cx).1.line + 1;
-        let path = doc.path.clone().unwrap_or_default();
+        let path = doc.source().unwrap_or(Path::new("")).to_owned();
+        self.learn_cell(&path);
         if let Some(id) = self
             .debug
             .neighbor(&path, line, forward)
@@ -441,7 +446,7 @@ impl Workbench {
     }
 
     /// Show a breakpoint, with its line selected.
-    pub(super) fn open_point(
+    pub(in crate::workbench) fn open_point(
         &mut self,
         id: &str,
         placement: host::Placement,
@@ -455,7 +460,7 @@ impl Workbench {
         let Some(ix) = self.open_file_as(&path, Some(start), false, placement, window, cx) else {
             return;
         };
-        if whole && let Some(doc) = self.tabs.get(ix).and_then(Tab::doc) {
+        if whole && let Some(doc) = self.tabs.get(ix).and_then(Tab::source_text) {
             let text = doc.editor.read(cx).text();
             if start.line < text.lines_len() {
                 let end = Pos::at(text, text.line_end_offset(start.line));
@@ -519,11 +524,11 @@ impl Workbench {
             self.show_line_menu(menu, line, window, cx);
             return true;
         }
-        let language = self.tabs[self.active].doc().map(Document::language);
+        let doc = self.tabs[self.active].source_text();
         let middle = self.settings.at(
-            Some(path),
+            doc.and_then(Document::place),
             "debug.gutterMiddleClickAction",
-            language.unwrap_or_default(),
+            doc.map(Document::language).unwrap_or_default(),
         );
         let ids: Vec<_> = points.iter().map(|point| point.id.clone()).collect();
         match click(&points, event.button, event.modifiers, middle.as_str()) {

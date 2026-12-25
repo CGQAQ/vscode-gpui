@@ -19,8 +19,9 @@ function adapter({ configuration, name }) {
       if (['disconnect', 'restart', 'terminateThreads', 'launch', 'attach', 'setBreakpoints'].includes(command)) {
         const { restart, terminateDebuggee, suspendDebuggee, threadIds, arguments: again, breakpoints } = args;
         const lines = args.lines ?? breakpoints?.map(bp => bp.line);
+        const cell = args.source?.path?.startsWith('vscode-notebook-cell:') ? args.source.path : undefined;
         seen.push([name + ' ' + command, { restart, terminateDebuggee, suspendDebuggee, threadIds,
-          value: again?.value ?? args.value, lines, modified: args.sourceModified || undefined }]);
+          value: again?.value ?? args.value, lines, cell, modified: args.sourceModified || undefined }]);
       }
       switch (command) {
         case 'initialize':

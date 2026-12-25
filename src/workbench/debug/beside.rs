@@ -87,7 +87,8 @@ impl Workbench {
         let other = point.triggered_by.as_deref();
         let other = other.and_then(|id| self.debug.point(id));
         let place = |other: &Breakpoint| {
-            let path = self.workspace.project.label(&other.path);
+            let label = |path: &Path| self.workspace.project.label(path);
+            let path = self.debug.source_label(&other.path, label);
             format!("{path}: {}", other.line)
         };
         Words {
@@ -97,13 +98,18 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn points_beside(&self, editor: EntityId) -> Option<Beside> {
-        let tab = self.tab_behind(editor)?;
+        let (doc, target) = match self.tab_behind(editor) {
+            Some(tab) => (tab.open_text()?, Target::of(tab, self)?),
+            None => {
+                let doc = self.cell_behind(editor)?;
+                (doc, Target::File(doc.source()?.to_owned()))
+            }
+        };
         let is_off = self.debug.is_inactive;
         let frame = self.debug.active_frame();
-        let doc = tab.open_text()?;
-        Some(match Target::of(tab, self)? {
+        Some(match target {
             Target::File(path) => {
-                let place = workspace::full_label(&path);
+                let place = self.debug.source_label(&path, workspace::full_label);
                 let points = self.debug.points.iter();
                 let points = points.filter(|point| point.path == path);
                 let tips = points.map(|point| {

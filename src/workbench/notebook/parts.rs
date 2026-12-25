@@ -635,10 +635,17 @@ impl Workbench {
         let options = self
             .settings
             .notebook(book.path.as_deref(), &book.view_type);
-        for cell in book.faces() {
-            let lines = cell.look.has_lines(&options);
+        let lanes = self.lanes(book.texts());
+        let mut fits = true;
+        for (cell, lane) in book.faces().zip(lanes) {
+            // The column for breakpoints belongs to that of the numbers.
+            let lines = cell.look.has_lines(&options) || lane;
             cell.editor
                 .update(cx, |state, cx| state.set_line_number(lines, w, cx));
+            fits &= (self.debug.places).knows_lane(cell.editor.entity_id(), lane);
+        }
+        if !fits {
+            self.sync_debug_markers(cx);
         }
         if let Tab::Notebook(book) = &mut self.tabs[ix] {
             for event in book.indent_events() {
