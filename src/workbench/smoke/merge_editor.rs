@@ -200,6 +200,19 @@ pub(super) async fn exercise(
     found.find("Button", "Accept Incoming");
     found.find("Button", "3 Conflicts Remaining");
     found.find("Paragraph", "No Changes Accepted");
+    // Extensions know what is on both sides.
+    view.read_with(cx, |app, cx| {
+        let tab = app.tab_context(app.active, cx).unwrap();
+        let file: String = url::Url::from_file_path(file).unwrap().into();
+        let in_git = |scheme| file.replacen("file:", scheme, 1);
+        let texts = [
+            in_git("code-gpui-merge-base:"),
+            in_git("code-gpui-merge-right:"),
+            in_git("code-gpui-merge-left:"),
+            file.clone(),
+        ];
+        assert_eq!(tab["merge"], json!(texts));
+    });
     // Everything without a conflict is in the result, and that is no change yet.
     let start = result(cx);
     assert!(start.contains("new_way") && start.contains("fast();"));

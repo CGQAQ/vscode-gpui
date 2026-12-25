@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { URI } from 'vs/base/common/uri.js';
+import { resource as known } from './diff-documents.mjs';
 import { TabInputKind as Input, TabModelOperationKind as Op } from 'vs/workbench/api/common/extHost.protocol.js';
 
 const resource = path => isAbsolute(path) ? URI.file(path) : URI.parse(path, true);
@@ -27,7 +28,11 @@ function listInput(files) {
   return input;
 }
 
-function input({ kind, path, title, viewType, original, modified, uri, inputUri, files }) {
+function input({ kind, path, title, viewType, original, modified, uri, inputUri, files, merge }) {
+  if (merge) {
+    const [base, input1, input2, result] = merge.map(address => known(address));
+    return { kind: Input.TextMergeInput, base, input1, input2, result };
+  }
   switch (kind) {
     case 'changes':
       return listInput(files);
@@ -58,7 +63,7 @@ function input({ kind, path, title, viewType, original, modified, uri, inputUri,
 export function tabResource(tab) {
   if (tab.kind === 'images') return resource(tab.modified);
   const data = input(tab);
-  return data.modified ?? data.uri;
+  return data.modified ?? data.result ?? data.uri;
 }
 
 function model({ tabs, active, groups, focused = 0 }) {

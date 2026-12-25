@@ -142,6 +142,10 @@ impl Workbench {
     /// type also names its editor.
     fn tab_item(&self, ix: usize) -> Value {
         let mut item = self.tabs[ix].tab_snapshot();
+        let merge = self.tabs[ix].doc().and_then(|doc| self.merge_for(doc));
+        if let Some(texts) = merge.and_then(|merge| merge.addresses()) {
+            item["merge"] = json!(texts);
+        }
         if let Some(own) = self.groups.inner(ix).map(|ix| &self.tabs[ix])
             && let Some(path) = own.view_key()
         {

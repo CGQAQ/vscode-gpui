@@ -24,6 +24,8 @@ const list = value => value == null ? [] : Array.isArray(value) ? value : [value
 
 // Private provenance, never accepted from a task provider or execution DTO.
 export const folderOrigin = Symbol('Folder-open configuration');
+/** The folder of the file that a task is in, or what else the file is for. */
+export const fileScope = Symbol('fileScope');
 const digest = data => createHash('sha256').update(data).digest('hex');
 
 // Recheck the reviewed file after any asynchronous prompts. Do not block on
@@ -94,7 +96,7 @@ function converted(task, element, source, inputs, platform) {
   if (options.cwd === '${workspaceFolder}') delete options.cwd;
   const dto = {
     definition: configures ? without(element, generic) : { type: isShell ? 'shell' : 'process', task: name },
-    name, source, [inputDefinitions]: inputs, group: group && { _id: group._id, isDefault: group.isDefault }, isBackground, detail,
+    name, source, [inputDefinitions]: inputs, [fileScope]: source.scope, group: group && { _id: group._id, isDefault: group.isDefault }, isBackground, detail,
     // Only matcher names belong in the upstream Task API's string array.
     problemMatchers: list(element[platform]?.problemMatcher ?? element.problemMatcher).filter(matcher => typeof matcher === 'string'),
     runOptions: { ...runOptions, runOn: runOptions.runOn === RunOnOptions.folderOpen ? 'folderOpen' : 'default' },

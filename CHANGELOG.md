@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.654.0
+
+`tasks.fetchTasks` gives extensions all of a task, also of tasks of other extensions and of `tasks.json`: its group, its source, its place in a folder, the options of its terminal and the patterns for its problems. Lists leave out tasks with `hide`, but extensions still get them.
+
+Extensions know merge editors. The tab of one has the input `TabInputTextMerge` with its four files.
+
 ## 0.653.0
 
 Tasks, Problems and the Timeline were compared with VS Code's own code and tests, and follow it now.

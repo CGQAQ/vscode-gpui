@@ -6,10 +6,11 @@ import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
-import { automation, folderOrigin, taskFolder, unchanged, visiblePlan, workspaceTasks } from './configuration.mjs';
+import { automation, fileScope, folderOrigin, taskFolder, unchanged, visiblePlan, workspaceTasks } from './configuration.mjs';
 import { firstFolder } from '../workspace.mjs';
 import { createTaskSystems } from './systems.mjs';
 import { completeCustomExecution } from './terminals.mjs';
+import { told } from './told.mjs';
 import { limitOf, runToEnd } from './limits.mjs';
 import { defaultTasks } from './defaults.mjs';
 import { raceTimeout } from 'vs/base/common/async.js';
@@ -25,7 +26,8 @@ const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).
 
 export function createTasks({ ext, menus, activate, resolveInputs, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
   userFile, send, request, report, dispatch: run, setting, ownSetting, ui, openFile, showProblems }) {
-  const api = ext.ExtHostTask;
+  const api = { __proto__: ext.ExtHostTask, $onDidStartTask: ({ id, task }, ...about) =>
+    ext.ExtHostTask.$onDidStartTask({ id, task: told(task, workspace) }, ...about) };
   const systems = createTaskSystems(api, workspace, menus);
   const providers = new Map();
   const known = new Map();
@@ -59,6 +61,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   async function fetchTasks(filter, includeHidden = false) {
     const started = generation;
     const include = type => !filter?.type || type === filter.type;
+    const isNamed = task => !!filter?.type && task.source.label === filter.type;
     const jsonSupported = await systems.jsonSupported();
     let configured = (await workspaceTasks(workspace, warn, systems, userFile))
       .filter(task => enabled(task.definition.type) && (jsonSupported || !task.execution));
@@ -84,7 +87,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         task._id = fingerprint(task);
         task.definition = definition;
         if (definition.type === type) detected.add(task);
-        if (needed(definition.type)) given.push(task);
+        if (needed(definition.type) || isNamed(task)) given.push(task);
       }
     }
     const folderOf = task => taskFolder(task, workspace) ?? (multi() ? undefined : workspace.folders[0]);
@@ -100,7 +103,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         }
         if (resolved) {
           task = { ...customize(resolved, task), _id: resolved._id ?? fingerprint(resolved),
-            [inputDefinitions]: task[inputDefinitions], [folderOrigin]: task[folderOrigin] };
+            [inputDefinitions]: task[inputDefinitions], [folderOrigin]: task[folderOrigin], [fileScope]: task[fileScope] };
         }
       }
       collected.push(task);
@@ -123,7 +126,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     while (known.size > Math.max(1024, result.size)) known.delete(known.keys().next().value);
     const catalog = [...result.values()];
     for (const task of catalog) if (task.dependencies) catalogs.set(task, catalog);
-    return catalog.filter(task => (includeHidden || !task.hidden) && include(task.definition.type));
+    return catalog.filter(task => (includeHidden || !task.hidden) && (include(task.definition.type) || isNamed(task)));
   }
 
   // Reserve before opening any prompts. Identical labels from other folders
@@ -582,7 +585,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       $registerTaskProvider(handle, type) { providers.set(handle, type); },
       $unregisterTaskProvider(handle) { providers.delete(handle); },
       $createTaskId: fingerprint,
-      $fetchTasks: filter => fetchTasks(filter),
+      $fetchTasks: async filter => (await fetchTasks(filter, true)).map(task => told(task, workspace)),
       async $getTaskExecution(value) {
         const group = await prepare(value);
         if (!group) throw new Error('Task run cancelled');

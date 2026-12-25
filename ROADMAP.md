@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.653.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.654.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.654** · Extensions see all of a [task](docs/tasks.md), and know merge editors.
 - [x] **0.653** · [Tasks](docs/tasks.md), Problems and the Timeline follow VS Code's own tests.
 - [x] **0.652** · The app can read and write [files](docs/explorer.md) of a folder on another computer. Windows for such folders come next.
 - [x] **0.651** · [Discussions](docs/comments.md) of extensions are in every editor that you see, with pictures of their authors.

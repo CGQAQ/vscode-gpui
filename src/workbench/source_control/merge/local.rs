@@ -125,6 +125,11 @@ impl Local {
     pub(super) fn path(&self) -> &Path {
         &self.paths.result
     }
+    /// The base and what is on the left and on the right.
+    pub(super) fn sources(&self) -> [&Path; 3] {
+        let paths = &self.paths;
+        [&paths.base, &paths.current, &paths.incoming].map(PathBuf::as_path)
+    }
     pub(super) fn original(&self) -> Option<&str> {
         self.destination.as_ref().map(|d| d.file.original.as_ref())
     }

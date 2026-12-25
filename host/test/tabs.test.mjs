@@ -107,6 +107,22 @@ test('Editor kinds map to upstream webview, custom, notebook, diff and unknown t
   await h.stop();
 });
 
+test('the tab of a merge editor has the texts of the merge', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const result = pathToFileURL(p.path).href, inGit = side => result.replace('file:', 'code-gpui-merge-' + side + ':');
+  const tab = merge => ({ kind: 'text', title: 'Merging: test.js', id: 'merge', merge });
+  sync(h, 0, tab([inGit('base'), inGit('right'), inGit('left'), result]));
+  const [kind, ...texts] = (await inspect(h)).tabs[0][4];
+  assert.equal(kind, 'merge');
+  const uris = texts.map(text => new URL(text));
+  assert.deepEqual(uris.map(uri => uri.protocol), ['git:', 'git:', 'git:', 'file:']);
+  assert.deepEqual(uris.slice(0, 3).map(uri => JSON.parse(decodeURIComponent(uri.search.slice(1)))),
+    [':1', ':3', ':2'].map(ref => ({ path: p.path, ref })));
+  assert.equal(texts[3], fileUri(p.path));
+  await h.stop();
+});
+
 test('tab moves resolve a stable id, wait for GPUI and report the tab that actually moved', async t => {
   const p = project(t);
   p.preload = './test/proxy-probe.mjs';

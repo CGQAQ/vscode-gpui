@@ -201,6 +201,26 @@ impl MergeEditor {
         git.is_none_or(|git| git.resolve(self.choice).is_some())
     }
 
+    /// Where a text is in Git, as extensions know it.
+    fn in_git(&self, side: usize) -> &'static str {
+        match self.sides[side] {
+            Side::Current => "code-gpui-merge-left:",
+            Side::Incoming => "code-gpui-merge-right:",
+        }
+    }
+
+    /// The addresses of the base, the left side, the right side and the result.
+    pub(in crate::workbench) fn addresses(&self) -> Option<[String; 4]> {
+        let address = |path: &Path| url::Url::from_file_path(path).ok().map(String::from);
+        let result = address(self.review.path())?;
+        let [base, left, right] = match self.review.as_ref() {
+            Review::Local(review) => review.sources().map(address),
+            Review::Git(_) => ["code-gpui-merge-base:", self.in_git(0), self.in_git(1)]
+                .map(|scheme| Some(result.replacen("file:", scheme, 1))),
+        };
+        Some([base?, left?, right?, result])
+    }
+
     /// The place that commands work with.
     fn active(&self) -> Option<usize> {
         let count = self.model().blocks.len();
@@ -786,8 +806,7 @@ impl Workbench {
         let line = merge.panes.editors[side].read(cx).cursor_position().line;
         let labels = ("Base".to_owned(), title.clone());
         let name = format!("{} (Base ↔ {title})", name(path));
-        let scheme = ["code-gpui-merge-left:", "code-gpui-merge-right:"][side];
-        let (original, modified) = (uri("code-gpui-merge-base:"), uri(scheme));
+        let (original, modified) = (uri("code-gpui-merge-base:"), uri(merge.in_git(side)));
         let rules = self.diff_rules(path);
         let [base, input] = texts;
         let prepare = cx.background_spawn(async move { diff::Prepared::with(base, input, rules) });

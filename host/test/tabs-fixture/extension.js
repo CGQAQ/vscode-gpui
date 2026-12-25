@@ -5,6 +5,8 @@ function describe(input) {
   if (input instanceof vscode.TabInputText) return ['text', input.uri.scheme, input.uri.path];
   if (input instanceof vscode.TabInputTextDiff) return ['diff', input.original.toString(), input.modified.toString()];
   if (input instanceof vscode.TabInputTextMultiDiff) return ['several', ...input.textDiffs.map(describe)];
+  // Every extension gets this class, although it isn't in vscode.d.ts.
+  if (input instanceof vscode.TabInputTextMerge) return ['merge', ...[input.base, input.input1, input.input2, input.result].map(String)];
   if (input instanceof vscode.TabInputCustom) return ['custom', input.viewType, input.uri.fsPath];
   if (input instanceof vscode.TabInputNotebook) return ['notebook', input.notebookType, input.uri.fsPath];
   if (input instanceof vscode.TabInputWebview) return ['webview', input.viewType];
