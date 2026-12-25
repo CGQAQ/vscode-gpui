@@ -152,6 +152,7 @@ impl Workbench {
         self.drop_owned(Owner::Connection, cx);
         self.distant.state = None;
         self.distant.asked = None;
+        self.revive_extensions(w, cx);
         // The old connection goes after the new one is there, so that nothing
         // that is known about the files gets lost.
         self.connect(w, cx);

@@ -211,6 +211,9 @@ const targets = {
   ExtHostExtensionService: { $activateByEvent: joined(nothing), $activate: at('extension', ({ value }) => value.toLowerCase()) },
   ExtHostGitExtension: { $isGitExtensionAvailable: at('extension', () => 'vscode.git'), $openRepository: at('extension', () => 'vscode.git') },
   ExtHostSearch: { $clearCache: every },
+  // Whoever writes a setting goes on when all extensions know it. One that connects to
+  // another computer may write settings before the host over there runs.
+  ExtHostConfiguration: { $acceptConfigurationChanged: { ...joined(nothing), running: true } },
   ExtHostFileSystemEventService: { $onWillRunFileOperation: joined(edits) },
   // Each one may change the document, so the next one has to see that first.
   ExtHostDocumentSaveParticipant: { $participateInSave: { ...joined(lists), inTurn: true } },

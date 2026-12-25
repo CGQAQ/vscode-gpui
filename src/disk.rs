@@ -29,6 +29,11 @@ impl Loaded {
     pub fn is_gone(&self) -> bool {
         matches!(self.found, Err((io::ErrorKind::NotFound, _)))
     }
+
+    /// The connection has ended before the file was here.
+    pub fn is_cut_off(&self) -> bool {
+        matches!(self.found, Err((io::ErrorKind::NotConnected, _)))
+    }
 }
 
 impl Meta {

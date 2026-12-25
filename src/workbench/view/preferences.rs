@@ -944,6 +944,12 @@ const SETTINGS: &[Setting] = &[
         values: &[],
     },
     Setting {
+        key: "remote.extensionKind",
+        title: "Remote · Extension Kind",
+        help: "Override the kind of an extension, for example { \"publisher.name\": [\"ui\"] }. \"ui\" extensions run on this computer while \"workspace\" extensions run on the one that has the folder. An extension has to be installed on its side. This applies after the extension host restarts.",
+        values: &[],
+    },
+    Setting {
         key: "extensions.supportVirtualWorkspaces",
         title: "Extensions · Support Virtual Workspaces",
         help: "Say yourself whether an extension works without files on a disk, for example { \"publisher.name\": false }. The search @workspaceUnsupported:virtual lists those that don't.",

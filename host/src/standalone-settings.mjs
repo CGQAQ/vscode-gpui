@@ -27,13 +27,16 @@ export function named(kind, raw) {
   return Object.fromEntries(Object.entries(raw).filter(([key]) => key !== '__proto__').map(([key, value]) => [kind + '.' + key, value]));
 }
 
+/** What such a file says as settings. */
+export const standaloneSettings = (kind, text) => named(kind, parse(text.replace(/^\uFEFF/, ''), [], { allowTrailingComma: true }));
+
 export function readStandalone(files) {
   const values = {};
   for (const [kind, path] of files) {
     if (!existsSync(path)) continue;
     let text;
     try { text = readFileSync(path, 'utf8'); } catch { continue; }
-    Object.assign(values, named(kind, parse(text.replace(/^\uFEFF/, ''), [], { allowTrailingComma: true })));
+    Object.assign(values, standaloneSettings(kind, text));
   }
   return values;
 }

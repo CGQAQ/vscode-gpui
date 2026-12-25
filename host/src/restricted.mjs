@@ -11,13 +11,15 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
  */
 export function readMode(text) {
   if (text === undefined) return { restricted: false, trusted: true };
-  const { support, inside, remote, granted = false } = JSON.parse(text);
-  if (!isObject(support) || !Array.isArray(inside) || !inside.every(Number.isSafeInteger) || !['string', 'undefined'].includes(typeof remote) || typeof granted !== 'boolean') {
+  const { support, inside, remote, granted = false, kinds = {}, far, folder } = JSON.parse(text);
+  if (!isObject(support) || !Array.isArray(inside) || !inside.every(Number.isSafeInteger) || !['string', 'undefined'].includes(typeof remote) || typeof granted !== 'boolean'
+    || !isObject(kinds) || (folder !== undefined && !(typeof folder?.uri === 'string' && typeof folder.name === 'string')) || (far !== undefined && !(remote !== undefined && Number.isSafeInteger(far?.first) && Array.isArray(far.extensions)))) {
     throw new Error('Expected how extensions run in Restricted Mode');
   }
   // `restricted` stays when the user trusts the folder. Then only a new host opens the rest.
   // Trust in a folder of another computer allows nothing here, so it has a name of its own.
-  return { restricted: true, trusted: false, support, inside, remote, granted };
+  // `far` has the extensions over there. The roots from `first` on are their copies.
+  return { restricted: true, trusted: false, support, inside, remote, granted, kinds, far, folder };
 }
 
 /** Whether an extension runs in Restricted Mode: `true`, `false` or `'limited'`. */
@@ -38,11 +40,10 @@ export function supports(manifest, wishes = {}) {
  * why one doesn't run, and `by` which other one it waits for. An extension
  * that isn't in the result runs as always.
  */
-export function restrict(items, { restricted, support, inside, remote }) {
+export function restrict(items, { restricted, support, inside }) {
   const found = new Map();
   if (!restricted) return found;
   const idOf = item => item.info.id.toLowerCase();
-  if (remote !== undefined) return elsewhere(items, remote, idOf);
   for (const item of items) {
     const { description, label } = item;
     const level = supports(description, support);
@@ -67,27 +68,6 @@ export function restrict(items, { restricted, support, inside, remote }) {
   return found;
 }
 
-/**
- * The folder is on another computer, where no extension runs yet. Here runs
- * only what finds the way there, whatever it says about trust, as in VS Code.
- */
-function elsewhere(items, authority, idOf) {
-  const byId = new Map(items.map(item => [idOf(item), item]));
-  const wanted = new Set(items.filter(item => reaches(item.description, authority)).map(idOf));
-  for (const id of wanted) {
-    const needs = byId.get(id)?.description.extensionDependencies;
-    if (Array.isArray(needs)) for (const id of needs) if (typeof id === 'string') wanted.add(id.toLowerCase());
-  }
-  const runs = ({ main, browser }) => main || browser;
-  return new Map(items.filter(item => runs(item.description) && !wanted.has(idOf(item))).map(item => [idOf(item), { off: 'remote' }]));
-}
-
-/** Whether an extension says that it knows such computers. One can lie behind another, as in `box+a@ssh+b`. */
-function reaches({ activationEvents }, authority) {
-  return Array.isArray(activationEvents) && authority.split(/@|%40/).some(part =>
-    activationEvents.includes('onResolveRemoteAuthority:' + part.split('+', 1)[0]));
-}
-
 // `TerminalExitReason.Process`
 const ENDED = 2;
 const nothing = () => {};
@@ -106,6 +86,13 @@ const OPEN = new Set([
   'WebviewViews', 'Webviews', 'Window', 'Workspace',
 ].map(name => 'MainThread' + name));
 
+// Extensions of another computer run in a host that comes with VS Code's
+// server. These services need to know which extension asks, and that host
+// doesn't say so.
+const UNNAMED = ['AiEmbeddingVector', 'AiRelatedInformation', 'AiSettingsSearch', 'Embeddings', 'LanguageModelTools', 'LanguageModels', 'Speech'];
+/** The services for extensions that run on another computer. */
+export const OPEN_THERE = new Set([...OPEN].filter(name => !UNNAMED.includes(name.slice(10))));
+
 // The others are closed. An extension may register something with them, but
 // nobody asks for it. These calls want an answer.
 const answers = ({ refuse, terminal }) => ({
@@ -123,6 +110,13 @@ const answers = ({ refuse, terminal }) => ({
   MainThreadBrowsers: { $openBrowserTab: refuse('browser'), $startCDPSession: refuse('browser') },
   MainThreadTunnelService: { $openTunnel: refuse('ports'), $getTunnels: list, $hasTunnelProvider: () => false },
   MainThreadBrowserTunnelProxy: { $openNetworkConnection: refuse('ports') },
+  // Only for extensions on another computer.
+  MainThreadAiRelatedInformation: { $getAiRelatedInformation: list },
+  MainThreadEmbeddings: { $computeEmbeddings: refuse('models') },
+  MainThreadLanguageModelTools: { $getTools: list, $invokeTool: refuse('models'), $countTokensForInvocation: refuse('models') },
+  MainThreadLanguageModels: {
+    $selectChatModels: list, $tryStartChatRequest: refuse('models'), $countTokens: refuse('models'), $fileIsIgnored: () => false,
+  },
 });
 
 const TEXTS = {
@@ -133,6 +127,7 @@ const TEXTS = {
   notebooks: "Extensions can't open notebooks in Restricted Mode.",
   browser: "Extensions can't open browser tabs in Restricted Mode.",
   ports: "Extensions can't forward ports in Restricted Mode.",
+  models: "Extensions can't use language models in Restricted Mode.",
 };
 const THERE = ' in a folder of another computer yet.';
 const LATER = ' You trust this folder now, so restart the extensions first.';
@@ -170,16 +165,16 @@ export function createGate(mode, { ext, send }) {
       await ext.ExtHostTerminalService.$acceptTerminalClosed(id, 1, ENDED);
     },
   });
+  // One that nobody has thought of stays closed.
+  const shut = own => new Proxy({}, {
+    get: (_, method) => typeof method !== 'string' ? undefined : own && Object.hasOwn(own, method) ? own[method] : nothing,
+  });
   return {
     restricted,
-    /** The service that extensions get. One that nobody has thought of stays closed. */
-    service(name, service) {
-      if (isOpen(name)) return service;
-      const own = closed[name];
-      return new Proxy({}, {
-        get: (_, method) => typeof method !== 'string' ? undefined : own && Object.hasOwn(own, method) ? own[method] : nothing,
-      });
-    },
+    /** The service that extensions get. */
+    service: (name, service) => isOpen(name) ? service : shut(closed[name]),
+    /** The same for those that run on another computer. */
+    there: (name, service) => OPEN_THERE.has(name) ? service : shut(closed[name]),
     isOpen,
     drops: type => restricted && DROPPED.has(type),
     /** A command of a part that is closed. */

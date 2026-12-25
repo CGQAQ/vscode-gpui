@@ -39,7 +39,7 @@ export const leftOut = [
     workbench.extensions.action.openInstalledWebExtensionsResource`],
   ['Remote machines', 'This app opens folders of this computer. A window for another machine needs a server that only VS Code has.', `
     http.useLocalProxyConfiguration notebook.experimental.remoteSave remote.autoForwardPorts* remote.defaultExtensionsIfInstalledLocally
-    remote.downloadExtensionsLocally remote.extensionKind remote.localPortHost remote.restoreForwardedPorts
+    remote.downloadExtensionsLocally remote.localPortHost remote.restoreForwardedPorts
     remoteExplorer.toggleForwardedPortsView security.promptForRemoteFileProtocolHandling terminal.integrated.localEcho* workbench.action.files.openLocalFile
     workbench.action.files.openLocalFileFolder workbench.action.files.openLocalFolder workbench.action.files.saveLocalFile
     workbench.action.openRemoteSettings workbench.action.openRemoteSettingsFile

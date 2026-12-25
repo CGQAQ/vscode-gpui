@@ -5,7 +5,7 @@ import { isCancellationError } from 'vs/base/common/errors.js';
 import { SaveReason } from 'vs/workbench/common/editor.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
-import { isFile, resourceOf } from './texts.mjs';
+import { isAnyFile, resourceOf } from './texts.mjs';
 
 export const reasons = new Map([
   ['manual', SaveReason.EXPLICIT], ['afterDelay', SaveReason.AUTO],
@@ -146,7 +146,7 @@ export function createSavePipeline({
       }
       // The editor knows its cursors and can do this without an extension
       // host. It removed trailing whitespace before asking for this save.
-      if (isFile(path) && ['files.insertFinalNewline', 'files.trimFinalNewlines'].some(key => settings.getValue(key) === true)) {
+      if (isAnyFile(path) && ['files.insertFinalNewline', 'files.trimFinalNewlines'].some(key => settings.getValue(key) === true)) {
         await step(async () => {
           const { ok, value } = await request({ type: 'tidySave', session: state.session, path }, state.token);
           state.tidied(ok && value);
@@ -241,7 +241,7 @@ export function createSavePipeline({
   // They can run once the user has left the editor instead.
   async function focusLost(path) {
     const doc = texts.get(path);
-    if (!doc || !isFile(path) || pending.has(path)) return;
+    if (!doc || !isAnyFile(path) || pending.has(path)) return;
     const settings = documentSettings(configuration, doc);
     const setting = settings.getValue('editor.codeActionsOnSave');
     if (settings.getValue('editor.codeActions.triggerOnFocusChange') !== true

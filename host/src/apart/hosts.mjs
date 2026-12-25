@@ -5,15 +5,18 @@ import { URI } from 'vs/base/common/uri.js';
 import { ExtHostContext, MainContext } from 'vs/workbench/api/common/extHost.protocol.js';
 import { RPCProtocol } from 'vs/workbench/services/extensions/common/rpcProtocol.js';
 import { hostEnvironment } from '../code-cache.mjs';
+import { startThere } from '../remote/host.mjs';
 import { saveChain } from '../save.mjs';
 import { createChannel } from './channel.mjs';
+import { createPatience } from './patience.mjs';
 import { createFilter, createOwners, register, route } from './routes.mjs';
 
-// How long others wait for a host that starts, stands still or ends.
-const START = 30000, STILL = 10000, EXIT = 6000;
+// How long a host may take to end.
+const EXIT = 6000;
 
 /** The names that VS Code gives its hosts. */
-export function hostName({ web, affinity }) {
+export function hostName({ web, affinity, there }) {
+  if (there) return 'Extension Host (Remote)';
   return 'Extension Host' + (web ? ' (Worker)' : '') + (affinity ? ' ' + (affinity + 1) : '');
 }
 
@@ -28,20 +31,15 @@ function startHost(number, place, { log, answer, ended }) {
     execArgv: process.execArgv.filter(option => !option.startsWith('--inspect')),
   });
   const name = hostName(place), received = new Emitter(), gone = Promise.withResolvers();
-  let stopping = false, alive = true, heard = false, still = Promise.withResolvers(), patience;
+  let stopping = false, alive = true;
   const channel = createChannel(child, saveChain);
   channel.hold(true);
   const rpc = new RPCProtocol({ onMessage: received.event, send: packet => channel.packet(packet) }, null, null);
-  rpc.onDidChangeResponsiveState(state => {
-    clearTimeout(patience);
-    if (state) patience = setTimeout(still.resolve, heard ? STILL : START).unref();
-    else still = Promise.withResolvers();
-    if (heard) log(name + (state ? ' is unresponsive.' : ' is responsive.'));
-  });
+  const patience = createPatience(rpc, { name, log });
   // Only the messages of the channel are for the workbench. This is text of programs and crashes.
   for (const stream of [child.stdout, child.stderr]) stream.on('data', data => log(data.toString().trimEnd()));
   child.on('message', items => {
-    heard = true;
+    patience.heard();
     channel.receive(items, received, message => answer(message, channel.post));
   });
   child.on('error', error => log(name + ': ' + error.message));
@@ -49,8 +47,7 @@ function startHost(number, place, { log, answer, ended }) {
     if (!alive) return;
     alive = false;
     rpc.dispose();
-    clearTimeout(patience);
-    still.resolve();
+    patience.end();
     gone.resolve();
     if (!stopping) ended(code);
   };
@@ -60,8 +57,8 @@ function startHost(number, place, { log, answer, ended }) {
   return {
     name, place, rpc, tell: channel.post, pid: child.pid, gone: gone.promise,
     alive: () => alive,
-    /** Waits for an answer, but not for a host that stands still or has ended. */
-    wait: call => Promise.race([call, still.promise]),
+    begun: patience.begun,
+    wait: patience.wait,
     begin(init) {
       child.send(init);
       channel.hold(false);
@@ -77,25 +74,27 @@ function startHost(number, place, { log, answer, ended }) {
 /**
  * All extension hosts. `ext` calls extensions, wherever they run, and `set`
  * gives them a service of the workbench. With a single host both go straight to it.
+ * `far` has what the host on another computer needs, and `far.limit` the services for it.
  */
-export function createHosts({ rpc, places, log, answer = () => {}, ended = () => {} }) {
+export function createHosts({ rpc, places, log, answer = () => {}, ended = () => {}, far }) {
   const names = Object.keys(ExtHostContext);
   if (places.length === 1) {
     return {
       ext: Object.fromEntries(names.map(name => [name, rpc.getProxy(ExtHostContext[name])])),
       set: (name, service) => rpc.set(MainContext[name], service),
-      start() {}, tell() {}, stop: async () => {}, place: () => undefined,
+      start() {}, connect() {}, tell() {}, stop: async () => {}, place: () => undefined,
     };
   }
   const owners = createOwners(), filter = createFilter();
-  const others = places.slice(1).map((place, i) => startHost(i + 1, place, {
-    log, answer: (message, reply) => answer(message, reply),
-    ended(code) {
+  const others = places.slice(1).map((place, i) => {
+    const name = hostName(place), left = why => {
       owners.leave(i + 1);
       filter.leave(i + 1);
-      ended({ name: hostName(place), extensions: place.extensions, code });
-    },
-  }));
+      ended({ name, extensions: place.extensions, ...why });
+    };
+    return place.there ? startThere(i + 1, place, { ...far, name, log, ended: reason => left({ reason }) })
+      : startHost(i + 1, place, { log, answer: (message, reply) => answer(message, reply), ended: code => left({ code }) });
+  });
   const hosts = [{ rpc, alive: () => true, wait: call => call }, ...others];
   for (const [host, { extensions }] of places.entries()) {
     for (const extension of extensions) owners.set('extension', extension.identifier.value.toLowerCase(), host);
@@ -133,14 +132,17 @@ export function createHosts({ rpc, places, log, answer = () => {}, ended = () =>
   }
 
   function dispatch(name, method, args) {
-    const { host, every, inTurn, strict, join, split: parts, groups } = route(owners, name, method, args);
+    const { host, every, inTurn, strict, running, join, split: parts, groups } = route(owners, name, method, args);
     if (parts) return split(name, method, args, parts);
     if (groups) return Promise.all([...groups].map(([host, list]) => call(host, name, method, [list, ...args.slice(1)]))).then(join);
     if (!every) return call(host, name, method, args);
     const one = i => i && !hosts[i].alive() ? Promise.resolve() : call(i, name, method, args);
     if (inTurn) return askInTurn(one).then(join);
     const [first, ...rest] = hosts.map((_, i) => one(i));
-    const waiting = rest.map((promise, i) => (strict ? p => p : quiet)(others[i].wait(promise)));
+    const waiting = rest.map((promise, i) => {
+      const answer = (strict ? p => p : quiet)(others[i].wait(promise));
+      return running && !others[i].begun() ? undefined : answer;
+    });
     return join ? Promise.all([first, ...waiting]).then(join) : first;
   }
 
@@ -157,6 +159,7 @@ export function createHosts({ rpc, places, log, answer = () => {}, ended = () =>
 
   /** The same service for each host. What it registers belongs to the host. */
   function serve(host, name, service) {
+    if (places[host].there) service = far.limit(name, service);
     const known = new Map();
     return new Proxy({}, {
       get(_, method) {
@@ -195,6 +198,8 @@ export function createHosts({ rpc, places, log, answer = () => {}, ended = () =>
         }),
       }));
     },
+    /** The server of the other computer has said who it is. */
+    connect(server) { for (const host of others) host.connect?.(server); },
     tell(message) { for (const host of others) host.tell(message); },
     /** Extensions may still save something, so the workbench waits for the others. */
     async stop(reason) {

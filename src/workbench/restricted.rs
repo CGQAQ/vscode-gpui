@@ -4,7 +4,7 @@
 use super::*;
 use crate::host::{
     Event,
-    restricted::{Limits, Mode},
+    restricted::{KINDS, Limits, Mode},
 };
 
 /// What only a trusted folder may bring about, and the request that waits for
@@ -49,15 +49,21 @@ impl Workbench {
     }
 
     /// How the next extension host starts. Without trust it always hears so.
-    pub(super) fn restricted_mode(&self, extensions: &[PathBuf]) -> Option<Mode> {
+    /// The extensions from `first_far` on are those of another computer.
+    pub(super) fn restricted_mode(&self, extensions: &[PathBuf], first_far: usize) -> Option<Mode> {
         if self.trust.trusted {
             return None;
         }
         let folders = self.workspace.project.folders.iter();
         let folders: Vec<_> = folders.map(|folder| folder.path.clone()).collect();
         let mut mode = Mode::new(&self.settings.user, &folders, extensions);
-        mode.remote = self.authority().map(str::to_owned);
-        mode.granted = self.distant.trusted;
+        if let Some(authority) = self.authority() {
+            mode.remote = Some(authority.to_owned());
+            mode.granted = self.distant.trusted;
+            mode.kinds = self.settings.get(KINDS, "").clone();
+            mode.far = self.far_side(first_far);
+            mode.folder = self.far_folder();
+        }
         Some(mode)
     }
 

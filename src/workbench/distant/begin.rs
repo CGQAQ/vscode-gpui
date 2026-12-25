@@ -8,7 +8,7 @@ impl Workbench {
     /// Nobody could look for the folder before. After that, the window can ask
     /// whom the user trusts.
     pub(super) fn look_at_folder(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let asks = std::mem::take(&mut self.distant.asks_for_trust);
+        let asks = self.distant.asks_for_trust;
         let folder = self.workspace.project.folders.first();
         let folder = folder.map(|folder| folder.path.clone());
         if std::mem::replace(&mut self.distant.looked, true) && !asks {
@@ -19,10 +19,14 @@ impl Workbench {
                 Some(folder) => disk::load(folder, 0).await.is_gone(),
                 None => false,
             };
-            let _ = this.update_here(cx, |app, w, cx| match gone {
-                true => app.ask_for_another_folder(w, cx),
-                false if asks => app.ask_for_trust(w, cx),
-                false => {}
+            let _ = this.update_here(cx, |app, w, cx| {
+                let asks = std::mem::take(&mut app.distant.asks_for_trust);
+                match gone {
+                    true => app.ask_for_another_folder(w, cx),
+                    false if asks => app.ask_for_trust(w, cx),
+                    false => {}
+                }
+                app.settle_extensions(w, cx);
             });
         })
         .detach();

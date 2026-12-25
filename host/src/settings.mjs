@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, unwatchFile, watchFile, writeFileSync,
 } from 'node:fs';
+import { Sequencer } from 'vs/base/common/async.js';
 import { URI } from 'vs/base/common/uri.js';
 import { parse, parseTree, createScanner, SyntaxKind, findNodeAtLocation } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
@@ -13,7 +14,8 @@ import { ConfigurationModelParser } from 'vs/platform/configuration/common/confi
 import { NullLogService } from 'vs/platform/log/common/log.js';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
 import { allowedSettings, forFolder, isPersonal } from './setting-scopes.mjs';
-import { folderFiles, named, newFile, readStandalone, standalone } from './standalone-settings.mjs';
+import { folderFiles, named, newFile, readStandalone, standalone, standaloneSettings } from './standalone-settings.mjs';
+import { isElsewhere, isLocal } from './remote/settings.mjs';
 import { containingFolder, hasWorkspace } from './workspace.mjs';
 import applicationKeys from './application-settings.json' with { type: 'json' };
 
@@ -26,8 +28,9 @@ function model(raw) {
 }
 
 // What can be read of a file, and whether it has a mistake.
-function readable(path) {
-  const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
+const readable = path => understand(existsSync(path) ? readFileSync(path, 'utf8') : '', path);
+
+function understand(text, path) {
   const errors = [];
   const raw = parse(text.replace(/^\uFEFF/, '').trim() || '{}', errors, { allowTrailingComma: true });
   const error = new Error('Invalid JSONC object in ' + path);
@@ -35,11 +38,13 @@ function readable(path) {
   return { raw, text, error: errors.length ? error : undefined };
 }
 
-function read(path) {
-  const { raw, text, error } = readable(path);
+function valid(text, path) {
+  const { raw, error } = understand(text, path);
   if (error) throw error;
   return { raw, text };
 }
+
+const read = path => valid(existsSync(path) ? readFileSync(path, 'utf8') : '', path);
 
 // New lines get the indentation of the others.
 export function indentation(text) {
@@ -105,11 +110,11 @@ export function profileSettings(own, shared, everywhere) {
 
 // Settings for one document. A folder of a multi-root workspace adds its own
 // layer, and the document's language can override any of them.
-export function documentSettings({ defaults, policy, userLocal, workspace, folders }, { path, languageId, notebook }) {
+export function documentSettings({ defaults, policy, userLocal, userRemote, workspace, folders }, { path, languageId, notebook }) {
   // A cell is where its notebook is.
   const file = notebook?.uri.fsPath ?? path;
   const folder = file && containingFolder(folders.map(([uri, model]) => ({ uri, model })), file);
-  const found = defaults.merge(userLocal, workspace, ...(folder ? [folder.model] : [])).override(languageId);
+  const found = defaults.merge(userLocal, ...(userRemote ? [userRemote] : []), workspace, ...(folder ? [folder.model] : [])).override(languageId);
   if (!policy?.keys.length) return found;
   const fixed = found.merge();
   for (const key of policy.keys) fixed.setValue(key, policy.getValue(key));
@@ -158,11 +163,13 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
   delete process.env.CODE_GPUI_POLICIES;
   function fix(values) { configuration.policy = model(previous.policy = values); }
   let api, onChange, isDirty = () => false;
+  // The files on the computer that has the folder, as soon as it is there.
+  let far;
+  const farTurns = new Sequencer();
 
   // While somebody looks for the reason of a problem, own settings can be off.
   const plain = process.env.CODE_GPUI_PLAIN_SETTINGS === '1';
-  function sound(path) {
-    const { raw, error } = readable(path);
+  function sound(path, { raw, error } = readable(path)) {
     if (error) report(error);
     return raw;
   }
@@ -177,6 +184,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     }
     let raw = scope === 'workspace' && file ? data.settings ?? {} : data;
     if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid settings object in ' + path);
+    if (scope === 'userLocal' && mode.remote !== undefined) raw = allowedSettings(raw, scopeOf, isLocal);
     if (scope !== 'userLocal') raw = allowedSettings(raw, scopeOf, typeof scope === 'number' ? forFolder : kind => !isPersonal(kind));
     if (scope === 'workspace' && file) raw = { ...raw, ...named('launch', data.launch), ...named('tasks', data.tasks) };
     raw = { ...raw, ...readStandalone(others.get(scope) ?? []) };
@@ -212,10 +220,26 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
   }
 
   async function refresh(scope) {
+    if (far?.has(scope)) return refreshFar(scope);
     if (scope === 'application') scope = 'userLocal';
     const old = previous[scope];
     load(scope);
     await publish([[old, previous[scope]]]);
+  }
+
+  /**
+   * The same for a file of the other computer. One after the other, because
+   * whoever writes a setting may go on only when all extensions know it.
+   */
+  const refreshFar = scope => farTurns.queue(() => readFar(scope));
+
+  async function readFar(scope) {
+    const path = far.path(scope), old = previous[scope];
+    const [text, ...more] = await Promise.all([far.read(path), ...far.kinds(scope).map(async kind => standaloneSettings(kind, await far.read(far.path(scope, kind))))]);
+    const raw = Object.assign(allowedSettings(sound(path, understand(text, far.label(path))), scopeOf, scope === 'userRemote' ? isElsewhere : kind => !isPersonal(kind)), ...more);
+    previous[scope] = raw;
+    configuration[scope] = model(raw);
+    await publish([[old, raw]]);
   }
 
   function loadAll() {
@@ -277,7 +301,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
       target = ConfigurationTarget.WORKSPACE_FOLDER;
     }
     // Without a workspace, only the user file is left.
-    const shown = hasWorkspace(workspace);
+    const shown = hasWorkspace(workspace) || !!mode.folder;
     if (target == null && !shown) target = ConfigurationTarget.USER;
     target ??= ConfigurationTarget.WORKSPACE;
     const alone = standalone(key);
@@ -296,14 +320,16 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     else if (target === ConfigurationTarget.WORKSPACE_FOLDER && folders.length) scope = folder.index;
     // The file of a workspace has everything in one place.
     const shared = scope === 'workspace' && !!file;
-    const path = alone && !shared ? others.get(scope)?.get(alone[0]) : paths.get(scope);
+    if (scope === 'userLocal' && far?.has('userRemote') && !alone && (!isLocal(scopeOf(key)) || Object.hasOwn(previous.userRemote ?? {}, key))) scope = 'userRemote';
+    const isFar = !!far?.has(scope);
+    const path = isFar ? far.path(scope, alone?.[0]) : alone && !shared ? others.get(scope)?.get(alone[0]) : paths.get(scope);
     if (!path && !mode.trusted) throw new Error('The settings of a workspace can\'t change in Restricted Mode.');
     if (!path) throw new Error('Save the workspace to a file first.');
     if (shared && !existsSync(file)) throw new Error('Missing workspace file');
     const what = alone ? alone[0] + ' configuration file' : targets.get(target).toLowerCase();
-    if (isDirty(path)) refuse(`into ${what} because the file has unsaved changes. Please save it first and then try again.`);
+    if (isDirty(isFar ? far.label(path) : path)) refuse(`into ${what} because the file has unsaved changes. Please save it first and then try again.`);
     let current;
-    try { current = read(path); } catch {
+    try { current = isFar ? valid(await far.read(path), far.label(path)) : read(path); } catch {
       refuse(`into ${what}. Please open it to correct errors/warnings in it and try again.`);
     }
     const { text, raw } = current;
@@ -324,6 +350,12 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
       : applyEdits(original, setProperty(original, property, value, options));
     if (next === original) return;
     const updated = bom + next;
+    if (isFar) {
+      valid(updated, far.label(path));
+      if (await far.read(path) !== text) throw new Error('Settings changed during update');
+      await far.write(path, updated);
+      return refreshFar(scope);
+    }
     mkdirSync(dirname(path), { recursive: true });
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (stat && !stat.isFile()) throw new Error('Settings path must be a regular file');
@@ -379,6 +411,13 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
       await publish([[old, values]]);
     },
     userFile: paths.get('userLocal'),
+    /** There is a connection to the files of the other computer. */
+    async reach(files) {
+      far = files;
+      const again = scope => refreshFar(scope).catch(report);
+      await Promise.all(far.scopes().map(again));
+      far.follow(again);
+    },
     refreshUser: () => refresh('userLocal'),
   };
 }

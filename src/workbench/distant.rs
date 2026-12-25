@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 mod begin;
 mod changes;
+mod extensions;
 pub(super) mod menu;
 mod settings;
 pub(super) mod way;
@@ -60,6 +61,9 @@ pub(super) struct State {
     looked: bool,
     /// How many dialogs have asked for a path.
     pub dialogs: u64,
+    extensions: extensions::Extensions,
+    /// Counts the connections. Each has its own process.
+    links: u64,
 }
 
 /// How far the way to the other computer is open.
@@ -156,7 +160,9 @@ impl Workbench {
             Err(error) => return self.message("error", format!("{error:#}"), cx),
         };
         self.distant.missed = self.distant.link.replace(link).is_some();
+        self.distant.links += 1;
         self.distant.watched = None;
+        self.distant.extensions.asked = false;
         self.distant.events = Some(cx.spawn_in(w, async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 let told = this.update_here(cx, |app, w, cx| app.link_event(event, w, cx));
@@ -204,6 +210,17 @@ impl Workbench {
             self.load_settings(cx);
             self.look_at_folder(w, cx);
             self.restore_there(w, cx);
+            self.ask_for_extensions(w, cx);
+        }
+        if matches!(state, link::State::Failed { .. }) {
+            if self.has_cut() {
+                self.distant.state = Some(state);
+                return self.connect_again(w, cx);
+            }
+            // Nothing has run over there before.
+            if self.distant.reached {
+                self.lose_extensions();
+            }
         }
         self.tell_connection(&state, cx);
         self.distant.reached |= matches!(state, link::State::Connected { .. });
@@ -332,15 +349,44 @@ impl Workbench {
         if !remote::is(path) || disk::is_loaded(path) {
             return false;
         }
-        let file = disk::load(path.to_owned(), limit);
+        let path = path.to_owned();
+        let own = remote::authority(&path) == self.authority();
         cx.spawn_in(w, async move |this, cx| {
-            let file = file.await;
+            let file = loop {
+                let Ok(links) = this.read_with(cx, |app, _| app.distant.links) else {
+                    return;
+                };
+                let file = disk::load(path.clone(), limit).await;
+                if !(own && file.is_cut_off() && Self::goes_on(&this, links, cx).await) {
+                    break file;
+                }
+            };
             let _ = this.update_here(cx, |app, w, cx| {
                 disk::with(file, || act(app, w, cx));
             });
         })
         .detach();
         true
+    }
+
+    /// After a connection has ended: whether the window gets the next one by
+    /// itself, as it does after it has cut the old one.
+    async fn goes_on(
+        this: &gpui::WeakEntity<Self>,
+        before: u64,
+        cx: &mut gpui::AsyncWindowContext,
+    ) -> bool {
+        loop {
+            let state = this.read_with(cx, |app, _| (app.distant.reach(), app.distant.links));
+            match state {
+                Ok((Reach::Here, links)) if links != before => return true,
+                Ok((Reach::Lost, _)) | Err(_) => return false,
+                Ok(_) => {}
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(100))
+                .await;
+        }
     }
 }
 

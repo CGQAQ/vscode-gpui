@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.690.0
+
+**Extensions run on the other computer.** Those that are installed there run there, and their commands, hovers, suggestions, status bar items and web pages are in this window. This needs a server with the same version of the API as Code GPUI, 1.150. With another one you can still work with the files, and a message names both versions.
+
+- Extensions that only change the window, such as themes, run on your own computer. `remote.extensionKind` moves an extension to the other side.
+- The Extensions view says why an extension is off in such a window, for example because it isn't installed where the folder is.
+- Settings that belong to a machine come from the other computer.
+- If an extension over there moves a file, its editor goes along.
+- Without trust, only the extension that finds the computer runs, and those that say that they can.
+
+Installing extensions over there, terminals, tasks and Git are not possible yet.
+
 ## 0.689.0
 
 **Search Editors without a file come back** at the next start of the window. If you changed their results, these come back too, with the marks of the matches. So the window closes without a question about them.

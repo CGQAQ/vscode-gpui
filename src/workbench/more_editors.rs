@@ -164,7 +164,8 @@ fn news(id: &str, version: u64, text: &Rope, last: Option<&(u64, Rope)>) -> Valu
 fn address(path: &Path) -> Option<String> {
     match document::scheme(path) {
         Some(_) => path.to_str().map(str::to_owned),
-        None => url::Url::from_file_path(path).ok().map(String::from),
+        None => crate::remote::uri(path)
+            .or_else(|| url::Url::from_file_path(path).ok().map(String::from)),
     }
 }
 

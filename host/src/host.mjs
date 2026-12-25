@@ -125,9 +125,10 @@ import { openWelcomeLink } from './views-welcome.mjs';
 import { createWalkthroughs } from './walkthroughs.mjs';
 import { windowCommands } from './window-commands.mjs';
 import { locationCommands, showLocations } from './locations.mjs';
-import { sharedWorkspace } from './workspace.mjs';
 import { createGate, readMode } from './restricted.mjs';
 import { createAuthority } from './remote/authorities.mjs';
+import { createLogger, createThere, original, withFolder } from './remote/extensions.mjs';
+import { withOwnAddresses } from './remote/pages.mjs';
 import { createPipes } from './remote/pipes.mjs';
 
 // The same file is also the program of the extension hosts beside this one.
@@ -189,7 +190,7 @@ if (!workspaceArg) throw new Error('Expected a workspace path followed by extens
 const workspace = resolve(workspaceArg);
 const mode = readMode(process.env.CODE_GPUI_RESTRICTED);
 delete process.env.CODE_GPUI_RESTRICTED;
-const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, guides, viewActions, icons, customEditors, init, configuration, languages, modes, storage, settings, profileStorage, followStorage, dataDir } = await setup(workspace, roots, report, mode);
+const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, guides, viewActions, icons, customEditors, init, far, configuration, languages, modes, storage, settings, profileStorage, followStorage, dataDir } = await setup(workspace, roots, report, mode);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -198,14 +199,16 @@ const rpc = new RPCProtocol({
 }, null, null);
 const [webWorker, affinity, nodeNavigator] = ['webWorker', 'experimental.affinity', 'supportNodeGlobalNavigator'].map(key =>
   configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue('extensions.' + key));
-const { hosts: places, left: idle } = placeExtensions(init.extensions.allExtensions, { webWorker, affinity }, log);
+const { hosts: places, left: idle } = placeExtensions(init.extensions.allExtensions, { webWorker, affinity, far }, log);
+const logger = createLogger(mode.remote, log);
 const hosts = createHosts({ rpc, places, log, answer: (message, reply) => ({
   workbench: () => send(message.message),
   stuck: () => runtime.stuck(message.id, message.took),
   quiet: () => runtime.quiet(message.stack),
   checkpoint: () => answerBackup(message, reply).catch(report),
   decision: () => decide(message),
-})[message.type]?.(), ended: host => runtime.ended(host, () => execute('workbench.action.restartExtensionHost')) });
+})[message.type]?.(), ended: host => runtime.ended(host, () => execute('workbench.action.restartExtensionHost')),
+  far: { authority: mode.remote, address: () => authority.place(), language: hostLanguage(), logger, limit: (name, service) => withOwnAddresses(name, gate.there(name, service)) } });
 const ext = hosts.ext;
 const gate = createGate(mode, { ext, send });
 // Those whose tasks, debuggers and the like may start.
@@ -240,6 +243,7 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
   openLink: (uri, beside, token) => uri.scheme === 'mailto' ? ui.openExternal(uri, encodeURI(uri.toString(true)), true)
     : openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside, clicked: true }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
+const seenWorkspace = () => withFolder(init.workspace, mode.folder);
 const encodings = workspaceEncodings({ init, docs, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch, activate,
   provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id),
@@ -250,7 +254,8 @@ const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, con
   saveSetting: (key, value) => settings.service.$updateConfigurationOption(ConfigurationTarget.USER, key, value),
   extensions: starters, newSource: parent => new CancellationTokenSource(parent) });
 const pipes = createPipes({ sockets: () => ext.ExtHostManagedSockets, log });
-const resolveAuthority = createAuthority({ authority: mode.remote, ext, labels, pipes, send });
+const authority = createAuthority({ authority: mode.remote, ext, labels, pipes, send });
+const there = mode.remote !== undefined ? createThere({ authority: mode.remote, place: authority.place, logger, hosts, docs, settings, folder: mode.granted ? mode.folder : undefined, report }) : undefined;
 const managed = createManagedSockets({ ext, pipes, request, send, ui, extensions: starters,
   trusted: () => trust.current() });
 builtinCommands.push(...managed.commands);
@@ -969,12 +974,13 @@ const services = {
 };
 for (const [name, service] of Object.entries(services)) hosts.set(name, gate.service(name, service));
 
-const firstInit = { ...init, workspace: sharedWorkspace(init.workspace) };
+const firstInit = { ...init, workspace: seenWorkspace(), extensions: { ...init.extensions, allExtensions: original(init.extensions.allExtensions, far) },
+  remote: { ...init.remote, authority: mode.remote } };
 hosts.start(firstInit, { navigator: nodeNavigator });
 let stopped;
 const host = new ExtensionHostMain({
   onMessage: toHost.event, send: packet => queueMicrotask(() => toMain.fire(packet)),
-}, { ...firstInit, extensions: { ...init.extensions, myExtensions: places[0].extensions.map(extension => extension.identifier) } }, {
+}, { ...firstInit, extensions: { ...firstInit.extensions, myExtensions: places[0].extensions.map(extension => extension.identifier) } }, {
   pid: process.pid,
   async exit(code) {
     await stopped;
@@ -1030,7 +1036,7 @@ await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 lookup.publish();
 // Any text can have colors, even without an extension.
 docs.documentColors.refresh();
-await ext.ExtHostWorkspace.$initializeWorkspace(sharedWorkspace(init.workspace), 1, mode.trusted || mode.granted);
+await ext.ExtHostWorkspace.$initializeWorkspace(seenWorkspace(), 1, mode.trusted || mode.granted);
 workspaceReady.resolve();
 power.start();
 metered.start();
@@ -1084,7 +1090,8 @@ async function trusted() {
 }
 
 const events = {
-  resolveAuthority(event) { dispatch(resolveAuthority(event)); },
+  resolveAuthority(event) { dispatch(authority.resolve(event)); },
+  there(event) { if (there) dispatch(there.join(event)); },
   browserTabs: browsers.sync,
   power: power.changed,
   metered: metered.changed,
@@ -1363,6 +1370,7 @@ await terminals.shutdown().catch(report);
 await debug.shutdown()?.catch(report);
 await Promise.race([Promise.allSettled(pending), delay(250, null, { ref: false })]);
 stopped = hosts.stop('Workbench disconnected');
+await there?.shutdown();
 // A program that still ran would keep its folder in use.
 await Promise.race([ended, delay(2000, null, { ref: false })]);
 host.terminate('Workbench disconnected');

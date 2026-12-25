@@ -8,6 +8,34 @@ use std::path::{Path, PathBuf};
 /// The user can know better than the manifest of an extension.
 pub const SUPPORT: &str = "extensions.supportUntrustedWorkspaces";
 
+/// The user can move an extension to the other side.
+pub const KINDS: &str = "remote.extensionKind";
+
+/// Something on another computer, with its address.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Place {
+    pub uri: String,
+    pub name: String,
+}
+
+/// An extension of another computer that has a copy here.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct Copied {
+    /// Its address over there.
+    location: String,
+    /// It came with the server.
+    pub builtin: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uuid: Option<String>,
+}
+
+/// The extensions of the other computer. The roots from `first` on are theirs.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Far {
+    pub first: usize,
+    pub extensions: Vec<Copied>,
+}
+
 /// How an extension host starts in Restricted Mode.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Mode {
@@ -20,6 +48,13 @@ pub struct Mode {
     /// The user trusts that folder.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub granted: bool,
+    /// On which side the user wants some extensions.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub kinds: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub far: Option<Far>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Place>,
 }
 
 impl Mode {
@@ -44,6 +79,9 @@ impl Mode {
                 .collect(),
             remote: None,
             granted: false,
+            kinds: Value::Null,
+            far: None,
+            folder: None,
         }
     }
 }
@@ -57,8 +95,10 @@ pub enum Off {
     Folder,
     /// It needs one that is off.
     Dependency,
-    /// The folder is on another computer.
+    /// It runs where the folder is, and it isn't installed there.
     Remote,
+    /// It runs on this computer, and it is only installed on the other one.
+    Local,
 }
 
 /// What Restricted Mode takes away from an extension.
@@ -77,7 +117,8 @@ impl Limits {
     pub fn reason(&self) -> Option<String> {
         Some(match (self.off?, &self.by) {
             (Off::Dependency, Some(id)) => format!("Requires {id}, which is off here"),
-            (Off::Remote, _) => "Off in this folder".into(),
+            (Off::Remote, _) => "Not installed where the folder is".into(),
+            (Off::Local, _) => "Not installed on this computer".into(),
             (Off::Folder, _) => "Comes with a folder that you don't trust".into(),
             _ => "Off in Restricted Mode".into(),
         })
@@ -94,7 +135,10 @@ impl Limits {
                 return format!("This extension needs {id}, which is off in Restricted Mode.");
             }
             (Some(Off::Remote), _) => {
-                "This extension can't be used in a folder of another computer yet."
+                "This extension is disabled in this workspace because it is defined to run in the remote extension host. It isn't installed there, and this app can't do that yet."
+            }
+            (Some(Off::Local), _) => {
+                "This extension is disabled in this workspace because it is defined to run in the local extension host. Please install the extension locally to enable."
             }
             (Some(Off::Folder), _) => {
                 "This extension comes with the folder, so it runs when you trust the folder."

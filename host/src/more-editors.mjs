@@ -1,6 +1,6 @@
 import { URI } from 'vs/base/common/uri.js';
 import { plain, resource } from './diff-documents.mjs';
-import { keyOf } from './texts.mjs';
+import { isAnyFile, keyOf } from './texts.mjs';
 
 // Extensions have an editor for each text on the screen, not only for those
 // of the tabs: for the original of a comparison, the files in a list, a peek
@@ -38,8 +38,8 @@ export function createMoreEditors({ find, quiet, compared, focus, moved, modifie
   }
 
   /** A file is read for extensions as if they had opened it. */
-  function read({ uri, key }) {
-    if (uri.scheme !== 'file' || find(key)) return;
+  function read({ key }) {
+    if (!isAnyFile(key) || find(key)) return;
     // Without the file there is no editor, as before.
     quiet.open(key).then(() => focus(), () => {}).then(() => compared.refresh());
   }

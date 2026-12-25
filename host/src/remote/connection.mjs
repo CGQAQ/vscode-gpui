@@ -26,6 +26,9 @@ class Log extends AbstractLogger {
   flush() {}
 }
 
+/** The same for a process with other work, which looks after its errors itself. */
+export const quietLog = write => new Log(write);
+
 /** `write` gets a level and a text for whatever VS Code has to tell. */
 export function createLog(write) {
   const log = new Log(write);
@@ -106,5 +109,11 @@ export async function connect(address, { authority, commit, log, changed = () =>
     channel('remoteextensionsenvironment'), authority, undefined);
   const files = new DiskFileSystemProviderClient(channel('remoteFilesystem'),
     { pathCaseSensitive: environment.os === OperatingSystem.Linux });
-  return { environment, files, end: () => close(connection) };
+  /** What is installed there, with its texts in this language. */
+  const scan = async language => {
+    const scanner = channel('remoteExtensionsScanner');
+    await scanner.call('whenExtensionsReady');
+    return scanner.call('scanExtensions', [language, undefined, [], undefined, undefined]);
+  };
+  return { environment, files, scan, end: () => close(connection) };
 }

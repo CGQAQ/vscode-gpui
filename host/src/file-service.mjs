@@ -3,11 +3,12 @@
 import { FileService } from 'vs/platform/files/common/fileService.js';
 import { DiskFileSystemProvider } from 'vs/platform/files/node/diskFileSystemProvider.js';
 import {
-  createFileSystemProviderError, FileSystemProviderCapabilities as Caps, FileSystemProviderErrorCode as Code,
+  createFileSystemProviderError, FileOperation, FileSystemProviderCapabilities as Caps, FileSystemProviderErrorCode as Code,
 } from 'vs/platform/files/common/files.js';
 import { NullLogService } from 'vs/platform/log/common/log.js';
 import { MainThreadFileSystem } from 'vs/workbench/api/browser/mainThreadFileSystem.js';
 import { wholeEdit } from './whole-edits.mjs';
+import { isThere, ownAuthority } from './remote/authorities.mjs';
 
 // VS Code deletes what is in the way before a file takes its place. If an
 // extension fails to put the file there, the old one comes back.
@@ -25,7 +26,7 @@ class Files extends FileService {
   }
 }
 
-export function createFileService({ ext, activate, request, trusted }) {
+export function createFileService({ ext, activate, request, trusted, moved = () => {} }) {
   const log = new NullLogService(), files = new Files(log);
   const lasting = new Set();
   let settled = Promise.resolve(), follow;
@@ -56,10 +57,14 @@ export function createFileService({ ext, activate, request, trusted }) {
     }
   }
   files.registerProvider('file', new Disk(log));
+  // Whoever asks for files of another computer waits for the connection.
+  const reached = Promise.withResolvers();
   files.onWillActivateFileSystemProvider(event => {
-    if (!files.hasProvider({ scheme: event.scheme })) event.join(activate('onFileSystem:' + event.scheme));
+    if (event.scheme === 'vscode-remote' && ownAuthority() !== undefined) event.join(reached.promise);
+    else if (!files.hasProvider({ scheme: event.scheme })) event.join(activate('onFileSystem:' + event.scheme));
   });
   files.onDidRunOperation(event => {
+    if (event.isOperation(FileOperation.MOVE) && isThere(event.resource)) moved(event.resource, event.target.resource);
     settled = settled.then(() => follow?.(event)).catch(error => console.error(error));
   });
 
@@ -83,6 +88,11 @@ export function createFileService({ ext, activate, request, trusted }) {
       for (const { scheme, capabilities } of files.listCapabilities()) {
         void ext.ExtHostFileSystemInfo.$acceptProviderInfos({ scheme, path: '/' }, capabilities);
       }
+    },
+    /** The files of the other computer are there. */
+    reach(provider) {
+      files.registerProvider('vscode-remote', provider);
+      reached.resolve();
     },
     /** Gets what happened to each file, one after the other. */
     onDidRun(callback) { follow = callback; },

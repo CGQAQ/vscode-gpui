@@ -1,22 +1,28 @@
 import { watchFile, unwatchFile } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { URI } from 'vs/base/common/uri.js';
 import { languageOf } from './modes.mjs';
 import { decodeText, mostText } from './text-encoding.mjs';
+import { fileUri as uriOf } from './texts.mjs';
 
 // Files that extensions read through openTextDocument. No editor opens for
 // them, and like in Code - OSS they are let go after a while.
 const life = 3 * 60_000, most = 50;
 
-export function createQuietDocuments({ known, shown, add, update, announce, language, encodingAt, usualCrlf, inWorkspace, log }) {
+// `far` finds the way to a file of another computer, and to nothing else.
+export function createQuietDocuments({ known, shown, add, update, announce, language, encodingAt, usualCrlf, inWorkspace, log, far = () => {} }) {
   const held = new Map(), opening = new Map();
-  const uriOf = path => URI.file(path);
 
-  async function read(path) {
+  async function bytesOf(path) {
+    const there = far(path);
+    if (there) return there.read(mostText);
     const meta = await stat(path);
     if (!meta.isFile()) throw new Error('It is not a file');
     if (meta.size > mostText) throw new Error('The file is too large');
-    const bytes = await readFile(path);
+    return readFile(path);
+  }
+
+  async function read(path) {
+    const bytes = await bytesOf(path);
     if (bytes.subarray(0, 512).includes(0) && ![0xff, 0xfe].includes(bytes[0])) {
       throw new Error('File seems to be binary and cannot be opened as text');
     }
@@ -37,7 +43,7 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
     const entry = held.get(path);
     if (!entry) return;
     clearTimeout(entry.timer);
-    if (entry.outside) unwatchFile(path, entry.outside);
+    entry.leave?.();
     held.delete(path);
     return entry.doc;
   }
@@ -57,9 +63,11 @@ export function createQuietDocuments({ known, shown, add, update, announce, lang
 
   function keep(path, doc) {
     const entry = { doc, timer: later(path) };
-    if (!inWorkspace(path)) {
-      entry.outside = () => refresh(path).catch(log);
-      watchFile(path, { interval: 2000, persistent: false }, entry.outside);
+    const changed = () => refresh(path).catch(log), there = far(path);
+    if (there) entry.leave = there.watch(changed);
+    else if (!inWorkspace(path)) {
+      watchFile(path, { interval: 2000, persistent: false }, changed);
+      entry.leave = () => unwatchFile(path, changed);
     }
     held.set(path, entry);
     const oldest = held.size > most && [...held.keys()].find(path => !shown(path));

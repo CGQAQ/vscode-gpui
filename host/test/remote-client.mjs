@@ -5,8 +5,11 @@ import { isMessageOfType } from 'vs/workbench/services/extensions/common/extensi
 import { OperatingSystem } from 'vs/base/common/platform.js';
 import { URI } from 'vs/base/common/uri.js';
 import { connectRemoteAgentExtensionHost } from 'vs/platform/remote/common/remoteAgentConnection.js';
+import { ExtHostContext, MainContext } from 'vs/workbench/api/common/extHost.protocol.js';
 import * as remote from '../src/remote/connection.mjs';
+import * as host from '../src/remote/host.mjs';
 
+export { filesOf, fits } from '../src/remote/there.mjs';
 export { OperatingSystem, URI, VSBuffer };
 const READY = 1;
 
@@ -23,6 +26,21 @@ export async function connect(address, { authority = 'test+plain', commit } = {}
     /** The address of a path over there. */
     uri: path => URI.from({ scheme: 'vscode-remote', authority, path: URI.file(path).path }),
   };
+}
+
+/**
+ * Run extensions over there. `serve` answers whatever they ask the workbench,
+ * by the names of the service and the call.
+ */
+export async function startThere(address, server, { number, authority, init, serve }) {
+  const log = createLog(), end = Promise.withResolvers();
+  const there = host.startThere(number, {}, { name: 'There', authority, address, language: 'en', log: log.info.bind(log), logger: log, ended: end.resolve });
+  for (const [name, id] of Object.entries(MainContext)) there.rpc.set(id, new Proxy({}, {
+    get: (_, method) => typeof method === 'string' && method[0] === '$' ? (...args) => serve(name, method, args) : undefined,
+  }));
+  there.begin({ init: JSON.stringify(init) });
+  const connected = there.connect(server);
+  return { ...there, ext: name => there.rpc.getProxy(ExtHostContext[name]), log, connected, ended: end.promise, end: async () => { there.stop(); await there.gone; } };
 }
 
 /** Start an extension host over there, up to the moment when it waits for its data. */

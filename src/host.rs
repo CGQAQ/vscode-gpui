@@ -1011,6 +1011,8 @@ pub struct Extension {
     pub blocked_by: Option<String>,
     /// What Restricted Mode takes away from it.
     pub restricted: Option<restricted::Limits>,
+    /// It is installed on the other computer.
+    pub far: Option<Elsewhere>,
     pub id: String,
     pub name: String,
     pub version: String,
@@ -1035,6 +1037,14 @@ pub struct Extension {
     #[serde(default)]
     pub contributes: Vec<String>,
 }
+
+/// An extension that is on another computer.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Elsewhere {
+    /// It came with the server, so nobody has installed it.
+    pub builtin: bool,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct SystemInfo {
     pub api: String,
@@ -1955,6 +1965,11 @@ pub enum Event {
     /// What to call it.
     AuthorityName {
         name: String,
+    },
+    /// An extension has moved something on the other computer.
+    MovedThere {
+        path: PathBuf,
+        new_path: PathBuf,
     },
     BrowserTab(BrowserRequest),
     Power(power::Request),

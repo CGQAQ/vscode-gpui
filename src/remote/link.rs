@@ -410,6 +410,10 @@ fn read(
                     }
                     (Some(Asked::Answer(sender)), problem) => {
                         let _ = sender.try_send(match problem {
+                            // This says nothing about the file.
+                            Some(problem) if failed.load(Ordering::Relaxed) => {
+                                Err(io::Error::new(ErrorKind::NotConnected, problem.text))
+                            }
                             Some(problem) => Err(error(&problem)),
                             None => Ok(Answer {
                                 value,
@@ -509,6 +513,15 @@ mod tests {
             Ok(Event::State(State::Waiting { seconds: 5 }))
         ));
         known::forget("test+link");
+
+        // This error comes from the lost connection and not from a file.
+        let cut = ask(5);
+        input = b"{\"type\":\"state\",\"state\":\"failed\",\"text\":\"Gone\",\"handled\":false}\n\
+            {\"type\":\"answer\",\"id\":5,\"error\":{\"code\":\"\",\"text\":\"Gone\"}}\n"
+            .to_vec();
+        read(&input[..], &waiting, &tell, &failed).unwrap();
+        let error = cut.try_recv().unwrap().unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotConnected);
 
         // The rest of a file never arrives.
         input = b"{\"type\":\"answer\",\"id\":3,\"bytes\":4}\na".to_vec();

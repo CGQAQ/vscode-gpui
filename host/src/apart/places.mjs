@@ -52,13 +52,18 @@ function numbers(extensions, wanted, first, log) {
 
 /**
  * Shares out extensions to extension hosts. The first host is the usual one.
- * Without a host for web extensions, these have no place.
+ * Without a host for web extensions, these have no place. Those that `far` has
+ * by their ID run on another computer, in the last host.
  */
-export function placeExtensions(extensions, { webWorker = 'auto', affinity } = {}, log = () => {}) {
+export function placeExtensions(extensions, { webWorker = 'auto', affinity, far } = {}, log = () => {}) {
   const wanted = affinity && typeof affinity === 'object' ? affinity : {};
   const hosts = [{ web: false, affinity: 0, extensions: [] }];
-  const left = [], runs = [];
+  const left = [], runs = [], there = [];
   for (const extension of extensions) {
+    if (far?.has(idOf(extension))) {
+      there.push(extension);
+      continue;
+    }
     const place = extensionKinds(extension).map(kind => kind !== 'web' ? 'node' : webWorker !== false && 'web').find(Boolean);
     // Everything without code, such as a color theme, needs no host at all.
     if (!extension.main && !extension.browser) hosts[0].extensions.push(extension);
@@ -77,5 +82,7 @@ export function placeExtensions(extensions, { webWorker = 'auto', affinity } = {
       hosts[base + at].extensions.push(extension);
     }
   }
+  if (there.some(extension => extension.main || extension.browser)) hosts.push({ web: false, affinity: 0, there: true, extensions: there });
+  else hosts[0].extensions.push(...there);
   return { hosts, left };
 }

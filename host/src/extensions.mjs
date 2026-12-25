@@ -28,6 +28,7 @@ import { createStorage, sharedState } from './extension-storage.mjs';
 import { welcomeContents } from './views-welcome.mjs';
 import { walkthroughs } from './walkthroughs.mjs';
 import { hasWorkspace, workspaceLayout } from './workspace.mjs';
+import { choose } from './remote/choice.mjs';
 import { restrict } from './restricted.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
@@ -279,7 +280,7 @@ export async function setup(workspace, roots, report, mode) {
   const disabled = JSON.parse(process.env.CODE_GPUI_DISABLED_EXTENSIONS ?? '[]');
   const packs = await packedMessages(roots, appLanguage, disabled);
   roots = [...builtins, ...roots];
-  const candidates = [];
+  const candidates = [], both = [];
   const activationEvents = Object.create(null);
   for (const [index, root] of roots.entries()) {
     try {
@@ -287,12 +288,22 @@ export async function setup(workspace, roots, report, mode) {
       item.rootIndex = index - builtins.length;
       item.description.isBuiltin = index < builtins.length;
       const key = item.info.id.toLowerCase();
+      item.far = mode.far?.extensions[item.rootIndex - mode.far.first];
+      if (item.far) {
+        both.push(item);
+        continue;
+      }
       if (activationEvents[key]) throw new Error('Duplicate extension ' + key);
       activationEvents[key] = item.events;
       candidates.push(item);
     } catch (error) {
       report(error);
     }
+  }
+  const chosen = mode.remote === undefined ? undefined : choose([...candidates, ...both], { ...mode, authority: mode.remote, trusted: mode.granted });
+  if (chosen) {
+    candidates.splice(0, candidates.length, ...[...chosen.values()].map(({ item }) => item).sort((a, b) => a.rootIndex - b.rootIndex));
+    for (const item of candidates) activationEvents[item.info.id.toLowerCase()] = item.events;
   }
   // Resolve disabled dependency chains before building any registry. In
   // particular, merely omitting activation events still allows activation
@@ -303,7 +314,7 @@ export async function setup(workspace, roots, report, mode) {
   candidates.splice(0, candidates.length, ...candidates.filter(item => !useless.includes(item.info.id)));
   // Code OSS's Git bridge only looks up vscode.git. Never shadow a supplied
   // extension (including disabled copies) with our own API.
-  if (process.env.CODE_GPUI_BUILTIN_GIT === '1' && !activationEvents['vscode.git'] && !disabled.includes('vscode.git')) {
+  if (process.env.CODE_GPUI_BUILTIN_GIT === '1' && !chosen && !activationEvents['vscode.git'] && !disabled.includes('vscode.git')) {
     const local = await loadExtension(resolve(import.meta.dirname, 'git'), appLanguage, packs);
     local.description.isBuiltin = true;
     local.rootIndex = -1;
@@ -328,7 +339,7 @@ export async function setup(workspace, roots, report, mode) {
       if (!blocked.has(next)) blocked.set(next, reason);
     }
   }
-  const kept = restrict(candidates, mode);
+  const kept = chosen ? new Map([...chosen].flatMap(([id, { item: _, ...limits }]) => Object.keys(limits).length ? [[id, limits]] : [])) : restrict(candidates, mode);
   const inactive = [];
   const extensions = [];
   const off = [];
@@ -336,6 +347,7 @@ export async function setup(workspace, roots, report, mode) {
   for (const item of candidates) {
     const id = item.info.id.toLowerCase();
     const limits = item.info.restricted = kept.get(id);
+    if (item.far) item.info.far = { builtin: item.far.builtin };
     if (item.description.isBuiltin) {
       // The list of built-in extensions keeps the ones that are turned off.
       if (disabled.includes(id) || limits?.off) {
@@ -522,6 +534,7 @@ export async function setup(workspace, roots, report, mode) {
   defaults['extensions.experimental.affinity'] = {};
   defaults['extensions.supportVirtualWorkspaces'] = {};
   defaults['extensions.supportUntrustedWorkspaces'] = {};
+  defaults['remote.extensionKind'] = { 'pub.name': ['ui'] };
   defaults['extensions.allowed'] = '*';
   defaults['extensions.verifySignature'] = true;
   defaults['extensions.requestTimeout'] = 60000;
@@ -1000,7 +1013,7 @@ export async function setup(workspace, roots, report, mode) {
 
   const dataDir = resolve(process.env.CODE_GPUI_DATA_DIR || join(homedir(), '.code-gpui'));
   const layout = workspaceLayout(workspace);
-  const id = hasWorkspace(layout) ? hash(layout.configuration?.fsPath ?? (layout.folders.length === 1
+  const id = mode.folder ? hash(mode.folder.uri) : hasWorkspace(layout) ? hash(layout.configuration?.fsPath ?? (layout.folders.length === 1
     ? workspace : JSON.stringify(layout.folders.map(folder => folder.uri.fsPath)))) : 'empty-window';
   const storage = join(dataDir, 'state', id);
   const global = sharedState(dataDir, process.env.CODE_GPUI_USER_STATE);
@@ -1015,6 +1028,7 @@ export async function setup(workspace, roots, report, mode) {
     ...registry, userFile: process.env.CODE_GPUI_USER_SETTINGS, userTasks: userTasks(dataDir),
   }, report, mode);
   const allExtensions = extensions.map(entry => entry.description);
+  const far = new Map(extensions.filter(entry => entry.far).map(entry => [entry.info.id.toLowerCase(), entry.far]));
   const { service: storageService, profile: profileStorage, follow } = createStorage(stateFile, allExtensions);
   const views = new Map(extensions.flatMap(entry => [...entry.views]));
   const containers = new Map(extensions.flatMap(entry => [...entry.containers].map(([id, container]) =>
@@ -1039,7 +1053,7 @@ export async function setup(workspace, roots, report, mode) {
 
   return {
     // Only user extensions participate in install validation and the session list.
-    inactive,
+    inactive, far,
     info: extensions.filter(entry => !entry.description.isBuiltin).map(entry => entry.info),
     builtins: [...extensions.filter(entry => entry.description.isBuiltin), ...off]
       .map(entry => ({ ...entry.info, commands: [], path: entry.description.extensionLocation.fsPath })),

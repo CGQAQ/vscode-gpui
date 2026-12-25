@@ -118,7 +118,7 @@ pub fn without_folder() -> Result<PathBuf> {
     Ok(packages(&data()?).join("empty-window"))
 }
 
-fn data() -> Result<PathBuf> {
+pub fn data() -> Result<PathBuf> {
     std::env::var_os("CODE_GPUI_DATA_DIR")
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|p| p.join(".code-gpui")))

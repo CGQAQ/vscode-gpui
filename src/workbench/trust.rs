@@ -415,7 +415,7 @@ impl Workbench {
         }
         let folder = self.workspace.project.description();
         let there = format!(
-            "{folder}\n\nTrust lets the settings of the folder count, and the extensions of this window hear your answer. Tasks, debugging and Git don't work on another computer yet, so trust doesn't turn them on.\n\nChange this later with Manage Workspace Trust."
+            "{folder}\n\nTrust allows all extensions and the settings of the folder. Extensions can run code as your user, on this computer and on the other one. Tasks, debugging and Git don't work on another computer yet, so trust doesn't turn them on.\n\nChange this later with Manage Workspace Trust."
         );
         let detail = format!(
             "{folder}\n\nTrust allows all extensions, tasks, debugging, Git and workspace settings. Extensions can run code as your user. Choose Restricted Mode to browse and edit files without running workspace code. Only extensions that say they support it run there.\n\nChange this later with Manage Workspace Trust."
@@ -440,6 +440,7 @@ impl Workbench {
                 if !app.is_trusted() {
                     app.set_trust(index == 1, w, cx);
                 }
+                app.settle_extensions(w, cx);
             });
         })
         .detach();
@@ -585,13 +586,16 @@ impl Workbench {
     fn turn_trust(&mut self, trusted: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.hold_trusted(trusted);
         if self.authority().is_some() {
-            // Another extension host would cut the connection.
             self.trust.banner.now = false;
             self.leave_banner(w, cx);
-            if trusted {
-                self.send(json!({"type": "trusted"}));
-            }
             self.reload_settings(cx);
+            if !trusted {
+                self.host_task = None;
+                self.clear_host(w, cx);
+            }
+            // The way to the other computer can lead through an extension.
+            // Then the connection goes away for a moment and comes back.
+            self.settle_extensions(w, cx);
             return cx.notify();
         }
         if !trusted && self.trust.memory.outside {

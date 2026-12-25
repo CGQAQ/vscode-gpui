@@ -16,7 +16,8 @@ import { documentSettings } from './settings.mjs';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createCellTexts, isCell } from './cell-texts.mjs';
-import { createTexts, fileUri, isFile, isUntitled, keyOf, rank, resourceOf } from './texts.mjs';
+import { createTexts, fileUri, isAnyFile, isFile, isUntitled, keyOf, rank, resourceOf } from './texts.mjs';
+import { farFile, isThere } from './remote/authorities.mjs';
 import { createDiffDocuments } from './diff-documents.mjs';
 import { createQuietDocuments } from './quiet-documents.mjs';
 import { createDecorations } from './decorations.mjs';
@@ -102,6 +103,9 @@ function modelChanges(prev, next, spans) {
     rangeOffset: 0, rangeLength: before.length, text: after,
   }];
 }
+
+/** Whether the window has such files itself. All others belong to an extension. */
+const isReal = uri => uri?.scheme === 'file' || isThere(uri);
 
 export function filePath(resource) {
   const uri = URI.revive(resource);
@@ -266,7 +270,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const quiet = createQuietDocuments({
     known: path => docs.has(path) || !!diffDocuments.get(path), shown: path => more.shows(path), add: addDocument, update: updateDocument, language: activateLanguage, encodingAt: path => encodingAt(path), usualCrlf: (path, languageId) => usualCrlf(path, languageId),
     announce: delta => ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta),
-    inWorkspace: path => !!containingFolder(folders, path), log: error => console.error(error),
+    inWorkspace: path => !!containingFolder(folders, path), log: error => console.error(error), far: path => farFile(path, disk.files),
   });
   const provided = key => {
     const doc = virtual.get(key);
@@ -281,7 +285,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const editTransaction = (source, edits, eol, path, currentCrlf, tracking) =>
     composeEdits(source, edits, eol, path, snippetContext, currentCrlf, tracking);
   const activating = new Set();
-  const disk = createFileService({ ext, activate, request, trusted });
+  const disk = createFileService({ ext, activate, request, trusted,
+    moved: (from, to) => send({ type: 'movedThere', path: from.toString(), newPath: to.toString() }) });
   const virtual = createVirtualDocuments({ ext, activate, change, modelChanges, send, request, disk, labels, encodingOf, schemaText,
     joinSave: event => saves.join(event),
     configuration, languages, activateLanguage, saveAsPrompt, compared: diffDocuments,
@@ -343,8 +348,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     at: uri => uri?.scheme && readable.get(keyOf(URI.revive(uri))) };
   async function readDocument(resource) {
     const uri = URI.revive(resource);
-    if (uri.scheme !== 'file') return open(uri);
-    const path = filePath(uri);
+    if (!isReal(uri)) return open(uri);
+    const path = keyOf(uri);
     await quiet.open(path);
     return path;
   }
@@ -814,7 +819,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   function ownKey(resource) {
     const uri = URI.revive(resource);
     const key = keyOf(uri);
-    if (uri.scheme === 'file' || docs.has(key)) return key;
+    if (isReal(uri) || docs.has(key)) return key;
   }
 
   const opens = uri => !!ownKey(uri) || !!virtual.get(uri.toString()) || virtual.supports(uri.scheme) || !!diffDocuments.get(keyOf(uri));
@@ -929,7 +934,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (docs.get(path) === doc) return edit(path, version, edits, opts);
     if (quiet.get(path) !== doc) return false;
     return applyEdits(edits.map(({ range, text, template, keepWhitespace }) => ({
-      resource: URI.file(path), versionId: version,
+      resource: fileUri(path), versionId: version,
       textEdit: template === undefined ? { range, text } : { range, text: template, insertAsSnippet: true, keepWhitespace },
     }))).then(Boolean);
   }
@@ -1032,7 +1037,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     if (virtualEditor(path)) return virtual.save(virtualEditor(path), force);
     if (isCell(path)) return saveNotebook(docs.get(path)?.notebook.uri);
     if (isUntitled(path)) return !!docs.has(path) && (await saveAsPrompt({ kind: 'text', path, version: docs.get(path).version })).ok;
-    if (!force && isFile(path) && docs.get(path)?.dirty === false) return true;
+    if (!force && isAnyFile(path) && docs.get(path)?.dirty === false) return true;
     return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
   }
 
@@ -1066,10 +1071,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   // A file without an editor is changed from what is on the disk. That has to
   // be what the extension has read, so its version isn't needed any more.
   async function settle(edits) {
-    const paths = edits.filter(e => e.textEdit && e.versionId != null && e.resource?.scheme === 'file').map(e => filePath(e.resource));
+    const paths = edits.filter(e => e.textEdit && e.versionId != null && isReal(e.resource)).map(e => ownKey(e.resource));
     await quiet.changed([...new Set(paths)]);
     return edits.map(e => {
-      const doc = e.textEdit && e.versionId != null && e.resource?.scheme === 'file' && quiet.get(filePath(e.resource));
+      const doc = e.textEdit && e.versionId != null && isReal(e.resource) && quiet.get(ownKey(e.resource));
       return doc?.version === e.versionId ? { ...e, versionId: undefined } : e;
     });
   }
@@ -1091,7 +1096,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   async function saveRefactored(edits, versions) {
     if (documentSettings(configuration, {}).getValue('files.refactoring.autoSave') === false) return;
     const uris = edits.map(e => URI.revive(e.resource ?? e.newResource ?? e.oldResource));
-    const paths = [...new Set(uris.filter(uri => uri.scheme === 'file').map(uri => uri.fsPath))];
+    const paths = [...new Set(uris.filter(isReal).map(keyOf))];
     if (paths.length < 2) return;
     await Promise.all(paths.filter(path => docs.get(path)?.dirty).map(save));
     const opened = paths.filter(path => !versions.has(path) && docs.has(path));
@@ -1109,6 +1114,17 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     } else if (!await makeEdits(edits, versions, guard, { title })) return false;
     if (refactoring) await saveRefactored(edits, versions);
     return true;
+  }
+
+  // The window compares a closed file with its bytes on the disk. It can't do
+  // that at once on another computer, so such files open first.
+  async function openThere(edits, versions) {
+    for (const { resource, versionId } of edits) {
+      const uri = URI.revive(resource), path = isThere(uri) && keyOf(uri);
+      if (!path || docs.has(path) || versionId != null) continue;
+      await openFile(uri, false, { background: true });
+      versions.set(path, docs.get(path)?.version);
+    }
   }
 
   // Keep all changes in editors. The native transaction validates these
@@ -1131,6 +1147,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         return await applyResources(edits, context);
       } catch { return false; }
     }
+    await openThere(edits, versions);
     const groups = new Map();
     const providerGroups = new Map();
     for (const e of edits) {
@@ -1232,7 +1249,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       if (layout?.notebooks.some(tab => tab.notebookId === book.id) || gone.includes(active)) await focus(activeEditor);
       else invalidateQueries();
     },
-    virtual, quiet, show, showTextDocument, files: disk.files, text: path => docs.get(path)?.text,
+    virtual, quiet, show, showTextDocument, files: disk.files, reach: disk.reach, text: path => docs.get(path)?.text,
     encodingAt,
     openFiles: () => new Map([...docs].filter(([id]) => isFile(id)).map(([path, doc]) => [path, doc.text])),
     editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id), comparisonOf, diffDocument: diffDocuments.get,
@@ -1321,13 +1338,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       MainThreadDocuments: {
         $tryCreateDocument: options => virtual.createDraft(options),
         async $tryOpenDocument(uri, options) {
-          if (uri.scheme !== 'file') return ownKey(uri) || diffDocuments.get(keyOf(URI.revive(uri))) ? uri : virtual.open(uri, options);
+          uri = URI.revive(uri);
+          if (!isReal(uri)) return ownKey(uri) || diffDocuments.get(keyOf(uri)) ? uri : virtual.open(uri, options);
           const encoding = openEncoding(options?.encoding);
-          const path = filePath(uri);
+          const path = keyOf(uri);
           // The window reads a file in another encoding than its usual one.
           if (encoding === undefined) await quiet.open(path);
           else await open(uri, false, { encoding, background: true });
-          return URI.file(path);
+          return fileUri(path);
         },
         $trySaveDocument: uri => save(keyOf(URI.revive(uri))),
       },

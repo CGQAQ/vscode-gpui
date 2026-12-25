@@ -66,7 +66,8 @@ const clientChanges = {
 /** What the bundle is made of. Another version gets a folder of its own. */
 function stamp() {
   const hash = createHash('sha256').update(sha256);
-  for (const file of ['build-server.mjs', 'test/remote-client.mjs', 'src/remote/connection.mjs', 'src/remote/upgrade.mjs', ...new Set(Object.values(standIns)).values().map(f => 'stand-ins/' + f)])
+  for (const file of ['build-server.mjs', 'test/remote-client.mjs', ...['connection', 'handles', 'host', 'there', 'upgrade'].map(name => `src/remote/${name}.mjs`),
+    'src/apart/patience.mjs', 'src/apart/role.mjs', ...new Set(Object.values(standIns)).values().map(f => 'stand-ins/' + f)])
     hash.update(readFileSync(join(here, file)));
   return hash.digest('hex').slice(0, 16);
 }
@@ -89,6 +90,10 @@ async function bundle(folder) {
   // Like an official build, this one names its commit.
   write('product.json', { ...JSON.parse(read(root + '/product.json')), nameShort: 'Test Server', nameLong: 'Test Server',
     version, commit: root.split('-').at(-1) });
+  // It ends an extension host that hangs when its server is gone.
+  const watchdog = join(folder, 'node_modules/@vscode/native-watchdog');
+  mkdirSync(watchdog, { recursive: true });
+  writeFileSync(join(watchdog, 'index.js'), 'exports.start = () => {};');
   // The texts are in the code.
   write('out/nls.messages.json', []);
   mkdirSync(join(folder, 'extensions'));

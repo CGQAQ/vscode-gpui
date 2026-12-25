@@ -17,6 +17,8 @@ export const fileUri = path => path.startsWith('vscode-remote://') ? URI.parse(p
 export const keyOf = uri => uri.scheme === 'file' ? uri.fsPath : uri.toString();
 export const isUntitled = key => !!key?.startsWith('untitled:');
 export const isFile = key => !!key && isAbsolute(key);
+/** A file of this computer or of the other one. */
+export const isAnyFile = key => isFile(key) || !!key?.startsWith('vscode-remote://');
 
 /** How well a language filter fits a text. A cell also fits by its notebook. */
 export const rank = (selector, doc) => score(selector, doc.uri ?? resourceOf(doc.path), doc.languageId, true,

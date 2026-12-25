@@ -291,6 +291,7 @@ You can move an extension out too, for example one that slows down the others. G
 | --- | --- |
 | `extensions.webWorker` | `auto` starts the process for browser extensions when you have one, `true` starts it always. With `false` these extensions don't run |
 | `extensions.experimental.affinity` | Which extensions get another process, by number. There can be up to 16 |
+| `remote.extensionKind` | Whether an extension runs on your computer (`ui`) or where the folder is (`workspace`), for [folders of other computers](remote.md#extensions-on-the-other-computer) |
 
 Restart the extensions after a change. In these processes an extension can't sign in to a proxy that asks for a name and a password. **Start Profile** and **Debug Extension Host** only see the usual process. Extensions that connect to other computers always stay there.
 

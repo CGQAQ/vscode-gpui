@@ -353,7 +353,9 @@ impl Workbench {
 
     fn session_extensions(&self) -> impl Iterator<Item = &host::Extension> {
         let loaded = self.extensions.iter();
-        loaded.filter(|ext| !self.is_installed(&ext.id))
+        // Those that came with a server are no choice of the user.
+        let own = |ext: &&host::Extension| ext.far.is_none_or(|far| !far.builtin);
+        loaded.filter(move |ext| own(ext) && !self.is_installed(&ext.id))
     }
 
     /// The extensions of a shelf, as it lists them.

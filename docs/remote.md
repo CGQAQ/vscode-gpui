@@ -23,7 +23,27 @@ Each folder has its own extensions. A new window for another computer takes the 
 
 ## Trust
 
-Code GPUI asks once whether you trust the folder, as soon as the computer answers. If you do, the settings in its `.vscode/settings.json` count in this window. The extensions of the window hear your answer too. Programs of the folder never run on your own computer, no matter what you answer.
+Code GPUI asks once whether you trust the folder, as soon as the computer answers. If you do, the settings in its `.vscode/settings.json` count in this window, and all extensions run. Without trust, only the extension that finds the computer runs, and those that say that they can do without trust. Programs of the folder never run on your own computer, no matter what you answer.
+
+The extensions start again after your answer. If one of them carries the connection, it's gone for a moment.
+
+## Extensions on the other computer
+
+An extension runs where the folder is if it's installed there, and on your computer if it only changes the window, like a theme. Its author decides that. `remote.extensionKind` in your settings changes it for one extension:
+
+```json
+"remote.extensionKind": {
+  "publisher.name": ["workspace"]
+}
+```
+
+`workspace` means the other computer and `ui` means yours. The Extensions view says why an extension is off, for example because it isn't installed where the folder is.
+
+Code GPUI can't install extensions on the other computer yet. The server there can do it: `code-server --install-extension publisher.name`, with the name that the server's program has.
+
+This needs a server with the same version of VS Code that Code GPUI follows, 1.150. With another server you can still edit files, and a message says that extensions can't run there.
+
+Settings that belong to a machine, such as the path of a compiler, come from the other computer. Its server keeps them in a file of its own.
 
 ## A lost connection
 
@@ -52,4 +72,5 @@ These parts say in the window that they don't work there yet:
 - Sound, videos, PDF files and other files that are no text
 - Workspaces with several folders
 - Local history
-- Extensions on the other computer. Only the extension that finds it runs, on your own computer.
+- Installing extensions on the other computer
+- Language models for extensions that run on the other computer

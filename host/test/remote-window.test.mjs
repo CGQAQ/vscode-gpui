@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { buildServer } from '../build-server.mjs';
-import { createGate, readMode, restrict } from '../src/restricted.mjs';
+import { createGate, readMode } from '../src/restricted.mjs';
 import { launch, project } from './helpers.mjs';
 import { link } from './remote-link.mjs';
 
@@ -14,19 +14,7 @@ const server = await buildServer();
 const remote = resolve(import.meta.dirname, 'remote-fixture');
 const mode = (authority, support = {}) => JSON.stringify({ support, inside: [], remote: authority });
 
-test('only what finds the way to the other computer runs here', () => {
-  const item = (name, more, isBuiltin = false) => ({ rootIndex: 0, label: text => text, info: { id: 'Test.' + name },
-    description: { publisher: 'Test', name, main: './main.js', ...more, isBuiltin } });
-  const trusted = { capabilities: { untrustedWorkspaces: { supported: true } } };
-  const items = [
-    item('resolver', { activationEvents: ['onResolveRemoteAuthority:test'], extensionDependencies: ['test.Helper', 'test.gone'] }),
-    item('helper', { extensionDependencies: ['test.deep'] }), item('deep'), item('theme', { main: undefined }), item('any', trusted),
-    item('other', { activationEvents: ['onResolveRemoteAuthority:testing', '*'] }), item('builtin', trusted, true),
-  ];
-  const off = { off: 'remote' };
-  assert.deepEqual(Object.fromEntries(restrict(items, readMode(mode('test+box', { 'test.any': { supported: true } })))),
-    { 'test.any': off, 'test.other': off, 'test.builtin': off });
-  assert.deepEqual([...restrict(items, readMode(mode('testing+a@test+box'))).keys()], ['test.any', 'test.builtin']);
+test('nobody runs programs of this computer for the other one', () => {
   assert.throws(() => readMode('{"support":{},"inside":[],"remote":7}'));
   const said = [];
   const gate = createGate(readMode(mode('test+box')), { send: event => said.push(event.text) });

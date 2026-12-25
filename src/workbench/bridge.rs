@@ -299,6 +299,7 @@ impl Workbench {
         } else if !self.disable_extensions {
             paths.extend(self.installed.iter().cloned());
         }
+        let first_far = self.add_far_extensions(&mut paths);
         self.developer.marks.forget(developer::startup::READY);
         self.developer.marks.forget(developer::startup::HOST);
         self.developer.marks.set(developer::startup::HOST);
@@ -325,7 +326,7 @@ impl Workbench {
                 plain: self.developer.is_plain(),
                 metered,
                 policies,
-                restricted: self.restricted_mode(&paths),
+                restricted: self.restricted_mode(&paths, first_far),
                 window: self.app_links.own(),
             },
             self.channels.extension_logs().as_deref(),
@@ -395,6 +396,7 @@ impl Workbench {
         }
         self.sync_tabs();
         self.ask_for_address();
+        self.tell_about_server();
         self.host_task = Some(cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 let heard = Self::hear(&this, event, cx, |this, event, window, cx| {
@@ -577,6 +579,10 @@ impl Workbench {
                     crate::remote::call(authority, &name);
                     self.title(window);
                 }
+            }
+            Event::MovedThere { path, new_path } => {
+                self.remap_entry(&path, Some(&new_path), window, cx);
+                self.workspace.refresh();
             }
             Event::RequestTrust => self.ask_for_trust(window, cx),
             Event::BrowserTab(request) => self.handle_browser(request,window,cx),
