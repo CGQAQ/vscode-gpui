@@ -88,7 +88,16 @@ pub(super) async fn exercise(
     cx.update(|cx| answers::expect(cx, question.0, question.1));
     run(cx, updates::CHECK);
     wait_for!(answered);
-    let page = cx.update(probe::opened);
+    // The page opens a moment after the answer.
+    let mut page = vec![];
+    for _ in 0..100 {
+        page = cx.update(probe::opened);
+        if !page.is_empty() {
+            break;
+        }
+        let wait = cx.background_executor().timer(Duration::from_millis(40));
+        wait.await;
+    }
     assert_eq!(page, ["https://github.com/CGQAQ/vscode-gpui/releases"]);
     assert_eq!(button(cx), None);
     server.shelf().version = Some(current().to_string());

@@ -300,6 +300,16 @@ A walkthrough has a few steps. Each has a text, and most have a button that show
 - Back to the start page: Escape
 - Another walkthrough: {workbench.action.openWalkthrough}";
 
+const NOTES: &str = "\
+# The release notes
+
+This page has the changes of a version, and of the ones before it.
+
+- Read them line by line as a text: {editor.action.accessibleView}
+- Go to the check box and the links of the page: Tab
+- Change the check box, or follow a link: Enter or Space
+- Show the notes of this version again, whenever you like: {update.showCurrentReleaseNotes}";
+
 const VIEW: &str = "\
 # The accessible view
 
@@ -308,6 +318,8 @@ This is a text of what had the keyboard before. You can read it with the arrow k
 - Next text: {editor.action.accessibleViewNext}
 - Previous text: {editor.action.accessibleViewPrevious}
 - Go to a heading, a paragraph or a command: {editor.action.accessibleViewGoToSymbol}
+- Next piece of code: {editor.action.accessibleViewNextCodeBlock}
+- Previous piece of code: {editor.action.accessibleViewPreviousCodeBlock}
 - Next command in a terminal: {workbench.action.terminal.accessibleBufferGoToNextCommand}
 - Previous command in a terminal: {workbench.action.terminal.accessibleBufferGoToPreviousCommand}
 - First line: {workbench.action.terminal.scrollToTopAccessibleView}
@@ -335,6 +347,7 @@ pub(super) fn guide(topic: Topic) -> &'static str {
         Topic::Find => FIND,
         Topic::Shortcuts => SHORTCUTS,
         Topic::Walkthrough => WALKTHROUGH,
+        Topic::Notes => NOTES,
         Topic::View => VIEW,
         Topic::Editor | Topic::Hover | Topic::Suggestion | Topic::Notification => EDITOR,
     }

@@ -832,9 +832,12 @@ export async function setup(workspace, roots, report, mode) {
   }
   defaults['editor.accessibilitySupport'] = 'auto';
   for (const name of ['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'walkthrough', 'notebook', 'replEditor',
-    'hover', 'notification', 'comments', 'debug', 'sourceControl', 'multiDiffEditorFileList', 'find', 'emptyEditorHint']) {
+    'hover', 'notification', 'comments', 'debug', 'sourceControl', 'multiDiffEditorFileList', 'find', 'emptyEditorHint', 'releaseNotes']) {
     defaults['accessibility.verbosity.' + name] = true;
   }
+  defaults['accessibility.voice.speechLanguage'] = 'auto';
+  defaults['accessibility.voice.speechTimeout'] = 0;
+  defaults['accessibility.voice.ignoreCodeBlocks'] = false;
   defaults['accessibility.accessibleView.closeOnKeyPress'] = true;
   defaults['accessibility.replEditor.readLastExecutionOutput'] = true;
   defaults['accessibility.replEditor.autoFocusReplExecution'] = 'input';

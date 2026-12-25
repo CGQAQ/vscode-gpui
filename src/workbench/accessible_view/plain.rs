@@ -1,5 +1,9 @@
 //! Markdown without its signs, for reading it line by line.
 use markdown::{ParseOptions, mdast::Node};
+use std::ops::RangeInclusive;
+
+/// Stands before and after a piece of code, until its lines are counted.
+const MARK: char = '\u{f0000}';
 
 fn walk(nodes: &[Node], out: &mut String) {
     for node in nodes {
@@ -33,7 +37,9 @@ fn one(node: &Node, out: &mut String) {
         Node::Html(html) if html.value.starts_with("<br") => out.push('\n'),
         Node::Code(code) => {
             block(out);
+            out.push(MARK);
             out.push_str(&code.value);
+            out.push(MARK);
             block(out);
         }
         Node::List(list) => {
@@ -94,7 +100,26 @@ fn without_icons(text: &str) -> String {
     out + rest
 }
 
+/// A text without the marks, and the lines that are code.
+pub(super) fn code_lines(text: &str) -> (String, Vec<RangeInclusive<usize>>) {
+    let mut out = String::with_capacity(text.len());
+    let (mut found, mut start, mut line) = (vec![], None, 0);
+    for ch in text.chars() {
+        if ch != MARK {
+            line += usize::from(ch == '\n');
+            out.push(ch);
+        } else if let Some(first) = start.take() {
+            found.push(first..=line);
+        } else {
+            start = Some(line);
+        }
+    }
+    (out, found)
+}
+
+/// The result has marks around code, see [`code_lines`].
 pub(super) fn plain(text: &str) -> String {
+    let text = &text.replace(MARK, "");
     // The parser can panic on odd input. The text itself is still readable.
     let root = std::panic::catch_unwind(|| markdown::to_mdast(text, &ParseOptions::gfm()));
     let Ok(Ok(root)) = root else {
@@ -109,6 +134,11 @@ pub(super) fn plain(text: &str) -> String {
 fn signs_go_and_texts_stay() {
     let text = "**fn** `add`&nbsp;\\*\n\n```rust\nls $(pwd)\n```\n---\n$(info) See [docs](https://x.y) and ![a cat](cat.png)\n\n- one\n- *two*\n\n3. three\n\n| a | b |\n| - | - |\n| 1 | 2 |\n";
     let expected = "fn add *\n\nls $(pwd)\n\nSee docs (https://x.y) and a cat\n\n- one\n- two\n\n3. three\n\na, b\n1, 2";
-    assert_eq!(plain(text), expected);
+    let (found, code) = code_lines(&plain(text));
+    assert_eq!(found, expected);
+    assert_eq!((code.len(), &code[0]), (1, &(2..=2)));
+    let (found, code) = code_lines(&plain("- a\n  ```\n  b\n  c\n  ```\n\n    d\n\ne"));
+    assert_eq!(found.lines().nth(*code[0].start()), Some("b"));
+    assert_eq!(found.lines().nth(*code[0].end()), Some("c"));
     assert_eq!(without_icons("cost $(5) $(x"), "cost $(5) $(x");
 }

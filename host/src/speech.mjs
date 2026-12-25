@@ -21,6 +21,16 @@ const actions = {
 const conditions = { finishDictation: 'speechToTextInProgress', cancel: 'speechSessionInProgress' };
 const cancelButton = { handle: 0, title: 'Cancel', isCloseAffordance: true };
 const allowButton = { handle: 1, title: 'Allow Once' };
+const voice = 'accessibility.voice.';
+/** Leaves out the code between lines of ```, as VS Code does. */
+function withoutCode(text) {
+  let inside = false;
+  return text.split('\n').filter(line => {
+    if (!line.trimStart().startsWith('```')) return !inside;
+    inside = !inside;
+    return false;
+  }).join('\n');
+}
 const validText = (value, limit) => typeof value === 'string' && value.length <= limit && value.isWellFormed()
   && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\p{Bidi_Control}]/u.test(value);
 
@@ -51,6 +61,8 @@ export function createSpeech({ ext, extensions, activate, docs, configuration, l
   }
   function cancel() { pending?.source.cancel(); }
   function notify(text, level = 'warn') { send({ type: 'message', level, text }); }
+  const setting = key => [configuration.workspace, configuration.userLocal, configuration.defaults]
+    .map(layer => layer?.getValue(key)).find(value => value !== undefined);
 
   function active(session, mode) {
     const job = pending;
@@ -66,9 +78,10 @@ export function createSpeech({ ext, extensions, activate, docs, configuration, l
     const job = active(session, 'startDictation');
     if (!job) return;
     switch (event?.status) {
-      case SpeechToTextStatus.Started:
+      case SpeechToTextStatus.Started: return;
       case SpeechToTextStatus.Recognizing:
         // Interim text is speculative. Keep it out of both the editor and notifications.
+        if (event.text) clearTimeout(job.silence);
         return;
       case SpeechToTextStatus.Recognized: {
         if (event.text == null || event.text === '') return;
@@ -78,6 +91,8 @@ export function createSpeech({ ext, extensions, activate, docs, configuration, l
         job.transcript += (space ? ' ' : '') + chunk;
         if (job.transcript.length > 4096) return complete(job, 'error');
         progress.$progressReport(job.progress, { message: job.transcript.length + ' characters recognized' });
+        clearTimeout(job.silence);
+        if (job.patience) job.silence = setTimeout(() => complete(job, 'review'), job.patience);
         return;
       }
       case SpeechToTextStatus.Stopped: return complete(job, 'review');
@@ -136,12 +151,13 @@ export function createSpeech({ ext, extensions, activate, docs, configuration, l
         release = () => api.$cancelTextToSpeechSession(id);
         await wait(api.$createTextToSpeechSession(handle, id, locale));
         if (!token.isCancellationRequested && !job.complete && job.target.current()) {
-          await wait(api.$synthesizeSpeech(id, job.target.selected));
+          await wait(api.$synthesizeSpeech(id, job.text));
         }
       }
       return await raceCancellationError(job.done.promise, token);
     } finally {
       clearTimeout(timer);
+      clearTimeout(job.silence);
       job.session = undefined;
       // Return capture to the provider before asking the user to review
       // anything. A cancelled creation also owns an upstream token.
@@ -170,9 +186,14 @@ export function createSpeech({ ext, extensions, activate, docs, configuration, l
       if (mode === 'readSelection' || mode === 'startDictation') {
         job.target = docs.speechTarget();
         if (!job.target) return notify('Focus one selection or caret in a local text editor.');
-        if (mode === 'readSelection' && (!validText(job.target.selected, 16384) || !job.target.selected.trim())) {
-          return notify('Select up to 16,384 characters of readable text first.');
+        if (mode === 'readSelection') {
+          const { selected } = job.target;
+          if (!validText(selected, 16384) || !selected.trim()) return notify('Select up to 16,384 characters of readable text first.');
+          job.text = setting(voice + 'ignoreCodeBlocks') === true ? withoutCode(selected) : selected;
+          if (!job.text.trim()) return notify('There is only code in the selection, and a setting leaves code out: ' + voice + 'ignoreCodeBlocks');
         }
+        const patience = setting(voice + 'speechTimeout');
+        job.patience = Number.isFinite(patience) && patience > 0 ? patience : 0;
       }
       const timer = setTimeout(() => {
         notify('Speech provider activation timed out.');
@@ -193,18 +214,18 @@ export function createSpeech({ ext, extensions, activate, docs, configuration, l
       if (!provider || !current() || providers.get(provider.handle) !== provider) return;
       job.provider = provider;
       const { owner, identifier } = provider;
-      const config = [configuration.workspace, configuration.userLocal, configuration.defaults]
-        .map(layer => layer?.getValue(SPEECH_LANGUAGE_CONFIG)).find(value => value !== undefined);
-      const locale = speechLanguageConfigToLanguage(config, language);
+      const locale = speechLanguageConfigToLanguage(setting(SPEECH_LANGUAGE_CONFIG), language);
       const label = owner + ' (' + identifier + ')';
       const detail = ['Provider ' + label];
       if (mode === 'checkVoiceLive') {
         detail.push('This extension may contact a service to check availability. No audio or connection offer will be supplied.');
       } else if (mode === 'readSelection') {
-        detail.push('Read the selected ' + job.target.selected.length + ' characters in ' + locale + '.',
+        detail.push('Read the selected ' + job.text.length + ' characters in ' + locale + '.',
           'The provider may send the selected text to an external service.');
       } else {
-        detail.push(mode === 'startDictation' ? 'Dictate in ' + locale + '. Run Finish and Review Dictation when done.'
+        detail.push(mode === 'startDictation' ? 'Dictate in ' + locale + '. ' + (job.patience
+          ? 'It ends ' + job.patience / 1000 + ' seconds after you stop speaking, or when you run Finish and Review Dictation.'
+          : 'Run Finish and Review Dictation when done.')
           : 'Listen for one keyword. Recognition never runs a command.',
           'The provider may capture microphone audio and send it to an external service.',
           'Cancel from progress or the Command Palette. Listening stops after two minutes.');

@@ -75,6 +75,38 @@ test('an accepted change replaces its text, runs its command and asks for the ne
   await h.stop();
 });
 
+test('news that come together with Tab do not cost the change', async t => {
+  const { h, ask, accept, stats } = await setup(t);
+  const news = async command => {
+    h.command(command);
+    return h.next('refreshInlineCompletions');
+  };
+  // The host drops an old question, but what is shown may have been accepted.
+  for (const command of ['test.editsChanged', 'test.editsSetting']) {
+    await ask({ edit: [1, 4, 1, 7], text: 'second' });
+    assert.equal((await news(command)).enabled, true);
+    accept();
+    const edit = await h.next('inlineCompletionEdit');
+    assert.match(edit.text, /^let second = one;$/m);
+    h.result(edit, null, false);
+  }
+  await ask({ jump: [2, 4] });
+  await news('test.editsChanged');
+  h.send({ type: 'jumpedInlineCompletion', session: 3 });
+  assert.equal((await h.next('refreshInlineCompletions')).follows, true);
+  assert.deepEqual((await stats()).ended, ['Ignored', 'Ignored', 'Accepted']);
+  await h.stop();
+});
+
+test('the app hears when nothing is left to accept', async t => {
+  const { h, ask, accept, write } = await setup(t);
+  await ask({ edit: [1, 4, 1, 7], text: 'second' });
+  write('let one;');
+  accept();
+  assert.equal((await h.next('dismissInlinePreview')).session, 1);
+  await h.stop();
+});
+
 test('text at the cursor comes first, and a provider with news asks for changes only', async t => {
   const { h, doc, ask, stats } = await setup(t, { 'editor.inlineSuggest.triggerCommandOnProviderChange': true });
   const both = { ghost: 'more', edit: [1, 4, 1, 7], text: 'second' };

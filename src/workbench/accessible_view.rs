@@ -3,6 +3,7 @@
 use super::*;
 use gpui::{App, FocusHandle, Focusable, Keystroke};
 use gpui_kit::component::input::RopeExt;
+use std::ops::RangeInclusive;
 
 mod content;
 mod guides;
@@ -25,6 +26,9 @@ pub(crate) const HELP: &str = "editor.action.accessibilityHelp";
 pub(super) const NEXT: &str = "editor.action.accessibleViewNext";
 pub(super) const PREVIOUS: &str = "editor.action.accessibleViewPrevious";
 const SYMBOL: &str = "editor.action.accessibleViewGoToSymbol";
+const NEXT_CODE: &str = "editor.action.accessibleViewNextCodeBlock";
+const PREVIOUS_CODE: &str = "editor.action.accessibleViewPreviousCodeBlock";
+const LINK: &str = "editor.action.accessibilityHelpOpenHelpLink";
 const NO_HINT: &str = "editor.action.accessibleViewDisableHint";
 const ACCEPT: &str = "editor.action.accessibleViewAcceptInlineCompletion";
 const MORE: &str = "editor.action.increaseHoverVerbosityLevelFromAccessibleView";
@@ -62,6 +66,7 @@ enum Topic {
     Hover,
     Suggestion,
     Notification,
+    Notes,
     View,
 }
 
@@ -86,6 +91,7 @@ impl Topic {
             Self::Hover => "Hover",
             Self::Suggestion => "Inline Suggestion",
             Self::Notification => "Notification",
+            Self::Notes => "Release Notes",
             Self::View => "Accessible View",
         }
     }
@@ -107,8 +113,20 @@ impl Topic {
             Self::Hover => "accessibility.verbosity.hover",
             Self::Suggestion => "accessibility.verbosity.inlineCompletions",
             Self::Notification => "accessibility.verbosity.notification",
+            Self::Notes => "accessibility.verbosity.releaseNotes",
             Self::Editor | Self::Merge | Self::View => return None,
         })
+    }
+
+    /// The page with more than the help says. VS Code has the same two.
+    fn link(self) -> Option<&'static str> {
+        match self {
+            Self::Editor => Some("https://go.microsoft.com/fwlink/?linkid=851010"),
+            Self::Terminal => Some(
+                "https://code.visualstudio.com/docs/editor/accessibility#_terminal-accessibility",
+            ),
+            _ => None,
+        }
     }
 }
 
@@ -119,6 +137,8 @@ struct Page {
     text: String,
     /// Whether the user reads from the end, as in a log.
     at_end: bool,
+    /// The lines with pieces of code.
+    code: Vec<RangeInclusive<usize>>,
 }
 
 struct Shown {
@@ -245,6 +265,12 @@ impl Workbench {
         match id {
             NEXT | PREVIOUS => self.turn_page(id == NEXT, w, cx),
             SYMBOL => self.list_places(w, cx),
+            NEXT_CODE | PREVIOUS_CODE => self.go_to_code(id == NEXT_CODE, cx),
+            LINK => {
+                if let Some(link) = shown.topic.link().filter(|_| shown.help) {
+                    self.open_page(link, sites::From::User, false, w, cx);
+                }
+            }
             NO_HINT => self.stop_hints(w, cx),
             ACCEPT => self.accept_read_suggestion(w, cx),
             MORE | LESS => self.adjust_read_hover(id == MORE),
@@ -286,7 +312,7 @@ impl Workbench {
         let page = Page {
             title: format!("{} Help", topic.name()),
             text: help.text,
-            at_end: false,
+            ..Page::default()
         };
         let found = Found {
             topic,
@@ -378,6 +404,8 @@ impl Workbench {
         let read = !shown.help;
         match id {
             NEXT | PREVIOUS => shown.pages.len() > 1,
+            NEXT_CODE | PREVIOUS_CODE => !shown.page().code.is_empty(),
+            LINK => shown.help && shown.topic.link().is_some(),
             NO_HINT => shown.verbosity().is_some_and(|key| self.verbose(key)),
             ACCEPT => read && shown.topic == Topic::Suggestion,
             MORE | LESS => read && shown.topic == Topic::Hover,
@@ -385,6 +413,25 @@ impl Workbench {
             CHANGE_KEYS => !shown.commands[0].is_empty(),
             NEXT_COMMAND | PREVIOUS_COMMAND => shown.terminal.is_some(),
             _ => true,
+        }
+    }
+
+    /// Go to the next piece of code, or to the one before.
+    fn go_to_code(&mut self, next: bool, cx: &mut Context<Self>) {
+        let Some(shown) = &self.accessible.shown else {
+            return;
+        };
+        let (line, code) = (shown.line(cx), &shown.page().code);
+        let found = match next {
+            true => code.iter().find(|lines| *lines.start() > line),
+            false => code.iter().rev().find(|lines| *lines.end() < line),
+        };
+        match found {
+            Some(lines) => shown.go_to(*lines.start(), cx),
+            None => {
+                let way = if next { "below" } else { "above" };
+                self.announce(format!("There is no code {way} this line."), cx);
+            }
         }
     }
 
@@ -487,6 +534,10 @@ impl Workbench {
             let text = shown.editor.read(cx);
             shown.line(cx) == text.text().offset_to_point(text.text().len()).row
         };
+        let in_code = |shown: &Shown| {
+            let line = shown.line(cx);
+            shown.page().code.iter().any(|lines| lines.contains(&line))
+        };
         let [with_keys, without] = [0, 1].map(|ix| is(&|s| !s.commands[ix].is_empty()));
         vec![
             ("accessibilityModeEnabled", self.reader_optimized()),
@@ -502,6 +553,11 @@ impl Workbench {
             ),
             ("accessibleViewGoToSymbolSupported", shown.is_some()),
             ("accessibleViewOnLastLine", is(&last)),
+            (
+                "accessibleViewContainsCodeBlocks",
+                is(&|s| !s.page().code.is_empty()),
+            ),
+            ("accessibleViewInCodeBlock", is(&in_code)),
             ("accessibleViewHasAssignedKeybindings", with_keys),
             ("accessibleViewHasUnassignedKeybindings", without),
         ]
@@ -530,6 +586,7 @@ impl Workbench {
             (Topic::Suggestion, _) => "inlineCompletions",
             (Topic::Notification, _) => "notification",
             (Topic::Walkthrough, _) => "walkthrough",
+            (Topic::Notes, _) => "releaseNotes",
             (Topic::Editor | Topic::View, _) => "editor",
         })
     }

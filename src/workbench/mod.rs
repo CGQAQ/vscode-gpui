@@ -4166,6 +4166,21 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "editor.action.accessibleViewNextCodeBlock",
+        "Accessible View: Next Code Block",
+        "",
+    ),
+    (
+        "editor.action.accessibleViewPreviousCodeBlock",
+        "Accessible View: Previous Code Block",
+        "",
+    ),
+    (
+        "editor.action.accessibilityHelpOpenHelpLink",
+        "Accessibility Help Open Help Link",
+        "",
+    ),
+    (
         "editor.action.accessibleViewGoToSymbol",
         "Go to Symbol in Accessible View",
         "",

@@ -9,6 +9,9 @@ pub(in crate::workbench) fn view_only(id: &str) -> bool {
         id,
         NEXT | PREVIOUS
             | SYMBOL
+            | NEXT_CODE
+            | PREVIOUS_CODE
+            | LINK
             | NO_HINT
             | ACCEPT
             | MORE
@@ -35,6 +38,9 @@ pub(crate) fn keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &
         (PREVIOUS, "alt-["),
         (SYMBOL, if mac { "cmd-shift-o" } else { "ctrl-shift-o" }),
         (SYMBOL, if mac { "cmd-shift-." } else { "ctrl-shift-." }),
+        (NEXT_CODE, "cmd-alt-pagedown"),
+        (PREVIOUS_CODE, "cmd-alt-pageup"),
+        (LINK, "alt-h"),
         (NO_HINT, "alt-f6"),
         (ACCEPT, "ctrl-/"),
         (GIVE_KEYS, "alt-k"),
@@ -183,6 +189,6 @@ mod tests {
             }
         }
         let ours = COMMANDS.iter().filter(|entry| handles(entry.0));
-        assert_eq!(ours.count(), 16);
+        assert_eq!(ours.count(), 19);
     }
 }

@@ -7,10 +7,10 @@ import { launch, project } from './helpers.mjs';
 const prefix = 'workbench.action.speech.';
 const point = character => ({ line: 0, character });
 
-async function fixture(t) {
+async function fixture(t, settings) {
   const p = project(t);
   mkdirSync(join(p.root, '.vscode'));
-  writeFileSync(join(p.root, '.vscode/settings.json'), '{"accessibility.voice.speechLanguage":"fr-FR"}');
+  writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify({ 'accessibility.voice.speechLanguage': 'fr-FR', ...settings }));
   const h = await launch(t, p, 'test/speech-fixture');
   const doc = { type: 'document', path: p.path, text: 'A🌈private-text!', languageId: 'javascript',
     active: true, version: 1, anchor: point(15), activePosition: point(1) };
@@ -96,6 +96,40 @@ test('manual finish releases listening before review and a changed caret invalid
   h.result(review, 1);
   assert.deepEqual((await calls()).at(-1), ['cancel', 'dictate']);
   assert.ok(!h.pendingTypes().includes('edit'));
+  await stop();
+});
+
+test('dictation ends by itself after a pause that a setting names', async t => {
+  const { h, begin, control, stop } = await fixture(t, { 'accessibility.voice.speechTimeout': 700 });
+  await control('mode', 'manual');
+  assert.match((await begin('startDictation')).detail, /ends 0\.7 seconds after you stop speaking/);
+  assert.equal(await h.message(), 'ready');
+  await control('emit', { status: 3, text: 'one' });
+  // Someone who goes on speaking has all the time.
+  await control('emit', { status: 2, text: 'two' });
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  assert.ok(!h.pendingTypes().includes('modalMessage'));
+  await control('emit', { status: 3, text: 'two' });
+  const review = await h.next('modalMessage');
+  assert.equal(review.detail, 'one two');
+  h.result(review, 0);
+  await stop();
+});
+
+test('code between lines of backticks is not read if the setting says so', async t => {
+  const { h, doc, begin, run, progress, calls, stop } = await fixture(t, { 'accessibility.voice.ignoreCodeBlocks': true });
+  const select = text => {
+    const lines = text.split('\n');
+    const end = { line: lines.length - 1, character: lines.at(-1).length };
+    h.send(Object.assign(doc, { text, version: doc.version + 1, anchor: point(0), activePosition: end }));
+  };
+  select('Before.\n```js\nlet a;\n```\nAfter.');
+  assert.match((await begin('readSelection')).detail, /selected 14 characters/);
+  await progress(true);
+  select('```\nlet b;\n```');
+  run('readSelection');
+  assert.match((await h.next('message')).text, /only code in the selection/);
+  assert.deepEqual((await calls()).find(([kind]) => kind === 'synthesize'), ['synthesize', 'Before.\nAfter.']);
   await stop();
 });
 

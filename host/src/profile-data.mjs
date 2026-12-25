@@ -2,6 +2,7 @@ import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
+import { SPEECH_LANGUAGES } from 'vs/workbench/contrib/speech/common/speechService.js';
 import { checkFiles, commitProfileFiles, profileFile, profileLimit } from './profile-files.mjs';
 import { decodeExtensions, encodeExtensions, installedRows, missingRows } from './profile-extensions.mjs';
 import colorThemes from './theme-rules.json' with { type: 'json' };
@@ -21,11 +22,11 @@ const toggles = new Set([
   'editor.emptySelectionClipboard', 'editor.copyWithSyntaxHighlighting', 'editor.selectionClipboard', 'editor.autoIndentOnPaste', 'editor.autoIndentOnPasteWithinString', 'editor.useTabStops',
   'accessibility.signalOptions.debouncePositionChanges',
   ...['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'walkthrough', 'notebook', 'replEditor', 'hover',
-    'notification', 'comments', 'debug', 'sourceControl', 'multiDiffEditorFileList', 'find', 'emptyEditorHint'].map(name => 'accessibility.verbosity.' + name),
+    'notification', 'comments', 'debug', 'sourceControl', 'multiDiffEditorFileList', 'find', 'emptyEditorHint', 'releaseNotes'].map(name => 'accessibility.verbosity.' + name),
   'accessibility.accessibleView.closeOnKeyPress', 'accessibility.hideAccessibleView',
   'accessibility.replEditor.readLastExecutionOutput',
   'accessibility.dimUnfocused.enabled', 'accessibility.underlineLinks', 'accessibility.windowTitleOptimized',
-  'accessibility.debugWatchVariableAnnouncements',
+  'accessibility.debugWatchVariableAnnouncements', 'accessibility.voice.ignoreCodeBlocks',
   'terminal.integrated.accessibleViewFocusOnCommandExecution', 'editor.screenReaderAnnounceInlineSuggestion',
   'editor.stickyTabStops', 'editor.tabFocusMode', 'editor.trimAutoWhitespace', 'editor.trimWhitespaceOnDelete',
   'editor.folding', 'files.autoGuessEncoding', 'search.followSymlinks', 'timeline.pageOnScroll',
@@ -181,7 +182,8 @@ const toggles = new Set([
   'breadcrumbs.showOperators', 'breadcrumbs.showTypeParameters',
 ]);
 const ranges = new Map([
-  ['accessibility.signalOptions.volume', [0, 100]], ['accessibility.dimUnfocused.opacity', [0.2, 1]], ['editor.multiCursorLimit', [1, 100000]], ['editor.selectionHighlightMaxLength', [0, 2147483647]],
+  ['accessibility.signalOptions.volume', [0, 100]], ['accessibility.voice.speechTimeout', [0, 2147483647]],
+  ['accessibility.dimUnfocused.opacity', [0.2, 1]], ['editor.multiCursorLimit', [1, 100000]], ['editor.selectionHighlightMaxLength', [0, 2147483647]],
   ['editor.lineNumbersMinChars', [1, 300]], ['editor.cursorHeight', [0, 100]],
   ['editor.cursorSurroundingLines', [0, 1000]], ['editor.padding.top', [0, 1000]], ['editor.padding.bottom', [0, 1000]],
   ['editor.scrollbar.verticalScrollbarSize', [0, 1000]], ['editor.scrollbar.horizontalScrollbarSize', [0, 1000]],
@@ -241,6 +243,7 @@ const goingCommands = ['', ...['referenceSearch.trigger', 'goToReferences', 'pee
 const themes = Object.keys(colorThemes);
 const variants = new Map([
   ['editor.accessibilitySupport', ['auto', 'on', 'off']],
+  ['accessibility.voice.speechLanguage', ['auto', ...Object.keys(SPEECH_LANGUAGES)]],
   ['editor.foldingStrategy', ['auto', 'indentation']],
   ['editor.semanticHighlighting.enabled', [true, false, 'configuredByTheme']],
   ['notebook.showCellStatusBar', ['visible', 'hidden', 'visibleAfterExecute']],

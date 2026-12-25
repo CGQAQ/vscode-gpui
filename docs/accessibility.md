@@ -85,9 +85,9 @@ On Linux the sounds need one of the programs `pw-play`, `paplay` or `aplay`.
 
 ## Help for each part of the window
 
-**Alt+F1**, or **Shift+Alt+F1** on Linux, opens a help for the part that has the keyboard: the text editor, a comparison, the merge editor, a notebook, a terminal, the debug console, Run and Debug, comments, Source Control, Search, Find, the keyboard shortcuts or a walkthrough. It is a text with what you can do there and the keys for it, also those that you have changed. **Escape** closes it.
+**Alt+F1**, or **Shift+Alt+F1** on Linux, opens a help for the part that has the keyboard: the text editor, a comparison, the merge editor, a notebook, a terminal, the debug console, Run and Debug, comments, Source Control, Search, Find, the keyboard shortcuts, the release notes or a walkthrough. It is a text with what you can do there and the keys for it, also those that you have changed. **Escape** closes it.
 
-In the help, **Alt+K** lists the commands that have no key, and **Alt+A** those that have one. Choose a command to go to it in the keyboard shortcuts.
+In the help, **Alt+K** lists the commands that have no key, and **Alt+A** those that have one. Choose a command to go to it in the keyboard shortcuts. The help for the editor and the one for terminals have a page with more: **Alt+H** opens it in the browser.
 
 ## Read something line by line
 
@@ -103,6 +103,7 @@ In the help, **Alt+K** lists the commands that have no key, and **Alt+A** those 
 | The debug console | Its output |
 | A comparison | One text for each change, with `-` before removed lines and `+` before added ones |
 | A notebook | The output of the cells |
+| The release notes | The whole page |
 | A walkthrough | One text for each step, with its commands and their keys. **Escape** goes to the step that you read last |
 
 If there is nothing to read, it shows the notifications of this session.
@@ -111,6 +112,7 @@ If there is nothing to read, it shows the notifications of this session.
 | --- | --- |
 | Alt+], Alt+[ | Next and previous text. A comparison goes along |
 | Ctrl+Shift+O | Go to a heading, a paragraph, an item of a list, or a command in a terminal |
+| Ctrl+Alt+Page Down, Ctrl+Alt+Page Up | Next and previous piece of code, in a hover, a comment or the release notes. Cmd+Option on macOS |
 | Alt+Down, Alt+Up | Next and previous command in a terminal |
 | Ctrl+Home, Ctrl+End | First and last line. On Linux Shift+Home and Shift+End |
 | Ctrl+/ | Accept the inline suggestion that you read. It is Ctrl on macOS too |
@@ -148,14 +150,26 @@ When you go to another part of the window, a screen reader says that there is he
 
 | Setting after `accessibility.verbosity.` | The hint |
 | --- | --- |
-| `terminal`, `diffEditor`, `notebook`, `replEditor`, `comments`, `debug`, `sourceControl`, `find`, `keybindingsEditor`, `multiDiffEditorFileList` | There is help for this part. `debug` is for the debug console and Run and Debug, `find` is also for Search, and `multiDiffEditorFileList` is for the list of [changed files](comparisons.md#the-list-of-files) |
+| `terminal`, `diffEditor`, `notebook`, `replEditor`, `comments`, `debug`, `sourceControl`, `find`, `keybindingsEditor`, `multiDiffEditorFileList`, `releaseNotes` | There is help for this part. `debug` is for the debug console and Run and Debug, `find` is also for Search, and `multiDiffEditorFileList` is for the list of [changed files](comparisons.md#the-list-of-files) |
 | `diffEditorActive` | The editor in front is a comparison |
 | `hover`, `notification`, `inlineCompletions`, `walkthrough` | How to read it as a text |
 | `emptyEditorHint` | What you can do in an empty editor |
 
 `editor.screenReaderAnnounceInlineSuggestion` turns off that a screen reader says the inline suggestion itself.
 
-REPLs and interactive windows have two more settings:
+## Dictate, and let a selection be read aloud
+
+Both need [a speech extension](../README.md#use-a-speech-extension). These settings are for it:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `accessibility.voice.speechLanguage` | `auto` | The language for dictation and for reading aloud, such as `de-DE`. `auto` is the one of the window. An extension may not know all of them |
+| `accessibility.voice.speechTimeout` | `0` | How many milliseconds after your last word dictation ends by itself. You see the text and can put it in or drop it. With `0` you end it with **Finish and Review Dictation** |
+| `accessibility.voice.ignoreCodeBlocks` | `false` | **Read Selection Aloud** leaves out code between lines of three backticks |
+
+## Read the results of code
+
+REPLs and interactive windows have two settings:
 
 | Setting | Default | What it does |
 | --- | --- | --- |

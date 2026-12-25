@@ -1,6 +1,6 @@
 const {
   commands, languages, window, EventEmitter, InlineCompletionEndOfLifeReasonKind, InlineCompletionItem, Position, Range,
-  WorkspaceEdit,
+  WorkspaceEdit, workspace,
 } = require('vscode');
 
 // The comment at the end of the text says in JSON what to suggest.
@@ -48,6 +48,7 @@ exports.activate = context => {
     }),
     commands.registerCommand('test.editDone', () => { stats.commands++; }),
     commands.registerCommand('test.editsChanged', () => changes.fire()),
+    commands.registerCommand('test.editsSetting', () => workspace.getConfiguration('editor').update('tabSize', 3, false)),
     commands.registerCommand('test.editStats', () => window.showInformationMessage(JSON.stringify(stats))),
   );
 };

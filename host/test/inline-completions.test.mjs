@@ -303,7 +303,9 @@ test('failed or stale partial ACKs clear the preview without accepting or execut
     if (session === 4) update('unexpected', edit.position);
     h.result(edit, null, session !== 1);
     assert.equal((await h.next('dismissInlinePreview')).session, session);
+    // Nothing is left, and the app hears that too.
     accept(session, 0);
+    assert.equal((await h.next('dismissInlinePreview')).session, session);
     update('hel', pos(3));
   }
   const info = await stats();

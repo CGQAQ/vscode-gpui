@@ -70,6 +70,8 @@ exports.activate = context => {
         const range = doc.getWordRangeAtPosition(position);
         const word = doc.getText(range);
         if (word === 'word') return new Hover(new MarkdownString('# Word\n\nA **bold** word, see [docs](https://example.com/a).'));
+        if (word === 'step') return new Hover(new MarkdownString(
+          'First.\n\n```js\none();\ntwo();\n```\n\nThen.\n\n```js\nthree();\n```\n\nLast.'));
         if (word !== 'deep') return;
         const before = context?.previousHover?.contents[0];
         return verbose(before ? Number((before.value ?? before).at(-1)) + (context.verbosityDelta ?? 0) : 0, range);
@@ -227,6 +229,21 @@ pub(super) async fn exercise(
     press(cx, &["alt-f1", "x"]);
     assert_eq!(read(cx).unwrap().1, help);
 
+    // More about it is on a page. A desktop check only tells its address.
+    assert!(help.contains("Open a page with more about it: "), "{help}");
+    press(cx, &["alt-h"]);
+    view.read_with(cx, |app, _| {
+        let notice = app.toast.as_ref().map(|(_, text)| text.clone());
+        let notice = notice.unwrap_or_default();
+        assert!(
+            notice.contains("https://go.microsoft.com/fwlink/?linkid=851010"),
+            "{notice}"
+        );
+    });
+    view.update(cx, |app, _| app.toast = None);
+    command(cx, "workbench.action.focusActiveEditorGroup");
+    press(cx, &["alt-f1"]);
+
     // Its commands without a key can get one.
     press(cx, &["alt-k"]);
     let without = titles(cx);
@@ -279,6 +296,37 @@ pub(super) async fn exercise(
     assert!(in_editor(cx) && view.read_with(cx, hovers));
     press(cx, &["escape"]);
     assert!(!view.read_with(cx, hovers));
+
+    // From one piece of code to the next, if there is any.
+    let code_ways = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, cx| {
+            let context = app.accessible_context(cx).into_iter();
+            let mut set = context.filter(|entry| entry.1).map(|entry| entry.0);
+            (
+                app.accessible_offers("editor.action.accessibleViewNextCodeBlock"),
+                set.any(|name| name == "accessibleViewInCodeBlock"),
+            )
+        })
+    };
+    assert_eq!(code_ways(cx), (false, false));
+    place(cx, 1, 1);
+    command(cx, "hover");
+    wait_for!(|app: &Workbench, _: &App| app.hovers.card.is_some());
+    draw(cx, "");
+    press(cx, &["alt-f2"]);
+    let hover = "First.\n\none();\ntwo();\n\nThen.\n\nthree();\n\nLast.";
+    shows(cx, "Hover", hover, 0);
+    assert_eq!(code_ways(cx), (true, false));
+    press(cx, &["cmd-alt-pagedown"]);
+    shows(cx, "Hover", hover, 2);
+    assert_eq!(code_ways(cx), (true, true));
+    press(cx, &["cmd-alt-pagedown", "cmd-alt-pagedown"]);
+    shows(cx, "Hover", hover, 7);
+    press(cx, &["cmd-alt-pageup"]);
+    shows(cx, "Hover", hover, 2);
+    press(cx, &["cmd-alt-pageup"]);
+    shows(cx, "Hover", hover, 2);
+    press(cx, &["escape", "escape"]);
 
     // An extension can say more about it.
     place(cx, 0, 6);
@@ -558,6 +606,33 @@ pub(super) async fn exercise(
     press(cx, &["alt-]"]);
     shows(cx, "Output of cell 2 (2 of 2)", "result of two", 0);
 
+    // The release notes have a help and can be read as a text.
+    press(cx, &["escape"]);
+    said(cx);
+    command(cx, "update.showCurrentReleaseNotes");
+    let hints = said(cx);
+    let hint = format!("Release Notes. Press {help_key} for help.");
+    assert!(hints.contains(&hint), "{hints:?}");
+    press(cx, &["alt-f1"]);
+    draw(cx, "accessible-release-notes-help");
+    let (title, help, _) = read(cx).unwrap();
+    assert_eq!(title, "Release Notes Help");
+    assert!(!help.contains("Open a page"), "{help}");
+    assert!(!view.read_with(cx, |app, _| {
+        app.accessible_offers("editor.action.accessibilityHelpOpenHelpLink")
+    }));
+    press(cx, &["escape", "alt-f2"]);
+    let (title, notes, line) = read(cx).unwrap();
+    assert!(title.starts_with("Release Notes: ") && line == 0, "{title}");
+    assert!(
+        notes.lines().count() > 3 && !notes.contains("]("),
+        "{notes}"
+    );
+    press(cx, &["escape"]);
+    command(cx, "close");
+    command(cx, "notebook.focusTop");
+    press(cx, &["alt-f2", "alt-]"]);
+
     // Out of sight it still has the keyboard. A click elsewhere closes it.
     set(cx, "accessibility.hideAccessibleView", json!(true));
     draw(cx, "accessible-hidden");
@@ -566,6 +641,6 @@ pub(super) async fn exercise(
     assert!(read(cx).is_none());
 
     println!(
-        "Verified the Accessible View for hovers, suggestions, notifications, comments, terminals, the debug console, comparisons and notebooks, the help for each part, hints for a screen reader, and their settings."
+        "Verified the Accessible View for hovers, suggestions, notifications, comments, terminals, the debug console, comparisons, notebooks and release notes, the way from one piece of code to the next, the help for each part, hints for a screen reader, and their settings."
     );
 }

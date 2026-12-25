@@ -17,6 +17,8 @@ pub(in crate::workbench) struct Page {
     /// The version that the user had before.
     since: Option<Version>,
     pub text: Entity<TextViewState>,
+    /// The same as it was written.
+    pub source: String,
     /// How many versions are shown, and how many are left.
     count: usize,
     pub left: usize,
@@ -69,6 +71,7 @@ impl Workbench {
             version,
             since,
             text: cx.new(|cx| TextViewState::markdown(&text, cx)),
+            source: text,
             count,
             left,
         });
@@ -99,6 +102,7 @@ impl Workbench {
         if let Some((text, left)) = notes::page(&page.version, None, page.count) {
             page.left = left;
             (page.text).update(cx, |state, cx| state.set_text(&text, cx));
+            page.source = text;
         }
         cx.notify();
     }

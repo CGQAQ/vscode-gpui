@@ -5,10 +5,10 @@ import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
 const hints = ['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'walkthrough', 'notebook', 'hover',
-  'notification', 'comments', 'debug', 'sourceControl', 'find', 'emptyEditorHint', 'multiDiffEditorFileList'];
+  'notification', 'comments', 'debug', 'sourceControl', 'find', 'emptyEditorHint', 'multiDiffEditorFileList', 'releaseNotes'];
 const ids = [
-  ...['', 'AcceptInlineCompletion', 'DisableHint', 'GoToSymbol', 'Next', 'Previous'].map(name => 'editor.action.accessibleView' + name),
-  ...['', 'ConfigureAssignedKeybindings', 'ConfigureKeybindings'].map(name => 'editor.action.accessibilityHelp' + name),
+  ...['', 'AcceptInlineCompletion', 'DisableHint', 'GoToSymbol', 'Next', 'NextCodeBlock', 'Previous', 'PreviousCodeBlock'].map(name => 'editor.action.accessibleView' + name),
+  ...['', 'ConfigureAssignedKeybindings', 'ConfigureKeybindings', 'OpenHelpLink'].map(name => 'editor.action.accessibilityHelp' + name),
   ...['decrease', 'increase'].map(name => `editor.action.${name}HoverVerbosityLevelFromAccessibleView`),
   ...['accessibleBufferGoToNextCommand', 'accessibleBufferGoToPreviousCommand', 'focusAccessibleBuffer',
     'scrollToBottomAccessibleView', 'scrollToTopAccessibleView'].map(name => 'workbench.action.terminal.' + name),
@@ -21,6 +21,8 @@ test('the Accessible View has the defaults of VS Code and native commands', asyn
     ['terminal.integrated.accessibleViewPreserveCursorPosition', false],
     ['terminal.integrated.accessibleViewFocusOnCommandExecution', false],
     ['editor.screenReaderAnnounceInlineSuggestion', true],
+    ['accessibility.voice.speechLanguage', 'auto'], ['accessibility.voice.speechTimeout', 0],
+    ['accessibility.voice.ignoreCodeBlocks', false],
   ]);
   const p = project(t);
   mkdirSync(join(p.root, '.vscode'));

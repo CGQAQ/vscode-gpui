@@ -479,7 +479,7 @@ export const probes = [
   ['editor', 'TEXTS', 'smoke/texts.rs',
     'Verified language features in new files and in files of a provided file system, with links, places, changes and problems across them.'],
   ['editor', 'ACCESSIBLE_VIEW', 'smoke/accessible_view.rs',
-    'Verified the Accessible View for hovers, suggestions, notifications, comments, terminals, the debug console, comparisons and notebooks, the help for each part, hints for a screen reader, and their settings.'],
+    'Verified the Accessible View for hovers, suggestions, notifications, comments, terminals, the debug console, comparisons, notebooks and release notes, the way from one piece of code to the next, the help for each part, hints for a screen reader, and their settings.'],
   ['editor', 'SCREEN_READER', 'smoke/screen_reader.rs',
     'Verified names, places and states of tabs, bars, lists and problems for a screen reader, the row and the cursor that it says, watched values, the title, faded views and lines below links.'],
   ['editor', 'SIGNALS', 'smoke/signals.rs',

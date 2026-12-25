@@ -299,11 +299,11 @@ When an extension requests a temporary download, check the HTTPS origin or local
 In a trusted workspace, install an extension that supports the proposed speech API. Open the command palette and search for **Speech**. Choose the provider if several are available and review its identity before allowing a session. The extension handles audio and may send audio or selected text to another service.
 
 - **Read Selection Aloud** sends one text selection to the approved provider.
-- **Dictate into Editor** listens for up to two minutes. Choose **Finish and Review Dictation** to stop sooner. Check the final transcript and select **Insert** or **Replace Selection**. The editor discards stale results if you change the document, selection or active editor.
+- **Dictate into Editor** listens for up to two minutes. Choose **Finish and Review Dictation** to stop sooner. Check the final transcript and select **Insert** or **Replace Selection**. The editor discards stale results if you change the document, selection or active editor. It can also end by itself when you pause.
 - **Listen for a Keyword Once** displays the recognized word. It never runs a command.
 - **Check Live Voice Availability** asks the provider whether it is available without starting an audio call.
 
-Use **Cancel Speech Session** or the progress cancel button to stop a session. Listening also stops when the window loses focus. These commands require an independent speech extension. No voice service is bundled.
+Use **Cancel Speech Session** or the progress cancel button to stop a session. Listening also stops when the window loses focus. These commands require an independent speech extension. No voice service is bundled. [Settings](docs/accessibility.md#dictate-and-let-a-selection-be-read-aloud) choose the language, the pause that ends dictation, and whether code is read.
 
 ## Inspect an MCP server
 

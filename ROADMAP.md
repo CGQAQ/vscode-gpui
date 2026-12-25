@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.641.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.642.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.642** · [Dictation ends by itself](docs/accessibility.md), and the Accessible View goes from one piece of code to the next.
 - [x] **0.641** · [Terminals get their name in the list](docs/terminal.md), and commands that a program may have invented ask first.
 - [x] **0.640** · [Notebooks in several editors](docs/notebooks.md) at once, each with its own cursor and place.
 - [x] **0.639** · [Typing, deleting and Undo](docs/line-commands.md) checked with 2,000 more steps of VS Code's tests.

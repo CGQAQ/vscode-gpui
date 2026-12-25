@@ -10,9 +10,11 @@ use crate::workbench::{
 };
 
 fn page(title: impl Into<String>, text: impl Into<String>) -> Page {
+    let (text, code) = plain::code_lines(&text.into());
     Page {
         title: title.into(),
-        text: text.into(),
+        text,
+        code,
         at_end: false,
     }
 }
@@ -123,6 +125,7 @@ impl Workbench {
             {
                 Topic::Walkthrough
             }
+            Some(Tab::Tool(page)) if page.kind == Kind::Notes => Topic::Notes,
             _ => Topic::Editor,
         }
     }
@@ -191,6 +194,13 @@ impl Workbench {
         {
             let pages = texts.into_iter().map(|(title, text)| page(title, text));
             return Some(found(topic, pages.collect(), current));
+        }
+        if topic == Topic::Notes
+            && let Some(notes) = &self.updates.page
+        {
+            let title = format!("Release Notes: {}", notes.version);
+            let text = plain::plain(&notes.source);
+            return Some(found(topic, vec![page(title, text)], 0));
         }
         // Nothing here. Notifications that are gone can still be read.
         let pages = self.notice_pages();

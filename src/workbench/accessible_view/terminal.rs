@@ -92,6 +92,7 @@ impl Workbench {
                 title: Topic::Terminal.name().into(),
                 text: plain.text.clone(),
                 at_end: true,
+                code: vec![],
             }],
             page: 0,
         };

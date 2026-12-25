@@ -3,7 +3,7 @@ use super::*;
 use host::Preference;
 
 /// Each hint for a screen reader with the end of its key.
-const HINTS: [(&str, &str, &str); 16] = [
+const HINTS: [(&str, &str, &str); 17] = [
     (
         "terminal",
         "Terminal",
@@ -80,6 +80,11 @@ const HINTS: [(&str, &str, &str); 16] = [
         "Empty Editor",
         "what you can do in an empty editor",
     ),
+    (
+        "releaseNotes",
+        "Release Notes",
+        "that there is help for the release notes when you go to them",
+    ),
 ];
 
 fn row(key: &str, title: &str, help: &str, default: Value) -> Preference {
@@ -145,8 +150,72 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             )
         },
     ];
-    hints.chain(others)
+    hints.chain(others).chain(voice())
 }
+
+/// What the speech of extensions does, see `speech.mjs`.
+fn voice() -> [Preference; 3] {
+    [
+        Preference {
+            choices: LANGUAGES.map(|(id, _)| json!(id)).into(),
+            labels: LANGUAGES.map(|(_, name)| name.to_owned()).into(),
+            ..row(
+                "accessibility.voice.speechLanguage",
+                "Accessibility · Voice · Speech Language",
+                "The language for dictation and for reading aloud. The speech extension may not know all of them.",
+                json!("auto"),
+            )
+        },
+        Preference {
+            kind: "number".into(),
+            choices: vec![],
+            minimum: Some(0.),
+            ..row(
+                "accessibility.voice.speechTimeout",
+                "Accessibility · Voice · Speech Timeout",
+                "How many milliseconds after your last word dictation ends by itself. With 0 you end it.",
+                json!(0),
+            )
+        },
+        row(
+            "accessibility.voice.ignoreCodeBlocks",
+            "Accessibility · Voice · Ignore Code Blocks",
+            "Leave out code between lines of ``` when a selection is read aloud.",
+            json!(false),
+        ),
+    ]
+}
+
+/// The languages of VS Code, by their names.
+const LANGUAGES: [(&str, &str); 27] = [
+    ("auto", "Auto (Use Display Language)"),
+    ("da-DK", "Danish (Denmark)"),
+    ("de-DE", "German (Germany)"),
+    ("en-AU", "English (Australia)"),
+    ("en-CA", "English (Canada)"),
+    ("en-GB", "English (United Kingdom)"),
+    ("en-IE", "English (Ireland)"),
+    ("en-IN", "English (India)"),
+    ("en-NZ", "English (New Zealand)"),
+    ("en-US", "English (United States)"),
+    ("es-ES", "Spanish (Spain)"),
+    ("es-MX", "Spanish (Mexico)"),
+    ("fr-CA", "French (Canada)"),
+    ("fr-FR", "French (France)"),
+    ("hi-IN", "Hindi (India)"),
+    ("it-IT", "Italian (Italy)"),
+    ("ja-JP", "Japanese (Japan)"),
+    ("ko-KR", "Korean (South Korea)"),
+    ("nl-NL", "Dutch (Netherlands)"),
+    ("pt-PT", "Portuguese (Portugal)"),
+    ("pt-BR", "Portuguese (Brazil)"),
+    ("ru-RU", "Russian (Russia)"),
+    ("sv-SE", "Swedish (Sweden)"),
+    ("tr-TR", "Turkish (Türkiye)"),
+    ("zh-CN", "Chinese (Simplified, China)"),
+    ("zh-HK", "Chinese (Traditional, Hong Kong)"),
+    ("zh-TW", "Chinese (Traditional, Taiwan)"),
+];
 
 #[test]
 fn every_topic_has_a_row_for_its_hints() {
@@ -168,6 +237,7 @@ fn every_topic_has_a_row_for_its_hints() {
         Topic::Hover,
         Topic::Suggestion,
         Topic::Notification,
+        Topic::Notes,
     ] {
         let key = topic.verbosity().unwrap();
         assert!(keys.iter().any(|row| row == key), "{key}");

@@ -89,6 +89,9 @@ impl Workbench {
                 "No more hints that there is a help here: {editor.action.accessibleViewDisableHint}",
             );
         }
+        if topic.link().is_some() {
+            more("Open a page with more about it: {editor.action.accessibilityHelpOpenHelpLink}");
+        }
         if !commands[1].is_empty() {
             more(
                 "Give keys to the commands that have none: {editor.action.accessibilityHelpConfigureKeybindings}",
@@ -107,7 +110,7 @@ impl Workbench {
 mod tests {
     use super::*;
 
-    const TOPICS: [Topic; 16] = [
+    const TOPICS: [Topic; 17] = [
         Topic::Editor,
         Topic::Diff,
         Topic::Merge,
@@ -123,6 +126,7 @@ mod tests {
         Topic::Find,
         Topic::Shortcuts,
         Topic::Walkthrough,
+        Topic::Notes,
         Topic::View,
     ];
 

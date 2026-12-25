@@ -127,6 +127,12 @@ impl Inline {
         Some((r.items.iter().map(line).collect(), r.index))
     }
 
+    /// Whether the host is to write what is shown.
+    fn is_accepting(&self) -> bool {
+        self.change.as_ref().is_some_and(edits::Change::is_accepted)
+            || self.current.as_ref().is_some_and(|r| r.accepting.is_some())
+    }
+
     /// Whether text for the cursor can still come.
     pub(super) fn loading(&self) -> bool {
         self.timer.is_some() || self.current.as_ref().is_some_and(|r| r.items.is_empty())
@@ -209,13 +215,20 @@ impl Workbench {
         }
     }
 
-    pub(super) fn dismiss_inline_preview(&mut self, session: u64, cx: &mut Context<Self>) {
-        if self
-            .inline
-            .current
-            .as_ref()
-            .is_some_and(|r| r.id == session)
-        {
+    /// The host has nothing to accept any more.
+    pub(super) fn dismiss_inline_preview(
+        &mut self,
+        session: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let change = self.inline.change.as_ref().map(|change| change.id);
+        if change != Some(session) && self.inline.current.as_ref().map(|r| r.id) != Some(session) {
+            return;
+        }
+        if self.inline.is_accepting() && self.inline.enabled && !self.snoozes_inline() {
+            self.request_inline(true, w, cx);
+        } else {
             self.cancel_inline(false, cx);
         }
     }
@@ -229,6 +242,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.inline.enabled = enabled;
+        // What was just accepted comes first. The host asks for more after it.
+        if !follows && self.inline.is_accepting() {
+            return;
+        }
         let change = self.inline.change.as_ref().map(|c| c.what.clone());
         let again = change.or_else(|| self.inline.again.take());
         if !enabled {
@@ -239,16 +256,9 @@ impl Workbench {
             if !self.snoozes_inline() {
                 self.ask_inline(true, only, follows, window, cx);
             }
-        } else if let Some(change) = &self.inline.change {
-            if !change.is_accepted() {
-                self.request_inline(true, window, cx);
-            }
-        } else if let Some(r) = self
-            .inline
-            .current
-            .as_ref()
-            .filter(|r| r.accepting.is_none())
-        {
+        } else if self.inline.change.is_some() {
+            self.request_inline(true, window, cx);
+        } else if let Some(r) = &self.inline.current {
             // Settings and provider events also cancel queries still in flight.
             self.request_inline(r.automatic, window, cx);
         }

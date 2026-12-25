@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.642.0
+
+Tab takes an edit that an extension suggests also when a setting changes or the extension has news at that moment. The text gets the change, or the editor asks again.
+
+Dictation can end by itself. `accessibility.voice.speechTimeout` says how long after your last word. `accessibility.voice.speechLanguage` has a row in the settings with the names of the languages, and `accessibility.voice.ignoreCodeBlocks` leaves out code when a selection is read aloud.
+
+In the Accessible View, **Ctrl+Alt+Page Down** and **Page Up** (⌘⌥ on macOS) go from one piece of code to the next, in a hover, a comment or the release notes.
+
+**Alt+F1** in the release notes tells what the page can do, and **Alt+F2** shows it as a text. In the help for the editor and for terminals, **Alt+H** opens a page with more.
+
 ## 0.641.0
 
 F2 or **Rename...** in the list of terminals opens a field in the row itself. Enter or a click elsewhere takes the name, Escape keeps the old one, and an empty name brings back the usual one.

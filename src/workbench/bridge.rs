@@ -1391,7 +1391,9 @@ impl Workbench {
                 change,
                 toolbar,
             } => self.inline_results(session, items, change, toolbar, window, cx),
-            Event::DismissInlinePreview { session } => self.dismiss_inline_preview(session, cx),
+            Event::DismissInlinePreview { session } => {
+                self.dismiss_inline_preview(session, window, cx)
+            }
             Event::InlineCompletionEdit { edit, remaining } => {
                 let id = edit.request_id;
                 let ok = self.apply_inline(edit, remaining, window, cx);

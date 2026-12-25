@@ -111,10 +111,16 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     release(state, rejected ? 'notTaken' : 'tokenCancellation', undefined, rejected ? state.shown : undefined);
   }
 
-  function refresh() {
-    cancel();
-    send({ type: 'refreshInlineCompletions', enabled: registry.size > 0 });
+  /**
+   * Has the app ask again. A question without an answer ends now. What is
+   * shown stays until the app lets go of it, as it may have been accepted
+   * just now.
+   */
+  function again(more) {
+    if (!current?.sent) cancel();
+    send({ type: 'refreshInlineCompletions', enabled: registry.size > 0, ...more });
   }
+  const refresh = () => again();
 
   /** A provider has something new, which can come without typing. */
   function changed(handle) {
@@ -122,9 +128,8 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     const shown = current && (current.change ?? current.items[0]);
     const doc = docs.get(active());
     if (shown && shown.handle !== handle) return;
-    cancel();
     const edits = doc && documentSettings(configuration, doc).getValue('editor.inlineSuggest.triggerCommandOnProviderChange') === true;
-    send({ type: 'refreshInlineCompletions', enabled: true, only: edits ? 'edits' : String(handle) });
+    again({ only: edits ? 'edits' : String(handle) });
   }
 
   /** What an extension wants to change elsewhere than at the cursor. */
@@ -243,6 +248,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
       if ((state.items.length || state.change) && wait > 0) await timeout(wait, state.source.token).catch(() => {});
       if (current === state) {
         if (!state.items.length && !state.change) release(state, 'empty');
+        state.sent = true;
         send(reply);
       }
     }
@@ -346,6 +352,8 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
       if (entry.shown.look !== 'jump' && (!other || entry.renames)) await acceptChange(current, entry, other);
       return;
     }
+    // The app waits for an answer.
+    if (!entry && current?.event.session !== session) send({ type: 'dismissInlinePreview', session });
     if (!entry || (partial != null && partial !== 'word' && partial !== 'line')) return;
     const state = current;
     const length = acceptedLength(entry, partial);
