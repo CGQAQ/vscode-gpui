@@ -15,6 +15,8 @@ pub(in crate::workbench) use store::Memory;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::workbench) enum Shelf {
     Installed,
+    /// On the computer that has the folder of the window.
+    There,
     Session,
     Popular,
     Recommended,
@@ -47,8 +49,9 @@ pub(in crate::workbench) const HEADER: f32 = 25.;
 pub(in crate::workbench) const LEAST: f32 = 80.;
 
 impl Shelf {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Installed,
+        There,
         Session,
         Popular,
         Recommended,
@@ -81,6 +84,7 @@ impl Shelf {
     pub fn id(self) -> &'static str {
         match self {
             Installed => "workbench.views.extensions.installed",
+            There => "workbench.views.extensions.remote.installed",
             Session => "workbench.views.extensions.session",
             Popular => "workbench.views.extensions.popular",
             Recommended => "extensions.recommendedList",
@@ -113,7 +117,7 @@ impl Shelf {
 
     pub fn title(self) -> &'static str {
         match self {
-            Installed | SearchInstalled => "Installed",
+            Installed | SearchInstalled | There => "Installed",
             Session => "Loaded for Session",
             Popular => "Popular",
             Recommended => "Recommended",
@@ -171,7 +175,7 @@ impl Shelf {
     /// The filters that find its rows.
     fn filters(self) -> &'static [Filter] {
         match self {
-            Installed | SearchInstalled => &[Filter::Installed],
+            Installed | SearchInstalled | There => &[Filter::Installed],
             Outdated => &[Filter::Outdated],
             RecentlyUpdated => &[Filter::RecentlyUpdated],
             Deprecated => &[Filter::Deprecated],
@@ -191,7 +195,15 @@ impl Shelf {
 /// The shelves that a search can show, in their usual order.
 fn candidates(query: &Query) -> &'static [Shelf] {
     if query.is_plain() {
-        return &[Installed, Session, Popular, Recommended, Enabled, Disabled];
+        return &[
+            Installed,
+            There,
+            Session,
+            Popular,
+            Recommended,
+            Enabled,
+            Disabled,
+        ];
     }
     match query.source() {
         Source::Help => &[],
@@ -317,6 +329,7 @@ impl Shelves {
 impl Workbench {
     fn has_rows(&self, shelf: Shelf) -> bool {
         match shelf {
+            There => !self.far_versions().is_empty(),
             Session => self.session_extensions().next().is_some(),
             // Nothing is installed yet, so these may help.
             Popular => self.installed.is_empty(),
@@ -353,9 +366,17 @@ impl Workbench {
 
     fn session_extensions(&self) -> impl Iterator<Item = &host::Extension> {
         let loaded = self.extensions.iter();
-        // Those that came with a server are no choice of the user.
-        let own = |ext: &&host::Extension| ext.far.is_none_or(|far| !far.builtin);
-        loaded.filter(move |ext| own(ext) && !self.is_installed(&ext.id))
+        // Those of another computer have a shelf of their own.
+        loaded.filter(move |ext| ext.far.is_none() && !self.is_installed(&ext.id))
+    }
+
+    /// The title of a shelf, which can name a computer.
+    pub(in crate::workbench) fn shelf_title(&self, shelf: Shelf) -> String {
+        match shelf {
+            There => format!("{} - {}", self.far_place(), shelf.title()),
+            Installed if self.authority().is_some() => format!("Local - {}", shelf.title()),
+            _ => shelf.title().to_owned(),
+        }
     }
 
     /// The extensions of a shelf, as it lists them.
@@ -385,6 +406,8 @@ impl Workbench {
                     categories.is_some_and(|all| all.iter().any(|own| own == name))
                 };
                 match shelf {
+                    Installed => ids.retain(|id| self.is_installed(id)),
+                    There => ids.retain(|id| self.far_version(id).is_some()),
                     Themes => ids.retain(|id| category(id, "Themes")),
                     Languages => ids.retain(|id| category(id, "Programming Languages")),
                     Features => ids.retain(|id| {

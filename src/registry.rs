@@ -19,6 +19,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
+    cell::Cell,
     fs,
     io::{Read, Write},
     path::Path,
@@ -258,7 +259,51 @@ pub fn search(term: &str, offset: usize) -> Result<Page> {
     ))
 }
 
+thread_local! {
+    static OTHER: Cell<Option<&'static str>> = const { Cell::new(None) };
+}
+
+/// The name of a system in the registry. Anything else gets the packages that
+/// are for every system.
+pub fn system(name: &str) -> &'static str {
+    let known = [
+        "linux-x64",
+        "linux-arm64",
+        "linux-armhf",
+        "alpine-x64",
+        "alpine-arm64",
+        "darwin-x64",
+        "darwin-arm64",
+        "win32-x64",
+        "win32-arm64",
+    ];
+    known
+        .into_iter()
+        .find(|own| *own == name)
+        .unwrap_or("universal")
+}
+
+/// Look for packages of another system meanwhile, such as that of a server.
+pub fn on_system<T>(system: &'static str, run: impl FnOnce() -> T) -> T {
+    struct Back(Option<&'static str>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            OTHER.set(self.0);
+        }
+    }
+    let _back = Back(OTHER.replace(Some(system)));
+    run()
+}
+
+/// Whether the packages are for this computer.
+fn is_own_system() -> bool {
+    OTHER.get().is_none()
+}
+
 fn platform() -> &'static str {
+    if let Some(system) = OTHER.get() {
+        return system;
+    }
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => "darwin-arm64",
         ("macos", "x86_64") => "darwin-x64",
@@ -419,6 +464,21 @@ fn inspect_download(item: &Listing, file: NamedTempFile) -> Result<installed::St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packages_of_another_system_are_for_one_task_only() {
+        let own = platform();
+        assert!(is_own_system());
+        on_system(system("alpine-x64"), || {
+            assert_eq!(platform(), "alpine-x64");
+            assert!(!is_own_system());
+            on_system(system("plan9-x64"), || assert_eq!(platform(), "universal"));
+            assert_eq!(platform(), "alpine-x64");
+            let thread = std::thread::spawn(platform);
+            assert_eq!(thread.join().unwrap(), own);
+        });
+        assert_eq!(platform(), own);
+    }
 
     #[test]
     fn marketplace_links_only_supply_an_exact_open_vsx_id() -> Result<()> {

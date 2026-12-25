@@ -42,7 +42,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let id = item.id.as_str();
         let publisher = id.split_once('.').map_or(id, |parts| parts.0);
-        let installed = self.is_installed(id);
+        let installed = self.is_anywhere(id);
         let installing = self.gallery.installing.as_deref() == Some(id);
         let update = self.can_update(item);
         let known = if installing {
@@ -98,8 +98,10 @@ impl Workbench {
             let limits = self.restricted_limits(id);
             let state = if self.refusal(id).is_some() {
                 "Not Allowed"
-            } else if limits.is_some_and(|limits| limits.off.is_some()) {
+            } else if limits.is_some_and(|limits| limits.wait_for_trust()) {
                 "Restricted"
+            } else if limits.is_some_and(|limits| limits.off.is_some()) {
+                "Disabled"
             } else {
                 "Blocked"
             };
@@ -135,6 +137,14 @@ impl Workbench {
                 false => app.update_extension(&id, w, cx),
             })
         });
+        let action = action.or_else(|| {
+            let (title, aim) = self.other_side(id)?;
+            let id = id.to_owned();
+            let button = self.row_button(title, cx, move |app, w, cx| {
+                app.install_on(&id, aim, w, cx);
+            });
+            Some(button)
+        });
         let row = Row {
             id,
             name: info.map_or(id, |ext| &ext.name),
@@ -151,15 +161,16 @@ impl Workbench {
     /// A button that never opens the page behind it.
     fn row_button(
         &self,
-        title: &'static str,
+        title: impl Into<SharedString>,
         cx: &mut Context<Self>,
         run: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> gpui::AnyElement {
+        let title = title.into();
         let colors = theme::extension_button(cx, true);
         let busy = self.gallery.installing.is_some();
         row()
             .id("row-button")
-            .named(Role::Button, title)
+            .named(Role::Button, title.clone())
             .h(px(18.))
             .px(px(7.))
             .flex_shrink_0()

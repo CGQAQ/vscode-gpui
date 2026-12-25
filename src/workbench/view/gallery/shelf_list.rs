@@ -9,12 +9,12 @@ const NOTE: f32 = 34.;
 const FOOTER: f32 = 28.;
 
 #[derive(Clone)]
-struct ShelfDrag(Shelf);
+struct ShelfDrag(Shelf, String);
 
 impl Render for ShelfDrag {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
-        label(cards::heading(self.0.title()))
+        label(cards::heading(&self.1))
             .px(px(10.))
             .py(px(5.))
             .shadow_md()
@@ -185,7 +185,9 @@ impl Workbench {
             String::new()
         };
         let more = detail.as_deref().unwrap_or_default();
-        let spoken = roles::words([shelf.title(), more, &number]);
+        let title = self.shelf_title(shelf);
+        let drag = ShelfDrag(shelf, title.clone());
+        let spoken = roles::words([&*title, more, &number]);
         let side = self.view_locations.builtin_side(Builtin::Extensions);
         header_colors(row(), side, cx)
             .h(px(HEADER))
@@ -211,7 +213,7 @@ impl Workbench {
                         app.shelf_head_key(shelf, event, w, cx);
                     }))
                     .child(icon(arrow, 16., colors.sidebar_text))
-                    .child(label(cards::heading(shelf.title())).min_w_0().truncate())
+                    .child(label(cards::heading(&title)).min_w_0().truncate())
                     .children(detail.map(|detail| {
                         div()
                             .ml(px(4.))
@@ -224,7 +226,7 @@ impl Workbench {
                         s.child(count_badge(count as u64, colors).ml(px(4.)))
                     })
                     .on_click(cx.listener(move |app, _, w, cx| app.toggle_shelf(shelf, w, cx)))
-                    .on_drag(ShelfDrag(shelf), |drag, _, _, cx| cx.new(|_| drag.clone())),
+                    .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone())),
             )
             .children({
                 let tools = self.shelf_tools(shelf, count, cx).into_iter().enumerate();
@@ -324,7 +326,7 @@ impl Workbench {
         .min_h_0();
         col()
             .id("shelf-rows")
-            .rows(shelf.title(), count)
+            .rows(self.shelf_title(shelf), count)
             .flex_1()
             .min_h_0()
             .track_focus(&state.focus(shelf).body)

@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.692.0
+
+**You can install extensions on the other computer.** In a window with a folder of another computer, **Install** puts an extension where it runs, and what it needs goes along. The question before that names the computer. Language packs go to both.
+
+- The Extensions view has a list for each computer in such a window.
+- An extension that is missing on one side has a button to install it there: **Install in** with the name of the computer, or **Install Locally**.
+- Extensions on the other computer can be updated on their page, changed to another version, and removed. A package file can be installed there, too.
+- Your own computer downloads and checks the packages, as always. The other one only gets the file.
+
+Extensions over there don't update by themselves yet, and can't be turned off one by one.
+
 ## 0.691.0
 
 **Buttons on rows can hide.** Right-click a button on a row of Source Control, of its graph or of the results of a search, and choose **Hide**. In Source Control, three dots on the row then have what is hidden. In a search, **Reset Menu** brings the buttons back.

@@ -40,6 +40,7 @@ test('a copy has the manifest and what it names, but no program', async t => {
   put(own, 'package.json', manifest);
   put(own, 'package.nls.json', { name: 'The Box', run: 'Run' });
   put(own, 'main.js', 'exports.activate = () => {};');
+  put(own, 'readme.md', '# Box');
   put(own, 'run.svg', '<svg/>');
   put(own, 'icons.json', {});
   put(own, 'themes/box.json', { include: './base.json' });
@@ -60,7 +61,8 @@ test('a copy has the manifest and what it names, but no program', async t => {
   const { extensions, commit, version } = JSON.parse(readFileSync(list, 'utf8'));
   assert.deepEqual([version, commit], ['1.150.0', 'c1c08d4']);
   assert.equal(extensions.length, 1);
-  const [{ root, location, builtin }] = extensions;
+  const [{ root, id, location, builtin }] = extensions;
+  assert.deepEqual([id, extensions[0].version], ['test.box', '1.0.0']);
   assert.equal(builtin, false);
   assert.equal(location.toLowerCase(), `vscode-remote://test%2Bplain${pathToFileURL(own).pathname}`.replace(/(\/)([a-z]):/i, '$1$2%3A').toLowerCase());
   const copied = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -70,7 +72,7 @@ test('a copy has the manifest and what it names, but no program', async t => {
   assert.equal(copied.contributes.menus['explorer/context'][0].when, "resourceScheme == 'vscode-remote'");
   assert.equal(copied.contributes.iconThemes, undefined);
   const has = name => existsSync(join(root, name));
-  assert.deepEqual(['run.svg', 'themes/box.json', 'themes/base.json', 'main.js', 'icons.json', 'gone.json'].map(has), [true, true, true, false, false, false]);
+  assert.deepEqual(['run.svg', 'themes/box.json', 'themes/base.json', 'readme.md', 'main.js', 'icons.json', 'gone.json'].map(has), [true, true, true, true, false, false, false]);
   assert.match(c.logs.join('\n'), /test\.box: gone\.json is missing here/);
 
   assert.deepEqual(await ask(), { list, version: '1.150.0', fits: true, changed: false });

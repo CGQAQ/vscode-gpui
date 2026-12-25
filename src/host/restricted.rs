@@ -113,6 +113,11 @@ pub struct Limits {
 }
 
 impl Limits {
+    /// Whether trust would change it. Others are off because of their place.
+    pub fn wait_for_trust(&self) -> bool {
+        matches!(self.off, Some(Off::Trust | Off::Folder | Off::Dependency))
+    }
+
     /// Why the extension is off, in a few words.
     pub fn reason(&self) -> Option<String> {
         Some(match (self.off?, &self.by) {
@@ -135,7 +140,7 @@ impl Limits {
                 return format!("This extension needs {id}, which is off in Restricted Mode.");
             }
             (Some(Off::Remote), _) => {
-                "This extension is disabled in this workspace because it is defined to run in the remote extension host. It isn't installed there, and this app can't do that yet."
+                "This extension is disabled in this workspace because it is defined to run in the remote extension host. Please install the extension there to enable."
             }
             (Some(Off::Local), _) => {
                 "This extension is disabled in this workspace because it is defined to run in the local extension host. Please install the extension locally to enable."
@@ -201,6 +206,16 @@ mod tests {
         symlink(home.join("other"), home.join("work/out")).unwrap();
         let paths = [home.join("in"), home.join("work/out"), home.join("other")];
         assert_eq!(inside(&[home.join("work")], &paths), [0, 1]);
+    }
+
+    #[test]
+    fn trust_does_not_help_one_in_the_wrong_place() {
+        let waits = |off: Value| {
+            let limits: Limits = serde_json::from_value(json!({"off": off})).unwrap();
+            limits.wait_for_trust()
+        };
+        assert!(["trust", "folder", "dependency"].map(|off| waits(json!(off))) == [true; 3]);
+        assert!([json!("remote"), json!("local"), Value::Null].map(waits) == [false; 3]);
     }
 
     #[test]

@@ -17,7 +17,8 @@ impl Workbench {
     }
 
     pub(super) fn can_restart_host(&mut self, cx: &mut Context<Self>) -> bool {
-        self.require_trust(cx) && self.host_is_idle(cx)
+        // In a window for another computer, trust decides for each extension.
+        (self.authority().is_some() || self.require_trust(cx)) && self.host_is_idle(cx)
     }
 
     pub(super) fn host_is_idle(&mut self, cx: &mut Context<Self>) -> bool {

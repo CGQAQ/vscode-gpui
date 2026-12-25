@@ -227,6 +227,28 @@ impl Staged {
         self.label.listed(platform, pre_release);
     }
 
+    pub(crate) fn path(&self) -> &Path {
+        self.file.path()
+    }
+
+    pub(crate) fn manifest(&self) -> Result<serde_json::Value> {
+        let text = details::text(self.path(), "package.json", details::MANIFEST_LIMIT)?;
+        Ok(serde_json::from_str(text.trim_start_matches('\u{feff}'))?)
+    }
+
+    /// Whether the package isn't made for one system only.
+    pub(crate) fn fits_all(&self) -> bool {
+        let only = self.label.platform.as_deref();
+        only.is_none_or(|name| name == "universal")
+    }
+
+    fn copy(&self, dir: &Path) -> Result<Self> {
+        let mut copy = stage(self.path(), dir)?;
+        copy.label = self.label.clone();
+        copy.origin = self.origin.clone();
+        Ok(copy)
+    }
+
     /// Keep the package as a file that somebody asked for.
     pub fn save(self, path: &Path) -> Result<()> {
         crate::long_path::persist_new(self.file, path)

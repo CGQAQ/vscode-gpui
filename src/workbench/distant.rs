@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 mod begin;
 mod changes;
-mod extensions;
+pub(super) mod extensions;
 pub(super) mod menu;
 mod settings;
 pub(super) mod way;

@@ -25,7 +25,7 @@ impl Workbench {
             let available = local || !self.disable_extensions;
             let label = if self.disabled_reason(&id).is_some() {
                 "Disabled"
-            } else if self.is_installed(&id) {
+            } else if self.is_anywhere(&id) {
                 "Installed"
             } else if self.is_builtin(&id) {
                 "Built-in"

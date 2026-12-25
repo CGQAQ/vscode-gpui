@@ -114,7 +114,8 @@ impl Workbench {
             "" => ask.previews && !self.gallery.channels.previews(&id),
             version => current.as_deref() != Some(version),
         };
-        if known && (!other || path.is_none()) {
+        let is_far = path.is_none() && self.far_version(&id).is_some();
+        if known && (!other || (path.is_none() && !is_far)) {
             if ask.enable && self.explicitly_disabled(&id) {
                 return self.enablement_asked(&id, Some(answer), w, cx);
             }
@@ -163,7 +164,7 @@ impl Workbench {
                 let (package, source) = choice.fetch(&id, dir)?;
                 let selection = Some((target, choice.version.to_string()));
                 let mut plan = Plan::new(dir, installed, session, package, source, selection)?;
-                plan.wish = match (version, previews) {
+                plan.wish = match (&version, previews) {
                     (Some(_), _) => Wish::Exactly(choice.is_preview()),
                     (None, true) => Wish::PreReleases,
                     (None, false) => Wish::Next,
@@ -184,6 +185,9 @@ impl Workbench {
     ) {
         match self.installed_package(id).cloned() {
             Some(path) => self.uninstall_as(path, Some(answer), w, cx),
+            None if self.far_version(id).is_some() => {
+                self.uninstall_there(id, Some(answer), w, cx);
+            }
             None if self.is_bundled(id) => answer.fail(format!(
                 "Extension '{id}' is a Built-in extension and cannot be uninstalled"
             )),

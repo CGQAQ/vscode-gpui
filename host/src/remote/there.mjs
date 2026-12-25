@@ -67,6 +67,9 @@ export function createThere({ environment, scan, files, authority, log }) {
     const content = JSON.stringify(manifest), name = `${id.toLowerCase()}-${hash(location.toString() + content)}`, root = join(cache, name);
     if (!existsSync(root)) {
       const part = join(cache, 'part-' + randomUUID()), wanted = filesOf(manifest).slice(0, FILES);
+      // The page of the extension shows these.
+      const names = await files.readdir(location).catch(() => []);
+      wanted.push(...names.map(([name]) => name).filter(name => /^(readme|changelog)(\.md|\.txt)?$/i.test(name)));
       mkdirSync(part, { recursive: true });
       try {
         // One theme can start from another.
@@ -84,7 +87,7 @@ export function createThere({ environment, scan, files, authority, log }) {
         try { renameSync(part, root); } catch (error) { if (!existsSync(root)) throw error; }
       } finally { rmSync(part, { recursive: true, force: true }); }
     }
-    return { root, location: location.toString(), builtin: !!extension.isBuiltin, uuid: extension.uuid };
+    return { root, id, version: manifest.version, location: location.toString(), builtin: !!extension.isBuiltin, uuid: extension.uuid };
   }
 
   return {

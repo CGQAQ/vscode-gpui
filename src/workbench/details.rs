@@ -306,6 +306,7 @@ impl Workbench {
                         .iter()
                         .filter_map(|ext| ext.path.as_ref()),
                 )
+                .chain(self.far_roots())
                 .cloned()
                 .collect::<Vec<_>>()
         });

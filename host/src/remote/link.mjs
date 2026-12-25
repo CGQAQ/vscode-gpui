@@ -5,6 +5,7 @@ import { RemoteAuthorityResolverError } from 'vs/platform/remote/common/remoteAu
 import { connect, createLog } from './connection.mjs';
 import { code, createFiles } from './files.mjs';
 import { createInput } from './input.mjs';
+import { createInstalls } from './installs.mjs';
 import { createThere } from './there.mjs';
 
 const systems = { [OperatingSystem.Windows]: 'Windows', [OperatingSystem.Macintosh]: 'macOS', [OperatingSystem.Linux]: 'Linux' };
@@ -88,7 +89,8 @@ export async function serve(input, output) {
   let open;
   const files = start().then(connection => {
     open = connection;
-    return { ...createFiles(connection.files, authority, send), ...createThere({ ...connection, authority, log: text => send({ type: 'log', text }) }) };
+    const parts = { ...connection, authority, log: text => send({ type: 'log', text }) };
+    return { ...createFiles(connection.files, authority, send), ...createThere(parts), ...createInstalls(parts) };
   });
   files.catch(fail);
 

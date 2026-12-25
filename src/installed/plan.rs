@@ -56,6 +56,7 @@ struct Package {
 
 /// Only a choice in Install Another Version can replace a newer package.
 /// Bind the choice to the copy that existed before the picker was shown.
+#[derive(Clone)]
 pub struct VersionTarget {
     path: PathBuf,
     current: Option<(String, Stamp)>,
@@ -98,6 +99,11 @@ impl VersionTarget {
         self
     }
 
+    /// Whether it is about the packages of this folder.
+    pub(crate) fn is_in(&self, dir: &Path) -> bool {
+        self.path.parent() == Some(dir)
+    }
+
     pub fn current(&self) -> Option<&str> {
         self.current.as_ref().map(|(version, _)| version.as_str())
     }
@@ -108,6 +114,8 @@ pub struct Plan {
     disabled: enablement::Disabled,
     originals: BTreeMap<PathBuf, Stamp>,
     session: BTreeSet<String>,
+    /// What another computer has already, if the packages go there.
+    there: BTreeMap<String, String>,
     packages: Vec<Package>,
     graph: BTreeMap<String, Vec<String>>,
     required: BTreeMap<String, String>,
@@ -169,7 +177,7 @@ impl Plan {
         })
     }
 
-    fn chosen_with(
+    pub(crate) fn chosen_with(
         dir: &Path,
         installed: &[PathBuf],
         session: BTreeSet<String>,
@@ -203,6 +211,7 @@ impl Plan {
             disabled: enablement::read(dir)?,
             originals,
             session,
+            there: Default::default(),
             packages: vec![],
             graph: Default::default(),
             required: Default::default(),
@@ -251,6 +260,40 @@ impl Plan {
         }
         self.roots += 1;
         self.add(package, source)
+    }
+
+    /// Leave out what belongs somewhere else. Only what the user asked for is
+    /// here at this time.
+    pub fn keep(&mut self, wanted: impl Fn(&str) -> bool) {
+        self.packages.retain(|package| wanted(&package.staged.id));
+        self.roots = self.packages.len();
+        let size = |package: &Package| package.staged.file.as_file().metadata();
+        self.bytes = (self.packages.iter())
+            .filter_map(|package| Some(size(package).ok()?.len()))
+            .sum();
+        self.graph.retain(|id, _| wanted(id));
+        self.required.retain(|id, _| wanted(id));
+        self.previous.retain(|id, _| wanted(id));
+        self.previous_hashes.retain(|id, _| wanted(id));
+    }
+
+    /// The packages go to another computer that has these IDs and versions.
+    pub fn send_there(&mut self, known: &BTreeMap<String, String>) -> Result<()> {
+        let chosen = matches!(self.wish, channels::Wish::Exactly(_));
+        for Package { staged, .. } in &self.packages {
+            let Some(version) = known.get(&staged.id) else {
+                continue;
+            };
+            ensure!(
+                chosen || newer(&staged.version, version),
+                "{} {version} is installed there, and {} is not newer.",
+                staged.id,
+                staged.version
+            );
+            self.previous.insert(staged.id.clone(), version.clone());
+        }
+        self.there = known.clone();
+        Ok(())
     }
 
     /// How many packages the user asked for, without their requirements.
@@ -338,6 +381,15 @@ impl Plan {
             Ok(None)
         })?;
         Ok((plan, left))
+    }
+
+    /// A copy of a package in another folder, if it fits other systems too.
+    pub(crate) fn again(&self, id: &str, dir: &Path) -> Result<Option<(Staged, String)>> {
+        let mut packages = self.packages.iter();
+        let own = packages.find(|package| package.staged.id == id);
+        own.filter(|package| package.staged.fits_all())
+            .map(|package| Ok((package.staged.copy(dir)?, package.source.clone())))
+            .transpose()
     }
 
     /// Everything that is new: first what the user asked for.
@@ -592,6 +644,7 @@ impl Plan {
                 if !self.graph.contains_key(&id)
                     && !self.originals.contains_key(&self.path(&id))
                     && !self.session.contains(&id)
+                    && !self.there.contains_key(&id)
                     && built_in::version(&id).is_none()
                     && allowed.refusal(allowed::Candidate::any(&id)).is_none()
                 {
@@ -629,8 +682,8 @@ impl Plan {
             if let Some(current) = self.current(&id)? {
                 self.required.insert(id.clone(), current.version);
                 self.graph.insert(id.clone(), current.dependencies);
-            } else if built_in::version(&id).is_some() {
-                // The editor brings it along.
+            } else if built_in::version(&id).is_some() || self.there.contains_key(&id) {
+                // The editor brings it along, or the other computer has it.
                 return Ok(());
             } else {
                 ensure!(
@@ -745,6 +798,7 @@ impl Plan {
 mod tests {
     use super::*;
     mod allowed;
+    mod split;
     mod updates;
     use zip::{ZipWriter, write::SimpleFileOptions};
     fn stage(dir: &Path, name: &str, version: &str, deps: &[&str]) -> Result<Staged> {

@@ -9,6 +9,7 @@ use gpui_kit::component::text::{TextView, TextViewState};
 mod features;
 mod find;
 mod related;
+mod there;
 
 // Wrapped header controls and optional metadata move the buttons. Record
 // the visible label inside each clickable row for native pointer checks.
@@ -78,11 +79,12 @@ fn external_link(label: &'static str, url: String, cx: &gpui::App) -> Stateful<D
         .on_click(move |_, w, cx| sites::follow(&url, sites::From::Elsewhere, w, cx))
 }
 
-fn action(label: &'static str, cx: &gpui::App) -> Stateful<Div> {
-    let colors = theme::extension_button(cx, matches!(label, "Install" | "Update"));
+fn action(label: impl Into<SharedString>, cx: &gpui::App) -> Stateful<Div> {
+    let label = label.into();
+    let colors = theme::extension_button(cx, matches!(&*label, "Install" | "Update"));
     row()
-        .id(label)
-        .named(Role::Button, label)
+        .id(label.clone())
+        .named(Role::Button, label.clone())
         .h(px(25.))
         .px(px(14.))
         .rounded(px(2.))
@@ -123,6 +125,7 @@ impl Workbench {
             let mut actions = row().gap(px(8.)).flex_wrap();
             if self.gallery.installing.is_none() {
                 let id = listing.id.clone();
+                let other = self.other_side_action(&id, cx);
                 let scope = self.gallery.profile.scope();
                 let label = if self.explicitly_disabled(&id) {
                     "Enable"
@@ -155,12 +158,16 @@ impl Workbench {
                         move |app, _, w, cx| app.install_listing(listing.clone(), w, cx),
                     )));
                 }
+                actions = actions.children(other);
             }
             return actions
                 .child(action("Uninstall", cx).on_click(
                     cx.listener(move |app, _, w, cx| app.uninstall_vsix(path.clone(), w, cx)),
                 ))
                 .into_any_element();
+        }
+        if self.far_version(&listing.id).is_some() {
+            return self.far_extension_action(page, cx);
         }
         if self.is_bundled(&listing.id) && self.gallery.installing.is_none() {
             let id = listing.id.clone();
@@ -181,10 +188,11 @@ impl Workbench {
                 .into_any_element();
         }
         if self.is_loaded(&listing.id) || page.local {
-            let label = if self.is_loaded(&listing.id) {
-                "Loaded for this session"
-            } else if self.is_builtin(&listing.id) {
+            let far = self.local_info(&listing.id).and_then(|ext| ext.far);
+            let label = if self.is_builtin(&listing.id) || far.is_some_and(|far| far.builtin) {
                 "Built-in"
+            } else if self.is_loaded(&listing.id) {
+                "Loaded for this session"
             } else {
                 "Uninstalled"
             };
@@ -293,7 +301,7 @@ impl Workbench {
         }
         if !self.disable_extensions
             && self.gallery.installing.is_none()
-            && (self.is_installed(&item.id) || (!page.local && !self.is_loaded(&item.id)))
+            && (self.is_anywhere(&item.id) || (!page.local && !self.is_loaded(&item.id)))
         {
             let listing = item.clone();
             let local = page.local;
@@ -367,13 +375,16 @@ impl Workbench {
                     .child("Open VSX says that nobody maintains it any more."),
             );
         }
-        if self.is_installed(&item.id) {
+        if self.is_anywhere(&item.id) {
             controls = controls.child(
                 div()
                     .truncate()
                     .text_size(px(12.))
                     .text_color(rgb(colors.dim))
                     .child(self.short_reason(&item.id).unwrap_or_else(|| {
+                        if !self.is_installed(&item.id) {
+                            return format!("Installed on {}", self.far_place());
+                        }
                         if self.is_everywhere(&item.id) {
                             return "Installed for all profiles".into();
                         }

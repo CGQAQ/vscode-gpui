@@ -70,6 +70,16 @@ impl Workbench {
         ids.map(str::to_owned).collect()
     }
 
+    /// The same for those on the other computer.
+    pub(in crate::workbench) fn far_dependents(&self, id: &str) -> Vec<String> {
+        let all = self.extensions.iter().chain(&self.gallery.inactive);
+        let all: Vec<_> = all
+            .filter(|ext| self.far_version(&ext.id).is_some())
+            .collect();
+        let ids = dependents(&[id], &all).into_iter();
+        ids.map(str::to_owned).collect()
+    }
+
     /// Installed members of the pack that nothing else needs.
     pub(in crate::workbench) fn members_of(&self, id: &str) -> Vec<String> {
         let all = self.installed_info();

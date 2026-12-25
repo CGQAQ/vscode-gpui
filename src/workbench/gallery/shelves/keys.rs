@@ -270,7 +270,7 @@ impl Workbench {
         Shelf::OWN.into_iter().fold(menu, |menu, shelf| {
             let action = Box::new(ExtensionAction::view(manage::Step::ToggleView, shelf));
             let shown = !self.gallery.shelves.hidden(shelf);
-            menu.menu_with_check(shelf.title(), shown, action)
+            menu.menu_with_check(self.shelf_title(shelf), shown, action)
         })
     }
 
@@ -286,7 +286,7 @@ impl Workbench {
         let action = |step| Box::new(ExtensionAction::view(step, shelf));
         let mut menu = NativeMenu::new();
         if Shelf::OWN.contains(&shelf) {
-            let title = format!("Hide '{}'", shelf.title());
+            let title = format!("Hide '{}'", self.shelf_title(shelf));
             let stays = !self.can_hide_shelf(shelf);
             menu = menu.menu_with_disabled(title, stays, action(Step::ToggleView));
             menu = self.shelf_choices(menu.separator()).separator();

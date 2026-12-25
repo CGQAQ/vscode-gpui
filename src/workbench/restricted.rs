@@ -111,7 +111,7 @@ impl Workbench {
         let known = self.gallery.inactive.iter().chain(&self.gallery.builtins);
         let off = |ext: &&host::Extension| {
             !self.explicitly_disabled(&ext.id)
-                && (self.restricted_limits(&ext.id)).is_some_and(|it| it.off.is_some())
+                && (self.restricted_limits(&ext.id)).is_some_and(Limits::wait_for_trust)
         };
         known.filter(off).count()
     }

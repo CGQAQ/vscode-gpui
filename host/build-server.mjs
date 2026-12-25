@@ -24,6 +24,7 @@ const standIns = {
   '@vscode/deviceid': 'machine-id.mjs',
   '@vscode/spdlog': 'spdlog.mjs',
   '@vscode/windows-registry': 'machine-id.mjs',
+  yauzl: 'yauzl.mjs',
 };
 
 // The server looks for these files itself.

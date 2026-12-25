@@ -6,10 +6,12 @@ use crate::{
 use anyhow::{Context as _, Result, ensure};
 use installed::channels::Wish;
 use std::collections::BTreeSet;
+use there::{Aim, Own, Prepare, Sides};
 mod asked;
 mod profiles;
 mod rollback;
 pub(super) use rollback::RollbackMenu;
+pub(super) mod there;
 mod uninstall;
 mod versions;
 pub(super) use asked::Answer;
@@ -27,6 +29,8 @@ pub(super) struct Question {
     /// Shown first if an extension asks for this.
     pub reason: String,
     pub answer: Option<Answer>,
+    /// Counts if the folder is on another computer.
+    pub aim: Aim,
 }
 
 /// A version that the user chose, which may be older than the installed one.
@@ -36,6 +40,83 @@ pub(super) struct PendingInstall {
     plan: Plan,
     next: installed::profiles::Selection,
     _timeout: Task<()>,
+}
+
+/// Look for packages of the other computer, if they go there.
+fn on<T>(system: Option<&'static str>, run: impl FnOnce() -> T) -> T {
+    match system {
+        Some(system) => registry::on_system(system, run),
+        None => run(),
+    }
+}
+
+/// Ask for everything else that these packages need. Nothing comes back if the
+/// user stops.
+async fn complete(
+    mut plan: Plan,
+    system: Option<&'static str>,
+    cx: &mut gpui::AsyncWindowContext,
+) -> Result<Option<Plan>> {
+    let look = cx.background_spawn(async move {
+        let missing = plan.missing()?;
+        Ok::<_, anyhow::Error>((plan, missing))
+    });
+    let mut missing;
+    (plan, missing) = look.await?;
+    // An offline restore has already verified its closed set of
+    // installed requirements. It never offers registry downloads.
+    while plan.offline_trial().is_none() {
+        // Settle required dependencies first. The next offer may
+        // contain members of a pack we just downloaded.
+        let optional = missing.is_empty();
+        let (title, details, buttons): (_, _, &[&str]) = if optional {
+            match plan.optional_members() {
+                Ok(members) if members.is_empty() => break,
+                Ok(members) => {
+                    missing = members;
+                    (
+                        "Include optional extension pack members?",
+                        format!(
+                            "Only these additional IDs will be sent to Open VSX. Review their dependencies and the complete set before installation.\n\n{}",
+                            missing.join("\n")
+                        ),
+                        &["Cancel", "Skip Members", "Download for Review"],
+                    )
+                }
+                Err(error) => (
+                    "Continue without optional pack members?",
+                    format!("{error:#}"),
+                    &["Cancel", "Skip Members"],
+                ),
+            }
+        } else {
+            (
+                "Download required extensions from Open VSX?",
+                format!(
+                    "These extensions are required for this installation. Their IDs will be sent to Open VSX. Review the complete set before installation.\n\n{}",
+                    missing.join("\n")
+                ),
+                &["Cancel", "Download for Review"],
+            )
+        };
+        let prompt =
+            cx.update(|w, cx| w.ask(PromptLevel::Warning, title, Some(&details), buttons, cx))?;
+        match (optional, prompt.await) {
+            (true, Ok(1)) => break,
+            (false, Ok(1)) | (true, Ok(2)) if !missing.is_empty() => {}
+            _ => return Ok(None),
+        }
+        (plan, missing) = cx
+            .background_spawn(async move {
+                on(system, || {
+                    plan.download(&missing)?;
+                    let next = plan.missing()?;
+                    Ok::<_, anyhow::Error>((plan, next))
+                })
+            })
+            .await?;
+    }
+    Ok(Some(plan))
 }
 
 impl Workbench {
@@ -89,7 +170,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if (self.is_installed(&item.id) || self.is_loaded(&item.id)) && !self.can_update(&item) {
+        if (self.is_anywhere(&item.id) || self.is_loaded(&item.id)) && !self.can_update(&item) {
             return;
         }
         // Another version comes if this one isn't allowed.
@@ -114,7 +195,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.gallery.installing.is_some() || !self.is_installed(&id) {
+        if self.gallery.installing.is_some() || !self.is_anywhere(&id) {
             return;
         }
         let query = format!("@id:{id}");
@@ -126,7 +207,7 @@ impl Workbench {
             let _ = this.update_here(cx, |app, w, cx| {
                 app.gallery.installing = None;
                 cx.notify();
-                if !app.previewing(&id, true) || !app.is_installed(&id) {
+                if !app.previewing(&id, true) || !app.is_anywhere(&id) {
                     return;
                 }
                 match result {
@@ -154,14 +235,14 @@ impl Workbench {
         label: String,
         selection: Selection,
         wish: Wish,
-        stage: impl FnOnce(&Path) -> anyhow::Result<(installed::Staged, String)> + Send + 'static,
+        stage: impl Fn(&Path) -> anyhow::Result<(installed::Staged, String)> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let question = Question::default();
         self.install_as(label, question, wish, window, cx, move |dir| {
             let (package, source) = stage(dir)?;
-            Ok(Some((package, source, selection)))
+            Ok(Some((package, source, selection.clone())))
         });
     }
 
@@ -173,9 +254,7 @@ impl Workbench {
         wish: Wish,
         window: &mut Window,
         cx: &mut Context<Self>,
-        stage: impl FnOnce(&Path) -> Result<Option<(installed::Staged, String, Selection)>>
-        + Send
-        + 'static,
+        stage: impl Fn(&Path) -> Result<Option<(installed::Staged, String, Selection)>> + Send + 'static,
     ) {
         self.prepare_install(
             label,
@@ -184,6 +263,8 @@ impl Workbench {
                 let Some((package, source, selection)) = stage(dir)? else {
                     return Ok(None);
                 };
+                // The choice was about a package on this computer.
+                let selection = selection.filter(|(target, _)| target.is_in(dir));
                 let mut plan = Plan::new(dir, paths, session, package, source, selection)?;
                 plan.wish = wish;
                 Ok(Some(plan))
@@ -241,6 +322,7 @@ impl Workbench {
         let question = Question {
             ask: Some(("Check for extension updates?", detail)),
             nothing: "No newer compatible versions found on Open VSX.".to_owned(),
+            aim: Aim::Here,
             ..Default::default()
         };
         self.prepare_install(
@@ -327,9 +409,7 @@ impl Workbench {
         &mut self,
         label: String,
         question: Question,
-        prepare: impl FnOnce(&Path, &[PathBuf], BTreeSet<String>) -> Result<Option<Plan>>
-        + Send
-        + 'static,
+        prepare: impl Prepare,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -352,7 +432,7 @@ impl Workbench {
         if !self.can_restart_host(cx) {
             return;
         }
-        let what = match self.is_installed(&label) {
+        let what = match self.is_anywhere(&label) {
             true => "Updating",
             false => "Installing",
         };
@@ -361,6 +441,7 @@ impl Workbench {
             false => format!("{what} extension {label} started."),
         };
         self.speak(&text, cx);
+        let way = self.way(&label, question.aim);
         self.gallery.installing = Some(label);
         cx.notify();
         let project = self.workspace.project.clone();
@@ -376,6 +457,7 @@ impl Workbench {
             nothing,
             reason,
             mut answer,
+            ..
         } = question;
         let prompt = ask.map(|(title, detail)| {
             window.ask(
@@ -387,19 +469,22 @@ impl Workbench {
             )
         });
         cx.spawn_in(window, async move |this, cx| {
-            let result: Result<Option<Plan>> = async {
+            let result: Result<Option<Sides>> = async {
                 if let Some(prompt) = prompt && !matches!(prompt.await, Ok(1)) {
                     return Ok(None);
                 }
+                let far_way = way.clone();
                 let scan = cx.background_spawn(async move {
                     let dir = profile.checked_dir(&project.profile()?)?;
-                    let Some(mut plan) = prepare(&dir, &paths, session)? else {
-                        return Ok::<_, anyhow::Error>(None);
+                    let own = Own { dir, paths, session };
+                    let sides = match far_way {
+                        Some(way) => way.prepare(&own, &prepare)?,
+                        None => Sides { far: None, near: own.plan(&prepare)? },
                     };
-                    let missing = plan.missing()?;
-                    Ok(Some((plan, missing)))
+                    Ok::<_, anyhow::Error>((sides, own))
                 });
-                let Some((mut plan, mut missing)) = scan.await? else {
+                let (Sides { mut far, mut near }, own) = scan.await?;
+                if far.is_none() && near.is_none() {
                     if let Some(answer) = answer.take() {
                         answer.fail(&*nothing);
                     }
@@ -408,54 +493,34 @@ impl Workbench {
                         app.message("info", nothing, cx);
                     });
                     return Ok(None);
-                };
-                // An offline restore has already verified its closed set of
-                // installed requirements. It never offers registry downloads.
-                while plan.offline_trial().is_none() {
-                    // Settle required dependencies first. The next offer may
-                    // contain members of a pack we just downloaded.
-                    let optional = missing.is_empty();
-                    let (title, details, buttons): (_, _, &[&str]) = if optional {
-                        match plan.optional_members() {
-                            Ok(members) if members.is_empty() => break,
-                            Ok(members) => {
-                                missing = members;
-                                (
-                                    "Include optional extension pack members?",
-                                    format!("Only these additional IDs will be sent to Open VSX. Review their dependencies and the complete set before installation.\n\n{}", missing.join("\n")),
-                                    &["Cancel", "Skip Members", "Download for Review"],
-                                )
-                            }
-                            Err(error) => (
-                                "Continue without optional pack members?",
-                                format!("{error:#}"),
-                                &["Cancel", "Skip Members"],
-                            ),
-                        }
-                    } else {
-                        (
-                            "Download required extensions from Open VSX?",
-                            format!("These extensions are required for this installation. Their IDs will be sent to Open VSX. Review the complete set before installation.\n\n{}", missing.join("\n")),
-                            &["Cancel", "Download for Review"],
-                        )
+                }
+                if let (Some(mut load), Some(way)) = (far.take(), way.clone()) {
+                    let Some(plan) = complete(load.plan, Some(load.system), cx).await? else {
+                        return Ok(None);
                     };
-                    let prompt = cx.update(|w, cx| {
-                        w.ask(PromptLevel::Warning, title, Some(&details), buttons, cx)
-                    })?;
-                    match (optional, prompt.await) {
-                        (true, Ok(1)) => break,
-                        (false, Ok(1)) | (true, Ok(2)) if !missing.is_empty() => {}
-                        _ => return Ok(None),
-                    }
-                    (plan, missing) = cx
+                    load.plan = plan;
+                    (load, near) = cx
                         .background_spawn(async move {
-                            plan.download(&missing)?;
-                            let next = plan.missing()?;
-                            Ok::<_, anyhow::Error>((plan, next))
+                            let near = way.share(&load, near, &own)?;
+                            Ok::<_, anyhow::Error>((load, near))
                         })
                         .await?;
+                    far = Some(load);
                 }
-                let (trust, new) = gallery::trust::review(&plan.publishers());
+                if let Some(plan) = near.take() {
+                    let Some(plan) = complete(plan, None, cx).await? else {
+                        return Ok(None);
+                    };
+                    near = Some(plan);
+                }
+                let far_plan = far.as_ref().map(|load| &load.plan);
+                let place = way.as_ref().filter(|_| far.is_some()).map(|way| &*way.place);
+                let plan = far_plan.or(near.as_ref()).context("Nothing to install")?;
+                let mut publishers = plan.publishers();
+                if let Some(near) = near.as_ref().filter(|_| far.is_some()) {
+                    publishers.append(&mut near.publishers());
+                }
+                let (trust, new) = gallery::trust::review(&publishers);
                 let root = plan.root();
                 let (title, verb) = if plan.offline_trial().is_some() {
                     let version = plan.previous().context("Missing installed version")?;
@@ -470,7 +535,9 @@ impl Workbench {
                     (format!("{trust} {count} extensions?"), "Install All")
                 } else if plan.update_count() > 1 {
                     let count = plan.update_count();
-                    let title = if named {
+                    let title = if let Some(place) = place {
+                        format!("Update {count} extensions on {place}?")
+                    } else if named {
                         format!("Update {count} extensions in {scope}?")
                     } else {
                         format!("Update {count} workspace extensions?")
@@ -487,13 +554,27 @@ impl Workbench {
                     (format!("{trust} {} {}?", root.id, root.version), "Install")
                 };
                 let destination = if named { "Profile" } else { "Workspace" };
-                let action = format!("{verb} for {destination}");
-                let details = format!(
-                    "{reason}{new}Changes apply to {scope}.\n\n{}\n\nEnabled packages can run as your user whenever you reopen {workspace}. \
-                     Continue only if you trust all publishers and this folder. \
-                     The extension host will restart and close its panels and terminals.",
-                    plan.summary()
-                );
+                let (action, details) = match place {
+                    Some(place) => {
+                        let near = near.as_ref().map(|near| {
+                            format!("Also on this computer, for {scope}:\n{}\n\n", near.summary())
+                        });
+                        let details = format!(
+                            "{reason}{new}On {place}:\n{}\n\n{}Every window with a folder of that computer has them, and there they can run as your user. \
+                             Continue only if you trust all publishers. \
+                             The extension host will restart and close its panels.",
+                            plan.summary(),
+                            near.unwrap_or_default()
+                        );
+                        (format!("{verb} on {place}"), details)
+                    }
+                    None => (format!("{verb} for {destination}"), format!(
+                        "{reason}{new}Changes apply to {scope}.\n\n{}\n\nEnabled packages can run as your user whenever you reopen {workspace}. \
+                         Continue only if you trust all publishers and this folder. \
+                         The extension host will restart and close its panels and terminals.",
+                        plan.summary()
+                    )),
+                };
                 let prompt = cx.update(|w, cx| {
                     w.ask(
                         PromptLevel::Warning,
@@ -503,9 +584,24 @@ impl Workbench {
                         cx,
                     )
                 })?;
-                Ok(matches!(prompt.await, Ok(1)).then_some(plan))
+                Ok(matches!(prompt.await, Ok(1)).then_some(Sides { far, near }))
             }
             .await;
+            // The packages over there come first, so that one restart is enough.
+            let (result, sent) = match (result, way) {
+                (Ok(Some(Sides { far: Some(load), near })), Some(way)) => {
+                    let _ = this.update(cx, |app, _| {
+                        app.trust_publishers(load.plan.publishers());
+                        app.begin_change_there();
+                    });
+                    let sent = cx.background_spawn(async move {
+                        let sent = way.send(&load);
+                        (load, sent)
+                    });
+                    (Ok(near), Some(sent.await))
+                }
+                (result, _) => (result.map(|sides| sides.and_then(|sides| sides.near)), None),
+            };
             let _ = this.update_here(cx, |app, w, cx| {
                 app.gallery.installing = None;
                 cx.notify();
@@ -516,12 +612,17 @@ impl Workbench {
                         }
                         app.message("error", format!("Install failed. {e:#}"), cx)
                     }
-                    Ok(None) => {}
-                    Ok(Some(_)) if session_paths != app.extension_paths => {
-                        app.message("warn", "Loaded extensions changed. Try again.", cx)
-                    }
-                    Ok(Some(plan)) => {
-                        app.trust_publishers(plan.publishers());
+                    Ok(near) => {
+                        if let Some(plan) = &near {
+                            app.trust_publishers(plan.publishers());
+                        }
+                        if let Some((load, sent)) = sent {
+                            return app.sent_there(&load, sent, near, w, cx);
+                        }
+                        let Some(plan) = near else { return };
+                        if session_paths != app.extension_paths {
+                            return app.message("warn", "Loaded extensions changed. Try again.", cx);
+                        }
                         if let Err(e) = app.test_install(plan, w, cx) {
                             app.message("error", format!("Install failed. {e:#}"), cx);
                         }

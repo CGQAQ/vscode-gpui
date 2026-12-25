@@ -7,6 +7,22 @@ const list = value => Array.isArray(value) ? value : value === undefined ? [] : 
 const needs = ({ description }) => list(description.extensionDependencies).filter(id => typeof id === 'string').map(id => id.toLowerCase());
 const runs = ({ main, browser }) => !!(main || browser);
 
+// What an extension without code adds to the window can still belong to the
+// other side. Everything else, such as a theme, belongs here.
+const onlyThere = ['debuggers', 'jsonValidation', 'jsonValidationRegistry', 'terminal', 'terminalQuickFixes'];
+const some = value => Array.isArray(value) && value.length > 0;
+
+/** Where a new extension belongs, `here` or `there`. `wish` is what the user has set for it. */
+export function sideOf(manifest, wish) {
+  const named = list(wish ?? manifest.extensionKind);
+  if (named.length || runs(manifest)) return extensionKinds({ ...manifest, extensionKind: named })[0] === 'ui' ? 'here' : 'there';
+  if (some(manifest.extensionPack) || some(manifest.extensionDependencies)) return 'there';
+  return onlyThere.some(name => Object.hasOwn(manifest.contributes ?? {}, name)) ? 'there' : 'here';
+}
+
+/** Both sides need the texts of a language. */
+export const isBoth = manifest => some(manifest.contributes?.localizations);
+
 /** Whether an extension says that it knows such computers. One can lie behind another, as in `box+a@ssh+b`. */
 function reaches({ activationEvents }, authority) {
   return Array.isArray(activationEvents) && authority.split(/@|%40/).some(part =>

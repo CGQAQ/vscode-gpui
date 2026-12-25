@@ -262,6 +262,11 @@ impl Workbench {
         self.installed_package(id).is_some()
     }
 
+    /// Here or on the computer that has the folder.
+    pub(super) fn is_anywhere(&self, id: &str) -> bool {
+        self.is_installed(id) || self.far_version(id).is_some()
+    }
+
     pub(super) fn installed_package(&self, id: &str) -> Option<&PathBuf> {
         self.installed.iter().find(|path| {
             path.file_stem()
@@ -317,11 +322,14 @@ impl Workbench {
     }
 
     pub(super) fn can_update(&self, listing: &Listing) -> bool {
-        self.is_installed(&listing.id)
-            && listing.version_refusal().is_none()
-            && self
+        let newer = |version: &str| crate::installed::plan::newer(&listing.version, version);
+        let is_older = match self.is_installed(&listing.id) {
+            true => self
                 .local_info(&listing.id)
-                .is_none_or(|ext| crate::installed::plan::newer(&listing.version, &ext.version))
+                .is_none_or(|ext| newer(&ext.version)),
+            false => self.far_version(&listing.id).is_some_and(newer),
+        };
+        is_older && listing.version_refusal().is_none()
     }
 
     pub(super) fn is_loaded(&self, id: &str) -> bool {

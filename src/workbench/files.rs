@@ -1387,7 +1387,13 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(kind, "load" | "vsix" | "install") && !self.require_trust(cx) {
+        // A window for another computer asks about each extension instead.
+        let needs_trust = match kind {
+            "load" => true,
+            "vsix" | "install" => self.authority().is_none(),
+            _ => false,
+        };
+        if needs_trust && !self.require_trust(cx) {
             return;
         }
         if self.disable_extensions && matches!(kind, "load" | "vsix" | "install") {

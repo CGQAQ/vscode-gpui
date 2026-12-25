@@ -26,6 +26,9 @@ pub(in crate::workbench) enum Step {
     Toggle,
     Versions,
     Uninstall,
+    /// These are about the computer that has the folder.
+    OtherSide,
+    UninstallThere,
     Copy(&'static str),
     /// A command about versions and updates.
     Version(&'static str),
@@ -238,7 +241,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match self.listing(id).cloned() {
-            Some(item) if !self.is_installed(id) => self.preview_listing(item, w, cx),
+            Some(item) if !self.is_anywhere(id) => self.preview_listing(item, w, cx),
             _ => self.preview_local(id, w, cx),
         }
         if let Some(Tab::Extension(page)) = self.tabs.get(self.active) {
@@ -345,7 +348,22 @@ impl Workbench {
                     },
                     busy,
                     action(Step::Uninstall),
-                )
+                );
+            if let Some((title, _)) = self.other_side(id) {
+                menu = menu.menu_with_disabled(title, busy, action(Step::OtherSide));
+            }
+            if self.far_version(id).is_some() {
+                let title = format!("Uninstall from {}", self.far_place());
+                menu = menu.menu_with_disabled(title, busy, action(Step::UninstallThere));
+            }
+            menu = menu.separator();
+        } else if self.far_version(id).is_some() {
+            if let Some((title, _)) = self.other_side(id) {
+                menu = menu.menu_with_disabled(title, busy, action(Step::OtherSide));
+            }
+            menu = menu
+                .menu_with_disabled("Install Specific Version…", busy, action(Step::Versions))
+                .menu_with_disabled("Uninstall", busy, action(Step::UninstallThere))
                 .separator();
         } else if self.is_bundled(id) {
             let toggle = match self.explicitly_disabled(id) {
@@ -473,6 +491,12 @@ impl Workbench {
                     self.uninstall_vsix(path, w, cx);
                 }
             }
+            Step::OtherSide => {
+                if let Some((_, aim)) = self.other_side(id) {
+                    self.install_on(id, aim, w, cx);
+                }
+            }
+            Step::UninstallThere => self.uninstall_there(id, None, w, cx),
             Step::Copy(what) => {
                 self.copy_extension(what, id, cx);
             }

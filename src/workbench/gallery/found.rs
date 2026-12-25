@@ -33,7 +33,7 @@ impl Workbench {
             return;
         }
         for shelf in self.extension_shelves() {
-            if let Some(text) = sentence(self.shelf_ids(shelf).len(), shelf.title()) {
+            if let Some(text) = sentence(self.shelf_ids(shelf).len(), &self.shelf_title(shelf)) {
                 self.announce(phrase(&text).into_owned(), cx);
             }
         }

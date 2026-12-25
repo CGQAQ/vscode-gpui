@@ -60,6 +60,23 @@ impl Choice {
     }
 
     pub fn download(&self, item: &Listing, dir: &Path) -> Result<(installed::Staged, String)> {
+        // The user can have chosen it from the list for another computer.
+        let own = self.target == platform() || (self.target == "universal" && is_own_system());
+        if !own {
+            let found = exact(&item.id, &self.version)?.with_context(|| {
+                format!(
+                    "Open VSX has no {} {} for {}",
+                    item.id,
+                    self.version,
+                    platform()
+                )
+            })?;
+            return found.download_own(item, dir);
+        }
+        self.download_own(item, dir)
+    }
+
+    fn download_own(&self, item: &Listing, dir: &Path) -> Result<(installed::Staged, String)> {
         let release = self.resolve(item, |url| http::bytes(url, METADATA_LIMIT))?;
         download_release(item, dir, release)
     }

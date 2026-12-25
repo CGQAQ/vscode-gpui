@@ -5,6 +5,15 @@ use registry::{Listing, versions::Catalog};
 struct Versions {
     target: VersionTarget,
     catalog: Catalog,
+    /// The version on the other computer, and which packages it can use.
+    far: Option<String>,
+    system: Option<&'static str>,
+}
+
+impl Versions {
+    fn current(&self) -> Option<&str> {
+        self.far.as_deref().or(self.target.current())
+    }
 }
 
 pub(in crate::workbench) struct VersionMenu {
@@ -33,7 +42,7 @@ impl VersionMenu {
         };
         for (i, choice) in versions.catalog.items.iter().enumerate() {
             let version = choice.version.to_string();
-            let action = match versions.target.current() {
+            let action = match versions.current() {
                 Some(current) if newer(current, &version) => "Downgrade",
                 Some(_) => "Update",
                 None => "Install",
@@ -142,7 +151,12 @@ impl Workbench {
         let project = self.workspace.project.clone();
         let profile = self.gallery.profile.clone();
         let installed = self.installed_package(&id).cloned();
-        let current = self.local_info(&id).map(|e| e.version.clone());
+        let far = self.far_version(&id).filter(|_| installed.is_none());
+        let far = far.map(str::to_owned);
+        let near = (self.local_info(&id)).filter(|_| far.is_none());
+        let near = near.map(|ext| ext.version.clone());
+        let current = far.clone().or(near.clone());
+        let way = self.way(&id, there::Aim::Usual).filter(|_| !saves);
         let prefix = match saves {
             true => format!("Download a Version of {id}"),
             false => format!("Install Another Version of {id}"),
@@ -154,26 +168,30 @@ impl Workbench {
         let fetch = cx.background_spawn(async move {
             let mut versions = match previous {
                 Some(versions) => versions,
-                None => Versions {
-                    catalog: Catalog::new(),
-                    target: VersionTarget::capture(
-                        &profile.checked_dir(&project.profile()?)?,
-                        &id,
-                        installed.as_deref(),
-                    )?,
-                },
+                None => {
+                    let system = way.and_then(|way| way.system());
+                    Versions {
+                        target: VersionTarget::capture(
+                            &profile.checked_dir(&project.profile()?)?,
+                            &id,
+                            installed.as_deref(),
+                        )?,
+                        catalog: on(system, Catalog::new),
+                        far,
+                        system,
+                    }
+                }
             };
             ensure!(
-                current
-                    .as_ref()
+                (near.as_ref())
                     .is_none_or(|version| versions.target.current() == Some(version.as_str())),
                 "Installed extension changed. Reopen this workspace."
             );
-            versions.catalog.load(&id)?;
-            if let Some(old) = versions.target.current().filter(|_| !saves) {
+            on(versions.system, || versions.catalog.load(&id))?;
+            if let Some(old) = versions.current().filter(|_| !saves).map(str::to_owned) {
                 versions.catalog.items.retain(|choice| {
                     let version = choice.version.to_string();
-                    newer(old, &version) || newer(&version, old)
+                    newer(&old, &version) || newer(&version, &old)
                 });
             }
             ensure!(

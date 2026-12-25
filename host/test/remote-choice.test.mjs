@@ -1,7 +1,7 @@
 // On which side extensions run while the folder is on another computer.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { choose } from '../src/remote/choice.mjs';
+import { choose, isBoth, sideOf } from '../src/remote/choice.mjs';
 
 const item = (id, more, far = false) => {
   const [publisher, name] = id.split('.');
@@ -59,4 +59,16 @@ test('the others wait until the user trusts the folder', () => {
 test('an extension can need one of the other side', () => {
   assert.deepEqual(sides([item('a.face', { ...ui, extensionDependencies: ['a.server'] }), far('a.server'), far('a.lost', { extensionDependencies: ['a.gone'] })]),
     { 'a.face': 'here', 'a.server': 'there', 'a.lost': 'dependency a.gone' });
+});
+
+test('a new extension goes to the side where it belongs', () => {
+  const contributes = name => ({ contributes: { [name]: [{}] } });
+  for (const manifest of [{}, contributes('themes'), { main: 'x', extensionKind: ['ui', 'workspace'] }, { extensionKind: 'ui', extensionPack: ['a.b'] }])
+    assert.equal(sideOf(manifest), 'here', JSON.stringify(manifest));
+  for (const manifest of [{ main: 'x' }, { browser: 'x' }, contributes('debuggers'), contributes('jsonValidation'), { extensionPack: ['a.b'] }, { extensionDependencies: ['a.b'] },
+    { extensionKind: ['workspace', 'ui'] }]) assert.equal(sideOf(manifest), 'there', JSON.stringify(manifest));
+  // The user knows better.
+  assert.equal(sideOf({ main: 'x' }, ['ui']), 'here');
+  assert.equal(sideOf({ main: 'x', extensionKind: ['ui'] }, 'workspace'), 'there');
+  assert.ok(isBoth(contributes('localizations')) && !isBoth({}));
 });

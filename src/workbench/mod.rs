@@ -4925,6 +4925,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.views.extensions.remote.installed.focus",
+        "Extensions: Focus on Remote - Installed View",
+        "",
+    ),
+    (
         "workbench.views.extensions.popular.focus",
         "Extensions: Focus on Popular View",
         "",

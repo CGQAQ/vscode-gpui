@@ -337,6 +337,12 @@ impl Link {
         if more.is_null() {
             more = json!({});
         }
+        // These say which question it is, so they would hide such a field.
+        debug_assert!(
+            ["type", "id", "path", "bytes"]
+                .iter()
+                .all(|name| more.get(name).is_none())
+        );
         let Some(id) = self.put(Asked::Answer(tell)) else {
             return answer;
         };

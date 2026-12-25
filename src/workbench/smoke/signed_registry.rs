@@ -93,10 +93,12 @@ pub(in crate::workbench) fn answer(
             let found = found.find(|entry| which == "latest" || entry.version == which);
             serde_json::to_vec(&found.unwrap().entry(publisher, name)).unwrap()
         }
-        [_, "api", publisher, name, "universal", version] => {
+        [_, "api", publisher, name, target, version] => {
             let known = releases(publisher, name);
             let found = known.iter().find(|entry| entry.version == version);
-            serde_json::to_vec(&found.unwrap().entry(publisher, name)).unwrap()
+            let mut entry = found.unwrap().entry(publisher, name);
+            entry["targetPlatform"] = json!(target);
+            serde_json::to_vec(&entry).unwrap()
         }
         _ => panic!("Unexpected registry request {url}"),
     }

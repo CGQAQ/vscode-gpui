@@ -8,6 +8,7 @@ use crate::{
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, io::ErrorKind};
 
 /// The API that both sides have to share.
 const API: &str = "1.150";
@@ -15,6 +16,10 @@ const API: &str = "1.150";
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 struct Item {
     root: PathBuf,
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    version: String,
     #[serde(flatten)]
     copied: Copied,
 }
@@ -52,6 +57,19 @@ pub(in crate::workbench) struct Extensions {
     /// connection. The server ends with it, if an extension runs that too.
     restarted: bool,
     question: Option<Task<()>>,
+    /// Extensions come or go over there now. A restart could end the
+    /// connection in between.
+    changes: bool,
+    /// Packages for this computer that wait until those over there are known.
+    next: Option<installed::plan::Plan>,
+}
+
+/// Whether something can be installed over there now.
+#[derive(Clone)]
+pub(in crate::workbench) enum Door {
+    Open(Arc<Link>),
+    /// Why not.
+    Closed(String),
 }
 
 #[derive(Deserialize)]
@@ -93,6 +111,8 @@ impl Workbench {
             let list = self.far_list();
             paths.extend(list.extensions.iter().map(|item| item.root.clone()));
             self.distant.extensions.started = Some((list, self.distant.trusted));
+            // A second start can come before the end of the connection is known.
+            self.distant.extensions.restarted |= self.distant.reach() == Reach::Here;
         }
         first
     }
@@ -115,6 +135,75 @@ impl Workbench {
         })
     }
 
+    pub(in crate::workbench) fn far_door(&self) -> Door {
+        let place = remote::place(self.authority().unwrap_or_default());
+        let server = self.distant.extensions.server.as_ref();
+        match (&self.distant.link, server) {
+            (Some(link), Some(server)) if self.distant.reach() == Reach::Here => {
+                match server.version {
+                    Some(_) => Door::Open(link.clone()),
+                    None => Door::Closed(format!("Extensions can't run on {place}.")),
+                }
+            }
+            _ => Door::Closed(format!("This window isn't connected to {place}.")),
+        }
+    }
+
+    /// What the user has installed over there. The server brings more.
+    fn far_items(&self) -> impl Iterator<Item = &Item> {
+        let server = self.distant.extensions.server.iter();
+        let items = server.flat_map(|server| &server.extensions);
+        items.filter(|item| !item.copied.builtin)
+    }
+
+    pub(in crate::workbench) fn far_versions(&self) -> BTreeMap<String, String> {
+        self.far_items()
+            .map(|item| (item.id.to_ascii_lowercase(), item.version.clone()))
+            .collect()
+    }
+
+    pub(in crate::workbench) fn far_version(&self, id: &str) -> Option<&str> {
+        let mut items = self.far_items();
+        let item = items.find(|item| item.id.eq_ignore_ascii_case(id))?;
+        Some(&item.version)
+    }
+
+    /// The copies of the extensions over there.
+    pub(in crate::workbench) fn far_roots(&self) -> impl Iterator<Item = &PathBuf> {
+        let server = self.distant.extensions.server.iter();
+        let items = server.flat_map(|server| &server.extensions);
+        items.map(|item| &item.root)
+    }
+
+    /// The window installs or removes something over there from now on.
+    pub(in crate::workbench) fn begin_change_there(&mut self) {
+        self.distant.extensions.changes = true;
+    }
+
+    /// Something has changed over there. After that, `next` goes on here.
+    pub(in crate::workbench) fn look_there_again(
+        &mut self,
+        next: Option<installed::plan::Plan>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.distant.extensions.next = next;
+        self.distant.extensions.changes = false;
+        self.distant.extensions.asked = false;
+        self.ask_for_extensions(w, cx);
+    }
+
+    /// One start is enough for new extensions of both sides.
+    fn start_next(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(plan) = self.distant.extensions.next.take() else {
+            return self.settle_extensions(w, cx);
+        };
+        if let Err(error) = self.test_install(plan, w, cx) {
+            self.message("error", format!("Install failed. {error:#}"), cx);
+            self.settle_extensions(w, cx);
+        }
+    }
+
     /// Ask the server for its extensions, once for each connection.
     pub(super) fn ask_for_extensions(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let (Some(link), Ok(cache)) = (&self.distant.link, cache()) else {
@@ -133,6 +222,10 @@ impl Workbench {
             let Ok(answer) = answer.recv().await else {
                 return;
             };
+            // The next connection brings the answer.
+            if matches!(&answer, Err(error) if error.kind() == ErrorKind::NotConnected) {
+                return;
+            }
             let _ = this.update_here(cx, |app, w, cx| {
                 let answer = answer.map_err(anyhow::Error::from);
                 let answer = answer.and_then(|answer| Ok(serde_json::from_value(answer.value)?));
@@ -142,7 +235,7 @@ impl Workbench {
                         let text = format!("Could not list the extensions over there. {error:#}");
                         app.message("warn", text, cx);
                         app.distant.extensions.server = Some(List::default());
-                        app.settle_extensions(w, cx);
+                        app.start_next(w, cx);
                     }
                 }
             });
@@ -157,7 +250,7 @@ impl Workbench {
             self.message("warn", format!("Extensions can't run on {place}. Its server is {version}, and this app needs one for {API}."), cx);
         }
         self.distant.extensions.server = Some(list.unwrap_or_default());
-        self.settle_extensions(w, cx);
+        self.start_next(w, cx);
     }
 
     /// Run what the window should have now: after the server has answered, and
@@ -167,7 +260,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.trust.prompting || self.distant.asks_for_trust {
+        if self.trust.prompting || self.distant.asks_for_trust || self.distant.extensions.changes {
             return;
         }
         // The answer is on its way, and one more start is enough.
@@ -179,7 +272,6 @@ impl Workbench {
             self.tell_about_server();
         } else {
             // It hears of the server as soon as it runs.
-            self.distant.extensions.restarted = self.distant.reach() == Reach::Here;
             self.start_host(w, cx);
         }
     }
@@ -195,6 +287,12 @@ impl Workbench {
     /// another one, and only the next failure is one for the user.
     pub(super) fn has_cut(&mut self) -> bool {
         std::mem::take(&mut self.distant.extensions.restarted)
+    }
+
+    /// Connected, and not about to lose the connection by a restart.
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn is_settled(&self) -> bool {
+        !self.distant.extensions.restarted && self.distant.reach() == Reach::Here
     }
 
     /// The extension host over there has ended together with the connection.

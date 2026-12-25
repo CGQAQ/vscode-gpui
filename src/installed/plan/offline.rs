@@ -32,6 +32,7 @@ impl Origin {
     }
 }
 
+#[derive(Clone)]
 struct Choice {
     entry: Record,
     stamp: Stamp,
@@ -125,7 +126,7 @@ impl Catalog {
     }
 
     pub fn plan(
-        self,
+        &self,
         index: usize,
         dir: &Path,
         paths: &[PathBuf],
@@ -135,11 +136,7 @@ impl Catalog {
             self.dir == dir && self.live == profiles::Snapshot::capture(dir)?,
             "Installed extensions or enablement changed. Select the cached version again."
         );
-        let choice = self
-            .choices
-            .into_iter()
-            .nth(index)
-            .context("No cached version selected")?;
+        let choice = (self.choices.get(index)).context("No cached version selected")?;
         let mut file = NamedTempFile::new_in(dir)?;
         choice.verify(dir, &mut file)?;
         let entry = &choice.entry;
@@ -158,7 +155,7 @@ impl Catalog {
             session,
             staged,
             entry.origin.description().to_owned(),
-            Some((self.target, entry.version.clone())),
+            Some((self.target.clone(), entry.version.clone())),
         )?;
         ensure!(
             plan.packages[0].hash == entry.hash,
@@ -189,8 +186,8 @@ impl Catalog {
             },
         );
         plan.offline = Some(Guard {
-            choice,
-            live: self.live,
+            choice: choice.clone(),
+            live: self.live.clone(),
             trial,
         });
         plan.check()?;

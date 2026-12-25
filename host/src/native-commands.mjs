@@ -311,6 +311,7 @@ export const nativeCommands = new Set([
   'workbench.extensions.action.showRecommendedExtension', 'workbench.extensions.action.installRecommendedExtension',
   'workbench.extensions.action.showRecommendedKeymapExtensions',
   'workbench.views.extensions.installed.focus', 'workbench.views.extensions.installed.toggleVisibility',
+  'workbench.views.extensions.remote.installed.focus',
   'workbench.views.extensions.popular.focus', 'workbench.views.extensions.popular.toggleVisibility',
   'extensions.recommendedList.focus', 'extensions.recommendedList.toggleVisibility',
   'workbench.views.extensions.enabled.focus', 'workbench.views.extensions.enabled.toggleVisibility',

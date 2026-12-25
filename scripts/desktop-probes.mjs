@@ -468,6 +468,8 @@ export const probes = [
     'Verified the messages about a lost connection, a try before its time, another one after it was lost for good, the text in the editor, the menu in the status bar, and the dialogs for files over there.'],
   ['editor', 'REMOTE_EXTENSIONS', 'smoke/remote_extensions.rs',
     'Verified an extension on another computer that waits for trust, runs there with commands and a status bar item, moves an open file, and ends when trust ends.'],
+  ['editor', 'REMOTE_INSTALLS', 'smoke/remote_installs.rs',
+    'Verified extensions that are installed where they run, on both computers and from a file, their two lists, an update on their page, and removing one that another needs.'],
   ['editor', 'REMOTE_FOLDER', 'smoke/remote_folder.rs',
     'Verified a folder of another computer: its files in Explorer, editors that read and write there, conflicts, new, renamed and deleted files, and a refusal from everything that would use this computer.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',

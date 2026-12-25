@@ -39,7 +39,13 @@ An extension runs where the folder is if it's installed there, and on your compu
 
 `workspace` means the other computer and `ui` means yours. The Extensions view says why an extension is off, for example because it isn't installed where the folder is.
 
-Code GPUI can't install extensions on the other computer yet. The server there can do it: `code-server --install-extension publisher.name`, with the name that the server's program has.
+The Extensions view has two lists in such a window, one for each computer. **Install** puts an extension where it runs, and what it needs goes along. The question before that names the computer. Language packs go to both.
+
+If an extension is missing on one side, its row and its page have a button for that: **Install in** with the name of the computer, or **Install Locally**. **Uninstall** in the list of the other computer removes it there, also for other windows with folders of that computer.
+
+You can install an extension there before you trust the folder. It stays off until you do.
+
+Extensions on the other computer don't update by themselves. Use **Update** on their page.
 
 This needs a server with the same version of VS Code that Code GPUI follows, 1.150. With another server you can still edit files, and a message says that extensions can't run there.
 
@@ -72,5 +78,5 @@ These parts say in the window that they don't work there yet:
 - Sound, videos, PDF files and other files that are no text
 - Workspaces with several folders
 - Local history
-- Installing extensions on the other computer
+- Automatic updates of extensions on the other computer, and turning them off one by one
 - Language models for extensions that run on the other computer

@@ -78,6 +78,9 @@ impl Workbench {
         } else if self.is_installed(id) {
             let scope = self.extension_scope(id);
             card.facts.push((None, format!("Installed for {scope}")));
+        } else if self.far_version(id).is_some() {
+            let place = self.far_place();
+            card.facts.push((None, format!("Installed on {place}")));
         } else if self.is_loaded(id) {
             card.facts
                 .push((None, "Loaded for this session".to_owned()));
