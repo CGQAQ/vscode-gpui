@@ -58,22 +58,34 @@ impl Workbench {
             true => self.timeline_rows((!self.section_fills(section)).then_some(height), cx),
             false => [None, None, None],
         };
-        let section = self.section_box(section, cx).child(header);
-        let section = section.children(parts.into_iter().flatten());
+        let list = col()
+            .min_h_0()
+            .when(self.section_fills(section), |s| s.flex_1())
+            .children(parts.into_iter().flatten());
         #[cfg(feature = "smoke")]
-        let section = section.on_children_prepainted(cx.processor(|app, bounds, _, _| {
+        let list = list.on_children_prepainted(cx.processor(|app, bounds, _, _| {
             app.timeline.bounds = bounds;
         }));
+        // Also there while it is closed, so that it keeps the keyboard.
+        let list = list
+            .id("timeline")
+            .rows("Timeline", state.rows.len())
+            .track_focus(&state.focus)
+            .on_key_down(cx.listener(Self::timeline_key));
+        let section = self.section_box(section, cx).child(header).child(list);
+        #[cfg(feature = "smoke")]
+        let section = section.on_children_prepainted(cx.processor(
+            |app, bounds: Vec<gpui::Bounds<gpui::Pixels>>, _, _| {
+                app.timeline.bounds.insert(0, bounds[0]);
+            },
+        ));
         Some(
             section
-                .id("timeline")
+                .id("timeline-section")
                 .on_hover(cx.listener(|app, hovered, _, cx| {
                     app.sections.point(Section::Timeline, *hovered);
                     cx.notify();
-                }))
-                .rows("Timeline", state.rows.len())
-                .track_focus(&state.focus)
-                .on_key_down(cx.listener(Self::timeline_key)),
+                })),
         )
     }
 
@@ -158,6 +170,7 @@ impl Workbench {
                 .cursor_pointer()
                 .hover(|s| s.hovered(colors))
                 .on_click(cx.listener(|app, _, _, cx| app.refresh_timeline(true, cx)))
+                .map(|s| self.whole_line("timeline-more".into(), s, cx))
         } else if searched {
             status.child("Loading...")
         } else {

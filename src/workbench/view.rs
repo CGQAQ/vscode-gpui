@@ -144,6 +144,7 @@ use super::*;
 use crate::workbench::debug::Toolbar;
 use crate::workbench::empty_view::Item;
 use crate::workbench::locale::{Input, Tooltip, text_menu};
+use crate::workbench::parts::ByKey;
 use arrangement::ActivityBar;
 use browsers::OPEN_FILE;
 use file_marks::In;
@@ -1714,8 +1715,8 @@ impl Workbench {
                 let mut tests: Vec<_> = state.map(|text| div().child(text)).into_iter().collect();
                 let mut covered = None;
                 if !linked && provider.is_none() {
-                    tests.extend(self.coverage_buttons(doc, cx));
-                    covered = self.coverage_toolbar(doc, cx);
+                    tests.extend(self.coverage_buttons(group, doc, cx));
+                    covered = self.coverage_toolbar(group, doc, cx);
                 }
                 if !linked && let Some(hit) = self.coverage.label(doc, cx) {
                     tests.push(div().text_color(rgb(colors.link)).child(hit));

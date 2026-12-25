@@ -1,7 +1,10 @@
 //! What the views around the files in Explorer have in common: a header that
 //! closes them, and an edge that sizes them.
 use super::*;
-use crate::workbench::explorer::sections::{Drag, HEADER, ROW, Section};
+use crate::workbench::{
+    explorer::sections::{Drag, HEADER, ROW, Section},
+    parts,
+};
 use view_locations::Builtin;
 
 /// Views without a height of their own show this many rows at most.
@@ -37,8 +40,8 @@ impl Workbench {
             .pl(px(3.))
             .pr(px(6.))
             .gap(px(3.))
-            .child(
-                row()
+            .child({
+                let heading = row()
                     .id("section-heading")
                     .named(Role::Button, section.title())
                     .aria_expanded(!collapsed)
@@ -63,14 +66,19 @@ impl Workbench {
                             .text_color(rgb(colors.dim))
                             .child(detail)
                     }))
-                    .on_click(cx.listener(move |app, _, w, cx| {
+                    .map(|s| self.carried_view(s, view, cx));
+                let shape = parts::Heading {
+                    id: view.into(),
+                    side: self.explorer_side(),
+                    open: !collapsed,
+                    list: Some(focus),
+                    toggle: move |app: &mut Self, _: &mut Window, _: &mut Context<Self>| {
                         let collapsed = app.sections.collapsed(section);
                         app.sections.collapse(section, !collapsed);
-                        w.focus(&focus, cx);
-                        cx.notify();
-                    }))
-                    .map(|s| self.carried_view(s, view, cx)),
-            )
+                    },
+                };
+                self.view_heading(shape, heading, cx)
+            })
             .map(|s| self.inner_menu(s, view, cx))
             .children(edge)
     }

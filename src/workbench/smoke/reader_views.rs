@@ -349,7 +349,7 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| app.execute("reader.change"));
     wait_for!(|app: &Workbench, _: &App| app.refactoring());
     press(cx, &["home", "down"]);
-    let change = "begin, removed start, inserted begin, New names";
+    let change = "line 1, replacing start with begin, New names";
     let found = row(cx, "reader-changes", "Refactor Preview", change);
     assert_eq!(found.count("CheckBox", "Include"), 2);
     command(cx, refactor::DISCARD);

@@ -31,11 +31,17 @@ impl Workbench {
         if shelf.recommends() {
             return self.recommendation_row(shelf, id, cx);
         }
+        let state = &self.gallery.shelves;
+        let chosen = state.selected.as_ref();
+        let chosen = chosen.is_some_and(|(own, row)| *own == shelf && row == id);
+        let list = chosen.then(|| &state.focus(shelf).body);
+        let bar = self.row_buttons("extension", list, &(shelf, id));
         let listing = (self.shelf_listings(shelf).iter()).find(|item| item.id == id);
-        match listing {
+        let line = match listing {
             Some(item) => self.listing_row(shelf, item, cx),
             None => self.local_row(shelf, id, cx),
-        }
+        };
+        bar.close(line, cx)
     }
 
     fn listing_row(&self, shelf: Shelf, item: &Listing, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -168,7 +174,7 @@ impl Workbench {
         let title = title.into();
         let colors = theme::extension_button(cx, true);
         let busy = self.gallery.installing.is_some();
-        row()
+        let button = row()
             .id("row-button")
             .named(Role::Button, title.clone())
             .h(px(18.))
@@ -186,8 +192,12 @@ impl Workbench {
                         cx.stop_propagation();
                         run(app, w, cx);
                     }))
-            })
-            .into_any_element()
+            });
+        let button = match busy {
+            true => button,
+            false => self.in_row("action", button, cx),
+        };
+        button.into_any_element()
     }
 
     /// What all rows do: a click opens the page, and a right click the menu.
@@ -254,6 +264,7 @@ impl Workbench {
                 app.extension_menu(&menu, event.position(), w, cx);
                 cx.notify();
             }));
+        let gear = self.in_row("manage", gear, cx);
         let small = || div().text_size(px(11.)).text_color(rgb(colors.dim));
         self.row_base(shelf, item.id, cx)
             .says(roles::words([

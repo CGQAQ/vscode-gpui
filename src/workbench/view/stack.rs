@@ -224,7 +224,11 @@ impl Workbench {
                     .pl(px(2.))
                     .gap(px(3.))
                     .cursor_pointer()
-                    .when_some(focus, |s, focus| s.track_focus(&focus.head))
+                    .when_some(focus, |s, focus| {
+                        let side = self.view_locations.side(view);
+                        let place = self.parts.headings.add(side, &focus.head);
+                        s.track_focus(&focus.head).relative().child(place)
+                    })
                     .on_key_down(cx.listener(move |app, event, w, cx| {
                         app.pane_key(&keys, event, w, cx);
                     }))
@@ -293,7 +297,11 @@ impl Workbench {
                 (s.relative().border_color(rgb(ring))).child(self.parts.links.mark())
             })
             .cursor_pointer()
-            .when_some(focus, |s, focus| s.track_focus(&focus.head))
+            .when_some(focus, |s, focus| {
+                let side = self.view_locations.side(view);
+                let place = self.parts.headings.add(side, &focus.head);
+                s.track_focus(&focus.head).relative().child(place)
+            })
             .on_key_down(cx.listener(move |app, event, w, cx| {
                 app.pane_key(&keys, event, w, cx);
             }))
@@ -378,18 +386,8 @@ impl Workbench {
             "left" if open => self.toggle_pane(view, w, cx),
             "right" if !open => self.toggle_pane(view, w, cx),
             key @ ("up" | "down") => {
-                let mut shown = self.view_locations.shown(&stack);
-                if let Some(kind) = Builtin::named(&stack.id).filter(|k| k.heading().is_some()) {
-                    shown.insert(0, kind.content().to_owned());
-                }
-                let at = shown.iter().position(|other| other == view);
-                let next = at.and_then(|at| match key {
-                    "up" => at.checked_sub(1),
-                    _ => Some(at + 1),
-                });
-                let next = next.and_then(|next| shown.get(next));
-                if let Some(focus) = next.and_then(|view| self.view_locations.panes.focus(view)) {
-                    w.focus(&focus.head, cx);
+                if let Some(next) = self.parts.headings.beside(key == "down", w) {
+                    w.focus(&next, cx);
                 }
             }
             _ => return,

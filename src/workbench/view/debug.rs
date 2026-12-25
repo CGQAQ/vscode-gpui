@@ -55,20 +55,31 @@ const STACK: &str = "debug/callstack/context";
 /// The width of the button for other ways to end debugging.
 const LEAVE: f32 = 14.;
 
-fn section(
-    index: usize,
-    title: impl Into<SharedString>,
-    collapsed: bool,
-    side: Side,
-    cx: &mut Context<Workbench>,
-) -> Stateful<Div> {
-    let title = title.into();
-    heading(title.clone(), collapsed, side, cx)
-        .id(("debug-section", index))
-        .named(Role::Button, title)
-        .aria_expanded(!collapsed)
-        .cursor_pointer()
-        .on_click(cx.listener(move |app, _, _, cx| app.toggle_debug_section(index, cx)))
+impl Workbench {
+    fn debug_section(
+        &self,
+        index: usize,
+        title: &str,
+        collapsed: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let side = self.debug_side();
+        let item = heading(cards::heading(title), collapsed, side, cx)
+            .id(("debug-section", index))
+            .named(Role::Button, title.to_owned())
+            .aria_expanded(!collapsed)
+            .cursor_pointer();
+        let shape = parts::Heading {
+            id: format!("debug-section-{index}").into(),
+            side,
+            open: !collapsed,
+            list: None,
+            toggle: move |app: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                app.toggle_debug_section(index, cx);
+            },
+        };
+        self.view_heading(shape, item, cx)
+    }
 }
 
 fn heading(title: impl Into<SharedString>, collapsed: bool, side: Side, cx: &gpui::App) -> Div {
@@ -712,7 +723,8 @@ impl Workbench {
                         "Select Debug Session",
                         cx,
                     )
-                    .mx(px(5.)),
+                    .mx(px(5.))
+                    .by_key(self, cx),
                 )
                 .when(self.debug_toolbar_location() == Toolbar::Docked, |s| {
                     s.child(self.debug_toolbar(Toolbar::Docked, 0., 0., cx))
@@ -791,67 +803,65 @@ impl Workbench {
                             .on_click(cx.listener(move |app, _, _, cx| {
                                 cx.stop_propagation();
                                 app.focus_debug_session(&target);
-                            })),
+                            }))
+                            .when(line.members.len() > 1, |s| s.by_key(self, cx)),
                     );
                 }
                 let spoken = roles::words([&*session.name, state]);
                 let spot = MenuSpot::new(STACK, session.menu, json!({"session":session.id}));
-                let buttons = self.session_buttons(session, &spot, selected.is_some(), cx);
-                body = body.child(
-                    row()
-                        .id(("debug-session", index))
-                        .group("debug-session")
-                        .relative()
-                        .named(Role::Button, spoken)
-                        .w_full()
-                        .h(px(23.))
-                        .pl(px(12. + self.indent_of(line.depth.min(5))))
-                        .pr(px(12.))
-                        .gap(px(6.))
-                        .flex_shrink_0()
-                        .cursor_pointer()
-                        .when(selected.is_some(), |s| s.chosen(colors))
-                        .when(selected.is_none(), |s| s.hover(|s| s.hovered(colors)))
-                        .child(icon(ICON, 15., colors.icon))
-                        .child(names)
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .truncate()
-                                .group_hover("debug-session", |s| s.invisible())
-                                .child(state_label(state, paused, cx)),
-                        )
-                        .child(buttons)
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
-                                cx.stop_propagation();
-                                let menu = app.session_menu(&clicked, &spot, w, cx);
-                                menu_key::show("session", menu, event.position, w, cx);
-                            }),
-                        )
-                        .on_click(cx.listener(move |this, _, _, _| this.focus_debug_session(&id))),
-                );
+                let own = format!("debug-row-{}", session.id);
+                let focus = self.parts.links.focus(own.clone().into(), cx);
+                let bar = self.row_buttons("session", selected.map(|_| &focus), &session.id);
+                let shown = self.has_keyboard(&focus) || self.parts.links.bars.uses(&focus);
+                let looks = [selected.is_some(), shown];
+                let buttons = self.session_buttons(session, &spot, looks, cx);
+                let buttons = bar.close(buttons, cx);
+                let line = row()
+                    .id(("debug-session", index))
+                    .group("debug-session")
+                    .relative()
+                    .named(Role::Button, spoken)
+                    .w_full()
+                    .h(px(23.))
+                    .pl(px(12. + self.indent_of(line.depth.min(5))))
+                    .pr(px(12.))
+                    .gap(px(6.))
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .when(selected.is_some(), |s| s.chosen(colors))
+                    .when(selected.is_none(), |s| s.hover(|s| s.hovered(colors)))
+                    .child(icon(ICON, 15., colors.icon))
+                    .child(names)
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .truncate()
+                            .group_hover("debug-session", |s| s.invisible())
+                            .child(state_label(state, paused, cx)),
+                    )
+                    .child(buttons)
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                            cx.stop_propagation();
+                            let menu = app.session_menu(&clicked, &spot, w, cx);
+                            menu_key::show("session", menu, event.position, w, cx);
+                        }),
+                    )
+                    .on_click(cx.listener(move |this, _, _, _| this.focus_debug_session(&id)));
+                body = body.child(self.in_header_as(own, line, cx));
             }
             let mut stops = row().px(px(6.)).flex_shrink_0().flex_wrap();
             if self.debug.show_stop_group() {
-                stops = stops.child(control(
-                    "debug.stopGroup",
-                    "Stop Group",
-                    "Stop the Selected Launch Group",
-                    cx,
-                ));
+                let group = "Stop the Selected Launch Group";
+                let button = control("debug.stopGroup", "Stop Group", group, cx);
+                stops = stops.child(button.by_key(self, cx));
             }
-            body = body.child(stops.child(control(
-                "debug.stopAll",
-                "Stop All",
-                "Stop All Debug Sessions",
-                cx,
-            )));
+            let all = control("debug.stopAll", "Stop All", "Stop All Debug Sessions", cx);
+            body = body.child(stops.child(all.by_key(self, cx)));
         }
-        let side = self.debug_side();
         if let Some(info) = &self.debug.exception_info {
-            body = body.child(exception::section_view(info, exception_closed, side, cx));
+            body = body.child(exception::section_view(self, info, exception_closed, cx));
         }
         for (inner, pane, closed) in [
             (Inner::Variables, Pane::Variables, variables_closed),
@@ -886,12 +896,12 @@ impl Workbench {
         list.child(body).child(self.bars(&self.debug.scroll)).when(
             self.debug.status == Status::Paused,
             |s| {
-                s.child(row().px(px(8.)).pb(px(8.)).child(control(
-                    "debug.evaluate",
-                    "Evaluate…",
-                    "Evaluate Expression",
-                    cx,
-                )))
+                s.child(
+                    row().px(px(8.)).pb(px(8.)).child(
+                        control("debug.evaluate", "Evaluate…", "Evaluate Expression", cx)
+                            .by_key(self, cx),
+                    ),
+                )
             },
         )
     }
@@ -936,8 +946,7 @@ impl Workbench {
     fn debug_header(&self, inner: Inner, closed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let list = inner.list().unwrap_or_default();
         let tools = self.section_toolbar(inner, cx);
-        let title = cards::heading(inner.title());
-        let header = section(list, title, closed, self.debug_side(), cx)
+        let header = (self.debug_section(list, inner.title(), closed, cx))
             .child(spacer())
             .pr(px(5.))
             .child(tools);

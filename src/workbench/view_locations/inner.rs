@@ -287,9 +287,15 @@ impl Workbench {
 
     /// The view at home that has the keyboard.
     pub(super) fn focused_inner(&self, w: &Window, cx: &App) -> Option<Inner> {
+        // Its header has its name, or one of the buttons in there.
+        let links = &self.parts.links;
+        let head = (links.focused(w)).map(|id| links.bars.bar_of(&id).unwrap_or(id));
+        let head = head
+            .as_ref()
+            .map(|id| id.strip_prefix("pane-").unwrap_or(id));
         let has = |inner: &Inner| {
             let focus = self.inner_focus(*inner);
-            focus.is_some_and(|focus| focus.contains_focused(w, cx))
+            head == Some(inner.view()) || focus.is_some_and(|focus| focus.contains_focused(w, cx))
         };
         let layout = &self.view_locations;
         let mut all = Inner::ALL.into_iter().filter(has);

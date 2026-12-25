@@ -45,28 +45,38 @@ impl Workbench {
             });
         let body = open.then(|| self.outline_body(cx));
         let fill = self.section_fills(section);
-        let section = self
-            .section_box(section, cx)
-            .child(header)
+        let list = col()
+            .min_h_0()
+            .when(fill, |s| s.flex_1())
             .children(self.outline_find(cx).filter(|_| open))
             .children(body.map(|body| {
                 body.min_h_0()
                     .map(|s| if fill { s.flex_1() } else { s.h(px(rows)) })
             }));
         #[cfg(feature = "smoke")]
-        let section = section.on_children_prepainted(cx.processor(|app, bounds, _, _| {
+        let list = list.on_children_prepainted(cx.processor(|app, bounds, _, _| {
             app.outline.bounds = bounds;
         }));
+        // Also there while it is closed, so that it keeps the keyboard.
+        let list = list
+            .id("outline")
+            .rows("Outline", state.rows.len())
+            .track_focus(&state.focus);
+        let section = self.section_box(section, cx).child(header).child(list);
+        #[cfg(feature = "smoke")]
+        let section = section.on_children_prepainted(cx.processor(
+            |app, bounds: Vec<gpui::Bounds<gpui::Pixels>>, _, _| {
+                app.outline.bounds.insert(0, bounds[0]);
+            },
+        ));
         Some(
             section
-                .id("outline")
+                .id("outline-section")
                 .key_context("Outline")
                 .on_hover(cx.listener(|app, hovered, _, cx| {
                     app.sections.point(Section::Outline, *hovered);
                     cx.notify();
-                }))
-                .rows("Outline", state.rows.len())
-                .track_focus(&state.focus),
+                })),
         )
     }
 

@@ -93,6 +93,11 @@ impl Links {
         all.next().map(|(id, _)| id.clone())
     }
 
+    /// The lower left corner of what has the keyboard.
+    pub fn corner(&self) -> Point<Pixels> {
+        self.corner.get()
+    }
+
     /// Where the lines of an empty view are.
     pub fn scroll(&self, view: &str) -> ScrollHandle {
         let mut scrolls = self.scrolls.borrow_mut();
@@ -118,12 +123,25 @@ impl Links {
     }
 }
 
+pub(in crate::workbench) trait ByKey: Sized {
+    /// Tab reaches this button, and Enter and Space press it. It has its click
+    /// by then. In a toolbar the arrow keys reach it.
+    fn by_key(self, app: &Workbench, cx: &App) -> Self;
+}
+
+impl ByKey for Stateful<Div> {
+    fn by_key(self, app: &Workbench, cx: &App) -> Self {
+        app.in_header(self, cx)
+    }
+}
+
 impl Workbench {
     pub(in crate::workbench) fn sync_links(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         // The other windows keep their focus, but no keys go there.
         if !self.leads(w, cx) {
             return;
         }
+        self.parts.headings.clear();
         let links = &mut self.parts.links;
         links.bars.hold(links.focused(w));
         let at = w.focused(cx).filter(|_| w.last_input_was_keyboard());
@@ -168,20 +186,40 @@ impl Workbench {
         self.reach(id.into(), item, true, cx)
     }
 
+    /// The same for one that is as wide as its view.
+    pub(in crate::workbench) fn whole_line(
+        &self,
+        id: SharedString,
+        item: Stateful<Div>,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let item = item.capture_any_mouse_down(|_, w, _| w.prevent_default());
+        self.reach_with(id, item, (true, 0.), cx)
+    }
+
     fn reach(&self, id: SharedString, item: Stateful<Div>, stop: bool, cx: &App) -> Stateful<Div> {
+        // Around it, because many buttons have the same color. A row of a
+        // list has no room for that.
+        let gap = match self.parts.links.bars.row() {
+            Some(_) => 0.,
+            None => -3.,
+        };
+        self.reach_with(id, item, (stop, gap), cx)
+    }
+
+    fn reach_with(
+        &self,
+        id: SharedString,
+        item: Stateful<Div>,
+        (stop, gap): (bool, f32),
+        cx: &App,
+    ) -> Stateful<Div> {
         #[cfg(feature = "smoke")]
         view::roles::check_name(&id, &item);
         let focus = self.parts.links.focus(id, cx).tab_stop(stop);
         let shown = self.parts.links.at.as_ref() == Some(&focus);
         item.track_focus(&focus).when(shown, |item| {
             let color = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
-            // Around it, because many buttons have the same color. A row of a
-            // list has no room for that.
-            let gap = if self.parts.links.bars.row().is_some() {
-                0.
-            } else {
-                -3.
-            };
             (item.relative())
                 .child(bar::outline(color).inset(gpui::px(gap)))
                 .child(self.parts.links.mark())

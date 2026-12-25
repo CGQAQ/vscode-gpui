@@ -58,7 +58,7 @@ pub(super) struct Live {
 impl Refactor {
     pub fn new(cx: &mut App) -> Self {
         Self {
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             scroll: UniformListScrollHandle::new(),
             live: None,
             by_type: false,
@@ -187,6 +187,13 @@ impl Workbench {
         self.refactor_visible() && self.refactor.focus.is_focused(w)
     }
 
+    /// The same, also while one of the buttons below the rows has it.
+    pub(super) fn refactor_has_keys(&self, w: &Window) -> bool {
+        let button = || self.parts.links.focused(w);
+        self.refactor_focused(w)
+            || self.refactor_visible() && button().is_some_and(|id| id == APPLY || id == DISCARD)
+    }
+
     /// Whether a command can do something now.
     pub(super) fn refactor_command_listed(&self, id: &str) -> bool {
         let live = self.refactor.live.as_ref();
@@ -291,7 +298,7 @@ impl Workbench {
             return;
         };
         let here = self.refactor_visible();
-        let focused = self.refactor_focused(w);
+        let focused = self.refactor_has_keys(w);
         if self.bottom == Bottom::RefactorPreview {
             (self.bottom, self.bottom_visible) = live.panel;
             self.bottom_visible &= here;

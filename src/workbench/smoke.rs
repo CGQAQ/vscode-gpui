@@ -1167,6 +1167,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = toolbars_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REACH_PROBE").is_some() {
+        let launch = reach_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
         let launch = peek_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2857,6 +2861,8 @@ mod processes_probe;
 mod quick_access_probe;
 #[path = "smoke/quick_diff.rs"]
 mod quick_diff_probe;
+#[path = "smoke/reach.rs"]
+mod reach_probe;
 #[cfg(windows)]
 #[path = "smoke/real_input.rs"]
 mod real_input;
@@ -3277,6 +3283,7 @@ async fn exercise(
             .update(cx, |_, window, cx| {
                 window.draw(cx).clear(cx);
                 screen_reader_probe::check_names(window);
+                reach_probe::collect(window);
                 if !snapshot.is_empty() {
                     window
                         .render_to_image()
@@ -3481,6 +3488,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TOOLBARS_PROBE").is_some() {
         toolbars_probe::exercise(handle, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REACH_PROBE").is_some() {
+        reach_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_RECOMMENDATIONS_PROBE").is_some() {

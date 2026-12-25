@@ -1,5 +1,5 @@
 use super::*;
-use crate::workbench::view::roles::Spoken;
+use crate::workbench::{parts::ByKey, view::roles::Spoken};
 use gpui::{
     ClipboardItem, Div, ListHorizontalSizingBehavior, Role, Stateful, div, px, rgb, uniform_list,
 };
@@ -69,7 +69,8 @@ impl Workbench {
                     )))
                     .child(
                         button(colors, "task-folder-review", "Review…", true)
-                            .on_click(cx.listener(|app, _, w, cx| app.manage_folder_tasks(w, cx))),
+                            .on_click(cx.listener(|app, _, w, cx| app.manage_folder_tasks(w, cx)))
+                            .by_key(self, cx),
                     ),
             )
         });
@@ -84,9 +85,13 @@ impl Workbench {
                                 "Choose a task from your workspace or a loaded extension."
                             )),
                     )
-                    .child(button(colors, "task-pick", "Run Task…", true).on_click(
-                        cx.listener(|this, _, w, cx| this.task_command("runTask", w, cx)),
-                    )),
+                    .child(
+                        button(colors, "task-pick", "Run Task…", true)
+                            .on_click(
+                                cx.listener(|this, _, w, cx| this.task_command("runTask", w, cx)),
+                            )
+                            .by_key(self, cx),
+                    ),
             );
         };
         let key = tasks.key;
@@ -188,13 +193,21 @@ impl Workbench {
                         .child(div().text_color(rgb(caution)).child(title))
                         .child(div().flex_1().truncate().child(review.name.clone()))
                         .child(
-                            button(colors, ("task-decline", id), "Cancel", false).on_click(
-                                cx.listener(move |this, _, _, cx| this.answer_task(id, false, cx)),
-                            ),
+                            button(colors, ("task-decline", id), "Cancel", false)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.answer_task(id, false, cx)
+                                }))
+                                .by_key(self, cx),
                         )
-                        .child(button(colors, ("task-approve", id), accept, true).on_click(
-                            cx.listener(move |this, _, _, cx| this.answer_task(id, true, cx)),
-                        )),
+                        .child(
+                            button(colors, ("task-approve", id), accept, true)
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.answer_task(id, true, cx)
+                                    }),
+                                )
+                                .by_key(self, cx),
+                        ),
                 )
                 .child(div().text_size(px(12.)).child(note))
                 .child(details);
@@ -214,8 +227,8 @@ impl Workbench {
             .child(div().flex_1())
             .when(!tasks.lines.is_empty(), |s| {
                 s.child(
-                    button(colors, ("task-copy", key), "Copy Output", false).on_click(cx.listener(
-                        move |this, _, _, cx| {
+                    button(colors, ("task-copy", key), "Copy Output", false)
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(run) = this.tasks.current().filter(|r| r.key == key) {
                                 let text = run
                                     .lines
@@ -225,8 +238,8 @@ impl Workbench {
                                     .join("\n");
                                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                             }
-                        },
-                    )),
+                        }))
+                        .by_key(self, cx),
                 )
             })
             .when(
@@ -250,7 +263,8 @@ impl Workbench {
                             {
                                 this.send(json!({"type":"task","op":"rerun","run":item.id}));
                             }
-                        })),
+                        }))
+                        .by_key(self, cx),
                     )
                 },
             )
@@ -261,14 +275,20 @@ impl Workbench {
                     "Stop"
                 };
                 s.child(
-                    button(colors, ("task-stop", key), label, false).on_click(cx.listener(
-                        move |this, _, w, cx| this.choose_task_run(Action::Stop, key, w, cx),
-                    )),
+                    button(colors, ("task-stop", key), label, false)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.choose_task_run(Action::Stop, key, w, cx)
+                        }))
+                        .by_key(self, cx),
                 )
             })
-            .child(button(colors, "task-pick", "Run Task…", true).on_click(
-                cx.listener(|this, _, window, cx| this.task_command("runTask", window, cx)),
-            ));
+            .child(
+                button(colors, "task-pick", "Run Task…", true)
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.task_command("runTask", window, cx)),
+                    )
+                    .by_key(self, cx),
+            );
         let panel = panel.child(heading);
         if tasks.lines.is_empty() {
             return panel;

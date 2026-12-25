@@ -79,7 +79,8 @@ impl Workbench {
                         ))
                         .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                             app.filter_menu(event.position(), w, cx)
-                        })),
+                        }))
+                        .by_key(self, cx),
                 )
                 .children(self.filter_suggestions(cx)),
         );
@@ -172,26 +173,25 @@ impl Workbench {
             ("@popular", "Most downloads on Open VSX"),
             ("@recentlyPublished", "Newest on Open VSX"),
         ] {
-            choices = choices.child(
-                row()
-                    .id(name)
-                    .named(Role::Button, roles::words([name, title]))
-                    .h(px(24.))
-                    .gap(px(8.))
-                    .cursor_pointer()
-                    .hover(|s| s.hovered(colors))
-                    .child(div().flex_shrink_0().child(name))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(11.))
-                            .text_color(rgb(colors.dim))
-                            .child(title),
-                    )
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        app.set_extension_query(format!("{name} "), w, cx);
-                    })),
-            );
+            let line = row()
+                .id(name)
+                .named(Role::Button, roles::words([name, title]))
+                .h(px(24.))
+                .gap(px(8.))
+                .cursor_pointer()
+                .hover(|s| s.hovered(colors))
+                .child(div().flex_shrink_0().child(name))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(11.))
+                        .text_color(rgb(colors.dim))
+                        .child(title),
+                )
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    app.set_extension_query(format!("{name} "), w, cx);
+                }));
+            choices = choices.child(self.whole_line(format!("filter-{name}").into(), line, cx));
         }
         choices.child(
             div()
@@ -202,7 +202,7 @@ impl Workbench {
         )
     }
 
-    fn update_check(&self, cx: &mut Context<Self>) -> Div {
+    fn update_check(&self, shelf: shelves::Shelf, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let updates = &self.gallery.updates;
         if updates.checking {
@@ -221,6 +221,7 @@ impl Workbench {
             })
             .tooltip_show_delay(tip_delay::delay())
             .on_click(cx.listener(|app, _, w, cx| app.command(&Cmd(updates::CHECK), w, cx)));
+        let link = self.reachable(format!("{}-check", shelf.id()), link, cx);
         col()
             .when(!updates.checked, |s| {
                 s.child(hint("Not checked since the window opened.", colors))

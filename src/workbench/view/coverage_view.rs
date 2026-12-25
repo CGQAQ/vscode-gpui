@@ -19,6 +19,8 @@ const UP: char = '\u{eaa1}';
 const DOWN: char = '\u{ea9a}';
 const RERUN: char = '\u{eb37}';
 const REPORT: char = '\u{ec2e}';
+/// Runs the same tests once more.
+const AGAIN: &str = "testing.reRunLastRun";
 
 static MARKS: LazyLock<BTreeMap<char, Vec<u8>>> = LazyLock::new(|| {
     [COVERED, UNSET, SORT, COLLAPSE, UP, DOWN, RERUN, REPORT]
@@ -144,12 +146,17 @@ impl Workbench {
                     .gap(px(3.))
                     .cursor_pointer()
                     .child(icon(arrow, 16., colors.sidebar_text))
-                    .child(label(cards::heading("Test Coverage")))
-                    .on_click(cx.listener(|app, _, _, cx| {
+                    .child(label(cards::heading("Test Coverage")));
+                let shape = parts::Heading {
+                    id: "coverage-heading".into(),
+                    side: self.view_locations.builtin_side(Builtin::Testing),
+                    open: !closed,
+                    list: None,
+                    toggle: |app: &mut Self, _: &mut Window, _: &mut Context<Self>| {
                         app.coverage.closed ^= true;
-                        cx.notify();
-                    }));
-                self.in_header(heading, cx)
+                    },
+                };
+                self.view_heading(shape, heading, cx)
             })
             .child(self.tool_row("coverage", "Test Coverage", cx, |cx| {
                 row()
@@ -401,41 +408,41 @@ impl Workbench {
     }
 
     /// Buttons above a file while the toolbar is off.
-    pub(super) fn coverage_buttons(&self, doc: &Document, cx: &mut Context<Self>) -> Vec<Div> {
-        if self.coverage_toolbar_enabled() {
+    pub(super) fn coverage_buttons(
+        &self,
+        group: usize,
+        doc: &Document,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
+        let inline = self.coverage.hits(&doc.editor).is_some();
+        let filter = self.coverage.editor_filter(doc);
+        if self.coverage_toolbar_enabled() || !inline && !filter {
             return Vec::new();
         }
-        let mut buttons = Vec::new();
-        if self.coverage.hits(&doc.editor).is_some() {
-            buttons.push(row().child(tool(
-                coverage::INLINE,
-                mark(REPORT),
-                if self.coverage.inline {
-                    "Hide Inline Coverage"
-                } else {
-                    "Toggle Inline Coverage"
-                },
-                cx,
-            )));
-        }
-        if self.coverage.editor_filter(doc) {
-            buttons.push(row().child(tool(
-                coverage::FILTER_EDITOR,
-                testing::FILTER,
-                "Filter Coverage by Test in This Editor",
-                cx,
-            )));
-            if let Some(test) = self.coverage.filtered_test() {
-                buttons.push(
-                    div()
-                        .max_w(px(150.))
-                        .truncate()
-                        .text_color(rgb(theme::palette(cx).link))
-                        .child(test.label.clone()),
-                );
-            }
-        }
-        buttons
+        let title = match self.coverage.inline {
+            true => "Hide Inline Coverage",
+            false => "Toggle Inline Coverage",
+        };
+        let inline = inline.then_some((coverage::INLINE, mark(REPORT), title));
+        let title = "Filter Coverage by Test in This Editor";
+        let by_test = filter.then_some((coverage::FILTER_EDITOR, testing::FILTER, title));
+        let name = format!("coverage-{group}");
+        let bar = self.tool_row(name, "Coverage", cx, |cx| {
+            let tools = inline.into_iter().chain(by_test);
+            let tools = tools.map(|(id, glyph, title)| {
+                self.in_header_as(format!("{id}-{group}"), tool(id, glyph, title, cx), cx)
+            });
+            row().gap(px(4.)).children(tools.collect::<Vec<_>>())
+        });
+        let test = self.coverage.filtered_test().filter(|_| filter);
+        let test = test.map(|test| {
+            div()
+                .max_w(px(150.))
+                .truncate()
+                .text_color(rgb(theme::palette(cx).link))
+                .child(test.label.clone())
+        });
+        [div().child(bar)].into_iter().chain(test).collect()
     }
 
     fn coverage_toolbar_enabled(&self) -> bool {
@@ -445,6 +452,7 @@ impl Workbench {
     /// A bar above the text of a covered file.
     pub(super) fn coverage_toolbar(
         &self,
+        group: usize,
         doc: &Document,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
@@ -455,7 +463,16 @@ impl Workbench {
         let file = self.coverage.report(doc)?;
         let sums = Sums::from(file);
         let missing = file.covered < file.total;
-        let action = |id: &'static str, glyph: char, text: String, cx: &mut Context<Self>| {
+        // One that can't do anything now isn't there for the keyboard.
+        let press =
+            |id: &'static str, button: Stateful<Div>, enabled: bool, cx: &mut Context<Self>| {
+                if !enabled {
+                    return button.opacity(0.4);
+                }
+                let run = cx.listener(move |app, _, w, cx| app.command(&Cmd(id), w, cx));
+                self.in_header_as(format!("{id}-bar-{group}"), button.on_click(run), cx)
+            };
+        let action = |id: &'static str, glyph: &[u8], text: String| {
             row()
                 .id(id)
                 .named(Role::Button, text.clone())
@@ -466,17 +483,16 @@ impl Workbench {
                 .rounded(px(4.))
                 .cursor_pointer()
                 .hover(|s| s.hovered(colors))
-                .child(icon(mark(glyph), 16., colors.text))
+                .child(icon(glyph, 16., colors.text))
                 .child(text)
-                .on_click(cx.listener(move |app, _, w, cx| app.command(&Cmd(id), w, cx)))
         };
-        let step = |id, glyph, title, cx: &mut Context<Self>| {
-            tool(id, mark(glyph), title, cx).when(!missing, |s| s.opacity(0.4))
+        let step = |id, glyph, title: &'static str, cx: &mut Context<Self>| {
+            let button = tool_button(id, title, cx).child(icon(mark(glyph), 16., colors.icon));
+            press(id, button, missing, cx)
         };
-        let inline = if self.coverage.inline {
-            "Hide Inline"
-        } else {
-            "Show Inline"
+        let inline = match self.coverage.inline {
+            true => "Hide Inline",
+            false => "Show Inline",
         };
         let tests = match self.coverage.filtered_test() {
             Some(test) => Some(format!("Showing \"{}\"", test.label)),
@@ -487,9 +503,24 @@ impl Workbench {
             )),
         };
         let tip = sums.lines().join("\n");
-        Some(
+        let bar = self.tool_row(format!("coverage-bar-{group}"), "Coverage", cx, |cx| {
+            let of_file = div()
+                .id("coverage-of-file")
+                .named(Role::Paragraph, sums.lines().join(", "))
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
+                .child(self.kinds_of_coverage(&sums, cx));
+            let up = step(coverage::PREVIOUS, UP, "Go to Previous Uncovered Line", cx);
+            let down = step(coverage::NEXT, DOWN, "Go to Next Uncovered Line", cx);
+            let inline = action(coverage::INLINE, mark(REPORT), inline.into());
+            let inline = press(coverage::INLINE, inline, true, cx);
+            let tests = tests.map(|tests| {
+                let tests = action(coverage::FILTER_EDITOR, testing::FILTER, tests);
+                press(coverage::FILTER_EDITOR, tests, true, cx)
+            });
+            let again = action(AGAIN, mark(RERUN), "Rerun".into());
+            let again = press(AGAIN, again, !self.testing.running, cx);
             row()
-                .id("coverage-toolbar")
                 .h(px(30.))
                 .flex_shrink_0()
                 .px(px(14.))
@@ -498,43 +529,11 @@ impl Workbench {
                 .border_b_1()
                 .border_color(rgb(colors.border))
                 .text_size(px(12.))
-                .child(
-                    div()
-                        .id("coverage-of-file")
-                        .named(Role::Paragraph, sums.lines().join(", "))
-                        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                        .tooltip_show_delay(tip_delay::delay())
-                        .child(self.kinds_of_coverage(&sums, cx)),
-                )
-                .child(step(
-                    coverage::PREVIOUS,
-                    UP,
-                    "Go to Previous Uncovered Line",
-                    cx,
-                ))
-                .child(step(coverage::NEXT, DOWN, "Go to Next Uncovered Line", cx))
-                .child(action(coverage::INLINE, REPORT, inline.into(), cx))
-                .children(tests.map(|tests| {
-                    row()
-                        .id(coverage::FILTER_EDITOR)
-                        .named(Role::Button, tests.clone())
-                        .h(px(22.))
-                        .px(px(5.))
-                        .gap(px(4.))
-                        .rounded(px(4.))
-                        .cursor_pointer()
-                        .hover(|s| s.hovered(colors))
-                        .child(icon(testing::FILTER, 16., colors.text))
-                        .child(tests)
-                        .on_click(cx.listener(|app, _, w, cx| {
-                            app.command(&Cmd(coverage::FILTER_EDITOR), w, cx)
-                        }))
-                }))
-                .child(
-                    action("testing.reRunLastRun", RERUN, "Rerun".into(), cx)
-                        .when(self.testing.running, |s| s.opacity(0.4)),
-                ),
-        )
+                .children([of_file, up, down, inline])
+                .children(tests)
+                .child(again)
+        });
+        Some(bar)
     }
 
     /// Colors behind the line numbers of a covered file. Place it below them.

@@ -228,13 +228,13 @@ impl Workbench {
                     .on_click(cx.listener(move |app, _, w, cx| app.toggle_shelf(shelf, w, cx)))
                     .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone())),
             )
-            .children({
+            .child(self.tool_row(shelf.id(), &title, cx, |cx| {
                 let tools = self.shelf_tools(shelf, count, cx).into_iter().enumerate();
                 let id = shelf.id();
                 let tools =
                     tools.map(|(ix, tool)| self.in_header_as(format!("{id}-tool-{ix}"), tool, cx));
-                tools.collect::<Vec<_>>()
-            })
+                row().gap(px(2.)).children(tools.collect::<Vec<_>>())
+            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
@@ -362,6 +362,7 @@ impl Workbench {
                     let link = link.on_click(cx.listener(|app, _, _, cx| {
                         app.load_popular(false, cx);
                     }));
+                    let link = self.reachable("popular-load", link, cx);
                     let text = "This sends a search to Open VSX.".to_owned();
                     vec![link.into_any_element(), note(text)]
                 } else {
@@ -396,7 +397,7 @@ impl Workbench {
                 if updates.checking {
                     vec![note("Checking for updates…".to_owned())]
                 } else if !updates.checked {
-                    vec![self.update_check(cx).into_any_element()]
+                    vec![self.update_check(shelf, cx).into_any_element()]
                 } else if shelf == Shelf::Outdated {
                     empty("All extensions are up to date.")
                 } else {
@@ -459,6 +460,7 @@ impl Workbench {
         ] {
             let link = shelf_link(id, title, cx)
                 .on_click(cx.listener(move |app, _, w, cx| app.command(&Cmd(id), w, cx)));
+            let link = self.reachable(format!("first-steps-{id}"), link, cx);
             notes.push(link.into_any_element());
         }
         let text = "Only use extensions you trust. They run as your user.";
@@ -474,7 +476,7 @@ impl Workbench {
             _ => false,
         };
         more.then(|| {
-            row()
+            let button = row()
                 .id("gallery-more")
                 .named(Role::Button, "Show More")
                 .h(px(FOOTER))
@@ -489,7 +491,8 @@ impl Workbench {
                 .on_click(cx.listener(move |app, _, w, cx| match shelf {
                     Shelf::Popular => app.command(&Cmd(commands::POPULAR), w, cx),
                     _ => app.more_results(cx),
-                }))
+                }));
+            self.reachable(format!("{}-more", shelf.id()), button, cx)
         })
     }
 

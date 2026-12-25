@@ -142,8 +142,8 @@ impl Workbench {
                 cx.stop_propagation();
                 if let Some(kind) = app.view_locations.at_home(view).map(Inner::home) {
                     let stack = app.view_locations.guests(kind);
-                    app.stack_menu(&stack, Some(view))
-                        .show(event.position, w, cx);
+                    let menu = app.stack_menu(&stack, Some(view));
+                    menu_key::show("header", menu, event.position, w, cx);
                 }
             }),
         )

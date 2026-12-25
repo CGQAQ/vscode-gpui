@@ -560,7 +560,7 @@ impl Keys {
                 let console = has.then_some("workbench.panel.repl.view");
                 let console = console.or(wb.variables.focused_view(window));
                 let console =
-                    console.or_else(|| wb.refactor_focused(window).then_some("refactorPreview"));
+                    console.or_else(|| wb.refactor_has_keys(window).then_some("refactorPreview"));
                 console.or_else(|| {
                     let field = |field: &Entity<InputState>| {
                         field.read(cx).focus_handle(cx).is_focused(window)

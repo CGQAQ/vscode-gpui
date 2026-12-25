@@ -75,6 +75,7 @@ impl Workbench {
                 .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
                     app.fix_message(fix, w, cx);
                 }))
+                .map(|s| self.message_part(s, cx))
         });
         Some(
             row()
@@ -120,12 +121,27 @@ impl Workbench {
                     .child(icon(icons::drawn(glyph), 14., colors.button_text))
                     .child(div().truncate().child(title))
                     .when(enabled, |s| {
-                        s.on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
+                        let run = self.here(cx, move |app, _: &ClickEvent, w, cx| {
                             app.git_command(id, w, cx);
-                        }))
+                        });
+                        self.message_part(s.on_click(run), cx)
                     }),
             ),
         )
+    }
+
+    /// Lets the keyboard reach a button that other repositories may have
+    /// beside this one.
+    pub(super) fn message_part(&self, mut button: Stateful<Div>, cx: &gpui::App) -> Stateful<Div> {
+        let id = button.interactivity().element_id.as_ref();
+        let id = id
+            .map(crate::workbench::parts::header_id)
+            .unwrap_or_default();
+        let id = match (self.scm.active, self.repositories.shown) {
+            (Some(provider), _) => format!("{id}-provider-{provider}"),
+            (None, repository) => format!("{id}-{}", repository.unwrap_or_default()),
+        };
+        self.in_header_as(id, button, cx)
     }
 
     fn commit_button(&self, cx: &mut Context<Self>) -> Div {
@@ -174,9 +190,10 @@ impl Workbench {
                     })
                     .child(div().truncate().child(title))
                     .when(enabled, |s| {
-                        s.on_click(self.here(cx, |app, _: &ClickEvent, w, cx| {
+                        let run = self.here(cx, |app, _: &ClickEvent, w, cx| {
                             app.git_command(commits::COMMIT, w, cx);
-                        }))
+                        });
+                        self.message_part(s.on_click(run), cx)
                     }),
             )
             .when(!goes_on, |s| {
@@ -189,15 +206,16 @@ impl Workbench {
                         .tooltip_show_delay(tip_delay::delay())
                         .child(icon(icons::CHEVRON_DOWN, 14., colors.button_text))
                         .when(enabled, |s| {
-                            s.on_click(self.here(cx, |app, _: &ClickEvent, w, cx| {
+                            let run = self.here(cx, |app, _: &ClickEvent, w, cx| {
                                 let menu = NativeMenu::new()
                                     .menu("Commit", Box::new(Cmd(commits::ONLY)))
                                     .menu("Commit (Amend)", Box::new(Cmd("git.commitAmend")))
                                     .separator()
                                     .menu("Commit & Push", Box::new(Cmd(commits::AND_PUSH)))
                                     .menu("Commit & Sync", Box::new(Cmd(commits::AND_SYNC)));
-                                app.more_after_commit(menu).show(w.mouse_position(), w, cx);
-                            }))
+                                app.open_menu("commit-more", app.more_after_commit(menu), w, cx);
+                            });
+                            self.message_part(s.on_click(run), cx)
                         }),
                 )
             })

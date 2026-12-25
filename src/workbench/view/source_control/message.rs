@@ -79,10 +79,11 @@ impl Workbench {
             .child(icon(glyph, 16., colors.text))
             .when(!enabled, |s| s.opacity(0.4))
             .when(enabled, |s| {
-                s.on_click(cx.listener(move |app, _, w, cx| {
+                let run = cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
                     app.run_message_command(&command, w, cx);
-                }))
+                });
+                self.message_part(s.on_click(run), cx)
             });
         let several = actions.len() > 1 && !running;
         let more = several.then(|| {
@@ -92,11 +93,12 @@ impl Workbench {
                 .child(icon(icons::CHEVRON_DOWN, 12., colors.text))
                 .when(!enabled, |s| s.opacity(0.4))
                 .when(enabled, |s| {
-                    s.on_click(cx.listener(move |app, _, w, cx| {
+                    let run = cx.listener(move |app, _, w, cx| {
                         cx.stop_propagation();
                         let menu = app.message_menu(field);
                         app.open_menu("message", menu, w, cx);
-                    }))
+                    });
+                    self.message_part(s.on_click(run), cx)
                 })
         });
         Some(row().child(button).children(more))

@@ -197,19 +197,20 @@ Tab and Shift+Tab also reach the buttons at the top of a view, of the panel and 
 
 Rows of lists have [buttons too](lists.md#use-the-buttons-of-a-row).
 
-### Use the views of extensions
-
-An extension can add its own icon to the activity bar, or its own tab to the secondary side bar or the panel. The icon or tab is there as soon as the extension is installed. The extension starts when you open a view that needs it.
-
-Several views can share an icon. They stand one above the other, each with a header. Click a header to close or open its view, and drag the edge between two open views to resize them. The number on the icon adds up what all its views report.
-
-With the keyboard in a header, use these keys:
+The header of a view that shares its bar with others is a stop for Tab as well: Open Editors, Outline and Timeline in Explorer, Graph in Source Control, Test Coverage, the lists of Run and Debug, and the views of extensions. With the keyboard in a header, use these keys:
 
 | Key | What it does |
 | --- | --- |
 | Enter or Space | Open or close the view |
-| Left, Right | Close the view, or open it |
-| Up, Down | Go to the previous or next header |
+| ←, → | Close the view, or open it |
+| ↑, ↓ | Go to the previous or next header |
+| Shift+F10 | Open the menu of the header |
+
+### Use the views of extensions
+
+An extension can add its own icon to the activity bar, or its own tab to the secondary side bar or the panel. The icon or tab is there as soon as the extension is installed. The extension starts when you open a view that needs it.
+
+Several views can share an icon. They stand one above the other, each with a header. Click a header to close or open its view, and drag the edge between two open views to resize them. The number on the icon adds up what all its views report. The headers also have [keys](#move-between-the-parts-of-the-window).
 
 In a panel above or below the editors, the views stand side by side. A closed view there is a narrow column with an arrow and an icon. If the panel is too narrow for all of them, scroll sideways.
 

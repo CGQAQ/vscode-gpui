@@ -161,14 +161,14 @@ impl Workbench {
         &self,
         session: &Session,
         spot: &MenuSpot,
-        selected: bool,
+        [selected, shown]: [bool; 2],
         cx: &mut Context<Self>,
     ) -> Div {
         let target = Target {
             session: session.id.clone(),
             thread: None,
         };
-        let look = ("debug-session", selected, false);
+        let look = ("debug-session", selected, shown);
         self.stack_buttons(session_facts(session), &target, spot, look, cx)
     }
 

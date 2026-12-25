@@ -76,7 +76,8 @@ impl Workbench {
                             .truncate()
                             .on_click(cx.listener(move |app, _, _, cx| {
                                 app.browse_scm_provider(handle, op, cx)
-                            })),
+                            }))
+                            .map(|s| self.message_part(s, cx)),
                     );
                 }
             }
@@ -126,6 +127,7 @@ impl Workbench {
                                     .on_click(cx.listener(move |app, _, _, cx| {
                                         app.scm_input(handle, true, cx)
                                     }))
+                                    .map(|s| self.message_part(s, cx))
                             }),
                     );
             }

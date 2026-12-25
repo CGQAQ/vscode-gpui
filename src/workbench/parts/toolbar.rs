@@ -56,6 +56,8 @@ pub(in crate::workbench) struct Bars {
     pub tip: Option<SharedString>,
     /// The button with the keyboard, and the row that it was in at first.
     held: Option<(SharedString, String)>,
+    /// The list of that row.
+    used: Option<FocusHandle>,
 }
 
 /// While it is there, new buttons belong to its toolbar.
@@ -139,6 +141,7 @@ impl Bars {
         if self.held.as_ref().map(|(held, _)| held) == id.as_ref() {
             return;
         }
+        self.used = id.as_ref().and_then(|id| self.list_of(id));
         self.held = id.map(|id| {
             let all = self.all.borrow();
             let bars = all.values().filter(|bar| bar.ids.contains(&id));
@@ -155,8 +158,21 @@ impl Bars {
         held.zip(bar).is_some_and(|((_, row), bar)| bar.row != *row)
     }
 
+    /// Whether a button in a row of this list has the keyboard.
+    pub fn uses(&self, list: &FocusHandle) -> bool {
+        self.used.as_ref() == Some(list)
+    }
+
     pub fn has(&self, id: &SharedString) -> bool {
         self.all.borrow().values().any(|bar| bar.ids.contains(id))
+    }
+
+    /// The toolbar that a button is in.
+    pub fn bar_of(&self, id: &SharedString) -> Option<SharedString> {
+        let all = self.all.borrow();
+        let bars = all.iter().filter(|(_, bar)| bar.ids.contains(id));
+        let (name, _) = bars.max_by_key(|(_, bar)| bar.turn)?;
+        Some(name.clone())
     }
 
     /// The list of a button that is in a row.

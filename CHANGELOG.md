@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.705.0
+
+**The side bars work without a mouse.** The header of a view that shares its side bar with others is a stop for **Tab**: Open Editors, Outline, Timeline, Graph, Test Coverage and all lists of Run and Debug. **Enter**, **Space**, **←** and **→** open and close the view, **↑** and **↓** go to the next header, and **Shift+F10** opens its menu.
+
+**Tab goes from the chosen row to its buttons** in Extensions, in call and type hierarchies and in the graph of commits, and to **Apply** and **Discard** in Refactor Preview. In the graph, the buttons of the chosen commit stay visible while the list has the keyboard.
+
+- **Tab** reaches the buttons above a covered file, those of an exception, **Load more** in Timeline, and all buttons at the commit message.
+- **Tab** goes through Explorer, Source Control and a call hierarchy in the order that you see.
+- A screen reader hears what each change of a refactoring does, such as "line 4, replacing start with begin", and whether the change is included.
+
 ## 0.704.0
 
 **Tests have the buttons of VS Code in their rows.** Run, debug or cover the test under the mouse, or let it run again after each change. **Refresh Tests** in the row of an extension looks only for its tests.

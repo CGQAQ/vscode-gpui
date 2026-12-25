@@ -86,9 +86,9 @@ fn lines(info: &ExceptionInfo) -> Vec<Line> {
 }
 
 pub(super) fn section_view(
+    app: &Workbench,
     info: &ExceptionInfo,
     collapsed: bool,
-    side: Side,
     cx: &mut Context<Workbench>,
 ) -> Div {
     let colors = theme::palette(cx);
@@ -104,7 +104,7 @@ pub(super) fn section_view(
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let header = section(4, cards::heading("Exception"), collapsed, side, cx)
+    let header = (app.debug_section(4, "Exception", collapsed, cx))
         .child(spacer())
         .pr(px(6.))
         .child(
@@ -115,7 +115,8 @@ pub(super) fn section_view(
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
-                }),
+                })
+                .by_key(app, cx),
         );
     col()
         .flex_shrink_0()

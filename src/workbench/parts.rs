@@ -7,13 +7,15 @@ use view_locations::Side;
 
 pub(super) mod banner;
 mod bar;
+mod headings;
 mod links;
 #[cfg(test)]
 mod tests;
 pub(crate) mod toolbar;
 
 pub(super) use bar::{Bar, Items, Lit, run};
-pub(super) use links::header_id;
+pub(super) use headings::Heading;
+pub(super) use links::{ByKey, header_id};
 
 /// Keys that work while the status bar has the keyboard.
 pub(super) const STATUS_KEYS: [(&str, &str); 7] = [
@@ -38,6 +40,7 @@ pub(super) struct Parts {
     pub tabs: Bar,
     pub others: Bar,
     pub links: links::Links,
+    pub headings: headings::Headings,
     /// What had the keyboard before a list opened.
     pub previous: Option<WeakFocusHandle>,
 }
@@ -54,6 +57,7 @@ impl Parts {
             tabs: Bar::new(cx),
             others: Bar::new(cx),
             links: Default::default(),
+            headings: Default::default(),
             previous: None,
         }
     }

@@ -270,12 +270,16 @@ impl Workbench {
         let colors = theme::palette(cx);
         let state = &self.graph;
         let open = !state.memory.closed;
-        // The title keeps the keys when it closes the graph.
-        let section = col()
-            .id("graph-section")
+        // Also there while it is closed, so that it keeps the keyboard.
+        let list = col()
+            .id("graph-list")
             .rows("Graph", if open { state.rows.len() } else { 0 })
-            .key_context("ScmGraph")
             .track_focus(&state.focus)
+            .min_h_0()
+            .when(open, |s| s.flex_1().child(self.graph_body(cx)));
+        col()
+            .id("graph-section")
+            .key_context("ScmGraph")
             .border_t_1()
             .border_color(rgb(colors.border))
             .map(|s| match (open, state.memory.height) {
@@ -283,8 +287,8 @@ impl Workbench {
                 (true, None) => s.flex_1().min_h(px(HEADER + 3. * HEIGHT)),
                 (true, Some(height)) => s.h(px(HEADER + height)).min_h(px(HEADER + 3. * HEIGHT)),
             })
-            .child(self.graph_header(open, cx));
-        section.when(open, |s| s.child(self.graph_body(cx)))
+            .child(self.graph_header(open, cx))
+            .child(list)
     }
 
     pub(in crate::workbench::view) fn graph_body(&self, cx: &mut Context<Self>) -> Div {
@@ -395,12 +399,17 @@ impl Workbench {
                         .tooltip_show_delay(tip_delay::delay())
                         .child("Outdated"),
                 )
-            })
-            .on_click(cx.listener(|app, _, w, cx| {
+            });
+        let shape = parts::Heading {
+            id: Inner::Graph.view().into(),
+            side: self.view_locations.builtin_side(Builtin::Git),
+            open,
+            list: Some(state.focus.clone()),
+            toggle: |app: &mut Self, _: &mut Window, _: &mut Context<Self>| {
                 app.graph.memory.closed = !app.graph.memory.closed;
-                w.focus(&app.graph.focus, cx);
-                cx.notify();
-            }));
+            },
+        };
+        let title = self.view_heading(shape, title, cx);
         let title = self.carried_view(title, Inner::Graph.view(), cx);
         let header = row()
             .relative()
@@ -410,7 +419,11 @@ impl Workbench {
             .pr(px(6.))
             .gap(px(3.))
             .child(title)
-            .when(open, |s| s.children(self.graph_tools(cx)).child(edge));
+            .when(open, |s| {
+                // The names in there become shorter in a narrow bar.
+                let tools = self.section_toolbar(Inner::Graph, cx);
+                s.child(tools.flex_shrink(1.).min_w_0()).child(edge)
+            });
         self.inner_menu(header, Inner::Graph.view(), cx)
     }
 
@@ -540,6 +553,8 @@ impl Workbench {
         let found = self.graph.rows.get(ix)?;
         let node = self.graph.nodes.get(found.node)?;
         let selected = self.graph.position() == Some(ix);
+        let place = (&node.commit.id, &found.place);
+        let bar = self.row_buttons("commit", selected.then_some(&self.graph.focus), &place);
         let line = list_row(ix, selected, theme::palette(cx))
             .group("commit")
             .branch(found.depth, found.open)
@@ -587,6 +602,7 @@ impl Workbench {
                 }
             }
         };
+        let line = bar.close(line, cx);
         let commit = found.place == Place::Commit;
         let place = (node.commit.id.clone(), found.place.clone());
         let node = found.node;
@@ -755,10 +771,21 @@ impl Workbench {
         let button = self.on_row(&bar, "view", (graph::VIEW, title), run, button, cx);
         let added = self.commit_added(&bar, commit, cx);
         let rest = self.hidden_in_row(&bar, ("commit", true), Self::choose_graph_row(ix), cx);
-        row_files::above_end("commit", selected, theme::palette(cx))
+        (self.graph_row_end(selected, cx))
             .children(button)
             .children(added)
             .children(rest)
+    }
+
+    /// Where the buttons of a row are. They come with the mouse, and with the
+    /// keyboard, where the names in the row stay beside them.
+    fn graph_row_end(&self, selected: bool, cx: &mut Context<Self>) -> Div {
+        let end = row_files::above_end("commit", selected, theme::palette(cx));
+        let list = &self.graph.focus;
+        let has_keys = self.has_keyboard(list) || self.parts.links.bars.uses(list);
+        end.when(selected && has_keys, |s| {
+            s.relative().inset_0().flex_shrink_0().visible()
+        })
     }
 
     fn choose_graph_row(ix: usize) -> impl Fn(&mut Self, &mut Window, &mut Context<Self>) {
@@ -788,7 +815,7 @@ impl Workbench {
             let run = Some(Box::new(Cmd(graph::FILE)) as Box<dyn gpui::Action>);
             let button = self.on_row(&bar, "file", (graph::FILE, title), run, button, cx);
             let choose = Self::choose_graph_row(ix);
-            row_files::above_end("commit", selected, colors)
+            (self.graph_row_end(selected, cx))
                 .children(button)
                 .children(self.hidden_in_row(&bar, ("commit", true), choose, cx))
         })

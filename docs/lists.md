@@ -37,7 +37,7 @@ Some rows have buttons at their end, such as **Stage Changes** in Source Control
 
 If a button takes its row away, or the list goes to another row by itself, the keyboard is back in the list. Tab then goes to the same button of the row that is chosen now.
 
-This works in Open Editors, Search, Source Control, Testing, Test Results, Problems, Timeline, the lists of Run and Debug, the trees of extensions and the list of terminals.
+This works in Open Editors, Search, Source Control and its graph, Testing, Test Results, Problems, Timeline, Extensions, call and type hierarchies, the lists of Run and Debug, the trees of extensions and the list of terminals.
 
 ### Change the keys
 

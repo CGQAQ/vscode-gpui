@@ -34,7 +34,8 @@ impl Workbench {
                         .counted(colors)
                         .tooltip(|w, cx| Tooltip::new("Open Unsaved Editor").build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())
-                        .on_click(cx.listener(|app, _, w, cx| app.show_unsaved_editor(w, cx))),
+                        .on_click(cx.listener(|app, _, w, cx| app.show_unsaved_editor(w, cx)))
+                        .by_key(self, cx),
                 )
             })
             .when(self.section_tools(section), |s| {
@@ -44,26 +45,31 @@ impl Workbench {
         let rows = self.open_editor_rows();
         let rows_count = rows.len();
         let height = self.open_editors_height(rows_count);
+        // Also there while it is closed, so that it keeps the keyboard.
+        let list = col()
+            .id("open-editors")
+            .min_h_0()
+            .rows("Open Editors", rows_count)
+            .track_focus(&state.focus)
+            .when(open, |s| {
+                s.child(self.open_editors_list(rows, cx).h(px(height)).min_h_0())
+            });
         let section = col()
             .flex_shrink_0()
             .max_h(relative(0.6))
             .child(header)
-            .when(open, |s| {
-                s.child(self.open_editors_list(rows, cx).h(px(height)).min_h_0())
-            });
+            .child(list);
         #[cfg(feature = "smoke")]
         let section = section.on_children_prepainted(cx.processor(|app, bounds, _, _| {
             app.open_editors.bounds = bounds;
         }));
         Some(
             section
-                .id("open-editors")
+                .id("open-editors-section")
                 .on_hover(cx.listener(|app, hovered, _, cx| {
                     app.sections.point(Section::OpenEditors, *hovered);
                     cx.notify();
-                }))
-                .rows("Open Editors", rows_count)
-                .track_focus(&state.focus),
+                })),
         )
     }
 

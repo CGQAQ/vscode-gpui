@@ -1,6 +1,6 @@
 use super::*;
 use crate::host::refactor::Kind;
-use crate::workbench::list_commands::List;
+use crate::workbench::{list_commands::List, locale::phrase};
 use gpui::{App, HighlightStyle, StyledText, rgba};
 use refactor::{Live, Model, Row, Snippet};
 
@@ -36,23 +36,31 @@ fn changed(snippet: &Snippet, cx: &App) -> StyledText {
         .with_highlights(parts.collect::<Vec<_>>())
 }
 
-/// "a.b, removed b, inserted c"
-fn snippet_words(snippet: &Snippet) -> String {
-    let Snippet {
-        prefix,
-        removed,
-        inserted,
-        suffix,
-    } = snippet;
-    let part = |name: &str, text: &str| match text.trim() {
-        "" => String::new(),
-        text => format!("{name} {text}"),
+/// What a change does, in the words of VS Code.
+fn snippet_words(snippet: &Snippet, line: usize) -> String {
+    let line = line + 1;
+    let (old, new) = (snippet.removed.trim(), snippet.inserted.trim());
+    let text = match (old.is_empty(), new.is_empty()) {
+        (false, false) => format!("line {line}, replacing {old} with {new}"),
+        (false, true) => format!("line {line}, removing {old}"),
+        _ => format!("line {line}, inserting {new}"),
     };
-    roles::words([
-        format!("{prefix}{inserted}{suffix}"),
-        part("removed", removed),
-        part("inserted", inserted),
-    ])
+    phrase(&text).into_owned()
+}
+
+/// What happens to a file. `edits` tells whether its text changes too.
+fn file_words(kind: Option<Kind>, name: &str, target: Option<&str>, edits: bool) -> String {
+    let text = match (kind, target) {
+        (Some(Kind::Rename), Some(target)) => format!("Renaming {name} to {target}"),
+        (Some(Kind::Create), _) => format!("Creating {name}"),
+        (Some(Kind::Delete), _) => format!("Deleting {name}"),
+        _ => return phrase(&format!("{name}, making text edits")).into_owned(),
+    };
+    let text = match edits {
+        true => format!("{text}, also making text edits"),
+        false => text,
+    };
+    phrase(&text).into_owned()
 }
 
 /// A button beside the one that most people want.
@@ -113,26 +121,30 @@ impl Workbench {
         .text_color(rgb(colors.text));
         let list = self.dress(List::Refactor, list, cx);
         let ready = live.model.any_checked();
-        let buttons =
-            row()
-                .flex_shrink_0()
-                .px(px(20.))
-                .py(px(8.))
-                .gap(px(8.))
-                .child(
-                    button_base("refactor-apply", "Apply", cx)
-                        .when(!ready, |s| s.opacity(0.5))
-                        .when(ready, |s| {
-                            s.on_click(cx.listener(|app, _, w, cx| {
-                                app.refactor_command(refactor::APPLY, w, cx)
-                            }))
-                        }),
-                )
-                .child(
-                    secondary_button("refactor-discard", "Discard", cx).on_click(
-                        cx.listener(|app, _, w, cx| app.refactor_command(refactor::DISCARD, w, cx)),
-                    ),
+        let buttons = row()
+            .flex_shrink_0()
+            .px(px(20.))
+            .py(px(8.))
+            .gap(px(8.))
+            .child({
+                let button = button_base("refactor-apply", "Apply", cx);
+                if ready {
+                    let button =
+                        button.on_click(cx.listener(|app, _, w, cx| {
+                            app.refactor_command(refactor::APPLY, w, cx)
+                        }));
+                    self.reachable(refactor::APPLY, button, cx)
+                } else {
+                    button.opacity(0.5)
+                }
+            })
+            .child({
+                let button = secondary_button("refactor-discard", "Discard", cx);
+                let button = button.on_click(
+                    cx.listener(|app, _, w, cx| app.refactor_command(refactor::DISCARD, w, cx)),
                 );
+                self.reachable(refactor::DISCARD, button, cx)
+            });
         let field = self.search_field(List::Refactor, cx);
         let list = col().flex_1().min_h_0().children(field).child(list);
         let body = panel.child(list).child(buttons);
@@ -181,6 +193,7 @@ impl Workbench {
         let line = list_row(i, live.at() == Some(i), colors)
             .branch(live.depth(row), live.is_open(row))
             .follows(live.at() == Some(i), self)
+            .aria_toggled(live.model.is_checked(row).into())
             .pl(px(8. + self.indent_of(live.depth(row))))
             .child(match live.is_open(row) {
                 Some(open) => {
@@ -218,7 +231,10 @@ impl Workbench {
                 };
                 let snippet = live.model.snippet(file, ix);
                 let line = line
-                    .says(roles::words([&*snippet_words(&snippet), &tooltip]))
+                    .says(roles::words([
+                        &*snippet_words(&snippet, edit.start.line),
+                        &tooltip,
+                    ]))
                     .child(self.refactor_check(live, i, cx))
                     .children(self.refactor_icon(live, ix, colors))
                     .child(div().min_w_0().truncate().child(changed(&snippet, cx)));
@@ -353,10 +369,12 @@ impl Workbench {
             None => self.found_text(List::Refactor, &title, cx),
         };
         let path = file.place.path.clone().unwrap_or_default();
-        let place = folder.as_deref().unwrap_or_default();
+        let edits = !live.model.texts_of(category, ix).is_empty();
+        let target = target.map(shown);
+        let words = file_words(operation, &shown(&file.place), target.as_deref(), edits);
         let line = self.mark_file(line, &path, (In::Preview, false), cx);
         let line = line
-            .says(roles::words([&*title, details, place]))
+            .says(words)
             .child(self.file_icons.file(&path, document::language(&path), cx))
             .child(
                 div()

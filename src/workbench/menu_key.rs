@@ -210,6 +210,12 @@ impl Workbench {
             self.button_menu(&bar, &name, at, w, cx);
             return true;
         }
+        // Those of extensions open theirs themselves.
+        let own = self.view_locations.panes.head.is_none();
+        if own && self.parts.headings.has_keys(w) {
+            press(self.parts.links.corner() + point(px(8.), px(-4.)), w, cx);
+            return true;
+        }
         self.show_row_menu(w, cx) || self.cell_menu_key(w, cx) || self.comparison_menu_key(w, cx)
     }
 
