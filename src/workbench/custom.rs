@@ -174,13 +174,17 @@ impl Workbench {
         Ok(true)
     }
 
-    pub(super) fn choose_editor(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn choose_editor(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.choose_compared_editor(w, cx) {
+            return;
+        }
         let path = match self.tabs.get(self.active) {
             Some(Tab::Notebook(book)) => book.path.as_deref(),
             tab => tab.and_then(Tab::path),
         };
         if let Some(path) = path
             && self.host.is_some()
+            && !self.groups.is_inner(self.active)
         {
             let mut event = json!({"type":"openEditor", "path":path,"pick":true});
             if matches!(self.tabs[self.active], Tab::Image(_)) {

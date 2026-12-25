@@ -486,6 +486,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = compared_sides_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_COMPARED_READING_PROBE").is_some() {
+        let launch = compared_reading_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DIFF_MOVES_PROBE").is_some() {
         let launch = diff_moves_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2492,6 +2496,8 @@ mod colored_copy_probe;
 mod colors_probe;
 #[path = "smoke/comments_view.rs"]
 mod comments_view_probe;
+#[path = "smoke/compared_reading.rs"]
+mod compared_reading_probe;
 #[path = "smoke/compared_sides.rs"]
 mod compared_sides_probe;
 #[path = "smoke/comparison_editing.rs"]
@@ -3866,6 +3872,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARED_SIDES_PROBE").is_some() {
         compared_sides_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COMPARED_READING_PROBE").is_some() {
+        compared_reading_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DIFF_MOVES_PROBE").is_some() {
@@ -14929,7 +14939,7 @@ async fn exercise_custom_editors(
     wait_for!(|a: &Workbench, _: &App| !a.tabs[a.active].dirty());
     assert_eq!(fs::read_to_string(&list).unwrap(), "- [x] Start\r\n");
     view.downgrade()
-        .update_in(cx, |app, _, cx| app.choose_editor(cx))
+        .update_in(cx, |app, w, cx| app.choose_editor(w, cx))
         .unwrap();
     wait_for!(|a: &Workbench, _: &App| a.choices.iter().any(|item| item.title == "Text Editor"));
     key(cx, "down");

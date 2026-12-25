@@ -90,6 +90,9 @@ enum Editor {
         view: media::zoom::View,
     },
     Changes(diff::many::Saved),
+    /// The versions, and the editor that showed them.
+    #[serde(skip)]
+    Comparison(diff::kept::Kept, String),
     /// Another window must not find the pages that were closed in this one.
     #[serde(skip)]
     Browser(Box<browsers::Saved>),
@@ -133,6 +136,7 @@ impl Editor {
             (Self::Search(a), Self::Search(b)) => a == b,
             (Self::Tool(a), Self::Tool(b)) => a == b,
             (Self::Changes(a), Self::Changes(b)) => a.same_list(b),
+            (Self::Comparison(a, _), Self::Comparison(b, _)) => a.is_same(b),
             (Self::Extension { id, .. }, Self::Extension { id: other, .. }) => {
                 id.eq_ignore_ascii_case(other)
             }
@@ -291,6 +295,10 @@ impl Workbench {
                 view: page.view(),
             },
             Tab::Changes(page) if !refactor::is_preview(page) => Editor::Changes(page.saved()),
+            Tab::Diff(..) | Tab::Images(_) => match self.compared_in(ix, cx) {
+                Some((kept, editor)) if kept.is_known() => Editor::Comparison(kept, editor),
+                _ => return,
+            },
             Tab::Browser(page) => Editor::Browser(Box::new(page.saved())),
             Tab::Extension(page) => Editor::Extension {
                 id: page.listing.id.clone(),
@@ -453,6 +461,24 @@ impl Workbench {
                 }
                 let ix = self.restore_multi_diff(saved, cx);
                 self.place_tab(ix, host::Placement::default(), w, cx);
+            }
+            Editor::Comparison(kept, editor) => {
+                if self.has_comparison(&kept) {
+                    return false;
+                }
+                let slot = entry.slot;
+                let placement = host::Placement {
+                    preview: Some(false),
+                    ..Default::default()
+                };
+                // It is in its place as soon as the versions are there.
+                let done =
+                    move |app: &mut Self, ix: usize, _: &mut Window, cx: &mut Context<Self>| {
+                        app.place_reopened(ix, slot);
+                        cx.notify();
+                    };
+                self.open_compared(kept, &editor, placement, done, w, cx);
+                return true;
             }
             Editor::Browser(saved) => {
                 let Some(ix) = self.restore_browser(*saved, w, cx) else {

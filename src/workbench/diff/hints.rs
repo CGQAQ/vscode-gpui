@@ -5,10 +5,13 @@ use crate::{
     document::Document,
     workbench::{
         Tab,
-        decorations::{hints::Style, look::Content},
+        decorations::{
+            hints::{Key, Style},
+            look::Content,
+        },
     },
 };
-use gpui::Window;
+use gpui::{EntityId, Window};
 use gpui_kit::component::input::{Rope, RopeExt};
 use lsp_types::{InlayHint, InlayHintKind};
 
@@ -48,21 +51,40 @@ fn placed(hints: &[InlayHint], style: &Style, text: &Rope) -> Rc<[Placed]> {
     placed.into()
 }
 
-/// The hints in a line, with places from its start.
-pub(super) fn in_line(all: &[Placed], line: &Range<usize>) -> impl Iterator<Item = Note> {
+/// The hints in a line, with places from its start. One of them can look like a
+/// link.
+pub(super) fn in_line(
+    all: &[Placed],
+    line: &Range<usize>,
+    lit: Option<(Key, bool)>,
+) -> impl Iterator<Item = Note> {
     let first = all.partition_point(|(at, ..)| *at < line.start);
     let here = all[first..].iter();
     let here = here.take_while(|(at, ..)| *at <= line.end);
-    here.map(|(at, after, content)| Note {
+    here.map(move |(at, after, content)| Note {
         at: at - line.start,
         after: *after,
-        content: content.clone(),
+        content: match lit {
+            Some((key, follows)) if content.hint == Some(key) => Arc::new(content.linked(follows)),
+            _ => content.clone(),
+        },
     })
 }
 
 impl DiffEditor {
     pub(super) fn hints(&self, side: Side) -> Rc<[Placed]> {
         self.state.hints[side.index()].borrow().placed.clone()
+    }
+
+    /// The part of a hint under the mouse in the side of this editor.
+    pub(in crate::workbench) fn hint_under(
+        &self,
+        editor: EntityId,
+        mouse: Point<Pixels>,
+    ) -> Option<Key> {
+        let mut texts = self.texts();
+        let index = texts.position(|doc| doc.editor.entity_id() == editor)?;
+        self.state.hint_at(Side::BOTH[index], mouse)
     }
 
     /// The lines of a side on the screen.
@@ -218,7 +240,7 @@ mod tests {
         ];
         let all = placed(&hints, &Style::default(), &text);
         let shown = |line: Range<usize>| -> Vec<_> {
-            let notes = in_line(&all, &line);
+            let notes = in_line(&all, &line, None);
             let text = |note: &Note| note.content.text.clone().unwrap().to_string();
             notes
                 .map(|note| (note.at, note.after, text(&note)))
@@ -233,5 +255,9 @@ mod tests {
         ];
         assert_eq!(shown(5..16), second);
         assert!(shown(17..20).is_empty());
+        // Both parts have the same key here, as each hint is the first one.
+        let lit = in_line(&all, &(5..16), Some(((1, 0, 1), true)));
+        let lines = lit.map(|note| note.content.skin.line.is_some());
+        assert_eq!(lines.collect::<Vec<_>>(), [false, true, false]);
     }
 }

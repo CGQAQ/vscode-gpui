@@ -5,7 +5,7 @@ use super::*;
 use goto::places::{self, Places};
 use gpui::{App, Bounds, HighlightStyle, Keystroke, OperatingSystem, Pixels, ScrollStrategy, rgba};
 use gpui_kit::component::input::{
-    RangeDecoration, RangeDecorationCollection, TextDecoration, TextDecorationCollection,
+    RangeDecoration, RangeDecorationCollection, Rope, TextDecoration, TextDecorationCollection,
 };
 use language::Target;
 use std::{
@@ -217,11 +217,7 @@ impl Workbench {
     pub(super) fn peek_anchor(&self, cx: &App) -> Option<Pos> {
         let peek = self.peek.as_ref()?;
         let text = self.peek_editor()?.read(cx).text();
-        let followed = peek.anchor.get_ranges(cx).first().map(|range| range.start);
-        Some(Pos::at(
-            text,
-            followed.unwrap_or_else(|| peek.at.byte(text)),
-        ))
+        Some(followed(&peek.anchor, peek.at, text, cx))
     }
 
     /// Clicks on the view are not for the text and the margin under it.
@@ -805,8 +801,14 @@ impl Workbench {
     }
 }
 
+/// Where a mark is by now that began at a place.
+pub(super) fn followed(mark: &RangeDecorationCollection, at: Pos, text: &Rope, cx: &App) -> Pos {
+    let start = mark.get_ranges(cx).first().map(|range| range.start);
+    Pos::at(text, start.unwrap_or_else(|| at.byte(text)))
+}
+
 /// Follow a position while the text changes.
-fn follow(
+pub(super) fn follow(
     editor: &Entity<EditorState>,
     at: Pos,
     cx: &mut Context<Workbench>,

@@ -85,7 +85,11 @@ impl Pages {
         failed.collect()
     }
 
-    fn present(&self) -> [bool; 2] {
+    pub fn view_type(&self) -> &str {
+        &self.view_type
+    }
+
+    pub fn present(&self) -> [bool; 2] {
         let there = |seat: &Seat| !matches!(seat, Seat::Missing);
         self.seats.each_ref().map(there)
     }
@@ -241,7 +245,7 @@ impl Workbench {
         self.reply(id, true, Value::Null);
     }
 
-    fn show_custom_pair(
+    pub(in crate::workbench) fn show_custom_pair(
         &mut self,
         compared: Compared,
         editor: String,
@@ -429,6 +433,21 @@ impl Workbench {
     fn release_pages(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
         while let Some(ix) = self.pair_index(id).and_then(|ix| self.groups.inner(ix)) {
             self.release_page(ix, w, cx);
+        }
+    }
+
+    /// What is inside of a tab that goes. Changes that are not saved get a tab
+    /// of their own.
+    pub(in crate::workbench) fn release_inside(
+        &mut self,
+        ix: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match &self.tabs[ix] {
+            Tab::Images(pair) if pair.pages.is_some() => self.release_pages(pair.id, w, cx),
+            Tab::Diff(_, id) => self.release_right(diff::right::Seat::Tab(*id), w, cx),
+            _ => {}
         }
     }
 

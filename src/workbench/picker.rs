@@ -38,6 +38,8 @@ pub(super) enum Picker {
     Settings(Box<settings::commands::Menu>),
     Profiles(Box<profiles::Menu>),
     Eol(eol::Menu),
+    /// Editors for a comparison.
+    Editor(Box<editor_types::compared::Menu>),
     Indent(indentation::Menu),
     Lookalikes(lookalikes::Menu),
     Snooze(inline::snooze::Menu),
@@ -159,6 +161,7 @@ impl Picker {
             Self::Settings(menu) => menu.prompt(),
             Self::Profiles(menu) => menu.prompt(),
             Self::Eol(_) => "Select End of Line Sequence",
+            Self::Editor(menu) => menu.prompt(),
             Self::Indent(menu) => menu.prompt(),
             Self::Lookalikes(_) => lookalikes::Menu::TITLE,
             Self::Snooze(menu) => menu.prompt(),
@@ -466,6 +469,7 @@ impl Workbench {
             Picker::Settings(menu) => menu.choices(add),
             Picker::Profiles(menu) => menu.choices(add),
             Picker::Eol(menu) => menu.choices(add),
+            Picker::Editor(menu) => menu.choices(add),
             Picker::Indent(menu) => menu.choices(add),
             Picker::Lookalikes(menu) => menu.choices(add),
             Picker::Snooze(menu) => menu.choices(add),
@@ -1164,6 +1168,11 @@ impl Workbench {
             Picker::Settings(menu) => menu.submit(item, self, window, cx),
             Picker::Profiles(menu) => menu.submit(item, self, window, cx),
             Picker::Eol(menu) => menu.submit(item, self, window, cx),
+            Picker::Editor(menu) => {
+                if let Some(item) = item {
+                    menu.submit(item, self, window, cx);
+                }
+            }
             Picker::Indent(menu) => {
                 if let Some(item) = item {
                     menu.submit(item, self, window, cx);

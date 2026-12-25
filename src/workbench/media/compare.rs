@@ -46,7 +46,7 @@ impl Workbench {
         self.compared_kind(path).is_some()
     }
 
-    fn compared_kind(&self, path: &Path) -> Option<Kind> {
+    pub(in crate::workbench) fn compared_kind(&self, path: &Path) -> Option<Kind> {
         let plays = |kind: &Kind| *kind != Kind::Pdf;
         let wanted = [ASSOCIATIONS, super::ASSOCIATIONS].iter().find_map(|key| {
             associated(&self.settings.merged(Some(path), key), path)

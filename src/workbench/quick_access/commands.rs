@@ -226,7 +226,8 @@ impl Workbench {
             || id == developer::report::TAKE
             || (editor_types::handles(id)
                 && !self.editor_type_available()
-                && !(id == editor_types::TOGGLE && self.toggles_cells()))
+                && !(id == editor_types::TOGGLE && self.toggles_cells())
+                && !(id == editor_types::AS_TEXT && self.compares_editors()))
             || matches!(id, auxiliary::COMPACT_ON | auxiliary::COMPACT_OFF)
             || frame::on_top::hidden(id)
             || self.hides_bar_command(id)

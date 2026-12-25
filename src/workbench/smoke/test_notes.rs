@@ -121,9 +121,9 @@ pub(super) async fn exercise(
         click(cx, middle.x.into(), middle.y.into());
         draw(cx, "");
     };
-    let shown = |app: &Workbench| {
+    let shown = |app: &Workbench, cx: &App| {
         let peek = app.results.peek.as_ref()?;
-        Some((peek.line, peek.viewer.subject.clone()?.message))
+        Some((peek.line(cx), peek.viewer.subject.clone()?.message))
     };
     let done = |app: &Workbench, runs: usize| {
         app.results.runs.len() == runs && !app.results.runs[0].running
@@ -151,14 +151,14 @@ pub(super) async fn exercise(
     // A click opens the message below its line, which then doesn't repeat it.
     press(cx, 3);
     draw(cx, "test-notes-peek");
-    view.read_with(cx, |app, _| assert_eq!(shown(app), Some((3, Some(0)))));
+    view.read_with(cx, |app, cx| assert_eq!(shown(app, cx), Some((3, Some(0)))));
     assert!(place(cx, 3).is_none());
     key(cx, "escape");
     draw(cx, "");
-    view.read_with(cx, |app, _| assert!(shown(app).is_none()));
+    view.read_with(cx, |app, cx| assert!(shown(app, cx).is_none()));
     assert!(place(cx, 3).is_some());
     press(cx, 2);
-    view.read_with(cx, |app, _| assert_eq!(shown(app).unwrap().1, None));
+    view.read_with(cx, |app, cx| assert_eq!(shown(app, cx).unwrap().1, None));
     key(cx, "escape");
 
     // The output can go away. Errors stay.
@@ -180,7 +180,27 @@ pub(super) async fn exercise(
         assert_eq!(notes(app), [ready, sum, wrong, order]);
     });
 
-    // They move with the text. An edit in a test takes away what is about it.
+    // An open message moves with its line.
+    press(cx, 3);
+    view.read_with(cx, |app, cx| assert_eq!(shown(app, cx).unwrap().0, 3));
+    with!(cx, |app, w, c| {
+        app.set_selection(app.active, Pos::default(), Pos::default(), c);
+        app.focus_editor(w, c);
+    });
+    key(cx, "enter");
+    draw(cx, "test-notes-moved");
+    view.read_with(cx, |app, cx| {
+        assert_eq!(shown(app, cx).unwrap().0, 4);
+        let peek = app.results.peek.as_ref().unwrap();
+        assert_eq!(app.test_peek_rows(&peek.editor, cx).unwrap().0, 4);
+    });
+    key(cx, "backspace");
+    draw(cx, "");
+    view.read_with(cx, |app, cx| assert_eq!(shown(app, cx).unwrap().0, 3));
+    key(cx, "escape");
+    view.read_with(cx, |app, cx| assert!(shown(app, cx).is_none()));
+
+    // So do the others. An edit takes away what is about its line or test.
     with!(cx, |app, w, c| {
         let at = Pos {
             line: 5,
@@ -192,7 +212,7 @@ pub(super) async fn exercise(
     key(cx, "enter");
     draw(cx, "");
     view.read_with(cx, |app, _| {
-        assert_eq!(notes(app), [ready, sum, wrong, (13, order.1)]);
+        assert_eq!(notes(app), [sum, wrong, (13, order.1)]);
     });
     for name in ["up", "up", "end", "x"] {
         key(cx, name);
@@ -200,9 +220,9 @@ pub(super) async fn exercise(
     }
     draw(cx, "test-notes-edited");
     view.read_with(cx, |app, _| {
-        assert_eq!(notes(app), [ready, (13, order.1)]);
+        assert_eq!(notes(app), [(13, order.1)]);
     });
     println!(
-        "Verified messages of tests behind their lines: errors, output, the peek, older runs and edits."
+        "Verified messages of tests behind their lines: errors, output, the peek that moves with its line, older runs and edits."
     );
 }

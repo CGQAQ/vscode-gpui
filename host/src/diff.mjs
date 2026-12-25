@@ -78,13 +78,15 @@ export function createDiff({ docs, request, configuration, editors = [] }) {
     return Buffer.from(data).toString('base64');
   }
 
-  async function show([left, right, title, options], valid = () => true) {
+  // `viewType` is the editor that the user chose instead of the usual one.
+  async function show([left, right, title, options], valid = () => true, { viewType: chosen, insteadOf } = {}) {
     const original = URI.revive(left);
     const modified = URI.revive(right);
     if (!original?.scheme || !modified?.scheme) throw new Error('Diff requires two URIs');
     const settings = documentSettings(configuration, { path: modified.fsPath });
-    const pictures = comparesImages(settings, modified.path);
+    const pictures = chosen ? chosen !== 'default' : comparesImages(settings, modified.path);
     const custom = binary => {
+      if (chosen) return;
       const viewType = comparingEditor({ editors, settings, original, modified, binary });
       return viewType && { type: 'customDiff', viewType };
     };
@@ -107,6 +109,7 @@ export function createDiff({ docs, request, configuration, editors = [] }) {
       title: title || [original, modified].map(uri => basename(uri.path) || uri.scheme).join(' ↔ '),
       column: targetColumn(Array.isArray(options) ? options[0] : options?.position),
       preserveFocus: !!(Array.isArray(options) ? options[1] : options)?.preserveFocus,
+      insteadOf,
     };
     if (contents.type === 'diff') pending.add(message);
     try {

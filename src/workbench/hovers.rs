@@ -530,7 +530,7 @@ impl Workbench {
                 }
             }
         };
-        let hint = self.decorations.hint_at(mouse.editor.entity_id(), mouse.at);
+        let hint = self.hint_under(mouse.editor.entity_id(), mouse.at);
         let hint = hint.filter(|_| !self.hovers.covers(mouse.at));
         let want = |insist| Want {
             hint,

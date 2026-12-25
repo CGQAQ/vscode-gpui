@@ -5,7 +5,10 @@ use super::{
     player::{self, Player},
     viewer::{self, Source, Viewer},
 };
-use crate::{theme, workbench::custom::compared::Pages};
+use crate::{
+    theme,
+    workbench::{custom::compared::Pages, diff::kept::Kept},
+};
 use gpui::{
     AnyElement, App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -44,6 +47,17 @@ pub struct Pair {
 }
 
 impl Pair {
+    /// Where the versions are.
+    pub fn place(&self, cx: &App) -> Kept {
+        let present = match &self.pages {
+            Some(pages) => pages.present(),
+            None => [0, 1].map(|side| self.sides.read(cx).source(side).is_some()),
+        };
+        let addresses = [&self.original, &self.modified].map(String::clone);
+        let origin = (self.origin.git.clone(), self.origin.timeline.clone());
+        Kept::new(self.title.clone(), addresses, present, origin)
+    }
+
     /// The file on the right side.
     pub fn file(&self) -> Option<PathBuf> {
         let uri = url::Url::parse(&self.modified).ok()?;

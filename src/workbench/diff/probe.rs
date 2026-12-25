@@ -55,7 +55,8 @@ impl DiffEditor {
     pub fn drawn_texts(&self) -> Vec<(usize, gpui::Bounds<gpui::Pixels>)> {
         let strips = self.state.strips.borrow();
         let mine = strips.iter().filter(|strip| strip.side == Side::New);
-        let notes = mine.flat_map(|strip| strip.notes.iter().map(|(_, area)| (strip.line, *area)));
+        let notes =
+            mine.flat_map(|strip| strip.notes.iter().map(|(_, area, _)| (strip.line, *area)));
         notes.collect()
     }
 

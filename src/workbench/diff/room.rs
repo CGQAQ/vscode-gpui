@@ -51,10 +51,12 @@ impl State {
         space.rows(height, style.tall, style.max_x(self) > px(0.))
     }
 
-    /// Put the lines into their place, with the scroll bars over them.
+    /// Put the lines into their place, with the scroll bars over them, and the
+    /// marks between both.
     pub(super) fn framed(
         self: &Rc<Self>,
         body: impl IntoElement,
+        overview: Option<impl IntoElement + Styled>,
         style: Style,
         key: usize,
         cx: &mut Context<Workbench>,
@@ -92,7 +94,10 @@ impl State {
         let moved = move |cx: &mut App| {
             let _ = owner.update(cx, |_, cx| cx.notify());
         };
-        frame.child(scrolling::over(space, key, ways, moved, cx))
+        let overview = overview.filter(|_| space.edge() > 0.);
+        frame
+            .children(overview.map(|marks| marks.top(above)))
+            .child(scrolling::over(space, key, ways, moved, cx))
     }
 }
 

@@ -1,7 +1,8 @@
 //! A result below the line that it is about.
 use super::*;
+use crate::workbench::peek::{follow, followed};
 use gpui::App;
-use gpui_kit::component::input::RopeExt;
+use gpui_kit::component::input::RangeDecorationCollection;
 
 pub(in crate::workbench) struct Peek {
     pub viewer: Viewer,
@@ -9,9 +10,18 @@ pub(in crate::workbench) struct Peek {
     pub scroll: UniformListScrollHandle,
     pub focus: FocusHandle,
     pub editor: Entity<EditorState>,
-    pub line: usize,
+    at: Pos,
+    /// It follows the line of the message.
+    anchor: RangeDecorationCollection,
     /// The state of the test when it was opened.
     state: State,
+}
+
+impl Peek {
+    pub fn line(&self, cx: &App) -> usize {
+        let text = self.editor.read(cx).text();
+        followed(&self.anchor, self.at, text, cx).line
+    }
 }
 
 pub(in crate::workbench) const HEADER: f32 = 30.;
@@ -50,7 +60,7 @@ impl Workbench {
     ) -> Option<(usize, usize)> {
         let peek = (self.results.peek.as_ref()).filter(|peek| peek.editor == *editor)?;
         let state = editor.read(cx);
-        let line = peek.line.min(state.text().lines_len().saturating_sub(1));
+        let line = peek.line(cx);
         let height = state.line_height().map_or(20., f32::from).max(1.);
         let subject = peek.viewer.subject.as_ref();
         let text = match subject.and_then(|subject| self.results.runs.failure(subject)) {
@@ -110,8 +120,9 @@ impl Workbench {
             tree: Tree::default(),
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
+            anchor: follow(&editor, at, cx),
             editor,
-            line: at.line,
+            at,
             state,
         });
         self.show_result(subject, Spot::Peek, window, cx);
@@ -151,6 +162,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if let Some(peek) = self.results.peek.take() {
+            peek.anchor.dispose(cx);
             if peek.focus.contains_focused(window, cx) {
                 self.focus_editor(window, cx);
             }

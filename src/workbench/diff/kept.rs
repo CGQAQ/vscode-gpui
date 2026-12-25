@@ -5,23 +5,24 @@ use crate::document::{Encoding, TextEncoding};
 use crate::workbench::{
     Tab,
     bound::{Here as _, UpdateHere as _},
-    comparing,
+    comparing, host,
+    media::{pair::Origin, viewer::Source},
     review::LocalSource,
     source_control::{
         Change,
         versions::{Content, Version},
     },
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use gpui::{App, Task, Window};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(in crate::workbench) struct Kept {
-    title: String,
-    original: String,
-    modified: String,
+    pub title: String,
+    pub original: String,
+    pub modified: String,
     /// The file that has changed for Git, and whether this is staged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     git: Option<(PathBuf, bool)>,
@@ -45,10 +46,20 @@ enum Address {
     File(PathBuf),
     Saved(PathBuf),
     Git(Version, PathBuf),
+    /// The file is new, or it was deleted.
+    Nothing,
 }
+
+/// The side of a file that is not there.
+const NOTHING: &str = "code-gpui-empty:";
 
 impl Address {
     fn parse(uri: &str) -> Option<Self> {
+        // This one is before the first commit of a file.
+        let is_first = uri.starts_with("code-gpui-commit:") && uri.ends_with("?empty");
+        if is_first || uri.starts_with(NOTHING) {
+            return Some(Self::Nothing);
+        }
         if let Some((version, path)) = Version::parse(uri) {
             return Some(Self::Git(version, path));
         }
@@ -64,7 +75,33 @@ impl Address {
     }
 }
 
+/// A version of a file that has any contents.
+pub(in crate::workbench) enum Raw {
+    Nothing,
+    File(PathBuf),
+    Git {
+        version: Version,
+        root: PathBuf,
+        path: PathBuf,
+    },
+}
+
+impl Raw {
+    pub fn read(self) -> Result<Option<Source>> {
+        match self {
+            Self::Nothing => Ok(None),
+            Self::File(path) => Ok(path.is_file().then_some(Source::File(path))),
+            Self::Git {
+                version,
+                root,
+                path,
+            } => version.picture(&root, &path),
+        }
+    }
+}
+
 enum Reader {
+    Nothing,
     Local(LocalSource),
     Git {
         version: Version,
@@ -78,6 +115,7 @@ impl Reader {
     /// For Git a file that is not there is empty on this side.
     fn read(self, changes: bool) -> Result<(String, TextEncoding)> {
         match self {
+            Self::Nothing => Ok(Default::default()),
             Self::Local(source) if changes => source.read_change(),
             Self::Local(source) => source.read(),
             Self::Git {
@@ -99,6 +137,49 @@ impl Reader {
 }
 
 impl Kept {
+    /// `origin` is the change in Git and the file of the timeline.
+    pub fn new(
+        title: String,
+        addresses: [String; 2],
+        present: [bool; 2],
+        origin: (Option<(PathBuf, bool)>, Option<PathBuf>),
+    ) -> Self {
+        // Git still says what is there.
+        let has_gaps = origin.0.is_none();
+        let [original, modified] = [0, 1].map(|side: usize| {
+            let address = &addresses[side];
+            match address.split_once(':') {
+                Some((_, path)) if has_gaps && !present[side] => format!("{NOTHING}{path}"),
+                _ => address.clone(),
+            }
+        });
+        let (git, about) = origin;
+        Self {
+            title,
+            original,
+            modified,
+            git,
+            about,
+        }
+    }
+
+    pub fn is_same(&self, other: &Self) -> bool {
+        (&self.original, &self.modified) == (&other.original, &other.modified)
+    }
+
+    /// Whether the window can read the versions itself.
+    pub fn is_known(&self) -> bool {
+        self.places().is_some()
+    }
+
+    pub fn origin(&self) -> Origin {
+        Origin {
+            git: self.git.clone(),
+            timeline: self.about.clone(),
+            provided: false,
+        }
+    }
+
     fn places(&self) -> Option<[Address; 2]> {
         Some([
             Address::parse(&self.original)?,
@@ -122,19 +203,21 @@ impl DiffEditor {
         if let Some(waiting) = &self.waiting {
             return Some(waiting.kept.clone());
         }
-        let is_special = self.merge_labels.is_some()
-            || self.history.is_some()
-            || self.conflict.is_some()
-            || self.cells.is_some()
-            || self.as_text;
-        let kept = Kept {
+        let is_special = self.cells.is_some() || self.as_text;
+        self.place().filter(|kept| !is_special && kept.is_known())
+    }
+
+    /// Where the texts are, unless they are part of something else.
+    pub(in crate::workbench) fn place(&self) -> Option<Kept> {
+        let is_part =
+            self.merge_labels.is_some() || self.history.is_some() || self.conflict.is_some();
+        (!is_part).then(|| Kept {
             title: self.title.clone(),
             original: self.original.clone(),
             modified: self.modified.clone(),
             git: self.git.clone(),
             about: self.timeline_path.clone(),
-        };
-        (!is_special && kept.places().is_some()).then_some(kept)
+        })
     }
 
     pub(in crate::workbench) fn is_waiting(&self) -> bool {
@@ -180,9 +263,60 @@ impl Workbench {
         Some(self.tabs.len() - 1)
     }
 
+    /// Show the texts of a comparison, in the tab that does it already if there
+    /// is one.
+    pub(in crate::workbench) fn show_kept_text(
+        &mut self,
+        kept: Kept,
+        placement: host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let same = |tab: &Tab| {
+            matches!(tab, Tab::Diff(diff, _)
+                if diff.original == kept.original && diff.modified == kept.modified)
+        };
+        let known = self.tabs.iter().position(same);
+        let ix = known.or_else(|| self.add_kept(kept))?;
+        Some(self.place_tab(ix, placement, w, cx))
+    }
+
+    /// Whether a tab shows these versions already.
+    pub(in crate::workbench) fn has_comparison(&self, kept: &Kept) -> bool {
+        self.tabs.iter().any(|tab| {
+            let [original, modified] = match tab {
+                Tab::Diff(diff, _) => [&diff.original, &diff.modified],
+                Tab::Images(pair) => [&pair.original, &pair.modified],
+                _ => return false,
+            };
+            *original == kept.original && *modified == kept.modified
+        })
+    }
+
+    /// Both versions of a comparison, which can be anything.
+    pub(in crate::workbench) fn raw_sides(&self, kept: &Kept) -> Result<[Raw; 2]> {
+        let places = kept.places().context("Only an extension knows them.")?;
+        let [before, after] = places.map(|place| match place {
+            Address::Nothing => Ok(Raw::Nothing),
+            Address::File(path) | Address::Saved(path) => Ok(Raw::File(path)),
+            Address::Git(version, path) => {
+                ensure!(self.trust.trusted, "Git is off in a folder without trust.");
+                let root = self.repository_of(&path).map(Path::to_owned);
+                let root = root.filter(|root| self.reads_git(root));
+                Ok(Raw::Git {
+                    version,
+                    root: root.context("The repository of this file is not open.")?,
+                    path,
+                })
+            }
+        });
+        Ok([before?, after?])
+    }
+
     /// How to read a text. `None` while Git is not known yet.
     fn reader(&self, place: Address) -> Result<Option<Reader>> {
         let (version, path) = match place {
+            Address::Nothing => return Ok(Some(Reader::Nothing)),
             Address::File(path) => {
                 let source = self.source(&comparing::Side::File(path));
                 return Ok(source.map(Reader::Local));
@@ -409,5 +543,29 @@ mod tests {
         let mut diff = of(&a, &b);
         diff.conflict = Some(std::env::temp_dir());
         assert_eq!(diff.kept(), None);
+    }
+
+    #[test]
+    fn a_side_that_is_not_there_is_empty() {
+        let path = std::env::temp_dir().join("b");
+        let file = url::Url::from_file_path(&path).unwrap().to_string();
+        let index = file.replacen("file:", "code-gpui-index:", 1);
+        let new = |addresses: [&String; 2], present, git| {
+            let addresses = addresses.map(String::clone);
+            Kept::new("b".into(), addresses, present, (git, None))
+        };
+        let kept = new([&index, &file], [false, true], None);
+        assert_eq!(kept.modified, file);
+        assert_eq!(
+            kept.places(),
+            Some([Address::Nothing, Address::File(path.clone())])
+        );
+        // Git knows itself which version has no file.
+        let kept = new([&index, &file], [false, true], Some((path, false)));
+        assert_eq!((kept.original, kept.modified), (index, file));
+        let first = "code-gpui-commit:/a/b?empty";
+        assert_eq!(Address::parse(first), Some(Address::Nothing));
+        assert_eq!(Reader::Nothing.read(false).unwrap().0, "");
+        assert!(Raw::Nothing.read().unwrap().is_none());
     }
 }

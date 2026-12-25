@@ -1,8 +1,8 @@
 //! The ruler beside the cells: where the changes are, and which part of the
 //! notebooks is on the screen.
 use super::*;
-use crate::theme;
-use gpui::{Bounds, Div, Rgba, canvas, div, fill, point, prelude::*, rgba, size};
+use crate::{theme, workbench::diff::overview::color};
+use gpui::{Bounds, Div, canvas, div, fill, point, prelude::*, rgba, size};
 use gpui_kit::base::{Scrollbar, ScrollbarMode};
 
 pub(super) const SETTING: &str = "notebook.diff.overviewRuler";
@@ -37,20 +37,6 @@ fn heights(list: &ListState) -> Vec<f32> {
     let heights = heights.collect();
     list.scroll_to(top);
     heights
-}
-
-/// The color of the changes on a side, twice as strong as behind their text.
-fn color(side: usize, cx: &App) -> Rgba {
-    let kind = ["removed", "inserted"][side];
-    let own = format!("diffEditorOverview.{kind}Foreground");
-    let named = theme::ink(cx, &own, 0, 0);
-    if named != 0 {
-        return rgba(named);
-    }
-    let usual = [(0xff000033, 0xff000033), (0x9ccc2c33, 0x9ccc2c40)][side];
-    let text = format!("diffEditor.{kind}TextBackground");
-    let text = theme::ink(cx, &text, usual.0, usual.1);
-    rgba(text & !0xff | ((text & 0xff) * 2).min(0xff))
 }
 
 impl Shown {

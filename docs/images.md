@@ -59,7 +59,7 @@ Each side has its own zoom. The commands and the status bar are about the side t
 
 If Git LFS has not fetched an old version, its side says so.
 
-SVG files are compared as images too. To compare their text, set:
+SVG files are compared as images too. **Reopen Editor With…** compares their text instead. To always do that, set:
 
 ```json
 "workbench.diffEditorAssociations": { "*.svg": "default" }

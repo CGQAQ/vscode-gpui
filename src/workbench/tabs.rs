@@ -306,6 +306,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        if let Some(old) = placement.instead_of.take() {
+            ix = self.place_tab(ix, placement, w, cx);
+            return self.take_place(ix, &old, w, cx);
+        }
         if !placement.background {
             self.keep_passing(ix);
             self.groups.choose_alone(ix);

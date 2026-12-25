@@ -176,15 +176,21 @@ impl Decorations {
         link.map(|(_, follows)| follows)
     }
 
+    /// The hint under the mouse if it leads somewhere, and whether a click
+    /// follows it.
+    pub(in crate::workbench) fn lit(&self, editor: EntityId) -> Option<(Key, bool)> {
+        let aimed = self.aimed.as_ref();
+        let aimed = aimed.filter(|aimed| aimed.editor == editor)?;
+        let known = aimed.known.as_ref()?;
+        (known.location || known.command.is_some()).then_some((aimed.key, aimed.follows))
+    }
+
     /// Draws the hint under the mouse like a link if it leads somewhere.
     fn mark_link(&self) {
-        let Some(aimed) = &self.aimed else {
-            return;
-        };
-        let leads = |known: &Known| known.location || known.command.is_some();
-        let leads = aimed.known.as_ref().is_some_and(leads);
-        if let Some(owner) = self.of(aimed.editor) {
-            owner.rooms.borrow_mut().link = leads.then_some((aimed.key, aimed.follows));
+        if let Some(aimed) = &self.aimed
+            && let Some(owner) = self.of(aimed.editor)
+        {
+            owner.rooms.borrow_mut().link = self.lit(aimed.editor);
         }
     }
 
@@ -200,8 +206,21 @@ impl Decorations {
 }
 
 impl Workbench {
+    /// The part of a hint under the mouse, also in a side of a comparison.
+    pub(in crate::workbench) fn hint_under(
+        &self,
+        editor: EntityId,
+        mouse: Point<Pixels>,
+    ) -> Option<Key> {
+        let own = self.decorations.hint_at(editor, mouse);
+        own.or_else(|| {
+            let mut compared = self.tabs.iter().flat_map(Tab::comparisons);
+            compared.find_map(|diff| diff.hint_under(editor, mouse))
+        })
+    }
+
     /// Whether a click follows links with these keys.
-    fn follows_links(&self, held: gpui::Modifiers, cx: &App) -> bool {
+    pub(in crate::workbench) fn follows_links(&self, held: gpui::Modifiers, cx: &App) -> bool {
         match self.adds_with_secondary() {
             true => held.alt,
             false => held.secondary(cx),
@@ -217,7 +236,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let follows = self.follows_links(held, cx);
-        let key = mouse.and_then(|at| self.decorations.hint_at(editor, at));
+        let key = mouse.and_then(|at| self.hint_under(editor, at));
         let decorations = &mut self.decorations;
         let old = decorations.aimed.as_mut();
         let old = old.filter(|aimed| aimed.editor == editor);
@@ -259,13 +278,13 @@ impl Workbench {
     }
 
     /// Follows a hint or inserts it. Says whether the click was for it.
-    fn press_hint(
+    pub(in crate::workbench) fn press_hint(
         &mut self,
         editor: EntityId,
         event: &gpui::MouseDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(key) = self.decorations.hint_at(editor, event.position) else {
+        let Some(key) = self.hint_under(editor, event.position) else {
             return false;
         };
         let follows = self.follows_links(event.modifiers, cx);
@@ -304,22 +323,26 @@ impl Workbench {
         w: &Window,
         cx: &App,
     ) -> NativeMenu {
+        self.hint_menu(editor)
+            .unwrap_or_else(|| self.text_items(w, cx))
+    }
+
+    /// The menu of the hint under the mouse if it leads to a place.
+    pub(in crate::workbench) fn hint_menu(&self, editor: EntityId) -> Option<NativeMenu> {
         let aimed = self.decorations.aimed.as_ref();
-        let aimed = aimed.filter(|aimed| aimed.editor == editor);
-        let known = aimed.and_then(|aimed| Some((aimed.key, aimed.known.as_ref()?)));
+        let aimed = aimed.filter(|aimed| aimed.editor == editor)?;
         // Like in VS Code, one with only a command has none of its own.
-        let Some((key, known)) = known.filter(|(_, known)| known.location) else {
-            return self.text_items(w, cx);
-        };
+        let known = aimed.known.as_ref().filter(|known| known.location)?;
+        let key = aimed.key;
         let action = |what| Box::new(HintAction { key, what });
         let menu = NativeMenu::new();
         let menu = PLACES
             .iter()
             .fold(menu, |menu, (what, title)| menu.menu(*title, action(what)));
-        match &known.command {
+        Some(match &known.command {
             Some(title) => menu.separator().name(title.clone(), action("command")),
             None => menu,
-        }
+        })
     }
 
     /// The key that shows or hides hints for as long as it is held down.

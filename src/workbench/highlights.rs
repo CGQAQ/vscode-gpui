@@ -1,9 +1,12 @@
 //! Language-provider occurrences have their own decoration layer, independent
 //! of search matches, diagnostics and extension-created decorations.
 use super::*;
-use gpui::{App, HighlightStyle};
-use gpui_kit::component::input::{TextDecoration, TextDecorationCollection};
+use gpui::{App, HighlightStyle, Hsla, Rgba, rgba};
+use gpui_kit::component::input::{
+    OverviewRulerDecoration, TextDecoration, TextDecorationCollection,
+};
 use host::Highlight;
+use std::ops::Range;
 
 #[derive(Default)]
 pub(super) struct Highlights {
@@ -15,6 +18,8 @@ pub(super) struct Highlights {
     // Keep watching visibility after a request that produced no matches.
     // Opening a second split may now make a multi-file provider applicable.
     peers: Option<Vec<Peer>>,
+    /// The side of a comparison that was asked about last, and its cursor.
+    compared: Option<(PathBuf, (Pos, Pos))>,
 }
 
 #[derive(PartialEq)]
@@ -33,9 +38,64 @@ struct Request {
 }
 
 struct Visible {
+    path: PathBuf,
     version: u64,
     items: Vec<Highlight>,
     layers: Vec<TextDecorationCollection>,
+    rulers: Vec<ruler::Ruler>,
+}
+
+/// The colors of places where a symbol is read, changed or only named.
+struct Colors([Hsla; 3]);
+
+impl Colors {
+    fn new(cx: &App) -> Self {
+        let active = cx.global::<theme::Active>();
+        let names = ["", "Strong", "Text"];
+        Self(names.map(|kind| {
+            let name = format!("editor.wordHighlight{kind}Background");
+            decorations::color(&name, &active.colors).unwrap_or_else(gpui::transparent_black)
+        }))
+    }
+
+    /// The same beside the scroll bar.
+    fn ruler(cx: &App) -> Self {
+        let named = |name: &str, usual| theme::ink(cx, name, usual, usual);
+        let same = named(
+            "editorOverviewRuler.selectionHighlightForeground",
+            0xa0a0a0cc,
+        );
+        let kinds = [("", 0xa0a0a0cc), ("Strong", 0xc0a0c0cc), ("Text", same)];
+        Self(kinds.map(|(kind, usual)| {
+            let name = format!("editorOverviewRuler.wordHighlight{kind}Foreground");
+            rgba(named(&name, usual)).into()
+        }))
+    }
+
+    fn of(&self, item: &Highlight) -> Hsla {
+        self.0[match item.kind {
+            2 => 0,
+            3 => 1,
+            _ => 2,
+        }]
+    }
+}
+
+fn ruler(
+    editor: &Entity<EditorState>,
+    items: &[Highlight],
+    colors: &Colors,
+    cx: &mut App,
+) -> ruler::Ruler {
+    editor.update(cx, |state, cx| {
+        let text = state.text();
+        let mark = |item: &Highlight| {
+            let range = item.start.byte(text)..item.end.byte(text);
+            OverviewRulerDecoration::new(range).with_color(colors.of(item))
+        };
+        let marks = items.iter().map(mark).collect();
+        ruler::Ruler::new(state, marks, cx)
+    })
 }
 
 fn target(items: &[Highlight], caret: Pos, previous: bool) -> Option<Pos> {
@@ -116,19 +176,59 @@ impl Workbench {
         }
     }
 
+    /// The text with the cursor whose symbol is marked.
+    fn symbol_text(&self) -> Option<&Document> {
+        match self.tabs.get(self.active)? {
+            Tab::Diff(..) | Tab::Changes(_) => self.front_comparison()?.chosen_text(),
+            tab => tab.open_text(),
+        }
+    }
+
+    fn symbol_setting(&self, name: &str) -> Option<&Value> {
+        let doc = self.symbol_text()?;
+        let compared = doc.key().map(diff::sides::subject);
+        let compared = compared.filter(|path| path.is_absolute());
+        let path = doc.path.as_deref().or(compared);
+        Some(self.settings.at(path, name, doc.language()))
+    }
+
+    /// The cursor of a comparison moves in many ways, so every frame looks.
+    pub(super) fn sync_compared_symbols(&mut self, cx: &mut Context<Self>) {
+        let tab = self.tabs.get(self.active);
+        let is_compared = matches!(tab, Some(Tab::Diff(..) | Tab::Changes(_)));
+        let doc = self.symbol_text().filter(|_| is_compared);
+        let now = doc.and_then(|doc| Some((doc.key()?.to_owned(), doc.current_selection(cx))));
+        if self.highlights.compared == now {
+            return;
+        }
+        let side = |at: &Option<(PathBuf, _)>| at.as_ref().map(|(path, _)| path.clone());
+        let is_other = side(&self.highlights.compared) != side(&now);
+        self.highlights.compared = now;
+        if is_compared {
+            self.refresh_highlights(is_other, cx);
+        }
+    }
+
+    /// What is marked in the text of one side of a comparison.
+    pub(super) fn symbols_in(&self, doc: &Document, cx: &App) -> Vec<(Range<usize>, u32)> {
+        let visible = self.highlights.visible.as_ref();
+        let Some(visible) = visible.filter(|visible| doc.key() == Some(&visible.path)) else {
+            return Vec::new();
+        };
+        let (text, colors) = (doc.editor.read(cx).text(), Colors::new(cx));
+        let marks = visible.items.iter().map(|item| {
+            let range = item.start.byte(text)..item.end.byte(text);
+            (range, Rgba::from(colors.of(item)).into())
+        });
+        marks.collect()
+    }
+
     fn highlight_mode(&self) -> Option<&str> {
-        let doc = self.tabs.get(self.active)?.open_text()?;
-        self.settings
-            .at(
-                doc.path.as_deref(),
-                "editor.occurrencesHighlight",
-                doc.language(),
-            )
-            .as_str()
+        self.symbol_setting("editor.occurrencesHighlight")?.as_str()
     }
 
     fn highlight_snapshot(&self, cx: &App) -> Option<(u64, (Pos, Pos))> {
-        let doc = self.tabs.get(self.active)?.open_text()?;
+        let doc = self.symbol_text()?;
         let state = doc.editor.read(cx);
         if doc.large || doc.key().is_none() || state.is_composing() || state.selections().len() != 1
         {
@@ -147,6 +247,9 @@ impl Workbench {
         if let Some(visible) = self.highlights.visible.take() {
             for layer in visible.layers {
                 layer.clear(cx);
+            }
+            for ruler in visible.rulers {
+                ruler.dispose(cx);
             }
         }
     }
@@ -175,21 +278,8 @@ impl Workbench {
         }
         // Debounce cursor movement, then overlap provider work with the
         // configured minimum display delay. Manual requests stay immediate.
-        let delay = self
-            .tabs
-            .get(self.active)
-            .and_then(Tab::text)
-            .and_then(|doc| {
-                self.settings
-                    .at(
-                        doc.path.as_deref(),
-                        "editor.occurrencesHighlightDelay",
-                        doc.language(),
-                    )
-                    .as_u64()
-            })
-            .unwrap_or(0)
-            .min(2000);
+        let delay = self.symbol_setting("editor.occurrencesHighlightDelay");
+        let delay = delay.and_then(Value::as_u64).unwrap_or(0).min(2000);
         self.highlights.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(50))
@@ -214,6 +304,8 @@ impl Workbench {
         let Some((version, selection)) = self.highlight_snapshot(cx) else {
             return;
         };
+        let path = self.symbol_text().and_then(Document::key);
+        let path = path.map(Path::to_owned);
         self.highlights.sequence += 1;
         let session = self.highlights.sequence;
         self.highlights.pending = Some(Request {
@@ -222,7 +314,7 @@ impl Workbench {
             navigate,
             show_after: None,
         });
-        let mut event = json!({"type":"documentHighlights", "session":session, "path":self.active_key(),
+        let mut event = json!({"type":"documentHighlights", "session":session, "path":path,
             "version":version, "position":selection.1});
         if let Some(mode) = self.highlight_mode() {
             event["occurrencesHighlight"] = json!(mode);
@@ -233,7 +325,7 @@ impl Workbench {
                 // per distinct peer, but apply its highlights to each split.
                 let others: Vec<_> = peers
                     .iter()
-                    .filter(|p| self.active_key() != Some(&p.path) && seen.insert(&p.path))
+                    .filter(|p| path.as_ref() != Some(&p.path) && seen.insert(&p.path))
                     .map(|p| json!({"path":p.path,"version":p.version}))
                     .collect();
                 event["others"] = others.into();
@@ -270,7 +362,7 @@ impl Workbench {
         let Some(request) = self.highlights.pending.take_if(|q| q.session == session) else {
             return;
         };
-        if self.active_key() != Some(path)
+        if self.symbol_text().and_then(Document::key) != Some(path)
             || self.highlight_snapshot(cx) != Some((version, request.selection))
             || (items.is_empty() && others.iter().all(|other| other.items.is_empty()))
         {
@@ -285,14 +377,9 @@ impl Workbench {
             self.refresh_highlights(true, cx);
             return;
         }
-        let active = cx.global::<theme::Active>();
-        let color =
-            |name| decorations::color(name, &active.colors).unwrap_or_else(gpui::transparent_black);
-        let text = color("editor.wordHighlightTextBackground");
-        let read = color("editor.wordHighlightBackground");
-        let write = color("editor.wordHighlightStrongBackground");
+        let (colors, beside) = (Colors::new(cx), Colors::ruler(cx));
         let peers = self.highlights.peers.as_deref().unwrap_or_default();
-        let mut layers = Vec::new();
+        let (mut layers, mut rulers) = (Vec::new(), Vec::new());
         let halves = self
             .halves
             .iter_mut()
@@ -337,15 +424,10 @@ impl Workbench {
             let decorations = items
                 .iter()
                 .map(|item| {
-                    let background = match item.kind {
-                        2 => read,
-                        3 => write,
-                        _ => text,
-                    };
                     TextDecoration::new(
                         item.start.byte(rope)..item.end.byte(rope),
                         HighlightStyle {
-                            background_color: Some(background),
+                            background_color: Some(colors.of(item)),
                             ..Default::default()
                         },
                     )
@@ -359,6 +441,14 @@ impl Workbench {
             });
             layer.set(decorations, cx);
             layers.push(layer.clone());
+            rulers.push(ruler(editor, items, &beside, cx));
+        }
+        if let Some(Tab::Diff(..) | Tab::Changes(_)) = self.tabs.get(self.active)
+            && let Some(doc) = self.symbol_text()
+        {
+            // The comparison draws its texts by itself.
+            rulers.push(ruler(&doc.editor, &items, &beside, cx));
+            cx.notify();
         }
         // A multi-file provider may have returned hits only in peers.
         // Never re-query recursively if F7 has no local target.
@@ -366,9 +456,11 @@ impl Workbench {
             .navigate
             .and_then(|previous| target(&items, request.selection.1, previous));
         self.highlights.visible = Some(Visible {
+            path: path.to_owned(),
             version,
             items,
             layers,
+            rulers,
         });
         if let Some(pos) = destination {
             self.set_selection(self.active, pos, pos, cx);

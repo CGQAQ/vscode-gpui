@@ -38,7 +38,12 @@ fn pieces(
             strips::x_of(&strip.pieces, at).unwrap_or(strip.left)
         };
         let left = x(start.min(end));
-        let right = x(end) + if breaks { space } else { px(0.) };
+        // A hint behind the last letter is not a part of it.
+        let last = end - strip.part.start + strip.indent;
+        let right = match strips::end_of(&strip.pieces, last) {
+            Some(right) if start < end && !breaks => right,
+            _ => x(end) + if breaks { space } else { px(0.) },
+        };
         let corners = (
             point(left, strip.area.top()),
             point(right, strip.area.bottom()),
@@ -101,6 +106,10 @@ impl Paint {
                 let pieces = pieces(&strips, text, range, space);
                 paint_pieces(pieces, look, space, w);
             };
+            let touches = |at: &Range<usize>| at.end >= shown.start && at.start <= shown.end;
+            for (range, color) in marks.symbols.iter().filter(|(at, _)| touches(at)) {
+                draw(range, Look::Plain(*color));
+            }
             for range in near(&marks.same, &shown) {
                 draw(range, colors.echo);
             }
@@ -117,8 +126,7 @@ impl Paint {
                 draw(range, Look::Plain(colors.hover));
             }
             // Several cursors can select parts in any order.
-            let selected = marks.selected.iter();
-            for range in selected.filter(|at| at.end >= shown.start && at.start <= shown.end) {
+            for range in marks.selected.iter().filter(|at| touches(at)) {
                 draw(range, colors.selected(rounded));
             }
         });

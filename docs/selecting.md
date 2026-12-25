@@ -85,4 +85,4 @@ A double-click still selects everything between two spaces or signs.
 - The marks for the same text do not appear in files over 20 MB, and an editor shows at most 999 of them.
 - Text can't be dragged to another program or from there. Between windows with different folders, each file has its own undo step.
 - On Linux with Wayland, text can't be dragged to another window, because programs don't learn where their windows are.
-- In a side of a [comparison](comparisons.md) that you can only read, selected text can't be dragged, and the middle button only moves the cursor. The scroll bar of a comparison has no marks for the same text.
+- In a side of a [comparison](comparisons.md) that you can only read, selected text can't be dragged. A list of several files has no marks beside its scroll bar.

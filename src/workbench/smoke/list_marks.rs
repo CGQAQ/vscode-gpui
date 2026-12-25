@@ -200,9 +200,9 @@ pub(super) async fn exercise(
     });
     click(cx, error.x.into(), error.y.into());
     draw(cx, "");
-    view.read_with(cx, |app, _| {
+    view.read_with(cx, |app, cx| {
         let peek = app.results.peek.as_ref().expect("the message");
-        assert_eq!(peek.line, 2);
+        assert_eq!(peek.line(cx), 2);
         let path = app.tabs[app.active].path().unwrap();
         assert!(path.ends_with(name), "{}", path.display());
     });

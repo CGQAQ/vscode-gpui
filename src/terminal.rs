@@ -1294,7 +1294,7 @@ mod tests {
         let (input, keys) = mpsc::channel();
         let parser = Arc::new(Mutex::new(Buffer::new(size.rows, size.cols, 10, input)));
         let changed = Session::pump(
-            pair.slave,
+            Some(pair.slave),
             pair.master.try_clone_reader().unwrap(),
             pair.master.take_writer().unwrap(),
             keys,
@@ -1326,7 +1326,7 @@ mod tests {
         // Pace the reader explicitly, independent of shell and TTY settings.
         let (reader, mut child) = UnixStream::pair().unwrap();
         let changed = Session::pump(
-            pair.slave,
+            Some(pair.slave),
             Box::new(reader),
             Box::new(std::io::sink()),
             keys,

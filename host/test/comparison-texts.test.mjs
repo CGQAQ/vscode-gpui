@@ -67,6 +67,10 @@ test('languages answer about both sides', async t => {
   assert.equal((await ask('semanticTokens', now, undefined, { start: pos(0, 0), end: pos(4, 0) })).data.length, 5);
   assert.equal((await ask('documentLinks', now)).items.length, 1);
   assert.deepEqual((await ask('documentLinks', old)).items, []);
+  const mark = (line, from = 4) => ({ kind: 1, start: pos(line, from), end: pos(line, from + 3) });
+  for (const [side, marks] of [[old, [mark(0), mark(1)]], [now, [mark(0), mark(1), mark(3, 10)]]]) {
+    assert.deepEqual((await ask('documentHighlights', side, pos(1, 5))).items, marks);
+  }
 
   // Nothing can change these texts, and a closed comparison has none.
   h.send({ type: 'language', feature: 'renameSymbol', path: now, version: 7, position: pos(1, 5), anchor: pos(1, 5) });

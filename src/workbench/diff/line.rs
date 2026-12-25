@@ -164,7 +164,9 @@ impl Paint {
             extras::line(drawn, &marks.text, &range, &inks, &self.state.options.get())
         });
         let mut extras = extras.unwrap_or_default();
-        extras.notes.extend(hints::in_line(&marks.hints, &range));
+        extras
+            .notes
+            .extend(hints::in_line(&marks.hints, &range, marks.lit));
         let shown = |at: usize| source.display_offset(line, at);
         for note in &mut extras.notes {
             note.at = shown(note.at);
@@ -673,14 +675,13 @@ impl Style {
             let Some(letters) = &letters else {
                 return div().into_any_element();
             };
-            let noted = noted.clone();
-            let at = content.hint.is_none().then_some(at);
+            let (noted, hint) = (noted.clone(), content.hint);
             let chip = extras::chip(content, letters, self.tall, cx);
             let chip = row().flex_shrink_0().child(chip);
             let chip = chip.on_children_prepainted(move |areas, _, _| {
                 noted
                     .borrow_mut()
-                    .extend(areas.first().map(|area| (at, *area)));
+                    .extend(areas.first().map(|area| (at, *area, hint)));
             });
             chip.into_any_element()
         };

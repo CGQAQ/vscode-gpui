@@ -26,7 +26,7 @@ const REST: f32 = 5.;
 const SLOP: f32 = 2.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Middle {
+pub(in crate::workbench) enum Middle {
     Columns,
     /// Opens a link, and selects columns elsewhere.
     Link,
@@ -53,6 +53,23 @@ pub(in crate::workbench) struct Mouse {
     menu: bool,
     /// Cursors go only to tab stops of this size.
     stops: Option<usize>,
+}
+
+impl Mouse {
+    /// What the middle button does in a text that is only to be read. Nothing
+    /// if it would paste elsewhere.
+    pub(in crate::workbench) fn middle(&self, has_link: bool, cx: &App) -> Option<Middle> {
+        match self.middle {
+            Middle::Link if has_link => Some(Middle::Follow),
+            Middle::Follow | Middle::Scroll => Some(self.middle),
+            _ if self.pastes && clipboard::selected::exists(cx) => None,
+            _ => Some(Middle::Columns),
+        }
+    }
+
+    pub(in crate::workbench) fn selects_columns(&self) -> bool {
+        self.columns
+    }
 }
 
 impl settings::Settings {
@@ -767,7 +784,8 @@ fn place(editor: &EditorState, at: Point<Pixels>) -> usize {
     editor.index_for_mouse_position(at).0
 }
 
-fn speed(by: Point<Pixels>) -> Point<Pixels> {
+/// How far the text scrolls in 32 milliseconds.
+pub(in crate::workbench) fn speed(by: Point<Pixels>) -> Point<Pixels> {
     let length = f32::from(by.x).hypot(f32::from(by.y));
     if length <= REST {
         return Point::default();

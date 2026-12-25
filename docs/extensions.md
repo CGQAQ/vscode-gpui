@@ -338,7 +338,7 @@ Extensions also hear that telemetry is off (`env.isTelemetryEnabled`), a number 
 
 A link such as `code-gpui://publisher.name/path` goes to the extension that it names, for example at the end of a sign-in. Code GPUI shows the link and asks first. The extension does not start or see the link before you choose **Open**. With **Open and Don't Ask Again**, it opens all later links to it. **Extensions: Manage Authorized Extension URIs…** takes that back.
 
-This works for links in files, in pages and empty views of extensions, and for links that extensions open. It does not work for links in hovers yet.
+This works for links in files, in pages and empty views of extensions, and for links that extensions open. Links in hovers only lead to websites, files and commands, as in VS Code.
 
 An extension gets its own links with `env.asExternalUri`. They carry the number of the window, so the answer of a web page comes back to the window that asked. If the extension of a link is not installed, a message offers to show it.
 

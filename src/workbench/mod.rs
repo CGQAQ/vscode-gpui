@@ -8107,7 +8107,7 @@ impl Workbench {
             installs::UPDATE_ALL => self.update_all_extensions(window, cx),
             installs::PROFILES => self.choose_extension_profile(window, cx),
             id if gallery::commands::handles(id) => self.gallery_command(id, window, cx),
-            "openWith" => self.choose_editor(cx),
+            "openWith" => self.choose_editor(window, cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
             "languageMode" => self.choose_mode(window, cx),
             readonly::SET | readonly::CLEAR | readonly::TOGGLE | readonly::RESET => {
@@ -8173,6 +8173,9 @@ impl Workbench {
                 self.walk_editors(id, &Value::Null, window, cx);
             }
             editor_types::TOGGLE if self.toggles_cells() => self.toggle_cells(cx),
+            editor_types::AS_TEXT if self.compares_editors() => {
+                self.reopen_compared("default", window, cx);
+            }
             id if editor_types::handles(id) => self.editor_type_command(id),
             id if tab_moves::handles(id) => self.move_editor_command(id, &Value::Null, window, cx),
             id if linked::is_split(id) || id.starts_with("group.") => {

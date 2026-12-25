@@ -109,7 +109,7 @@ impl Workbench {
             ("activeEditorIsDirty", flag(self.has_changes(ix))),
             (
                 "activeEditorAvailableEditorIds",
-                match path.is_some() && self.host.is_some() {
+                match path.is_some() && self.host.is_some() || self.has_compared_editors(ix) {
                     true => "default".into(),
                     false => "".into(),
                 },
@@ -189,6 +189,7 @@ impl Workbench {
             | file::COMPARE
             | file::COMPARE_BOTH
             | file::SELECT => TabAction::File(name, command),
+            "openWith" if self.has_compared_editors(ix) => TabAction::Run(name, "openWith"),
             "openWith" => TabAction::File(name, file::OPEN_WITH),
             "group.keep" => TabAction::Keep(name),
             "group.pin" => TabAction::Pin(name, true),

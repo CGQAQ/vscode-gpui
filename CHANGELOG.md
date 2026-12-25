@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.713.0
+
+**Reopen Editor With… works in a comparison**: as text, as images, or as pages of an extension, in the same tab. **Configure default editor (diff only)** at the end of its list keeps the choice for comparisons, in `workbench.diffEditorAssociations`.
+
+**Reopen Closed Editor** brings back a comparison, in its place and in the editor that it had.
+
+**Reading a side of a comparison that you can't change:** the other places of the name at the cursor are marked, and the scroll bar shows them and those of the same text. Inlay hints have their hovers and links. The middle mouse button selects columns, opens links or scrolls, as `editor.mouseMiddleClickAction` and `editor.scrollOnMiddleClick` say.
+
+- `editor.cursorSurroundingLines` counts in comparisons, too.
+- An open message of a test stays with its line when you add lines above it.
+
 ## 0.712.0
 
 **The title bar works without a mouse.** **View: Focus Title Bar** goes to the menus, or to the first button if there are none. **Tab** goes on to the arrows, the search field in the middle and the layout buttons. Each separate window has the same in its own title bar.

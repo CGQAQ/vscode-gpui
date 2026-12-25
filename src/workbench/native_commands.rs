@@ -91,7 +91,12 @@ impl Workbench {
                 return true;
             }
             editor_types::WITH if arg.is_string() => {
-                self.reopen_as(arg.as_str().unwrap());
+                let id = arg.as_str().unwrap();
+                if self.compares_editors() {
+                    self.reopen_compared(id, w, cx);
+                } else {
+                    self.reopen_as(id);
+                }
                 return true;
             }
             projects::from_editor::OPEN if arg.is_object() => {

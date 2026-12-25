@@ -5,6 +5,7 @@ use super::{
     inline::Lost,
     model::{Side, Source},
 };
+use crate::workbench::decorations::hints::Key;
 use gpui::{Bounds, Pixels, Point, TextLayout, point, px, size};
 use std::ops::Range;
 
@@ -25,9 +26,9 @@ pub(super) struct Strip {
     pub notes: Vec<Noted>,
 }
 
-/// A text or a picture between the pieces: the place of its letter, which an
-/// inlay hint doesn't have, and where it is in the window.
-pub(super) type Noted = (Option<usize>, Bounds<Pixels>);
+/// A text or a picture between the pieces: the place of its letter, where it
+/// is in the window, and which part of a hint it is.
+pub(super) type Noted = (usize, Bounds<Pixels>, Option<Key>);
 
 /// The place under the mouse, in bytes of its line.
 #[derive(Debug)]
@@ -76,8 +77,8 @@ impl Strip {
     /// The letter that follows the text or picture there, in bytes of the line.
     fn note(&self, source: &Source, at: Point<Pixels>) -> Option<usize> {
         let mut notes = self.notes.iter();
-        let (place, _) = notes.find(|(_, area)| area.contains(&at))?;
-        let place = self.part.start + place.as_ref()?.saturating_sub(self.indent);
+        let (place, ..) = notes.find(|(_, area, _)| area.contains(&at))?;
+        let place = self.part.start + place.saturating_sub(self.indent);
         let letter = source.letter(self.line, self.lost.split(place));
         Some(letter.map_or(source.shown_len(self.line), |letter| letter.start))
     }
@@ -151,6 +152,15 @@ impl State {
         Some((strip.line, byte?))
     }
 
+    /// The part of a hint there.
+    pub(super) fn hint_at(&self, side: Side, at: Point<Pixels>) -> Option<Key> {
+        let strips = self.strips.borrow();
+        let mut mine = strips.iter().filter(|strip| strip.side == side);
+        let strip = mine.find(|strip| strip.area.contains(&at))?;
+        let mut notes = strip.notes.iter();
+        notes.find(|(_, area, _)| area.contains(&at))?.2
+    }
+
     /// Where a line ends with everything in it, and its last row.
     pub(super) fn line_end(&self, side: Side, line: usize) -> Option<(Pixels, Bounds<Pixels>)> {
         let strips = self.strips.borrow();
@@ -165,7 +175,7 @@ impl State {
             .pieces
             .iter()
             .map(|(_, layout)| layout.bounds().right());
-        let notes = strip.notes.iter().map(|(_, area)| area.right());
+        let notes = strip.notes.iter().map(|(_, area, _)| area.right());
         Some((
             pieces.chain(notes).fold(strip.left, Pixels::max),
             strip.area,
@@ -256,17 +266,17 @@ mod tests {
             0..11,
             0,
             vec![
-                (Some(8), place(100.)),
-                (Some(11), place(200.)),
-                (None, place(300.)),
+                (8, place(100.), None),
+                (11, place(200.), None),
+                (11, place(300.), Some((1, 0, 0))),
             ],
         );
         assert_eq!(at(&whole, 110.), Some(5));
         assert_eq!(at(&whole, 210.), Some(8));
         assert_eq!(at(&whole, 150.), None);
-        assert_eq!(at(&whole, 310.), None);
+        assert_eq!(at(&whole, 310.), Some(8));
         // The second row of a wrapped line has blanks before it.
-        let second = strip(8..11, 4, vec![(Some(5), place(60.))]);
+        let second = strip(8..11, 4, vec![(5, place(60.), None)]);
         assert_eq!(at(&second, 70.), Some(6));
     }
 

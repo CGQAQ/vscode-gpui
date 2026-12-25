@@ -1211,6 +1211,10 @@ const events = {
     send({ type: 'guessedEncoding', path, encoding: await encodings.guess(path).catch(() => undefined) });
   },
   compareCustom(event) { dispatch(custom.compare(event)); },
+  // Another editor for a comparison that only an extension can read.
+  compareAs({ original, modified, title, viewType, insteadOf }) {
+    dispatch(diff.show([URI.parse(original, true), URI.parse(modified, true), title], undefined, { viewType, insteadOf }));
+  },
   // A place that a language found in a text of an extension.
   openText({ uri, line, character, column, preview }) {
     const at = { startLineNumber: line + 1, startColumn: character + 1, endLineNumber: line + 1, endColumn: character + 1 };

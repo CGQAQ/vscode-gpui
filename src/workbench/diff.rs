@@ -28,6 +28,7 @@ mod model;
 mod moves;
 pub(super) mod options;
 mod over;
+pub(super) mod overview;
 mod partial;
 mod plain;
 #[cfg(feature = "smoke")]
@@ -684,8 +685,9 @@ impl DiffEditor {
                     .as_ref()
                     .and_then(|place| self.find_widget(place.workbench, cx)),
             );
+        let overview = (place.is_some()).then(|| self.overview(&rows, count + after));
         let body = match options.space.filter(|_| !in_cell) {
-            Some(_) => state.framed(body, style, key, cx).into_any_element(),
+            Some(_) => (state.framed(body, overview, style, key, cx)).into_any_element(),
             None => body.vertical_scrollbar(&state.scroll).into_any_element(),
         };
         let (tab, room) = (place.is_some(), state.room());

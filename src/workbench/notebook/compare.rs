@@ -420,7 +420,7 @@ impl Cells {
 
 impl Workbench {
     /// What kind of notebook a file with this name is.
-    fn notebook_type(&self, path: &Path) -> Option<String> {
+    pub(in crate::workbench) fn notebook_type(&self, path: &Path) -> Option<String> {
         let is_jupyter = path
             .extension()
             .is_some_and(|end| end.eq_ignore_ascii_case("ipynb"));
@@ -442,11 +442,10 @@ impl Workbench {
 
     /// Whether comparisons of notebooks open with cells. A screen reader reads
     /// the text better.
-    fn prefers_cells(&self, diff: &DiffEditor) -> bool {
-        let path = path_of(&diff.modified);
-        self.settings.at(path.as_deref(), ENABLED, "") != false
+    pub(in crate::workbench) fn prefers_cells(&self, path: Option<&Path>) -> bool {
+        self.settings.at(path, ENABLED, "") != false
             && !self.reader_optimized()
-            && !path.is_some_and(|path| self.compares_as_text(&path))
+            && !path.is_some_and(|path| self.compares_as_text(path))
     }
 
     fn cells_mut(&mut self, version: u64) -> Option<&mut Cells> {
@@ -469,7 +468,9 @@ impl Workbench {
         let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) else {
             return;
         };
-        let view_type = (self.compared_type(diff)).filter(|_| self.prefers_cells(diff));
+        let path = path_of(&diff.modified);
+        let view_type = self.compared_type(diff);
+        let view_type = view_type.filter(|_| self.prefers_cells(path.as_deref()));
         let version = diff.version;
         let Some(Tab::Diff(diff, _)) = self.tabs.get_mut(ix) else {
             return;

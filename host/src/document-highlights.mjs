@@ -7,7 +7,7 @@ import { DocumentHighlightKind as Kind } from 'vs/editor/common/languages.js';
 import { EditPositions } from './text-edits.mjs';
 import { isLocalResource } from './webview-uri.mjs';
 import { documentSettings } from './settings.mjs';
-import { resourceOf } from './texts.mjs';
+import { isSide, resourceOf } from './texts.mjs';
 
 const limit = 5000;
 const origin = { line: 0, character: 0 };
@@ -105,9 +105,11 @@ export function createDocumentHighlights({ ext, docs, active, activate, provider
 
   function fresh({ event, text, languageId, anchor, others }) {
     const doc = docs.get(event.path);
-    return doc && active() === event.path && doc.version === event.version &&
-      doc.languageId === languageId && doc.text === text && same(doc.anchor ?? origin, anchor) &&
-      same(doc.activePosition ?? doc.anchor ?? origin, event.position) && others.every(peer => {
+    // The window asks again when the cursor in a side of a comparison moves.
+    const here = isSide(event.path) || active() === event.path && !!doc && same(doc.anchor ?? origin, anchor) &&
+      same(doc.activePosition ?? doc.anchor ?? origin, event.position);
+    return doc && here && doc.version === event.version &&
+      doc.languageId === languageId && doc.text === text && others.every(peer => {
         const current = docs.get(peer.path);
         return current && current.version === peer.version && current.text === peer.text &&
           current.languageId === peer.languageId;

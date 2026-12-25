@@ -62,7 +62,6 @@ To scroll together only for a moment, [choose a shortcut](../README.md#record-a-
 
 ## Limits
 
-- `editor.cursorSurroundingLines` has no effect in a comparison.
 - A notebook scrolls like a list, so the wheel follows the settings for lists there. Its cells are as high as their text and have no space of their own. VS Code does the same.
 - Web pages that extensions show scroll by themselves.
 - `editor.scrollBeyondLastColumn` has no effect.

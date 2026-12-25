@@ -3,7 +3,7 @@
 //! editor, they are drawn here.
 use super::*;
 use gpui::{
-    App, Bounds, EntityId, Global, Hsla, PaintQuad, WeakEntity, fill, point, px, rgb, size,
+    App, Bounds, EntityId, Global, Hsla, PaintQuad, Pixels, WeakEntity, fill, point, px, rgb, size,
 };
 use gpui_kit::base::{Scrollbar, ScrollbarHandle, input::EditorScrollbarContext};
 use gpui_kit::component::input::{
@@ -70,8 +70,12 @@ impl Ruler {
     }
 }
 
+/// A mark: its lane, or 3 for the whole width, its top and bottom, and its
+/// color.
+pub(super) type Stripe = (u8, f64, f64, Hsla);
+
 /// The part of a track for some rows. A short one grows around its middle.
-fn part(rows: &Range<usize>, line: f64, content: f64, track: f64) -> (f64, f64) {
+pub(super) fn part(rows: &Range<usize>, line: f64, content: f64, track: f64) -> (f64, f64) {
     let at = |row: usize| track * (line * row as f64 / content).clamp(0., 1.);
     let (top, bottom) = (at(rows.start), at(rows.end));
     let height = (bottom - top).max(LEAST);
@@ -103,41 +107,54 @@ fn rows(state: &EditorState, range: &Range<usize>) -> Range<usize> {
     start..end.max(start + 1)
 }
 
-/// All marks of an editor, on the track of its scroll bar.
-pub(super) fn quads(
-    state: &Entity<EditorState>,
-    context: &EditorScrollbarContext,
-    cx: &App,
-) -> Vec<PaintQuad> {
-    let known = cx
-        .try_global::<All>()
-        .and_then(|all| all.0.get(&state.entity_id()));
-    let editor = state.read(cx);
-    let content = context.content_height_f64();
-    let (Some((_, list)), Some(line)) = (known, editor.line_height()) else {
+/// What an editor marks: the lanes, the parts of its text, and the colors.
+pub(super) fn known(editor: EntityId, cx: &App) -> Vec<(u8, Range<usize>, Hsla)> {
+    let all = cx.try_global::<All>();
+    let Some((_, list)) = all.and_then(|all| all.0.get(&editor)) else {
         return Vec::new();
     };
-    if content <= 0. {
-        return Vec::new();
-    }
-    let line = f64::from(f32::from(line));
-    let view = context.viewport_bounds();
-    let track = f64::from(f32::from(view.size.height));
     let usual = Hsla::from(rgb(theme::palette(cx).editor_text));
     let mut marks = Vec::new();
     for known in list {
         let ranges = known.shown.get_ranges(cx);
-        for (mark, range) in known.marks.borrow().iter().zip(&ranges) {
-            let (top, bottom) = part(&rows(editor, range), line, content, track);
+        for (mark, range) in known.marks.borrow().iter().zip(ranges) {
             let lane = match mark.lane() {
                 Lane::Left => 0,
                 Lane::Center => 1,
                 Lane::Right => 2,
                 _ => 3,
             };
-            marks.push((lane, top, bottom, mark.color().unwrap_or(usual)));
+            marks.push((lane, range, mark.color().unwrap_or(usual)));
         }
     }
+    marks
+}
+
+/// All marks of an editor, on the track of its scroll bar.
+pub(super) fn quads(
+    state: &Entity<EditorState>,
+    context: &EditorScrollbarContext,
+    cx: &App,
+) -> Vec<PaintQuad> {
+    let editor = state.read(cx);
+    let content = context.content_height_f64();
+    let Some(line) = editor.line_height().filter(|_| content > 0.) else {
+        return Vec::new();
+    };
+    let line = f64::from(f32::from(line));
+    let view = context.viewport_bounds();
+    let track = f64::from(f32::from(view.size.height));
+    let marks = known(state.entity_id(), cx).into_iter();
+    let marks = marks.map(|(lane, range, color)| {
+        let (top, bottom) = part(&rows(editor, &range), line, content, track);
+        (lane, top, bottom, color)
+    });
+    stripes(marks.collect(), view)
+}
+
+/// The marks on a track at the right edge of a place. Those that touch become
+/// one.
+pub(super) fn stripes(mut marks: Vec<Stripe>, view: Bounds<Pixels>) -> Vec<PaintQuad> {
     marks.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     marks.dedup_by(|next, last| {
         let joins = next.0 == last.0 && next.3 == last.3 && next.1 <= last.2 + 1.;
@@ -148,7 +165,7 @@ pub(super) fn quads(
     });
     let width = Scrollbar::width();
     let third = width / 3.;
-    let quad = |(lane, top, bottom, color): (u8, f64, f64, Hsla)| {
+    let quad = |(lane, top, bottom, color): Stripe| {
         let (left, wide) = match lane {
             3 => (px(0.), width),
             lane => (third * f32::from(lane), third),

@@ -101,7 +101,8 @@ impl Workbench {
             git: enabled("git.enabled", "CODE_GPUI_GIT_PROBE")
                 || enabled("git.enabled", "CODE_GPUI_GIT_API_PROBE")
                 || enabled("git.enabled", "CODE_GPUI_GIT_CARDS_PROBE")
-                || enabled("git.enabled", "CODE_GPUI_PAGE_DIFFS_PROBE"),
+                || enabled("git.enabled", "CODE_GPUI_PAGE_DIFFS_PROBE")
+                || enabled("git.enabled", "CODE_GPUI_COMPARED_READING_PROBE"),
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE")
                 || enabled(
                     "codeGPUI.typescript.enabled",
@@ -161,6 +162,7 @@ impl Workbench {
                 "CODE_GPUI_JUPYTER_PROBE",
                 "CODE_GPUI_AUTO_SAVES_PROBE",
                 "CODE_GPUI_NOTEBOOK_COMPARE_PROBE",
+                "CODE_GPUI_COMPARED_READING_PROBE",
                 "CODE_GPUI_LANGUAGE_DETECTION_PROBE",
                 "CODE_GPUI_NOTEBOOK_EDITORS_PROBE",
                 "CODE_GPUI_NOTEBOOK_FILES_PROBE",

@@ -74,7 +74,7 @@ pub(in crate::workbench) struct Right {
 
 /// Where a comparison with an editor is.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(super) enum Seat {
+pub(in crate::workbench) enum Seat {
     /// In a tab of its own.
     Tab(u64),
     /// In a list of files. Only one file of a list has an editor.
@@ -1046,7 +1046,12 @@ impl Workbench {
 
     /// The comparison is only to be read from now on. Changes that are not
     /// saved get a tab of their own.
-    pub(super) fn release_right(&mut self, seat: Seat, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn release_right(
+        &mut self,
+        seat: Seat,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(ix) = self.seat_index(seat) else {
             return;
         };

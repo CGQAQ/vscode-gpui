@@ -2,12 +2,13 @@
 //! commands that also work in texts that nobody can change.
 use super::*;
 use crate::workbench::cursor_motion::{Reader, columns};
-use gpui::{App, Bounds, MouseMoveEvent, MouseUpEvent, canvas, point};
+use gpui::{App, Bounds, MouseButton, MouseMoveEvent, MouseUpEvent, canvas, point};
 use gpui_kit::component::input::{Rope, RopeExt};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod boxes;
 mod commands;
+pub(super) mod middle;
 use boxes::Corners;
 pub(in crate::workbench) use commands::COPY;
 #[cfg(feature = "smoke")]
@@ -22,6 +23,7 @@ const TICK: Duration = Duration::from_millis(50);
 #[derive(Default)]
 pub(super) struct Selecting {
     drag: RefCell<Option<Drag>>,
+    pull: Cell<Option<middle::Pull>>,
     /// The mouse selected something, so its release is no click.
     moved: Cell<bool>,
     ticks: Cell<bool>,
@@ -46,6 +48,7 @@ impl Selecting {
             side: Side::New,
             from,
             by: Unit::Line,
+            button: MouseButton::Left,
             at,
             grows: Grows::Beside(Vec::new()),
         }));
@@ -87,6 +90,8 @@ struct Drag {
     /// What the click selected. It stays selected.
     from: Range<usize>,
     by: Unit,
+    /// The one that is down.
+    button: MouseButton,
     at: Point<Pixels>,
     grows: Grows,
 }
@@ -374,12 +379,14 @@ impl DiffEditor {
         let text = doc.editor.read(cx).text().clone();
         let before = self.selections(side, cx);
         let extends = event.modifiers.shift && !before.is_empty();
-        if click == Click::Columns && extends && !whole_line {
-            let (anchor, _) = ends(&before[0]);
+        let button = event.button;
+        if click == Click::Columns && !whole_line {
+            let anchor = if extends { ends(&before[0]).0 } else { at };
             select.drag.replace(Some(Drag {
                 side,
                 from: anchor..anchor,
                 by: Unit::Letter,
+                button,
                 at: event.position,
                 grows: Grows::Columns,
             }));
@@ -423,6 +430,7 @@ impl DiffEditor {
                 side,
                 from,
                 by,
+                button,
                 at: event.position,
                 grows: Grows::Beside(others),
             }));
@@ -541,6 +549,11 @@ impl DiffEditor {
             return state.scroll_to(row, ScrollStrategy::Center);
         };
         let page = view.end.saturating_sub(view.first);
+        let is_near = row + page > view.first && row < view.end + page;
+        let around = state.options.get().space.map_or(0, |space| space.lines);
+        if let Some((row, strategy)) = self.edge(row, around).filter(|_| is_near) {
+            return state.scroll_to(row, strategy);
+        }
         if (view.first..view.end).contains(&row) {
             return;
         }
@@ -550,6 +563,26 @@ impl DiffEditor {
             _ => ScrollStrategy::Center,
         };
         state.scroll_to(row, strategy);
+    }
+
+    /// The row that has to come into sight so that some rows around this one are
+    /// visible, and at which edge.
+    fn edge(&self, row: usize, around: usize) -> Option<(usize, ScrollStrategy)> {
+        let state = &self.state;
+        let height = f32::from(state.height.get()) / state.tall();
+        let around = (around as f32).min((height - 1.) / 2.).max(0.) as usize;
+        let last = state.model().rows(state.layout()).checked_sub(1)?;
+        let (above, below) = (row.saturating_sub(around), (row + around).min(last));
+        let (rows, top) = (state.rows.borrow(), state.top());
+        if around == 0 {
+            None
+        } else if (rows.display(above) as f32) < top {
+            Some((above, ScrollStrategy::Top))
+        } else if rows.below(below) as f32 > top + height {
+            Some((below, ScrollStrategy::Bottom))
+        } else {
+            None
+        }
     }
 
     /// Scroll to the side for the cursor once its line has its place. Returns
@@ -591,13 +624,16 @@ impl DiffEditor {
         let (state, version, owner) = (self.state.clone(), self.version, cx.weak_entity());
         let track = canvas(
             |_, _, _| (),
-            move |_, (), w, _| {
+            move |_, (), w, cx| {
+                middle::watch(&state, owner.clone(), w);
+                middle::paint(&state, w, cx);
                 let (last, mine) = (state.clone(), owner.clone());
                 w.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                    if !phase.bubble() || last.select.drag.borrow().is_none() {
+                    let button = last.select.drag.borrow().as_ref().map(|drag| drag.button);
+                    if !phase.bubble() || button.is_none() {
                         return;
                     }
-                    if !event.dragging() {
+                    if event.pressed_button != button {
                         last.select.drag.take();
                         return;
                     }

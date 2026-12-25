@@ -1,5 +1,6 @@
 //! Open a file with another kind of editor: by command, or from the name of
 //! the editor beside the breadcrumbs.
+pub(super) mod compared;
 use super::*;
 use crate::workbench::locale::NativeMenu;
 use host::EditorType;
@@ -188,13 +189,13 @@ impl Workbench {
             }
             _ => false,
         };
-        let compared = self.front_tab().is_some_and(|tab| tab.pages().is_some());
-        kind && !compared && self.host.is_some() && tab.and_then(Tab::path).is_some()
+        let inside = self.groups.is_inner(self.active);
+        kind && !inside && self.host.is_some() && tab.and_then(Tab::path).is_some()
     }
 
     pub(super) fn editor_type_command(&self, id: &str) {
         if id == AS_TEXT {
-            self.reopen_as("default");
+            self.reopen_as(TEXT);
         } else {
             self.reopen(json!({"toggle": true}));
         }

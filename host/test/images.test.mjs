@@ -135,6 +135,18 @@ test('comparisons of pictures bring the contents that only a provider has', asyn
   h.result(drawing, undefined, false);
   assert.equal((await h.next('message')).text, 'Could not open the diff editor');
 
+  // The user can choose another editor for a comparison that is open.
+  const [original, modified] = ['old:/a.svg', 'old:/b.own.svg'];
+  const again = { type: 'compareAs', original, modified, title: 'Versions', insteadOf: 'tab-1' };
+  h.send({ ...again, viewType: 'default' });
+  const text = await h.next('diff');
+  assert.deepEqual([text.before, text.after, text.title, text.insteadOf], ['<svg/>', '<svg/>', 'Versions', 'tab-1']);
+  h.result(text);
+  h.send({ ...again, viewType: view });
+  const picture = await h.next('imageDiff');
+  assert.deepEqual([picture.original, picture.modified, picture.after, picture.insteadOf], [original, modified, drawing.after, 'tab-1']);
+  h.result(picture);
+
   // Sounds and videos have their players, and PDF files have none for this.
   for (const name of ['a.mp3', 'a.webm']) {
     compare('old:/' + name, file.replace('photo.png', name));

@@ -445,6 +445,8 @@ pub struct Placement {
     /// Show a view that is already open in any group.
     #[serde(skip)]
     pub reveal: bool,
+    /// The tab that this one takes the place of.
+    pub instead_of: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

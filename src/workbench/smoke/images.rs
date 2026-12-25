@@ -495,7 +495,9 @@ pub(super) async fn exercise(
     let custom = |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Custom(editor)) if editor.path == mine);
     wait_for!(custom);
     view.read_with(cx, |app, _| assert_eq!(app.tabs.len(), count + 1));
-    view.update(cx, |app, cx| app.choose_editor(cx));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.choose_editor(w, cx))
+        .unwrap();
     wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
     draw(cx, "images-editors");
     for letter in ["i", "m", "a", "g", "e"] {

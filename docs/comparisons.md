@@ -60,6 +60,8 @@ A side that you can only read has several cursors, too, to copy from many places
 
 In a comparison of Git, the lines with selected text are the ones that **Stage Lines**, **Unstage Lines** and **Revert Lines** work with, also if they belong to several changes. Without a selection these buttons work with the line that you clicked. There **Up** and **Down** alone go from one changed line to the next, unless the cursor is in a side where you can type.
 
+Drag with the middle button to select columns, or [choose what this button does](selecting.md#choose-what-the-middle-button-does).
+
 A right-click has the commands for the text: its definition and references, those of Git and of your extensions, and **Copy**.
 
 ## Edit the modified side
@@ -83,6 +85,8 @@ Both sides have the colors of their language. The language of the modified file 
 - Move the mouse over a name to see what it is, or over an underlined mistake to read the problem.
 - Click a name to put the cursor there, and press **F12** for its definition or **Shift+F12** for its references. **Ctrl** and a click do the same as F12.
 - **Ctrl** and a click also open an underlined link.
+- The other places of a name that you click are marked in the same side, also beside the scroll bar.
+- Point at an inlay hint to read more about it. **Ctrl** and a click follow its link.
 
 A place in the modified file stays in the comparison. Other places open in their own tab, and several places open in a list. The status bar shows the line and column of the cursor. Click it to go to a line of the modified side.
 
@@ -162,6 +166,10 @@ Some extensions have an editor of their own for a kind of file. If the extension
 
 This setting comes before `workbench.editorAssociations`. An editor that isn't meant for comparisons is only used if `workbench.diffEditorAssociations` names it. Both files need the same editor. Otherwise their texts are compared.
 
+**Reopen Editor With…** shows the comparison in front in another editor: as text, as images, or as pages of an extension. It lists the editors that can show both files. Unsaved text gets a tab of its own if the other editor is not for text.
+
+The end of the list has two ways to choose the usual editor for files with the same ending. **Configure default editor** is for files and their comparisons, and **Configure default editor (diff only)** only for comparisons.
+
 ## See the changes of several files in one tab
 
 One tab can show the changes of many files, one below the other: [a group in Source Control](changes.md), [a commit](graph.md), [a stash](branches.md), [a refactoring](refactoring.md) or a list of an extension. Each file has a header with its icon, name and folder, the number of added and removed lines, and a letter: **A** for a new file, **D** for a deleted one and **R** for a renamed one, which also shows its old name. The header of the file at the top stays in sight while you scroll.
@@ -203,9 +211,8 @@ An extension opens such a tab with the command `vscode.changes`, also for docume
 ## Limits
 
 - You cannot type in the original side, or in a side that is not a file. Open the document to edit it.
-- Inlay hints in a side that you cannot type in only show their text. They have no hover and no links. In one column, the original lines have none.
-- In a side that you cannot type in, the other places of the symbol at the cursor are not marked. Select its name to see them.
-- **Reopen Editor With…** does not work in a comparison. Choose the editor in the settings.
+- In one column, the original lines have no inlay hints.
+- **Reopen Editor With…** does not work for one file in a list of several files.
 - Each side can have up to 50 MB and 1,000,000 lines, whatever `diffEditor.maxFileSize` says. A text from an extension can have 16 MB.
 - Git can stage single hunks and lines only while the file is saved.
 - The [merge editor](merging.md) and comparisons inside other views do not use the settings on this page.

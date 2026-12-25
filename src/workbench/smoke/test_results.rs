@@ -189,7 +189,7 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, cx| {
         assert_eq!(peeked(app), some("divides numbers", Some(0)));
         let peek = app.results.peek.as_ref().unwrap();
-        assert_eq!(peek.line, 7);
+        assert_eq!(peek.line(cx), 7);
         let (line, rows) = app.test_peek_rows(&peek.editor, cx).unwrap();
         assert!(line == 7 && rows >= 4, "{rows}");
         assert_eq!(file(app), "math.test.js");

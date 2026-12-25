@@ -555,7 +555,6 @@ Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabl
 
 - Zoom on macOS and Linux.
 - Native menus on Windows and Linux together with the title bar of the app.
-- Hiding the editors without a panel or the secondary side bar in their place.
 - One list of windows for several running copies.
 - Windows that stay on top and `window.border` on macOS and Linux.
 - Windows in one macOS window as tabs.

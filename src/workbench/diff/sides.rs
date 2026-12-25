@@ -8,7 +8,7 @@ use crate::{
     host::{self, Problem},
     workbench::{
         COMMANDS, Cmd, EditorState, Tab, brackets,
-        decorations::{Drawn, look::Content},
+        decorations::{Drawn, hints::Key, look::Content},
         finder,
         hovers::surface::{Scrolled, Surface},
         layers::Spans,
@@ -54,12 +54,17 @@ pub(super) struct Marks {
     pub rounded: bool,
     /// Other places with the selected text.
     pub same: Vec<Range<usize>>,
+    /// Where the symbol at the cursor is, and in which color.
+    pub symbols: Vec<(Range<usize>, u32)>,
     /// What Find has found, and where it is now.
     pub found: Vec<Range<usize>>,
     pub current: Option<Range<usize>>,
     /// What extensions draw.
     pub drawn: Option<Drawn>,
     pub hints: Rc<[(usize, bool, Arc<Content>)]>,
+    /// The part of a hint that looks like a link, and whether a click follows
+    /// it.
+    pub lit: Option<(Key, bool)>,
     pub brackets: Option<Rc<Still>>,
     /// The brackets of the pairs at the cursors.
     pub pairs: Vec<Range<usize>>,
@@ -71,6 +76,7 @@ impl Marks {
         self.hovered.is_none()
             && self.selected.is_empty()
             && self.same.is_empty()
+            && self.symbols.is_empty()
             && self.found.is_empty()
     }
 }
@@ -207,7 +213,7 @@ impl DiffEditor {
     }
 
     /// Put the cursor somewhere in one of the texts.
-    fn set_cursor(&self, side: Side, offset: usize, cx: &mut App) {
+    pub(super) fn set_cursor(&self, side: Side, offset: usize, cx: &mut App) {
         if let Some(doc) = self.text(side) {
             doc.editor.update(cx, |state, cx| {
                 let offset = offset.min(state.text().len());
@@ -385,6 +391,7 @@ impl Workbench {
             }
             self.follow_texts(version, w, cx);
         }
+        self.sync_compared_symbols(cx);
     }
 
     /// Commands and Find work in editors that nobody sees. The comparison
@@ -638,8 +645,10 @@ impl Workbench {
             focused,
             cursors: if focused { heads.collect() } else { Vec::new() },
             same: self.echoes.shown(doc.editor.entity_id()),
+            symbols: self.symbols_in(doc, cx),
             drawn: self.decorations.drawn(doc.editor.entity_id(), cx),
             hints: diff.hints(side),
+            lit: self.decorations.lit(doc.editor.entity_id()),
             ..Default::default()
         };
         if let Some(brackets) = &*diff.state.brackets[side.index()].borrow() {
@@ -770,9 +779,36 @@ impl Workbench {
             return;
         };
         let (offset, editor) = (start + byte, doc.editor.clone());
+        // Nothing can be inserted here, so a double click selects as usual.
+        if event.button == MouseButton::Left
+            && self.follows_links(event.modifiers, cx)
+            && self.press_hint(editor.entity_id(), event, cx)
+        {
+            return;
+        }
+        let Some(diff) = self.comparison(version) else {
+            return;
+        };
+        let state = &diff.state;
         state.side.set(side);
+        if event.button == MouseButton::Middle {
+            let letter = hit.and_then(|hit| hit.letter);
+            let place = select::middle::Place {
+                side,
+                at: offset,
+                letter: letter.map(|letter| start + letter.start),
+            };
+            return self.press_middle(version, place, event, w, cx);
+        }
         let swapped = self.adds_with_secondary();
-        let click = select::Click::of(event.modifiers, swapped, cx);
+        let click = match select::Click::of(event.modifiers, swapped, cx) {
+            select::Click::Plain
+                if event.click_count == 1 && self.compared_mouse(diff).selects_columns() =>
+            {
+                select::Click::Columns
+            }
+            click => click,
+        };
         if event.button == MouseButton::Left {
             let separators = self.compared_separators(diff);
             let line = (hit.is_none(), click);
@@ -819,6 +855,17 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mut sides = self
+            .comparison(version)
+            .into_iter()
+            .flat_map(DiffEditor::texts);
+        if let Some(menu) = sides.find_map(|doc| {
+            let editor = doc.editor.entity_id();
+            self.hint_under(editor, at)?;
+            self.hint_menu(editor)
+        }) {
+            return menu_key::show("comparison", menu, at, w, cx);
+        }
         let is_front = self.front_comparison().map(|diff| diff.version) == Some(version);
         let mut menu = match is_front {
             true => self.contributed_menu(self.menu_mask(0, cx)),

@@ -363,8 +363,10 @@ pub(super) struct Space {
     beyond: bool,
     /// Rows to keep between the cursor and the edge.
     around: usize,
+    /// The same without room for headers.
+    pub(super) lines: usize,
     /// Whether that also applies to clicks.
-    always: bool,
+    pub(super) always: bool,
     pub(super) top: f32,
     pub(super) bottom: f32,
     /// The empty rows after the last line, if something else decides that.
@@ -653,9 +655,11 @@ impl settings::Settings {
         } else {
             rows("editor.stickyScroll.maxLineCount", 5)
         };
+        let lines = rows("editor.cursorSurroundingLines", 0);
         Space {
             beyond: get("editor.scrollBeyondLastLine") != false,
-            around: rows("editor.cursorSurroundingLines", 0).max(sticky),
+            around: lines.max(sticky),
+            lines,
             always: get("editor.cursorSurroundingLinesStyle") == "all",
             top: pixels("editor.padding.top"),
             bottom: pixels("editor.padding.bottom"),
