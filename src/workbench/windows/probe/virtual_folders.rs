@@ -5,7 +5,7 @@ use crate::{installed, remote, workbench::smoke::signed_registry::archive};
 use gpui::Keystroke;
 
 /// The extension of the checks as a package.
-fn package() -> Vec<u8> {
+pub(super) fn package() -> Vec<u8> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("host/test/provided-fixture");
     let files = ["package.json", "extension.js"].map(|name| {
         let data = fs::read(dir.join(name)).unwrap();
@@ -24,7 +24,7 @@ fn window(cx: &App, folder: &str) -> Option<Item> {
     items(cx).into_iter().find(has)
 }
 
-async fn shown(
+pub(super) async fn shown(
     cx: &mut AsyncApp,
     folder: &str,
     what: &str,
@@ -39,21 +39,21 @@ async fn shown(
     item
 }
 
-fn at(app: &Workbench, uri: &str) -> PathBuf {
+pub(super) fn at(app: &Workbench, uri: &str) -> PathBuf {
     app.workspace.schemes.own(Path::new(uri))
 }
 
-fn row(app: &Workbench, uri: &str) -> bool {
+pub(super) fn row(app: &Workbench, uri: &str) -> bool {
     app.workspace.position(&at(app, uri)).is_some()
 }
 
-fn open(cx: &mut AsyncApp, item: &Item, uri: &str) {
+pub(super) fn open(cx: &mut AsyncApp, item: &Item, uri: &str) {
     with(cx, item, |app, w, cx| {
         app.open_file(&at(app, uri), None, w, cx)
     });
 }
 
-fn select(cx: &mut AsyncApp, item: &Item, uri: &str) {
+pub(super) fn select(cx: &mut AsyncApp, item: &Item, uri: &str) {
     with(cx, item, |app, w, cx| {
         let path = at(app, uri);
         app.workspace.reveal(&path);
@@ -63,7 +63,7 @@ fn select(cx: &mut AsyncApp, item: &Item, uri: &str) {
     draw(cx, item, "");
 }
 
-fn keys(cx: &mut AsyncApp, item: &Item, keys: &[&'static str]) {
+pub(super) fn keys(cx: &mut AsyncApp, item: &Item, keys: &[&'static str]) {
     for key in keys {
         let key = Keystroke::parse(key).unwrap();
         item.0
@@ -74,13 +74,13 @@ fn keys(cx: &mut AsyncApp, item: &Item, keys: &[&'static str]) {
 }
 
 /// A command of the extension.
-fn run(cx: &mut AsyncApp, item: &Item, name: &str, args: Value) {
+pub(super) fn run(cx: &mut AsyncApp, item: &Item, name: &str, args: Value) {
     with(cx, item, |app, _, _| {
         app.send(json!({"type": "command", "id": format!("drawers.{name}"), "args": args}))
     });
 }
 
-fn said(app: &Workbench, words: &str) -> bool {
+pub(super) fn said(app: &Workbench, words: &str) -> bool {
     let mut all = app.notices.list.items().iter();
     all.any(|notice| notice.text.raw.contains(words))
 }
@@ -298,25 +298,10 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     let file = "glass:/notes/today.txt";
     open(cx, &item, file);
     shown(cx, glass, "a file of glass", shows(file, "Milk\nBread\n")).await;
-    write_text(cx, &item, "Water\n");
-    command(cx, &item, "save");
-    shown(cx, glass, "why it can't be saved", |app, _| {
-        said(app, "Unable to modify read-only file") && app.tabs[app.active].dirty()
-    })
-    .await;
-    draw(cx, &item, "virtual-folder-glass");
-    cx.update(|cx| {
-        let question = "Revert today.txt to the version on disk?";
-        crate::workbench::smoke::answers::expect(cx, question, "Revert");
+    with(cx, &item, |app, _, _| {
+        assert!(app.active_readonly().is_some());
     });
-    command(cx, &item, "revert");
-    shown(
-        cx,
-        glass,
-        "the file as it was",
-        shows(file, "Milk\nBread\n"),
-    )
-    .await;
+    draw(cx, &item, "virtual-folder-glass");
 
     // Nobody provides this one.
     let nobody = "nobody:/x%20y";

@@ -2,8 +2,9 @@
 //! copied. The original stays where it is.
 use super::*;
 use gpui::ClipboardEntry;
-use transfer::{Naming, Selection};
+use transfer::{Action, Naming, Selection};
 use transfers::Ask;
+use transfers_there::Wish;
 
 impl Workbench {
     /// Files on the system clipboard, unless something in this Explorer was
@@ -37,6 +38,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let paste = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            if crate::remote::is(&folder) {
+                return app.send_outside(&paths, &folder, app.naming(), true, w, cx);
+            }
             let project = &app.workspace.project;
             let plan = Selection::outside(project, &paths)
                 .and_then(|selection| selection.plan(project, &folder, app.naming()));
@@ -80,14 +84,14 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_distant(transfers::MOVING, cx) {
-            return;
-        }
         let paths = paths.to_vec();
         let folder = folder.to_owned();
         let folders = paths.iter().filter(|path| path.is_dir()).count();
         if folders == 0 || !self.workspace.project.is_root(&folder) {
             return self.copy_outside(&paths, &folder, w, cx);
+        }
+        if crate::remote::is(&folder) {
+            return self.ask_to_send(paths, folder, w, cx);
         }
         let (title, buttons) = if folders == 1 {
             (
@@ -115,6 +119,56 @@ impl Workbench {
         .detach();
     }
 
+    /// Copy files of this computer into a folder that isn't on it.
+    fn send_outside(
+        &mut self,
+        paths: &[PathBuf],
+        folder: &Path,
+        naming: Naming,
+        open: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let wish = Wish {
+            action: Action::Copy,
+            items: (paths.iter())
+                .map(|path| (path.clone(), path.is_dir()))
+                .collect(),
+            folder: folder.to_owned(),
+            naming,
+            ask: Ask::Conflicts,
+            open,
+        };
+        self.transfer_there(wish, w, cx);
+    }
+
+    /// These folders can't be part of the workspace, so there is no choice.
+    fn ask_to_send(
+        &mut self,
+        paths: Vec<PathBuf>,
+        folder: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (title, button) = match paths.iter().filter(|path| path.is_dir()).count() {
+            1 => {
+                let dropped = paths.iter().find(|path| path.is_dir());
+                let own = dropped.map(|path| name(path)).unwrap_or_default();
+                (format!("Copy “{own}” here?"), "Copy Folder")
+            }
+            count => (format!("Copy these {count} folders here?"), "Copy Folders"),
+        };
+        let prompt = w.ask(PromptLevel::Info, &title, None, &[button, "Cancel"], cx);
+        cx.spawn_in(w, async move |this, cx| {
+            if matches!(prompt.await, Ok(0)) {
+                let _ = this.update_here(cx, |app, w, cx| {
+                    app.copy_outside(&paths, &folder, w, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
     fn copy_outside(
         &mut self,
         paths: &[PathBuf],
@@ -122,10 +176,13 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let open = self.settings.get("explorer.autoOpenDroppedFile", "") != false;
+        if crate::remote::is(folder) {
+            return self.send_outside(paths, folder, Naming::Replace, open, w, cx);
+        }
         let project = &self.workspace.project;
         let plan = Selection::outside(project, paths)
             .and_then(|selection| selection.plan(project, folder, Naming::Replace));
-        let open = self.settings.get("explorer.autoOpenDroppedFile", "") != false;
         self.transfer(plan, Ask::Conflicts, open, w, cx);
     }
 }

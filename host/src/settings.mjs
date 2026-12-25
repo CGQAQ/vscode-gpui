@@ -234,11 +234,15 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
   const refreshFar = scope => farTurns.queue(() => readFar(scope));
 
   async function readFar(scope) {
+    // The folder can have gone meanwhile.
+    if (!far.has(scope)) return;
     const path = far.path(scope), old = previous[scope];
     const [text, ...more] = await Promise.all([far.read(path), ...far.kinds(scope).map(async kind => standaloneSettings(kind, await far.read(far.path(scope, kind))))]);
-    const raw = Object.assign(allowedSettings(sound(path, understand(text, far.label(path))), scopeOf, scope === 'userRemote' ? isElsewhere : kind => !isPersonal(kind)), ...more);
+    const isFolder = typeof scope === 'number';
+    const raw = Object.assign(allowedSettings(sound(path, understand(text, far.label(path))), scopeOf, scope === 'userRemote' ? isElsewhere : isFolder ? forFolder : kind => !isPersonal(kind)), ...more);
     previous[scope] = raw;
-    configuration[scope] = model(raw);
+    if (isFolder) configuration.folders[scope] = [far.folders[scope].uri, model(raw)];
+    else configuration[scope] = model(raw);
     await publish([[old, raw]]);
   }
 
@@ -280,6 +284,11 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     // Scope numbers shift on insertion or reorder. Compare layers by path
     // and publish one coherent snapshot, including removed settings.
     const before = snapshot();
+    // These come again by themselves.
+    for (const { uri, index } of far?.folders ?? []) {
+      before.set(uri.toString(), previous[index]);
+      delete previous[index];
+    }
     stop();
     for (const scope of paths.keys()) delete previous[scope];
     bindPaths();
@@ -294,10 +303,11 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
 
   async function update(target, key, value, overrides, scopeToLanguage) {
     const resource = URI.revive(overrides?.resource);
-    const folder = resource?.scheme === 'file' ? containingFolder(workspace.folders, resource.fsPath) : undefined;
+    const folder = resource?.scheme === 'file' ? containingFolder(workspace.folders, resource.fsPath) : resource && far?.around(resource);
+    const several = folders.length > 0 || !!far?.folders.length;
     // Only explicit Global updates may modify the user file. For an omitted
     // target mirror MainThreadConfiguration's workspace / resource distinction.
-    if (target == null && resource && folders.length && ['resource', 'language-overridable'].includes(scopeOf(key))) {
+    if (target == null && resource && several && ['resource', 'language-overridable'].includes(scopeOf(key))) {
       target = ConfigurationTarget.WORKSPACE_FOLDER;
     }
     // Without a workspace, only the user file is left.
@@ -317,7 +327,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     if (target === ConfigurationTarget.USER) {
       scope = paths.has('application') && everywhere.has(key) ? 'application' : 'userLocal';
     }
-    else if (target === ConfigurationTarget.WORKSPACE_FOLDER && folders.length) scope = folder.index;
+    else if (target === ConfigurationTarget.WORKSPACE_FOLDER && several) scope = folder.index;
     // The file of a workspace has everything in one place.
     const shared = scope === 'workspace' && !!file;
     if (scope === 'userLocal' && far?.has('userRemote') && !alone && (!isLocal(scopeOf(key)) || Object.hasOwn(previous.userRemote ?? {}, key))) scope = 'userRemote';

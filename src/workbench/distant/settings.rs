@@ -1,5 +1,5 @@
-//! The settings of a folder on another computer. The newest file stays here,
-//! so that every part of the app can read it at once.
+//! The settings of folders that aren't on a disk here. The newest files stay
+//! here, so that every part of the app can read them at once.
 use super::*;
 use disk::kept;
 
@@ -8,18 +8,24 @@ const MOST: u64 = 2 * 1024 * 1024;
 const EMPTY: &[u8] = b"{\n}\n";
 
 impl Workbench {
-    pub(super) fn settings_there(&self) -> Option<PathBuf> {
-        let project = &self.workspace.project;
-        let folder = project.folders.first().filter(|_| !project.multi())?;
-        remote::is(&folder.path).then(|| folder.path.join(".vscode").join("settings.json"))
+    /// The files of all folders that aren't here.
+    pub(super) fn settings_there(&self) -> Vec<PathBuf> {
+        let folders = self.workspace.project.folders.iter();
+        let there = folders.filter(|folder| remote::is(&folder.path));
+        there
+            .map(|folder| folder.path.join(".vscode").join("settings.json"))
+            .collect()
     }
 
     /// Bring the settings here. The window follows them as soon as something
     /// is new.
     pub(super) fn load_settings(&self, cx: &mut Context<Self>) {
-        let Some(path) = self.settings_there() else {
-            return;
-        };
+        for path in self.settings_there() {
+            Self::load_settings_of(path, cx);
+        }
+    }
+
+    fn load_settings_of(path: PathBuf, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             kept::keep(disk::load(path, MOST).await);
             let _ = this.update(cx, |app, cx| app.follow_settings(cx));
@@ -27,47 +33,62 @@ impl Workbench {
         .detach();
     }
 
+    pub(super) fn settings_touched(&self, by: impl Fn(&Path) -> bool, cx: &mut Context<Self>) {
+        for path in self.settings_there().into_iter().filter(|path| by(path)) {
+            Self::load_settings_of(path, cx);
+        }
+    }
+
     /// Nobody waits for the news about a file that was saved here.
     pub(in crate::workbench) fn saved_settings(&self, path: &Path, cx: &mut Context<Self>) {
-        if self.settings_there().as_deref() == Some(path) {
-            self.load_settings(cx);
-        }
+        self.settings_touched(|own| own == path, cx);
+    }
+
+    fn settings_seen(&self) -> Vec<(PathBuf, u64)> {
+        let version = |path: PathBuf| {
+            let version = kept::version(&path);
+            (path, version)
+        };
+        self.settings_there().into_iter().map(version).collect()
     }
 
     /// Another window can have changed them too.
     pub(super) fn follow_settings(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.settings_there() else {
-            return;
-        };
-        let version = kept::version(&path);
-        if std::mem::replace(&mut self.distant.settings, version) != version && self.is_trusted() {
-            self.reload_settings(cx);
+        let seen = self.settings_seen();
+        if self.distant.settings != seen {
+            self.distant.settings = seen;
+            if self.is_trusted() {
+                self.reload_settings(cx);
+            }
         }
     }
 
-    /// A changed file is written after everybody has the new settings.
+    /// Changed files are written after everybody has the new settings.
     pub(in crate::workbench) fn send_settings(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self.settings_there().filter(|path| kept::is_changed(path)) else {
-            return;
-        };
-        self.distant.settings = kept::version(&path);
-        if self.distant.sends {
+        let changed = self.settings_there().into_iter();
+        let changed: Vec<_> = changed.filter(|path| kept::is_changed(path)).collect();
+        if changed.is_empty() {
             return;
         }
-        self.distant.sends = true;
-        cx.spawn(async move |this, cx| {
-            let written = kept::write(&path).await;
-            let _ = this.update(cx, |app, cx| {
-                app.distant.sends = false;
-                if let Err(error) = written {
-                    let text = format!("Could not save the settings of this folder. {error:#}");
-                    app.message("error", text, cx);
-                    app.load_settings(cx);
-                    app.follow_settings(cx);
-                }
-            });
-        })
-        .detach();
+        self.distant.settings = self.settings_seen();
+        for path in changed {
+            if !self.distant.sends.insert(path.clone()) {
+                continue;
+            }
+            cx.spawn(async move |this, cx| {
+                let written = kept::write(&path).await;
+                let _ = this.update(cx, |app, cx| {
+                    app.distant.sends.remove(&path);
+                    if let Err(error) = written {
+                        let text = format!("Could not save the settings of this folder. {error:#}");
+                        app.message("error", text, cx);
+                        Self::load_settings_of(path, cx);
+                        app.follow_settings(cx);
+                    }
+                });
+            })
+            .detach();
+        }
     }
 
     /// Whether settings of the folder can be changed now. If not, a message
@@ -76,9 +97,9 @@ impl Workbench {
         &mut self,
         cx: &mut Context<Self>,
     ) -> bool {
-        match self.settings_there() {
-            Some(_) => self.is_trusted_there(cx),
-            None => self.require_trust(cx),
+        match self.settings_there().is_empty() {
+            false => self.is_trusted_there(cx),
+            true => self.require_trust(cx),
         }
     }
 

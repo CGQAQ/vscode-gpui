@@ -1,11 +1,11 @@
-//! The computer whose files a dialog shows, and how it writes a path.
+//! The place whose files a dialog shows, and how it writes a path.
 use crate::remote;
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 
 #[derive(Clone)]
 pub(in crate::workbench) struct Computer {
-    /// Another one. Otherwise it is this one.
-    pub authority: Option<String>,
+    /// Any path of another one, or of an extension. Otherwise it is this one.
+    pub there: Option<PathBuf>,
     pub home: Option<PathBuf>,
 }
 
@@ -35,13 +35,12 @@ fn clean(path: &Path) -> PathBuf {
 
 /// The folder around a path. The name of a computer isn't one.
 pub(super) fn parent(path: &Path) -> Option<PathBuf> {
-    match remote::authority(path) {
-        Some(authority) => {
-            let there = remote::there(path)?;
+    match remote::there(path) {
+        Some(there) => {
             let (parent, name) = there.trim_end_matches('/').rsplit_once('/')?;
             // A drive of Windows is the top of its files.
             let top = name.is_empty() || name.ends_with(':');
-            (!top).then(|| remote::path(authority, &format!("{parent}/")))?
+            (!top).then(|| remote::beside(path, &format!("{parent}/")))?
         }
         None => path.parent().map(Path::to_owned),
     }
@@ -50,13 +49,13 @@ pub(super) fn parent(path: &Path) -> Option<PathBuf> {
 impl Computer {
     pub fn here() -> Self {
         Self {
-            authority: None,
+            there: None,
             home: std::env::home_dir(),
         }
     }
 
     pub fn main(&self) -> char {
-        match self.authority {
+        match self.there {
             Some(_) => '/',
             None => MAIN_SEPARATOR,
         }
@@ -67,7 +66,7 @@ impl Computer {
     }
 
     fn display(&self, path: &Path) -> String {
-        match self.authority {
+        match self.there {
             Some(_) => upper(remote::label(path)),
             None if cfg!(windows) => upper(path.to_string_lossy().into_owned()),
             None => path.to_string_lossy().into_owned(),
@@ -85,15 +84,15 @@ impl Computer {
 
     /// The folder that is typed, if the text is a whole path.
     fn folder(&self, text: &str) -> Option<PathBuf> {
-        let Some(authority) = &self.authority else {
+        let Some(there) = &self.there else {
             let folder = clean(Path::new(text));
             return folder.is_absolute().then_some(folder);
         };
         let drive = matches!(text.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic());
         match drive {
             // A computer with Windows. Its paths are often copied like this.
-            true => remote::path(authority, &format!("/{}", text.replace('\\', "/"))),
-            false => remote::path(authority, text),
+            true => remote::beside(there, &format!("/{}", text.replace('\\', "/"))),
+            false => remote::beside(there, text),
         }
     }
 
@@ -105,7 +104,7 @@ impl Computer {
 
     /// The path of a name in a folder. Some names would lead somewhere else.
     pub fn join(&self, folder: &Path, name: &str) -> Option<PathBuf> {
-        match self.authority {
+        match self.there {
             Some(_) if name.is_empty() => Some(folder.to_owned()),
             Some(_) => remote::usable(name).then(|| folder.join(name)),
             None => Some(folder.join(name)),
@@ -113,7 +112,7 @@ impl Computer {
     }
 
     pub fn same(&self, one: &Path, other: &Path) -> bool {
-        match cfg!(windows) && self.authority.is_none() {
+        match cfg!(windows) && self.there.is_none() {
             true => self.display(one).to_lowercase() == self.display(other).to_lowercase(),
             false => one == other,
         }
@@ -128,7 +127,7 @@ mod tests {
     fn paths_of_another_computer_never_lead_here() {
         let home = remote::path("test+box", "/home/me").unwrap();
         let there = Computer {
-            authority: Some("test+box".into()),
+            there: Some(home.clone()),
             home: Some(home.clone()),
         };
         assert_eq!(there.inside(&home), "/home/me/");
@@ -143,6 +142,15 @@ mod tests {
         if cfg!(windows) {
             assert_eq!(there.join(&home, "C:"), None);
         }
+
+        let notes = remote::provided::folder("memfs://box/my%20notes").unwrap();
+        let virtual_ = Computer {
+            there: Some(notes.clone()),
+            home: None,
+        };
+        assert_eq!(virtual_.inside(&notes), "/my notes/");
+        assert_eq!(virtual_.split("/my notes/a"), (Some(notes.clone()), "a"));
+        assert_eq!(parent(&notes), remote::provided::folder("memfs://box/"));
 
         let root = remote::path("test+box", "/").unwrap();
         assert_eq!(there.inside(&root), "/");

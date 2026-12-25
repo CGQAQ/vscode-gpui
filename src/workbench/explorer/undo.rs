@@ -490,7 +490,8 @@ impl Workbench {
                 return Ok(());
             }
             Change::Remove(paths) => {
-                let trash = self.settings.get("files.enableTrash", "") != false;
+                let there = paths.iter().any(|path| crate::remote::is(path));
+                let trash = !there && self.settings.get("files.enableTrash", "") != false;
                 let plan = self.plan_deletion(paths, trash, cx)?;
                 return match self.loss_question(&plan) {
                     Some(question) => {
@@ -500,12 +501,20 @@ impl Workbench {
                     None => self.start_deletion(plan, origin, w, cx),
                 };
             }
+            Change::Restore(kept) if crate::remote::is(kept[0].path()) => {
+                self.validate_restore(&kept)?;
+                self.run_restore(kept, vec![], origin, w, cx);
+                return Ok(());
+            }
             Change::Restore(kept) => Operation {
                 path: kept[0].path().to_owned(),
                 folder: kept[0].folder(),
                 kind: Kind::Restore(kept),
                 origin,
             },
+            Change::Move(pairs) if crate::remote::is(&pairs[0].0) => {
+                return self.move_there(pairs, origin, w, cx);
+            }
             Change::Move(pairs) => match &pairs[..] {
                 [(from, to)] if from.parent() == to.parent() => {
                     let stamp = document::Stamp::read(from)
@@ -543,8 +552,10 @@ impl Workbench {
                 "{} is outside the workspace",
                 path.display()
             );
+            // The other side refuses a name that is taken.
             ensure!(
-                matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+                crate::remote::is(path)
+                    || matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
                 "“{}” already exists.",
                 name(path)
             );

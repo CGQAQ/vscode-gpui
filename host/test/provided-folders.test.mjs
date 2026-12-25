@@ -15,7 +15,7 @@ async function open(t, folders, { granted = true, more = [] } = {}) {
   p.handle = event => {
     if (event.type !== 'provided' || event.line.type === 'answer') return false;
     const { scheme, line } = event;
-    if (line.type === 'state') states.push([scheme, line.state]);
+    if (line.type === 'state') states.push([scheme, line.state, ...line.readonly ? [line.why] : []]);
     else changes.push(...line.changes);
     return true;
   };
@@ -71,11 +71,59 @@ test('the app reads and writes files of an extension', async t => {
 test('nobody can change what is only there to read, or what nobody provides', async t => {
   const { ask, states, h } = await open(t, [{ uri: 'glass:/', name: '/' }]);
   assert.equal((await ask('read', 'glass:/notes/later.txt', { limit: 100 })).text, 'Paint\n');
-  for (const [type, more] of [['write', {}], ['mkdir', {}], ['delete', {}], ['rename', { to: 'glass:/b' }]]) {
+  for (const [type, more] of [['write', {}], ['mkdir', {}], ['delete', {}], ['rename', { to: 'glass:/b' }], ['copy', { to: 'glass:/b' }]]) {
     await assert.rejects(ask(type, 'glass:/a', more, type === 'write' ? '' : undefined), { code: 'NoPermissions', message: "Unable to modify read-only file 'glass:/a'" }, type);
   }
   await assert.rejects(ask('list', 'nobody:/x'), { message: "ENOPRO: No file system provider found for resource 'nobody:/x'" });
-  assert.deepEqual(states, [['glass', 'connected'], ['nobody', 'missing']]);
+  assert.deepEqual(states, [['glass', 'connected', "Look, but don't touch."], ['nobody', 'missing']]);
+  await h.stop();
+});
+
+test('files and folders go to another place, also over others', async t => {
+  const { ask, look, h } = await open(t, [{ uri: 'drawer:/', name: '/' }, { uri: 'chest:/', name: 'Chest' }]);
+  const text = async path => (await ask('read', path, { limit: 100 })).text;
+  // One extension copies by itself, and the other only reads and writes.
+  for (const scheme of ['drawer', 'chest']) {
+    const at = path => scheme + ':/' + path;
+    await ask('copy', at('notes'), { to: at('old/notes') });
+    assert.deepEqual((await ask('list', at('old/notes'))).map(([name]) => name).sort(), ['later.txt', 'today.txt']);
+    assert.equal(await text(at('old/notes/today.txt')), 'Milk\nBread\n');
+    await assert.rejects(ask('copy', at('notes/later.txt'), { to: at('old/notes/today.txt') }), { code: 'EntryExists' });
+    await assert.rejects(ask('rename', at('notes/later.txt'), { to: at('old/notes/today.txt') }), { code: 'EntryExists' });
+    await ask('copy', at('notes/later.txt'), { to: at('old/notes/today.txt'), overwrite: true });
+    assert.equal(await text(at('old/notes/today.txt')), 'Paint\n');
+    await ask('rename', at('read%20me.md'), { to: at('old/notes'), overwrite: true });
+    assert.equal(await text(at('old/notes')), '# Drawers\n');
+    await ask('rename', at('old/notes'), { to: at('old/notes') });
+    await assert.rejects(ask('copy', at('notes'), { to: at('notes/deep/notes') }), /source '\/notes' is parent of target/);
+    await assert.rejects(ask('rename', at('notes/later.txt'), { to: at('notes'), overwrite: true }), /replace the folder it is contained in/);
+    await assert.rejects(ask('copy', at('gone'), { to: at('old/notes'), overwrite: true }), { code: 'EntryNotFound' });
+    assert.equal(await text(at('old/notes')), '# Drawers\n');
+  }
+  assert.deepEqual((await look()).copies, [['chest:/notes', 'chest:/old/notes'], ['chest:/notes/later.txt', 'chest:/old/notes/today.txt']]);
+
+  await ask('write', 'drawer:/kept.lock', { fresh: true }, 'a');
+  assert.equal((await ask('stat', 'drawer:/kept.lock')).permissions, 1);
+  await assert.rejects(ask('write', 'drawer:/kept.lock', {}, 'b'), { code: 'NoPermissions', message: "Unable to modify read-only file '/kept.lock'" });
+  await assert.rejects(ask('delete', 'drawer:/kept.lock'), { code: 'NoPermissions' });
+  await h.stop();
+});
+
+test('each of several folders has settings of its own', async t => {
+  const { ask, run, until, changes, h } = await open(t, [{ uri: 'drawer:/', name: '/' }, { uri: 'drawer://two/notes', name: 'Two' }]);
+  await ask('write', 'drawer://two/notes/.vscode/settings.json', {}, '{ "drawers.label": "ash" }');
+  let seen = await until(({ labels }) => labels[1] === 'ash');
+  assert.deepEqual([seen.label, seen.labels], ['none', ['oak', 'ash']]);
+  run('label', 'drawer://two/notes/today.txt', 'elm');
+  assert.equal((await h.told()).text, 'done');
+  seen = await until(({ labels }) => labels[1] === 'elm');
+  assert.deepEqual(seen.labels, ['oak', 'elm']);
+  assert.match((await ask('read', 'drawer://two/notes/.vscode/settings.json', { limit: 100 })).text, /"elm"/);
+
+  // The other folder is the first one now.
+  h.send({ type: 'workspaceChanged', revision: 1, folders: [{ path: 'drawer://two/notes', name: 'Two' }, { path: 'glass:/', name: 'Glass' }] });
+  seen = await until(({ labels }) => labels?.[0] === 'elm' && labels[1] === 'oak');
+  assert.equal(changes.length, changes.filter(([, path]) => path.startsWith('drawer:')).length);
   await h.stop();
 });
 

@@ -2,6 +2,8 @@
 //! an extension provides them. Their paths start with a mark that contains a
 //! character no system accepts in a file name. What knows nothing about such
 //! folders then fails, and never takes a file of this computer by mistake.
+#[cfg(test)]
+pub mod fake;
 pub mod git;
 #[cfg(test)]
 mod guard;

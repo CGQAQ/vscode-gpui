@@ -158,6 +158,12 @@ async fn ask(
     }
 }
 
+/// What another thread than the one that draws can wait for.
+pub fn now<T>(work: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
+    may_wait()?;
+    wait(work)
+}
+
 fn unreadable() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Unreadable answer")
 }
@@ -165,6 +171,7 @@ fn unreadable() -> io::Error {
 /// The same as `metadata` for a file of another computer.
 pub async fn look(path: &Path) -> io::Result<Meta> {
     let answer = ask(path, "stat", Value::Null, None).await?;
+    known::permits(path, answer.value["permissions"].as_u64().unwrap_or(0));
     Meta::there(&answer.value).ok_or_else(unreadable)
 }
 
@@ -197,6 +204,7 @@ pub async fn newer(path: PathBuf, seen: Option<crate::document::Stamp>) -> Optio
 
 async fn load_there(path: &Path, limit: u64) -> io::Result<File> {
     let answer = ask(path, "read", json!({"limit": limit}), None).await?;
+    known::permits(path, answer.value["permissions"].as_u64().unwrap_or(0));
     let meta = Meta::there(&answer.value).ok_or_else(unreadable)?;
     let bytes = (meta.file && meta.len <= limit).then_some(answer.bytes);
     Ok(File { meta, bytes })
@@ -269,15 +277,21 @@ pub fn items(folder: &Path) -> io::Result<Vec<Item>> {
 /// The rows of a folder as they are now. This waits for another computer.
 pub fn items_now(folder: &Path) -> io::Result<Vec<Item>> {
     if remote::is(folder) {
-        may_wait()?;
-        wait(async {
-            let answer = ask(folder, "list", Value::Null, None).await?;
-            let (rows, _) = link::rows(&answer.value);
-            known::arrived(folder, Some(rows));
-            Ok::<_, io::Error>(())
-        })?;
+        hidden_now(folder)?;
     }
     items(folder)
+}
+
+/// Bring the rows of a folder that isn't here. The names are those that no
+/// path here can have.
+pub fn hidden_now(folder: &Path) -> io::Result<Vec<String>> {
+    may_wait()?;
+    wait(async {
+        let answer = ask(folder, "list", Value::Null, None).await?;
+        let (rows, others) = link::rows(&answer.value);
+        known::arrived(folder, Some(rows));
+        Ok(others.into_iter().map(str::to_owned).collect())
+    })
 }
 
 /// Make a folder with those around it.
@@ -368,34 +382,52 @@ pub mod there {
         }
     }
 
-    /// Make an empty file or a folder, with the folders around it.
-    pub async fn create(path: &Path, folder: bool) -> Result<()> {
-        let made = if folder {
-            ask(path, "mkdir", json!({"fresh": true}), None).await
-        } else {
-            ask(path, "write", json!({"fresh": true}), Some(&[])).await
-        };
+    /// Make a file with these bytes or else a folder, with the folders around
+    /// it.
+    pub async fn create(path: &Path, bytes: Option<&[u8]>) -> Result<()> {
+        let what = if bytes.is_some() { "write" } else { "mkdir" };
+        let made = ask(path, what, json!({"fresh": true}), bytes).await;
         path.ancestors().skip(1).for_each(known::outdated);
         made.map(drop).map_err(|error| say(error, path))
     }
 
-    pub async fn rename(from: &Path, to: &Path) -> Result<()> {
+    /// Give a file these bytes, whatever is in it now.
+    pub async fn fill(path: &Path, bytes: &[u8]) -> Result<()> {
+        let filled = ask(path, "write", Value::Null, Some(bytes)).await;
+        known::outdated(path.parent().unwrap_or(path));
+        Ok(filled.map(drop)?)
+    }
+
+    /// How something gets to another place.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct How {
+        /// The old one stays.
+        pub copy: bool,
+        /// Whatever has the name goes.
+        pub replace: bool,
+    }
+
+    /// Copy or move something to another name on the same computer.
+    pub async fn carry(from: &Path, to: &Path, how: How) -> Result<()> {
         let target = link::name(to).context("Expected a path of the other computer")?;
         ensure!(
             remote::together(from, to),
             "Both names must be on the same computer"
         );
-        let moved = ask(from, "rename", json!({"to": target}), None).await;
-        known::outdated_below(from);
+        let what = if how.copy { "copy" } else { "rename" };
+        let more = json!({"to": target, "overwrite": how.replace});
+        let carried = ask(from, what, more, None).await;
         for path in [from, to] {
+            known::outdated_below(path);
             path.ancestors().skip(1).for_each(known::outdated);
         }
-        moved.map(drop).map_err(|error| say(error, to))
+        carried.map(drop).map_err(|error| say(error, to))
     }
 
     /// Delete a file or a folder with everything in it for good.
     pub async fn delete(path: &Path) -> Result<()> {
         ask(path, "delete", Value::Null, None).await?;
+        known::outdated_below(path);
         known::outdated(path.parent().unwrap_or(path));
         Ok(())
     }

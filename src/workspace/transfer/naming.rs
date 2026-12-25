@@ -37,7 +37,7 @@ macro_rules! pattern {
     }};
 }
 
-pub(super) fn increment(name: &str, folder: bool, naming: Naming) -> String {
+pub fn increment(name: &str, folder: bool, naming: Naming) -> String {
     if naming == Naming::Smart {
         return smart(name, folder);
     }

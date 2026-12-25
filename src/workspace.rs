@@ -2,6 +2,7 @@
 //! full workspace in background tasks with their own ignore rules.
 
 pub mod beside;
+pub mod carry;
 #[cfg(test)]
 mod conform;
 mod excludes;

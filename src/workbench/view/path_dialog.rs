@@ -51,7 +51,7 @@ impl Workbench {
         dialog: &Dialog,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        (dialog.on.authority.as_ref())?;
+        (dialog.on.there.as_ref())?;
         let button = button_base("path-local", "Show Local", cx);
         Some(button.on_click(cx.listener(|app, _, w, cx| app.show_local(w, cx))))
     }

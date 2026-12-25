@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use workspace::{operations, transfer};
 pub(super) mod by_extension;
 mod deletion;
+mod download;
 mod find;
 pub(super) mod naming;
 mod outside;
@@ -14,6 +15,7 @@ mod selection;
 mod settings;
 mod there;
 mod transfers;
+mod transfers_there;
 mod undo;
 mod watch;
 #[cfg(feature = "smoke")]
@@ -309,6 +311,7 @@ impl Workbench {
                     cx.notify();
                 }
             }
+            "explorer.download" => self.download_selected(w, cx),
             "explorer.trash" => self.delete_selected(true, w, cx),
             "explorer.delete" => self.delete_selected(false, w, cx),
             "explorer.collapse" => {
@@ -324,6 +327,9 @@ impl Workbench {
                 } else {
                     path.parent().unwrap_or(root)
                 };
+                if let Err(error) = self.may_change(parent) {
+                    return self.message("warn", format!("{error:#}"), cx);
+                }
                 self.edit_entry(
                     parent.to_owned(),
                     command == "explorer.folder",
@@ -333,6 +339,9 @@ impl Workbench {
                 );
             }
             "explorer.rename" if !self.workspace.project.is_root(&path) => {
+                if let Err(error) = self.may_change(&path) {
+                    return self.message("warn", format!("{error:#}"), cx);
+                }
                 self.edit_entry(path.clone(), self.is_folder(&path), true, w, cx)
             }
             _ => self.message("info", "Select a file or folder in Explorer first.", cx),

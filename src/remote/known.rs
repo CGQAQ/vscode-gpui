@@ -3,7 +3,7 @@
 //! more has come.
 use super::link;
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, SystemTime},
@@ -26,6 +26,38 @@ struct Folder {
     version: u64,
     /// Why nobody can read it.
     fault: Option<String>,
+}
+
+/// What a file is protected from.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Limits {
+    pub readonly: bool,
+    /// Its permissions are against changes, but its owner can change them.
+    pub locked: bool,
+}
+
+/// Only files that are protected from something.
+static LIMITS: Mutex<BTreeMap<PathBuf, Limits>> = Mutex::new(BTreeMap::new());
+
+fn limited() -> MutexGuard<'static, BTreeMap<PathBuf, Limits>> {
+    LIMITS.lock().unwrap_or_else(|lock| lock.into_inner())
+}
+
+/// The bits as VS Code numbers them.
+pub fn permits(path: &Path, bits: u64) {
+    let limits = Limits {
+        readonly: bits & 1 != 0,
+        locked: bits & 2 != 0,
+    };
+    match limits == Limits::default() {
+        true => limited().remove(path),
+        false => limited().insert(path.to_owned(), limits),
+    };
+}
+
+/// What the last answer about a file said.
+pub fn limits(path: &Path) -> Limits {
+    limited().get(path).copied().unwrap_or_default()
 }
 
 static FOLDERS: Mutex<Option<HashMap<PathBuf, Folder>>> = Mutex::new(None);
@@ -165,6 +197,7 @@ pub fn forget(authority: &str) {
     folders()
         .get()
         .retain(|path, _| super::authority(path) != Some(authority));
+    limited().retain(|path, _| super::authority(path) != Some(authority));
 }
 
 /// The same for the folders of extensions.
@@ -172,6 +205,7 @@ pub fn forget_provided(key: &str) {
     folders()
         .get()
         .retain(|path, _| super::provided::key(path) != Some(key));
+    limited().retain(|path, _| super::provided::key(path) != Some(key));
 }
 
 #[cfg(test)]
@@ -218,7 +252,13 @@ mod tests {
         assert!(changed(&at("/work/new")) && !changed(&at("/other/new")));
         assert_eq!(list(&folder).unwrap().len(), 0);
         assert_eq!(row(&folder), Some(Some(row_of("work", true))));
+        permits(&folder, 3);
+        assert!(limits(&folder).readonly && limits(&folder).locked);
+        permits(&folder, 0);
+        assert_eq!(limits(&folder), Limits::default());
+        permits(&folder, 1);
         forget("test+known");
         assert_eq!(version(&folder), None);
+        assert_eq!(limits(&folder), Limits::default());
     }
 }

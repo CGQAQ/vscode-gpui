@@ -2,14 +2,16 @@
 // as they can be, because each may cross half of the world. Extensions that
 // provide files get the same questions.
 import { VSBuffer } from 'vs/base/common/buffer.js';
-import { dirname, isEqual } from 'vs/base/common/resources.js';
+import { dirname, isEqual, isEqualOrParent, joinPath } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
-import { FileType, toFileSystemProviderErrorCode } from 'vs/platform/files/common/files.js';
+import {
+  createFileSystemProviderError, FilePermission, FileSystemProviderCapabilities as Caps, FileSystemProviderErrorCode as Code, FileType, toFileSystemProviderErrorCode,
+} from 'vs/platform/files/common/files.js';
 
 /** How often a file may change while it is read. */
 const TRIES = 3;
 
-const value = ({ type, mtime, size }) => ({ type, mtime: Math.trunc(mtime), size });
+const value = ({ type, mtime, size, permissions }) => ({ type, mtime: Math.trunc(mtime), size, ...permissions && { permissions } });
 const same = (a, b) => a.mtime === b.mtime && a.size === b.size;
 
 /** The code of an error as VS Code names it, such as `EntryNotFound`. */
@@ -50,6 +52,50 @@ export function createAnswers(files, { at, nameOf, steady = true }, tell = () =>
     });
   }
 
+  const exists = uri => files.stat(uri).then(() => true, error => {
+    if (missing(error)) return false;
+    throw error;
+  });
+
+  /** Not every extension looks itself whether somebody may change a file. */
+  async function writable(uri) {
+    const { permissions } = steady ? {} : await files.stat(uri).catch(() => ({}));
+    if (permissions & FilePermission.Readonly) throw createFileSystemProviderError(`Unable to modify read-only file '${uri.path}'`, Code.NoPermissions);
+  }
+
+  /** Let `run` put `from` in the place of `to`. VS Code checks and deletes the same before it. */
+  async function replace(from, to, overwrite, run) {
+    if (isEqual(from, to)) return;
+    // Only the case of a name changes, and both are one file there.
+    const sameFile = !(files.capabilities & Caps.PathCaseSensitive) && from.toString().toLowerCase() === to.toString().toLowerCase();
+    if (sameFile) return run();
+    if (isEqualOrParent(to, from)) throw new Error(`Unable to move/copy when source '${from.path}' is parent of target '${to.path}'.`);
+    let old;
+    if (await exists(to)) {
+      if (!overwrite) throw createFileSystemProviderError(`Unable to move/copy '${from.path}' because target '${to.path}' already exists at destination.`, Code.FileExists);
+      if (isEqualOrParent(from, to)) throw new Error(`Unable to move/copy '${from.path}' into '${to.path}' since a file would replace the folder it is contained in.`);
+      await files.stat(from);
+      if ((await files.stat(to)).type & FileType.File) old = await files.readFile(to, {});
+      await files.delete(to, { recursive: true, useTrash: false, atomic: false });
+    } else await folders(dirname(to));
+    try {
+      await run();
+    } catch (error) {
+      // The old file comes back if nothing has taken its place.
+      if (old && !await exists(to).catch(() => true)) await files.writeFile(to, old, { create: true, overwrite: false, unlock: false, atomic: false }).catch(() => {});
+      throw error;
+    }
+  }
+
+  async function copy(from, to) {
+    if (files.capabilities & Caps.FileFolderCopy) return files.copy(from, to, { overwrite: false });
+    if (!((await files.stat(from)).type & FileType.Directory)) {
+      return files.writeFile(to, await files.readFile(from, {}), { create: true, overwrite: false, unlock: false, atomic: false });
+    }
+    await files.mkdir(to);
+    for (const [name] of await files.readdir(from)) await copy(joinPath(from, name), joinPath(to, name));
+  }
+
   return {
     /** Watch these folders and files, and nothing else. */
     async watch({ wanted }) {
@@ -79,6 +125,7 @@ export function createAnswers(files, { at, nameOf, steady = true }, tell = () =>
     },
     async write({ path, content, fresh, unlock }) {
       await folders(dirname(at(path)));
+      await writable(at(path));
       const bytes = VSBuffer.wrap(content ?? Buffer.alloc(0)).buffer;
       await files.writeFile(at(path), bytes, { create: true, overwrite: !fresh, unlock: !!unlock, atomic: false });
       return { value: value(await stat(path)) };
@@ -89,12 +136,16 @@ export function createAnswers(files, { at, nameOf, steady = true }, tell = () =>
       await files.mkdir(at(path));
       return {};
     },
-    async rename({ path, to }) {
-      await folders(dirname(at(to)));
-      await files.rename(at(path), at(to), { overwrite: false });
+    async rename({ path, to, overwrite }) {
+      await replace(at(path), at(to), overwrite, () => files.rename(at(path), at(to), { overwrite: false }));
+      return {};
+    },
+    async copy({ path, to, overwrite }) {
+      await replace(at(path), at(to), overwrite, () => copy(at(path), at(to)));
       return {};
     },
     async delete({ path }) {
+      await writable(at(path));
       await files.delete(at(path), { recursive: true, useTrash: false, atomic: false });
       return {};
     },

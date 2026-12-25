@@ -49,9 +49,9 @@ pub(super) struct State {
     stale: bool,
     pub git: source_control::GitChanges,
     /// Which settings of the folder count here.
-    settings: u64,
+    settings: Vec<(PathBuf, u64)>,
     /// They are on their way to the other computer.
-    sends: bool,
+    sends: std::collections::BTreeSet<PathBuf>,
     /// Nobody has heard of changes since another link went away.
     missed: bool,
     /// Which file the user wanted last.
@@ -226,7 +226,7 @@ impl Workbench {
 
     fn link_state(&mut self, state: link::State, w: &mut Window, cx: &mut Context<Self>) {
         let authority = self.authority().unwrap_or_default().to_owned();
-        if let link::State::Connected { home, system } = &state {
+        if let link::State::Connected { home, system, .. } = &state {
             let is_windows = system.as_deref().map(|system| system == "Windows");
             self.settings.crlf_there = is_windows.or(self.settings.crlf_there);
             let home = home

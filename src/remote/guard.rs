@@ -23,6 +23,7 @@ const LOOKED_AT: &[(&str, usize)] = &[
     ("src/workbench/debug/tree.rs", 2),
     ("src/workbench/terminals/debug_there.rs", 0),
     ("src/workbench/test_results/viewer.rs", 3),
+    ("src/workspace/carry.rs", 10),
     ("src/workbench/explorer.rs", 0),
     ("src/workbench/explorer/deletion.rs", 0),
     ("src/workbench/explorer/there.rs", 0),

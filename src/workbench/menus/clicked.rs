@@ -68,7 +68,10 @@ impl Workbench {
         [
             ("resourceSet", flag(!scheme.is_empty())),
             ("resourceExtname", extension.into()),
-            ("isFileSystemResource", flag(scheme == "file")),
+            (
+                "isFileSystemResource",
+                flag(scheme == "file" || crate::remote::is(path)),
+            ),
             ("resourceScheme", scheme),
         ]
     }
@@ -318,7 +321,11 @@ impl Workbench {
             ("listDoubleSelection", flag(chosen.len() == 2)),
             ("fileCopied", flag(copied)),
         ];
-        facts.extend(Self::file_facts(path, "file".into()));
+        let scheme = match crate::remote::is(path) {
+            true => crate::remote::provided::scheme(path).unwrap_or(crate::remote::SCHEME),
+            false => "file",
+        };
+        facts.extend(Self::file_facts(path, scheme.to_owned().into()));
         facts
     }
 }

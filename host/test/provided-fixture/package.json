@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "engines": { "vscode": "^1.100.0" },
   "main": "./extension.js",
-  "activationEvents": ["onFileSystem:drawer", "onFileSystem:glass", "onFileSystem:nobody"],
+  "activationEvents": ["onFileSystem:drawer", "onFileSystem:glass", "onFileSystem:chest", "onFileSystem:nobody"],
   "capabilities": { "untrustedWorkspaces": { "supported": true }, "virtualWorkspaces": true },
   "contributes": {
     "commands": [
@@ -13,6 +13,7 @@
       { "command": "drawers.open", "title": "Open a Drawer", "category": "Drawers" },
       { "command": "drawers.add", "title": "Add a Drawer", "category": "Drawers" },
       { "command": "drawers.change", "title": "Change a File", "category": "Drawers" },
+      { "command": "drawers.label", "title": "Label a Drawer", "category": "Drawers" },
       { "command": "drawers.leave", "title": "Take the Drawers Away", "category": "Drawers" },
       { "command": "drawers.return", "title": "Bring the Drawers Back", "category": "Drawers" }
     ],

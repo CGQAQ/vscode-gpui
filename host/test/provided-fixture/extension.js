@@ -11,7 +11,8 @@ const FILES = {
   '/read me.md': '# Drawers\n',
 };
 
-function drawers(readonly) {
+/** `copies` counts what the extension copies by itself, if it can. */
+function drawers(readonly, copies) {
   const changed = new vscode.EventEmitter(), all = new Map(), watched = [];
   const asked = [];
   let clock = 1000;
@@ -39,7 +40,8 @@ function drawers(readonly) {
     },
     stat(uri) {
       const { text, time } = find(uri);
-      return { type: text ? FileType.File : FileType.Directory, ctime: 1, mtime: time, size: text?.length ?? 0 };
+      const permissions = uri.path.endsWith('.lock') ? vscode.FilePermission.Readonly : undefined;
+      return { type: text ? FileType.File : FileType.Directory, ctime: 1, mtime: time, size: text?.length ?? 0, permissions };
     },
     readDirectory(uri) {
       if (find(uri).text) throw FileSystemError.FileNotADirectory(uri);
@@ -80,6 +82,15 @@ function drawers(readonly) {
       }
       tell([FileChangeType.Deleted, from], [FileChangeType.Created, to]);
     },
+    ...copies && {
+      copy(from, to) {
+        copies.push([from, to].map(String));
+        for (const [name, { text }] of [...all]) if (name === key(from) || name.startsWith(key(from) + '/')) {
+          all.set(key(to) + name.slice(key(from).length), { text, time: ++clock });
+        }
+        tell([FileChangeType.Created, to]);
+      },
+    },
     /** Something changes that nobody in the window has done. */
     put(uri, text) {
       const old = at(uri);
@@ -90,10 +101,11 @@ function drawers(readonly) {
 }
 
 exports.activate = context => {
-  const schemes = { drawer: drawers(false), glass: drawers(true) };
+  const copies = [];
+  const schemes = { drawer: drawers(false), glass: drawers(true), chest: drawers(false, copies) };
   let registered = [];
   const bring = () => {
-    registered = Object.entries(schemes).map(([scheme, files]) => workspace.registerFileSystemProvider(scheme, files, { isReadonly: files.readonly, isCaseSensitive: true }));
+    registered = Object.entries(schemes).map(([scheme, files]) => workspace.registerFileSystemProvider(scheme, files, { isReadonly: files.readonly && new vscode.MarkdownString('Look, but don\'t touch.'), isCaseSensitive: true }));
   };
   const leave = () => registered.splice(0).forEach(one => one.dispose());
   bring();
@@ -101,7 +113,8 @@ exports.activate = context => {
   const says = value => void window.showInformationMessage(typeof value === 'string' ? value : JSON.stringify(value));
   command('look', () => says({
     name: workspace.name, trusted: workspace.isTrusted, folders: workspace.workspaceFolders?.map(({ uri, name, index }) => [uri.toString(), name, index]),
-    label: workspace.getConfiguration('drawers').get('label'), state: context.workspaceState.get('seen'),
+    label: workspace.getConfiguration('drawers').get('label'), copies,
+    labels: workspace.workspaceFolders?.map(({ uri }) => workspace.getConfiguration('drawers', uri).get('label')), state: context.workspaceState.get('seen'),
     open: workspace.textDocuments.map(doc => doc.uri.toString()), watched: schemes.drawer.watched,
   }));
   command('open', (address = 'drawer:/', options) => vscode.commands.executeCommand('vscode.openFolder', Uri.parse(address, true), options));
@@ -109,6 +122,10 @@ exports.activate = context => {
   command('change', (address = 'drawer:/notes/today.txt', text = 'Milk\nBread\nJam\n') => {
     const uri = Uri.parse(address, true);
     schemes[uri.scheme].put(uri, text);
+  });
+  command('label', async (address, label) => {
+    const uri = Uri.parse(address, true);
+    says(await workspace.getConfiguration('drawers', uri).update('label', label, vscode.ConfigurationTarget.WorkspaceFolder).then(() => 'done', error => error.message));
   });
   command('leave', leave);
   command('return', bring);

@@ -110,6 +110,7 @@ impl Workbench {
             mount.state = Some(state);
             mount.watched = None;
         }
+        self.refresh_all_readonly(cx);
         if !connected {
             // Rows and text that are here already stay.
             return;
@@ -138,6 +139,20 @@ impl Workbench {
             self.loads_then(&path, limit, w, cx, move |app, w, cx| {
                 app.appeared(&file, w, cx);
             });
+        }
+    }
+
+    /// Whether an extension lets nobody change its files, and what it says
+    /// about that.
+    pub(in crate::workbench) fn provider_forbids(&self, path: &Path) -> Option<Option<String>> {
+        let mount = self.distant.mounts.0.get(provided::key(path)?)?;
+        match mount.state.as_ref()? {
+            link::State::Connected {
+                readonly: true,
+                why,
+                ..
+            } => Some(why.clone()),
+            _ => None,
         }
     }
 

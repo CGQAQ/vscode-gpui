@@ -18,11 +18,17 @@ The window comes back at the next start, with its editors and unsaved text. What
 
 ## What works
 
-You can open, edit and save files, look at pictures, and create, rename and delete files in the Explorer. The window follows changes that the extension reports. Deleted files don't go to the trash.
+You can open, edit and save files, and look at pictures. The window follows changes that the extension reports.
+
+In the Explorer you can create, rename, copy, move and delete files and folders. Drag files from your computer into the folder to copy them there. **Download…** in the context menu of the Explorer copies a file or folder to your computer. A single file can have up to 100 MB on the way between your computer and the folder.
+
+Undo in the Explorer takes all of this back. Deleted files don't go to the trash. A file of up to 5 MB comes back with Undo, but a folder with files in it doesn't. The question before you delete something says so.
+
+**Save As…** and **Open File…** show the folders of the extension. **Show Local** switches to the files of your own computer.
 
 The settings in `.vscode/settings.json` of the folder count, and **Preferences: Open Workspace Settings** changes them.
 
-Some extensions only let you read their files. Saving, renaming and deleting then ends with a message.
+Some extensions only let you read their files. The editor is read-only then, and commands that would change something say why. You can still copy files from there to another place.
 
 If the extension stops or takes its folder away, open files keep their text. The window reads everything again when the extension is back.
 
@@ -39,7 +45,7 @@ Extensions can add more of their folders to the window, and so can a workspace f
 }
 ```
 
-The settings of the workspace file count for all of them. Settings in the folders themselves count only while the window has a single folder.
+The settings of the workspace file count for all of them. Each folder can also have settings of its own, for its files. You can copy and move files from one folder to another, also if different extensions provide them.
 
 Virtual folders and folders of your computer can't be in the same workspace yet.
 
@@ -56,7 +62,6 @@ These parts say so in the window:
 - Tasks, debugging, testing, Git and terminals
 - Search, and files by name in Quick Open
 - Comparing files, other editors for a file, sound, videos and PDF files
-- **Save As…** into the folder. The dialog only shows your own computer.
 - Local history
 
 An extension can say that it doesn't work with virtual folders. It's off in such a window, and the Extensions view says why. [You can turn it on there](extensions.md#extensions-that-need-files-on-a-disk) if you know better.

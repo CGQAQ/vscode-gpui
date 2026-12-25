@@ -1,4 +1,4 @@
-//! A dialog for the files of another computer. Its questions take their time,
+//! A dialog for files that aren't on a disk here. Its questions take their time,
 //! so they are asked beside the window, one after the other.
 use super::*;
 use crate::remote;
@@ -16,12 +16,12 @@ impl Workbench {
     }
 
     pub(super) fn computer_of(&self, folder: &Path) -> Computer {
-        match remote::authority(folder) {
-            Some(authority) => Computer {
-                authority: Some(authority.into()),
+        match remote::is(folder) {
+            true => Computer {
+                there: Some(folder.to_owned()),
                 home: self.distant.home.clone(),
             },
-            None => Computer::here(),
+            false => Computer::here(),
         }
     }
 
@@ -39,7 +39,7 @@ impl Workbench {
         let Some(dialog) = self.path_dialog() else {
             return;
         };
-        if !waits || dialog.on.authority.is_none() {
+        if !waits || dialog.on.there.is_none() {
             let result = work(dialog);
             return then(self, result, w, cx);
         }

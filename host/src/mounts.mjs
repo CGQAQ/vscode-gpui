@@ -7,7 +7,7 @@ import {
 } from 'vs/platform/files/common/files.js';
 import { code, createAnswers } from './remote/files.mjs';
 
-const changes = new Set(['write', 'mkdir', 'rename', 'delete']);
+const changes = new Set(['write', 'mkdir', 'rename', 'copy', 'delete']);
 const at = address => URI.parse(address, true);
 
 /** `files` is the service for all files, and `send` tells the app something. `reached` runs for every provider that is there. */
@@ -25,7 +25,9 @@ export function createMounts({ files, send, reached }) {
       if (next && next === provider) return;
       provider = next;
       answers = next && createAnswers(next, { at, nameOf: uri => uri.toString(), steady: false }, tell);
-      tell({ type: 'state', state: next ? 'connected' : 'missing' });
+      // Nobody can change these files. The extension can say why.
+      const readonly = !!next && !!(next.capabilities & Caps.Readonly);
+      tell({ type: 'state', state: next ? 'connected' : 'missing', ...readonly && { readonly, why: next.readOnlyMessage?.value.slice(0, 1000) } });
       if (next) reached();
     }
     const opened = files.activateProvider(scheme).catch(() => {}).then(connect);

@@ -26,6 +26,7 @@ mod profile_files;
 mod scenarios;
 mod starting;
 mod transfer;
+mod virtual_files;
 mod virtual_folders;
 
 const EXIT: &str = "Are you sure you want to exit?";
@@ -189,6 +190,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 computer_files::exercise(cx).await;
             } else if std::env::var_os("CODE_GPUI_VIRTUAL_FOLDERS_PROBE").is_some() {
                 virtual_folders::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_VIRTUAL_FILES_PROBE").is_some() {
+                virtual_files::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some() {
                 options::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_FILES_PROBE").is_some() {

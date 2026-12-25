@@ -95,6 +95,9 @@ pub struct Stored {
     pub centered: bool,
     /// The simple file dialog leaves out names like `.git`.
     pub hide_dots: bool,
+    /// Where the last download went.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub downloads: Option<PathBuf>,
 }
 
 pub fn stored(dir: &Path) -> Result<Stored> {

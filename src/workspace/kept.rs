@@ -1,5 +1,9 @@
 //! Keep what a deletion takes away in memory, so that undo can bring it back.
 use super::{operations, transfer};
+use crate::{
+    disk::{self, there},
+    remote,
+};
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
@@ -18,7 +22,8 @@ struct Node {
     /// Empty for the item itself.
     path: PathBuf,
     contents: Option<Vec<u8>>,
-    permissions: fs::Permissions,
+    /// Only a file on a disk here has them.
+    permissions: Option<fs::Permissions>,
 }
 
 #[derive(Clone)]
@@ -39,8 +44,32 @@ impl Kept {
             nodes: vec![],
             bytes: 0,
         };
-        kept.add(Path::new(""), most)?;
+        match remote::is(path) {
+            true => kept.add_there(most.min(FILE))?,
+            false => kept.add(Path::new(""), most)?,
+        }
         Ok(kept)
+    }
+
+    /// As in VS Code, only files come back. Reading a whole folder could take
+    /// longer than anybody wants to wait for a deletion.
+    fn add_there(&mut self, most: u64) -> Result<()> {
+        let folder = disk::metadata(&self.path)?.folder;
+        let contents = if folder {
+            let rows = disk::items_now(&self.path)?;
+            ensure!(rows.is_empty(), "Folders of other places don’t come back.");
+            None
+        } else {
+            let contents = disk::fetch(&self.path, most)?.bytes;
+            Some(contents.context("It was too large.")?)
+        };
+        self.bytes = contents.as_ref().map_or(0, |bytes| bytes.len() as u64);
+        self.nodes.push(Node {
+            path: PathBuf::new(),
+            contents,
+            permissions: None,
+        });
+        Ok(())
     }
 
     pub fn path(&self) -> &Path {
@@ -78,7 +107,7 @@ impl Kept {
         self.nodes.push(Node {
             path: relative.to_owned(),
             contents,
-            permissions: meta.permissions(),
+            permissions: Some(meta.permissions()),
         });
         if folder {
             for entry in fs::read_dir(&path)? {
@@ -103,6 +132,10 @@ impl Kept {
 
     /// Put everything back, or nothing if one item fails.
     pub fn restore(&self) -> Result<()> {
+        if remote::is(&self.path) {
+            let contents = self.nodes[0].contents.as_deref();
+            return disk::now(there::create(&self.path, contents));
+        }
         let mut made = Vec::new();
         let result = self.write(&mut made);
         if result.is_err() {
@@ -129,12 +162,16 @@ impl Kept {
             let mut file = operations::create_file(&self.root, &path).with_context(failed)?;
             made.push((path.clone(), false));
             file.write_all(contents).with_context(failed)?;
-            file.set_permissions(node.permissions.clone())?;
+            if let Some(permissions) = &node.permissions {
+                file.set_permissions(permissions.clone())?;
+            }
         }
         // Folders last. One that nobody may write to could not be filled.
         #[cfg(unix)]
         for node in self.nodes.iter().rev().filter(|n| n.contents.is_none()) {
-            fs::set_permissions(self.at(&node.path), node.permissions.clone())?;
+            if let Some(permissions) = &node.permissions {
+                fs::set_permissions(self.at(&node.path), permissions.clone())?;
+            }
         }
         Ok(())
     }
@@ -167,6 +204,28 @@ mod tests {
         assert_eq!(fs::read(root.join("a/one"))?, [0, 159, 146, 150]);
         assert_eq!(fs::read(root.join("a/b/two"))?, b"two");
         assert!(root.join("a/b/empty").is_dir());
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_of_an_extension_comes_back() -> Result<()> {
+        let files = [("/", ""), ("/a", "hi"), ("/b/", ""), ("/b/c", "")];
+        let fake = remote::fake::Fake::new("kept-there", &files);
+        let at = |path: &str| remote::provided::folder(&format!("kept-there:{path}")).unwrap();
+        let keep = |path: &str| Kept::read(&at(path), &at(path), TOTAL);
+        assert!(keep("/b").is_err() && Kept::read(&at("/a"), &at("/a"), 1).is_err());
+        let file = keep("/a")?;
+        assert_eq!((file.bytes(), file.folder()), (2, false));
+        assert!(file.restore().is_err());
+        for path in ["/a", "/b/c"] {
+            disk::now(there::delete(&at(path)))?;
+        }
+        let folder = keep("/b")?;
+        disk::now(there::delete(&at("/b")))?;
+        file.restore()?;
+        folder.restore()?;
+        let texts: Vec<_> = fake.all().into_iter().map(|(_, text)| text).collect();
+        assert_eq!(texts, [None, Some("hi".into()), None]);
         Ok(())
     }
 

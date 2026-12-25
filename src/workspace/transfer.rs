@@ -3,7 +3,7 @@
 mod apart;
 mod naming;
 mod staging;
-pub use naming::Naming;
+pub use naming::{Naming, increment};
 pub use staging::Staged;
 #[cfg(test)]
 mod tests;
@@ -39,6 +39,8 @@ struct Source {
 pub struct Selection {
     action: Action,
     sources: Vec<Source>,
+    /// What isn't on a disk here, and whether it is a folder.
+    elsewhere: Vec<(PathBuf, bool)>,
 }
 
 // Validate before inspecting a source or descending into a directory. Writes,
@@ -139,7 +141,25 @@ impl Selection {
             !sources.is_empty(),
             "Select a file or folder in Explorer first."
         );
-        Ok(Self { action, sources })
+        Ok(Self {
+            action,
+            sources,
+            elsewhere: vec![],
+        })
+    }
+
+    /// Files that aren't on a disk here. What becomes of them is only known
+    /// at the end.
+    pub fn elsewhere(action: Action, elsewhere: Vec<(PathBuf, bool)>) -> Self {
+        Self {
+            action,
+            sources: vec![],
+            elsewhere,
+        }
+    }
+
+    pub fn carried(&self) -> Option<(Action, &[(PathBuf, bool)])> {
+        (!self.elsewhere.is_empty()).then_some((self.action, &self.elsewhere))
     }
 
     /// Files that another program put on the clipboard or dropped here.
@@ -160,15 +180,17 @@ impl Selection {
         Ok(Self {
             action: Action::Copy,
             sources,
+            elsewhere: vec![],
         })
     }
 
     pub fn holds(&self, path: &Path) -> bool {
         self.sources.iter().any(|source| source.path == path)
+            || self.elsewhere.iter().any(|(own, _)| own == path)
     }
 
     pub fn cut(&self, path: &Path) -> bool {
-        self.action == Action::Move && self.sources.iter().any(|source| source.path == path)
+        self.action == Action::Move && self.holds(path)
     }
 
     pub fn plan(&self, project: &Project, folder: &Path, naming: Naming) -> Result<Plan> {

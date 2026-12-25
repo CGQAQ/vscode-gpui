@@ -45,6 +45,10 @@ pub enum State {
         home: Option<String>,
         /// What runs there, such as `Linux`.
         system: Option<String>,
+        /// Nobody can change these files, and what an extension says about it.
+        #[serde(default)]
+        readonly: bool,
+        why: Option<String>,
     },
     Lost {
         #[serde(default)]

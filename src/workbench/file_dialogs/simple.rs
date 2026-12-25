@@ -133,7 +133,7 @@ impl Dialog {
     fn list(&mut self, folder: PathBuf) {
         let files = self.ask.kind != Kind::Folder;
         let items = disk::items_now(&folder);
-        if let (Err(error), Some(_)) = (&items, &self.on.authority) {
+        if let (Err(error), Some(_)) = (&items, &self.on.there) {
             self.error = Some(error.to_string());
         }
         let mut rows: Vec<_> = (items.into_iter().flatten())
@@ -141,7 +141,7 @@ impl Dialog {
                 let path = item.path;
                 let name = path.file_name()?.to_string_lossy().into_owned();
                 // Another computer says at once where a link leads.
-                let link = item.link && self.on.authority.is_none();
+                let link = item.link && self.on.there.is_none();
                 let folder = item.folder || (link && is_dir(&path));
                 let shown = folder || (files && self.wanted(&name));
                 (shown && (self.dots || !name.starts_with('.'))).then_some(Row {
@@ -223,7 +223,7 @@ impl Dialog {
             }
             return None;
         }
-        if cfg!(windows) && on.authority.is_none() && text == "\\" {
+        if cfg!(windows) && on.there.is_none() && text == "\\" {
             let root = self.folder.ancestors().last().map(Path::to_owned);
             self.list(root.unwrap_or_default());
             return Some(self.folder_field());

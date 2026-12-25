@@ -191,6 +191,8 @@ mod tests {
         let connected = State::Connected {
             home: None,
             system: None,
+            readonly: false,
+            why: None,
         };
         assert_eq!(text(connected, true), None);
         assert!(countdown(1).ends_with("in 1 second...") && countdown(2).contains("2 seconds"));

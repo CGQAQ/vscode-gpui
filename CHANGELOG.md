@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.725.0
+
+**You can copy, move and drop files in folders of extensions.** Copy, cut, paste and drag files in Explorer, also between two such folders. Drop files from your computer into them, or take files the other way with **Download…**. Undo takes all of this back. A deleted file of up to 5 MB comes back as well. Before something is replaced or deleted for good, a question says so.
+
+- **Save As…** and **Open File…** show the folders of the extension. **Show Local** switches to the files of your computer.
+- If an extension only lets you read its files, the editor is read-only, and commands that would change something say why.
+- Each folder of a workspace with several folders of extensions can have its own settings.
+
 ## 0.724.0
 
 **You can use notebooks without a mouse.** The toolbar of a notebook is one stop for Tab, and the arrow keys go from button to button. The next Tab goes to the list of cells, and from there to what belongs to the chosen cell: its buttons, its text, the labels below it, the buttons and links of its outputs, and **+ Code** and **+ Markdown** below it. What gets the keyboard scrolls into sight.

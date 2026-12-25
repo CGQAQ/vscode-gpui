@@ -1,7 +1,8 @@
-// The settings on another computer: those of the machine, which its server
-// keeps, and those of the folder, once the user trusts it.
+// The settings that aren't on a disk here: those of another computer, which its
+// server keeps, and those of folders, once the user trusts them.
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { DisposableStore } from 'vs/base/common/lifecycle.js';
+import { isEqualOrParent } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { FileOperationResult } from 'vs/platform/files/common/files.js';
 
@@ -12,11 +13,17 @@ export const isLocal = scope => !['machine', 'machine-overridable', 'application
 /** Whether the settings of the other computer can have it. */
 export const isElsewhere = scope => scope !== 'application';
 
-/** `machine` and `folder` are addresses, and `files` is the service for all files. */
-export function farSettings({ files, machine, folder }) {
+/**
+ * `machine` and `folder` are addresses, and `files` is the service for all files. The settings of
+ * `folder` are those of the workspace, and each of `folders` has some of its own.
+ */
+export function farSettings({ files, machine, folder, folders = [] }) {
   const places = new Map(machine ? [['userRemote', new Map([[undefined, machine]])]] : []);
-  if (folder) places.set('workspace', new Map([[undefined, 'settings'], ...names.map(name => [name, name])]
-    .map(([kind, name]) => [kind, URI.joinPath(folder, '.vscode', name + '.json')])));
+  const inside = folder => new Map([[undefined, 'settings'], ...names.map(name => [name, name])]
+    .map(([kind, name]) => [kind, URI.joinPath(folder, '.vscode', name + '.json')]));
+  if (folder) places.set('workspace', inside(folder));
+  folders = folders.map(({ uri }, index) => ({ uri, index }));
+  for (const { uri, index } of folders) places.set(index, inside(uri));
   const following = new DisposableStore();
   return {
     has: scope => places.has(scope),
@@ -25,6 +32,9 @@ export function farSettings({ files, machine, folder }) {
     kinds: scope => [...places.get(scope).keys()].filter(Boolean),
     path: (scope, kind) => places.get(scope).get(kind),
     label: uri => uri.toString(),
+    folders,
+    /** The innermost folder with a file. */
+    around: uri => folders.filter(folder => isEqualOrParent(uri, folder.uri)).sort((a, b) => b.uri.path.length - a.uri.path.length)[0],
     /** A file that isn't there has no text. */
     async read(uri) {
       try {

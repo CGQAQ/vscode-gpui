@@ -74,6 +74,12 @@ impl Workbench {
             }
             let seen = probe.saved.stamp.filter(|_| !probe.warning);
             let mut file = crate::disk::newer(path.clone(), seen).await;
+            // The answer also says who may change the file.
+            let _ = this.update(cx, |app, cx| {
+                if let Some(ix) = app.index(&path) {
+                    app.refresh_readonly(ix, cx);
+                }
+            });
             if file.as_ref().is_some_and(crate::disk::Loaded::is_gone) {
                 // Some programs delete a file and write it again.
                 cx.background_executor()

@@ -1124,7 +1124,8 @@ function menuCommand(resolve) {
 /** The settings of a folder count as soon as its extension is there. */
 async function followProvided() {
   const { configuration: file, folders } = openWorkspace;
-  if (mode.folders && mode.granted) await settings.reach(farSettings({ files: docs.files, folder: file || folders.length > 1 ? undefined : folders[0]?.uri }));
+  const several = !!file || folders.length > 1;
+  if (mode.folders && mode.granted) await settings.reach(farSettings({ files: docs.files, folder: several ? undefined : folders[0]?.uri, folders: several ? folders : [] }));
 }
 
 /** The user trusts the folder, but these extensions can't start again yet. */

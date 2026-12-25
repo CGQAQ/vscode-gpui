@@ -2,7 +2,10 @@
 //! this session wins over the settings, and the settings win over file
 //! permissions.
 use super::*;
-use crate::glob::Glob;
+use crate::{
+    glob::Glob,
+    remote::{self, known},
+};
 use serde_json::Map;
 
 pub(super) const SET: &str = "workbench.action.files.setActiveEditorReadonlyInSession";
@@ -15,6 +18,10 @@ pub enum Reason {
     Session,
     Settings,
     Permissions,
+    /// An extension only lets people read its files.
+    Provider,
+    /// It says so about this one.
+    File,
 }
 
 impl Reason {
@@ -29,6 +36,8 @@ impl Reason {
             Self::Permissions => {
                 "This file is read-only because of its permissions. Use Set Active Editor Writeable in Session to edit it anyway."
             }
+            Self::Provider => "This file is read-only because its file system is read-only.",
+            Self::File => "This file is read-only.",
         }
     }
 }
@@ -70,6 +79,9 @@ fn matches(rules: &Map<String, Value>, folder: Option<&Path>, path: &Path) -> bo
 
 impl Workbench {
     pub(super) fn readonly_reason(&self, path: &Path) -> Option<Reason> {
+        if self.provider_forbids(path).is_some() {
+            return Some(Reason::Provider);
+        }
         if let Some(&readonly) = self.saves.readonly.get(path) {
             return readonly.then_some(Reason::Session);
         }
@@ -86,12 +98,32 @@ impl Workbench {
             let excluded = matches(&rules("files.readonlyExclude"), folder, path);
             return (!excluded).then_some(Reason::Settings);
         }
-        (self
-            .settings
-            .at(Some(path), "files.readonlyFromPermissions", "")
-            == true
-            && std::fs::metadata(path).is_ok_and(|meta| meta.permissions().readonly()))
-        .then_some(Reason::Permissions)
+        let key = "files.readonlyFromPermissions";
+        let counts = self.settings.at(Some(path), key, "") == true;
+        if remote::is(path) {
+            let limits = known::limits(path);
+            return match limits.locked && counts {
+                true => Some(Reason::Permissions),
+                false => limits.readonly.then_some(Reason::File),
+            };
+        }
+        (counts && std::fs::metadata(path).is_ok_and(|meta| meta.permissions().readonly()))
+            .then_some(Reason::Permissions)
+    }
+
+    /// Whether anybody can change this at all, or what an extension says
+    /// against it.
+    pub(super) fn may_change(&self, path: &Path) -> anyhow::Result<()> {
+        if let Some(why) = self.provider_forbids(path) {
+            let why = why.unwrap_or_else(|| {
+                let scheme = remote::provided::scheme(path).unwrap_or_default();
+                format!("The files of {scheme}: are read-only.")
+            });
+            anyhow::bail!("{why}");
+        }
+        let readonly = remote::is(path) && known::limits(path).readonly;
+        anyhow::ensure!(!readonly, "“{}” is read-only.", name(path));
+        Ok(())
     }
 
     pub(super) fn refresh_readonly(&mut self, ix: usize, cx: &mut Context<Self>) {
@@ -188,7 +220,10 @@ impl Workbench {
             && let Some(editor) = self.tabs[self.active].editor()
             && editor.focus_handle(cx).is_focused(w)
         {
-            self.message("info", reason.message(), cx);
+            let path = self.tabs[self.active].path();
+            let own = path.and_then(|path| self.provider_forbids(path)).flatten();
+            let text = own.unwrap_or_else(|| reason.message().into());
+            self.message("info", text, cx);
         }
     }
 }

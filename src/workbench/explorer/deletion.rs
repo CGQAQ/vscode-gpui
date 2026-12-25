@@ -39,7 +39,7 @@ fn described(items: &[Doomed]) -> String {
 }
 
 /// Deleting a folder takes everything inside it along.
-fn outermost(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
+pub(super) fn outermost(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
     let all: std::collections::HashSet<_> = paths.iter().cloned().collect();
     let mut seen = std::collections::HashSet::new();
     paths.retain(|path| {
@@ -84,6 +84,9 @@ impl Workbench {
         paths.retain(|path| !self.workspace.project.is_root(path));
         if paths.is_empty() {
             return self.message("info", "Select a file or folder in Explorer first.", cx);
+        }
+        if let Some(error) = paths.iter().find_map(|path| self.may_change(path).err()) {
+            return self.message("warn", format!("{error:#}"), cx);
         }
         let there = crate::remote::is(&paths[0]);
         let trash = trash && !there && self.settings.get("files.enableTrash", "") != false;
@@ -253,7 +256,9 @@ impl Workbench {
         if items.iter().any(|item| item.folder) {
             detail.push("This includes all files and folders inside.".to_owned());
         }
-        detail.push(if crate::remote::is(&items[0].path) {
+        let there = |item: &Doomed| crate::remote::is(&item.path);
+        let lost = |item: &Doomed| there(item) && (item.folder || !self.undoes_files());
+        detail.push(if items.iter().any(lost) {
             "You can’t undo this.".to_owned()
         } else if !plan.trash {
             format!("This skips the {BIN}.")
@@ -281,7 +286,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         if crate::remote::is(&plan.items[0].path) {
-            return self.delete_there(plan, w, cx);
+            return self.delete_there(plan, origin, w, cx);
         }
         let first = &plan.items[0];
         let operation = Operation {

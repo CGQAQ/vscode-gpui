@@ -39,7 +39,7 @@ pub(super) struct Ask {
     pub filters: Vec<(String, Vec<String>)>,
     /// The endings of the files that fit. Empty means all.
     pub types: Vec<String>,
-    /// The answer can also be a path of another computer.
+    /// The answer can also be a path that isn't on this computer.
     pub there: bool,
 }
 
@@ -63,7 +63,7 @@ impl Ask {
         self
     }
 
-    /// The dialog may show the computer that has the folder of this window.
+    /// The dialog may show the place that has the folder of this window.
     pub fn there(mut self) -> Self {
         self.there = true;
         self
@@ -156,7 +156,7 @@ impl Workbench {
     /// Ask for paths. Nothing means that the user changed their mind.
     pub(super) fn ask_paths(&self, mut ask: Ask, w: &mut Window, cx: &mut Context<Self>) -> Paths {
         let there = crate::remote::is(&ask.folder);
-        if there && !(ask.there && self.authority().is_some()) {
+        if there && !(ask.there && self.has_way_to(&ask.folder)) {
             ask.folder = self.home_here();
             if ask.kind == Kind::Save {
                 return self.ask_to_save_here(ask, w, cx);

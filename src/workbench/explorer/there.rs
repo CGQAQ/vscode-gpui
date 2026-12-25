@@ -1,8 +1,9 @@
-//! New, renamed and deleted files of another computer. The answer takes a
-//! moment, so only one change is on its way at a time. None can be undone yet.
+//! New, renamed and deleted files that aren't on a disk here. The answer takes
+//! a moment, so only one change is on its way at a time.
 use super::*;
 use crate::disk::there;
 use std::future::Future;
+use workspace::kept::Kept;
 
 impl Workbench {
     pub(super) fn create_there(
@@ -14,7 +15,8 @@ impl Workbench {
     ) -> Result<()> {
         self.check_there(&path)?;
         let new = path.clone();
-        let change = async move { there::create(&new, folder).await };
+        let empty: Option<&[u8]> = (!folder).then_some(&[]);
+        let change = async move { there::create(&new, empty).await };
         self.change_there(path.clone(), change, w, cx, move |app, made, w, cx| {
             if made.is_ok() {
                 app.send(
@@ -22,6 +24,7 @@ impl Workbench {
                     "folder":folder}),
                 );
                 app.show_there(&path, w, cx);
+                app.did(Origin::User, undo::created(&path), w, cx);
                 if !folder {
                     app.open_file(&path, None, w, cx);
                 }
@@ -39,10 +42,11 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         self.check_entry(&path, false)?;
+        self.may_change(&path)?;
         self.check_there(&to)?;
         let folder = self.is_folder(&path);
         let (old, new) = (path.clone(), to.clone());
-        let change = async move { there::rename(&old, &new).await };
+        let change = async move { there::carry(&old, &new, Default::default()).await };
         self.change_there(path.clone(), change, w, cx, move |app, moved, w, cx| {
             if moved.is_ok() {
                 app.remap_entry(&path, Some(&to), w, cx);
@@ -51,6 +55,7 @@ impl Workbench {
                     "newPath":to,"folder":folder}),
                 );
                 app.show_there(&to, w, cx);
+                app.did(Origin::User, undo::moved(&[(&path, &to)]), w, cx);
             }
             app.tell_there(moved.err(), cx);
         });
@@ -61,26 +66,48 @@ impl Workbench {
     pub(super) fn delete_there(
         &mut self,
         plan: deletion::Deletion,
+        origin: Origin,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
         self.check_lost(&plan)?;
+        for item in &plan.items {
+            self.may_change(&item.path)?;
+        }
         let paths: Vec<_> = plan.items.iter().map(|item| item.path.clone()).collect();
+        let keeps = self.undoes_files();
         let change = async move {
-            for (done, path) in paths.iter().enumerate() {
+            let mut left = workspace::kept::TOTAL;
+            let mut kept = vec![];
+            for path in &paths {
+                let copy = match keeps {
+                    true => Kept::read(path, path, left),
+                    false => Err(anyhow!("Undo was off.")),
+                };
                 if let Err(error) = there::delete(path).await {
-                    return (done, Some(error));
+                    return (kept, Some(error));
                 }
+                left -= copy.as_ref().map_or(0, Kept::bytes);
+                kept.push(copy);
             }
-            (paths.len(), None)
+            (kept, None)
         };
         let first = plan.items[0].path.clone();
-        self.change_there(first, change, w, cx, |app, (done, error), w, cx| {
+        self.change_there(first, change, w, cx, |app, (kept, error), w, cx| {
             let deletion::Deletion {
                 mut items, lost, ..
             } = plan;
-            items.truncate(done);
+            items.truncate(kept.len());
             app.forget_deleted(&items, lost, w, cx);
+            let failure = origin.failure();
+            if !items.is_empty() {
+                let paths: Vec<_> = items.iter().map(|item| &*item.path).collect();
+                app.did(origin, undo::deleted(&paths, kept, false), w, cx);
+            }
+            let error = match (error, failure) {
+                (Some(error), Some(failure)) => Some(error.context(failure)),
+                (error, _) => error,
+            };
             app.tell_there(error, cx);
         });
         Ok(())
@@ -92,13 +119,27 @@ impl Workbench {
         }
     }
 
-    /// Whether an entry can get this path. The other computer has the last word.
-    fn check_there(&self, path: &Path) -> Result<()> {
+    pub(super) fn check_inside(&self, path: &Path) -> Result<()> {
+        let project = &self.workspace.project;
+        ensure!(
+            project.folder(path).is_some() && !project.is_root(path),
+            "Select an item inside this workspace."
+        );
+        Ok(())
+    }
+
+    /// Whether an entry can get this path. The other side has the last word.
+    pub(super) fn check_place(&self, path: &Path) -> Result<()> {
         let project = &self.workspace.project;
         ensure!(
             project.folder(path).is_some() && !project.is_root(path),
             "Outside workspace"
         );
+        self.may_change(path.parent().unwrap_or(path))
+    }
+
+    fn check_there(&self, path: &Path) -> Result<()> {
+        self.check_place(path)?;
         self.check_move_destination(path)
     }
 

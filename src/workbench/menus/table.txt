@@ -263,7 +263,7 @@ navigation@20 | revealFileInOS | Reveal in File Explorer | isWindows && (resourc
 navigation@20 | revealFileInOS | Reveal in Finder | isMac && (resourceScheme == 'file' || resourceScheme == 'vscode-userdata')
 navigation@25 | workbench.action.openImagesInCarousel | Open in Images Preview | config.imageCarousel.explorerContextMenu.enabled && (explorerResourceIsFolder || resourceExtname =~ /^\.(png|jpg|jpeg|jpe|gif|webp|svg|bmp|ico|mp4|webm|mov)$/i)
 navigation@29 | workbench.action.browser.openFile | Open in Integrated Browser | resourceScheme == 'file' && resourceExtname =~ /\.(?:html?|mht(?:ml)?)$/i
-navigation@30 | openInIntegratedTerminal | Open in Integrated Terminal | resourceScheme == 'file' && (config.terminal.explorerKind == 'both' || config.terminal.explorerKind == 'integrated')
+navigation@30 | openInIntegratedTerminal | Open in Integrated Terminal | resourceScheme == 'file' && (config.terminal.explorerKind == 'both' || config.terminal.explorerKind == 'integrated') || resourceScheme == 'vscode-remote'
 navigation@31 | openInTerminal | Open in External Terminal | resourceScheme == 'file' && (config.terminal.explorerKind == 'both' || config.terminal.explorerKind == 'external')
 2_workspace@10 | addRootFolder | Add Folder to Workspace… | explorerResourceIsRoot
 2_workspace@20 | _workbench.action.openFolderSettings | Open Folder Settings | explorerResourceIsFolder && explorerResourceIsRoot
@@ -277,6 +277,7 @@ navigation@31 | openInTerminal | Open in External Terminal | resourceScheme == '
 5_cutcopypaste@8 | filesExplorer.cut | Cut | !explorerResourceIsRoot && !explorerResourceReadonly
 5_cutcopypaste@10 | filesExplorer.copy | Copy | !explorerResourceIsRoot
 5_cutcopypaste@20 | filesExplorer.paste | Paste | explorerResourceIsFolder | can fileCopied && !explorerResourceReadonly
+5b_importexport@10 | explorer.download | Download… | resourceScheme != 'file'
 6.5_testing@11.1 | testing.run.uri | Run Tests | testing.hasRunnableTests
 6.5_testing@12.1 | testing.debug.uri | Debug Tests | testing.hasDebuggableTests
 6.5_testing@12.1 | testing.coverage.uri | Run Tests with Coverage | testing.hasCoverableTests

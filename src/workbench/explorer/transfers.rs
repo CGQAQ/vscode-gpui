@@ -8,6 +8,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use transfer::{Action, Naming, Plan, Selection, Staged};
+use transfers_there::Wish;
 
 pub(in crate::workbench) struct Review {
     plan: Plan,
@@ -98,6 +99,18 @@ pub(super) struct CopyWork {
     pub origin: Origin,
 }
 
+impl CopyWork {
+    /// For files that aren't on a disk here. They keep the step of Undo
+    /// themselves.
+    pub fn new(cancel: Arc<AtomicBool>, moves: bool) -> Self {
+        Self {
+            cancel,
+            moves,
+            origin: Origin::User,
+        }
+    }
+}
+
 impl Drop for CopyWork {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
@@ -112,21 +125,19 @@ pub(super) fn event(plan: &Plan) -> Value {
     json!({"type":"fileOperation","operations":operations})
 }
 
-pub(super) const MOVING: &str = "Copying and moving files";
-
 impl Workbench {
     pub(super) fn capture_transfer(&mut self, cut: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if self.is_distant(MOVING, cx) {
-            return;
-        }
         if self.explorer.busy() {
             return self.message("info", "Finish the pending file operation first.", cx);
         }
         let paths = self.explorer.selection.targets(&self.workspace, true);
         self.explorer.passed = self.clipboard_files(cx);
         let action = if cut { Action::Move } else { Action::Copy };
-        self.explorer.clipboard = match Selection::capture(&self.workspace.project, action, &paths)
-        {
+        let selection = match self.is_off_disk() {
+            true => self.select_there(action, &paths),
+            false => Selection::capture(&self.workspace.project, action, &paths),
+        };
+        self.explorer.clipboard = match selection {
             Ok(selection) => Some(selection),
             Err(error) => {
                 self.message("warn", format!("{error:#}"), cx);
@@ -145,16 +156,15 @@ impl Workbench {
     /// Paste into the folder, or next to the file. A copy of a folder goes
     /// next to that folder.
     pub(super) fn paste_at(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
-        if self.is_distant(MOVING, cx) {
-            return;
-        }
         let outside = self.outside_files(cx);
         let copied = match &outside {
             Some(paths) => paths.iter().any(|copied| copied == path),
             None => (self.explorer.clipboard.as_ref()).is_some_and(|clip| clip.holds(path)),
         };
         let folder = match path.parent() {
-            Some(parent) if !self.workspace.project.is_root(path) && (copied || !path.is_dir()) => {
+            Some(parent)
+                if !self.workspace.project.is_root(path) && (copied || !self.is_folder(path)) =>
+            {
                 parent
             }
             _ => path,
@@ -166,6 +176,17 @@ impl Workbench {
         let Some(selection) = &self.explorer.clipboard else {
             return self.message("info", "Cut or copy files first.", cx);
         };
+        if let Some((action, items)) = selection.carried() {
+            let wish = Wish {
+                action,
+                items: items.to_vec(),
+                folder,
+                naming: self.naming(),
+                ask: Ask::Conflicts,
+                open: true,
+            };
+            return self.transfer_there(wish, w, cx);
+        }
         let plan = selection.plan(&self.workspace.project, &folder, self.naming());
         self.transfer(plan, Ask::Conflicts, true, w, cx);
     }
@@ -177,9 +198,6 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_distant(MOVING, cx) {
-            return;
-        }
         let mods = w.modifiers();
         let copy = if cfg!(target_os = "macos") {
             mods.alt
@@ -196,15 +214,31 @@ impl Workbench {
         if paths.is_empty() {
             return;
         }
-        let project = &self.workspace.project;
-        let plan = Selection::capture(project, action, &paths)
-            .and_then(|selection| selection.plan(project, folder, self.naming()));
         let setting = "explorer.confirmDragAndDrop";
         let ask = if !copy && self.settings.get(setting, "") != false {
             Ask::Always(setting)
         } else {
             Ask::Conflicts
         };
+        if self.is_off_disk() {
+            return match self.select_there(action, &paths) {
+                Ok(selection) => {
+                    let wish = Wish {
+                        action,
+                        items: selection.carried().unwrap_or((action, &[])).1.to_vec(),
+                        folder: folder.to_owned(),
+                        naming: self.naming(),
+                        ask,
+                        open: copy,
+                    };
+                    self.transfer_there(wish, w, cx)
+                }
+                Err(error) => self.message("warn", format!("{error:#}"), cx),
+            };
+        }
+        let project = &self.workspace.project;
+        let plan = Selection::capture(project, action, &paths)
+            .and_then(|selection| selection.plan(project, folder, self.naming()));
         self.transfer(plan, ask, copy, w, cx);
     }
 

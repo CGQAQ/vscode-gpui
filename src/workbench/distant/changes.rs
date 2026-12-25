@@ -155,9 +155,7 @@ impl Workbench {
             self.distant.stale = false;
             self.workspace.refresh();
         }
-        if self.settings_there().is_some_and(|path| touched.has(&path)) {
-            self.load_settings(cx);
-        }
+        self.settings_touched(|path| touched.has(path), cx);
         self.look_at_files(|path| touched.has(path), w, cx);
     }
 
