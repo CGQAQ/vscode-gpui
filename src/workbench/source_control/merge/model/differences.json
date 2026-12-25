@@ -1,0 +1,4 @@
+{
+  "[\"x(\\n\\ny1 = \\nblue); red(red(\",[\"\\n\\nx(\\n\\nblue = two); two); \\nblue); red(red(\",\"x(\\n\\n\\ny1 = \\nblue); red(red(\\none, y1 = \"],null,1]": "VS Code compares the whole result with the base and takes the changes that it finds. Here the lines of each place count.",
+  "[\"x); x(blue, \\n\\ny1, red); x(\\nx = y1 = \\n\\n\\nblue); \\nblue, \\none = \",[\"x); x(blue, \\n\\n\\ny1, red); x(\\ntwo, red); two = \\n\\n\\nblue); \\nblue, \\none = \",\"x); x(blue, \\n\\none(red = \\ny1, red); x(\\nx = y1 = \\n\\n\\nblue); \\nblue, \\none = \"],null,3]": "VS Code compares the whole result with the base and takes the changes that it finds. Here the lines of each place count."
+}

@@ -2,6 +2,8 @@
 //! cells, the formatted Markdown, and what the cells have printed.
 mod hits;
 mod run;
+#[cfg(feature = "smoke")]
+mod staged;
 mod view;
 
 use super::{options::Options, outputs::Words, *};

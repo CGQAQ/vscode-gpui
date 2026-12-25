@@ -46,11 +46,40 @@ fn is_for_one(command: &str) -> bool {
             command,
             "notebook.cell.edit"
                 | "notebook.cell.quitEdit"
-                | "notebook.cell.split"
                 | "notebook.fold"
                 | "notebook.unfold"
                 | "notebook.cell.toggleOutputScrolling"
         )
+        || matches!(command, "notebook.cell.copyUp" | "notebook.cell.copyDown")
+        || changes_place(command)
+}
+
+/// Whether the button of one cell leaves the others as they are selected.
+fn leaves_selection(command: &str) -> bool {
+    matches!(
+        command,
+        "notebook.cell.copy"
+            | "notebook.cell.cut"
+            | "notebook.cell.copyUp"
+            | "notebook.cell.copyDown"
+            | "notebook.cell.delete"
+            | DELETE_NOW
+    )
+}
+
+/// Whether the button of a cell makes it another one, or gives it another
+/// place. The user still types in its text then.
+fn changes_place(command: &str) -> bool {
+    matches!(
+        command,
+        "notebook.cell.split"
+            | "notebook.cell.moveUp"
+            | "notebook.cell.moveDown"
+            | "notebook.cell.joinAbove"
+            | "notebook.cell.joinBelow"
+            | "notebook.cell.changeToCode"
+            | "notebook.cell.changeToMarkdown"
+    )
 }
 
 /// What to do after the list of cells has its new form.
@@ -254,16 +283,31 @@ impl Workbench {
             return;
         }
         let before = (book.revision, book.selection.ranges.clone());
+        let old = (book.selection.clone(), book.in_text);
+        let moves = index.is_some() && changes_place(command);
         if let Some(index) = index {
+            let stays = leaves_selection(command);
             let alone = !book.selection.indices().contains(&index) || is_for_one(command);
-            let stays = matches!(command, "notebook.cell.delete" | DELETE_NOW);
-            if alone && !stays && (index != book.selection.focus || targets.len() > 1) {
-                book.show_in_list(index);
+            let other = index != old.0.focus;
+            if alone && !stays && (other || targets.len() > 1) {
+                if moves || command.starts_with("notebook.cell.insert") {
+                    book.choose(index);
+                } else {
+                    book.show_in_list(index);
+                }
+            }
+            if alone {
                 targets = BTreeSet::from([index]);
             }
-            book.in_text = false;
+            book.in_text &= stays || moves && !other;
         }
-        let then = self.change_cells(command, targets, window, cx);
+        let then = self.change_cells(command, targets, index.is_some(), window, cx);
+        if let Some(book) = self.book().filter(|_| moves)
+            && book.revision == before.0
+        {
+            // There was nothing to do.
+            (book.selection, book.in_text) = old;
+        }
         self.settle_cells(before, then, window, cx);
     }
 
@@ -271,6 +315,7 @@ impl Workbench {
         &mut self,
         command: &str,
         targets: BTreeSet<usize>,
+        by_button: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Then {
@@ -336,7 +381,7 @@ impl Workbench {
                 for cell in &mut book.cells {
                     cell.look.editing = false;
                 }
-                book.in_text = false;
+                book.show_in_list(focus);
             }
             "notebook.focusNextEditor" | "notebook.focusPreviousEditor" => {
                 let down = command == "notebook.focusNextEditor";
@@ -361,12 +406,12 @@ impl Workbench {
             "notebook.fold" | "notebook.unfold" => {
                 let fold = command == "notebook.fold";
                 let is_code = book.cells.get(focus).is_none_or(|cell| !cell.markup);
-                if (!fold || !is_code)
-                    && let Some(heading) = book.fold(focus, fold)
-                    && fold
-                    && heading != focus
-                {
-                    book.show_in_list(heading);
+                if !fold || !is_code {
+                    match book.fold(focus, fold) {
+                        Some(heading) if fold && heading != focus => book.show_in_list(heading),
+                        _ if fold => book.choose(focus),
+                        _ => {}
+                    }
                 }
             }
             "notebook.cell.execute" | "notebook.cell.executeAndFocusContainer" => {
@@ -496,12 +541,19 @@ impl Workbench {
                 let new = book.drafts(range.clone()).into_iter().map(Entry::New);
                 let mut entries = book.entries();
                 entries.splice(range.end..range.end, new);
-                let mut selection = book.selection.clone();
-                if command == "notebook.cell.copyDown" {
+                let down = command == "notebook.cell.copyDown" && !by_button;
+                let selection = if down {
                     let moved = (range.end..range.end + range.len()).collect();
-                    selection =
-                        Selection::from_indices(moved, focus + range.len(), focus + range.len());
-                }
+                    Selection::from_indices(moved, focus + range.len(), focus + range.len())
+                } else {
+                    let handle = |entry: &Entry| match entry {
+                        Entry::Old(handle) => *handle,
+                        Entry::New(_) => u64::MAX,
+                    };
+                    let after = entries.iter().map(handle);
+                    book.selection.remap(&book.order(), after)
+                };
+                book.in_text &= !down;
                 self.arrange(entries, vec![], |_| selection, w, cx);
             }
             "notebook.cell.moveUp" | "notebook.cell.moveDown" if len > 0 => {
@@ -777,7 +829,7 @@ impl Workbench {
         let entries = left.into_iter().map(Entry::Old).collect();
         let select = |_| selection;
         self.arrange(entries, vec![], select, w, cx);
-        if let Some(book) = self.book() {
+        if let Some(book) = self.book().filter(|_| cells.contains(&focus)) {
             book.in_text = false;
         }
     }
@@ -803,6 +855,7 @@ impl Workbench {
         if count == 0 {
             return;
         }
+        book.in_text = false;
         let mut entries = book.entries();
         entries.splice(at..at, new.into_iter().map(Entry::New));
         let select = |len| Selection::new(std::iter::once(at..at + count).collect(), Some(at), len);
@@ -836,6 +889,9 @@ impl Workbench {
             })
             .collect();
         let count = new.len();
+        if count == 0 {
+            return;
+        }
         let mut entries = book.entries();
         entries.splice(index + 1..index + 1, new);
         let end = first.len();
@@ -1121,7 +1177,7 @@ impl Workbench {
                 }
                 if let Some(book) = self.book() {
                     let before = (book.revision, book.selection.ranges.clone());
-                    let then = self.change_cells(id, cells, w, cx);
+                    let then = self.change_cells(id, cells, false, w, cx);
                     self.settle_cells(before, then, w, cx);
                 }
             }

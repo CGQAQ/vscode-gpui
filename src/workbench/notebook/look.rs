@@ -58,7 +58,8 @@ impl Look {
 
 impl Cell {
     pub(super) fn set_text(&mut self, text: SharedString) {
-        self.level = folding::level(&text).filter(|_| self.markup);
+        let level = || outline::entries::level(&text);
+        self.level = self.markup.then(level).flatten();
         self.sent = text;
         self.formatted = OnceCell::new();
     }

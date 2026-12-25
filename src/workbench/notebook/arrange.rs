@@ -147,7 +147,7 @@ impl Cell {
 }
 
 impl Notebook {
-    fn order(&self) -> Vec<u64> {
+    pub(super) fn order(&self) -> Vec<u64> {
         self.cells.iter().map(|cell| cell.handle).collect()
     }
 
@@ -400,11 +400,13 @@ impl Workbench {
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
             return;
         };
+        let hidden = book.hidden_cells();
         book.next_handle = next_handle;
         book.retired.extend(cells);
         book.set_order(&order);
         let texts = book.rewrite(&mut rewrites, cx);
         book.selection = select(book.cells.len());
+        book.show_selected(&hidden);
         let after = book.shape();
         book.history.undone.clear();
         book.history.done.push(Step {
@@ -473,9 +475,14 @@ impl Workbench {
                 event
             })
             .collect();
+        let hidden = book.hidden_cells();
+        let typing = book.chosen().map(|cell| cell.handle);
         book.set_order(&order);
         let texts = book.rewrite(&mut step.texts, cx);
         book.selection = selection;
+        book.show_selected(&hidden);
+        // The cursor does not go into the text of another cell.
+        book.in_text &= book.chosen().map(|cell| cell.handle) == typing;
         let goals = step.typed.iter().filter_map(|text| {
             let (from, to) = match undo {
                 true => (&text.after, &text.before),

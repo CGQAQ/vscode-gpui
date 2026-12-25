@@ -4,6 +4,7 @@ import { Range } from 'vs/editor/common/core/range.js';
 import { SnippetSource } from 'vs/workbench/contrib/snippets/browser/snippetsFile.js';
 import { SnippetParser, Variable } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 import { languageName } from './modes.mjs';
+import { withFields } from './snippet-fields.mjs';
 
 export const INSERT = 'editor.action.insertSnippet';
 export const SURROUND = 'editor.action.surroundWithSnippet';
@@ -33,6 +34,8 @@ function groupOf({ kind, source }) {
   return kind === SnippetSource.Workspace ? 'Workspace Snippets' : source;
 }
 
+// A file with a snippet gets the text as it is written, as in Code OSS.
+const fieldsOf = snippet => snippet && (snippet.code ?? snippet.body);
 const empty = s => s.positionLineNumber === s.selectionStartLineNumber && s.positionColumn === s.selectionStartColumn;
 
 export function createSnippetCommands({
@@ -77,15 +80,17 @@ export function createSnippetCommands({
     const at = target();
     if (!at) return;
     let template = options?.snippet;
-    if (typeof template !== 'string') {
+    if (typeof template === 'string') {
+      template = withFields(template);
+    } else {
       const language = typeof options?.langId === 'string' ? options.langId : at.languageId;
       const snippets = await snippetFiles(language, at.path);
       if (!at.current()) return;
       if (typeof options?.name === 'string') {
-        template = snippets.find(item => item.name === options.name)?.body;
+        template = fieldsOf(snippets.find(item => item.name === options.name));
       } else {
         if (!snippets.length) return send({ type: 'message', level: 'info', text: 'No snippets available for ' + language + '.' });
-        template = (await choose('Insert Snippet', snippets))?.body;
+        template = fieldsOf(await choose('Insert Snippet', snippets));
       }
     }
     if (typeof template === 'string' && at.current()) return replace(at, template);
@@ -97,7 +102,7 @@ export function createSnippetCommands({
     const snippets = (await snippetFiles(at.languageId, at.path)).filter(surrounds);
     if (!snippets.length || !at.current()) return;
     const snippet = await choose('Surround with Snippet', snippets);
-    if (snippet && at.current()) return replace(at, snippet.body);
+    if (snippet && at.current()) return replace(at, fieldsOf(snippet));
   }
 
   async function fill() {

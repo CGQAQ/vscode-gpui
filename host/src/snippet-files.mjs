@@ -6,6 +6,7 @@ import { match } from 'vs/base/common/glob.js';
 import { parse } from 'vs/base/common/json.js';
 import { SnippetSource } from 'vs/workbench/contrib/snippets/browser/snippetsFile.js';
 import { createOwnSnippets } from './own-snippets.mjs';
+import { withFields } from './snippet-fields.mjs';
 
 const TOTAL_LIMIT = 16 * 1024 * 1024;
 const allowance = () => ({ input: TOTAL_LIMIT, output: TOTAL_LIMIT, count: 10_000 });
@@ -90,6 +91,7 @@ function collect(file, data, budget) {
     const scopes = file.global ? (entry.scope ?? '').split(',').map(s => s.trim()).filter(Boolean) : [];
     const include = patterns(entry.include), exclude = patterns(entry.exclude);
     if (!include || !exclude) continue;
+    const code = withFields(body);
     const prefixes = Array.isArray(entry.prefix) ? entry.prefix : [entry.prefix === undefined ? '' : entry.prefix];
     if (prefixes.length > 32) continue;
     const baseSize = Buffer.byteLength(name) + Buffer.byteLength(body) +
@@ -102,6 +104,7 @@ function collect(file, data, budget) {
       budget.output -= size;
       budget.count--;
       items.push({ scopes, include, exclude, snippet: { name, prefix, body, description, source: file.source,
+        ...(code !== body && { code }),
         ...(file.kind && { kind: file.kind }), ...(entry.isFileTemplate && { isFileTemplate: true }) } });
     }
   }

@@ -820,6 +820,8 @@ export const probes = [
     'Verified REPLs: the last cell as the box, code of an extension, keys from other files, a screen reader, a restart and a file.'],
   ['extensions', 'NOTEBOOK_AS', 'smoke.rs',
     'Verified notebook Save As, selected cell, destination collision guard and subsequent Save.'],
+  ['extensions', 'NOTEBOOK_CASES', 'smoke/notebook_cases.rs',
+    'Verified the commands and searches of notebooks with those of VS Code.'],
   ['extensions', 'NOTEBOOK_CELLS', 'smoke.rs',
     'Verified notebook cell commands, original NotebookCell identity, focus preservation and overflow.'],
   ['extensions', 'NOTEBOOK_COLUMNS', 'smoke.rs',

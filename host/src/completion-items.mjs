@@ -117,8 +117,8 @@ export function createSuggestionSources({ features, docs, providers, registry, s
   const provider = new SnippetCompletionProvider(
     { getLanguageName: languageId => languageId },
     { getSnippets: async (languageId, { path }) => (await snippetFiles(languageId, path)).filter(snippet => snippet.prefix)
-      .map(({ name, prefix, body, description, source, kind = SnippetSource.Extension }) => ({
-        name, prefix, prefixLow: prefix.toLowerCase(), codeSnippet: body, description, source, snippetSource: kind,
+      .map(({ name, prefix, body, code = body, description, source, kind = SnippetSource.Extension }) => ({
+        name, prefix, prefixLow: prefix.toLowerCase(), codeSnippet: code, description, source, snippetSource: kind,
       })) },
     configurations,
   );
@@ -146,10 +146,10 @@ export function createSuggestionSources({ features, docs, providers, registry, s
     const typed = selected || line.slice(0, position.character).slice(-100).match(/\S*$/)[0];
     const matching = (await snippetFiles(doc.languageId, doc.path))
       .filter(({ prefix }) => prefix && (selected ? selected === prefix : typed.endsWith(prefix)));
-    return matching.map(({ name, prefix, body, description, source }) => ({
+    return matching.map(({ name, prefix, body, code = body, description, source }) => ({
       source: SNIPPETS, asked: position.character, incomplete: false,
       item: template({
-        label: { label: prefix, description: name }, detail: (description || name) + ' (' + source + ')', insertText: body,
+        label: { label: prefix, description: name }, detail: (description || name) + ' (' + source + ')', insertText: code,
         sortText: prefix, kind: Kind.Snippet, insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
         range: { startLineNumber: position.line + 1, startColumn: position.character - (selected ? 0 : prefix.length) + 1,
           endLineNumber: position.line + 1, endColumn: position.character + 1 },

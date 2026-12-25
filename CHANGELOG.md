@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.669.0
+
+The buttons of a notebook cell change only that cell. Other selected cells stay selected, and the cursor stays in the text that you edit. **Split Cell** on the toolbar of a cell splits at the cursor, and a new, pasted or copied cell below a folded heading is shown. Folded sections stay folded when you drag them.
+
+Undo in a notebook no longer puts the cursor into the text of another cell. Markdown cells that Find opened for a match stay open until you close Find.
+
+Source Control sorts files, folders and repositories as VS Code does, and the graph shows **Incoming Changes** and **Outgoing Changes** only if it has the names of these branches. **Accept All Combination** in the merge editor also takes places that only one side has changed.
+
+The filter of Comments finds the same as the one of Problems, for example letters of a file name that aren't next to each other. `${name}` in a snippet is a field with this text, if no variable has the name.
+
 ## 0.668.0
 
 Marks of extensions have their hovers everywhere: in the output, in peeks, in lists of changed files and in Search Editors. The mouse and **Show or Focus Hover** open them.

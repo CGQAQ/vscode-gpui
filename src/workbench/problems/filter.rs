@@ -28,11 +28,11 @@ pub(in crate::workbench) struct Text {
     /// Its tables are large, so that all names share them.
     scorer: RefCell<Scorer>,
     /// Hides what it finds.
-    negated: bool,
+    pub(in crate::workbench) negated: bool,
 }
 
 impl Text {
-    fn new(filter: &str) -> Option<Self> {
+    pub(in crate::workbench) fn new(filter: &str) -> Option<Self> {
         let text = filter.trim_start_matches('!').trim();
         (!text.is_empty()).then(|| Self {
             message: matching::Query::new(text),

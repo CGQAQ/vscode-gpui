@@ -107,15 +107,18 @@ pub(super) fn launch(root: &Path) -> Launch {
 
 /// What a script finds in the page of the active editor.
 async fn ask(view: &Entity<Workbench>, cx: &mut AsyncApp, script: &str) -> Value {
-    let browser = view.read_with(cx, |app, _| match &app.tabs[app.active] {
-        Tab::Browser(page) => {
-            let query = json!({"expression": script, "returnByValue": true});
-            Some(page.browser.devtools("Runtime.evaluate", query))
+    #[cfg(windows)]
+    {
+        let browser = view.read_with(cx, |app, _| match &app.tabs[app.active] {
+            Tab::Browser(page) => {
+                let query = json!({"expression": script, "returnByValue": true});
+                Some(page.browser.devtools("Runtime.evaluate", query))
+            }
+            _ => None,
+        });
+        if let Some(found) = browser {
+            return found.await.unwrap_or_default()["result"]["value"].clone();
         }
-        _ => None,
-    });
-    if let Some(found) = browser {
-        return found.await.unwrap_or_default()["result"]["value"].clone();
     }
     let (tell, told) = std::sync::mpsc::channel();
     view.read_with(cx, |app, _| match &app.tabs[app.active] {

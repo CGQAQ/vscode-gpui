@@ -27,6 +27,8 @@ A new file explains the format. Here is one that logs the selected text:
 
 Save the file and the snippet works right away. Type its `prefix` to find it in the [suggestions](suggestions.md). Indent the lines of `body` with `\t`. The snippet gets the indentation of your file, with tabs or spaces.
 
+The fields are `$1`, `$2` and so on, and `$0` is where the cursor ends. `${1:name}` is a field with a text in it. You can also write `${name}`, if no variable has this name. The same number or name is the same field.
+
 Use `include` and `exclude` to offer a snippet only in files with certain names, for example `"include": "*.test.js"`.
 
 ## Insert a snippet

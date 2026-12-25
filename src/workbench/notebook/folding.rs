@@ -3,55 +3,6 @@
 use super::*;
 use std::ops::Range;
 
-/// The highest heading in Markdown, where 1 is the highest.
-pub(super) fn level(text: &str) -> Option<u8> {
-    let mut found = None::<u8>;
-    let mut fence = None::<(char, usize)>;
-    let mut paragraph = false;
-    for line in text.lines() {
-        let indent = line.len() - line.trim_start_matches(' ').len();
-        let line = line.trim();
-        if indent > 3 {
-            continue;
-        }
-        let mark = line.chars().next().unwrap_or(' ');
-        let count = line.chars().take_while(|&ch| ch == mark).count();
-        if let Some((open, least)) = fence {
-            if mark == open && count >= least && count == line.len() {
-                fence = None;
-            }
-            continue;
-        }
-        if matches!(mark, '`' | '~') && count >= 3 {
-            fence = Some((mark, count));
-            paragraph = false;
-            continue;
-        }
-        let html = |level| {
-            let tag = format!("<h{level}");
-            let rest = line
-                .get(..3)
-                .filter(|start| start.eq_ignore_ascii_case(&tag));
-            rest.is_some() && matches!(line.as_bytes().get(3), None | Some(b' ' | b'>'))
-        };
-        let level = match mark {
-            '#' if count <= 6
-                && matches!(line.as_bytes().get(count), None | Some(b' ' | b'\t')) =>
-            {
-                Some(count as u8)
-            }
-            '=' | '-' if paragraph && count == line.len() => Some(if mark == '=' { 1 } else { 2 }),
-            '<' => (1..=6).find(|&level| html(level)),
-            _ => None,
-        };
-        if let Some(level) = level {
-            found = Some(found.map_or(level, |found| found.min(level)));
-        }
-        paragraph = level.is_none() && !line.is_empty();
-    }
-    found
-}
-
 /// The section of each heading: from its cell to the next heading that is not
 /// lower. A heading alone is no section.
 pub(super) fn sections(levels: &[Option<u8>]) -> Vec<Range<usize>> {
@@ -181,6 +132,21 @@ impl Notebook {
         }
     }
 
+    /// The cells that are inside folded sections.
+    pub(super) fn hidden_cells(&self) -> Vec<u64> {
+        let hidden = self.hidden().into_iter();
+        hidden.map(|index| self.cells[index].handle).collect()
+    }
+
+    /// Unfold what hides a selected cell since a change of the cells.
+    pub(super) fn show_selected(&mut self, hidden: &[u64]) {
+        for index in self.selection.indices() {
+            if !hidden.contains(&self.cells[index].handle) {
+                self.unfold_to(index);
+            }
+        }
+    }
+
     /// Unfold what hides a cell.
     pub(super) fn unfold_to(&mut self, index: usize) {
         for section in self.sections() {
@@ -194,29 +160,6 @@ impl Notebook {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_cell_has_the_level_of_its_highest_heading() {
-        for (text, expected) in [
-            ("# Title", Some(1)),
-            ("text\n\n### Three\n## Two ##", Some(2)),
-            ("#hashtag", None),
-            ("####### seven", None),
-            ("    # code", None),
-            ("```\n# comment\n```", None),
-            ("~~~~\n# a\n~~~\n# b\n~~~~\n#### c", Some(4)),
-            ("Title\n===", Some(1)),
-            ("Title\n---", Some(2)),
-            ("\n---\n", None),
-            ("<h3 id=\"x\">Three</h3>", Some(3)),
-            ("<hr>", None),
-            ("#", Some(1)),
-            ("", None),
-            ("ä\n# ü", Some(1)),
-        ] {
-            assert_eq!(level(text), expected, "{text:?}");
-        }
-    }
 
     #[test]
     fn a_section_has_others_inside_up_to_a_depth() {

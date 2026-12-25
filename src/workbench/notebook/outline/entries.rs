@@ -72,6 +72,19 @@ fn parse(text: &str) -> Vec<Node> {
     }
 }
 
+/// The highest heading of a cell, where 1 is the highest. Those of HTML do not
+/// start a section.
+pub fn level(text: &str) -> Option<u8> {
+    if !text.contains(['#', '=', '-']) {
+        return None;
+    }
+    let headings = parse(text).into_iter().filter_map(|node| match node {
+        Node::Heading(heading) => Some(heading.depth),
+        _ => None,
+    });
+    headings.min()
+}
+
 /// The first line that is one heading of HTML.
 fn html_heading(text: &str) -> Option<(usize, String)> {
     text.lines().find_map(|line| {
@@ -300,6 +313,25 @@ mod tests {
         assert_eq!(text(""), EMPTY);
         let late = format!("{}\n\n# Late", "ä".repeat(MOST_TEXT));
         assert_eq!(text(&late).chars().count(), LONGEST);
+    }
+
+    #[test]
+    fn a_cell_has_the_level_of_its_highest_heading() {
+        for (text, expected) in [
+            ("# Title", Some(1)),
+            ("text\n\n### Three\n## Two ##", Some(2)),
+            ("#hashtag", None),
+            ("    # code", None),
+            ("```\n# comment\n```", None),
+            ("Title\n---", Some(2)),
+            ("\n---\n", None),
+            ("> # in\n- # in", None),
+            ("<h3 id=\"x\">Three</h3>", None),
+            ("#", Some(1)),
+            ("", None),
+        ] {
+            assert_eq!(level(text), expected, "{text:?}");
+        }
     }
 
     #[test]

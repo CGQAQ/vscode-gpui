@@ -199,6 +199,8 @@ fn add_differences(nodes: &mut Vec<Node>, look: &Look) {
     if remote.is_some_and(|remote| remote.commit == head.commit) {
         return;
     }
+    // Without the name in the graph there is nothing that a row could lead to.
+    let shown = |name: &Ref| look.shown.iter().any(|other| other.id == name.id);
     let row = |id: &str, title: &str, name: &Ref, parent: &str| Commit {
         id: id.into(),
         parents: vec![parent.into()],
@@ -206,7 +208,8 @@ fn add_differences(nodes: &mut Vec<Node>, look: &Look) {
         subject: title.into(),
         ..Default::default()
     };
-    if let Some(remote) = remote.filter(|remote| look.incoming && remote.commit != common) {
+    let behind = |remote: &&Ref| look.incoming && remote.commit != common && shown(remote);
+    if let Some(remote) = remote.filter(behind) {
         let before = nodes
             .iter()
             .rposition(|node| node.below.iter().any(|lane| *lane.to == *common));
@@ -232,7 +235,7 @@ fn add_differences(nodes: &mut Vec<Node>, look: &Look) {
             }
         }
     }
-    if look.outgoing && head.commit != common {
+    if look.outgoing && head.commit != common && shown(head) {
         let Some(at) = nodes.iter().position(|node| node.kind == Kind::Head) else {
             return;
         };
@@ -520,6 +523,12 @@ mod tests {
         assert_eq!(kinds(&look), [Outgoing, Head, Commit, Commit]);
         look.outgoing = false;
         assert_eq!(kinds(&look), [Head, Commit, Commit]);
+        // Someone chose other names.
+        look.incoming = true;
+        look.outgoing = true;
+        look.shown = vec![name("topic", "l")];
+        assert_eq!(kinds(&look), [Head, Commit, Commit]);
+        look.shown = look.refs.current();
         // Nothing to tell without a common commit.
         look.common = None;
         look.outgoing = true;

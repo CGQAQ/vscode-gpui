@@ -1,5 +1,7 @@
 //! The graph of commits below the changes in Source Control.
 pub(in crate::workbench) mod acts;
+#[cfg(test)]
+mod lane_cases;
 pub(in crate::workbench) mod lanes;
 pub(in crate::workbench) mod names;
 mod place;

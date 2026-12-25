@@ -282,6 +282,40 @@ mod tests {
         assert!(headings(&entries, &[], 50., 0).is_empty());
     }
 
+    /// Cells with their level and height, from `scripts/conform-parts.mjs`.
+    #[test]
+    fn headings_stay_as_in_vs_code() {
+        let all: Value = serde_json::from_str(include_str!("cases/sticky.json")).unwrap();
+        let mut wrong = vec![];
+        for case in all["cases"].as_array().unwrap() {
+            let number = |value: &Value| value.as_u64().unwrap() as usize;
+            let cells = case["cells"].as_array().unwrap();
+            let parts = cells.iter().map(|cell| match number(&cell[0]) {
+                7 => entries::read("text"),
+                level => entries::read(&format!("{} Title", "#".repeat(level))),
+            });
+            let parts: Vec<_> = parts.collect();
+            let mut bottom = 0.;
+            let places = cells.iter().enumerate().map(|(cell, size)| {
+                let top = bottom;
+                bottom += number(&size[1]) as f32;
+                Place { cell, top, bottom }
+            });
+            let places: Vec<_> = places.collect();
+            let entries = entries::entries(parts.iter());
+            let [scrolled, rows] = ["scrolled", "rows"].map(|name| number(&case[name]));
+            let own = headings(&entries, &places, scrolled as f32, rows);
+            let own: Vec<_> = own
+                .iter()
+                .map(|ix| entries::cell_at(&entries[*ix]).0)
+                .collect();
+            if json!(own) != case["shown"] {
+                wrong.push(format!("{case} app {own:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     #[test]
     fn text_above_the_first_heading_has_no_rows() {
         let parts = [entries::read("intro"), entries::read("# One")];

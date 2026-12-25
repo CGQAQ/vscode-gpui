@@ -20,5 +20,11 @@ const patch = (object, name, body) => {
 };
 const sinon = { spy: (o, n) => n === undefined ? spyOf(typeof o === 'function' ? o : undefined) : patch(o, n, o[n]), stub: patch, restore() {},
   match: Object.assign(x => x, { any: {} }), useFakeTimers: () => { throw new Error('No fake timers'); },
-  createSandbox: () => sinon };
+  createSandbox: () => sinon,
+  createStubInstance: type => {
+    const made = Object.create(type.prototype);
+    for (let own = type.prototype; own && own !== Object.prototype; own = Object.getPrototypeOf(own))
+      for (const [name, { value }] of Object.entries(Object.getOwnPropertyDescriptors(own))) if (typeof value === 'function' && name !== 'constructor') made[name] ??= spyOf();
+    return made;
+  } };
 module.exports = Object.assign(sinon, { default: sinon });

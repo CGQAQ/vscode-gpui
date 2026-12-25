@@ -606,7 +606,8 @@ impl Model {
         blocks
             .filter(|(ix, block)| {
                 let state = self.states[*ix];
-                block.can_combine() && state != State::Other && !state.has(0)
+                let fits = !block.conflicting() || block.can_combine();
+                fits && state != State::Other && !state.has(0)
             })
             .map(|(ix, _)| {
                 let state = self.states[ix].with(0, true, false).with(1, true, true);
@@ -673,5 +674,7 @@ fn shifted(found: &[Hunk], old: Range<usize>, new: Range<usize>) -> Vec<Hunk> {
     list
 }
 
+#[cfg(test)]
+mod cases;
 #[cfg(test)]
 mod tests;

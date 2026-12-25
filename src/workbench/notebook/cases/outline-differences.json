@@ -1,0 +1,9 @@
+{
+  "> # quoted": "The marks of the first line stay in VS Code. Here only its text is there.",
+  "- # in a list": "The same.",
+  "<h2 class=\"a\">Some <b>bold</b></h2>\ntext": "VS Code takes the name from the text before the first tag, which is empty.",
+  "# a&nbsp;b &lt;c&gt; &amp; &copy;": "VS Code knows only a few of the names of characters.",
+  "#  &#35; number": "The same.",
+  "# ~~gone~~ *one* __two__ ***three***": "VS Code leaves some of the marks of a text that is bold and italic.",
+  "# [text][ref]\n\n[ref]: https://example.com": "VS Code reads the heading without the rest of the cell, so it does not know the link."
+}

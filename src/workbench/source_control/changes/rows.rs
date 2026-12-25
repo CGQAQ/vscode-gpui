@@ -409,4 +409,48 @@ mod tests {
         assert_eq!(next_group(&[4], Some(4), true), None);
         assert_eq!(next_group(&[], None, true), None);
     }
+
+    /// What VS Code makes of the same files, from `scripts/conform-parts.mjs`.
+    #[test]
+    fn files_have_the_order_of_vs_code() {
+        let all: serde_json::Value = serde_json::from_str(include_str!("cases.json")).unwrap();
+        let texts = |value: &serde_json::Value| -> Vec<String> {
+            let texts = value.as_array().unwrap().iter();
+            texts.map(|text| text.as_str().unwrap().into()).collect()
+        };
+        let mut wrong = vec![];
+        for case in all["cases"].as_array().unwrap() {
+            let files: Vec<_> = case["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(texts)
+                .collect();
+            let files: Vec<_> = files.iter().map(|file| (&*file[0], &*file[1])).collect();
+            let look = |sort| Look { sort, ..LIST };
+            for (part, look) in [
+                ("path", look(Sort::Path)),
+                ("name", look(Sort::Name)),
+                ("status", look(Sort::Status)),
+                ("tree", TREE),
+            ] {
+                let shown = shown(&files, look, &BTreeSet::new());
+                let own = shown[1..].iter().map(|row| {
+                    let name = row.trim_start();
+                    // The rows of files have the whole path in this test.
+                    let depth = row.len() - name.len() - 1;
+                    match name.strip_suffix('/').is_none() && part == "tree" {
+                        true => " ".repeat(depth) + name.rsplit('/').next().unwrap(),
+                        false => " ".repeat(depth) + name,
+                    }
+                });
+                let own: Vec<_> = own.collect();
+                let theirs = texts(&case[part]);
+                if own != theirs {
+                    wrong.push(format!("{part}\n  VS Code {theirs:?}\n  app     {own:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
 }

@@ -136,17 +136,26 @@ impl Workbench {
         };
         let to = if below { book.end_of(over) } else { over };
         let selected = Some(book.selection.indices()).filter(|cells| cells.contains(&from));
-        let cells = book.with_folded(selected.unwrap_or_else(|| BTreeSet::from([from])));
+        let dragged = selected.unwrap_or_else(|| BTreeSet::from([from]));
+        let cells = book.with_folded(dragged.clone());
         let before = (book.revision, book.selection.ranges.clone());
         let mut entries = book.entries();
-        let (place, count, focus) = if copy {
+        let (chosen, focus) = if copy {
             let range = around(&cells, from);
             let new = book.drafts(range.clone()).into_iter().map(Entry::New);
             entries.splice(to..to, new);
-            (to, range.len(), to + from - range.start)
+            ((to..to + range.len()).collect(), to + from - range.start)
         } else {
             let (order, place) = moved(entries.len(), &cells, to);
             if order.is_sorted() {
+                // The cell is there already. It still becomes the focused one.
+                if !book.selection.indices().contains(&from)
+                    && let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active)
+                {
+                    book.choose(from);
+                    book.in_text = false;
+                    self.settle_cells(before, Then::default(), w, cx);
+                }
                 return;
             }
             // The focused cell of the moved ones stays the focused one.
@@ -156,14 +165,40 @@ impl Workbench {
                 .iter()
                 .map(|&index| Entry::Old(book.cells[index].handle))
                 .collect();
-            (place, cells.len(), place + cells.range(..focus).count())
+            // What is folded below a heading stays so.
+            let at = |index: usize| place + cells.range(..index).count();
+            (dragged.into_iter().map(at).collect(), at(focus))
         };
-        let chosen = Selection::from_indices((place..place + count).collect(), focus, focus);
+        let chosen = Selection::from_indices(chosen, focus, focus);
         self.arrange(entries, vec![], |_| chosen, w, cx);
         if let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) {
             book.in_text = false;
         }
         self.settle_cells(before, Then::default(), w, cx);
+    }
+}
+
+#[cfg(feature = "smoke")]
+impl Workbench {
+    /// Such as `1 3 below copy`: which cell goes where.
+    pub(in crate::workbench) fn staged_drop(
+        &mut self,
+        how: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            return;
+        };
+        let how: Vec<_> = how.split(' ').collect();
+        let handle = |at: &str| book.cells[at.parse::<usize>().unwrap()].handle;
+        let drag = Drag {
+            view: book.view.clone(),
+            handle: handle(how[0]),
+            label: SharedString::default(),
+        };
+        let over = (handle(how[1]), how[2] == "below");
+        self.drop_cell(&drag, over, how.len() > 3, w, cx);
     }
 }
 

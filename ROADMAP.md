@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.668.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.669.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.669** · [Notebooks](docs/notebooks.md) and [the graph](docs/graph.md) agree with VS Code in more than a thousand cases.
 - [x] **0.668** · [Marks of extensions](docs/hovers.md) have hovers in every editor on the screen.
 - [x] **0.667** · A window can show [a folder of another computer](docs/remote.md) that an extension finds.
 - [x] **0.666** · **Run Task** has [the list of VS Code](docs/tasks.md), with its settings.

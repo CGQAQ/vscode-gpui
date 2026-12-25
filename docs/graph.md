@@ -4,7 +4,7 @@ Below the changes, Source Control shows the commits of the repository as a graph
 
 Colored badges name branches. Blue is the current branch, purple its remote branch, and orange the usual branch of the remote if that is another one. Rest the mouse on a commit to see its card.
 
-Two more rows can appear. **Incoming Changes** stands for commits that only the remote branch has, **Outgoing Changes** for commits that you haven't pushed. Fetch to see what is new on the remote.
+Two more rows can appear. **Incoming Changes** stands for commits that only the remote branch has, **Outgoing Changes** for commits that you haven't pushed. They are only there if the graph shows these branches. Fetch to see what is new on the remote.
 
 ## The card of a commit
 

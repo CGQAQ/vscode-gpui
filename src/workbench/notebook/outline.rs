@@ -2,6 +2,8 @@
 //! and the headings that stay in view use the same entries.
 use super::*;
 use crate::workbench::locale::NativeMenu;
+#[cfg(test)]
+mod cases;
 pub(in crate::workbench) mod entries;
 use crate::host::{Symbol, notebook::CellSymbols};
 use document::Pos;

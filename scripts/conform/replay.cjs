@@ -64,8 +64,11 @@ const wait = () => new Promise(done => setImmediate(done));
         if (field && !editor.invokeWithinContext(a => a.get(vs.IContextKeyService)).getContextKeyValue(field)) continue;
         const args = s.run === 'type' && Array.isArray(s.args) ? { text: s.args[0] } : s.run === 'paste' && Array.isArray(s.args) ? { text: s.args[0], pasteOnNewLine: s.args[1], multicursorText: s.args[2] } : s.args;
         if (s.run === 'undo' || s.run === 'redo') await model[s.run]();
-        // The workbench has this command.
-        else if (s.run === 'editor.action.insertSnippet') editor.getContribution('snippetController2').insert(args.snippet);
+        // The workbench has this command. It makes a field of a name that is no variable.
+        else if (s.run === 'editor.action.insertSnippet') {
+          const { codeSnippet } = new vs.Snippet(false, [], '', '', '', args.snippet, '', vs.SnippetSource.User, '');
+          editor.getContribution('snippetController2').insert(codeSnippet);
+        }
         else if (action) await editor.runAction(action, args ?? {});
         else if (command) await editor.runCommand(command, args ?? {});
         else editor.trigger('keyboard', s.run, args);

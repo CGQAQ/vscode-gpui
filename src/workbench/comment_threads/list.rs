@@ -1,6 +1,7 @@
 //! The rows of the Comments view: files and their threads, as the filter
 //! leaves them and in the chosen order.
 use super::*;
+use crate::workbench::problems::filter::Text;
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
@@ -47,24 +48,6 @@ pub(in crate::workbench) struct List {
     closed: BTreeSet<Place>,
 }
 
-/// `*` stands for any text.
-fn contains(text: &str, words: &str) -> bool {
-    let text = text.to_lowercase();
-    let mut rest = text.as_str();
-    words.split('*').all(|word| {
-        let found = rest.find(word);
-        rest = found.map_or("", |at| &rest[at + word.len()..]);
-        found.is_some()
-    })
-}
-
-/// Whether the letters are in the name in this order.
-fn abbreviates(name: &str, letters: &str) -> bool {
-    let name = name.to_lowercase();
-    let mut name = name.chars();
-    letters.chars().all(|letter| name.any(|c| c == letter))
-}
-
 /// The time of the first comment or of the last reply.
 fn updated(thread: &Thread) -> Option<&str> {
     let ends = [thread.comments.first(), thread.comments.last()];
@@ -87,22 +70,16 @@ impl Memory {
         *self == Self::default()
     }
 
-    /// The text to look for, and whether to hide what has it.
-    fn text(&self) -> (String, bool) {
-        let text = self.filter.trim();
-        let words = text.trim_start_matches('!');
-        (words.trim().to_lowercase(), words.len() < text.len())
-    }
-
     fn keep<'a>(&self, threads: &[&'a Thread]) -> Vec<&'a Thread> {
-        let (words, negate) = self.text();
-        let named = |t: &Thread| !negate && abbreviates(&file_name(t), &words);
-        let said = |t: &Thread| {
-            (t.comments.iter()).any(|c| contains(&c.body, &words) || contains(&c.author, &words))
+        let text = Text::new(self.filter.trim());
+        let has = |text: &Text, t: &Thread| {
+            let named = !text.negated && !text.in_name(&file_name(t)).is_empty();
+            let says = |line: &str| !text.in_message(line).is_empty();
+            named || t.comments.iter().any(|c| says(&c.body) || says(&c.author)) != text.negated
         };
         (threads.iter().copied())
             .filter(|t| !(self.hide_resolved && t.resolved || self.hide_unresolved && t.unresolved))
-            .filter(|t| words.is_empty() || named(t) || said(t) != negate)
+            .filter(|t| text.as_ref().is_none_or(|text| has(text, t)))
             .collect()
     }
 }
@@ -307,6 +284,48 @@ mod tests {
         // A negated filter doesn't look at the names of files.
         assert_eq!(filtered("! notes"), [3, 2, 1, 4]);
         assert_eq!(filtered("!"), [3, 2, 1, 4]);
+    }
+
+    /// What the filter of VS Code leaves, from `scripts/conform-parts.mjs`.
+    #[test]
+    fn filters_leave_what_they_leave_in_vs_code() {
+        let all: Value = serde_json::from_str(include_str!("cases.json")).unwrap();
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        let threads = all["threads"].as_array().unwrap().iter().enumerate();
+        let threads: Vec<_> = threads
+            .map(|(at, parts)| {
+                let parts = parts.as_array().unwrap();
+                let notes = parts[3..]
+                    .iter()
+                    .map(|note| (text(&note[0]), text(&note[1])));
+                let notes: Vec<_> = notes.collect();
+                let notes: Vec<_> = notes.iter().map(|(who, body)| (&**who, &**body)).collect();
+                let line = parts[1].as_u64().unwrap() as usize;
+                let uri = format!("file:///p/{}", text(&parts[0]));
+                thread(at as u64, &uri, line, &text(&parts[2]), &notes)
+            })
+            .collect();
+        let mut wrong = vec![];
+        for case in all["cases"].as_array().unwrap() {
+            let memory = Memory {
+                filter: text(&case[0]),
+                hide_resolved: case[1] == false,
+                hide_unresolved: case[2] == false,
+                newest: false,
+            };
+            let mut list = List::default();
+            list.rebuild(&threads, &memory);
+            let shown = list.rows.iter().filter_map(|row| match row {
+                Row::Thread(key) => Some(key.1),
+                _ => None,
+            });
+            let mut shown: Vec<_> = shown.collect();
+            shown.sort_unstable();
+            if json!(shown) != case[3] {
+                wrong.push(format!("{case} app {shown:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]

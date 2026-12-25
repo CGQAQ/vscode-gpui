@@ -150,13 +150,17 @@ impl Notebook {
     }
 
     /// Show the source of the Markdown cells whose text can be replaced, and
-    /// the others formatted again. Cells that the user edits stay as they are.
-    fn edit_found(&mut self) {
+    /// the others formatted again. Cells that the user edits stay as they are,
+    /// and those with a match that was shown until the box closes.
+    fn edit_found(&mut self, replaced: bool) {
         let Some(find) = self.find.as_deref() else {
             return;
         };
-        let replaces = find.visible && find.replacing;
-        let edits = replaces && find.filters.source && find.filters.formatted;
+        let both = find.filters.source && find.filters.formatted;
+        if find.visible && !(both && (replaced || find.replacing)) {
+            return;
+        }
+        let edits = find.visible && find.replacing;
         for cell in &mut self.cells {
             if !cell.markup || cell.look.editing && !cell.look.by_find {
                 continue;
@@ -253,9 +257,10 @@ impl Workbench {
             return;
         };
         if let Some(find) = book.find.as_deref_mut() {
+            let replaced = find.replacing;
             change(find);
             find.prepare();
-            book.edit_found();
+            book.edit_found(replaced);
             self.refresh_find(ix, true, cx);
         }
     }
@@ -495,7 +500,7 @@ impl Workbench {
     }
 
     /// Go to the next match or the one before it.
-    fn step_find(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn step_find(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.refresh_find(self.active, false, cx);
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
             return;
