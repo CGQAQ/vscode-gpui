@@ -1,19 +1,20 @@
-//! Comparisons of pictures: which files are compared as pictures, and their
-//! tabs. A file on the disk is followed, all other versions stay as they are.
+//! Comparisons of pictures, sounds and videos: which files are compared that
+//! way, and their tabs. A file on the disk is followed, all other versions stay
+//! as they are.
 use super::*;
 use base64::prelude::*;
-use pair::{AsText, Origin, Sides};
+use pair::{Event, Origin, Sides};
 
 const ASSOCIATIONS: &str = "workbench.diffEditorAssociations";
 /// The most that a version from Git or an extension can have.
 pub(in crate::workbench) const MAX_KEPT: usize = 64 * 1024 * 1024;
 const MAX_TEXT: usize = 16 * 1024 * 1024;
 
-/// Two versions of a picture.
+/// Two versions of a picture, a sound or a video.
 pub(in crate::workbench) struct Versions {
     pub title: String,
     pub addresses: [String; 2],
-    /// A version is missing if the picture is new or was deleted.
+    /// A version is missing if the file is new or was deleted.
     pub sources: [Option<Source>; 2],
     pub origin: Origin,
 }
@@ -31,14 +32,29 @@ fn source(uri: &str, data: Option<String>) -> Option<Source> {
     Some(Source::Kept(name.into(), bytes.into()))
 }
 
+/// The path in an address, which can be one of Git or of an extension.
+fn compared_path(uri: &str) -> PathBuf {
+    let path = || Some(url::Url::parse(uri).ok()?.path().into());
+    diff::commands::place(uri).or_else(path).unwrap_or_default()
+}
+
 impl Workbench {
-    /// Whether a comparison shows pictures. The file on the right decides.
+    /// Whether a comparison shows pictures, sounds or videos. The file on the
+    /// right decides.
     pub(in crate::workbench) fn compares_images(&self, path: &Path) -> bool {
+        self.compared_kind(path).is_some()
+    }
+
+    fn compared_kind(&self, path: &Path) -> Option<Kind> {
+        let plays = |kind: &Kind| *kind != Kind::Pdf;
         let wanted = [ASSOCIATIONS, super::ASSOCIATIONS].iter().find_map(|key| {
             associated(&self.settings.merged(Some(path), key), path)
-                .filter(|id| id == "default" || id == IMAGE)
+                .filter(|id| id == "default" || Kind::named(id).is_some_and(|kind| plays(&kind)))
         });
-        wanted.map_or_else(|| is_image(path), |id| id == IMAGE)
+        match wanted {
+            Some(id) => Kind::named(&id),
+            None => Kind::of(path).filter(plays),
+        }
     }
 
     /// Whether the user wants the text of a file that has another comparison.
@@ -49,7 +65,8 @@ impl Workbench {
         wanted.is_some_and(|id| id == "default")
     }
 
-    /// Compare pictures, in the tab that compares them already if there is one.
+    /// Compare pictures, sounds or videos, in the tab that compares them already
+    /// if there is one.
     pub(in crate::workbench) fn show_images(
         &mut self,
         versions: Versions,
@@ -63,6 +80,9 @@ impl Workbench {
             sources,
             origin,
         } = versions;
+        let path = compared_path(&modified);
+        let kind = self.compared_kind(&path).unwrap_or_default();
+        let options = self.player_options(&path, kind, false);
         let shown = |tab: &Tab| {
             matches!(tab, Tab::Images(pair)
                 if pair.original == original && pair.modified == modified)
@@ -71,17 +91,23 @@ impl Workbench {
             if let Tab::Images(pair) = &mut self.tabs[ix] {
                 (pair.title, pair.origin) = (title, origin);
                 pair.sides
-                    .update(cx, |sides, cx| sides.replace(sources, cx));
+                    .update(cx, |sides, cx| sides.replace(sources, options, cx));
             }
             return self.place_tab(ix, placement, w, cx);
         }
         self.media.last += 1;
         let id = self.media.last;
-        let sides = cx.new(|cx| Sides::new(sources, cx));
+        let sides = cx.new(|cx| Sides::new(sources, options, cx));
         let follow = [
             cx.observe(&sides, |_, _, cx| cx.notify()),
-            cx.subscribe_here(&sides, w, move |app, _, event: &AsText, w, cx| {
-                app.side_as_text(id, event.0, w, cx);
+            cx.subscribe_here(&sides, w, move |app, _, event, w, cx| match event {
+                Event::AsText(side) => app.side_as_text(id, *side, w, cx),
+                Event::Player(event) => {
+                    let shows = |tab: &Tab| matches!(tab, Tab::Images(pair) if pair.id == id);
+                    if let Some(ix) = app.tabs.iter().position(shows) {
+                        app.player_event(ix, event, w, cx);
+                    }
+                }
             }),
         ];
         self.tabs.push(Tab::Images(Box::new(Pair {
@@ -145,7 +171,7 @@ impl Workbench {
             Tab::Images(pair) if pair.id == id => Some(pair),
             _ => None,
         });
-        let source = pair.and_then(|pair| pair.sides.read(cx).source(side, cx));
+        let source = pair.and_then(|pair| pair.sides.read(cx).source(side));
         let Some((pair, source)) = pair.zip(source) else {
             return;
         };
@@ -198,6 +224,14 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn addresses_have_the_path_that_decides() {
+        for uri in ["own:/a/clip.mp4?1", "own://site/a/clip.mp4"] {
+            assert_eq!(Kind::of(&compared_path(uri)), Some(Kind::Video), "{uri}");
+        }
+        assert_eq!(Kind::of(&compared_path("own:/a/b?clip.mp4")), None);
+    }
 
     #[test]
     fn sides_of_extensions_are_files_or_contents() {

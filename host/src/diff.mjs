@@ -63,7 +63,8 @@ export function createDiff({ docs, request, configuration }) {
     return (await readSource(uri)).text;
   }
 
-  // A picture that only its provider has. The window reads files itself.
+  // A picture, sound or video that only its provider has. The window reads
+  // files itself.
   async function image(uri) {
     if (uri.scheme === 'file') {
       if (uri.authority) throw new Error('Diff requires a local file URI');
@@ -71,7 +72,7 @@ export function createDiff({ docs, request, configuration }) {
     }
     const data = await docs.virtual.read(uri, true);
     if (data === undefined || data === null) throw new Error('No content for diff source');
-    if (Buffer.byteLength(data) > imageLimit) throw new Error('Pictures in a comparison are limited to 64 MiB per side');
+    if (Buffer.byteLength(data) > imageLimit) throw new Error('Images, sounds and videos in a comparison are limited to 64 MiB per side');
     return Buffer.from(data).toString('base64');
   }
 

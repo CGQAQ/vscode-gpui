@@ -181,6 +181,8 @@ pub(super) fn cutout(_workbench: gpui::WeakEntity<Workbench>) -> Option<gpui::An
                                 book.exclude_overlay(bounds);
                             } else if let Tab::Browser(page) = tab {
                                 page.browser.exclude_overlay(bounds);
+                            } else if let Tab::Images(pair) = tab {
+                                pair.sides.read(cx).exclude_overlay(bounds, cx);
                             } else if let Some(player) = tab.player(cx) {
                                 player.read(cx).exclude_overlay(bounds);
                             }

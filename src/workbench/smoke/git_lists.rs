@@ -465,8 +465,8 @@ pub(super) async fn exercise(
         let Tab::Images(pair) = app.tabs.get(app.active)? else {
             return None;
         };
-        let middle = |side: &Option<Entity<media::viewer::Viewer>>| {
-            let viewer = side.as_ref()?.read(cx);
+        let middle = |side: Option<&Entity<media::viewer::Viewer>>| {
+            let viewer = side?.read(cx);
             let place = viewer.place().filter(|_| viewer.size() == Some((60, 40)))?;
             Some([place.center().x, place.center().y].map(f32::from))
         };

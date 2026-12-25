@@ -1,10 +1,16 @@
-//! Two pictures side by side, such as one before and after a change.
-use super::viewer::{Event, Source, Viewer};
+//! Two pictures, sounds or videos side by side, such as one before and after a
+//! change.
+use super::{
+    Kind, decode,
+    player::{self, Player},
+    viewer::{self, Source, Viewer},
+};
 use crate::theme;
 use gpui::{
-    Bounds, Context, Entity, EventEmitter, InteractiveElement, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render, Styled,
-    Subscription, Window, canvas, div, prelude::*, px, relative, rgb,
+    AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Pixels, Render, Styled, Subscription, Window, canvas, div, prelude::*, px,
+    relative, rgb,
 };
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
@@ -23,7 +29,7 @@ pub struct Origin {
     pub provided: bool,
 }
 
-/// A tab that compares pictures.
+/// A tab that compares pictures, sounds or videos.
 pub struct Pair {
     pub id: u64,
     pub title: String,
@@ -43,12 +49,38 @@ impl Pair {
     }
 }
 
-/// Show the text of a side.
-pub struct AsText(pub usize);
+#[derive(Clone)]
+pub enum Event {
+    /// Show the text of a side.
+    AsText(usize),
+    /// What the side that was used last has to say.
+    Player(player::Event),
+}
+
+#[derive(Clone)]
+enum Shown {
+    Picture(Entity<Viewer>),
+    Player(Entity<Player>),
+}
+
+impl Shown {
+    fn element(&self) -> AnyElement {
+        match self {
+            Self::Picture(viewer) => viewer.clone().into_any_element(),
+            Self::Player(player) => player.clone().into_any_element(),
+        }
+    }
+}
+
+struct Side {
+    source: Source,
+    shown: Shown,
+}
 
 pub struct Sides {
-    /// A side is missing if the picture is new or was deleted.
-    viewers: [Option<Entity<Viewer>>; 2],
+    options: player::Options,
+    /// A side is missing if the file is new or was deleted.
+    sides: [Option<Side>; 2],
     /// The side that was used last. Commands and the status bar are about it.
     used: usize,
     /// How much of the width the left side has.
@@ -59,34 +91,70 @@ pub struct Sides {
     _follow: Vec<Subscription>,
 }
 
-impl EventEmitter<AsText> for Sides {}
+impl EventEmitter<Event> for Sides {}
+
+/// Whether two versions have the same contents. A file is followed.
+fn same(a: &Source, b: &Source) -> bool {
+    match (a, b) {
+        (Source::File(a), Source::File(b)) => a == b,
+        (Source::Kept(_, a), Source::Kept(_, b)) => a == b,
+        _ => false,
+    }
+}
 
 impl Sides {
-    pub fn new(sources: [Option<Source>; 2], cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        sources: [Option<Source>; 2],
+        options: player::Options,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut follow = vec![];
-        let mut open = |side: usize, source: Source| {
+        let mut picture = |side: usize, source: Source, cx: &mut Context<Self>| {
             let viewer = cx.new(|cx| Viewer::open(source, Default::default(), cx));
             follow.push(cx.observe(&viewer, |_, _, cx| cx.notify()));
             follow.push(
                 cx.subscribe(&viewer, move |sides, _, event, cx| match event {
-                    Event::OpenAsText => cx.emit(AsText(side)),
-                    Event::Used if sides.used != side => {
-                        sides.used = side;
-                        cx.notify();
-                    }
-                    Event::Used => {}
+                    viewer::Event::OpenAsText => cx.emit(Event::AsText(side)),
+                    viewer::Event::Used => sides.use_side(side, cx),
                 }),
             );
-            viewer
+            Shown::Picture(viewer)
+        };
+        let mut heard = vec![];
+        let mut play = |side: usize, source: Source, cx: &mut Context<Self>| {
+            let player = cx.new(|cx| match source {
+                Source::File(path) => Player::new(path, options, cx),
+                Source::Kept(name, bytes) => Player::of_version(&name, bytes, options, cx),
+            });
+            heard.push(cx.observe(&player, |_, _, cx| cx.notify()));
+            heard.push(cx.subscribe(&player, move |sides, _, event, cx| {
+                sides.use_side(side, cx);
+                cx.emit(match event {
+                    player::Event::OpenAsText => Event::AsText(side),
+                    event => Event::Player(event.clone()),
+                });
+            }));
+            Shown::Player(player)
+        };
+        let mut open = |side: usize, source: Source| {
+            // A viewer tells where Git LFS has the file.
+            let stored = matches!(&source, Source::Kept(_, bytes) if decode::is_pointer(bytes));
+            let shown = match options.kind == Kind::Picture || stored {
+                true => picture(side, source.clone(), cx),
+                false => play(side, source.clone(), cx),
+            };
+            Side { source, shown }
         };
         let [before, after] = sources;
-        let viewers = [
+        let sides = [
             before.map(|source| open(0, source)),
             after.map(|source| open(1, source)),
         ];
+        follow.extend(heard);
         Self {
-            used: usize::from(viewers[1].is_some()),
-            viewers,
+            options,
+            used: usize::from(sides[1].is_some()),
+            sides,
             share: 0.5,
             bounds: Default::default(),
             dragged: false,
@@ -94,43 +162,98 @@ impl Sides {
         }
     }
 
-    pub fn shown(&self) -> impl Iterator<Item = &Entity<Viewer>> {
-        self.viewers.iter().flatten()
+    fn use_side(&mut self, side: usize, cx: &mut Context<Self>) {
+        if self.used != side {
+            self.used = side;
+            cx.notify();
+        }
     }
 
-    /// The side that was used last.
+    pub fn viewers(&self) -> [Option<&Entity<Viewer>>; 2] {
+        self.sides
+            .each_ref()
+            .map(|side| match &side.as_ref()?.shown {
+                Shown::Picture(viewer) => Some(viewer),
+                Shown::Player(_) => None,
+            })
+    }
+
+    pub fn players(&self) -> [Option<&Entity<Player>>; 2] {
+        self.sides
+            .each_ref()
+            .map(|side| match &side.as_ref()?.shown {
+                Shown::Player(player) => Some(player),
+                Shown::Picture(_) => None,
+            })
+    }
+
+    /// The side that was used last, if it is a picture.
     pub fn viewer(&self) -> Option<&Entity<Viewer>> {
-        self.viewers[self.used].as_ref()
+        self.viewers()[self.used]
     }
 
-    pub fn source(&self, side: usize, cx: &gpui::App) -> Option<Source> {
-        let viewer = self.viewers[side].as_ref()?;
-        Some(viewer.read(cx).source().clone())
+    /// The side that was used last, if it is a sound or a video.
+    pub fn player(&self) -> Option<&Entity<Player>> {
+        self.players()[self.used]
     }
 
-    /// Show other versions of the same pictures at the same place.
-    pub fn replace(&mut self, sources: [Option<Source>; 2], cx: &mut Context<Self>) {
-        let same = (sources.iter().zip(&self.viewers))
-            .all(|(source, viewer)| source.is_some() == viewer.is_some());
-        if !same {
-            *self = Self::new(sources, cx);
+    #[cfg(windows)]
+    pub fn exclude_overlay(&self, bounds: Bounds<Pixels>, cx: &App) {
+        for player in self.players().into_iter().flatten() {
+            player.read(cx).exclude_overlay(bounds);
+        }
+    }
+
+    pub fn focus(&self, cx: &App) -> Option<FocusHandle> {
+        Some(match &self.sides[self.used].as_ref()?.shown {
+            Shown::Picture(viewer) => viewer.focus_handle(cx),
+            Shown::Player(player) => player.focus_handle(cx),
+        })
+    }
+
+    pub fn source(&self, side: usize) -> Option<Source> {
+        Some(self.sides[side].as_ref()?.source.clone())
+    }
+
+    /// Show other versions of the same files at the same place.
+    pub fn replace(
+        &mut self,
+        sources: [Option<Source>; 2],
+        options: player::Options,
+        cx: &mut Context<Self>,
+    ) {
+        let pictures = options.kind == Kind::Picture && self.options.kind == Kind::Picture;
+        let mut both = sources.iter().zip(&self.sides);
+        let stays = both.all(|(source, side)| match (source, side) {
+            (Some(source), Some(side)) => pictures || same(source, &side.source),
+            (None, None) => true,
+            _ => false,
+        });
+        if !stays || options.kind != self.options.kind {
+            *self = Self {
+                share: self.share,
+                ..Self::new(sources, options, cx)
+            };
             return cx.notify();
         }
-        for (source, viewer) in sources.into_iter().zip(&self.viewers) {
-            if let (Some(source), Some(viewer)) = (source, viewer) {
+        for (source, side) in sources.into_iter().zip(&mut self.sides) {
+            if let (Some(source), Some(side)) = (source, side)
+                && let Shown::Picture(viewer) = &side.shown
+            {
+                side.source = source.clone();
                 viewer.update(cx, |viewer, cx| viewer.replace(source, cx));
             }
         }
     }
 
     #[cfg(feature = "smoke")]
-    pub fn viewers(&self) -> &[Option<Entity<Viewer>>; 2] {
-        &self.viewers
+    pub fn share(&self) -> f32 {
+        self.share
     }
 
     #[cfg(feature = "smoke")]
-    pub fn share(&self) -> f32 {
-        self.share
+    pub fn room(&self) -> Bounds<Pixels> {
+        self.bounds.get()
     }
 
     fn grab(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -191,19 +314,30 @@ impl Render for Sides {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
         let root = div().relative().flex().flex_row().size_full();
-        let [Some(before), Some(after)] = &self.viewers else {
-            let alone = self.viewers.iter().flatten().next().cloned();
-            return root.children(alone);
+        let [Some(before), Some(after)] = &self.sides else {
+            let mut alone = self.sides.iter().flatten();
+            return root.children(alone.next().map(|side| side.shown.element()));
         };
         let side = || div().h_full().min_w_0().overflow_hidden();
+        // A page would cover the line, so the mouse could not find it.
+        let beside = match (&before.shown, &after.shown) {
+            (Shown::Picture(_), Shown::Picture(_)) => px(0.),
+            _ => px(GRIP / 2.),
+        };
         root.child(self.drag(cx))
-            .child(side().w(relative(self.share)).child(before.clone()))
+            .child(
+                side()
+                    .w(relative(self.share))
+                    .pr(beside)
+                    .child(before.shown.element()),
+            )
             .child(
                 side()
                     .flex_1()
                     .border_l_1()
                     .border_color(rgb(colors.border))
-                    .child(after.clone()),
+                    .pl(beside)
+                    .child(after.shown.element()),
             )
             .child(
                 div()
@@ -226,6 +360,16 @@ impl Render for Sides {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_version_is_the_same_by_its_contents() {
+        let kept = |name: &str, bytes: &[u8]| Source::Kept(name.into(), bytes.into());
+        assert!(same(&kept("a.mp4", b"1"), &kept("b.mp4", b"1")));
+        assert!(!same(&kept("a.mp4", b"1"), &kept("a.mp4", b"2")));
+        let file = |path: &str| Source::File(path.into());
+        assert!(same(&file("a.mp4"), &file("a.mp4")) && !same(&file("a.mp4"), &file("b.mp4")));
+        assert!(!same(&file("a.mp4"), &kept("a.mp4", b"1")));
+    }
 
     #[test]
     fn sides_keep_their_least_width() {

@@ -24,8 +24,10 @@ use std::{
     fs::File,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
+use tempfile::TempDir;
 
 #[derive(Clone)]
 pub enum Event {
@@ -127,6 +129,8 @@ pub struct Player {
     load: Option<Task<()>>,
     watch: Option<Task<()>>,
     _follow: Vec<Subscription>,
+    /// The file is a copy of another version. It goes with the page.
+    _copy: Option<TempDir>,
 }
 
 impl EventEmitter<Event> for Player {}
@@ -163,7 +167,33 @@ impl Player {
             load: None,
             watch: None,
             _follow: vec![],
+            _copy: None,
         }
+    }
+
+    /// Play another version of a file. The page needs a file of its own for it.
+    pub fn of_version(
+        name: &Path,
+        contents: Arc<[u8]>,
+        options: Options,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let copy = tempfile::Builder::new().prefix("code-gpui-").tempdir().ok();
+        let folder = copy.as_ref().map(TempDir::path).unwrap_or(Path::new(""));
+        let path = folder.join(plain_name(name));
+        let mut player = Self::new(path.clone(), options, cx);
+        player._copy = copy;
+        // The page is read as soon as the file is there.
+        player.asked = true;
+        let write = cx.background_spawn(async move { std::fs::write(path, &contents) });
+        player.load = Some(cx.spawn(async move |this, cx| {
+            let _ = write.await;
+            let _ = this.update(cx, |player, cx| {
+                (player.asked, player.load) = (false, None);
+                cx.notify();
+            });
+        }));
+        player
     }
 
     pub fn path(&self) -> &Path {
@@ -463,6 +493,17 @@ impl Player {
     }
 }
 
+/// A name that every system allows for a file.
+fn plain_name(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let plain = |c: char| match c {
+        '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+        c if c.is_control() => '_',
+        c => c,
+    };
+    name.chars().map(plain).collect()
+}
+
 fn failure(kind: Kind) -> &'static str {
     match kind {
         Kind::Pdf => "The file is not a valid PDF document.",
@@ -578,6 +619,13 @@ impl Render for Player {
 #[cfg(test)]
 mod tests {
     use super::{super::codecs::Track, *};
+
+    #[test]
+    fn copies_have_names_for_every_system() {
+        assert_eq!(plain_name(Path::new("a/b c.mp4")), "b c.mp4");
+        assert_eq!(plain_name(Path::new("a/1:2?.wav")), "1_2_.wav");
+        assert_eq!(plain_name(Path::new("")), "");
+    }
 
     #[test]
     fn a_pdf_file_has_a_mark_at_both_ends() {

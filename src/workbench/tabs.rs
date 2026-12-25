@@ -436,8 +436,8 @@ impl Workbench {
                         return page.focus.is_focused(w);
                     }
                     if let Tab::Images(pair) = tab {
-                        let viewer = pair.sides.read(cx).viewer();
-                        return viewer.is_some_and(|v| v.focus_handle(cx).is_focused(w));
+                        let focus = pair.sides.read(cx).focus(cx);
+                        return focus.is_some_and(|focus| focus.is_focused(w));
                     }
                     if let Tab::Terminal(page) = tab {
                         return self

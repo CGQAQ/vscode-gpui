@@ -222,6 +222,7 @@ impl Tab {
                 Shown::Player(player) => Some(player),
                 Shown::Picture(..) => None,
             },
+            Self::Images(pair) => pair.sides.read(cx).player(),
             Self::Carousel(page) => page.carousel.read(cx).player(),
             _ => None,
         }
@@ -253,7 +254,12 @@ impl Workbench {
     /// The size of the file that the active tab plays.
     pub(super) fn played_bytes(&self, cx: &gpui::App) -> Option<u64> {
         let tab = self.tabs.get(self.active);
-        let tab = tab.filter(|tab| matches!(tab, Tab::Image(page) if page.kind != Kind::Pdf))?;
+        let plays = |tab: &&Tab| match tab {
+            Tab::Image(page) => page.kind != Kind::Pdf,
+            Tab::Images(_) => true,
+            _ => false,
+        };
+        let tab = tab.filter(plays)?;
         tab.player(cx)?.read(cx).bytes()
     }
 
@@ -284,14 +290,8 @@ impl Workbench {
         }
         self.media.last += 1;
         let id = self.media.last;
-        let on = |key: &str| self.settings.at(Some(&path), key, "") == true;
-        let options = player::Options {
-            kind,
-            starts: on("mediaPreview.video.autoPlay"),
-            repeats: on("mediaPreview.video.loop"),
-            whole: false,
-            grows: self.modal_mode() != modal::Mode::Off,
-        };
+        let grows = self.modal_mode() != modal::Mode::Off;
+        let options = self.player_options(&path, kind, grows);
         let player = cx.new(|cx| Player::new(path.clone(), options, cx));
         let follow = [
             cx.observe(&player, |app, _, cx| {
@@ -314,6 +314,17 @@ impl Workbench {
             _follow: follow,
         })));
         self.tabs.len() - 1
+    }
+
+    fn player_options(&self, path: &Path, kind: Kind, grows: bool) -> player::Options {
+        let on = |key: &str| self.settings.at(Some(path), key, "") == true;
+        player::Options {
+            kind,
+            starts: on("mediaPreview.video.autoPlay"),
+            repeats: on("mediaPreview.video.loop"),
+            whole: false,
+            grows,
+        }
     }
 
     fn player_event(

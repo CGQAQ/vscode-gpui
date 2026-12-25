@@ -135,8 +135,7 @@ pub(super) async fn exercise(
         }
     }
     fn side<'a>(app: &'a Workbench, side: usize, cx: &'a App) -> Option<&'a Viewer> {
-        let viewer = pair(app)?.sides.read(cx).viewers()[side].as_ref()?;
-        Some(viewer.read(cx))
+        Some(pair(app)?.sides.read(cx).viewers()[side]?.read(cx))
     }
     fn sizes(app: &Workbench, cx: &App) -> [Option<(u32, u32)>; 2] {
         [0, 1].map(|at| side(app, at, cx)?.size())
@@ -302,7 +301,7 @@ pub(super) async fn exercise(
     });
     let viewer = view.read_with(cx, |app, cx| {
         let sides = pair(app).unwrap().sides.read(cx);
-        sides.viewers()[0].clone().unwrap()
+        sides.viewers()[0].unwrap().clone()
     });
     viewer.update(cx, |_, cx| cx.emit(media::viewer::Event::OpenAsText));
     wait_for!(

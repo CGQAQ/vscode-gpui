@@ -63,9 +63,19 @@ fn active<'a>(app: &'a Workbench, cx: &'a App) -> Option<&'a Entity<Player>> {
 
 /// What a script finds in the page.
 pub(super) async fn ask(view: &Entity<Workbench>, cx: &mut AsyncApp, js: &str) -> Value {
+    ask_page(view, cx, js, active).await
+}
+
+/// The same for the page of a certain player.
+pub(super) async fn ask_page(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    js: &str,
+    player: impl for<'a> Fn(&'a Workbench, &'a App) -> Option<&'a Entity<Player>>,
+) -> Value {
     let (tell, told) = async_channel::bounded(1);
     let asked = view.read_with(cx, |app, cx| {
-        let panel = active(app, cx).and_then(|player| player.read(cx).panel());
+        let panel = player(app, cx).and_then(|player| player.read(cx).panel());
         let asked = panel.map(|panel| {
             panel.probe(js, move |found| {
                 let _ = tell.try_send(found);
@@ -80,7 +90,7 @@ pub(super) async fn ask(view: &Entity<Workbench>, cx: &mut AsyncApp, js: &str) -
     serde_json::from_str(&found).unwrap_or_default()
 }
 
-const STATE: &str = r#"(() => {
+pub(super) const STATE: &str = r#"(() => {
     const media = document.querySelector("audio, video"), body = document.body;
     const box = media.getBoundingClientRect();
     const seen = item => !!item && getComputedStyle(item).display !== "none";
@@ -102,12 +112,21 @@ const STATE: &str = r#"(() => {
 
 /// Keep what the page looks like.
 async fn picture(view: &Entity<Workbench>, cx: &mut AsyncApp, name: &str) {
+    picture_of(view, cx, name, active).await;
+}
+
+pub(super) async fn picture_of(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    name: &str,
+    find: impl for<'a> Fn(&'a Workbench, &'a App) -> Option<&'a Entity<Player>>,
+) {
     #[cfg(windows)]
     {
         let (tell, told) = async_channel::bounded(1);
         let path = format!("target/smoke/{name}-page.png");
         view.read_with(cx, |app, cx| {
-            let panel = active(app, cx).unwrap().read(cx).panel().unwrap();
+            let panel = find(app, cx).unwrap().read(cx).panel().unwrap();
             let done = move || {
                 let _ = tell.try_send(());
             };
@@ -115,7 +134,7 @@ async fn picture(view: &Entity<Workbench>, cx: &mut AsyncApp, name: &str) {
         });
         told.recv().await.unwrap();
     }
-    let _ = (view, cx, name);
+    let _ = (view, cx, name, find);
 }
 
 pub(super) async fn exercise(

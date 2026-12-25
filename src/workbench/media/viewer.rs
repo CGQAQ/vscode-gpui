@@ -2,6 +2,7 @@
 //! Editors of pictures use it, and so does everything that shows two or more.
 use super::{
     decode::{self, Content, Drawing, Levels, MAX_FILE, Picture, Trouble},
+    is_image,
     tiles::Tiles,
     zoom::{Room, Scale, View},
 };
@@ -246,10 +247,6 @@ impl Viewer {
 
     pub fn moved(&mut self, path: PathBuf) {
         self.source = Source::File(path);
-    }
-
-    pub fn source(&self) -> &Source {
-        &self.source
     }
 
     /// Show another version of the picture at the same place.
@@ -571,7 +568,14 @@ impl Viewer {
             cx.stop_propagation();
             cx.emit(Event::OpenAsText);
         });
-        message_page(trouble.text().into(), open, cx)
+        // A side of two sounds or videos can be here, too.
+        let text = match trouble {
+            Trouble::Stored if !is_image(self.source.path()) => {
+                "The file is stored with Git LFS and is not available for preview.".into()
+            }
+            trouble => trouble.text(),
+        };
+        message_page(text.into(), open, cx)
     }
 
     fn surface(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.661.0
+
+Two versions of a sound or a video are compared side by side, each with a player of its own: changes in Git, commits, versions in the Timeline, two files, and comparisons of extensions. The player on the right follows the file.
+
 ## 0.660.0
 
 Testing can sort tests by location, status or duration, and show them as a list instead of a tree. Tests can be hidden: they don't run with the others, and the filter menu shows them again.

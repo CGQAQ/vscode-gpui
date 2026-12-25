@@ -6,6 +6,12 @@ Code GPUI reads the file again when another program changes it. Sound goes on in
 
 **Save As** makes a copy of the file. You can also split the tab. Each side then plays on its own.
 
+## Compare
+
+Two versions of a sound or a video have a player each, the older one on the left. They play on their own. This works like [comparisons of images](images.md#compare): for changed files in **Source Control** and their versions in the **Timeline**, for two files, and for comparisons that extensions open. The player on the right follows the file.
+
+Drag the line between the players to make one of them larger. The status bar shows the size of the file that you used last.
+
 ## Settings
 
 | Setting | Effect |
@@ -35,4 +41,4 @@ The player can't use the network or read other files. It does not open playlists
 ## Differences from VS Code
 
 - Videos can't fill the whole screen. The button for it shows them [above the editors](modal-editor.md#videos).
-- Two versions of a sound or video are not compared.
+- A version from Git or from an extension can have 64 MB at most in a comparison.

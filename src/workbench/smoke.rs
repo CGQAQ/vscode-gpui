@@ -576,6 +576,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = pdf_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PLAYER_DIFFS_PROBE").is_some() {
+        let launch = player_diffs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PLAYERS_PROBE").is_some() {
         let launch = players_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2685,6 +2689,8 @@ mod peek_probe;
 mod php_probe;
 #[path = "smoke/places.rs"]
 mod places_probe;
+#[path = "smoke/player_diffs.rs"]
+mod player_diffs_probe;
 #[path = "smoke/players.rs"]
 mod players_probe;
 #[path = "smoke/playground.rs"]
@@ -3703,6 +3709,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PDF_PROBE").is_some() {
         pdf_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PLAYER_DIFFS_PROBE").is_some() {
+        player_diffs_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PLAYERS_PROBE").is_some() {

@@ -49,14 +49,18 @@ function associated(settings, key, path, scheme) {
   return rule?.[1];
 }
 
-// Whether a comparison shows pictures. Must agree with the window, which
-// decides the same for its own comparisons.
+// Pictures, sounds and videos can be compared, but no PDF files.
+const comparable = nativeEditors.filter(({ viewType }) => viewType !== 'vscode.pdfPreview');
+
+// Whether a comparison shows pictures, sounds or videos. Must agree with the
+// window, which decides the same for its own comparisons.
 export function comparesImages(settings, path) {
   for (const key of ['workbench.diffEditorAssociations', 'workbench.editorAssociations']) {
     const id = associated(settings, key, path);
-    if (['default', imageEditor].includes(id)) return id === imageEditor;
+    if (id === 'default') return false;
+    if (comparable.some(({ viewType }) => viewType === id)) return true;
   }
-  return matches(path, nativeEditors[0]);
+  return comparable.some(editor => matches(path, editor));
 }
 
 // CustomDocument providers own their bytes. Code - OSS retains the undo/redo

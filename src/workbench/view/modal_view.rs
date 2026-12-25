@@ -29,6 +29,8 @@ fn cutout(cx: &Context<Workbench>) -> Option<gpui::AnyElement> {
                             book.exclude_overlay(bounds);
                         } else if let Tab::Browser(page) = tab {
                             page.browser.exclude_overlay(bounds);
+                        } else if let Tab::Images(pair) = tab {
+                            pair.sides.read(cx).exclude_overlay(bounds, cx);
                         } else if let Some(player) = tab.player(cx) {
                             player.read(cx).exclude_overlay(bounds);
                         } else if let Some(pane) = tab.pane() {

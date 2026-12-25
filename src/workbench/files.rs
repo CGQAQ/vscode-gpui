@@ -94,6 +94,7 @@ impl Workbench {
         }
         let shown = match self.tabs.get(self.active) {
             Some(Tab::Image(page)) => Some(page.focus(cx)),
+            Some(Tab::Images(pair)) => pair.sides.read(cx).focus(cx),
             _ => self.active_viewer(cx).map(|viewer| viewer.focus_handle(cx)),
         };
         if let Some(focus) = shown {

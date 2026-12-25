@@ -161,8 +161,14 @@ impl Workbench {
                 Shown::Player(player) => parts.player(player),
             },
             Tab::Images(pair) => {
-                let sides = pair.sides.read(cx).shown();
-                sides.fold(parts.with(&pair.sides), Parts::with)
+                let sides = pair.sides.read(cx);
+                let viewers = sides.viewers().into_iter().flatten();
+                let parts = viewers.fold(parts.with(&pair.sides), Parts::with);
+                sides
+                    .players()
+                    .into_iter()
+                    .flatten()
+                    .fold(parts, Parts::player)
             }
             Tab::Carousel(page) => {
                 let carousel = page.carousel.read(cx);

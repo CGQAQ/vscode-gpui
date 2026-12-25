@@ -134,5 +134,16 @@ test('comparisons of pictures bring the contents that only a provider has', asyn
   assert.equal(drawing.after, Buffer.from('<svg/>').toString('base64'));
   h.result(drawing, undefined, false);
   assert.equal((await h.next('message')).text, 'Could not open the diff editor');
+
+  // Sounds and videos have their players, and PDF files have none for this.
+  for (const name of ['a.mp3', 'a.webm']) {
+    compare('old:/' + name, file.replace('photo.png', name));
+    const played = await h.next('imageDiff');
+    assert.deepEqual([played.before, played.after], ['/wAB', undefined]);
+    h.result(played);
+    assert.equal((await h.next('message')).text, 'shown');
+  }
+  compare('old:/a.pdf', 'old:/b.pdf');
+  assert.match((await h.next('message')).text, /^Diff requires/);
   await h.stop(/Error: (Diff requires UTF-8|Could not open the diff editor)/g);
 });
