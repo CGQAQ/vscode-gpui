@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.740.0
+
+A new text without a name has boxes for its colors, and a click on one opens the color picker.
+
 ## 0.739.0
 
 Extensions see both halves of an editor that is split in its tab. They can mark text in each of them, for example with colors for errors or notes behind a line, and they know what is selected and in sight there. Hovers work in both halves too.

@@ -184,7 +184,32 @@ pub(super) async fn exercise(
         .toast
         .as_ref()
         .is_some_and(|(_, text)| text.contains("No linked ranges")));
+
+    // The same in a window of its own.
+    set(cx, "editor.linkedEditing", json!(true));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd(crate::workbench::auxiliary::MOVE), w, cx);
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| {
+        let windows = app.auxiliary_windows();
+        windows.len() == 1 && windows[0].window.is_some()
+    });
+    let other = view.read_with(cx, |app, _| app.auxiliary_windows()[0].window.unwrap());
+    place(cx, "<section|>\n  <p>Hi</p>\n</section>\n");
+    editor_windows_probe::picture(cx, other, "");
+    wait_for!(|app: &Workbench, cx: &App| names(app, cx) == ["section"; 2]);
+    for name in ["s", "-", "a", "backspace"] {
+        editor_windows_probe::strike(cx, other, name);
+    }
+    editor_windows_probe::picture(cx, other, "linked-names-window");
+    assert_eq!(text(cx), "<sections-|>\n  <p>Hi</p>\n</sections->\n");
+    editor_windows_probe::strike(cx, other, "cmd-z");
+    assert_eq!(text(cx), "<sections-a|>\n  <p>Hi</p>\n</sections-a>\n");
+    editor_windows_probe::strike(cx, other, "cmd-z");
+    assert_eq!(text(cx), "<section|>\n  <p>Hi</p>\n</section>\n");
     println!(
-        "Verified tag names that change together while typing, their undo steps, suggestions, input methods, the command and Escape."
+        "Verified tag names that change together while typing, their undo steps, suggestions, input methods, the command, Escape and another window."
     );
 }

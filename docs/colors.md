@@ -32,7 +32,7 @@ Language extensions know the colors of their files. In other files, colors that 
 | `editor.colorDecoratorsLimit` | How many colors of a file have a box. It is 500 at first |
 | `editor.defaultColorDecorators` | `auto` finds colors as in CSS only in files whose colors no extension knows, `always` in all files, `never` in none |
 
-In a comparison, only a modified side that you can edit has boxes. Files without a name have none.
+In a comparison, only a modified side that you can edit has boxes.
 
 ## Use other keys
 

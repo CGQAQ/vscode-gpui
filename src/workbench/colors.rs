@@ -207,7 +207,7 @@ impl<'a> Colored<'a> {
     fn new(doc: &'a Document, editor: &'a Entity<EditorState>) -> Self {
         Self {
             editor,
-            key: doc.path.as_deref(),
+            key: doc.key(),
             version: doc.version,
             path: doc.path.as_deref(),
             language: doc.language(),
@@ -665,7 +665,7 @@ impl Workbench {
             Tab::Virtual(doc) => Some((doc.editor.clone(), None, None)),
             tab => tab
                 .own_text()
-                .map(|doc| (doc.editor.clone(), doc.path.clone(), Some(doc.version))),
+                .map(|doc| (doc.editor.clone(), doc.key(), Some(doc.version))),
         }) else {
             return;
         };

@@ -482,13 +482,21 @@ pub(super) async fn exercise(
     key(cx, "cmd-z");
     wait_for!(|app: &Workbench, _: &App| text(app) == NAMES && boxed(app) == ["orange", "blue"]);
 
-    // A file without a name has no boxes, but the picker at its cursor.
+    // A text without a name has the same.
     command(cx, "workbench.action.files.newUntitledFile");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             editor(app).update(cx, |state, cx| state.insert("a #0f0 b", w, cx));
         })
         .unwrap();
+    wait_for!(|app: &Workbench, _: &App| boxed(app) == ["#0f0"] && boxes(app).len() == 1);
+    let green = swatch(cx, 0);
+    go(cx, green, false);
+    wait_for!(|app: &Workbench, _: &App| hovering(app).is_some());
+    draw(cx, "colors-untitled-box");
+    key(cx, "escape");
+    go(cx, away, false);
+    wait_for!(|app: &Workbench, _: &App| app.hovers.card.is_none());
     cursor(cx, &[(4, 4)]);
     command(cx, show);
     wait_for!(|app: &Workbench, _: &App| standing(app).is_some());

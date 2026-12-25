@@ -477,7 +477,7 @@ export const probes = [
   ['editor', 'COMPOSING', 'smoke/composing.rs',
     'Verified text from input methods at every cursor, in selections, pairs, snippets, overtype mode, separate windows and notebook cells.'],
   ['editor', 'LINKED_EDITING', 'smoke/linked_editing.rs',
-    'Verified tag names that change together while typing, their undo steps, suggestions, input methods, the command and Escape.'],
+    'Verified tag names that change together while typing, their undo steps, suggestions, input methods, the command, Escape and another window.'],
   ['editor', 'PEEK', 'smoke/peek.rs',
     'Verified definitions and references below a line, their list, preview, keys, mouse and size, F12 through several places, the settings, and extensions that show places.'],
   ['editor', 'IMAGES', 'smoke/images.rs',
