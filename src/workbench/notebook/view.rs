@@ -229,6 +229,7 @@ impl Notebook {
                 } else {
                     &cell.language
                 };
+                let bulb = app.language_bulb(self, ix, cx);
                 let section = sections.remove(&ix);
                 let focused = ix == self.selection.focus;
                 let keys = focused.then_some(all_keys);
@@ -332,6 +333,7 @@ impl Notebook {
                     .children(timing::view(cell, &options, cx))
                     .children(left)
                     .child(div().flex_1())
+                    .children(bulb)
                     .child(div().min_w_0().truncate().child(caption.to_owned()))
                     .child(buttons);
                 // A button gives the other keys back to the list.

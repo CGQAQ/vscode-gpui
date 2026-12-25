@@ -49,6 +49,7 @@ fn is_for_one(command: &str) -> bool {
                 | "notebook.fold"
                 | "notebook.unfold"
                 | "notebook.cell.toggleOutputScrolling"
+                | detection::DETECT_CELL
         )
         || matches!(command, "notebook.cell.copyUp" | "notebook.cell.copyDown")
         || changes_place(command)
@@ -1046,14 +1047,9 @@ impl Workbench {
             return;
         };
         let text = cell.editor.read(cx).value().to_string();
-        let known = book.kernel.languages.clone();
-        let usable = |id: &&str| {
-            let runs = known
-                .as_ref()
-                .is_none_or(|known| known.iter().any(|k| k == id));
-            *id == "markdown" || runs
-        };
-        match self.guess_language(&text).filter(usable) {
+        let found = self.guess_language(&text);
+        let Some(book) = self.book() else { return };
+        match found.filter(|id| book.runs_language(id)) {
             Some(id) => self.set_cell_language(id.to_owned(), w, cx),
             None => self.message("warn", "Unable to detect cell language", cx),
         }

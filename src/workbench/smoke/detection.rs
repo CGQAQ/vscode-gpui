@@ -51,6 +51,7 @@ pub(super) async fn exercise(
     root: &Path,
     draw: impl Fn(&mut AsyncApp, &str),
     key: impl Fn(&mut AsyncApp, &'static str),
+    click: impl Fn(&mut AsyncApp, f32, f32),
 ) {
     macro_rules! wait_for {
         ($condition:expr) => {{
@@ -198,7 +199,54 @@ pub(super) async fn exercise(
         assert_eq!(text, "Unable to detect cell language");
         assert_eq!(languages(app), ["python", "javascript"]);
     });
+
+    // A light bulb offers it when the text changes.
+    let add = |cx: &mut AsyncApp, cell: usize, text: &str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let Tab::Notebook(book) = &app.tabs[app.active] else {
+                    panic!("no notebook");
+                };
+                let editor = book.code().nth(cell).unwrap().0.clone();
+                editor.update(cx, |state, cx| {
+                    state.focus(w, cx);
+                    let end = state.value().len();
+                    state.set_selections(vec![(end..end, false)], cx);
+                    state.replace(text.to_owned(), w, cx);
+                });
+            })
+            .unwrap();
+        draw(cx, "");
+    };
+    let bulb = |cx: &mut AsyncApp| {
+        every_menu_probe::place_of("Accept Detected Language: Python", || draw(cx, ""))
+    };
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.notebook_command("notebook.focusTop", w, cx);
+            app.set_cell_language("javascript".into(), w, cx);
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| app.offered_in_cells() == [Some("python"), None]);
+    draw(cx, "cell-language-hint");
+    let at = bulb(cx).unwrap();
+    click(cx, at.x.into(), at.y.into());
+    wait_for!(|app: &Workbench, _: &App| languages(app) == ["python", "javascript"]);
+    assert_eq!(bulb(cx), None);
+    // The kernel doesn't run JSON.
+    add(cx, 1, "\n");
+    pause(cx).await;
+    view.read_with(cx, |app, _| assert_eq!(app.offered_in_cells(), [None; 2]));
+    add(cx, 1, &PYTHON.repeat(3));
+    wait_for!(|app: &Workbench, _: &App| app.offered_in_cells() == [None, Some("python")]);
+    set(
+        cx,
+        "workbench.editor.languageDetectionHints",
+        json!({"notebookEditors": false}),
+    );
+    draw(cx, "");
+    assert_eq!(bulb(cx), None);
     println!(
-        "Verified languages of new files and of files without an ending, the hint for a chosen language, the command, and cells with a kernel for some languages."
+        "Verified languages of new files and of files without an ending, the hint for a chosen language, the command, and cells with a kernel for some languages and a light bulb."
     );
 }

@@ -6,7 +6,7 @@ Many settings only count in a trusted folder in VS Code. Here no setting of a fo
 
 | Code OSS 1.150.0 | Settings | Not on the page | Default | Values | Type | Scope | Limits | Only here | On purpose |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| | 1141 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 85 |
+| | 1141 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 83 |
 
 ## Not on the page
 
@@ -19,7 +19,6 @@ It starts with another value.
 ## Values
 
 VS Code has more values, or other ones.
-
 
 ## Type
 
@@ -59,7 +58,6 @@ VS Code does not register it while it starts.
 - `editor.wrappingIndent` (values): The library that breaks lines knows only `none` and `same`.
 - `workbench.fontAliasing` (values): GPUI draws letters with colored or with grey edges, never without smooth ones.
 - `workbench.browser.userAgent` (default): VS Code writes down the name of its own browser. Here an empty field stands for that of the system’s web view.
-- `workbench.editor.languageDetectionHints` (default, type): Cells of notebooks have no hint for their language yet.
 - `workbench.browser.dataStorage` (values): The other value is for agents.
 - `editor.indentSize`, `editor.fontWeight`, `editor.fontLigatures`, `editor.fontVariations`, `editor.rulers`, `terminal.integrated.fontWeight`, `terminal.integrated.fontWeightBold`, `diffEditor.hideOriginalLineNumbers`, `terminal.integrated.defaultProfile.*` (type): The page offers the usual values, and the file takes all others too.
 - `notebook.editorOptionsCustomizations`, `testing.coverageBarThresholds` (type): VS Code says it with a list of parts or not at all. The value is the same.

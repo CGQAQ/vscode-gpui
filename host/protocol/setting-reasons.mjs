@@ -28,7 +28,6 @@ export const settingReasons = [
   { what: 'values', why: 'The library that breaks lines knows only `none` and `same`.', names: ['editor.wrappingIndent'] },
   { what: 'values', why: 'GPUI draws letters with colored or with grey edges, never without smooth ones.', names: ['workbench.fontAliasing'] },
   { what: 'default', why: 'VS Code writes down the name of its own browser. Here an empty field stands for that of the system’s web view.', names: ['workbench.browser.userAgent'] },
-  { what: 'default type', why: 'Cells of notebooks have no hint for their language yet.', names: ['workbench.editor.languageDetectionHints'] },
   { what: 'values', why: 'The other value is for agents.', names: ['workbench.browser.dataStorage'] },
   { what: 'type', why: 'The page offers the usual values, and the file takes all others too.',
     names: ['editor.indentSize', 'editor.fontWeight', 'editor.fontLigatures', 'editor.fontVariations', 'editor.rulers', 'terminal.integrated.fontWeight', 'terminal.integrated.fontWeightBold',

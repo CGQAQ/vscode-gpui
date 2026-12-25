@@ -1019,7 +1019,7 @@
 "workbench.editor.historyBasedLanguageDetection": {"scope":"window","default":true},
 "workbench.editor.labelFormat": {"scope":"window","default":"default"},
 "workbench.editor.languageDetection": {"scope":"language-overridable","default":true},
-"workbench.editor.languageDetectionHints": {"scope":"window"},
+"workbench.editor.languageDetectionHints": {"scope":"window","default":{"untitledEditors":true,"notebookEditors":true}},
 "workbench.editor.limit.enabled": {"scope":"window","default":false},
 "workbench.editor.limit.excludeDirty": {"scope":"window","default":false},
 "workbench.editor.limit.perEditorGroup": {"scope":"window","default":false},

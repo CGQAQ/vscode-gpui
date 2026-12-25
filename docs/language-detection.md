@@ -10,7 +10,11 @@ If the text of a new file looks like another language than the one you chose, a 
 
 **Detect Language from Content** does the same for any text that has the cursor. Press **⇧⌥D** on macOS or **Shift+Alt+D** elsewhere. It says so if it can't tell the language.
 
-In a notebook, **Notebook: Accept Detected Language for Cell** does this for the selected cell. It has the same shortcut and only picks languages that the kernel can run.
+## In notebooks
+
+A light bulb also appears beside the language of a cell once you have changed its text or its language and the text looks like another one. Click it to accept that language. It only offers Markdown and languages that the kernel can run, so there is none before a notebook has a kernel.
+
+**Notebook: Accept Detected Language for Cell** does the same for the selected cell, with the same shortcut.
 
 ## How it works
 
@@ -25,7 +29,7 @@ Languages of files that you use here count more: the ones you had open in this w
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `workbench.editor.languageDetection` | `true` | Sets the language of new files and of files without an ending |
-| `workbench.editor.languageDetectionHints` | `{"untitledEditors": true}` | Shows the light bulb |
+| `workbench.editor.languageDetectionHints` | `{"untitledEditors": true, "notebookEditors": true}` | Shows the light bulb for new files and for cells of notebooks |
 | `workbench.editor.historyBasedLanguageDetection` | `true` | Prefers languages of files that you use here |
 | `workbench.editor.preferHistoryBasedLanguageDetection` | `false` | Lets these languages decide first |
 
@@ -34,5 +38,3 @@ To keep a language once a new file has it, turn detection off for that language:
 ```json
 "[markdown]": { "workbench.editor.languageDetection": false }
 ```
-
-There is no light bulb in notebooks.

@@ -4473,7 +4473,7 @@ async fn exercise(
         return;
     }
     if std::env::var_os("CODE_GPUI_LANGUAGE_DETECTION_PROBE").is_some() {
-        detection_probe::exercise(&view, cx, &root, draw, key).await;
+        detection_probe::exercise(&view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EDITOR_KIND_PROBE").is_some() {

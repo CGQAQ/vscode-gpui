@@ -9,8 +9,13 @@ use gpui::{
 use source_control::{git_fixture::run, merge};
 use std::{cell::RefCell, collections::HashMap, net::TcpListener, sync::LazyLock};
 
-static ACTIVE: LazyLock<bool> =
-    LazyLock::new(|| std::env::var_os("CODE_GPUI_EVERY_MENU_PROBE").is_some());
+/// The workflows that click buttons by their names.
+static ACTIVE: LazyLock<bool> = LazyLock::new(|| {
+    let probes = ["EVERY_MENU", "LANGUAGE_DETECTION"];
+    probes
+        .iter()
+        .any(|name| std::env::var_os(format!("CODE_GPUI_{name}_PROBE")).is_some())
+});
 
 thread_local! {
     /// Where the buttons were drawn, by their names. The first one counts.
@@ -32,6 +37,13 @@ pub(in crate::workbench) fn marked(button: Stateful<Div>, name: &str) -> Statefu
         |_, (), _, _| {},
     );
     button.child(note.absolute().top_0().left_0().size_full())
+}
+
+/// Where the button with this name is in the next frame.
+pub(super) fn place_of(name: &str, draw: impl FnOnce()) -> Option<Point<Pixels>> {
+    BUTTONS.with_borrow_mut(HashMap::clear);
+    draw();
+    BUTTONS.with_borrow(|all| all.get(name).copied())
 }
 
 /// The app asks before it forwards the port of this workflow.

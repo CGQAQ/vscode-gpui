@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.735.0
+
+A light bulb appears beside the language of a notebook cell when its text looks like another language. Click it to accept that language. It offers Markdown and what the kernel can run, and only after you have changed the cell.
+
+`workbench.editor.languageDetectionHints` turns it off with `"notebookEditors": false`.
+
 ## 0.734.0
 
 Each window shows what language extensions say about its own editor, such as a language server that still starts. The entries, their commands and the pinned ones work in every window, whether you use it or not.

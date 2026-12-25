@@ -15,6 +15,7 @@ mod folding;
 mod interactive;
 mod kept;
 mod keys;
+pub(super) mod languages;
 mod layout;
 mod links;
 mod look;

@@ -10,10 +10,10 @@ pub(super) const KEY: &str = "alt-shift-d";
 const ENABLED: &str = "workbench.editor.languageDetection";
 const HISTORY: &str = "workbench.editor.historyBasedLanguageDetection";
 const PREFER_HISTORY: &str = "workbench.editor.preferHistoryBasedLanguageDetection";
-const HINTS: &str = "workbench.editor.languageDetectionHints";
+pub(super) const HINTS: &str = "workbench.editor.languageDetectionHints";
 const PLAIN: &str = "plaintext";
 /// The time without a change before the text is looked at.
-const PAUSE: Duration = Duration::from_millis(600);
+pub(super) const PAUSE: Duration = Duration::from_millis(600);
 
 /// A state of a text: its editor, its version and its language.
 type Seen = (u64, u64, String);
@@ -26,6 +26,7 @@ pub(super) struct Detection {
     task: Option<Task<()>>,
     /// The text of an editor looks like another language than the chosen one.
     hint: Option<(u64, &'static str)>,
+    pub(super) cells: notebook::languages::Looks,
 }
 
 /// What to do with a language that was found.
@@ -86,6 +87,7 @@ impl Workbench {
 
     /// Call this while drawing: texts change in many places.
     pub(super) fn sync_detection(&mut self, cx: &mut Context<Self>) {
+        self.sync_cell_languages(cx);
         let doc = self.tabs.get(self.active).and_then(Tab::doc);
         let Some(doc) = doc else {
             self.detection.seen = None;
@@ -233,20 +235,28 @@ pub(super) fn preferences() -> impl Iterator<Item = host::Preference> {
         ),
         host::Preference {
             kind: "object".into(),
-            default: json!({"untitledEditors": true}),
+            default: json!({"untitledEditors": true, "notebookEditors": true}),
             collection: Some(Box::new(host::PreferenceCollection {
-                fields: vec![row(
-                    "untitledEditors",
-                    "New Files",
-                    "Show it for files that are not saved yet",
-                    true,
-                )],
+                fields: vec![
+                    row(
+                        "untitledEditors",
+                        "New Files",
+                        "Show it for files that are not saved yet",
+                        true,
+                    ),
+                    row(
+                        "notebookEditors",
+                        "Notebooks",
+                        "Show it for cells of notebooks",
+                        true,
+                    ),
+                ],
                 ..Default::default()
             })),
             ..row(
                 HINTS,
                 "Workbench · Editor: Language Detection Hints",
-                "Show a light bulb in the status bar if a text looks like another language than the one you chose.",
+                "Show a light bulb if a text looks like another language than the one you chose, in the status bar or beside the language of a cell.",
                 true,
             )
         },
