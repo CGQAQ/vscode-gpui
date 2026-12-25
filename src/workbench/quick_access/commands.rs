@@ -217,7 +217,7 @@ impl Workbench {
             || (gallery::releases::handles(id)
                 && !(self.current_extension())
                     .is_some_and(|extension| self.release_available(id, &extension)))
-            || matches!(id, new_file::CREATE | new_file::MARKDOWN)
+            || id == new_file::CREATE
             || accounts::handles(id)
             || !updates::offers(id, cx)
             || (id == sites::TOOLS && !cfg!(windows))
@@ -262,7 +262,7 @@ impl Workbench {
             || paste_choices::handles(id)
             || (matches!(id, detection::DETECT | syntax::AGAIN)
                 && tab.and_then(Tab::text).is_none())
-            || window_focus::hidden(id)
+            || self.hides_window_command(id)
             || (id == parts::banner::SHOW && !self.banner_shown())
             || matches!(id, projects::from_editor::OPEN | windows::TOGGLE_QUESTION)
             || id.starts_with("views.moveView")

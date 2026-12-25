@@ -2339,6 +2339,12 @@ impl Workbench {
         if let Picker::Browser(menu) = picker {
             picker_view = picker_view.child(self.pages_header(menu, cx));
         }
+        // There is nothing to type here, but the field has the keyboard.
+        let typed = !matches!(picker, Picker::Signs(_));
+        if !typed {
+            let title = div().pb(px(6.)).text_center();
+            picker_view = picker_view.child(title.child(translated(picker.prompt().to_owned())));
+        }
         let paths = match picker {
             Picker::Path(dialog) => Some(dialog),
             _ => None,
@@ -2386,6 +2392,7 @@ impl Workbench {
         picker_view = picker_view.child(
             row()
                 .gap(px(3.))
+                .when(!typed, |s| s.h(px(0.)).overflow_hidden())
                 .child(field)
                 .children(self.quick_field_buttons(picker, host::ButtonPlace::Inline, cx)),
         );
@@ -2578,7 +2585,7 @@ impl Workbench {
             };
             picker_view = picker_view.child(div().p(px(7.)).child(message));
         }
-        if let Some(checked) = picker.checked() {
+        if let Some(checked) = picker.checked().filter(|_| typed) {
             picker_view =
                 picker_view.child(
                     row()

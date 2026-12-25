@@ -100,7 +100,7 @@ test('the settings of the user have configurations for every folder', async t =>
     user: { launch: { configurations: [config('Mine')] } },
   });
   action('launch', { recent: { name: 'Mine', folder: 'user' } });
-  assert.deepEqual((await until('launch')).launch, { name: 'Mine', folder: 'user' });
+  assert.deepEqual((await until('launch')).launch, { name: 'Mine', folder: 'user', type: 'threaded' });
   action('start');
   const picker = await h.next('pick');
   assert.deepEqual(picker.items.map(item => item.label), ['Here', 'Mine']);
@@ -122,7 +122,7 @@ test('the providers of a new type follow when another one changes the type', asy
 test('the last choice is offered first, and the shown one starts without a question', async t => {
   const { h, folder, action, until, isRunning, file } = await setup(t, { configurations: [config('One'), config('Two'), config('Three')] });
   action('launch', { recent: { name: 'Two', folder } });
-  assert.deepEqual((await until('launch')).launch, { name: 'Two', folder });
+  assert.deepEqual((await until('launch')).launch, { name: 'Two', folder, type: 'threaded' });
   action('start', { browses: true, query: 't' });
   const picker = await h.next('pick');
   assert.equal(picker.initialValue, 't');

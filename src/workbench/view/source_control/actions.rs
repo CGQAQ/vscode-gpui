@@ -1,5 +1,6 @@
 use super::*;
 use menus::{Choice, ScmCommand, ScmTarget};
+use toolbars::rows;
 
 impl Workbench {
     pub(super) fn scm_row_actions(
@@ -34,6 +35,14 @@ impl Workbench {
             ScmTarget::INLINE if target.group.is_none() => "scm-repository",
             _ => "scm-action",
         };
+        let bar = match (target.group, target.resource, folder) {
+            (None, ..) if title => toolbars::CHANGES,
+            (None, ..) => rows::REPOSITORY,
+            (_, _, Some(_)) => rows::FOLDER,
+            (_, Some(_), _) => rows::RESOURCE,
+            _ => rows::GROUP,
+        };
+        let bar = self.row_bar(bar, cx);
         let colors = theme::palette(cx);
         row = row.group("scm-actions");
         if let Some((label, action)) = comparison {
@@ -51,15 +60,12 @@ impl Workbench {
         }
         let mut visible = 0;
         for (index, item) in actions.iter().enumerate() {
-            if visible == 2 || item.group != primary {
+            if title && visible == 2 || item.group != primary {
                 continue;
             }
             let shown_as = item.shown(self.alt_held(), 1);
-            let Some(svg) = shown_as
-                .icon
-                .and_then(icons::codicon)
-                .filter(|_| item.id.is_some())
-            else {
+            let svg = shown_as.icon.and_then(icons::codicon);
+            let (Some(svg), Some(own)) = (svg, &item.id) else {
                 continue;
             };
             let commands = Choice::new(item, 1, |id| ScmCommand {
@@ -68,7 +74,6 @@ impl Workbench {
                 id: id.into(),
             });
             let enabled = commands.enabled(self.alt_held());
-            visible += 1;
             let button = tool_button((name, index), item.hint(1, None), cx)
                 .size(px(18.))
                 .child(icon(
@@ -87,18 +92,29 @@ impl Workbench {
                         app.run_scm_menu(command, w, cx);
                     }
                 }));
-            row = row.child(match enabled {
-                true => self.in_row(format!("{name}-{index}"), button, cx),
-                false => button,
-            });
+            let command = ScmCommand {
+                target,
+                folder: folder.map(Path::to_owned),
+                id: own.clone(),
+            };
+            let run = enabled.then(|| Box::new(command) as Box<dyn gpui::Action>);
+            let called = (own.as_str(), item.title.clone());
+            let button = self.on_row(&bar, format!("{name}-{index}"), called, run, button, cx);
+            visible += usize::from(button.is_some());
+            row = row.children(button);
         }
-        if title && visible < actions.len() {
+        if !title {
+            let place = ("scm-actions", shown);
+            return row.children(self.hidden_in_row(&bar, place, |_, _, _| {}, cx));
+        }
+        if visible < actions.len() {
             let button = tool_button("scm-more", "More Actions", cx)
                 .size(px(18.))
                 .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
                 .on_click(cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
-                    app.open_menu("scm", app.scm_menu(target), w, cx);
+                    let menu = bar.above().then(app.scm_menu(target));
+                    app.open_menu("scm", menu, w, cx);
                 }));
             row = row.child(self.in_row("more", button, cx));
         }

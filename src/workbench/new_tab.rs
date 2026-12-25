@@ -1,6 +1,9 @@
 //! The button after the last tab. It offers an empty file, a Markdown document
 //! and a page of the browser. What was picked last comes first.
-use super::*;
+use super::{
+    menus::items::{Runs, TABLE},
+    *,
+};
 use anyhow::Result;
 use std::fs;
 
@@ -10,11 +13,14 @@ pub(super) const MARKDOWN: &str = "workbench.action.files.newMarkdownDocumentFro
 pub(super) const PAGE: &str = "workbench.action.browser.open.fromNewTabButton";
 const FILE: &str = "new-tab.json";
 
-const KINDS: [(&str, &str); 3] = [
-    (TEXT, "New Untitled Text File"),
-    (MARKDOWN, "New Markdown Document"),
-    (PAGE, "New Integrated Browser"),
-];
+/// The entries of the button, with their titles.
+fn kinds() -> impl Iterator<Item = (&'static str, &'static str)> {
+    let entries = TABLE.get("EditorTabsBarAddTab").into_iter().flatten();
+    entries.filter_map(|entry| match entry.runs {
+        Runs::Command(id) => Some((id, entry.title)),
+        Runs::Menu(_) => None,
+    })
+}
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
@@ -31,11 +37,11 @@ impl NewTabAction {
 }
 
 pub(super) fn handles(id: &str) -> bool {
-    KINDS.iter().any(|(kind, _)| *kind == id)
+    matches!(id, TEXT | MARKDOWN | PAGE)
 }
 
-fn sorted(last: Option<&str>) -> [(&'static str, &'static str); 3] {
-    let mut kinds = KINDS;
+fn sorted(last: Option<&str>) -> Vec<(&'static str, &'static str)> {
+    let mut kinds: Vec<_> = kinds().collect();
     kinds.sort_by_key(|(id, _)| Some(*id) != last);
     kinds
 }
@@ -136,7 +142,7 @@ mod tests {
 
     #[test]
     fn what_was_picked_last_comes_first() -> Result<()> {
-        let ids = |last| sorted(last).map(|(id, _)| id);
+        let ids = |last| -> Vec<_> { sorted(last).into_iter().map(|(id, _)| id).collect() };
         assert_eq!(ids(None), [TEXT, MARKDOWN, PAGE]);
         assert_eq!(ids(Some(PAGE)), [PAGE, TEXT, MARKDOWN]);
         assert_eq!(ids(Some("other")), [TEXT, MARKDOWN, PAGE]);

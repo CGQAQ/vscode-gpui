@@ -32,6 +32,7 @@ pub(in crate::workbench) struct State {
     pub any_running: bool,
     pub kernel: bool,
     pub interruptible: bool,
+    pub variables: bool,
     pub input_hidden: bool,
     pub output_hidden: bool,
     pub lines: Option<bool>,
@@ -58,6 +59,8 @@ pub(in crate::workbench) struct State {
     pub cursors_state: u8,
     /// The setting that lets Up and Down leave a cell.
     pub leaves_cell: bool,
+    /// Whether an arrow key led to this cell from the text of another one.
+    pub walked: bool,
     /// Whether there is a box below the cells, whether that is the last cell
     /// of a REPL, and whether it has the keyboard.
     pub interactive: bool,
@@ -83,6 +86,10 @@ impl State {
         }
         if key == "isCompositeNotebook" {
             let yes = state.is_some_and(|s| s.interactive);
+            return Some(if yes { "true" } else { "false" });
+        }
+        if key == "kernelHasVariableProvider" {
+            let yes = state.is_some_and(|s| s.variables);
             return Some(if yes { "true" } else { "false" });
         }
         let cursors = state.map_or(0, |s| s.cursors_state);
@@ -134,6 +141,7 @@ impl State {
                 return Some(edges(s.text, s.line_start, s.line_end, ["start", "end"]));
             }
             "notebookLastCellFailed" => s.failed,
+            "notebookCursorNavigationMode" => s.walked,
             "notebookUseConsolidatedOutputButton" => s.one_button,
             "notebookEditorFocused" => s.list || s.text || s.in_box || s.in_output,
             "notebookOutputFocused" => s.in_output,
@@ -193,7 +201,7 @@ impl Workbench {
             .notebook(book.path.as_deref(), &book.view_type);
         let running = book.cells.iter().any(|cell| cell.running);
         let mut state = State {
-            list: book.list.as_ref().is_some_and(|list| list.is_focused(w)),
+            list: book.has_list_keys(w),
             in_output: book.in_outputs(w, cx),
             finding: book.finds(),
             in_box: book.in_find_box(w, cx),
@@ -203,6 +211,7 @@ impl Workbench {
             any_running: running || book.kernel.busy,
             kernel: book.kernel.selected,
             interruptible: book.kernel.interruptible,
+            variables: book.kernel.variables,
             // Then the arrows stay in the text, so that it can be read.
             leaves_cell: options.leaves_cell && !self.reader_optimized(),
             reader: self.reader_optimized(),
@@ -232,6 +241,7 @@ impl Workbench {
             return Some(state);
         }
         state.cell = true;
+        state.walked = book.selection.walked;
         state.markup = cell.markup;
         state.editing = cell.look.editing;
         state.running = cell.running;

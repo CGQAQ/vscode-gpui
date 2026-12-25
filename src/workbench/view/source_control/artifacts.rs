@@ -171,6 +171,11 @@ impl Workbench {
                 Some(self.artifact_spot(root, group, item, checked_out, look))
             }
         });
+        let own_bar = match &part {
+            Part::Group(_) => toolbars::rows::ARTIFACTS,
+            _ => toolbars::rows::ARTIFACT,
+        };
+        let own_bar = self.row_bar(own_bar, cx);
         let hidden = move |s: Stateful<Div>| {
             s.when(!shown, |s| {
                 s.invisible().group_hover("artifact", |s| s.visible())
@@ -254,14 +259,27 @@ impl Workbench {
                             app.artifact_command(command, w, cx);
                         }
                     }));
-                s.child(hidden(match enabled {
-                    true => self.in_row("button", button, cx),
-                    false => button,
-                }))
+                let name = if command.is_empty() { title } else { command };
+                let run = Box::new(Cmd(command)) as Box<dyn gpui::Action>;
+                let run = enabled.then_some(run);
+                let button = self.on_row(&own_bar, "button", (name, title), run, button, cx);
+                if command.is_empty() {
+                    own_bar.opens(self.stash_menu(cx));
+                }
+                s.children(button.map(hidden))
             })
             .when_some(spot.as_ref(), |s, spot| {
-                s.children(self.spot_buttons(spot, "artifact", shown, cx))
-            });
+                s.children(self.spot_buttons_on(Some(&own_bar), spot, ("artifact", shown), cx))
+            })
+            .children(self.hidden_in_row(
+                &own_bar,
+                ("artifact", shown),
+                {
+                    let part = part.clone();
+                    move |app, w, cx| app.choose_artifact(id, part.clone(), w, cx)
+                },
+                cx,
+            ));
         let row = bar
             .close(row, cx)
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {

@@ -392,6 +392,7 @@ impl Workbench {
                         let caret = if down { Caret::First } else { Caret::Last };
                         book.enter_text(index, caret, w, cx);
                     }
+                    book.selection.walked = true;
                 }
             }
             "notebook.focusTop" => book.show_in_list(0),

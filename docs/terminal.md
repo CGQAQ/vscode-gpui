@@ -20,7 +20,7 @@ A bar marks the command you went to. Shells with [shell integration](#shells-tha
 These signs need a shell with [shell integration](#shells-that-tell-about-their-commands).
 
 - A dot is beside each command: blue if it went well, a red cross if it failed. The open circle belongs to the prompt or to a command that still runs. Rest the mouse on a sign to see when the command ran, how long it took and its exit code.
-- Click the sign to run the command again, or to copy the command, its output, or both. A program can invent a command line in its output. So Code GPUI asks before it runs one again that the shell didn't sign. A right click also lets you hide the signs.
+- Click the sign to run the command again, or to copy the command, its output, or both. A program can invent a command line in its output. So Code GPUI asks before it runs one again that the shell didn't sign. A right click has **Toggle Visibility** for a list where you turn off the signs beside the text or those at the scroll bar.
 - Marks at the scroll bar show the same for all lines of the terminal. Those of failed commands are at its right side.
 - A bar is beside the command under the mouse and all it printed.
 - While you read long output, its command stays at the top. Click it to go there. **Toggle Sticky Scroll** or a right click turns this off. With `clear` and with programs that use the whole screen it is never there.

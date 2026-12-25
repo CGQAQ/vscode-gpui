@@ -97,7 +97,7 @@ export function launchChoices({ workspace, configuration, contributions, extensi
     if (target) recent = target;
     const options = visible(fromFiles(workspace.folders));
     const option = options.find(item => isSame(item, recent)) ?? options[0];
-    return option && { ...targetOf(option), scope: scopeLabel(option.folder, option.isUser) || undefined };
+    return option && { ...targetOf(option), type: option.config?.type, scope: scopeLabel(option.folder, option.isUser) || undefined };
   }
 
   /** Debuggers that find configurations by themselves. */

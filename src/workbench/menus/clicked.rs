@@ -34,6 +34,16 @@ impl Workbench {
         }
     }
 
+    /// The same for an editor of this window. A merge is a document that has
+    /// more than its text on the screen.
+    pub(super) fn shown_kind(&self, tab: Option<&Tab>, cx: &App) -> &'static str {
+        let merge = tab.and_then(|tab| self.merge_for(tab.doc()?));
+        match merge.and_then(|merge| merge.addresses()) {
+            Some(_) => "mergeEditor",
+            None => Self::kind_of(tab, cx),
+        }
+    }
+
     fn scheme_of(&self, ix: usize) -> Cow<'static, str> {
         let tab = &self.tabs[ix];
         let untitled = |ix: usize| self.tabs[ix].doc().is_some_and(|doc| doc.path.is_none());
@@ -74,7 +84,9 @@ impl Workbench {
         let slot = strip.iter().position(|other| *other == outer);
         let path = tab.path();
         let title = path.unwrap_or(Path::new(tab.title()));
-        let kind = Self::kind_of(Some(&self.tabs[outer]), cx).replace("_dot_", ".");
+        let kind = self
+            .shown_kind(Some(&self.tabs[outer]), cx)
+            .replace("_dot_", ".");
         let down = "workbench.editor.openSideBySideDirection";
         let writes = matches!(tab, Tab::Virtual(doc) if doc.writable);
         let mut facts: Vec<Fact> = vec![

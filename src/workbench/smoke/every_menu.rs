@@ -430,6 +430,8 @@ pub(super) async fn exercise(
     assert_eq!(button!("editor/title")[1], "file:notes.txt");
     command!("git.viewChanges");
     wait_for!(|app: &Workbench, _: &App| app.active_multi_diff().is_some());
+    let said = button!("editor/title");
+    assert!(said[1].as_str().unwrap().starts_with("multi"), "{said}");
     let said = button!("multiDiffEditor/content");
     draw(cx, "every-menu-changes");
     assert_eq!(said.as_array().unwrap().len(), 2);
@@ -448,6 +450,7 @@ pub(super) async fn exercise(
     let said = button!("mergeEditor/result/title");
     draw(cx, "every-menu-merge");
     assert_eq!(said, json!(["mergeEditor/result/title"]));
+    assert_eq!(button!("editor/title")[1], "file:both.md");
 
     // A suggestion in the text.
     set!("editor.inlineSuggest.showToolbar", "always");

@@ -145,8 +145,13 @@ pub(super) async fn exercise(
     press(cx, &["down", "down"]);
     assert_eq!(typing(cx), None);
     assert_eq!(sketch(cx)[3], "> md ## Details");
-    press(cx, &["up", "enter", "up"]);
-    assert_eq!(typing(cx).as_deref(), Some("beta|\nmore"));
+    // A formatted text on the way doesn't stop the arrow keys.
+    press(cx, &["down"]);
+    assert_eq!(typing(cx).as_deref(), Some("|gamma"));
+    press(cx, &["up"]);
+    assert_eq!(typing(cx), None);
+    press(cx, &["up"]);
+    assert_eq!(typing(cx).as_deref(), Some("beta\n|more"));
     press(cx, &["up"]);
     assert_eq!(typing(cx).as_deref(), Some("|beta\nmore"));
     let changed = |cx: &mut AsyncApp| view.read_with(cx, |app, _| book(app).dirty);

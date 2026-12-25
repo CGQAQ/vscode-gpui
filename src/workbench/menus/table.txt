@@ -52,6 +52,14 @@ peek@6 | editor.action.referenceSearch.trigger | Peek References | editorHasRefe
 
 ## EditorTitle
 navigation@-10 | workbench.action.localHistory.restoreViaEditor | Restore Contents | resourceScheme == 'vscode-local-history'
+navigation@-10 | _notebook.selectKernel | Select Notebook Kernel | !config.notebook.globalToolbar && activeEditor == 'workbench.editor.notebook'
+navigation@-1 | notebook.execute | Run All | !config.notebook.globalToolbar && activeEditor == 'workbench.editor.notebook' && (!notebookHasSomethingRunning || !notebookInterruptibleKernel)
+navigation@-1 | notebook.cancelExecution | Stop Execution | notebookHasSomethingRunning && !config.notebook.globalToolbar && !notebookInterruptibleKernel && activeEditor == 'workbench.editor.notebook'
+navigation@-1 | notebook.interruptExecution | Interrupt | notebookHasSomethingRunning && notebookInterruptibleKernel && !config.notebook.globalToolbar && activeEditor == 'workbench.editor.notebook'
+navigation@0 | notebook.revealRunningCell | Go to Running Cell | notebookHasRunningCell && !config.notebook.globalToolbar && activeEditor == 'workbench.editor.notebook'
+navigation@0 | notebook.revealLastFailedCell | Go to Most Recently Failed Cell | notebookLastCellFailed && !config.notebook.globalToolbar && !notebookHasRunningCell && activeEditor == 'workbench.editor.notebook'
+navigation@0 | notebook.clearAllCellsOutputs | Clear All Outputs | !config.notebook.globalToolbar && activeEditor == 'workbench.editor.notebook' | can notebookHasOutputs
+navigation@-1 | notebook.openVariablesView | Variables | kernelHasVariableProvider && notebookVariableViewEnabled && !config.notebook.globalToolbar && !jupyter.kernel.isjupyter
 navigation@0 | notebook.diff.openFile | Open File | activeEditor == 'workbench.editor.notebookMultiTextDiffEditor' || activeEditor == 'workbench.editor.notebookTextDiffEditor'
 navigation@0 | workbench.action.openGlobalKeybindingsFile | Open Keyboard Shortcuts (JSON) | inKeybindings
 navigation@0 | notebook.diff.switchToText | Open Text Diff Editor | activeEditor == 'workbench.editor.notebookMultiTextDiffEditor' || activeEditor == 'workbench.editor.notebookTextDiffEditor'
@@ -207,6 +215,11 @@ navigation@1 | multiDiffEditor.toggleFileList | Toggle Files | can multiDiffEdit
 1_config@10 | workbench.action.editorActionsDefault | Tab Bar | config.workbench.editor.showTabs != 'none' | on config.workbench.editor.editorActionsLocation == 'default'
 1_config@20 | workbench.action.editorActionsTitleBar | Title Bar | on config.workbench.editor.editorActionsLocation == 'titleBar' || config.workbench.editor.editorActionsLocation == 'default' && config.workbench.editor.showTabs == 'none'
 1_config@30 | workbench.action.hideEditorActions | Hidden | on config.workbench.editor.editorActionsLocation == 'hidden'
+
+## EditorTabsBarAddTab
+navigation@1 | workbench.action.files.newUntitledFileFromNewTabButton | New Untitled Text File | config.workbench.editor.newTabButton
+navigation@2 | workbench.action.files.newMarkdownDocumentFromNewTabButton | New Markdown Document | config.workbench.editor.newTabButton
+navigation@4 | workbench.action.browser.open.fromNewTabButton | New Integrated Browser | config.workbench.editor.newTabButton
 
 ## EmptyEditorGroupContext
 1_file@10 | workbench.action.files.newUntitledFile | New Text File

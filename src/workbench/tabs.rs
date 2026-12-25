@@ -144,9 +144,11 @@ impl Workbench {
     /// type also names its editor.
     fn tab_item(&self, ix: usize) -> Value {
         let mut item = self.tabs[ix].tab_snapshot();
-        let merge = self.tabs[ix].doc().and_then(|doc| self.merge_for(doc));
-        if let Some(texts) = merge.and_then(|merge| merge.addresses()) {
+        let doc = self.tabs[ix].doc();
+        let merge = doc.and_then(|doc| Some((doc, self.merge_for(doc)?.addresses()?)));
+        if let Some((doc, texts)) = merge {
             item["merge"] = json!(texts);
+            item["languageId"] = doc.language().into();
         }
         if self.tabs[ix].pages().is_some() {
             item["dirty"] = self.has_own_changes(ix).into();

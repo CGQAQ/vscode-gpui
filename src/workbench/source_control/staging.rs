@@ -29,6 +29,15 @@ impl Act {
         }
     }
 
+    /// The command that extensions and settings know.
+    pub fn command(self) -> &'static str {
+        match self {
+            Self::Stage => "git.stage",
+            Self::Unstage => "git.unstage",
+            Self::Discard => "git.clean",
+        }
+    }
+
     pub fn row_command(self) -> &'static str {
         match self {
             Self::Stage => ROW_STAGE,

@@ -440,6 +440,9 @@ pub struct Place {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Launch {
     pub name: String,
+    /// The debugger. Several programs together have none.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// The folder of its launch.json, or `user` for the settings of the user.
     /// Without it, it is in the file of the workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -273,7 +273,9 @@ Right-click a button in the header of a view, above the editors, in the debug to
 
 Hidden buttons are at the top of the **…** menu beside the others. If there was no such menu, one appears. Buttons above the editors leave their room to others that had none.
 
-**Reset Menu** brings back all buttons of one place, and **View: Reset All Menus** those of every place. The choice belongs to your profile, so all its windows follow at once.
+The buttons on the rows of Source Control and of its graph can hide too. Three dots then appear on the row, with what is hidden. In the results of a search, a hidden button is gone until **Reset Menu**, and one of them always stays.
+
+**Reset Menu** brings back all buttons of one place, except on the rows of Source Control, and **View: Reset All Menus** those of every place. The choice belongs to your profile, so all its windows follow at once.
 
 **Configure Keybinding** in the same menu shows the shortcuts of the command, where you can [change them](shortcuts.md#change-a-shortcut).
 

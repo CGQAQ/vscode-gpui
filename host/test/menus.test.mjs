@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { project, launch } from './helpers.mjs';
@@ -153,6 +154,56 @@ test('the Open Editors list has a menu of its own', async t => {
   assert.deepEqual(await h.message(), { uri: path, group: 1, slot: 1, active: p.path });
   h.command('menus.action');
   assert.deepEqual(await h.message(), ['palette', 'exa']);
+  await h.stop();
+});
+
+test('the changes of many files and a merge have buttons and keys of their own', async t => {
+  const p = project(t), dir = join(p.root, 'lists');
+  mkdirSync(dir);
+  const list = 'activeEditor == multiDiffEditor && inMultiDiffEditor && resourceScheme == mem';
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({
+    publisher: 'gpui', name: 'lists', version: '1.0.0', engines: { vscode: '^1.100.0' }, main: './main.cjs', activationEvents: ['*'],
+    contributes: {
+      commands: ['list', 'side', 'merge'].map(id => ({ command: 'lists.' + id, title: id })),
+      menus: { 'editor/title': [
+        { command: 'lists.list', when: list + ' && !editorFocus', group: 'navigation' },
+        { command: 'lists.side', when: 'isInDiffRightEditor', group: 'navigation' },
+        { command: 'lists.merge', when: 'activeEditor == mergeEditor && resourceExtname == .txt && resourceLangId == plaintext', group: 'navigation' },
+      ] },
+      keybindings: [
+        { command: 'lists.list', key: 'ctrl+alt+l', when: list + ' && isInDiffEditor && editorTextFocus' },
+        { command: 'lists.merge', key: 'ctrl+alt+m', when: 'activeEditor == mergeEditor && editorTextFocus' },
+      ],
+    },
+  }));
+  writeFileSync(join(dir, 'main.cjs'), `const { commands, window } = require('vscode');
+    exports.activate = () => { for (const id of ['list', 'side', 'merge'])
+      commands.registerCommand('lists.' + id, uri => window.showInformationMessage(JSON.stringify([id, uri.toString(true)]))); };`);
+  const h = await launch(t, p, dir), address = 'code-gpui-changes:4';
+  const menus = async fits => {
+    for (;;) { const found = await h.next('menus'); if (fits(found)) return found; }
+  };
+  // The window answers for the kind of the editor.
+  const key = (found, command) => found.bindings.find(binding => binding.id === command)?.open?.[0][0] ?? 0;
+  const tab = { groupId: 1, editorIndex: 0, title: 'One' };
+  h.send({ type: 'multiDiffList', version: 7, files: [] });
+  h.send({ type: 'tabs', active: 0, tabs: [{ ...tab, id: 'changes:4', kind: 'changes', address, source: 'mem:/list', listVersion: 7 }] });
+  const shown = await menus(({ title }) => title.length);
+  assert.deepEqual([shown.diffUri, shown.path], [address, undefined]);
+  assert.deepEqual(shown.title.map(item => item.id), ['lists.list']);
+  // The key works in the texts, on each side.
+  assert.equal(key(shown, 'lists.list'), 0xf000f);
+  h.send({ type: 'editorTitleCommand', command: 'lists.list', resourceUri: address, groupId: 1, mask: 1 });
+  assert.deepEqual(await h.message(), ['list', 'mem:/list']);
+
+  const side = 'code-gpui-merge:1', result = pathToFileURL(join(p.root, 'both.txt')).href;
+  h.send({ type: 'tabs', active: 0, tabs: [{ ...tab, id: 'doc', kind: 'text', languageId: 'plaintext', merge: [side, side, side, result] }] });
+  const merged = await menus(({ title }) => title[0]?.id === 'lists.merge');
+  assert.deepEqual([merged.path, merged.diffUri], [undefined, undefined]);
+  h.send({ type: 'editorTitleCommand', command: 'lists.merge', groupId: 1, mask: 1 });
+  assert.deepEqual(await h.message(), ['merge', result]);
+  assert.notEqual(key(merged, 'lists.merge'), 0);
+  assert.equal(key(merged, 'lists.list'), 0);
   await h.stop();
 });
 

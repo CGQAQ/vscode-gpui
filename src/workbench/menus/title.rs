@@ -148,7 +148,8 @@ impl Workbench {
         if mask == 0
             || (self.active_path().is_none()
                 && self.menu_uri().is_none()
-                && self.menu_panel().is_none())
+                && self.menu_panel().is_none()
+                && self.active_merge().is_none())
         {
             return Sections::default();
         }

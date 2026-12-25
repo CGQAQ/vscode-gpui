@@ -255,6 +255,28 @@ impl Workbench {
         }
     }
 
+    /// Whether the list with the keyboard is at its first or last row, and
+    /// whether its arrows leave the selection where it is.
+    pub(super) fn list_state(&self, w: &Window) -> (&'static str, bool) {
+        let list = self.focused_list(w);
+        let scroll = list.and_then(|list| self.scroll_of(list)).cloned();
+        let place = match scroll.or_else(|| self.page_list(w)).as_ref().map(ends) {
+            Some((true, true)) => "both",
+            Some((true, false)) => "top",
+            Some((false, true)) => "bottom",
+            _ => "none",
+        };
+        let walks = matches!(
+            list,
+            Some(List::Search | List::Problems | List::Comments | List::Refactor)
+        );
+        let cells = match self.tabs.get(self.active) {
+            Some(Tab::Notebook(book)) => book.has_list_keys(w),
+            _ => false,
+        };
+        (place, walks || cells || self.terminals.has_list_keys(w))
+    }
+
     pub(super) fn list_focused(&self, w: &Window) -> bool {
         self.focused_list(w).is_some()
     }

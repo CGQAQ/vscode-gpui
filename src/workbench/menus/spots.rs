@@ -205,17 +205,39 @@ impl Workbench {
         shown: bool,
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
+        self.spot_buttons_on(None, spot, (group, shown), cx)
+    }
+
+    /// The same between buttons that somebody can hide.
+    pub(in crate::workbench) fn spot_buttons_on(
+        &self,
+        bar: Option<&toolbars::Bar>,
+        spot: &MenuSpot,
+        (group, shown): (&'static str, bool),
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
         let (entries, _) = split(spot.place, self.spot_entries(spot));
         let shown = shown || self.parts.links.bars.row().is_some();
         let held = self.alt_held();
-        let buttons = entries.into_iter().enumerate().map(|(index, item)| {
+        let buttons = entries.into_iter().enumerate();
+        let buttons = buttons.filter_map(|(index, item)| {
             let button = self.spot_button((spot.place, index), spot, item, cx);
             let button = button.when(!shown, |s| {
                 s.invisible().group_hover(group, |s| s.visible())
             });
-            match Choice::new(item, 1, |_| ()).enabled(held) {
-                true => self.in_row(format!("{}-{index}", spot.place), button, cx),
-                false => button,
+            let id = format!("{}-{index}", spot.place);
+            let enabled = Choice::new(item, 1, |_| ()).enabled(held);
+            match (bar, &item.id) {
+                (Some(bar), Some(name)) => {
+                    let command = SpotCommand {
+                        spot: spot.clone(),
+                        id: name.clone(),
+                    };
+                    let run = enabled.then(|| Box::new(command) as Box<dyn gpui::Action>);
+                    self.on_row(bar, id, (name, item.title.clone()), run, button, cx)
+                }
+                _ if enabled => Some(self.in_row(id, button, cx)),
+                _ => Some(button),
             }
         });
         buttons.collect()

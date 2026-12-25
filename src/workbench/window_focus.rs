@@ -9,12 +9,14 @@ pub(super) fn handles(id: &str) -> bool {
     matches!(id, FOCUS | MAIN | BLUR)
 }
 
-/// The palette is part of the main window, so nothing leads there.
-pub(super) fn hidden(id: &str) -> bool {
-    matches!(id, MAIN | BLUR)
-}
-
 impl Workbench {
+    /// Nothing leads to the main window from there, and nobody can use a list
+    /// to leave it.
+    pub(super) fn hides_window_command(&self, id: &str) -> bool {
+        let inside = || self.contributions.palette_keys.value("isAuxiliaryWindow");
+        id == BLUR || id == MAIN && inside().as_deref() != Some("true")
+    }
+
     pub(super) fn focus_window(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         match id {
             BLUR => w.focus(&self.focus, cx),

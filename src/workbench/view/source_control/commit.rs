@@ -10,6 +10,8 @@ use crate::workbench::source_control::{
     syncing::Next,
 };
 
+use toolbars::{Bar, rows};
+
 const DISCARD: char = '\u{eae2}';
 const CLOUD_UPLOAD: char = '\u{eac3}';
 const LOCK: char = '\u{ea75}';
@@ -278,8 +280,8 @@ impl Workbench {
     pub(super) fn act_buttons(
         &self,
         line: Stateful<Div>,
-        ix: usize,
-        key: &Key,
+        bar: &Bar,
+        (ix, key): (usize, &Key),
         shown: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -287,7 +289,7 @@ impl Workbench {
             return line;
         };
         let acts = staging::acts_on(*group).iter();
-        line.children(acts.map(|act| {
+        line.children(acts.filter_map(|act| {
             let (group, path, act) = (*group, path.clone(), *act);
             let name = match act {
                 Act::Discard => "discard",
@@ -300,7 +302,8 @@ impl Workbench {
                     let changes = app.changes_below(group, &path);
                     app.act_on_changes(act, changes, w, cx);
                 }));
-            self.in_row(name, button, cx)
+            let run = Some(Box::new(Cmd(act.row_command())) as Box<dyn gpui::Action>);
+            self.on_row(bar, name, (act.command(), act.title()), run, button, cx)
         }))
     }
 
@@ -329,12 +332,14 @@ impl Workbench {
     pub(super) fn group_buttons(
         &self,
         line: Stateful<Div>,
-        group: usize,
+        (ix, group): (usize, usize),
         shown: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let bar = &self.row_bar(rows::GROUP, cx);
+        let run = |id| Some(Box::new(Cmd(id)) as Box<dyn gpui::Action>);
         let actions = self.group_actions(group).into_iter();
-        let view = several::command_of(group).map(|(id, title)| {
+        let view = several::command_of(group).and_then(|(id, title)| {
             let button = self
                 .files_button((id, group), title, cx)
                 .when(!shown, |s| {
@@ -344,18 +349,18 @@ impl Workbench {
                     cx.stop_propagation();
                     app.git_command(id, w, cx);
                 }));
-            self.in_row(id, button, cx)
+            self.on_row(bar, id, (id, title), run(id), button, cx)
         });
         line.children(view)
-            .children(actions.map(|(id, title, act)| {
+            .children(actions.filter_map(|(id, title, act)| {
                 let button = self.act_button((id, group), title, act, shown, cx);
                 let button = button.on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
                     cx.stop_propagation();
                     app.git_command(id, w, cx);
                 }));
-                self.in_row(id, button, cx)
+                self.on_row(bar, id, (id, title), run(id), button, cx)
             }))
-            .children(self.added_buttons(&Key::Group(group), shown, cx))
+            .children(self.added_buttons(bar, (ix, &Key::Group(group)), shown, cx))
     }
 
     pub(super) fn git_row_menu(&self, key: &Key) -> NativeMenu {

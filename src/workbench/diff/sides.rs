@@ -791,8 +791,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Extensions know the comparison in front, not the files of a list.
-        let is_front = self.active_comparison().map(|diff| diff.version) == Some(version);
+        let is_front = self.front_comparison().map(|diff| diff.version) == Some(version);
         let mut menu = match is_front {
             true => self.contributed_menu(self.menu_mask(0, cx)),
             false => NativeMenu::new(),

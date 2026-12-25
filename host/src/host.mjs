@@ -339,7 +339,7 @@ const menus = createMenus({
     const panel = ui.panels.activeEditor();
     return panel?.path ? { ...panel, languageId: docs.editorDocument(panel.path)?.languageId } : panel;
   },
-  contributedCommands, init, mode, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, containers, welcome, viewActions,
+  contributedCommands, init, mode, configuration, send, activeDocument: docs.activeDocument, activeTab: tabs.front, activeDiff: diff.active, views, containers, welcome, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
   timelineChanged: () => timeline.refreshMenus(),
   toolsChanged(context, policy) {

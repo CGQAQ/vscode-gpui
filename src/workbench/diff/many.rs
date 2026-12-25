@@ -540,7 +540,8 @@ impl Page {
     /// their groups up to date, by its address.
     pub fn snapshot(&self) -> Value {
         let source = self.git.is_none().then_some(&self.address);
-        json!({"kind": "changes", "listVersion": self.list.version, "source": source})
+        json!({"kind": "changes", "listVersion": self.list.version, "source": source,
+            "address": self.address})
     }
 
     pub fn saved(&self) -> Saved {

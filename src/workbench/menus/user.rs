@@ -7,6 +7,7 @@ use std::{borrow::Cow, collections::HashMap};
 mod facts;
 mod names;
 mod pages;
+mod rest;
 mod views;
 mod window;
 pub(super) use facts::Asked;
@@ -593,7 +594,7 @@ impl Keys {
             interactive_open: wb.has_interactive_window(),
             has_variables: wb.variables.is_known,
             recent_repl: wb.recent_repl_address(),
-            editor: Workbench::kind_of(wb.front_tab(), cx),
+            editor: wb.shown_kind(wb.front_tab(), cx),
             page: (tab.filter(|tab| !matches!(tab, Tab::Custom(_))))
                 .and_then(Tab::pane)
                 .map(|pane| normalized(pane.view_type.as_deref().unwrap_or(""))),
@@ -1060,6 +1061,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "addCode" => "notebook.cell.insertCodeCellBelow",
         "addMarkdown" => "notebook.cell.insertMarkdownCellBelow",
         "deleteCell" => "notebook.cell.delete",
+        "_notebook.selectKernel" => "notebook.selectKernel",
         id if browsers::handles(id)
             || panel_position::handles(id)
             || arrangement::handles(id)

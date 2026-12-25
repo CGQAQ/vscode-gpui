@@ -90,6 +90,8 @@ pub(super) struct Marks {
     pub forgot: bool,
     /// Whether the shell tells about its commands.
     told: bool,
+    /// Whether it does so like the scripts of VS Code.
+    pub integrated: bool,
     now: Option<Command>,
     done: Vec<Command>,
     /// Lines where Enter was pressed.
@@ -123,6 +125,7 @@ impl Marks {
         }
         let (row, col) = screen.cursor_position();
         let line = self.top + Line::from(row);
+        self.integrated |= params.first().is_some_and(|code| *code == b"633");
         match params {
             [b"633" | b"133", b"A", ..] => self.prompt_at(line),
             [b"633" | b"133", b"B", ..] => {

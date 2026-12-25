@@ -108,7 +108,7 @@ impl Workbench {
     }
 
     /// The list of a page with the keyboard. Views have their own.
-    fn page_list(&self, w: &Window) -> Option<UniformListScrollHandle> {
+    pub(super) fn page_list(&self, w: &Window) -> Option<UniformListScrollHandle> {
         let list = match self.tabs.get(self.active)? {
             Tab::Shortcuts(page) => page.list(w),
             Tab::Settings(page) => page.list(w),

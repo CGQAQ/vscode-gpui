@@ -183,6 +183,7 @@ impl Workbench {
             .chain(texts.map(|(name, text)| (name, text.into())))
             .chain(self.view_facts(w, cx))
             .chain(self.page_facts(cx))
+            .chain(self.rest_facts(w, cx))
             .chain(self.window_facts())
             .chain(self.editor_facts(self.active, cx))
             .collect()

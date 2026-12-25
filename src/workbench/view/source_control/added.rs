@@ -9,6 +9,7 @@ use crate::workbench::source_control::{
     ref_rows::Look,
 };
 use menus::MenuSpot;
+use toolbars::{Bar, rows};
 
 /// What VS Code calls the group.
 fn group_name(group: Group) -> &'static str {
@@ -50,14 +51,22 @@ impl Workbench {
 
     pub(super) fn added_buttons(
         &self,
-        key: &Key,
+        bar: &Bar,
+        (ix, key): (usize, &Key),
         shown: bool,
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
+        let place = ("change", shown);
         let spot = self.git_spot(key);
-        spot.map_or_else(Vec::new, |spot| {
-            self.spot_buttons(&spot, "change", shown, cx)
-        })
+        let mut buttons = spot.map_or_else(Vec::new, |spot| {
+            self.spot_buttons_on(Some(bar), &spot, place, cx)
+        });
+        let choose = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            app.changes.mark(ix);
+            w.focus(&app.changes.focus, cx);
+        };
+        buttons.extend(self.hidden_in_row(bar, place, choose, cx));
+        buttons
     }
 
     /// The menu of the view and that of a repository.
@@ -101,14 +110,19 @@ impl Workbench {
         MenuSpot::new("scm/historyItem/context", Some(current.into()), target)
     }
 
-    pub(super) fn commit_added(&self, node: &Node, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    pub(super) fn commit_added(
+        &self,
+        bar: &Bar,
+        node: &Node,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
         // Most windows have nothing here, and a graph has many rows.
         let menu = Some((node.kind == Kind::Head).into());
         let place = MenuSpot::new("scm/historyItem/context", menu, Value::Null);
         if !node.real() || self.spot_entries(&place).is_empty() {
             return vec![];
         }
-        self.spot_buttons(&self.commit_spot(node), "commit", true, cx)
+        self.spot_buttons_on(Some(bar), &self.commit_spot(node), ("commit", true), cx)
     }
 
     /// The row for all branches of a repository, for example.
@@ -157,6 +171,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
         let spot = MenuSpot::new("scm/repository", Some(0), json!({"root":root}));
-        self.spot_buttons(&spot, "repository", false, cx)
+        let bar = self.row_bar(rows::REPOSITORY, cx);
+        let place = ("repository", false);
+        let mut buttons = self.spot_buttons_on(Some(&bar), &spot, place, cx);
+        buttons.extend(self.hidden_in_row(&bar, place, |_, _, _| {}, cx));
+        buttons
     }
 }

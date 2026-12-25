@@ -520,7 +520,7 @@ impl Workbench {
             false => chevron,
         };
         let at = cursor.then_some(&key);
-        let actions = self.search_actions(ix, found.item == Item::Hit, at, cx);
+        let actions = self.search_actions(ix, &found.item, at, cx);
         let actions = actions.when(!selected && !cursor, |s| {
             s.invisible().group_hover(group, |s| s.visible())
         });
@@ -637,11 +637,12 @@ impl Workbench {
     fn search_actions(
         &self,
         ix: usize,
-        hit: bool,
+        item: &Item,
         at: Option<&Key>,
         cx: &mut Context<Self>,
     ) -> Div {
-        let bar = self.row_buttons("search-row", at.map(|_| &self.found.focus), &at);
+        let drawing = self.row_buttons("search-row", at.map(|_| &self.found.focus), &at);
+        let bar = self.row_bar(toolbars::rows::SEARCH, cx);
         let color = theme::palette(cx).sidebar_text;
         let generation = self.search.generation;
         let button =
@@ -656,27 +657,23 @@ impl Workbench {
                             app.run_on_row(ix, id, w, cx);
                         }
                     }));
-                self.in_row(id, button, cx)
+                let run = Some(Box::new(Cmd(id)) as Box<dyn gpui::Action>);
+                self.on_row(&bar, id, (id, title), run, button, cx)
             };
-        let replace = self.search.replacing.then(|| match hit {
-            true => button(
-                command::REPLACE,
-                "Replace",
-                "replace",
-                icons::drawn('\u{eb3d}'),
-                cx,
-            ),
-            false => button(
-                command::REPLACE,
-                "Replace All",
-                "replace-all",
-                icons::drawn('\u{eb3c}'),
-                cx,
-            ),
+        let replace = self.search.replacing.then(|| {
+            let all = ("Replace All", "replace-all", icons::drawn('\u{eb3c}'));
+            let one = ("Replace", "replace", icons::drawn('\u{eb3d}'));
+            let (id, (title, name, glyph)) = match item {
+                Item::Hit => (command::REPLACE, one),
+                Item::File => (command::REPLACE_FILE, all),
+                _ => (command::REPLACE_FOLDER, all),
+            };
+            button(id, title, name, glyph, cx)
         });
         let dismiss = button(command::REMOVE, "Dismiss", "close", icons::CLOSE, cx);
         let buttons = row().flex_shrink_0().gap(px(1.));
-        bar.close(buttons.children(replace).child(dismiss), cx)
+        let buttons = buttons.children(replace.flatten()).children(dismiss);
+        drawing.close(buttons, cx)
     }
 
     /// Buttons in the header of the view.

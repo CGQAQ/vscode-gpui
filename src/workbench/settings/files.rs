@@ -49,7 +49,37 @@ pub(in crate::workbench) fn wanted(arg: &Value) -> Option<(&str, bool)> {
     Some((wanted["key"].as_str()?, wanted["edit"] == true))
 }
 
+/// Shows the page with the settings of the file in front.
+pub(in crate::workbench) const SAME: &str = "_workbench.openUserSettingsEditor";
+
 impl Workbench {
+    /// Whose settings a file has, if it is one for them.
+    pub(in crate::workbench) fn scope_of_file(&self, path: &Path) -> Option<Scope> {
+        let first = settings::profile().map(|dir| dir.join("settings.json"));
+        let own = self.profiles.file(profiles::Part::Settings);
+        if [first, own].iter().flatten().any(|file| file == path) {
+            return Some(Scope::User);
+        }
+        let project = &self.workspace.project;
+        let mut folders = project.folders.iter();
+        let folder = folders.find(|folder| folder.path.join(".vscode/settings.json") == path)?;
+        Some(match project.multi() {
+            false => Scope::Workspace,
+            true => Scope::Folder(folder.path.clone()),
+        })
+    }
+
+    pub(in crate::workbench) fn show_same_settings(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let front = self.tabs.get(self.modal_tab().unwrap_or(self.active));
+        if let Some(scope) = front.and_then(|tab| self.scope_of_file(tab.path()?)) {
+            self.show_scope(scope, None, w, cx);
+        }
+    }
+
     fn prefers_json(&self) -> bool {
         self.settings.get(EDITOR, "") == "json"
     }

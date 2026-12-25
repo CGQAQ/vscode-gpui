@@ -70,6 +70,8 @@ export const probes = [
     'Verified the names of the panel and of the secondary side bar, headers, buttons and links of empty views with the keyboard.'],
   ['layout', 'HIDDEN_BUTTONS', 'smoke/hidden_buttons.rs',
     'Verified buttons of views, editors and the title bar that a right click hides, their menus with the keyboard, the file of the profile, and their return.'],
+  ['layout', 'ROW_BUTTONS', 'smoke/row_buttons.rs',
+    'Verified buttons on rows of changes, commits and results of a search that a right click hides, the three dots that keep them, and the way back to the main window.'],
   ['layout', 'BUILTIN_VIEWS', 'smoke/builtin_views.rs',
     'Verified views of extensions in Explorer, Source Control, Run and Debug and Testing that open, share the room, hide, move alone or with their container, and return after a restart.'],
   ['layout', 'INNER_VIEWS', 'smoke/inner_views.rs',

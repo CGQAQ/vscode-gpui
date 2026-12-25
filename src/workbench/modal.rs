@@ -330,7 +330,16 @@ impl Workbench {
 
     /// The other way to edit the same settings.
     pub(super) fn modal_switch(&self) -> Option<(&'static str, &'static str)> {
-        let tab = &self.tabs[self.modal_tab()?];
+        self.switch_of(&self.tabs[self.modal_tab()?])
+    }
+
+    /// The same beside the tabs, for a file of settings or shortcuts.
+    pub(super) fn file_switch(&self) -> Option<(&'static str, &'static str)> {
+        let tab = self.tabs.get(self.active)?;
+        tab.doc().and_then(|_| self.switch_of(tab))
+    }
+
+    fn switch_of(&self, tab: &Tab) -> Option<(&'static str, &'static str)> {
         let shows = |key| {
             let file = self.profiles.file(key).ok();
             tab.path().is_some_and(|path| file.as_deref() == Some(path))
@@ -341,12 +350,9 @@ impl Workbench {
             Tab::Doc(_) if shows(profiles::Part::Keys) => {
                 Some((menus::shortcuts::OPEN, "Open Keyboard Shortcuts"))
             }
-            Tab::Doc(_)
-                if tab
-                    .path()
-                    .is_some_and(|path| path.ends_with("settings.json")) =>
-            {
-                Some(("settings", "Open Settings (UI)"))
+            Tab::Doc(_) => {
+                self.scope_of_file(tab.path()?)?;
+                Some((settings::files::SAME, "Open Settings (UI)"))
             }
             _ => None,
         }

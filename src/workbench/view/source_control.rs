@@ -14,7 +14,7 @@ mod together;
 use super::*;
 use crate::workbench::list_commands::List;
 use crate::workbench::locale::Textarea;
-use crate::workbench::source_control::{Change, changes::Key, finding, start};
+use crate::workbench::source_control::{Change, changes::Key, finding, staging, start};
 use gpui::{AnimationExt as _, ClickEvent, rgba};
 use gpui_kit::component::input::TextareaState;
 use menus::MenuSpot;
@@ -295,7 +295,8 @@ impl Workbench {
         let open = change.clone();
         // A click on the row does the other one of these.
         let compares = !self.git_setting_on("openDiffOnClick");
-        let opens = !compares && self.git_setting_on("showInlineOpenFileAction");
+        let opens = self.git_setting_on("showInlineOpenFileAction");
+        let bar = &self.row_bar(toolbars::rows::RESOURCE, cx);
         let tip = group.map_or_else(|| self.change_tip(change), |g| g.detail());
         let title = group.map_or_else(|| name(path), |g| g.label(self.git_root()));
         line.says(roles::words([&*title, &dir, changes::word(change)]))
@@ -320,11 +321,13 @@ impl Workbench {
                             .when(group.is_none() && !self.changes.is_tree(), |s| s.child(dir)),
                     ),
             )
-            .when(compares || opens && change.status != "D", |s| {
-                let (tip, glyph) = if compares {
-                    ("Open Changes", icons::DIFF)
+            .when(opens && (compares || change.status != "D"), |s| {
+                let (tip, glyph, name, run) = if compares {
+                    let run = staging::ROW_CHANGES;
+                    ("Open Changes", icons::DIFF, "git.openChange", run)
                 } else {
-                    ("Open File", icons::GO_TO_FILE)
+                    let run = staging::ROW_FILE;
+                    ("Open File", icons::GO_TO_FILE, "git.openFile2", run)
                 };
                 let button = tool_button(("open-change", ix), tip, cx)
                     .size(px(20.))
@@ -340,13 +343,14 @@ impl Workbench {
                             app.open_change(&open, w, cx);
                         }
                     }));
-                s.child(self.in_row("open", button, cx))
+                let run = Some(Box::new(Cmd(run)) as Box<dyn gpui::Action>);
+                s.children(self.on_row(bar, "open", (name, tip), run, button, cx))
             })
             .map(|s| match renamed {
                 true => s.child(self.rename_button(ix, change, shown, cx)),
-                false => self.act_buttons(s, ix, key, shown, cx),
+                false => self.act_buttons(s, bar, (ix, key), shown, cx),
             })
-            .children(self.added_buttons(key, shown, cx))
+            .children(self.added_buttons(bar, (ix, key), shown, cx))
             .child(
                 label(status)
                     .flex_shrink_0()

@@ -55,12 +55,12 @@ function tabKeys(tab, resource) {
     activeEditor: diff ? 'workbench.editors.textDiffEditor' : tab.merge ? 'mergeEditor' : tab.kind === 'text' ? fileEditor : text ? textEditor
       : ['webview', 'custom'].includes(tab.kind) ? 'WebviewEditor'
         : tab.kind === 'notebookDiff' ? 'workbench.editor.notebookTextDiffEditor'
-          : tab.kind === 'searchEditor' ? 'workbench.editor.searchEditor' : tab.viewType,
+          : tab.kind === 'searchEditor' ? 'workbench.editor.searchEditor' : tab.kind === 'changes' ? 'multiDiffEditor' : tab.viewType,
     isInDiffEditor: diff, textCompareEditorActive: diff, textCompareEditorVisible: diff,
   };
 }
 
-const lineMenu = 'editor/lineNumber/context';
+const lineMenu = 'editor/lineNumber/context', kernelSources = 'notebook/kernelSource';
 const tabMenu = list => list ? 'openEditors/context' : 'editor/title/context';
 
 // Buttons have the short name of a command, and menus the whole one.
@@ -74,6 +74,9 @@ function enabledCommand(items, id, mask = 0xffffffff) {
 /** Conditions in the header of the editor above the others. */
 const inExplorer = { explorerViewletFocus: true, filesExplorerFocus: true, explorerViewletVisible: true, listFocus: true };
 const inModal = { editorPartModal: true, editorPartModalVisible: true };
+// The buttons of a list of changes are outside of its editors.
+const aroundList = { editorLangId: '', ...Object.fromEntries(['editorFocus', 'editorTextFocus', 'textInputFocus', 'editorHasSelection',
+  'editorHasMultipleSelections', 'isInDiffEditor', 'inDiffEditor', 'isInDiffLeftEditor', 'isInDiffRightEditor'].map(key => [key, false])) };
 
 function setting(configuration, key, language, folder) {
   for (const layer of [configuration.policy, folder, configuration.workspace, configuration.userLocal, configuration.defaults]) {
@@ -83,7 +86,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ contributedCommands, init, mode = { trusted: true }, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged, guidesChanged, placesChanged }) {
+export function createMenus({ contributedCommands, init, mode = { trusted: true }, configuration, send, activeDocument, activeNotebook, activePanel, activeTab = () => undefined, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged, guidesChanged, placesChanged }) {
   const custom = new Map();
   let taskContext, workbenchContext;
   let terminalProcessSupported = false;
@@ -133,7 +136,8 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
   // them, because it also has editors that are unknown here.
   let userRules = [];
   const mine = new Set(['resource', 'resourcePath', 'resourceFilename', 'resourceDirname', 'isFileSystemResource',
-    'workbenchState', 'workspaceFolderCount', 'isWorkspaceTrusted', 'debugType']);
+    'workbenchState', 'workspaceFolderCount', 'isWorkspaceTrusted', 'debugType', 'notebookKernel', 'notebookKernelCount',
+    'notebookKernelSourceCount', 'notebookMissingKernelExtension', 'notebookCellResource', 'kernelHasVariableProvider']);
   const loose = new Set(['activeEditor', 'editorIsOpen', 'notebookCellListFocused', 'notebookOutputFocused', 'notebookCellEditorFocused']);
   function asked() {
     const found = new Set();
@@ -152,7 +156,12 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     const panel = book ? undefined : activePanel();
     const doc = book || panel ? undefined : activeDocument();
     const untitled = isUntitled(doc?.path);
+    const tab = book || panel ? undefined : activeTab();
+    const list = tab?.kind === 'changes' ? tab : undefined;
     return {
+      // The tab of a list has an address, and the text inside is a file. A
+      // merge stands for its result.
+      list: list?.address, pageUri: list ? tabResource(list).toString() : tab?.merge?.at(-1), merge: !!tab?.merge, mergeLanguage: tab?.merge && tab.languageId,
       panel: panel?.id, webviewId: panel?.viewType, custom: panel?.path, customLanguage: panel?.languageId,
       file: untitled ? undefined : doc?.path, editorLanguage: doc?.languageId, diffUri: book || panel ? undefined : activeDiff()?.modified,
       virtualUri: untitled ? doc.path : doc?.uri?.toString(), writable: doc?.readonly ? false : untitled || doc?.writable, notebook: notebookKey(book),
@@ -166,16 +175,17 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     const book = activeNotebook();
     const state = active(book);
     const sameBook = book && last?.notebook === state.notebook;
-    const { file, editorLanguage, diffUri, virtualUri, writable } = state;
+    const { file, editorLanguage, diffUri, virtualUri, writable, list, merge } = state;
     const readonly = !!diffUri || !!virtualUri && !writable || writable === false;
     const diff = diffUri ? URI.parse(diffUri, true) : undefined;
     const provider = book?.uri ?? diff ?? (virtualUri ? URI.parse(virtualUri, true) : undefined);
     const editorPath = book?.uri.fsPath ?? provider?.path ?? file;
-    const page = !explorer && !editorPath && state.custom ? resourceOf(state.custom) : undefined;
+    const page = explorer ? undefined : state.pageUri ? URI.parse(state.pageUri, true) : !editorPath && state.custom ? resourceOf(state.custom) : undefined;
     const activePath = explorer?.path ?? editorPath ?? page?.fsPath;
-    const resource = scope?.resource ?? (tab ? tabResource(tab) : !explorer && (provider ?? page) || activePath && fileUri(activePath));
-    const path = tab || scope?.resource ? resource?.fsPath : activePath;
-    const language = tab ? tab.languageId : explorer ? explorer.languageId : editorLanguage ?? state.customLanguage;
+    const resource = scope?.resource ?? (tab ? tabResource(tab) : !explorer && (list || merge ? page : provider ?? page) || activePath && fileUri(activePath));
+    const path = tab || scope?.resource || page ? resource?.fsPath : activePath;
+    const language = tab ? tab.languageId : explorer ? explorer.languageId : state.mergeLanguage ?? editorLanguage ?? state.customLanguage;
+    const compares = !!(diff || list);
     const folder = resource?.scheme === 'file' && configuration.folders.length
       ? containingFolder(init.workspace.folders, resource.fsPath) : undefined;
     const folderSettings = folder && configuration.folders[folder.index][1];
@@ -187,26 +197,26 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     const contexts = Array.from({ length: scope?.review ? 2 : scope || tab ? 1 : 32 }, (_, index) => {
       const i = scope?.review ? 0 : index;
       const focus = scope || tab ? 3 : (i >> 2) & 3;
-      const editor = !explorer && !book && !!(diff || editorPath) && focus === 0;
+      const editor = !explorer && !book && !!(compares || merge || editorPath) && focus === 0;
       const dirty = !readonly && !!editorPath && !!(i & 2);
       const values = {
         ...debug, ...taskContext, terminalProcessSupported,
         editorFocus: editor, editorTextFocus: editor, textInputFocus: editor || focus === 1,
         inputFocus: editor || focus === 1, terminalFocus: focus === 2,
-        editorHasSelection: !book && !!editorPath && !!(i & 1),
+        editorHasSelection: !book && !!(list || merge || editorPath) && !!(i & 1),
         // A comparison has one selection. There the bit says that the cursor is in the original side.
-        editorHasMultipleSelections: !book && !diff && !!editorPath && !!(i & 16),
-        isInDiffLeftEditor: !!diff && editor && !!(i & 16), isInDiffRightEditor: !!diff && editor && !(i & 16),
+        editorHasMultipleSelections: !book && !compares && !!editorPath && !!(i & 16),
+        isInDiffLeftEditor: compares && editor && !!(i & 16), isInDiffRightEditor: compares && editor && !(i & 16),
         editorReadonly: readonly, editorLangId: editorLanguage, resourceLangId: language,
-        isInDiffEditor: !!diff, inDiffEditor: !!diff, textCompareEditorVisible: !!diff, textCompareEditorActive: !!diff,
+        isInDiffEditor: compares, inDiffEditor: compares, inMultiDiffEditor: !!list, textCompareEditorVisible: !!diff, textCompareEditorActive: !!diff,
         resourceScheme: resource?.scheme, resourcePath: path, resourceFilename: path && basename(path),
         resourceExtname: path && extname(path), resourceDirname: path && dirname(path),
         resource: resource?.toString(), isFileSystemResource: resource?.scheme === 'file',
         webviewId: state.webviewId,
         activeWebviewPanelId: state.custom ? '' : state.webviewId ?? '', activeCustomEditorId: state.custom ? state.webviewId : '',
-        activeEditor: state.panel ? 'WebviewEditor' : diff ? 'workbench.editors.textDiffEditor' : provider ? textEditor : editorPath && fileEditor,
+        activeEditor: state.panel ? 'WebviewEditor' : list ? 'multiDiffEditor' : merge ? 'mergeEditor' : diff ? 'workbench.editors.textDiffEditor' : provider ? textEditor : editorPath && fileEditor,
         activeEditorIsDirty: dirty, activeEditorIsReadonly: readonly, activeEditorIsUntitled: provider?.scheme === 'untitled',
-        editorIsOpen: !!(state.panel || diff || editorPath),
+        editorIsOpen: !!(state.panel || list || merge || diff || editorPath),
         ...explorer && inExplorer,
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
         explorerResourceReadonly: false, explorerResourceIsCut: false,
@@ -262,6 +272,11 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     }
     const refused = id => id === 'workbench.action.share' && setting(configuration, 'workbench.experimental.share.enabled') === false;
     const enabled = id => refused(id) ? 0 : mask(enablement.get(id));
+    if (book) {
+      const sources = many(menus.get(kernelSources)).filter(entry => commands.has(entry?.command) && mask(entry.when) & 1);
+      for (const { values } of contexts) values.notebookKernelSourceCount = sources.length;
+      masks.clear();
+    }
     function build(name, parents = [], evaluate = mask) {
       const title = ['editor/title', 'modalEditor/editorTitle', 'file/newFile', ...buttonMenus, ...Object.values(notebookMenus), ...Object.values(interactiveMenus)].includes(parents[0] ?? name);
       if (parents.includes(name) || parents.length >= 8) return [];
@@ -351,7 +366,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     const contents = welcome.filter(({ view, when }) => mask(when, view)).map(({ view, group, order, lines, enablement }) =>
       ({ view, group, order, lines, enabled: !!mask(enablement, view) }));
     if (publishedWelcome !== (publishedWelcome = JSON.stringify(contents))) send({ type: 'viewsWelcome', items: contents });
-    currentTitle = build('editor/title');
+    currentTitle = build('editor/title', [], list ? raw => mask(raw, undefined, aroundList) : mask);
     currentModal = build('modalEditor/editorTitle', [], raw => mask(raw, undefined, inModal));
     if (book) {
       const items = build(book.menus.toolbar);
@@ -374,8 +389,8 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     send({
       type: 'menus', rules: answers.length ? Object.fromEntries(answers) : undefined, notebook, groups, lines: menus.has(lineMenu),
       bar: Object.fromEntries(Object.entries(barMenus).map(([key, name]) => [key, build(name)])), fills: buttonMenus.filter(name => menus.has(name)),
-      places: placed.map(place => ({ key: place.key, items: placeItems(place) })), panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || state.custom ? undefined : path, virtualUri,
-      diffUri, palette, editor: build('editor/context'), remote: remoteEntries(build(remoteMenu), commands, viewActions), title: currentTitle, modal: currentModal, create: build('file/newFile'),
+      places: placed.map(place => ({ key: place.key, items: placeItems(place) })), panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || page || state.custom ? undefined : path, virtualUri,
+      diffUri: list ?? diffUri, palette, editor: build('editor/context'), remote: remoteEntries(build(remoteMenu), commands, viewActions), title: currentTitle, modal: currentModal, create: build('file/newFile'),
       bindings: bindings.map(binding => {
         const { id, when, removes } = binding, condition = shortcutCondition(removes ? { when } : binding);
         return { ...binding, when: typeof when === 'string' ? when : undefined,
@@ -470,11 +485,11 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
         if (resource || resourceUri || !enabledCommand([...currentTitle, ...currentModal], command, mask)) return;
         return [state.custom && resourceOf(state.custom), { groupId }];
       }
-      const { file, diffUri, virtualUri } = state;
-      const uri = diffUri ?? virtualUri;
-      if (uri ? uri !== resourceUri : !file || file !== resource) return;
+      const { file, list, merge, diffUri, virtualUri, pageUri } = state;
+      const uri = list ?? diffUri ?? virtualUri;
+      if (merge ? resource || resourceUri : uri ? uri !== resourceUri : !file || file !== resource) return;
       if (!enabledCommand([...currentTitle, ...currentModal], command, mask)) return;
-      return [uri ? URI.parse(uri, true) : fileUri(file), { groupId }];
+      return [pageUri || uri ? URI.parse(pageUri ?? uri, true) : fileUri(file), { groupId }];
     },
     tabArguments({ tab, command, list }) {
       // Native popups can outlive a setContext call, tab move, or a save.

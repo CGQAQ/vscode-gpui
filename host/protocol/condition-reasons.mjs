@@ -1,6 +1,5 @@
 // Names in conditions that this app leaves out on purpose.
 export const conditionReasons = [
-  { why: 'Only answers of chats have blocks of code there.', names: ['accessibleViewContainsCodeBlocks', 'accessibleViewInCodeBlock'] },
   { why: 'They belong to the window for agents, which has a layout of its own.', names: [
     'layoutMode', 'sessionsIsPhoneLayout', 'splitLayout', 'terminalsPosition', 'terminalsVisible', 'workbenchScope', 'sessionsDiffViewMode',
   ] },
@@ -16,7 +15,7 @@ export const conditionReasons = [
   { why: 'A file in a list of changes has no button that shows all of its lines.', names: ['multiDiffEditorItemAllUnchangedRegionsShown'] },
   { why: 'No language can compare the structure of files yet, also in VS Code.', names: ['scmViewHasStructuralDiffProvider', 'scmViewShowStructuralDiff'] },
   { why: 'Remote windows have them.', names: [
-    'remoteConnectionState', 'selectedRemoteInExplorer', 'openPreviewEnabled', 'tunnelPrivacy', 'tunnelPrivacyEnabled', 'protocolChangable',
+    'selectedRemoteInExplorer', 'openPreviewEnabled', 'tunnelPrivacy', 'tunnelPrivacyEnabled', 'protocolChangable',
   ] },
   { why: 'They are about one row of a view or one cell. Only its own menu and its buttons ask for them, no shortcut of VS Code.', names: [
     'breakWhenValueIsAccessedSupported', 'breakWhenValueIsReadSupported', 'debugSetExpressionSupported', 'debugSetVariableSupported',
@@ -27,6 +26,15 @@ export const conditionReasons = [
     'testing.peekHasStack', 'testing.profile.context.group', 'testing.testItemHasUri', 'testing.testItemIsHidden',
     'portChangable', 'tunnelProtocol', 'tunnelType', 'tunnelViewSelection',
   ] },
+  { why: 'VS Code writes its name with a space at the end, so no condition can ask for it.', names: ['extensionResultListFocused'] },
+  { why: 'Nothing is on the page that VS Code made it for.', names: ['inPreferencesSearch'] },
+  { why: 'What VS Code writes beside the cursor for a moment is a notification here.', names: ['messageVisible'] },
+  { why: 'The web view of the system doesn\'t tell whether its developer tools are open.', names: ['browserDevToolsOpen'] },
+  { why: 'Only a proposed part of the API for extensions sets it.', names: ['inlineSuggestionSuppressSuggestions'] },
+  { why: 'The page of the outputs keeps the keys that are typed into its fields.', names: ['notebookOutputInputFocused'] },
+  { why: 'The walkthrough about notebooks is in the list from the start.', names: ['userHasOpenedNotebook'] },
+  { why: 'The log of an extension has no filter for its categories.', names: ['output.filter.categories'] },
+  { why: 'The files with tasks are read when somebody asks for a task.', names: ['tasksAvailable'] },
   { why: 'The icons of profiles are in a list like all others.', names: ['iconSelectBox*'] },
   { why: 'The editor of the library doesn\'t tell whether there is a step to undo or to redo. The commands do nothing then.', names: ['canRedo', 'canUndo'] },
 ];

@@ -658,6 +658,7 @@ impl Workbench {
             _ => (command, "Reopen as Image Preview"),
         });
         let mut tools = Vec::from_iter(switch);
+        tools.extend(self.file_switch());
         if self.edits_message() {
             tools.push((crate::workbench::source_control::helper::ACCEPT, "Commit"));
         }
@@ -692,6 +693,11 @@ impl Workbench {
             let glyph = self.product_icons.get(name, glyph);
             let button = tool(command, glyph, title, cx);
             tools = tools.children(self.on_bar(&bar, command, title, button, cx));
+        }
+        if let Some((id, title)) = self.file_switch() {
+            let glyph = icons::drawn('\u{ea94}');
+            let button = tool(id, self.product_icons.get("go-to-file", glyph), title, cx);
+            tools = tools.children(self.on_bar(&bar, id, title, button, cx));
         }
         if self.edits_message() {
             let id = crate::workbench::source_control::helper::ACCEPT;

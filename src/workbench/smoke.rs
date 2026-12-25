@@ -406,6 +406,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = hidden_buttons_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_ROW_BUTTONS_PROBE").is_some() {
+        let launch = row_buttons_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_VIEW_KEYS_PROBE").is_some() {
         let launch = view_keys_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -2817,6 +2821,8 @@ mod repositories_probe;
 mod restricted_probe;
 #[path = "smoke/review_comments.rs"]
 mod review_comments_probe;
+#[path = "smoke/row_buttons.rs"]
+mod row_buttons_probe;
 #[path = "smoke/saved_search.rs"]
 mod saved_search_probe;
 #[path = "smoke/saving.rs"]
@@ -3638,6 +3644,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_HIDDEN_BUTTONS_PROBE").is_some() {
         hidden_buttons_probe::exercise(handle, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_ROW_BUTTONS_PROBE").is_some() {
+        row_buttons_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_VIEW_KEYS_PROBE").is_some() {

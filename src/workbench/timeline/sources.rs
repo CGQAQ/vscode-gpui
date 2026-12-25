@@ -41,6 +41,11 @@ impl Timeline {
         !self.excluded.contains(source)
     }
 
+    /// As VS Code keeps them.
+    pub(in crate::workbench) fn hidden_sources(&self) -> String {
+        json!(self.excluded).to_string()
+    }
+
     pub(super) fn shows_git(&self) -> bool {
         self.shows(GIT)
     }

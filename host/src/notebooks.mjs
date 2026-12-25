@@ -126,6 +126,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   const opening = new Map();
   // The editor of interactive windows has no files of its own.
   const types = extensions.flatMap(e => e.contributes?.notebooks ?? []);
+  const hasJupyter = extensions.some(({ identifier }) => identifier?.value.toLowerCase() === 'ms-toolsai.jupyter');
   const creatable = type => type !== INTERACTIVE && type !== REPL;
   const api = ext.ExtHostNotebook;
   const documents = ext.ExtHostNotebookDocuments;
@@ -317,6 +318,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       notebookHasOutputs: cells.some(c => c.outputs.length),
       notebookKernel: kernel?.id ?? '', notebookKernelSelected: !!kernel,
       notebookKernelCount: runtime.matching(active).length,
+      notebookMissingKernelExtension: viewType === 'jupyter-notebook' && !hasJupyter,
       notebookInterruptibleKernel: !!kernel?.supportsInterrupt, kernelHasVariableProvider: !!kernel?.hasVariableProvider,
       ...cellContext(active, cell, !!cell),
     } };

@@ -310,15 +310,28 @@ pub(super) async fn exercise(
     draw(cx, "terminal-signs-bar");
     run(cx, "workbench.action.terminal.scrollToBottom");
 
-    // Both places of signs can be hidden.
-    action(cx, Choice::Gutter);
+    // Both places of signs can be hidden, in a list that stays open.
+    action(cx, Choice::Places);
+    let toggle = |cx: &mut AsyncApp, row: usize| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.toggle_choice(row, w, cx));
+                app.apply_settings(cx);
+            })
+            .unwrap();
+        draw(cx, "terminal-signs-places");
+    };
+    toggle(cx, 0);
     let place = |app: &Workbench| {
         let name = "terminal.integrated.shellIntegration.decorationsEnabled";
         app.settings.get(name, "").clone()
     };
     assert_eq!(view.read_with(cx, |app, _| place(app)), "overviewRuler");
-    action(cx, Choice::Ruler);
+    toggle(cx, 1);
     assert_eq!(view.read_with(cx, |app, _| place(app)), "never");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.dismiss(w, cx))
+        .unwrap();
     draw(cx, "terminal-signs-none");
     set(cx, "shellIntegration.decorationsEnabled", json!("both"));
 

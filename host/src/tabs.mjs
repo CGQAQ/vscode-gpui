@@ -103,7 +103,7 @@ const turned = (old, tab) => tab.id === 'playground' && !isDeepStrictEqual(old.i
 
 export function createTabs({ ext, request }) {
   const api = ext.ExtHostEditorTabs;
-  let groups = model({ tabs: [], active: -1 });
+  let groups = model({ tabs: [], active: -1 }), front;
   const apply = (groupId, kind, index, tabDto, oldIndex) =>
     api.$acceptTabOperation({ groupId, kind, index, tabDto, oldIndex });
 
@@ -163,6 +163,7 @@ export function createTabs({ ext, request }) {
       for (const group of groups) group.isActive = group.groupId === focused.groupId;
       await api.$acceptTabGroupUpdate(groups[focused.viewColumn]);
     }
+    front = event.tabs[event.active];
   }
 
   async function close(ids, preserveFocus, closeGroups = []) {
@@ -175,6 +176,8 @@ export function createTabs({ ext, request }) {
 
   return {
     active: () => groups.find(group => group.isActive)?.tabs.find(tab => tab.isActive),
+    // The same as the window sent it.
+    front: () => front,
     isAnyDirty: () => groups.some(group => group.tabs.some(tab => tab.isDirty)),
     initialize: () => api.$acceptEditorTabModel(groups),
     sync,

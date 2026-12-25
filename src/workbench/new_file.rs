@@ -7,8 +7,6 @@ use std::cmp::Ordering;
 
 pub(super) const LIST: &str = "welcome.showNewFileEntries";
 pub(super) const CREATE: &str = "workbench.action.files.newFile";
-/// For the menu of a button for new tabs.
-pub(super) const MARKDOWN: &str = "workbench.action.files.newMarkdownDocumentFromNewTabButton";
 const TEXT: &str = "workbench.action.files.newUntitledFile";
 /// The command of the built-in extension for Jupyter notebooks.
 const JUPYTER: &str = "ipynb.newUntitledIpynb";
@@ -123,12 +121,6 @@ impl Workbench {
         }
         entries.sort_by(order);
         entries
-    }
-
-    /// A new document that already knows its language.
-    pub(super) fn new_markdown(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.new_file(w, cx);
-        self.set_mode(self.active, "markdown".into(), true, cx);
     }
 
     pub(super) fn show_new_files(&mut self, w: &mut Window, cx: &mut Context<Self>) {

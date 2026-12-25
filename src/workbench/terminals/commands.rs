@@ -840,6 +840,10 @@ impl Workbench {
         stored
     }
 
+    pub(in crate::workbench) fn picks_recent_command(&self) -> bool {
+        matches!(&self.picker, Some(Picker::Terminal(menu)) if matches!(menu.kind, Kind::Command))
+    }
+
     fn pick_recent_command(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.current_terminal_id() else {
             return;
@@ -917,7 +921,7 @@ impl Workbench {
             ("terminalFindInputFocused", focused.is_some() && !surface),
             ("terminalSplitPaneActive", layout.visible().len() > 1),
             ("terminalViewShowing", shown),
-            ("terminalTabsFocus", self.terminals.list.focus.is_focused(w)),
+            ("terminalTabsFocus", self.terminals.has_list_keys(w)),
             ("terminalTabsSingularSelection", !self.chose_terminals()),
             (
                 "terminalHasFixedWidth",

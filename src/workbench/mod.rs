@@ -1452,7 +1452,6 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("showAllSymbols", "Go to Symbol in Workspace…", "cmd-t"),
     ("new", "File: New Untitled Text File", "cmd-n"),
     (new_file::CREATE, "Create File", ""),
-    (new_file::MARKDOWN, "New Markdown Document", ""),
     (
         new_file::LIST,
         "Create: New File...",
@@ -8036,6 +8035,7 @@ impl Workbench {
             toolbars::RESET => self.reset_buttons(cx),
             "settings" => self.open_settings(&Value::Null, window, cx),
             settings::files::PAGE => self.show_preferences(window, cx),
+            settings::files::SAME => self.show_same_settings(window, cx),
             menus::shortcuts::OPEN => self.show_shortcuts(window, cx),
             menus::shortcuts::DEFINE => self.define_shortcut(window, cx),
             run_commands::RUN => self.run_commands(&Value::Null, window, cx),
@@ -8075,7 +8075,6 @@ impl Workbench {
             comparing::UNTITLED => self.compare_new_files(window, cx),
             new_file::LIST => self.show_new_files(window, cx),
             new_file::CREATE => self.create_new_file(&Value::Null, window, cx),
-            new_file::MARKDOWN => self.new_markdown(window, cx),
             "newNotebook" | "openNotebook" | "asNotebook" | "runCell" | "addCode"
             | "addMarkdown" | "deleteCell" | "selectAllCells" => {
                 self.notebook_command(cmd.0, window, cx)

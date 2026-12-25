@@ -142,6 +142,10 @@ fn button(name: &'static str, tip: &'static str, id: Id, colors: Palette) -> Sta
 }
 
 impl Terminals {
+    pub(in crate::workbench) fn has_list_keys(&self, w: &Window) -> bool {
+        self.list.focus.is_focused(w)
+    }
+
     /// The list, how many rows it has, and the one that a key is about.
     pub(in crate::workbench) fn focused_row(
         &self,

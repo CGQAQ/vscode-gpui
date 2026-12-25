@@ -26,7 +26,7 @@ pub(crate) fn translated(text: impl Into<SharedString>) -> SharedString {
 
 /// A menu of a right click or of a button. `window.menuStyle` decides whether
 /// the system draws it or the app.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct NativeMenu(Vec<OwnedMenuItem>);
 
 impl NativeMenu {

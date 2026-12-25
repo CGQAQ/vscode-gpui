@@ -537,10 +537,11 @@ impl Workbench {
             .relative()
             .text_size(px(13.));
         let line = match &found.place {
-            Place::Commit => self.commit_line(line, node, found, selected, cx).child(
-                (self.view_button(ix, found.node, selected, cx))
-                    .children(self.commit_added(node, cx)),
-            ),
+            Place::Commit => {
+                let buttons = self.commit_buttons(ix, node, found.node, selected, cx);
+                self.commit_line(line, node, found, selected, cx)
+                    .child(buttons)
+            }
             Place::More => {
                 let glyph = self.product_icons.get("fold-down", icons::fold_down());
                 let color = theme::palette(cx).sidebar_text;
@@ -713,30 +714,62 @@ impl Workbench {
     }
 
     /// The button that comes with the mouse, above the end of the row.
-    fn view_button(&self, ix: usize, node: usize, selected: bool, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        row_files::above_end("commit", selected, colors).child(
-            self.files_button(("graph-view", ix), "Open Changes", cx)
-                .on_click(cx.listener(move |app, _, w, cx| {
-                    cx.stop_propagation();
-                    app.view_graph_changes(node, w, cx);
-                })),
-        )
+    fn commit_buttons(
+        &self,
+        ix: usize,
+        commit: &lanes::Node,
+        node: usize,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let bar = self.row_bar(toolbars::rows::COMMIT, cx);
+        let title = "Open Changes";
+        let button = self
+            .files_button(("graph-view", ix), title, cx)
+            .on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                app.view_graph_changes(node, w, cx);
+            }));
+        let run = Some(Box::new(Cmd(graph::VIEW)) as Box<dyn gpui::Action>);
+        let button = self.on_row(&bar, "view", (graph::VIEW, title), run, button, cx);
+        let added = self.commit_added(&bar, commit, cx);
+        let rest = self.hidden_in_row(&bar, ("commit", true), Self::choose_graph_row(ix), cx);
+        row_files::above_end("commit", selected, theme::palette(cx))
+            .children(button)
+            .children(added)
+            .children(rest)
+    }
+
+    fn choose_graph_row(ix: usize) -> impl Fn(&mut Self, &mut Window, &mut Context<Self>) {
+        move |app, _, cx| {
+            let graph = &mut app.graph;
+            if let Some(row) = graph.rows.get(ix) {
+                let id = graph.nodes[row.node].commit.id.clone();
+                graph.selected = Some((id, row.place.clone()));
+                cx.notify();
+            }
+        }
     }
 
     fn graph_file_button(&self, ix: usize, selected: bool, cx: &mut Context<Self>) -> Option<Div> {
         let colors = theme::palette(cx);
         let glyph = self.product_icons.get("go-to-file", icons::GO_TO_FILE);
         self.graph_has_file(ix).then(|| {
-            row_files::above_end("commit", selected, colors).child(
-                tool_button(("graph-file", ix), "Open File", cx)
-                    .size(px(20.))
-                    .child(icon(glyph, 16., colors.text))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.open_graph_file(ix, w, cx);
-                    })),
-            )
+            let bar = self.row_bar(toolbars::rows::COMMIT_FILE, cx);
+            let title = "Open File";
+            let button = tool_button(("graph-file", ix), title, cx)
+                .size(px(20.))
+                .child(icon(glyph, 16., colors.text))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.open_graph_file(ix, w, cx);
+                }));
+            let run = Some(Box::new(Cmd(graph::FILE)) as Box<dyn gpui::Action>);
+            let button = self.on_row(&bar, "file", (graph::FILE, title), run, button, cx);
+            let choose = Self::choose_graph_row(ix);
+            row_files::above_end("commit", selected, colors)
+                .children(button)
+                .children(self.hidden_in_row(&bar, ("commit", true), choose, cx))
         })
     }
 

@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.691.0
+
+**Buttons on rows can hide.** Right-click a button on a row of Source Control, of its graph or of the results of a search, and choose **Hide**. In Source Control, three dots on the row then have what is hidden. In a search, **Reset Menu** brings the buttons back.
+
+- Buttons and shortcuts of extensions also work beside the changes of many files and beside a merge. The commands get the address of the list or the file with the result.
+- **View: Switch to Main Window** is in the Command Palette of a window for editors.
+- **Open Settings (UI)** and **Open Keyboard Shortcuts** are buttons beside the tabs while you are in one of these JSON files.
+- In a notebook, the arrow keys go from the text of one cell through a formatted Markdown cell into the next text. Without the toolbar (`notebook.globalToolbar`), its actions are in the **…** menu beside the tabs.
+- A right click on a sign in the terminal has **Toggle Visibility**, a list with the two places for signs.
+- Conditions of shortcuts and menus know all names of VS Code that the app can answer, such as `listScrollAtBoundary`, `terminalShellIntegrationEnabled` or `testing.isInPeek`.
+
 ## 0.690.0
 
 **Extensions run on the other computer.** Those that are installed there run there, and their commands, hovers, suggestions, status bar items and web pages are in this window. This needs a server with the same version of the API as Code GPUI, 1.150. With another one you can still work with the files, and a message names both versions.

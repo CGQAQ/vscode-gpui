@@ -310,6 +310,11 @@ impl Terminal {
         self.buffer().marks().commands().to_vec()
     }
 
+    /// Whether the scripts for shells work in it.
+    pub fn is_integrated(&self) -> bool {
+        self.buffer().marks().integrated
+    }
+
     pub fn running(&self) -> Option<String> {
         self.buffer().marks().running().map(str::to_owned)
     }

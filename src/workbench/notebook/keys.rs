@@ -20,6 +20,8 @@ pub(super) const ONE: &str = "list.clear";
 
 const LIST: When = |s| s.list;
 const CELL: When = |s| s.list && s.cell;
+/// An arrow key came here from a text, and goes on into the next one.
+const WALKS: When = |s| CELL(s) && s.markup && !s.editing && s.leaves_cell && s.walked;
 const TEXT: When = |s| s.text;
 const BOTH: When = |s| s.cell;
 const OUTPUT: When = |s| s.in_output;
@@ -93,6 +95,8 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         ("escape", "notebook.cell.quitEdit", |s| {
             ONE_PLACE(s) || s.in_output
         }),
+        ("down", "notebook.focusNextEditor", WALKS),
+        ("up", "notebook.focusPreviousEditor", WALKS),
         ("down", DOWN, CELL),
         ("up", UP, CELL),
         ("shift-down", EXTEND_DOWN, CELL),
@@ -447,6 +451,21 @@ mod tests {
         assert_eq!(has("escape", &state), Some("notebook.cell.quitEdit"));
         state.leaves_cell = false;
         assert_eq!(has("down", &state), None);
+        // A formatted text on the way doesn't stop the arrows.
+        let mut state = State {
+            list: true,
+            cell: true,
+            markup: true,
+            leaves_cell: true,
+            ..Default::default()
+        };
+        assert_eq!(has("down", &state), Some(DOWN));
+        state.walked = true;
+        assert_eq!(has("down", &state), Some("notebook.focusNextEditor"));
+        assert_eq!(has("up", &state), Some("notebook.focusPreviousEditor"));
+        assert_eq!(has("shift-down", &state), Some(EXTEND_DOWN));
+        state.markup = false;
+        assert_eq!(has("down", &state), Some(DOWN));
     }
 
     #[test]

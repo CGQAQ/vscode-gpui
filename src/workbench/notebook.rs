@@ -182,6 +182,11 @@ pub(super) fn is_listed_elsewhere(id: &str) -> bool {
 }
 
 impl Notebook {
+    /// Whether the cells have the keyboard, and not the text of one.
+    pub(super) fn has_list_keys(&self, w: &Window) -> bool {
+        self.list.as_ref().is_some_and(|list| list.is_focused(w))
+    }
+
     /// Whether it has no place yet, so that saving asks for one.
     pub(super) fn is_draft(&self) -> bool {
         self.path.is_none() && !self.provided

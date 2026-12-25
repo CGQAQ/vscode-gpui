@@ -7,6 +7,9 @@ pub(in crate::workbench) struct Selection {
     pub(in crate::workbench) focus: usize,
     pub(in crate::workbench) ranges: Vec<Range<usize>>,
     anchor: usize,
+    /// Whether an arrow key led here from the text of another cell. Then it
+    /// goes on like that.
+    pub(super) walked: bool,
 }
 
 impl Selection {
@@ -35,6 +38,7 @@ impl Selection {
             focus,
             ranges,
             anchor: focus,
+            walked: false,
         }
     }
 
@@ -70,6 +74,7 @@ impl Selection {
             ranges,
             focus,
             anchor,
+            walked: false,
         }
     }
 

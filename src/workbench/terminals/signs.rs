@@ -10,6 +10,7 @@ use crate::workbench::{
     },
 };
 use gpui::ClipboardItem;
+use std::collections::BTreeSet;
 
 const HELP: &str = "https://code.visualstudio.com/docs/terminal/shell-integration";
 const PLACES: &str = "terminal.integrated.shellIntegration.decorationsEnabled";
@@ -23,10 +24,8 @@ pub(in crate::workbench) enum Choice {
     CopyOutput,
     CopyHtml,
     Fix(usize),
-    /// Signs beside the text.
-    Gutter,
-    /// Signs beside the scroll bar.
-    Ruler,
+    /// The list of the places that show signs.
+    Places,
     Learn,
 }
 
@@ -35,17 +34,39 @@ pub(in crate::workbench) enum Choice {
 #[action(no_json)]
 pub(in crate::workbench) struct SignAction(pub Id, pub Choice);
 
-/// The value of the setting after one of its two places was clicked.
-fn places(now: &Value, clicked: Choice) -> &'static str {
-    let on = |other: &str| now != other && now != "never";
-    let (gutter, ruler) = (on("overviewRuler"), on("gutter"));
-    let gutter = gutter != (clicked == Choice::Gutter);
-    let ruler = ruler != (clicked == Choice::Ruler);
-    match (gutter, ruler) {
-        (true, true) => "both",
-        (true, false) => "gutter",
-        (false, true) => "overviewRuler",
-        (false, false) => "never",
+const GUTTER: usize = 0;
+const RULER: usize = 1;
+
+/// The places that show signs, to switch each of them.
+pub(in crate::workbench) struct Places(pub BTreeSet<usize>);
+
+impl Places {
+    pub const TITLE: &str = "Toggle visibility";
+
+    fn new(now: &Value) -> Self {
+        let on = |other: &str| now != other && now != "never";
+        let places = [(GUTTER, on("overviewRuler")), (RULER, on("gutter"))];
+        Self(
+            places
+                .iter()
+                .filter(|(_, on)| *on)
+                .map(|(id, _)| *id)
+                .collect(),
+        )
+    }
+
+    pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
+        add(GUTTER, "Gutter command decorations", "");
+        add(RULER, "Overview ruler command decorations", "");
+    }
+
+    fn setting(&self) -> &'static str {
+        match (self.0.contains(&GUTTER), self.0.contains(&RULER)) {
+            (true, true) => "both",
+            (true, false) => "gutter",
+            (false, true) => "overviewRuler",
+            (false, false) => "never",
+        }
     }
 }
 
@@ -59,20 +80,7 @@ impl Workbench {
             return menu;
         };
         if more {
-            let now = self.settings.get(PLACES, "");
-            let on = |other: &str| now != other && now != "never";
-            menu = menu
-                .menu_with_check(
-                    "Gutter Command Decorations",
-                    on("overviewRuler"),
-                    run(Choice::Gutter),
-                )
-                .menu_with_check(
-                    "Overview Ruler Command Decorations",
-                    on("gutter"),
-                    run(Choice::Ruler),
-                )
-                .separator();
+            menu = menu.menu("Toggle Visibility", run(Choice::Places));
         }
         if !command.text().is_empty() {
             menu = menu
@@ -86,24 +94,47 @@ impl Workbench {
                 .menu("Copy Output", run(Choice::CopyOutput))
                 .menu("Copy Output as HTML", run(Choice::CopyHtml));
         }
+        if !command.text().is_empty() || command.printed() {
+            menu = menu.separator();
+        }
         let command = |id| Box::new(Cmd(id));
-        menu.separator()
-            .menu(
-                "Run Recent Command",
-                command("workbench.action.terminal.runRecentCommand"),
-            )
-            .menu(
-                "Go To Recent Directory",
-                command("workbench.action.terminal.goToRecentDirectory"),
-            )
-            .separator()
-            .menu("Learn About Shell Integration", run(Choice::Learn))
+        menu.menu(
+            "Run Recent Command",
+            command("workbench.action.terminal.runRecentCommand"),
+        )
+        .menu(
+            "Go To Recent Directory",
+            command("workbench.action.terminal.goToRecentDirectory"),
+        )
+        .separator()
+        .menu("Learn About Shell Integration", run(Choice::Learn))
+    }
+
+    /// Each click in the list counts at once.
+    pub(in crate::workbench) fn toggle_place_of_signs(
+        &mut self,
+        ix: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(row) = self.choices.get(ix).map(|choice| choice.index) else {
+            return;
+        };
+        let Some(Picker::Signs(Places(on))) = &mut self.picker else {
+            return;
+        };
+        if !on.remove(&row) {
+            on.insert(row);
+        }
+        self.selected = ix;
+        let next = Places(on.clone()).setting();
+        self.set_preference(false, PLACES, json!(next), cx);
+        cx.notify();
     }
 
     pub(super) fn sticky_menu(&self) -> NativeMenu {
         let on = *self.settings.get(STICKY, "") != false;
         let toggle = Box::new(Cmd("workbench.action.terminal.toggleStickyScroll"));
-        NativeMenu::new().menu_with_check("Sticky Scroll", on, toggle)
+        NativeMenu::new().menu_with_check("Toggle Sticky Scroll", on, toggle)
     }
 
     pub(super) fn toggle_terminal_sticky(&mut self, cx: &mut Context<Self>) {
@@ -181,9 +212,9 @@ impl Workbench {
         let output = |command: &Command, cx: &gpui::App| term.read(cx).output(command);
         match (choice, command) {
             (Choice::Learn, _) => crate::external::open(HELP, cx),
-            (Choice::Gutter | Choice::Ruler, _) => {
-                let next = places(self.settings.get(PLACES, ""), choice);
-                self.set_preference(false, PLACES, json!(next), cx);
+            (Choice::Places, _) => {
+                let places = Places::new(self.settings.get(PLACES, ""));
+                self.pick(Picker::Signs(places), w, cx);
             }
             (Choice::Fix(ix), _) => {
                 let fix = term.read(cx).fixes().get(ix).cloned();
@@ -228,16 +259,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_place_of_signs_is_switched_alone() {
-        for (now, gutter, ruler) in [
-            ("both", "overviewRuler", "gutter"),
-            ("gutter", "never", "both"),
-            ("overviewRuler", "both", "never"),
-            ("never", "gutter", "overviewRuler"),
-        ] {
-            assert_eq!(places(&json!(now), Choice::Gutter), gutter);
-            assert_eq!(places(&json!(now), Choice::Ruler), ruler);
+    fn the_places_of_signs_are_the_setting() {
+        for now in ["both", "gutter", "overviewRuler", "never"] {
+            assert_eq!(Places::new(&json!(now)).setting(), now);
         }
-        assert_eq!(places(&Value::Null, Choice::Gutter), "overviewRuler");
+        assert_eq!(Places::new(&Value::Null).setting(), "both");
+        assert_eq!(Places::new(&json!("gutter")).0, [GUTTER].into());
+        let mut titles = vec![];
+        Places::new(&Value::Null).choices(|_, title, _| titles.push(title.to_owned()));
+        assert_eq!(titles.len(), 2);
     }
 }

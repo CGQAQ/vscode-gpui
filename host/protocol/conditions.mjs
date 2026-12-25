@@ -40,6 +40,9 @@ for (const path of files('../src', '.rs')) {
   const answers = /^( *)(?:pub(?:\([^)]*\))? )?(?:fn (?:\w*_)?(?:context|facts|keys|get|kind_of)\b[^]*?\n\1\}|const [A-Z]+: \[[^=]*= \[[^]*?\];)/gm;
   for (const [body] of text.matchAll(answers)) for (const [, name] of body.matchAll(/"([\w.:-]+)"/g)) known.add(name);
 }
+// The extension host decides these for shortcuts, too.
+const [, decided] = /const mine = new Set\(\[([^\]]*)\]/.exec(readFileSync('src/menus.mjs', 'utf8'));
+for (const [, name] of decided.matchAll(/'(\w+)'/g)) known.add(name);
 const host = new Set();
 // The menus that the app builds itself fill in what is true of their row.
 for (const path of files('../src/workbench/menus', '.rs')) {

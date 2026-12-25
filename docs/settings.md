@@ -103,7 +103,7 @@ The two folder commands are for workspaces with several folders and ask for one.
 
 ## Use JSON files instead of the page
 
-Set `workbench.settings.editor` to `json` to open `settings.json` with Ctrl+, (⌘, on macOS) and with the commands for user, workspace and folder settings. **Configure Language Specific Settings...** then adds a part for the language to the file and puts the cursor into it. A search for settings still opens the page. So does **Preferences: Open Settings (UI)**.
+Set `workbench.settings.editor` to `json` to open `settings.json` with Ctrl+, (⌘, on macOS) and with the commands for user, workspace and folder settings. **Configure Language Specific Settings...** then adds a part for the language to the file and puts the cursor into it. A search for settings still opens the page. So does **Preferences: Open Settings (UI)**, or the button **Open Settings (UI)** beside the tabs while you are in the `settings.json` of yourself or of a folder. `keybindings.json` has a button for the page of [shortcuts](shortcuts.md).
 
 | Setting | What it does |
 | --- | --- |

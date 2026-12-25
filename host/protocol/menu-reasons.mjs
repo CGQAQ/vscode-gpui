@@ -6,12 +6,12 @@ export const menuReasons = [
   { why: 'The page has buttons for this, so it is not in the menu of the title.', names: [
     'EditorTitle workbench.action.closeActiveEditor', 'EditorTitle workbench.action.unpinEditor', 'EditorTitle workbench.action.splitEditor', 'EditorTitle workbench.action.lockEditorGroup',
     'EditorTitle workbench.action.unlockEditorGroup', 'EditorTitle workbench.action.createTerminalEditorSameGroup', 'EditorTitle workbench.action.toggleMaximizeEditorGroup',
-    'EditorTitle workbench.action.browser.openFile', 'EditorTitle workbench.action.openGlobalKeybindings', 'imagePreview.reopenAsPreview', 'imagePreview.reopenAsText', '_notebook.selectKernel',
-    'EditorTitle notebook.*', '>NotebookEditorLayoutConfigure', 'EditorTitle workbench.extensions.action.*', '_workbench.openUserSettingsEditor',
+    'EditorTitle workbench.action.browser.openFile', 'EditorTitle workbench.action.openGlobalKeybindings', 'imagePreview.reopenAsPreview', 'imagePreview.reopenAsText',
+    '>NotebookEditorLayoutConfigure', 'EditorTitle workbench.extensions.action.*', '_workbench.openUserSettingsEditor',
     'testing.coverageFilterToTestInEditor', 'testing.toggleInlineCoverage'] },
   { why: 'The message about the conflict has buttons for this.', names: ['workbench.files.action.acceptLocalChanges', 'workbench.files.action.revertLocalChanges'] },
   { why: 'A cell has a menu of its own, also with a click on its text.', names: ['>NotebookCellTitle'] },
-  { why: 'Only VS Code on the web and remote windows have it.', names: ['explorer.download'] },
+  { why: 'It shows while the window is on another computer. In other windows of VS Code it only closes the folder.', names: ['workbench.action.remote.close'] },
   { why: 'It belongs to the web page that a window of VS Code is.', names: ['workbench.action.toggleDevTools'] },
   { why: 'It opens the chat.', names: ['workbench.action.askVScode'] },
   { why: 'Only the releases of VS Code know the addresses, so the comparison does not see them.', names: [
@@ -20,7 +20,6 @@ export const menuReasons = [
 ];
 // Places in `contributes.menus` that the app doesn't have.
 export const noPlace = [
-  { why: 'The app has no signs of tests beside the lines of a text yet.', names: ['testing/item/gutter'] },
   { why: 'GPUI has nothing for the Touch Bar of a Mac.', names: ['touchBar'] },
   { why: 'Only VS Code on the web has this menu.', names: ['menuBar/home'] },
   { why: 'They belong to the chat and to agents.', names: ['chat*', 'agents/*', 'editor/context/chat', 'searchPanel/aiResults/commands'] },

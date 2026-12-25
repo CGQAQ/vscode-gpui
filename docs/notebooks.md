@@ -174,7 +174,7 @@ A notebook has two modes. In the list you select whole cells, and letters are co
 | --- | --- | --- |
 | **Enter** | Edit the cell | Type a line break |
 | **Escape** | Select one cell instead of several | Go back to the list |
-| **Up**, **Down** | Select the cell above or below | At the first or last line, go on to the next cell |
+| **Up**, **Down** | Select the cell above or below | At the first or last line, go on to the next cell. The next press goes through a formatted Markdown cell |
 | **Shift+Up**, **Shift+Down** | Select several cells | Select text |
 | **Ctrl+Home**, **Ctrl+End** (⌘↑, ⌘↓) | First or last cell | Start or end of the text |
 | **Page Up**, **Page Down** | Select a cell one page further | Move one page, as high as the notebook |
@@ -304,7 +304,7 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | --- | --- | --- |
 | `notebook.lineNumbers` | `off` | Line numbers in cells. **Show Cell Line Numbers** changes one cell. |
 | `notebook.insertToolbarLocation` | `both` | Where the buttons that insert cells are: `betweenCells`, `notebookToolbar`, `both` or `hidden` |
-| `notebook.globalToolbar` | `true` | The toolbar above the cells. Without it, its actions are only in the command palette. |
+| `notebook.globalToolbar` | `true` | The toolbar above the cells. Without it, its actions are in the **…** menu beside the tabs. |
 | `notebook.globalToolbarShowLabel` | `always` | Names beside the icons in this toolbar: `always`, `never`, or with `dynamic` as many as there is room for |
 | `notebook.experimental.insertToolbarAlignment` | `center` | Where the buttons between cells are. With `left` there is one button, for code. |
 | `notebook.experimental.openGettingStarted` | `false` | Offer a walkthrough with layouts for notebooks |

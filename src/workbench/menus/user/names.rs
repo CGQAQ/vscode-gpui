@@ -11,7 +11,7 @@ const NAMES: &str = "\
     cursorAtInlineEdit inlineEditIsVisible inlineSuggestionAlternativeActionVisible \
     tabShouldAcceptInlineEdit tabShouldJumpToInlineEdit \
     activeNamedLayout atEndOfWord auxiliaryBarMaximized breakpointItemType browserStorageScope callStackItemType \
-    cancellableOperation \
+    cancellableOperation notebookCursorNavigationMode \
     cursorAtEndOfQuickInputBox debugState dropWidgetVisible \
     editorColumnSelection editorFocus editorHasMultipleSelections editorHasSelection \
     editorHoverFocused editorHoverVisible editorIsOpen editorLangId \
@@ -35,7 +35,7 @@ const NAMES: &str = "\
     notebookEditorCursorAtLineBoundary notebookEditorFocused notebookHasOutputs \
     notebookLastCellFailed notebookUseConsolidatedOutputButton \
     notebookHasRunningCell notebookHasSomethingRunning notebookInterruptibleKernel \
-    notebookKernelSelected notebookMultiSelectCursorState isNotebookMultiSelect notebookType notebookVariableViewEnabled panelAlignment panelFocus panelMaximized \
+    kernelHasVariableProvider notebookKernelSelected notebookMultiSelectCursorState isNotebookMultiSelect notebookType notebookVariableViewEnabled panelAlignment panelFocus panelMaximized \
     panelPosition panelVisible pasteWidgetVisible problemsViewMode \
     quickDiffDecorationCount quickInputAlignment \
     quickInputType resourceExtname resourceLangId resourceScheme \

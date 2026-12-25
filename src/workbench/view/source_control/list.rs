@@ -83,8 +83,9 @@ impl Workbench {
                 if self.scm.active.is_none() {
                     let shown = self.shows_actions(Some(&key));
                     let line = line.group("change").child(spacer());
-                    self.act_buttons(line, ix, &key, shown, cx)
-                        .children(self.added_buttons(&key, shown, cx))
+                    let own = self.row_bar(toolbars::rows::FOLDER, cx);
+                    self.act_buttons(line, &own, (ix, &key), shown, cx)
+                        .children(self.added_buttons(&own, (ix, &key), shown, cx))
                 } else if let (Some(target), Some(menu)) =
                     (&mut target, provided.and_then(|group| group.folders))
                 {
@@ -194,7 +195,7 @@ impl Workbench {
             .child(spacer())
             .map(|s| match target {
                 Some(target) => self.scm_row_actions(s, target, shown, cx),
-                None => self.group_buttons(s.group("change"), row.key.group(), shown, cx),
+                None => self.group_buttons(s.group("change"), (ix, row.key.group()), shown, cx),
             })
             .child(count_badge(count as u64, theme::palette(cx)))
     }

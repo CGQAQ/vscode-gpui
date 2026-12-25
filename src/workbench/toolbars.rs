@@ -1,6 +1,7 @@
 //! Buttons that somebody can hide. A right click on one offers that, and the
 //! menu behind the three dots keeps what is hidden.
 use super::*;
+pub(super) mod rows;
 use anyhow::{Result, ensure};
 use gpui::{App, Div, InteractiveElement, MouseButton, MouseDownEvent, Pixels, Point, Stateful};
 use std::{
@@ -121,6 +122,8 @@ struct Item {
     title: SharedString,
     /// None while it can't be pressed.
     run: Option<Box<dyn gpui::Action>>,
+    /// What a button with a menu opens.
+    menu: Option<NativeMenu>,
     hidden: bool,
 }
 
@@ -132,6 +135,7 @@ pub(super) struct Bar {
     place: Option<Rc<str>>,
     hidden: Rc<Hidden>,
     items: Rc<RefCell<Vec<Item>>>,
+    kind: rows::Place,
 }
 
 #[derive(Debug, PartialEq)]
@@ -144,6 +148,8 @@ enum Line {
         name: String,
         shown: bool,
     },
+    /// The last button, which stays.
+    Fixed(SharedString),
     Reset,
 }
 
@@ -178,6 +184,7 @@ impl Bar {
             name: name.to_owned(),
             title: title.into(),
             run,
+            menu: None,
             hidden,
         });
         !hidden
@@ -198,9 +205,12 @@ impl Bar {
     fn rest(&self) -> NativeMenu {
         let items = self.items.borrow();
         let hidden = items.iter().filter(|item| item.hidden);
-        hidden.fold(NativeMenu::new(), |menu, item| match &item.run {
-            Some(run) => menu.menu(item.title.clone(), run.boxed_clone()),
-            None => menu.menu_with_disabled(item.title.clone(), true, Box::new(Cmd(""))),
+        hidden.fold(NativeMenu::new(), |menu, item| {
+            match (&item.run, &item.menu) {
+                (_, Some(inner)) => menu.submenu(item.title.clone(), inner.clone()),
+                (Some(run), _) => menu.menu(item.title.clone(), run.boxed_clone()),
+                _ => menu.menu_with_disabled(item.title.clone(), true, Box::new(Cmd(""))),
+            }
         })
     }
 
@@ -211,14 +221,19 @@ impl Bar {
         let is_menu = pressed.is_some_and(|item| item.title == item.name);
         let mut lines = vec![];
         lines.extend((!is_menu).then_some(Line::Keys));
-        lines.extend(pressed.map(|item| Line::Hide(item.title.clone())));
+        let last = self.keeps_last();
+        let hides = pressed.filter(|_| !last);
+        lines.extend(hides.map(|item| Line::Hide(item.title.clone())));
         lines.push(Line::Break);
-        lines.extend(items.iter().map(|item| Line::Check {
-            title: item.title.clone(),
-            name: item.name.clone(),
-            shown: !item.hidden,
+        lines.extend(items.iter().map(|item| match last && !item.hidden {
+            true => Line::Fixed(item.title.clone()),
+            false => Line::Check {
+                title: item.title.clone(),
+                name: item.name.clone(),
+                shown: !item.hidden,
+            },
         }));
-        if items.iter().any(|item| item.hidden) {
+        if self.resets() && items.iter().any(|item| item.hidden) {
             lines.extend([Line::Break, Line::Reset]);
         }
         lines
@@ -243,6 +258,10 @@ impl Bar {
             }
             Line::Break => menu.separator(),
             Line::Check { title, name, shown } => menu.menu_with_check(title, shown, toggle(&name)),
+            Line::Fixed(title) => {
+                let title = super::locale::translated(title);
+                menu.entry(title, true, true, Box::new(Cmd("")))
+            }
             Line::Reset => menu.menu("Reset Menu", Box::new(ButtonAction::Reset(self.menu))),
         })
     }
@@ -254,6 +273,7 @@ impl Bar {
             Line::Hide(title) => format!("Hide '{title}'"),
             Line::Break => "-".into(),
             Line::Check { title, shown, .. } => format!("{}{title}", if shown { "+" } else { "·" }),
+            Line::Fixed(title) => format!("={title}"),
             Line::Reset => "Reset Menu".into(),
         });
         lines.collect::<Vec<_>>().join("|")
@@ -291,6 +311,7 @@ impl Workbench {
             place: None,
             hidden: self.hidden_buttons(cx),
             items: Rc::default(),
+            kind: rows::Place::Bar,
         }
     }
 
@@ -327,14 +348,24 @@ impl Workbench {
         {
             button = button.child(self.parts.links.watch(bar.menu, name));
         }
+        Some(self.offers_hiding(bar, name, button, cx))
+    }
+
+    fn offers_hiding(
+        &self,
+        bar: &Bar,
+        name: &str,
+        button: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let (bar, name) = (bar.clone(), name.to_owned());
-        Some(button.on_mouse_down(
+        button.on_mouse_down(
             MouseButton::Right,
             cx.listener(move |app, event: &MouseDownEvent, w, cx| {
                 cx.stop_propagation();
                 app.button_menu(&bar, &name, event.position, w, cx);
             }),
-        ))
+        )
     }
 
     pub(super) fn button_menu(
@@ -422,6 +453,7 @@ mod tests {
             place: None,
             hidden: Rc::new(state),
             items: Rc::default(),
+            kind: rows::Place::Bar,
         }
     }
 
@@ -467,6 +499,43 @@ mod tests {
             ]
         );
         assert!(bar.some_hidden() && !bar.above().is_empty());
+    }
+
+    #[test]
+    fn rows_keep_hidden_buttons_in_their_own_way() {
+        let of = |kind, hidden: &[&str]| {
+            let bar = Bar {
+                kind,
+                ..bar(hidden)
+            };
+            for (name, title) in [("a", "First"), ("b", "Second")] {
+                bar.note(name, title, None);
+            }
+            bar.lines("a")
+        };
+        // Source Control has three dots and no reset.
+        assert_eq!(
+            of(rows::Place::Row, &["b"])[1..],
+            [
+                Line::Hide("First".into()),
+                Line::Break,
+                check("First", "a", true),
+                check("Second", "b", false),
+            ]
+        );
+        // Search always has one button left.
+        assert!(of(rows::Place::Gone, &[]).contains(&Line::Hide("First".into())));
+        assert_eq!(
+            of(rows::Place::Gone, &["b"]),
+            [
+                Line::Keys,
+                Line::Break,
+                Line::Fixed("First".into()),
+                check("Second", "b", false),
+                Line::Break,
+                Line::Reset,
+            ]
+        );
     }
 
     #[test]

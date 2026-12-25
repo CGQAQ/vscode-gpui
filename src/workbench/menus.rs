@@ -548,6 +548,10 @@ impl Workbench {
     }
 
     pub(super) fn menu_uri(&self) -> Option<&str> {
+        // The user can be in the editor of one of its files.
+        if let Some(page) = self.active_multi_diff() {
+            return Some(&page.address);
+        }
         match self.tabs.get(self.active)? {
             Tab::Virtual(doc) => Some(&doc.uri),
             Tab::Doc(doc) if doc.path.is_none() => doc.address.as_deref()?.to_str(),
@@ -563,7 +567,8 @@ impl Workbench {
     /// Whether the active editor can be split or stand beside a new file.
     pub(super) fn has_split_tools(&self) -> bool {
         let tab = self.tabs.get(self.active);
-        matches!(tab, Some(Tab::Doc(_) | Tab::Search(_))) || self.menu_uri().is_none()
+        matches!(tab, Some(Tab::Doc(_) | Tab::Search(_) | Tab::Changes(_)))
+            || self.menu_uri().is_none()
     }
 
     // Each bit represents one combination of focus, dirty state and selection.
@@ -606,9 +611,7 @@ impl Workbench {
         if cell.is_some_and(|cell| !cell.read(cx).selected_range().is_empty()) {
             index |= 1;
         }
-        if self.active_comparison().is_some()
-            && let Some((is_old, selects)) = self.compared_selection(cx)
-        {
+        if let Some((is_old, selects)) = self.compared_selection(cx) {
             index = index & !16 | u16::from(selects) | u16::from(is_old) << 4;
         }
         if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
@@ -832,7 +835,17 @@ impl Workbench {
         if !action.explorer
             && let Some(uri) = &action.menu_uri
         {
+            // The menu in a list belongs to one of its files.
+            let file = (self.active_multi_diff()).and_then(|page| page.list.chosen());
+            let uri = file.map_or(uri, |diff| &diff.modified);
             self.send(json!({"type":"command","id":action.id,"args":[],"resourceUri":uri}));
+        } else if !action.explorer
+            && action.resource.is_none()
+            && let Some(merge) = self.active_merge()
+        {
+            // The text is the result, which only the merge has an address for.
+            let result = merge.addresses().map(|[.., result]| result);
+            self.send(json!({"type":"command","id":action.id,"args":[],"resourceUri":result}));
         } else if action.explorer || action.resource.as_deref() == self.active_path() {
             self.invoke_binding(&action.id, None, Some(action), window, cx);
         }

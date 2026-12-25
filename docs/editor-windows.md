@@ -25,6 +25,7 @@ Its editors work as in the main window: suggestions, parameter hints, hovers, qu
 | --- | --- |
 | Open another file there | Press Ctrl+P or ⌘P in that window. Definitions and links open there too. |
 | Run a command | Open the Command Palette in that window. A command for a view, such as the Explorer or Source Control, shows it in the main window. |
+| Go to the main window | Run **View: Switch to Main Window** in the Command Palette of that window. |
 | Take one editor back | Drag its tab to the main window, or right-click it and choose **Return Editor to Main Window**. |
 | Take everything back | Run **Restore Editors into Main Window**. |
 

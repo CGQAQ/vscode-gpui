@@ -52,6 +52,8 @@ pub(super) enum Picker {
     RemoveFolder,
     TerminalProfile(Box<terminals::profiles::Menu>),
     Terminal(Box<terminals::commands::Menu>),
+    /// Where signs of commands show.
+    Signs(terminals::signs::Places),
     ViewLocation(Box<view_locations::Menu>),
     DebugConsoles(Vec<(String, String, String)>),
     TaskRuns(tasks::Menu),
@@ -142,6 +144,7 @@ impl Picker {
             Self::Extension { checked, .. } => checked.as_ref(),
             Self::Places(places) => places.checked(),
             Self::GraphNames(menu) => Some(&menu.checked),
+            Self::Signs(places) => Some(&places.0),
             Self::Profiles(menu) => menu.checked(),
             _ => None,
         }
@@ -167,6 +170,7 @@ impl Picker {
             Self::Modes(menu) => menu.prompt(),
             Self::TerminalProfile(menu) => menu.prompt(),
             Self::Terminal(menu) => menu.prompt(),
+            Self::Signs(_) => terminals::signs::Places::TITLE,
             Self::ViewLocation(menu) => menu.prompt(),
             Self::TerminalFolder(_) => "Select the working directory for the new terminal",
             Self::RemoveFolder | Self::ExternalShell => "Select workspace folder",
@@ -440,6 +444,7 @@ impl Workbench {
         let query = match picker {
             Picker::DocumentSymbols { .. } => self.quick_term(&input),
             Picker::Editors(editors) => editors.term(&input),
+            Picker::Signs(_) => "",
             _ => input.as_str(),
         };
         let mut list = vec![];
@@ -468,6 +473,7 @@ impl Workbench {
             Picker::Remote(menu) => menu.choices(add),
             Picker::ReportTarget(menu) => menu.choices(add),
             Picker::Metered(menu) => menu.choices(add),
+            Picker::Signs(places) => places.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
             Picker::Transfer(review) => review.choices(&self.workspace, add),
             Picker::Versions(menu) => menu.choices(add),
@@ -919,6 +925,11 @@ impl Workbench {
             }
             return true;
         }
+        if matches!(self.picker, Some(Picker::Signs(_))) {
+            self.toggle_place_of_signs(ix, cx);
+            window.focus(&self.query.focus_handle(cx), cx);
+            return true;
+        }
         let rows = self.boxes_at(ix);
         let Some(Picker::Extension {
             checked: Some(checked),
@@ -1267,6 +1278,7 @@ impl Workbench {
             | Picker::Extensions
             | Picker::Issues
             | Picker::Layout(_)
+            | Picker::Signs(_)
             | Picker::Help => {}
             Picker::Repositories(repos) => {
                 if let Some(repo) = item.and_then(|ix| repos.get(ix)) {

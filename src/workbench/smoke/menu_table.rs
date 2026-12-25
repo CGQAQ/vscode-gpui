@@ -69,7 +69,7 @@ pub(super) async fn exercise(
     let reveal = file_commands::REVEAL_TITLE;
 
     // Everything that the table asks for has a value. The menus of lists know
-    // the row, and only a merge has a layout.
+    // the row, only a merge has a layout, and only Jupyter names its kernels.
     let lost = with!(cx, |app, w, c| {
         let facts = app.facts(0, w, c);
         let names = TABLE.values().flatten().flat_map(|entry| entry.names());
@@ -83,6 +83,7 @@ pub(super) async fn exercise(
         [
             "explorerResourceAvailableEditorIds",
             "explorerResourceReadonly",
+            "jupyter.kernel.isjupyter",
             "listDoubleSelection",
             "mergeEditorLayout",
         ]
