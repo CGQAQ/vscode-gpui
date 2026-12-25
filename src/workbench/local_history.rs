@@ -186,16 +186,12 @@ impl Workbench {
             return false;
         };
         let key = "workbench.localHistory.exclude";
-        self.settings
+        let rules = self.settings.whole(Some(path), key, "");
+        let on = self
+            .settings
             .at(Some(path), "workbench.localHistory.enabled", "")
-            != false
-            && [
-                &self.settings.user[key],
-                &self.settings.workspace[key],
-                self.settings.at(Some(path), key, ""),
-            ]
-            .into_iter()
-            .all(|rules| !store::excluded(&folder.path, path, rules))
+            != false;
+        on && !store::excluded(&folder.path, path, &rules)
     }
 
     fn history_size_allowed(&self, path: &Path, size: usize) -> bool {

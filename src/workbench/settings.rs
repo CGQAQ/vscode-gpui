@@ -47,15 +47,20 @@ pub(super) enum Place {
 /// What the files say. One with a mistake doesn't touch the others.
 pub(super) struct Found {
     pub settings: Settings,
-    pub faults: Vec<(Place, anyhow::Error)>,
+    pub faults: Vec<anyhow::Error>,
+    /// The files that say nothing at all now.
+    lost: Vec<Place>,
 }
 
+/// Settings and the mistake in their file, if it has one.
+pub(super) type Sound = (Value, Option<anyhow::Error>);
+
 impl Found {
-    /// Where a file has a mistake now, the settings stay as they were.
+    /// Where nobody can read a file now, the settings stay as they were.
     pub fn keep(&mut self, old: &Settings) {
         let new = &mut self.settings;
         new.crlf_there = old.crlf_there;
-        for (place, _) in &self.faults {
+        for place in &self.lost {
             match place {
                 Place::User => new.user = old.user.clone(),
                 Place::Workspace => new.workspace = old.workspace.clone(),
@@ -70,35 +75,60 @@ impl Found {
         }
     }
 
-    fn sound(&mut self, place: Place, read: Result<Value>) -> Value {
-        read.unwrap_or_else(|error| {
-            self.faults.push((place, error));
-            json!({})
-        })
+    fn sound(&mut self, place: Place, read: Result<Sound>) -> Value {
+        match read {
+            Ok((value, fault)) => {
+                self.faults.extend(fault);
+                value
+            }
+            Err(error) => {
+                self.faults.push(error);
+                self.lost.push(place);
+                json!({})
+            }
+        }
     }
 }
 
-/// A file with settings. Without the file there are none.
-pub(super) fn object(path: &Path) -> Result<Value> {
-    let settings = read(path, json!({}))?;
+/// A file with settings. Without the file there are none. A mistake only
+/// touches what is around it.
+pub(super) fn object(path: &Path) -> Result<Sound> {
+    let (mut settings, fault) = plain_object(path)?;
+    spread(&mut settings);
+    Ok((settings, fault))
+}
+
+fn plain_object(path: &Path) -> Result<Sound> {
+    let (value, fault) = crate::jsonc::readable(path, json!({}))?;
     ensure!(
-        settings.is_object(),
+        value.is_object(),
         "Expected an object in {}",
         path.display()
     );
-    Ok(settings)
+    Ok((value, fault))
 }
 
-fn of_workspace(file: &Path) -> Result<Value> {
-    let settings = object(file)?
-        .get("settings")
-        .map_or_else(|| json!({}), Value::clone);
+/// Finds the settings that are inside of others.
+pub(super) fn spread(settings: &mut Value) {
+    static NAMES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        let names = view::preferences::native().map(|row| row.key);
+        names.filter(|name| name.contains('.')).collect()
+    });
+    if let Some(settings) = settings.as_object_mut() {
+        nested::spread(settings, &NAMES);
+    }
+}
+
+fn of_workspace(file: &Path) -> Result<Sound> {
+    let (all, fault) = plain_object(file)?;
+    let mut settings = all.get("settings").map_or_else(|| json!({}), Value::clone);
     ensure!(
         settings.is_object(),
         "Expected an object as \"settings\" in {}",
         file.display()
     );
-    Ok(settings)
+    spread(&mut settings);
+    Ok((settings, fault))
 }
 
 impl Settings {
@@ -109,19 +139,18 @@ impl Settings {
             own: profile()?.join("settings.json"),
             ..Default::default()
         };
-        let Found { settings, faults } = Self::read(&files, project, trusted);
-        faults
-            .into_iter()
-            .next()
-            .map_or(Ok(settings), |(_, e)| Err(e))
+        let Found {
+            settings, faults, ..
+        } = Self::read(&files, project, trusted);
+        faults.into_iter().next().map_or(Ok(settings), Err)
     }
 
     pub fn read(files: &Files, project: &workspace::Project, trusted: bool) -> Found {
         let mut found = Self::scoped(project, trusted);
-        let (user, faults) = files.load_sound();
+        let (user, faults, lost) = files.load_sound();
         found.settings.user = user;
-        let faults = faults.into_iter().map(|error| (Place::User, error));
         found.faults.splice(0..0, faults);
+        found.lost.extend(lost.then_some(Place::User));
         found
     }
 
@@ -135,6 +164,7 @@ impl Settings {
                 ..Self::default()
             },
             faults: vec![],
+            lost: vec![],
         };
         if !trusted {
             return found;
@@ -185,39 +215,39 @@ impl Settings {
         if let Some(value) = self.policies.get(key) {
             return value;
         }
+        language::resolve(&self.layers(path, language), key, language)
+            .map_or(&Value::Null, |(_, _, value)| value)
+    }
+
+    fn layers(&self, path: Option<&Path>, language: &str) -> [Option<&Value>; 5] {
         let folder = path
             .and_then(|p| self.folders.iter().find(|(dir, _)| p.starts_with(dir)))
             .map(|(_, v)| v);
         let own = (!language.is_empty()).then_some(&*language::DEFAULTS);
-        language::resolve(
-            &[
-                own,
-                Some(&self.defaults),
-                Some(&self.user),
-                Some(&self.workspace),
-                folder,
-            ],
-            key,
-            language,
-        )
-        .map_or(&Value::Null, |(_, _, value)| value)
+        [
+            own,
+            Some(&self.defaults),
+            Some(&self.user),
+            Some(&self.workspace),
+            folder,
+        ]
     }
 
     /// An object setting is the union of its layers. A later layer replaces
     /// only the keys that it names.
     pub fn merged(&self, path: Option<&Path>, key: &str) -> serde_json::Map<String, Value> {
-        if let Some(value) = self.policies.get(key) {
-            return value.as_object().cloned().unwrap_or_default();
+        match self.whole(path, key, "") {
+            Value::Object(rules) => rules,
+            _ => Default::default(),
         }
-        let folder = path
-            .and_then(|p| self.folders.iter().find(|(dir, _)| p.starts_with(dir)))
-            .map(|(_, v)| v);
-        let layers = [&self.defaults, &self.user, &self.workspace];
-        (layers.into_iter().map(Some).chain([folder]))
-            .flatten()
-            .filter_map(|layer| layer.get(key)?.as_object())
-            .flat_map(|rules| rules.clone())
-            .collect()
+    }
+
+    /// The same for a setting that can also be something else than an object.
+    pub fn whole(&self, path: Option<&Path>, key: &str, language: &str) -> Value {
+        if let Some(value) = self.policies.get(key) {
+            return value.clone();
+        }
+        language::joined(&self.layers(path, language), key, language).unwrap_or_default()
     }
 
     pub fn tab_size(&self, path: Option<&Path>, language: &str) -> TabSize {
@@ -235,6 +265,8 @@ impl Settings {
 mod checks;
 pub(super) mod collection;
 pub(super) mod commands;
+#[cfg(test)]
+mod conform;
 mod contents;
 mod defaults;
 mod editor;
@@ -243,8 +275,10 @@ pub(super) mod filtered;
 mod filters;
 pub(super) mod keys;
 mod language;
+mod nested;
 mod others;
 pub(super) mod preferred;
+mod relevance;
 mod rest;
 mod schemas;
 mod storage;
@@ -358,18 +392,21 @@ mod tests {
         );
 
         // The folder can't take away what the user has set.
-        for text in ["{\"a\": 3", "[]", "{\"a\" 3}"] {
+        for (text, rest) in [
+            ("{\"a\": 3", json!({"a":3})),
+            ("{\"b\" 3, \"a\": 4}", json!({"a":4})),
+            ("[]", json!({"a":2})),
+        ] {
             write("one/.vscode/settings.json", text)?;
             let path = folder.folders[0].path.join(".vscode").join("settings.json");
             let mut found = Settings::read(&files, &folder, true);
             assert_eq!(found.settings.user, user, "{text}");
-            assert_eq!(found.settings.workspace, json!({}));
-            let [(Place::Workspace, error)] = &found.faults[..] else {
+            let [error] = &found.faults[..] else {
                 panic!("{:?}", found.faults);
             };
             assert!(format!("{error:#}").contains(&path.display().to_string()));
             found.keep(&good.settings);
-            assert_eq!(found.settings.workspace, json!({"a":2}));
+            assert_eq!(found.settings.workspace, rest, "{text}");
         }
         // Nobody looks at the file as long as the folder isn't trusted.
         let careful = Settings::read(&files, &folder, false);
@@ -378,9 +415,12 @@ mod tests {
 
         // Nor do the files of the user depend on each other.
         write("one/.vscode/settings.json", r#"{"a":4}"#)?;
-        write("user/own.json", "{")?;
+        write("user/own.json", "3")?;
         let mut found = Settings::read(&files, &folder, true);
-        assert_eq!(found.faults[0].0, Place::User);
+        assert_eq!(
+            (found.faults.len(), &found.lost[..]),
+            (1, &[Place::User][..])
+        );
         assert_eq!(
             (&found.settings.user, &found.settings.workspace),
             (&json!({"window.restoreWindows":"all"}), &json!({"a":4}))
@@ -406,7 +446,7 @@ mod tests {
         let project = workspace::Project::open(vec![file])?;
         let good = Settings::read(&files, &project, true);
         assert!(good.faults.is_empty());
-        write("two/.vscode/settings.json", "{")?;
+        write("two/.vscode/settings.json", "true")?;
         write("one/.vscode/settings.json", r#"{"a":8}"#)?;
         write("Sample.code-workspace", r#"{"settings":[]}"#)?;
         let mut found = Settings::read(&files, &project, true);
@@ -414,9 +454,8 @@ mod tests {
             let mut all = settings.folders.iter();
             all.find(|(dir, _)| dir.ends_with(name)).unwrap().1.clone()
         };
-        let places: Vec<_> = found.faults.iter().map(|(place, _)| place).collect();
         let two = &project.folders[1].path;
-        assert_eq!(places, [&Place::Workspace, &Place::Folder(two.clone())]);
+        assert_eq!(found.lost, [Place::Workspace, Place::Folder(two.clone())]);
         assert_eq!(found.settings.workspace, json!({}));
         assert_eq!(of(&found.settings, "one"), json!({"a":8}));
         assert_eq!(of(&found.settings, "two"), json!({}));
@@ -426,6 +465,37 @@ mod tests {
         assert_eq!(of(&found.settings, "two"), json!({"a":7}));
         Ok(())
     }
+    #[test]
+    fn a_group_of_settings_counts_and_objects_are_joined() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let path = tmp.path().join("settings.json");
+        fs::write(
+            &path,
+            r#"{"editor":{"tabSize":2,"quickSuggestions":{"other":"on"}},
+                "[go]":{"editor":{"tabSize":3}},"me":{"own":4}}"#,
+        )?;
+        let (user, fault) = object(&path)?;
+        assert!(fault.is_none());
+        let settings = Settings {
+            user,
+            workspace: json!({"editor.quickSuggestions":{"strings":"on"}}),
+            ..Default::default()
+        };
+        assert_eq!(settings.get("editor.tabSize", ""), 2);
+        assert_eq!(settings.get("editor.tabSize", "go"), 3);
+        assert_eq!(settings.user["me"], json!({"own":4}));
+        let all = settings.whole(None, "editor.quickSuggestions", "rust");
+        assert_eq!(all, json!({"other":"on","strings":"on"}));
+        // The settings page writes the plain name behind the group.
+        let save = |old: Value, new: Value| {
+            Scope::User.save(&path, false, "", "editor.tabSize", Some(&old), Some(&new))
+        };
+        assert!(save(json!(1), json!(5)).is_err());
+        let after = save(json!(2), json!(5))?;
+        assert_eq!(after["editor.tabSize"], 5);
+        Ok(())
+    }
+
     #[test]
     fn language_and_folder_precedence() {
         let s = Settings {
@@ -687,6 +757,7 @@ impl Workbench {
         if saved {
             snapshot = snapshot["settings"].take();
         }
+        spread(&mut snapshot);
         document::save(&path, &next, &file, new)?;
         if workspace {
             self.settings.workspace = snapshot;

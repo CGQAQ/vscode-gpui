@@ -36,8 +36,15 @@ impl Contents {
         self.toggled.clear();
     }
 
-    /// Limit the settings to the chosen category and count the others.
-    pub fn apply(&mut self, items: &mut Vec<Preference>, searching: bool, behavior: &Value) {
+    /// Limit the settings to the chosen category and count the others. Those
+    /// that a search has `ordered` stay like that.
+    pub fn apply(
+        &mut self,
+        items: &mut Vec<Preference>,
+        searching: bool,
+        ordered: bool,
+        behavior: &Value,
+    ) {
         self.entries = toc::entries(items, |id| self.expanded != self.toggled.contains(id));
         self.shown = self.room.get() && !(searching && behavior == "hide");
         if self.shown && !self.category.is_empty() {
@@ -47,8 +54,10 @@ impl Contents {
                 self.category.clear();
             }
         }
-        let category = if self.shown { &self.category } else { "" };
-        toc::sort(items, category);
+        if !ordered {
+            let category = if self.shown { &self.category } else { "" };
+            toc::sort(items, category);
+        }
     }
 
     pub fn fold(&mut self, id: &str, open: bool) {
@@ -121,7 +130,7 @@ mod tests {
         let (mut page, items) = contents();
         let count = |page: &mut Contents, searching, behavior: &str| {
             let mut found = items.clone();
-            page.apply(&mut found, searching, &json!(behavior));
+            page.apply(&mut found, searching, false, &json!(behavior));
             found.len()
         };
         assert_eq!(count(&mut page, false, "filter"), 2);
@@ -150,7 +159,7 @@ mod tests {
                 Some(Action::Fold(id, open)) => page.fold(&id, open),
                 _ => {}
             }
-            page.apply(&mut items.clone(), false, &json!("filter"));
+            page.apply(&mut items.clone(), false, false, &json!("filter"));
             page.category.clone()
         };
         assert_eq!(press("home"), "commonlyUsed");

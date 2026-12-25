@@ -58,22 +58,29 @@ impl Files {
         Ok(merged(&own, &shared, &self.everywhere(&shared[EVERYWHERE])))
     }
 
-    /// The settings without those of a file that has a mistake.
-    pub fn load_sound(&self) -> (Value, Vec<anyhow::Error>) {
+    /// All settings that can be read, the mistakes, and whether a file says
+    /// nothing at all.
+    pub fn load_sound(&self) -> (Value, Vec<anyhow::Error>, bool) {
         let mut faults = vec![];
-        let mut sound = |path: &Path| {
-            super::super::settings::object(path).unwrap_or_else(|error| {
+        let mut lost = false;
+        let mut sound = |path: &Path| match super::super::settings::object(path) {
+            Ok((value, fault)) => {
+                faults.extend(fault);
+                value
+            }
+            Err(error) => {
                 faults.push(error);
+                lost = true;
                 json!({})
-            })
+            }
         };
         let own = sound(&self.own);
         let Some(shared) = &self.shared else {
-            return (own, faults);
+            return (own, faults, lost);
         };
         let shared = sound(shared);
         let everywhere = self.everywhere(&shared[EVERYWHERE]);
-        (merged(&own, &shared, &everywhere), faults)
+        (merged(&own, &shared, &everywhere), faults, lost)
     }
 
     fn everywhere(&self, chosen: &Value) -> BTreeSet<String> {

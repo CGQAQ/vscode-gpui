@@ -349,7 +349,7 @@ impl Workbench {
         let options = Options::read(
             |key| {
                 let key = format!("terminal.integrated.{key}");
-                self.settings.get(&key, "").clone()
+                self.settings.whole(None, &key, "")
             },
             alt,
         );

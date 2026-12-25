@@ -222,7 +222,7 @@ impl Workbench {
                         | "handlebars"
                 ) || self
                     .settings
-                    .at(doc.path.as_deref(), "emmet.includeLanguages", language)
+                    .whole(doc.path.as_deref(), "emmet.includeLanguages", language)
                     .get(language)
                     .is_some_and(Value::is_string))
             {

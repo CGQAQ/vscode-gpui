@@ -1,7 +1,7 @@
 //! ConfigurationModel combines identical ordered identifier lists in place,
 //! applies overlapping lists in first-seen order, then applies the single ID.
 use super::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// What Code - OSS sets for single languages, such as tabs for Go. As there,
 /// a general setting of the user doesn't change it, but one in `[go]` does.
@@ -134,6 +134,45 @@ pub(super) fn resolve<'a>(
         }
     });
     result
+}
+
+/// Puts one value over another. Objects keep what only one of them has.
+fn over(below: &mut Value, above: &Value) {
+    match (below, above) {
+        (Value::Object(below), Value::Object(above)) => {
+            for (key, value) in above {
+                match below.get_mut(key) {
+                    Some(old) => over(old, value),
+                    None => {
+                        below.insert(key.clone(), value.clone());
+                    }
+                }
+            }
+        }
+        (below, above) => *below = above.clone(),
+    }
+}
+
+/// All that the layers say about a setting, for those that are objects.
+pub(super) fn joined(layers: &[Option<&Value>], key: &str, language: &str) -> Option<Value> {
+    // Blocks for the same languages are joined before they count.
+    let mut ranks = BTreeMap::new();
+    visit(layers, key, language, |rank, _, _, value| {
+        over(ranks.entry(rank).or_insert(Value::Null), value);
+    });
+    // And those for languages before they change what is there for all.
+    let general = ranks.remove(&0);
+    let own = ranks.into_values().reduce(|mut below, above| {
+        over(&mut below, &above);
+        below
+    });
+    match (general, own) {
+        (Some(mut general), Some(own)) => {
+            over(&mut general, &own);
+            Some(general)
+        }
+        (general, own) => general.or(own),
+    }
 }
 
 // Compound settings need every contributing layer, in the exact same order

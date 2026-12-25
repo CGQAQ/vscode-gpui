@@ -36,30 +36,36 @@ fn color(value: &Value) -> Option<String> {
     })
 }
 
+/// A color with a style. What the setting leaves out stays as in the theme.
+fn styled(old: Option<&String>, value: &Value) -> Option<String> {
+    let (color, font) = old.map_or(("", ""), |old| old.split_once(' ').unwrap_or((old, "")));
+    let own_color = self::color(value.get("foreground").unwrap_or(value));
+    let own_font = value.get("fontStyle").and_then(Value::as_str);
+    if own_color.is_none() && (own_font.is_none() || color.is_empty()) {
+        return None;
+    }
+    let (color, font) = (
+        own_color.as_deref().unwrap_or(color),
+        own_font.unwrap_or(font),
+    );
+    Some(format!("{color} {font}").trim_end().to_owned())
+}
+
 impl ColorTheme {
-    pub fn customize(&mut self, user: &Value, workspace: &Value) {
-        // The merged theme-specific values override unscoped settings.
-        // Apply workspace values last within each level of specificity.
-        for scoped in [false, true] {
-            for settings in [user, workspace] {
-                for (key, token) in [
-                    ("workbench.colorCustomizations", false),
-                    ("editor.tokenColorCustomizations", true),
-                ] {
-                    let Some(map) = settings.get(key).and_then(Value::as_object) else {
-                        continue;
-                    };
-                    if scoped {
-                        for (scope, values) in map {
-                            if matches_scope(scope, &self.id)
-                                && let Some(values) = values.as_object()
-                            {
-                                self.apply_overrides(values, token);
-                            }
-                        }
-                    } else {
-                        self.apply_overrides(map, token);
-                    }
+    /// Takes `workbench.colorCustomizations` and
+    /// `editor.tokenColorCustomizations` as all files have them together.
+    /// What is only for some themes comes last.
+    pub fn customize(&mut self, colors: &Value, tokens: &Value) {
+        for (settings, token) in [(colors, false), (tokens, true)] {
+            let Some(map) = settings.as_object() else {
+                continue;
+            };
+            self.apply_overrides(map, token);
+            for (scope, values) in map {
+                if matches_scope(scope, &self.id)
+                    && let Some(values) = values.as_object()
+                {
+                    self.apply_overrides(values, token);
                 }
             }
         }
@@ -88,15 +94,12 @@ impl ColorTheme {
                     ],
                 ),
             ] {
-                if let Some(value) = map.get(group)
-                    && let Some(mut style) = color(value.get("foreground").unwrap_or(value))
-                {
-                    if let Some(font) = value.get("fontStyle").and_then(Value::as_str) {
-                        style += " ";
-                        style += font;
-                    }
-                    for role in roles {
-                        self.tokens.insert((*role).into(), style.clone());
+                let Some(value) = map.get(group) else {
+                    continue;
+                };
+                for role in roles {
+                    if let Some(style) = styled(self.tokens.get(*role), value) {
+                        self.tokens.insert((*role).into(), style);
                     }
                 }
             }
@@ -157,23 +160,21 @@ mod tests {
         let mut base = find("Dark Modern").unwrap();
         base.colors
             .insert("panel.background".into(), "#664422".into());
-        let user = json!({
-            "workbench.colorCustomizations":{
-                "editor.background":"#abc", "editor.foreground":"#123", "ignored":"url(unsafe)",
-                "[Dark Modern]":{"sideBar.background":"#efefef","terminal.ansiBlue":"#789"}
-            },
-            "editor.tokenColorCustomizations":{"variables":"#111","functions":{"foreground":"#abc"}}
+        base.tokens
+            .insert("comment".into(), "#010203 italic".into());
+        base.tokens.insert("number".into(), "#040506".into());
+        let colors = json!({
+            "editor.background":"#ccc", "editor.foreground":"#123", "ignored":"url(unsafe)",
+            "[Dark Modern]":{"sideBar.background":"#efefef","terminal.ansiBlue":"#135"},
+            "sideBar.background":"#ff0000", "panel.background":"default",
+            "[*Light*]":{"statusBar.background":"#00f"}
         });
-        let workspace = json!({
-            "workbench.colorCustomizations":{
-                "editor.background":"#ccc", "editor.foreground":null, "panel.background":"default",
-                "sideBar.background":"#ff0000", "[Dark Modern]":{"terminal.ansiBlue":"#135"},
-                "[*Light*]":{"statusBar.background":"#00f"}
-            },
-            "editor.tokenColorCustomizations":{"[*Dark*]":{"variables":"#cde"}}
+        let tokens = json!({
+            "variables":"#111", "functions":{"foreground":"#abc"}, "comments":"#789",
+            "numbers":{"fontStyle":"bold"}, "[*Dark*]":{"variables":"#cde"}
         });
         let mut effective = base.clone();
-        effective.customize(&user, &workspace);
+        effective.customize(&colors, &tokens);
         assert_eq!(effective.palette().editor, 0xcccccc);
         assert_eq!(effective.palette().editor_text, 0x112233);
         assert_eq!(effective.palette().sidebar, 0xefefef);
@@ -184,6 +185,8 @@ mod tests {
         assert_eq!(effective.tokens["property"], "#ccddee");
         assert_eq!(effective.tokens["variable.parameter"], "#ccddee");
         assert_eq!(effective.tokens["function"], "#aabbcc");
+        assert_eq!(effective.tokens["comment"], "#778899 italic");
+        assert_eq!(effective.tokens["number"], "#040506 bold");
         assert_eq!(base.palette().panel, 0x664422);
         assert_eq!(effective.palette().panel, 0xcccccc);
     }

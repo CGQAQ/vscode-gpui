@@ -79,7 +79,7 @@ test('a profile has its own settings beside those of the application', async t =
   const handle = event => event.level === 'error' && errors.push(event.text);
   const next = await launch(t, { ...p, handle, env: { CODE_GPUI_USER_SETTINGS: own, CODE_GPUI_USER_KEYBINDINGS: keys } }, p.dir);
   next.command('demo.look');
-  assert.deepEqual((await next.message()).slice(2, 4), ['written', 2]);
+  assert.deepEqual((await next.message()).slice(0, 4), [30, 4, 'written', 2]);
   assert.deepEqual(errors, ['Invalid JSONC object in ' + own]);
   await next.stop(/Error: Invalid JSONC object/);
 });

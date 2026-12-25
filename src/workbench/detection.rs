@@ -107,7 +107,7 @@ impl Workbench {
         }
         let chosen = doc.mode.is_some() && !doc.guessed;
         let enabled = self.settings.at(path, ENABLED, language) != false;
-        let hints = self.settings.get(HINTS, "")["untitledEditors"] != false;
+        let hints = self.settings.whole(None, HINTS, "")["untitledEditors"] != false;
         let writable = doc.readonly.is_none() && !doc.preloaded;
         let wanted = wanted(path, language, chosen, enabled, hints).filter(|_| writable);
         let same = |(view, _, id): &Seen| *view == seen.0 && *id == seen.2;

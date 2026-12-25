@@ -88,9 +88,8 @@ impl settings::Settings {
     ) -> Vec<String> {
         let usual = usual.iter().map(|name| ((*name).to_owned(), json!(true)));
         let mut all: serde_json::Map<_, _> = usual.collect();
-        all.extend(self.merged(path, key));
-        if let Some(own) = self.at(path, key, language).as_object() {
-            all.extend(own.clone());
+        if let Value::Object(own) = self.whole(path, key, language) {
+            all.extend(own);
         }
         let on = all.into_iter().filter(|(_, value)| *value == true);
         on.map(|(name, _)| name).collect()

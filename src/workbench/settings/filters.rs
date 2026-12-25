@@ -97,36 +97,49 @@ pub(super) fn tagged(item: &Preference, tag: &str) -> bool {
             }
 }
 
-/// `managed` is about settings that an administrator fixes.
+/// The words of a search. A filter can have blanks between quotes.
+pub(super) fn words(query: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    let mut quoted = false;
+    for letter in query.chars() {
+        let word = words.last_mut().expect("there is always one");
+        match letter {
+            '"' if quoted || word.starts_with('@') && word.ends_with(':') => quoted = !quoted,
+            _ if letter.is_whitespace() && !quoted => words.push(String::new()),
+            _ => word.push(letter),
+        }
+    }
+    words.retain(|word| !word.is_empty());
+    words
+}
+
+/// Whether a setting passes the filters of a search in lowercase. `managed` is
+/// about settings that an administrator fixes.
 pub(super) fn matches(item: &Preference, query: &str, modified: bool, managed: bool) -> bool {
     if item.deprecated && !modified {
         return false;
     }
+    let words = words(query);
     // One of several names is enough, also with commas between them.
     let among = |prefix: &str, fits: &dyn Fn(&str) -> bool| {
-        let words = query.split_whitespace();
-        let names = words.filter_map(|word| word.strip_prefix(prefix));
-        let mut names = names.flat_map(|names| names.split(',')).peekable();
+        let names = words.iter().filter_map(|word| word.strip_prefix(prefix));
+        let names = names.flat_map(|names| names.split(',')).map(str::trim);
+        let mut names = names.filter(|name| !name.is_empty()).peekable();
         names.peek().is_none() || names.any(fits)
     };
     let key = item.key.to_lowercase();
-    let words = item.keywords.join(" ");
-    let haystack = format!("{key} {} {} {} {words}", item.owner, item.title, item.help);
-    let haystack = haystack.to_lowercase();
     among("@ext:", &|id| item.owner.eq_ignore_ascii_case(id))
         && among("@id:", &|id| is_in(&key, &[&id.to_lowercase()]))
         && among("@feature:", &|name| {
             item.owner.is_empty() && toc::within(item, &format!("features/{name}"))
         })
-        && query.split_whitespace().all(|word| match word {
+        && words.iter().all(|word| match word.as_str() {
             "@modified" => modified,
             "@haspolicy" => managed,
             "@stable" => !tagged(item, "preview") && !tagged(item, "experimental"),
-            _ => match word.strip_prefix('@').and_then(|word| word.split_once(':')) {
-                Some(("tag", tag)) => tagged(item, tag),
-                Some(("ext" | "id" | "feature" | "lang", _)) => true,
-                _ => haystack.contains(word),
-            },
+            _ => word
+                .strip_prefix("@tag:")
+                .is_none_or(|tag| tagged(item, tag)),
         })
 }
 
@@ -185,10 +198,7 @@ mod tests {
             all.map(|item| item.key).collect()
         };
         assert_eq!(find("@id:editor.fontSize,editor.wordWrap").len(), 2);
-        assert_eq!(
-            find("@id:editor.fontSize @id:editor.wordWrap font"),
-            ["editor.fontSize"]
-        );
+        assert_eq!(find("@id:\"editor.fontSize, editor.wordWrap\" x").len(), 2);
         let group = find("@id:editor.minimap.*");
         assert!(group.len() > 5 && group.iter().all(|key| key.starts_with("editor.minimap.")));
         for name in FEATURES {
@@ -207,6 +217,16 @@ mod tests {
         let item = view::preferences::native().next().unwrap();
         let query = managed::FILTER.to_lowercase();
         assert!(matches(&item, &query, false, true) && !matches(&item, &query, true, false));
+    }
+
+    #[test]
+    fn a_filter_can_have_blanks_between_quotes() {
+        let all = words("a \"b c\" @ext:\"d e\",f  @tag:x");
+        assert_eq!(all, ["a", "\"b", "c\"", "@ext:d e,f", "@tag:x"]);
+        assert_eq!(
+            relevance::text("a \"b:c\" @ext:\"d e\" @x @modified"),
+            "a b c @x"
+        );
     }
 
     #[test]

@@ -326,6 +326,7 @@ impl Scope {
                 data = data.get("settings").cloned().unwrap_or_else(|| json!({}));
             }
             ensure!(data.is_object(), "Settings must be an object.");
+            super::spread(&mut data);
             Ok(data)
         };
         files.all().try_for_each(check)?;
@@ -334,6 +335,7 @@ impl Scope {
             ..Default::default()
         };
         ensure!(settings.user.is_object(), "Settings must be an object.");
+        super::spread(&mut settings.user);
         if self != &Self::User && (!project.multi() || project.file.is_some()) {
             settings.workspace = load(&Self::Workspace)?;
         }
@@ -399,9 +401,14 @@ impl Scope {
             keys.push(tag.as_str());
         }
         keys.push(key);
-        let known = |mut all: Value| match workspace_file {
-            true => all["settings"].take(),
-            false => all,
+        // Settings can also be inside of others, such as `"editor": {}`.
+        let known = |mut all: Value| {
+            let mut settings = match workspace_file {
+                true => all["settings"].take(),
+                false => all,
+            };
+            super::spread(&mut settings);
+            settings
         };
         let before = known(existing);
         let own = &keys[usize::from(workspace_file)..];

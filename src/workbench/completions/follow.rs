@@ -165,7 +165,9 @@ impl Workbench {
         let Some(doc) = self.suggestion_editor(window, cx) else {
             return;
         };
-        let options = QuickOptions::parse(self.suggest_setting(doc, "editor.quickSuggestions"));
+        let (path, language) = (doc.path.as_deref(), doc.language());
+        let wanted = (self.settings).whole(path, "editor.quickSuggestions", language);
+        let options = QuickOptions::parse(&wanted);
         let prevented = "editor.suggest.snippetsPreventQuickSuggestions";
         if options.everywhere() == Some(Quick::Off)
             || (doc.snippet.is_some() && self.suggest_flag(doc, prevented, false))

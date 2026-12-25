@@ -329,9 +329,19 @@ impl Workbench {
                 }
             })
             .collect();
+        let search = relevance::text(&query);
         let behavior = self.settings.get(toc::BEHAVIOR, "");
-        page.contents
-            .apply(&mut page.rows, !query.trim().is_empty(), behavior);
+        let project = &self.workspace.project;
+        if !search.is_empty() {
+            let value = |item: &Preference| {
+                let found = (page.scope).effective(&self.settings, item, &page.language, project);
+                found.0.clone()
+            };
+            toc::sort(&mut page.rows, "");
+            relevance::sort(&mut page.rows, &search, value);
+        }
+        let searching = !query.trim().is_empty();
+        (page.contents).apply(&mut page.rows, searching, !search.is_empty(), behavior);
         page.selected = page.selected.min(page.rows.len().saturating_sub(1));
     }
 
@@ -873,16 +883,11 @@ mod tests {
         };
         assert!(matches(
             &setting,
-            "@ext:fixture.setting-ui @modified @lang:rust ruler",
+            "@ext:fixture.setting-ui @modified @lang:rust",
             true
         ));
         assert!(!matches(&setting, "@modified", false));
         assert!(matches(&setting, "@id:fixtureui.width", false));
-        let known = Preference {
-            keywords: vec!["Thickness".into()],
-            ..setting.clone()
-        };
-        assert!(matches(&known, "thick", false) && !matches(&setting, "thick", false));
         assert!(!matches(&setting, "@ext:fixture", true));
         assert!(!matches(&setting, "@tag:accessibility", true));
         let old = Preference {
@@ -895,7 +900,7 @@ mod tests {
             tags: vec!["accessibility".into()],
             ..setting
         };
-        assert!(matches(&tagged, "@tag:accessibility ruler", false));
+        assert!(matches(&tagged, "@tag:accessibility", false));
         let advanced = Preference {
             tags: vec!["advanced".into()],
             key: "fixtureUi.depth".into(),

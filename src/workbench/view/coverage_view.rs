@@ -50,7 +50,11 @@ fn fill_bar(value: f64, color: u32) -> Div {
 
 impl Workbench {
     fn grade_color(&self, value: f64, cx: &gpui::App) -> u32 {
-        let limits = Limits::read(self.settings.get("testing.coverageBarThresholds", ""));
+        let limits = Limits::read(
+            &self
+                .settings
+                .whole(None, "testing.coverageBarThresholds", ""),
+        );
         let (chart, base, dark, light) = match limits.grade(value) {
             Grade::Red => ("charts.red", "editorError.foreground", 0xf14c4c, 0xe51400),
             Grade::Yellow => (

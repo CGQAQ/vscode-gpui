@@ -79,7 +79,8 @@ const groups = {
   variables: ['variable', 'entity.name.variable'],
 };
 
-function customizedRules(theme, id, { userLocal, workspace }) {
+// As ColorThemeData does it: what is only for some themes comes last.
+function customizedRules(theme, id, { defaults, userLocal, workspace }) {
   const rules = [...(selectors.get(theme) ?? [])];
   function add(values) {
     if (!values || typeof values !== 'object') return;
@@ -89,21 +90,24 @@ function customizedRules(theme, id, { userLocal, workspace }) {
     }
     tokenColors(values.textMateRules, rules);
   }
-  const layers = [userLocal, workspace].map(layer => layer.getValue('editor.tokenColorCustomizations'));
-  for (const values of layers) add(values);
-  for (const values of layers) {
-    for (const [key, entry] of Object.entries(values ?? {})) {
-      if (!key.startsWith('[') || !key.endsWith(']')) continue;
-      if (key.slice(1, -1).split('][').some(pattern => {
-        const head = pattern.startsWith('*'), tail = pattern.endsWith('*');
-        const part = pattern.slice(+head, tail ? -1 : undefined);
-        if (pattern === '*') return true;
-        if (!part || /[\[\]*]/.test(part)) return false;
-        return head ? tail ? id.includes(part) : id.endsWith(part)
-          : tail ? id.startsWith(part) : id === migrateThemeSettingsId(part);
-      })) add(entry);
+  const all = defaults.merge(userLocal, workspace).getValue('editor.tokenColorCustomizations') ?? {}, own = {};
+  const isOwn = pattern => {
+    const head = pattern.startsWith('*'), tail = pattern.endsWith('*');
+    const part = pattern.slice(+head, tail ? -1 : undefined);
+    if (pattern === '*') return true;
+    if (!part || /[\[\]*]/.test(part)) return false;
+    return head ? tail ? id.includes(part) : id.endsWith(part)
+      : tail ? id.startsWith(part) : id === migrateThemeSettingsId(part);
+  };
+  for (const [key, entry] of Object.entries(all)) {
+    if (!key.startsWith('[') || !key.endsWith(']') || !key.slice(1, -1).split('][').some(isOwn)) continue;
+    for (const [name, value] of Object.entries(entry ?? {})) {
+      if (Array.isArray(own[name]) && Array.isArray(value)) own[name] = own[name].concat(value);
+      else if (value) own[name] = value;
     }
   }
+  add(all);
+  add(own);
   return rules;
 }
 

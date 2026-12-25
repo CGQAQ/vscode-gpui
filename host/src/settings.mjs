@@ -7,6 +7,7 @@ import {
 import { URI } from 'vs/base/common/uri.js';
 import { parse, parseTree, createScanner, SyntaxKind, findNodeAtLocation } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
+import { guessIndentation } from 'vs/editor/common/model/indentationGuesser.js';
 import { OVERRIDE_PROPERTY_REGEX, overrideIdentifiersFromKey } from 'vs/platform/configuration/common/configurationRegistry.js';
 import { ConfigurationModelParser } from 'vs/platform/configuration/common/configurationModels.js';
 import { NullLogService } from 'vs/platform/log/common/log.js';
@@ -24,21 +25,37 @@ function model(raw) {
   return parser.configurationModel;
 }
 
-function read(path) {
+// What can be read of a file, and whether it has a mistake.
+function readable(path) {
   const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
   const errors = [];
   const raw = parse(text.replace(/^\uFEFF/, '').trim() || '{}', errors, { allowTrailingComma: true });
-  if (errors.length || !raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error('Invalid JSONC object in ' + path);
-  }
+  const error = new Error('Invalid JSONC object in ' + path);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw error;
+  return { raw, text, error: errors.length ? error : undefined };
+}
+
+function read(path) {
+  const { raw, text, error } = readable(path);
+  if (error) throw error;
   return { raw, text };
+}
+
+// New lines get the indentation of the others.
+export function indentation(text) {
+  const lines = text.split(/\r\n|\r|\n/);
+  return guessIndentation({
+    getLineCount: () => lines.length,
+    getLineContent: line => lines[line - 1],
+    getLineLength: line => lines[line - 1].length,
+    getLineCharCode: (line, at) => lines[line - 1].charCodeAt(at),
+  }, 4, true);
 }
 
 // Delete the property and one separator, leaving surrounding comments in
 // place even for the last setting in an object.
 function removal(text, path) {
-  const node = findNodeAtLocation(parseTree(text), path)?.parent;
-  if (!node) return [];
+  const node = findNodeAtLocation(parseTree(text), path).parent;
   const edits = [{ offset: node.offset, length: node.length, content: '' }];
   const scanner = createScanner(text, true);
   const removeComma = after => {
@@ -51,6 +68,22 @@ function removal(text, path) {
   const index = siblings.indexOf(node);
   if (!removeComma(node) && index > 0) removeComma(siblings[index - 1]);
   return edits.sort((a, b) => a.offset - b.offset);
+}
+
+function comments(text) {
+  const scanner = createScanner(text);
+  let count = 0;
+  for (let kind; (kind = scanner.scan()) !== SyntaxKind.EOF;) {
+    if ([SyntaxKind.LineCommentTrivia, SyntaxKind.BlockCommentTrivia].includes(kind)) count++;
+  }
+  return count;
+}
+
+export function without(text, path, options) {
+  if (!findNodeAtLocation(parseTree(text), path)) return text;
+  const short = applyEdits(text, setProperty(text, path, undefined, options));
+  // Code - OSS also removes the comments before and behind it.
+  return comments(short) === comments(text) ? short : applyEdits(text, removal(text, path));
 }
 
 // The user settings of a profile. The default profile decides about settings
@@ -128,7 +161,12 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
 
   // While somebody looks for the reason of a problem, own settings can be off.
   const plain = process.env.CODE_GPUI_PLAIN_SETTINGS === '1';
-  function load(scope, get = path => read(path).raw) {
+  function sound(path) {
+    const { raw, error } = readable(path);
+    if (error) report(error);
+    return raw;
+  }
+  function load(scope, get = sound) {
     const path = paths.get(scope);
     let data = plain && ['userLocal', 'application'].includes(scope) ? {} : get(path);
     if (scope === 'userLocal' && paths.has('application')) {
@@ -182,12 +220,12 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
 
   function loadAll() {
     // A file with a mistake doesn't stop the others.
-    const sound = path => {
-      try { return read(path).raw; } catch (error) { report(error); return {}; }
+    const careful = path => {
+      try { return sound(path); } catch (error) { report(error); return {}; }
     };
     for (const scope of paths.keys()) {
       if (scope === 'application') continue;
-      try { load(scope, sound); } catch (error) { report(error); }
+      try { load(scope, careful); } catch (error) { report(error); }
     }
   }
   loadAll();
@@ -280,11 +318,12 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     if (shared && !alone) property.unshift('settings');
     const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
     const original = text.slice(bom.length) || (alone && !shared ? newFile(alone[0]) : '{}\n');
-    const edits = !property.length ? [{ offset: 0, length: original.length, content: JSON.stringify(value ?? {}, null, 2) }]
-      : value === undefined ? removal(original, property) : setProperty(original, property, value, { tabSize: 2, insertSpaces: true,
-      eol: text.includes('\r\n') ? '\r\n' : '\n' });
-    if (!edits.length) return;
-    const updated = bom + applyEdits(original, edits);
+    const options = { ...indentation(original), eol: text.includes('\r\n') ? '\r\n' : '\n' };
+    const next = !property.length ? JSON.stringify(value ?? {}, null, options.insertSpaces ? options.tabSize : '\t')
+      : value === undefined ? without(original, property, options)
+      : applyEdits(original, setProperty(original, property, value, options));
+    if (next === original) return;
+    const updated = bom + next;
     mkdirSync(dirname(path), { recursive: true });
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (stat && !stat.isFile()) throw new Error('Settings path must be a regular file');

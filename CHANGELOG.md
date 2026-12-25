@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.677.0
+
+**One mistake in `settings.json` no longer turns off the whole file.** The mistake only touches what is around it, the other settings still apply, and a message names the file and the mistake. The app and extensions don't write to such a file until you have corrected it.
+
+**Settings can stand in groups**, as in `"editor": {"tabSize": 2}`. Settings that are objects, such as `editor.quickSuggestions` or `workbench.colorCustomizations`, are joined from the user, workspace, folder and language settings, as in VS Code.
+
+**The search in Settings finds the same settings as VS Code, in the same order**: first the exact name, then names with all words, then the beginnings of words (`ed fo si` finds `editor.fontSize`), then descriptions and values.
+
+Color customizations keep the font style of the theme when they only have a color, and they can change the style alone. `textMateRules` of a workspace take the place of your own. What extensions write to `settings.json` has the indentation of the file, and removing a setting keeps the comments around it.
+
+These rules were compared with VS Code's own functions: about 320,000 joined values are the same, and 19,903 of 19,986 searches give the same rows in the same order.
+
 ## 0.676.0
 
 **`terminal.integrated.env.windows`, `.osx` and `.linux` count in every terminal.** A terminal of an extension that names its own shell and the terminals of tasks now get the variables from your settings, as in VS Code. If the extension or the task sets the same variable, its value counts. An extension can also ask for a terminal with nothing but its own variables, and then your settings stay out of it.

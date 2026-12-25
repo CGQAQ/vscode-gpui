@@ -106,12 +106,12 @@ impl Workbench {
                 let project = &self.workspace.project;
                 let found = Settings::read(&files, project, self.trust.trusted);
                 self.settings = found.settings;
-                faults.extend(found.faults.into_iter().map(|(_, error)| error));
+                faults.extend(found.faults);
             }
             Err(error) => faults.push(error),
         }
         for error in faults {
-            self.message("warn", format!("Settings ignored. {error:#}"), cx);
+            self.message("warn", format!("Some settings don't apply. {error:#}"), cx);
         }
         self.settings.defaults = defaults;
         self.apply_settings(cx);
@@ -214,8 +214,8 @@ impl Workbench {
                                 defaults,
                                 ..found.settings
                             };
-                            for (_, error) in found.faults {
-                                let text = format!("Settings unchanged. {error:#}");
+                            for error in found.faults {
+                                let text = format!("Some settings don't apply. {error:#}");
                                 app.message("warn", text, cx);
                             }
                             app.apply_settings(cx);

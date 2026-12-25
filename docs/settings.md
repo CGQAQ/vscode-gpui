@@ -118,7 +118,9 @@ The documents with defaults are read-only. Run the command again to update them 
 
 Names, texts and values appear [while you write](built-in-extensions.md#settings-and-other-configuration-files) in these files.
 
-If a file has a mistake, a message names the file and its settings stay as they were. In a window that opens meanwhile, the file counts as empty. The settings of all other files still apply.
+If a file has a mistake, a message names the file. Everything that can be read around the mistake still applies, and so do the settings of all other files. The settings page and extensions can only write to the file again after you correct it. The same is true for `keybindings.json`.
+
+Settings can also be in groups: `"editor": { "tabSize": 2 }` means `"editor.tabSize": 2`. If a file has both, the later one counts.
 
 ## Add a shortcut in JSON
 

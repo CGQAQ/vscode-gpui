@@ -60,7 +60,7 @@ fn changes(name: &str) -> Vec<(&'static str, Value)> {
 
 impl Workbench {
     pub(super) fn configure_suggestions(&self, term: &Entity<Terminal>, cx: &mut Context<Self>) {
-        let get = |key: &str| self.settings.get(&format!("{SECTION}.{key}"), "").clone();
+        let get = |key: &str| self.settings.whole(None, &format!("{SECTION}.{key}"), "");
         let rules = Rules::read(get);
         let kept = self.completion.stored.terminal();
         let (icons, covers) = (cx.weak_entity(), cx.weak_entity());

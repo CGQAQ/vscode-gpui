@@ -189,7 +189,7 @@ pub(super) async fn exercise(
     assert!(two.contains("the version 1.0.0 of this extension"), "{two}");
     // A mistake in the file changes nothing.
     choose(cx, r#"{"extensions.allowed": {"#);
-    wait_for!(|app: &Workbench, _: &App| told(app, "Settings ignored"));
+    wait_for!(|app: &Workbench, _: &App| told(app, "Some settings don't apply"));
     update(cx, &|app, w, cx| assert!(app.start_host(w, cx)));
     wait_for!(|app: &Workbench, _: &App| app.is_loaded(ONE));
     assert!(view.read_with(cx, |app, _| !app.is_loaded(TWO) && !app.is_loaded(TOOL)));

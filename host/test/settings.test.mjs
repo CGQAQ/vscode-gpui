@@ -15,7 +15,13 @@ test('JSONC settings, configuration events, external updates and workspace file 
   }));
   writeFileSync(join(p.dir, 'test.cjs'), `
     const { workspace, commands, window } = require('vscode');
-    exports.activate = context => commands.registerCommand('demo.settings', async () => {
+    exports.activate = context => {
+      commands.registerCommand('demo.write', async value => {
+        const config = workspace.getConfiguration('demo');
+        const problem = await config.update('value', value, false).then(() => undefined, error => error.message);
+        await window.showInformationMessage(JSON.stringify([workspace.getConfiguration('demo').get('value'), problem]));
+      });
+      commands.registerCommand('demo.settings', async () => {
       const message = value => window.showInformationMessage(JSON.stringify(value));
       const config = () => workspace.getConfiguration('demo');
       const watcher = workspace.createFileSystemWatcher('**/*.watch');
@@ -37,7 +43,8 @@ test('JSONC settings, configuration events, external updates and workspace file 
       const third = config().get('value');
       await config().update('value', undefined, false);
       await message([first, third, config().get('value'), events]);
-    });
+      });
+    };
   `);
   const h = await launch(t, p, p.dir);
   h.command('demo.settings');
@@ -54,5 +61,21 @@ test('JSONC settings, configuration events, external updates and workspace file 
   assert.equal(await h.message(), 'changed');
   unlinkSync(path);
   assert.equal(await h.message(), 'deleted');
-  await h.stop();
+
+  // New lines look like the others.
+  writeFileSync(settings, '{\n\t"other": 1\n}\n');
+  h.send({ type: 'command', id: 'demo.write', args: [5] });
+  assert.deepEqual(await h.message(), [5, null]);
+  assert.equal(readFileSync(settings, 'utf8'), '{\n\t"other": 1,\n\t"demo.value": 5\n}\n');
+  // A file with a mistake counts as far as it can be read, and nobody writes to it.
+  const wrong = '{"demo.value": 4,, "other": 1}';
+  writeFileSync(settings, wrong);
+  assert.match((await h.next('error')).text, /Invalid JSONC object/);
+  assert.equal(await h.message(), 4);
+  h.send({ type: 'command', id: 'demo.write', args: [6] });
+  const [value, problem] = await h.message();
+  assert.equal(value, 4);
+  assert.match(problem, /Please open it to correct errors/);
+  assert.equal(readFileSync(settings, 'utf8'), wrong);
+  await h.stop(/Error: (Invalid JSONC object|Unable to write)/g);
 });

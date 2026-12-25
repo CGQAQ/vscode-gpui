@@ -280,8 +280,11 @@ impl Workbench {
     pub(super) fn refresh_color_themes(&mut self, selected: Option<&str>, cx: &mut Context<Self>) {
         let mut themes = theme::builtins();
         themes.extend_from_slice(&self.contributed_themes);
+        let settings = |key| self.settings.whole(None, key, "");
+        let colors = settings("workbench.colorCustomizations");
+        let tokens = settings("editor.tokenColorCustomizations");
         for theme in &mut themes {
-            theme.customize(&self.settings.user, &self.settings.workspace);
+            theme.customize(&colors, &tokens);
         }
         let key = self.theme_setting();
         let selected = selected.filter(|_| key == THEME);

@@ -75,17 +75,23 @@ pub(super) async fn exercise(
             })
             .unwrap();
         draw(cx, "");
-        view.read_with(cx, |app, _| page(app).rows.len())
+        view.read_with(cx, |app, _| {
+            let names = page(app).rows.iter().map(|row| row.key.clone());
+            names.collect::<Vec<_>>()
+        })
     };
-    assert_eq!(found(cx, "reopen on delete"), 0);
-    assert_eq!(found(cx, "@tag:advanced"), 1);
-    assert_eq!(found(cx, "editor.suggest.reopenOnDelete"), 1);
+    let advanced = "editor.suggest.reopenOnDelete";
+    // Others have two of the words in their names.
+    let others = found(cx, "reopen on delete");
+    assert!(!others.iter().any(|name| name == advanced), "{others:?}");
+    assert_eq!(found(cx, "@tag:advanced"), [advanced]);
+    assert_eq!(found(cx, advanced), [advanced]);
     set(
         cx,
         "workbench.settings.alwaysShowAdvancedSettings",
         json!(true),
     );
-    assert_eq!(found(cx, "reopen on delete"), 1);
+    assert_eq!(found(cx, "reopen on delete"), [advanced]);
 
     // The JSON files take the place of the page.
     set(cx, "workbench.settings.editor", json!("json"));
