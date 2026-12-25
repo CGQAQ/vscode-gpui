@@ -1,6 +1,6 @@
 //! Terminals can be dragged from their list and the header of the panel. A
 //! pane and a row take terminals, and files too, which type their path.
-use super::file_drop::{self, FileDrag};
+use super::file_drop::{self, FileDrag, Files};
 use super::tab_drag::{TabDrag, is_inside};
 use super::*;
 use crate::workbench::terminals::{Id, moves::Spot};
@@ -285,7 +285,7 @@ impl Workbench {
     pub(super) fn path_on_editor(
         &mut self,
         group: usize,
-        paths: &[PathBuf],
+        files: &Files,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -293,9 +293,9 @@ impl Workbench {
         let Some(id) = shown.and_then(|ix| self.tab_terminal(ix)) else {
             return false;
         };
-        let types = w.modifiers().shift && self.drops_into_text();
+        let types = files.keys(w).shift && self.drops_into_text();
         if types {
-            self.path_on_terminal(id, paths, w, cx);
+            self.path_on_terminal(id, &files.paths, w, cx);
         }
         types
     }

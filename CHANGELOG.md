@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.749.0
+
+Pasting in cells of notebooks works as in files now. Extensions can offer several ways to paste, with the button to choose another one. An address that you paste over words in a Markdown cell makes a link of them.
+
+Paste a picture into a Markdown cell of a Jupyter notebook, and it is kept in the notebook as an attachment. The formatted cell shows it at once. Hold Shift to drop a file into a cell: its path goes to the pointer, and Markdown cells get a link or the image. The button can keep a dropped image as an attachment, too.
+
+While you drag files from another program, that program has the keyboard. The app now asks the system whether Shift is down.
+
 ## 0.748.0
 
 Colors in cells of notebooks have a small box in front of them now, as in files. Rest the mouse on the box or click it, and pick another color. The picker at the cursor works in cells too.

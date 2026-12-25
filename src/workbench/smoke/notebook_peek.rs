@@ -235,6 +235,17 @@ pub(super) async fn exercise(
         let text = editor(app, 0, 0).read(cx).text().to_string();
         assert_eq!(text, "first\ncall helper here\nlast");
     });
+    // The preview copies its own line and not that of the cell.
+    press(cx, "cmd-c");
+    let line = view.read_with(cx, |app, cx| {
+        let shown = peek(app).preview.as_ref().unwrap().editor.read(cx);
+        let text = shown.value();
+        let at = shown.cursor();
+        let start = text[..at].rfind('\n').map_or(0, |at| at + 1);
+        text[start..].lines().next().unwrap().to_owned()
+    });
+    let copied = cx.update(|cx| clipboard::get(cx).and_then(|item| item.text()));
+    assert_eq!(copied.unwrap().trim_end(), line);
     press(cx, "escape");
     assert_eq!(rows(cx, 0, 0), 3);
     let has_keys = |cx: &mut AsyncApp, group: usize, index: usize| {

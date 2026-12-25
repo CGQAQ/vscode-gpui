@@ -180,14 +180,23 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   /** The pictures inside a Markdown cell of a Jupyter notebook, by name. */
-  function attachments({ source, metadata }) {
-    if (!source.includes('attachment:') || typeof metadata?.attachments !== 'object') return;
+  function attachments(cell) {
+    if (!cell.source.includes('attachment:')) return;
+    cell.pictures = cell.metadata?.attachments;
     const found = {};
-    for (const [name, kinds] of Object.entries(metadata.attachments ?? {})) {
+    for (const [name, kinds] of Object.entries(cell.pictures ?? {})) {
       const [mime, data] = Object.entries(kinds ?? {}).find(([mime]) => mime.startsWith('image/')) ?? [];
       if (typeof data === 'string' && data.length <= limit) found[name] = `data:${mime};base64,${data}`;
     }
     return found;
+  }
+  // They can come later, for example with a pasted picture.
+  function tellPictures(book, cells = book.cells) {
+    for (const cell of book.attached ? cells : []) {
+      if (cell.cellKind !== CellKind.Markup || cell.pictures === cell.metadata?.attachments) continue;
+      const found = attachments(cell);
+      if (found) notify(book, 'attachments', { handle: cell.handle, attachments: found });
+    }
   }
   function showOutputs(book, cells, dirty) {
     const budget = { bytes: richBudget };
@@ -686,6 +695,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       { versionId: cell.version, changes, eol: model.eol }, true);
     await changeModel(book, [{ kind: Change.ChangeCellContent, index }]);
     status.update(book, cell);
+    tellPictures(book, [cell]);
   }
 
   function batch(book, event) {
@@ -927,6 +937,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   async function arrange(book, event) {
     await cells.arrange(book, book.repl ? { ...event, order: [...event.order, boxOf(book).handle] } : event);
     if (event.cells.length) interactive.grew(book);
+    tellPictures(book);
     await syncCells(book);
     status.sync(book);
   }
@@ -940,6 +951,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     for (const book of new Set(edits.map(({ resource }) => resource && byUri(resource)))) if (book) comparisons.touched(book);
     for (const book of books.values()) {
       interactive.changed(book);
+      tellPictures(book);
       if (edits.some(({ cellEdit, resource }) => cellEdit?.cells?.length && byUri(resource) === book)) interactive.grew(book);
       if (book.attached) await syncCells(book);
     }
@@ -1108,7 +1120,9 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         case 'language':
           await cells.language(book, event);
           return syncCells(book);
-        case 'metadata': return metadataSteps.replay(book, event);
+        case 'metadata':
+          await metadataSteps.replay(book, event);
+          return tellPictures(book);
         case 'clearOutputs':
           values.clear(book, batch(book, event).map(({ cell }) => cell));
           return cells.clearOutputs(book, event);

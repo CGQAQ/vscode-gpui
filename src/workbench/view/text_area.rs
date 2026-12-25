@@ -14,19 +14,22 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let target = editor.entity_id();
+        let [copied, cut, pasted] = [(); 3].map(|_| editor.clone());
         div()
             .flex_1()
             .min_h_0()
             .relative()
             .key_context(self.document_context(doc))
             .capture_action(cx.listener(move |app, _: &Copy, window, cx| {
-                app.copy_from_editor(target, false, window, cx);
+                if !app.copy_from_editor(target, false, window, cx) {
+                    clipboard::end_check(&copied, window, cx);
+                }
             }))
             .capture_action(cx.listener(move |app, _: &Cut, window, cx| {
                 if app.extension_cut(target, window, cx) {
                     cx.stop_propagation();
-                } else {
-                    app.copy_from_editor(target, true, window, cx);
+                } else if !app.copy_from_editor(target, true, window, cx) {
+                    clipboard::end_check(&cut, window, cx);
                 }
             }))
             .capture_action(cx.listener(move |app, _: &Paste, window, cx| {
@@ -34,25 +37,10 @@ impl Workbench {
                     cx.stop_propagation();
                 } else {
                     cx.propagate();
+                    clipboard::end_check(&pasted, window, cx);
                 }
             }))
-            .on_drag_move(file_drop::external_move)
-            .on_drop(
-                cx.listener(move |app, drag: &file_drop::FileDrag, window, cx| {
-                    if drag.owner == cx.entity_id()
-                        && file_drop::valid_paths(drag.paths())
-                        && drag.paths().iter().all(|path| !path.is_dir())
-                    {
-                        app.file_drop(target, &drag.files(), window, cx);
-                    }
-                }),
-            )
-            .on_drop(
-                cx.listener(move |app, drag: &gpui::ExternalPaths, window, cx| {
-                    let files = file_drop::Files::from_outside(drag.paths());
-                    app.file_drop(target, &files, window, cx);
-                }),
-            )
+            .map(|area| file_drop::on_text(area, editor, cx))
             .map(|el| match linked {
                 true => {
                     let editor = editor.clone();

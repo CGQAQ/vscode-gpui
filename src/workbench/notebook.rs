@@ -1142,6 +1142,20 @@ impl Workbench {
                 self.take_output(ix, &action, data, window, cx);
                 return;
             }
+            Action::Attachments {
+                handle,
+                attachments,
+            } => {
+                let books = self.tabs.iter_mut().filter_map(Tab::book_mut);
+                for book in books.filter(|book| book.id == id) {
+                    let mut cells = book.cells.iter_mut();
+                    if let Some(cell) = cells.find(|cell| cell.handle == handle) {
+                        cell.pictures.set(attachments.clone());
+                    }
+                }
+                cx.notify();
+                return;
+            }
             Action::Dirty => book.changed_for_good(),
             Action::Metadata { step: None } => book.soil(true),
             Action::Metadata { step: Some(step) } => {

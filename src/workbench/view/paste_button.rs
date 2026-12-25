@@ -7,13 +7,19 @@ const GLYPH: char = '\u{ec11}';
 const WIDTH: f32 = 22.;
 
 impl Workbench {
-    /// Below the end of the text, as long as that is in view.
-    fn choices_bounds(&self, cx: &App) -> Option<Bounds<Pixels>> {
+    /// Below the end of the text, as long as that is in view. Behind it in the
+    /// last line of a cell, which has no room below.
+    pub(in crate::workbench) fn choices_bounds(&self, cx: &App) -> Option<Bounds<Pixels>> {
         let choices = self.extension_paste.choices.as_ref()?;
         let editor = choices.editor.read(cx);
         let end = editor.range_to_bounds(&(choices.at..choices.at))?;
         let area = editor.input_bounds();
-        let corner = point(end.left(), end.top() + editor.line_height()?);
+        let height = editor.line_height()?;
+        let mut corner = point(end.left(), end.top() + height);
+        let is_cell = self.cell_behind(choices.editor.entity_id()).is_some();
+        if is_cell && corner.y + height > area.bottom() {
+            corner = point(end.left() + px(WIDTH / 2.), end.top());
+        }
         let shown = end.top() >= area.top() && corner.y < area.bottom();
         shown.then(|| {
             let left = corner.x.min(area.right() - px(WIDTH)).max(area.left());

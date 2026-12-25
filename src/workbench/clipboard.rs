@@ -251,6 +251,14 @@ pub(crate) fn get(cx: &App) -> Option<ClipboardItem> {
     cx.read_from_clipboard()
 }
 
+/// The text component goes to the clipboard of the user for everything that
+/// nobody here took. Desktop checks must never do that.
+pub(super) fn end_check(editor: &Entity<EditorState>, w: &Window, cx: &mut App) {
+    if services::smoke_test() && editor.focus_handle(cx).is_focused(w) {
+        cx.stop_propagation();
+    }
+}
+
 /// What a program gets that can show colors.
 #[cfg(feature = "smoke")]
 pub(super) fn page(cx: &App) -> Option<String> {
@@ -352,11 +360,21 @@ pub(super) fn actions(
     let copy = {
         let (editor, pointer) = (editor.clone(), pointer.clone());
         move |cuts: bool, w: &mut Window, cx: &mut App| {
+            // A view inside of this text has its own.
+            if !editor.focus_handle(cx).is_focused(w) {
+                return;
+            }
+            // Extensions can add something to what is copied from a cell.
+            let target = editor.entity_id();
+            let done = owner.update(cx, |app, cx| app.copy_from_editor(target, cuts, w, cx));
+            if done.is_ok_and(|done| done) {
+                return;
+            }
             let state = editor.read(cx);
             let (text, ranges) = (state.value(), state.selections());
             let block = pointer.made_columns(&editor, cx);
             let Some((new, origin)) = copied(&text, &ranges, rules, block) else {
-                return;
+                return end_check(&editor, w, cx);
             };
             write(&new, &origin, cx);
             let _ = owner.update(cx, |app, cx| app.color_copied(&editor, &ranges, cx));
@@ -372,6 +390,14 @@ pub(super) fn actions(
         .capture_action(move |_: &Copy, w, cx| copy(false, w, cx))
         .capture_action(move |_: &Cut, w, cx| cut(true, w, cx))
         .capture_action(move |_: &Paste, w, cx| {
+            if !editor.focus_handle(cx).is_focused(w) {
+                return;
+            }
+            let target = editor.entity_id();
+            let sent = this.update(cx, |app, cx| app.automatic_paste(target, w, cx));
+            if sent.is_ok_and(|sent| sent) {
+                return cx.stop_propagation();
+            }
             if let Some(new) = read(rules, cx).filter(|_| is_open(&editor, cx)) {
                 let done = this.update(cx, |app, cx| app.paste_into(&editor, &new, w, cx));
                 if done.is_ok_and(|done| done) {
@@ -383,6 +409,7 @@ pub(super) fn actions(
                 reveal(&editor, cx);
                 cx.stop_propagation();
             }
+            end_check(&editor, w, cx);
         })
 }
 

@@ -1,7 +1,7 @@
 use super::*;
 use crate::workbench::view::{
-    control_layer, cursor_layer, decoration_layer, fold_tips, guide_layer, hover_card, lines,
-    notebook_button, pointer, roles::Spoken, selection_layer,
+    control_layer, cursor_layer, decoration_layer, file_drop, fold_tips, guide_layer, hover_card,
+    lines, notebook_button, pointer, roles::Spoken, selection_layer,
 };
 use gpui::{Div, Role, Stateful, div, px, rgb};
 use gpui_kit::component::{
@@ -587,6 +587,7 @@ impl Notebook {
         .capture_any_mouse_down(cx.listener(move |app, event, w, cx| {
             app.cell_mouse_down(&pressed, event, w, cx);
         }))
+        .map(|area| file_drop::on_text(area, &cell.editor, cx))
         .relative()
         .size_full()
         .children(wrap_column.map(|_| word_wrap::column::beside(&cell.editor, space.bar_width())))
@@ -664,6 +665,7 @@ impl Notebook {
         .children(points.flatten())
         .children(fold_tips::layer(&cell.editor, look))
         .children(app.lightbulb_layer(&cell.editor, cx))
+        .children(app.choices_layer(&cell.editor, cx))
         .children(app.peek_layer(&cell.editor, cx))
         .children(app.swatch_layer(&cell.editor, letters.clone(), cx))
         .children(app.point_layer(&cell.editor, cx))

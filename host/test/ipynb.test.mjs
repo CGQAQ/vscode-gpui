@@ -58,6 +58,26 @@ for (const [name, indent] of [['one space', ' '], ['two spaces', '  '], ['a tab'
   });
 }
 
+test('the workbench hears of pictures that a cell gets later', async t => {
+  const cells = [{ cell_type: 'markdown', id: 'text', metadata: {}, source: ['Look'] }];
+  const { h, book, send, until } = await start(t, 'late.ipynb', JSON.stringify(file(cells), null, 1), 'test/notebook-edit-fixture');
+  assert.equal(book.cells[0].attachments, undefined);
+  send('focus');
+  const attachments = { 'a.png': { 'image/png': 'aGk=' } };
+  h.send({ type: 'command', id: 'test.notebookMetadata', args: [{ 0: { id: 'text', metadata: {}, attachments } }] });
+  const { step } = await until('metadata');
+  await h.message();
+  // They count as soon as the text shows one, and until they are taken back.
+  send('text', { handle: 0, text: 'Look: ![a](attachment:a.png)' });
+  const told = { id: book.id, op: 'attachments', handle: 0 };
+  assert.deepEqual(await until('attachments'), { ...told, attachments: { 'a.png': 'data:image/png;base64,aGk=' } });
+  send('metadata', { step, undo: true });
+  assert.deepEqual(await until('attachments'), { ...told, attachments: {} });
+  send('metadata', { step, undo: false });
+  assert.deepEqual(Object.keys((await until('attachments')).attachments), ['a.png']);
+  await h.stop();
+});
+
 test('new cells get ids, other languages are noted, and old files stay without ids', async t => {
   for (const minor of [5, 2]) {
     const { id, ...old } = code('first');

@@ -312,6 +312,14 @@ Cells have the features of their language, like files. You see problems, colors,
 
 Commands that move, sort, join or comment lines work in the text of a cell, and so does **Ctrl+D** to select the next occurrence.
 
+## Paste and drop in cells
+
+Pasting in a cell works as in a file. If an extension knows several ways to paste something, a button appears where you can [choose another way](copying.md#paste-in-another-way). In a Markdown cell, an address that you paste over selected words becomes a link.
+
+Paste a picture into a Markdown cell of a Jupyter notebook to keep it in the notebook as an attachment. Set `ipynb.pasteImagesAsAttachments.enabled` to `false` to turn this off.
+
+Hold **Shift** and drop a file into a cell to insert its path. In a Markdown cell, you get a link to the file, or the image. For an image, the button below the text also has **Insert Image as Attachment**. Without **Shift**, the file opens.
+
 ## Format cells
 
 **Notebook: Format Notebook** formats the cells with the formatters that extensions have for their languages. Cells without a formatter stay as they are. All of it is one step to undo. **Format Cell** formats one cell. If several extensions can format a language, the app offers to choose one of them for `editor.defaultFormatter`. An extension can also format whole notebooks at once. Then `notebook.defaultFormatter` chooses between such extensions.

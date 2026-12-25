@@ -152,6 +152,10 @@ impl Workbench {
                     "codeGPUI.markdown.enabled",
                     "CODE_GPUI_MARKDOWN_EDITING_PROBE",
                 )
+                || enabled(
+                    "codeGPUI.markdown.enabled",
+                    "CODE_GPUI_NOTEBOOK_PASTE_PROBE",
+                )
                 || enabled("codeGPUI.markdown.enabled", "CODE_GPUI_POLICIES_PROBE"),
             html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE")
@@ -180,6 +184,7 @@ impl Workbench {
                 "CODE_GPUI_NOTEBOOK_PEEK_PROBE",
                 "CODE_GPUI_NOTEBOOK_DEBUG_PROBE",
                 "CODE_GPUI_NOTEBOOK_COLORS_PROBE",
+                "CODE_GPUI_NOTEBOOK_PASTE_PROBE",
                 "CODE_GPUI_NOTEBOOK_WINDOWS_PROBE",
                 "CODE_GPUI_NOTEBOOK_OUTLINE_PROBE",
                 "CODE_GPUI_REACH_BARS_PROBE",

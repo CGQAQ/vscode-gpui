@@ -129,7 +129,7 @@ impl Workbench {
             }
             Act::Outside(_) => Err(anyhow::anyhow!("Only web pages open in another browser.")),
             Act::Copy(text) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                crate::workbench::clipboard::put(ClipboardItem::new_string(text.clone()), cx);
                 Ok(())
             }
             Act::Edit(command) => match self.browser_page(&id) {

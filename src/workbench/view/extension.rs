@@ -358,7 +358,10 @@ impl Workbench {
                 .on_click(cx.listener({
                     let id = item.id.clone();
                     move |app, _, _, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(id.clone()));
+                        crate::workbench::clipboard::put(
+                            gpui::ClipboardItem::new_string(id.clone()),
+                            cx,
+                        );
                         app.message("info", "Extension ID copied.", cx);
                     }
                 })),

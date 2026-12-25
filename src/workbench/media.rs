@@ -423,7 +423,9 @@ impl Workbench {
                 app.media.asks = false;
                 match answer {
                     Ok(0) => crate::external::open(&url, cx),
-                    Ok(1) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(url)),
+                    Ok(1) => {
+                        crate::workbench::clipboard::put(gpui::ClipboardItem::new_string(url), cx)
+                    }
                     _ => {}
                 }
             });

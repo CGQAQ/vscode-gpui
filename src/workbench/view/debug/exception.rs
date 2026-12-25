@@ -114,7 +114,10 @@ pub(super) fn section_view(
                 .child("Copy")
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
+                    crate::workbench::clipboard::put(
+                        gpui::ClipboardItem::new_string(copy.clone()),
+                        cx,
+                    );
                 })
                 .by_key(app, cx),
         );

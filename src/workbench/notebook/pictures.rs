@@ -90,6 +90,14 @@ impl Pictures {
         (*self.attachments).clone()
     }
 
+    /// The cell keeps other pictures now. They load when it is drawn.
+    pub(super) fn set(&mut self, attachments: BTreeMap<String, String>) {
+        let mut shelf = self.shelf.lock().unwrap_or_else(|e| e.into_inner());
+        shelf.retain(|url, _| !url.starts_with("attachment:"));
+        self.attachments = Arc::new(attachments);
+        self.text = None;
+    }
+
     #[cfg(feature = "smoke")]
     pub(super) fn is_loaded(&self) -> bool {
         let shelf = self.shelf.lock().unwrap();

@@ -149,7 +149,7 @@ impl Workbench {
         w: &Window,
         cx: &App,
     ) -> Option<Entity<EditorState>> {
-        let own = self.tabs.get(self.active).and_then(Tab::editor);
+        let own = self.tabs.get(self.active).and_then(Tab::text_editor);
         let editor = self.defaults_in_front(self.active).or(own)?;
         (editor.entity_id() == target
             && editor.focus_handle(cx).is_focused(w)

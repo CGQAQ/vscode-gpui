@@ -447,7 +447,7 @@ impl Workbench {
             .as_ref()
             .map(|text| text.read(cx).selected_text());
         if let Some(text) = selected.filter(|text| !text.is_empty()) {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            crate::workbench::clipboard::put(gpui::ClipboardItem::new_string(text), cx);
         }
     }
 }

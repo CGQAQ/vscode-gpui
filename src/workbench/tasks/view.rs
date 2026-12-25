@@ -240,7 +240,10 @@ impl Workbench {
                                     .map(String::as_str)
                                     .collect::<Vec<_>>()
                                     .join("\n");
-                                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                                crate::workbench::clipboard::put(
+                                    ClipboardItem::new_string(text),
+                                    cx,
+                                );
                             }
                         }))
                         .by_key(self, cx),

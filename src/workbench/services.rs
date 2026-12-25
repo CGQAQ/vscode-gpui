@@ -152,15 +152,16 @@ impl Workbench {
             let value = if matches!(prompt.await, Ok(1)) {
                 cx.update(|_, cx| {
                     if read {
-                        let Some(item) = cx.read_from_clipboard() else {
+                        let Some(item) = clipboard::get(cx) else {
                             return (json!(""), None);
                         };
                         let id = clipboard::origin_of(&item).id.filter(|_| rich);
                         (paste::clipboard_value(&item, rich), id)
                     } else {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                            text.unwrap_or_default(),
-                        ));
+                        clipboard::put(
+                            gpui::ClipboardItem::new_string(text.unwrap_or_default()),
+                            cx,
+                        );
                         (Value::Null, None)
                     }
                 })

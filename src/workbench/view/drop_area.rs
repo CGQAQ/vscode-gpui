@@ -2,6 +2,7 @@
 //! an edge splits it.
 use super::file_drop::{FileDrag, Files, Spot};
 use super::group_drag::GroupDrag;
+use super::held_keys::held_keys;
 use super::tab_drag::TabDrag;
 use super::terminal_drag::TerminalDrag;
 use super::*;
@@ -159,17 +160,18 @@ impl Workbench {
                     if drag.index(app, cx.entity_id()).is_some() {
                         let held = event.event.modifiers;
                         let empty = drag.empties(app, cx.entity_id(), held);
-                        app.track_drop(group, event, empty, cx);
+                        app.track_drop(group, event, held, empty, cx);
                     }
                 }),
             )
             .on_drag_move(
                 cx.listener(move |app, event: &DragMoveEvent<GroupDrag>, _, cx| {
                     let drag = event.drag(cx);
-                    let copies = drag.copies(app, event.event.modifiers);
+                    let held = event.event.modifiers;
+                    let copies = drag.copies(app, held);
                     let source = drag.index(app, cx.entity_id());
                     if source.is_some() {
-                        app.track_drop(group, event, source.filter(|_| !copies), cx);
+                        app.track_drop(group, event, held, source.filter(|_| !copies), cx);
                     }
                 }),
             )
@@ -180,17 +182,17 @@ impl Workbench {
             }))
             .on_drag_move(
                 cx.listener(move |app, event: &DragMoveEvent<FileDrag>, _, cx| {
-                    app.track_drop(group, event, None, cx);
+                    app.track_drop(group, event, event.event.modifiers, None, cx);
                 }),
             )
             .on_drag_move(
-                cx.listener(move |app, event: &DragMoveEvent<ExternalPaths>, _, cx| {
-                    app.track_drop(group, event, None, cx);
+                cx.listener(move |app, event: &DragMoveEvent<ExternalPaths>, w, cx| {
+                    app.track_drop(group, event, held_keys(w), None, cx);
                 }),
             )
             .on_drag_move(
                 cx.listener(move |app, event: &DragMoveEvent<TerminalDrag>, _, cx| {
-                    app.track_drop(group, event, None, cx);
+                    app.track_drop(group, event, event.event.modifiers, None, cx);
                 }),
             )
             .on_drop(cx.listener(move |app, drag: &TabDrag, w, cx| {
@@ -211,12 +213,12 @@ impl Workbench {
         &mut self,
         group: usize,
         event: &DragMoveEvent<T>,
+        modifiers: gpui::Modifiers,
         empty: Option<usize>,
         cx: &mut Context<Self>,
     ) {
         let point = event.event.position;
         let what = Dragged::of::<T>();
-        let modifiers = event.event.modifiers;
         let next = event.bounds.contains(&point).then(|| {
             let offset = point - event.bounds.origin;
             let size = event.bounds.size;
@@ -235,7 +237,7 @@ impl Workbench {
         });
         // All editors of a group have nowhere to go inside it.
         let next = next.filter(|target| match what {
-            Dragged::Files => !(target.inserts && modifiers.shift && self.shows_text(group)),
+            Dragged::Files => !(target.inserts && modifiers.shift && self.takes_dropped(group)),
             Dragged::Tab | Dragged::Group => empty != Some(group),
         });
         // Another group may have claimed the pointer already.
@@ -280,7 +282,7 @@ impl Workbench {
     fn can_insert(&self, group: usize) -> bool {
         let shown = self.groups.selected(group);
         let is_terminal = shown.is_some_and(|ix| self.tab_terminal(ix).is_some());
-        self.drops_into_text() && (is_terminal || self.shows_text(group))
+        self.drops_into_text() && (is_terminal || self.takes_dropped(group))
     }
 
     /// Where a tab goes at a point of the window that is looked at. That one
@@ -335,6 +337,12 @@ impl Workbench {
             .is_some_and(|ix| matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_)))
     }
 
+    /// Whether something can be inserted here, also into a cell.
+    fn takes_dropped(&self, group: usize) -> bool {
+        let shown = self.groups.selected(group);
+        self.shows_text(group) || shown.is_some_and(|ix| self.tabs[ix].book().is_some())
+    }
+
     fn drop_on_editor(&mut self, drag: &TabDrag, w: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.drop_target.take() else {
             return;
@@ -365,7 +373,7 @@ impl Workbench {
         let Some(Target { group, side, .. }) = self.drop_target.take() else {
             return;
         };
-        if !self.cannot_take(&files.paths, cx) && !self.path_on_editor(group, &files.paths, w, cx) {
+        if !self.cannot_take(&files.paths, cx) && !self.path_on_editor(group, &files, w, cx) {
             self.open_files(files, Spot::Beside(group, side), w, cx);
         }
     }

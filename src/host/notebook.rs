@@ -363,6 +363,12 @@ pub enum Action {
     Symbols {
         cells: Vec<CellSymbols>,
     },
+    /// A Markdown cell has other pictures of its own now.
+    Attachments {
+        handle: u64,
+        #[serde(default)]
+        attachments: BTreeMap<String, String>,
+    },
     /// Something changed that no cell shows.
     Dirty,
     /// The notebook or its cells have other metadata. The host knows the way

@@ -148,18 +148,20 @@ impl Workbench {
     }
 
     /// Copy or cut in the active editor. Without a selection, that is the line.
+    /// False if this editor is not in use or there is nothing to copy.
     pub(super) fn copy_from_editor(
         &mut self,
         target: gpui::EntityId,
         cuts: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        if let Some(editor) = self.clipboard_editor(target, w, cx)
-            && self.copy_editor(&editor, cuts, w, cx)
-        {
+    ) -> bool {
+        let editor = self.clipboard_editor(target, w, cx);
+        let done = editor.is_some_and(|editor| self.copy_editor(&editor, cuts, w, cx));
+        if done {
             cx.stop_propagation();
         }
+        done
     }
 
     /// Whether there was something to copy.

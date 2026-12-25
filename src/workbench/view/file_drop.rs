@@ -1,5 +1,6 @@
 //! Files can be dragged from an Explorer row or the platform file manager.
 //! Only an explicit Shift-drop asks extension providers for document edits.
+use super::held_keys::held_keys;
 use super::tree_drag::TreeDrag;
 use super::*;
 use gpui_kit::component::input::InputHitArea;
@@ -72,6 +73,14 @@ impl Files {
             paths: paths.to_vec(),
             part: None,
             outside: true,
+        }
+    }
+
+    /// The keys that say what to do with them.
+    pub(super) fn keys(&self, w: &Window) -> gpui::Modifiers {
+        match self.outside {
+            true => held_keys(w),
+            false => w.modifiers(),
         }
     }
 
@@ -292,6 +301,27 @@ pub(super) fn external_move(
     }
 }
 
+/// A text that takes files: with Shift they are inserted.
+pub(in crate::workbench) fn on_text(
+    area: Div,
+    editor: &Entity<EditorState>,
+    cx: &mut Context<Workbench>,
+) -> Div {
+    let (own, other) = (editor.clone(), editor.clone());
+    area.on_drag_move(external_move)
+        .on_drop(cx.listener(move |app, drag: &FileDrag, w, cx| {
+            if drag.owner == cx.entity_id()
+                && valid_paths(drag.paths())
+                && drag.paths().iter().all(|path| !path.is_dir())
+            {
+                app.file_drop(&own, &drag.files(), w, cx);
+            }
+        }))
+        .on_drop(cx.listener(move |app, drag: &gpui::ExternalPaths, w, cx| {
+            app.file_drop(&other, &Files::from_outside(drag.paths()), w, cx);
+        }))
+}
+
 /// Tell everything again where the mouse is.
 pub(super) fn repeat_move(window: &mut Window, cx: &mut gpui::App) {
     let moved = MouseMoveEvent {
@@ -333,7 +363,7 @@ impl Workbench {
 
     pub(super) fn file_drop(
         &mut self,
-        target: gpui::EntityId,
+        editor: &Entity<EditorState>,
         files: &Files,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -348,11 +378,21 @@ impl Workbench {
             return;
         }
         // The same file can be open in several groups.
-        let found = self.tabs.iter().position(|tab| {
-            (matches!(tab, Tab::Linked(_)) || tab.open_text().is_some())
-                && (tab.text_editor()).is_some_and(|editor| editor.entity_id() == target)
+        let found = self.tabs.iter().position(|tab| match tab.book() {
+            Some(book) => book.cell_with(editor).is_some(),
+            None => {
+                (matches!(tab, Tab::Linked(_)) || tab.open_text().is_some())
+                    && tab.text_editor() == Some(editor)
+            }
         });
-        let Some((ix, doc)) = found.and_then(|ix| Some((ix, self.text_of(ix)?))) else {
+        let Some((ix, doc)) = found.and_then(|ix| {
+            let is_cell = self.tabs[ix].book().is_some();
+            let text = match is_cell {
+                true => self.text_behind(editor.entity_id()),
+                false => self.text_of(ix),
+            };
+            Some((ix, text?))
+        }) else {
             return;
         };
         if !self.groups.visible(ix) {
@@ -361,16 +401,14 @@ impl Workbench {
         let option = |key| self.settings.at(doc.place(), key, doc.language());
         let preferences = option(PREFERENCES).clone();
         let chooses = self.offers_choices(true, doc.place(), doc.language());
-        if !window.modifiers().shift || option(ENABLED) == false {
+        if !files.keys(window).shift || option(ENABLED) == false {
             if ix != self.active {
                 self.activate(ix, window, cx);
             }
             let group = self.groups.focused();
             return self.open_files(files.clone(), Spot::Beside(group, None), window, cx);
         }
-        let (Some(path), Some(editor)) =
-            (doc.key().map(Path::to_owned), self.tabs[ix].text_editor())
-        else {
+        let Some(path) = doc.key().map(Path::to_owned) else {
             return;
         };
         let state = editor.read(cx);
@@ -391,7 +429,9 @@ impl Workbench {
         if !self.require_trust(cx) {
             return;
         }
-        self.activate(ix, window, cx);
+        if self.go_into_cell(editor, window, cx).is_none() {
+            self.activate(ix, window, cx);
+        }
         if self.host.is_some() || self.start_host(window, cx) {
             // As VS Code writes a place behind an address.
             let part = part.map(|(start, end)| {
