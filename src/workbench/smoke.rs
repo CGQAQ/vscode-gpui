@@ -1050,6 +1050,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = placed_cursors_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SEARCH_TEXT_PROBE").is_some() {
+        let launch = search_text_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_HOVERS_PROBE").is_some() {
         let launch = hovers_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2613,6 +2617,8 @@ mod own_folds_probe;
 mod placed_cursors_probe;
 #[path = "smoke/policies.rs"]
 mod policies_probe;
+#[path = "smoke/search_text.rs"]
+mod search_text_probe;
 #[path = "smoke/sites.rs"]
 mod sites_probe;
 #[path = "smoke/toolbars.rs"]
@@ -4274,6 +4280,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PLACED_CURSORS_PROBE").is_some() {
         placed_cursors_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SEARCH_TEXT_PROBE").is_some() {
+        search_text_probe::exercise(&view, cx, &root, draw, key, click_count).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_HOVERS_PROBE").is_some() {

@@ -202,6 +202,7 @@ impl Workbench {
             }
             Tab::Search(page) => {
                 let search = &page.search;
+                let parts = parts.editor(&page.doc.editor, cx);
                 [
                     &search.query,
                     &search.replacement,

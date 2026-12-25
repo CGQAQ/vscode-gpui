@@ -327,7 +327,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     async focus(delta) {
       if (!layout) return;
       await focus(activeEditor, delta);
-      const languageIds = more.places().map(([id]) => more.document(id)?.languageId).filter(Boolean);
+      const languageIds = more.ids().map(id => more.document(id)?.languageId).filter(Boolean);
       for (const id of new Set(languageIds)) await known(id);
     },
   });
@@ -474,7 +474,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     for (const { id, notebookId, view = notebookId } of layout?.notebooks ?? []) {
       for (const path of shownCells(view)) if (docs.has(path)) positions.set(fileView(path, id), undefined);
     }
-    if (layout) for (const [id, column] of more.places()) positions.set(id, column);
+    if (layout) for (const id of more.ids()) positions.set(id, undefined);
     const selected = layout ? layout.selected : editor;
     const next = new Map();
     const moved = Object.create(null);
@@ -583,7 +583,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       // A file of a list can have an editor inside of the tab.
       if (tab.kind === 'changes') return groups && tab.view ? editorOf(tab.path, tab.view) : null;
       // The cell with the cursor is the text editor of a notebook.
-      const path = tab.kind === 'notebook' ? tab.cell : tab.kind === 'text' && tab.path;
+      const path = tab.kind === 'notebook' ? tab.cell
+        : tab.kind === 'searchEditor' ? tab.text : tab.kind === 'text' && tab.path;
       if (!path) return null;
       return groups ? editorOf(path, tab.id) : path;
     });

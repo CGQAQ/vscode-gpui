@@ -65,14 +65,15 @@ fn editor(app: &Workbench) -> &Editor {
 
 /// The files with their number of matches.
 fn files(app: &Workbench) -> Vec<(String, usize)> {
-    let page = editor(app);
-    let files = page.search.matches.chunk_by(|a, b| a.path == b.path);
+    let mut files: Vec<(String, usize)> = vec![];
+    for line in editor(app).doc.text.lines().skip(1) {
+        if let Some(name) = line.strip_suffix(':').filter(|_| !line.starts_with(' ')) {
+            files.push((name.to_owned(), 0));
+        } else if let Some((_, count)) = files.last_mut() {
+            *count += line.matches("needle").count();
+        }
+    }
     files
-        .map(|hits| {
-            let name = hits[0].path.file_name().unwrap().to_string_lossy();
-            (name.into_owned(), hits.len())
-        })
-        .collect()
 }
 
 pub(super) async fn exercise(
@@ -201,43 +202,37 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         assert_eq!(files(app), names(&["a.md", "b.md", "c.md"]))
     });
-    let hit = |app: &Workbench| {
+    // The match with the cursor.
+    let hit = |app: &Workbench, cx: &App| {
         let page = editor(app);
-        match page.selected.and_then(|row| page.rows.get(row)) {
-            Some(page::Row::Hit(hit)) => Some(*hit),
-            _ => None,
-        }
+        let at = page.doc.editor.read(cx).selected_range();
+        page.marks.iter().position(|mark| *mark == at)
     };
-    for _ in 0..8 {
-        if view.read_with(cx, |app, _| hit(app)) == Some(3) {
-            break;
-        }
-        key(cx, "down");
+    for _ in 0..4 {
+        key(cx, "f4");
     }
-    view.read_with(cx, |app, _| assert_eq!(hit(app), Some(3)));
+    view.read_with(cx, |app, cx| assert_eq!(hit(app, cx), Some(3)));
     key(cx, "cmd-shift-backspace");
-    view.read_with(cx, |app, _| {
+    view.read_with(cx, |app, cx| {
         assert_eq!(files(app), names(&["a.md", "c.md"]));
-        // The first match of the next file is chosen.
-        assert_eq!(hit(app), Some(2));
+        // The cursor is at the name of the next file.
+        let page = editor(app);
+        let at = page.doc.editor.read(cx).cursor();
+        assert!(page.doc.text[at..].starts_with("c.md:"));
+        assert_eq!(page.marks.len(), 4);
     });
     draw(cx, "placed-results");
-    // They stay away until someone searches again.
-    view.update(cx, |app, cx| app.refresh_search_editors(cx));
-    draw(cx, "");
-    view.read_with(cx, |app, _| {
-        assert!(!editor(app).search.searching);
-        assert_eq!(files(app), names(&["a.md", "c.md"]));
-    });
     key(cx, "cmd-shift-backspace");
+    view.read_with(cx, |app, _| assert_eq!(files(app), names(&["a.md"])));
+    // One step brings them back, as any other change of a text.
+    key(cx, "cmd-z");
     view.read_with(cx, |app, _| {
-        assert_eq!(files(app), names(&["a.md"]));
-        assert_eq!(hit(app), Some(1));
+        assert_eq!(files(app), names(&["a.md", "c.md"]));
     });
     view.downgrade()
         .update_in(cx, |app, w, cx| app.command(&Cmd(page::RERUN), w, cx))
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| editor(app).search.matches.len() == 6);
+    wait_for!(|app: &Workbench, _: &App| files(app).len() == 3 && editor(app).marks.len() == 6);
     println!(
         "Verified cursors, words and boxes that extensions place, stopping a search for places, results as text, and taking files out of a Search Editor."
     );

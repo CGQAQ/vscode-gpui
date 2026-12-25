@@ -510,7 +510,7 @@ impl Workbench {
                     }
                 }
                 _ => {
-                    if let Some(doc) = tab.doc() {
+                    if let Some(doc) = tab.own_text() {
                         let size = doc.indent.editor().tab_size;
                         add(&doc.editor, doc.path.as_deref(), doc.language(), size);
                         for side in self.beside_result(doc) {

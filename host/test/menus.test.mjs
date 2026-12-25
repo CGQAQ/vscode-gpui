@@ -164,6 +164,8 @@ test('tab context uses the actual custom, untitled, virtual and modified diff UR
     [{ kind: 'text', title: 'Untitled-1' }, 'untitled:Untitled-1'],
     [{ kind: 'virtual', uri: 'sample:/view.php' }, 'sample:/view.php'],
     [{ kind: 'diff', original: 'sample:/old', modified: 'sample:/new' }, 'sample:/new'],
+    [{ kind: 'searchEditor', text: 'search-editor:#1' }, 'search-editor:#1'],
+    [{ kind: 'searchEditor', path: p.path, text: 'search-editor:#2' }, p.path],
   ];
   for (const [data, uri] of cases) {
     const tab = { ...data, groupId: 1, groupCount: 1, editorIndex: 1, groupSize: 2, dirty: false };

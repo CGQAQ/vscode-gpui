@@ -1,7 +1,7 @@
 //! What a Search Editor starts with and where clicks and searches lead:
 //! its settings, the previous search and the fields of a command.
 use super::*;
-use crate::workbench::search_editor::{self as editor, Editor, Row};
+use crate::workbench::search_editor::{self as editor, Editor};
 use gpui::AsyncApp;
 
 const CLICK: &str = "search.searchEditor.doubleClickBehaviour";
@@ -87,19 +87,20 @@ pub(super) async fn exercise(
             .update_in(cx, |app, w, cx| {
                 let page = active(app);
                 let query = page.search.query.focus_handle(cx).is_focused(w);
-                (query, page.focus.is_focused(w))
+                (query, page.doc.editor.focus_handle(cx).is_focused(w))
             })
             .unwrap()
     };
     const QUERY: (bool, bool) = (true, false);
     const RESULTS: (bool, bool) = (false, true);
     let double_click = |cx: &mut AsyncApp, hit: usize| {
-        let (x, y) = view.read_with(cx, |app, _| {
+        draw(cx, "");
+        let (x, y) = view.read_with(cx, |app, cx| {
             let page = active(app);
-            let row = page.rows.iter().position(|row| *row == Row::Hit(hit));
-            let list = page.bounds.last().unwrap();
-            let y = f32::from(list.top()) + (row.unwrap() as f32 + 0.5) * 24.;
-            (f32::from(list.left()) + 120., y)
+            let at = page.marks[hit].start;
+            let state = page.doc.editor.read(cx);
+            let place = state.range_to_bounds(&(at..at)).unwrap();
+            (f32::from(place.left()) + 2., f32::from(place.center().y))
         });
         click(cx, x, y, 1);
         click(cx, x, y, 2);
@@ -131,11 +132,10 @@ pub(super) async fn exercise(
         assert_eq!(page.search.query.read(cx).value(), "needle");
         assert_eq!(page.options().context, 1);
         assert!(!page.search.filters);
-        let lines = page
-            .rows
-            .iter()
-            .filter(|row| matches!(row, Row::Context(_)));
-        assert!(lines.count() >= 4);
+        let lines = page.doc.text.lines();
+        let around = lines.filter(|line| line.starts_with("  ") && !line.contains(": "));
+        assert!(around.count() >= 4);
+        assert_eq!(page.marks.len(), 4);
     });
     assert_eq!(focus(cx), QUERY);
 
@@ -143,20 +143,25 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, cx| {
         assert_eq!(app.groups.len(), 1);
         let editor = app.tabs[app.active].editor().unwrap().read(cx);
-        assert_eq!(editor.selected_text(), "needle");
+        assert!(app.active_path().is_some() && editor.selected_range().is_empty());
+        assert!(editor.text().to_string()[editor.cursor()..].starts_with("needle"));
     });
     set(cx, CLICK, json!("selectWord"));
     command(cx, editor::OPEN);
     assert_eq!(focus(cx), QUERY);
     wait_for!(|app: &Workbench, _: &App| found(app, 4));
-    double_click(cx, 1);
+    double_click(cx, 2);
     assert_eq!(focus(cx), RESULTS);
+    view.read_with(cx, |app, cx| {
+        let state = active(app).doc.editor.read(cx);
+        assert_eq!(state.selected_text().to_string(), "needle");
+    });
     draw(cx, "search-editor-select");
     set(cx, CLICK, json!("openLocationToSide"));
     double_click(cx, 1);
     view.read_with(cx, |app, _| {
         assert_eq!(app.groups.len(), 2);
-        assert!(app.tabs[app.active].editor().is_some());
+        assert!(app.active_path().is_some());
     });
     command(cx, "close");
     set(cx, CLICK, Value::Null);
@@ -182,10 +187,10 @@ pub(super) async fn exercise(
     assert_eq!(focus(cx), QUERY);
     fill(cx, |page| &page.search.query, "needles");
     key(cx, "enter");
-    wait_for!(|app: &Workbench, _: &App| found(app, 1) && active(app).selected.is_some());
+    wait_for!(|app: &Workbench, _: &App| found(app, 1));
     assert_eq!(focus(cx), RESULTS);
     draw(cx, "search-editor-results");
-    key(cx, "enter");
+    double_click(cx, 0);
     assert_eq!(
         view.read_with(cx, |app, _| app.active_path().map(Path::to_owned)),
         Some(top.clone())
@@ -232,7 +237,7 @@ pub(super) async fn exercise(
     let fields = json!({ "query": "needle", "filesToInclude": "${relativeFileDirname}",
         "matchWholeWord": false, "contextLines": 0, "focusResults": true });
     run(cx, editor::SIDE, fields);
-    wait_for!(|app: &Workbench, _: &App| found(app, 2) && active(app).selected.is_some());
+    wait_for!(|app: &Workbench, _: &App| found(app, 2));
     assert_eq!(options(cx), ("src".into(), false, 0, true));
     assert_eq!(focus(cx), RESULTS);
     assert_eq!(view.read_with(cx, |app, _| app.groups.len()), 2);
@@ -242,8 +247,10 @@ pub(super) async fn exercise(
         editor::NEW,
         json!({ "query": "omega", "triggerSearch": false }),
     );
-    assert!(view.read_with(cx, |app, _| active(app).waiting
-        && active(app).rows.is_empty()));
+    assert!(view.read_with(cx, |app, _| {
+        let page = active(app);
+        !page.search.searching && page.doc.text.is_empty()
+    }));
     draw(cx, "search-editor-waiting");
     key(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| found(app, 1));

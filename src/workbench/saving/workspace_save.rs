@@ -23,6 +23,7 @@ fn matches_target(target: &SaveTarget, tab: &Tab) -> bool {
         SaveTarget::Binary { path, id, revision } => tab
             .binary()
             .is_some_and(|b| &b.path == path && &b.pane.id == id && b.revision == *revision),
+        SaveTarget::Search { id } => matches!(tab, Tab::Search(page) if page.id() == *id),
         SaveTarget::Untitled => tab.doc().is_some_and(|d| d.path.is_none() && d.dirty()),
         SaveTarget::ActiveDraft => false,
     }
@@ -96,6 +97,7 @@ impl Workbench {
                 None => (None, book.title.clone()),
             },
             Tab::Virtual(doc) => (None, doc.title.clone()),
+            Tab::Search(page) => (page.path(), page.file_name.clone()),
             _ => (
                 tab.path(),
                 tab.doc().map_or_else(
@@ -321,6 +323,10 @@ impl Workbench {
                 );
             }
             return Ok(json!({"path":path}));
+        }
+        if matches!(tab, Tab::Search(_)) {
+            self.save_search_file(ix, Some(path), w, cx)?;
+            return Ok(json!({"path":self.tabs[ix].path()}));
         }
         let doc = tab.doc().context("No text editor")?;
         ensure!(

@@ -1,5 +1,5 @@
 //! Texts with hovers that are not in the editor of a tab: the output, a peek,
-//! a list of changed files, and the results of a search.
+//! and a list of changed files.
 use super::*;
 use crate::workbench::more_editors::Elsewhere;
 use gpui::Bounds;
@@ -26,8 +26,6 @@ pub(super) struct Subject<'a> {
     pub version: u64,
     pub options: Options,
     pub visible: bool,
-    /// Whether languages answer there. The results of a search are a list.
-    pub speaks: bool,
     pub doc: Option<&'a Document>,
 }
 
@@ -39,7 +37,6 @@ impl Workbench {
                 version: doc.version,
                 options: self.settings.hovering(doc.path.as_deref(), doc.language()),
                 visible: self.groups.visible(ix),
-                speaks: true,
                 doc: Some(doc),
             });
         }
@@ -55,7 +52,6 @@ impl Workbench {
             version,
             options: self.settings.hovering(path.as_deref(), language),
             visible: true,
-            speaks: self.rows_of(editor).is_none(),
             doc,
         })
     }
@@ -65,11 +61,8 @@ impl Workbench {
         &self,
         editor: &Entity<EditorState>,
     ) -> Option<Box<dyn Surface + '_>> {
-        if let Some(pane) = self.pane_of(editor) {
-            return Some(Box::new(pane));
-        }
-        let rows = self.rows_of(editor)?;
-        Some(Box::new(rows))
+        let pane = self.pane_of(editor)?;
+        Some(Box::new(pane))
     }
 
     /// The text for a hover at the cursor.

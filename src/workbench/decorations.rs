@@ -429,12 +429,6 @@ impl Decorations {
             .collect()
     }
 
-    /// Whether something in this part of the text has a hover.
-    pub(super) fn speaks(&self, editor: EntityId, part: &Range<usize>) -> bool {
-        let mut layers = (self.of(editor).into_iter()).flat_map(|owner| owner.layers.values());
-        layers.any(|layer| (layer.spans.within(part.clone())).any(|span| span.says.is_some()))
-    }
-
     /// The place in the text of what stands between the letters there.
     pub(super) fn content_at(&self, editor: EntityId, mouse: Point<Pixels>) -> Option<usize> {
         Some(self.of(editor)?.rooms.borrow().under(mouse)?.at)

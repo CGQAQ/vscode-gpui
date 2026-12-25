@@ -1,12 +1,10 @@
 //! Extensions have an editor for each text on the screen, as in VS Code:
-//! besides those of the tabs also for the output, the file in a peek, both
-//! sides of comparisons and the results in a Search Editor. The extension host
-//! hears about them here, and gets back what extensions do with them.
-mod results;
+//! besides those of the tabs also for the output, the file in a peek and both
+//! sides of comparisons. The extension host hears about them here, and gets
+//! back what extensions do with them.
 use super::{decorations::Update, *};
 use gpui::App;
-use gpui_kit::component::input::{Rope, RopeExt};
-use results::Results;
+use gpui_kit::component::input::Rope;
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -23,12 +21,7 @@ const MOST: usize = 16 * 1024 * 1024;
 enum Place {
     Output,
     Peek,
-    Side {
-        version: u64,
-        is_new: bool,
-    },
-    /// The results of a Search Editor.
-    Results(u64),
+    Side { version: u64, is_new: bool },
 }
 
 /// What an editor has.
@@ -44,9 +37,6 @@ enum Content {
         side: Option<&'static str>,
         #[serde(skip_serializing_if = "Option::is_none")]
         language_id: Option<String>,
-        /// The group of a tab.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        column: Option<usize>,
         #[serde(skip_serializing_if = "Option::is_none")]
         line_numbers: Option<u8>,
     },
@@ -58,7 +48,6 @@ impl Content {
             uri,
             side: None,
             language_id: language.map(str::to_owned),
-            column: None,
             line_numbers: None,
         }
     }
@@ -106,7 +95,6 @@ pub(super) struct MoreEditors {
     moved: Option<String>,
     /// Marks for texts that come to the window in a moment.
     waiting: Vec<Update>,
-    results: HashMap<u64, Results>,
 }
 
 impl MoreEditors {
@@ -199,7 +187,6 @@ impl Workbench {
         if !self.leads(w, cx) {
             return;
         }
-        self.sync_found(w, cx);
         self.read_marked_sides(w, cx);
         if !self.more.waiting.is_empty() {
             cx.defer_here(w, Self::draw_waiting);
@@ -289,7 +276,6 @@ impl Workbench {
                         list.extend(self.shown_sides(&tab, Some(file), diff, cx));
                     }
                 }
-                Tab::Search(page) => list.extend(self.shown_results(page, group, cx)),
                 _ => {}
             }
         }
@@ -313,7 +299,6 @@ impl Workbench {
                     uri: format!("output:{path}"),
                     side: None,
                     language_id: Some(self.channels.language().unwrap_or("Log").to_owned()),
-                    column: None,
                     line_numbers: Some(0),
                 },
                 selections: selections(editor),
@@ -359,7 +344,6 @@ impl Workbench {
                         uri: side.uri.to_owned(),
                         side: Some(if side.is_new { "new" } else { "old" }),
                         language_id: language,
-                        column: None,
                         line_numbers: None,
                     }
                 }
@@ -402,9 +386,6 @@ impl Workbench {
                 return at(place);
             }
         }
-        if let Some(Tab::Search(page)) = self.front_tab() {
-            return at(Place::Results(page.id()));
-        }
         let diff = self.front_comparison()?;
         let version = diff.version;
         if self.compared_side(w, cx) == Some(true) {
@@ -435,7 +416,6 @@ impl Workbench {
             Place::Output => self.channels.editor.as_ref(),
             Place::Peek => Some(&self.peek.as_ref()?.preview.as_ref()?.editor),
             Place::Side { version, is_new } => self.comparison(version)?.editor_of(is_new),
-            Place::Results(id) => Some(&self.more.results.get(&id)?.editor),
         }
     }
 
@@ -450,7 +430,7 @@ impl Workbench {
             return None;
         };
         let (path, doc) = match more.place {
-            Place::Output | Place::Results(_) => (None, None),
+            Place::Output => (None, None),
             Place::Peek => {
                 let path = &self.peek.as_ref()?.preview.as_ref()?.path;
                 (Some(path.clone()), self.text_at(path))
@@ -582,7 +562,6 @@ impl Workbench {
         let more = self.more.find(id.to_str()?)?;
         let now = match more.place {
             Place::Output => self.channels.version,
-            Place::Results(id) => self.more.results.get(&id)?.version,
             Place::Peek | Place::Side { .. } => more.seen.version,
         };
         if matches!(more.place, Place::Side { .. }) && version != now {
@@ -616,7 +595,6 @@ impl Workbench {
                     diff.reveal_in(is_new, start, end, kind);
                 }
             }
-            Place::Results(id) => self.reveal_found(id, (start.line, end.line), kind),
         }
         cx.notify();
     }
@@ -640,9 +618,7 @@ impl Workbench {
             self.make_compared_texts(version, w, cx);
         }
         self.more.moved = Some(id.to_owned());
-        if let Place::Results(id) = place {
-            self.select_found(id, first.1.line);
-        } else if let Some(editor) = self.editor_there(place).cloned() {
+        if let Some(editor) = self.editor_there(place).cloned() {
             self.selection_input.command(&editor);
             multi_cursor::set(&editor, *first, others, cx);
         }

@@ -362,7 +362,6 @@ impl Workbench {
         self.reset_recommendations(cx);
         self.refresh_problems();
         self.run_search(cx);
-        self.refresh_search_editors(cx);
         self.look_again(cx);
         self.refresh_git_gutters(cx);
         self.sync_blame(true, cx);

@@ -58,18 +58,53 @@ In a trusted workspace, [Local History](../README.md#restore-local-file-history)
 
 If a file changes on disk before the replacement starts, nothing is replaced. If it happens later, the message says how many files are done. One replacement can cover 64 MiB of text.
 
+## Use a Search Editor
+
+A [Search Editor](../README.md#open-a-search-editor) shows its results as a text in a tab, in the same form as VS Code:
+
+```text
+2 results - 1 file
+
+src/main.rs:
+  11  fn main() {
+  12:     let total = count(total);
+  13  }
+```
+
+A line with `:` after its number has a match. The others are lines around it. In a workspace with several folders, the name of the folder is in front of the path, like `api • src/main.rs:`. Of very long lines you see the part around the match, and `⟪ 1300 characters skipped ⟫` for the rest.
+
+| Key | Action |
+| --- | --- |
+| Double-click a result | Open the file at this letter |
+| F12 or Ctrl+click on a result | Go to its line. Alt+F12 shows it in place |
+| Ctrl+click on the name of a file | Open the file |
+| F4 and Shift+F4 | Go to the next or previous match in the results |
+| Ctrl+Shift+L | Select all matches |
+| Ctrl+Shift+Backspace | Take all results of a file out of the text |
+| Escape | Go from the results to the query, or stop a search |
+| ↑ and ↓ in a field | Go to the previous or next match |
+| Alt+L | Show or hide the lines around the matches |
+| Alt+= and Alt+- | Show more or fewer of them |
+| Ctrl+Shift+R | Search again |
+
+On macOS press **⌥⌘L** instead of Alt+L, and hold **⌘** instead of **Ctrl**.
+
+All keys and commands of the text editor work in the results too. Find looks only at this text, and every file folds with its lines. If you change the text, the files themselves stay as they are. Results do not follow later edits of the files. Search again to see them.
+
+A `.code-search` file has the query and its options in the first lines, then an empty line and the text. You can also change it in another program. If that happens while it is open, choose **Revert File** to read it again, or **Save As** to keep both.
+
+One search shows up to 16 MiB of text and 250,000 lines. After that, a line at the top says that this is only a part.
+
 ## Set up Search Editors
 
-A [Search Editor](../README.md#open-a-search-editor) shows results in a tab. Its settings begin with `search.searchEditor`.
+The settings of Search Editors begin with `search.searchEditor`.
 
 | Setting | Effect |
 | --- | --- |
-| `doubleClickBehaviour` | Open a result, open it to the side with `openLocationToSide`, or only select it with `selectWord` |
-| `focusResultsOnSearch` | Go to the first result after a search. Without results, you stay in the field |
+| `doubleClickBehaviour` | Open a result, open it to the side with `openLocationToSide`, or only select the word with `selectWord` |
+| `focusResultsOnSearch` | Go to the results after a search. Without results, you stay in the field |
 | `reusePriorSearchConfiguration` | Start a new Search Editor with the files, options and flags of the last search in one |
 | `defaultNumberOfContextLines` | Lines around each result in a new Search Editor. With `null` it is the number of the last search if the setting above is on, otherwise zero |
-
-Select a result and press Ctrl+Shift+Backspace, on macOS ⇧⌘Backspace, to take all results of its file out of the list. They come back when you search again. The file itself does not change.
 
 Extensions and your own shortcuts can fill in the fields of `search.action.openNewEditor`, `search.action.openNewEditorToSide` and `search.action.openEditor`. This one searches for the selected text next to the open file:
 

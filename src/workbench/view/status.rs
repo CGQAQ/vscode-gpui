@@ -640,7 +640,8 @@ impl Workbench {
                 );
             }
             // An extension decides how it keeps its files.
-            let encoded = !in_cell && !matches!(self.tabs[self.active], Tab::Virtual(_));
+            let tab = &self.tabs[self.active];
+            let encoded = !in_cell && !matches!(tab, Tab::Virtual(_) | Tab::Search(_));
             let encoding = div();
             #[cfg(feature = "smoke")]
             let encoding = encoding.on_children_prepainted(cx.processor(

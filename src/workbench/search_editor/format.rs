@@ -1,212 +1,152 @@
-//! Code - OSS 1.150 searchEditorSerialization.ts. Saved body lines are
-//! presentation text, never trusted file names, URIs or editor commands.
+//! The text of a Search Editor and of a `.code-search` file, as in
+//! searchEditorSerialization.ts of Code - OSS.
 use super::*;
-use anyhow::{Context as _, Result, bail, ensure};
-use std::fmt::Write as _;
+use anyhow::{Result, bail};
+use std::{fmt::Write as _, ops::Range};
 
-// The document reader normalizes the BOM and CRLF before parsing.
-pub(super) fn parse(text: &str) -> Result<(Query, Vec<Row>)> {
-    let (header, body) = text
-        .split_once("\n\n")
-        .context("Missing search header separator")?;
-    ensure!(header.starts_with("# Query: "), "Missing search query");
+/// What a file says about the search, and the results after the first empty
+/// line. Other lines before it mean nothing.
+pub(super) fn parse(text: &str) -> Result<(Query, String)> {
     let mut query = Query::default();
     let mut options = EditorOptions::default();
-    let mut seen = std::collections::HashSet::new();
-    for line in header.lines() {
-        let (key, value) = line.split_once(": ").context("Invalid search header")?;
-        ensure!(seen.insert(key), "Duplicate search header {key}");
-        ensure!(
-            !value.contains('\r') && (key == "# Query" || !value.contains('\t')),
-            "Unsupported search header whitespace"
-        );
-        match key {
-            "# Query" => {
-                let mut chars = value.chars();
-                while let Some(c) = chars.next() {
-                    query.term.push(if c == '\\' {
-                        match chars.next() {
-                            Some('n') => '\n',
-                            Some('\\') => '\\',
-                            _ => bail!("Invalid escape in search query"),
-                        }
-                    } else {
-                        c
-                    });
-                }
-            }
-            "# Flags" => {
-                for flag in value.split_whitespace() {
-                    match flag {
-                        "CaseSensitive" => query.case = true,
-                        "RegExp" => query.regex = true,
-                        "WordMatch" => query.word = true,
-                        "OpenEditors" => query.only_open = true,
-                        "IgnoreExcludeSettings" => query.ignore_excludes = true,
-                        _ => bail!("Unsupported search flag {flag}"),
-                    }
-                }
-            }
-            "# Including" => query.include = value.into(),
-            "# Excluding" => query.exclude = value.into(),
-            "# ContextLines" => {
-                options.context = value.parse().context("Invalid context line count")?
-            }
-            _ => bail!("Unsupported search header {key}"),
+    let mut rest = text;
+    while let Some((line, after)) = rest.split_once('\n') {
+        rest = after;
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if line.is_empty() {
+            query.editor = Some(options);
+            return Ok((query, rest.to_owned()));
         }
+        header_line(line, &mut query, &mut options)?;
     }
+    header_line(rest, &mut query, &mut options)?;
     query.editor = Some(options);
-    let mut start = header.len() + 2;
-    let mut rows = Vec::new();
-    for line in body.split_terminator('\n') {
-        ensure!(rows.len() < 250_000, "Too many saved result lines");
-        let end = start + line.len();
-        rows.push(Row::Snapshot { start, end });
-        start = end + 1;
-    }
-    Ok((query, rows))
+    Ok((query, String::new()))
 }
 
-fn label(project: &workspace::Project, path: &Path) -> Result<String> {
-    let root = project
-        .folder(path)
-        .context("The workspace changed. Run the search again.")?;
-    let relative = path
-        .strip_prefix(&root.path)?
-        .to_str()
-        .context("The path cannot be saved as text")?;
-    let label = if project.folders.len() > 1 {
-        format!("{} • {relative}", root.name)
-    } else {
-        relative.to_owned()
+fn header_line(line: &str, query: &mut Query, options: &mut EditorOptions) -> Result<()> {
+    let line = line
+        .strip_prefix("# ")
+        .and_then(|line| line.split_once(": "));
+    let Some((key, value)) = line else {
+        return Ok(());
     };
-    ensure!(
-        !label.contains(['\n', '\r']),
-        "A file name contains a line break"
-    );
-    Ok(label)
+    match key {
+        "Query" => query.term = unescape(value)?,
+        "Including" => query.include = value.to_owned(),
+        "Excluding" => query.exclude = value.to_owned(),
+        "ContextLines" => options.context = value.trim().parse().unwrap_or(0),
+        "Flags" => {
+            query.regex = value.contains("RegExp");
+            query.case = value.contains("CaseSensitive");
+            query.word = value.contains("WordMatch");
+            query.only_open = value.contains("OpenEditors");
+            query.ignore_excludes = value.contains("IgnoreExcludeSettings");
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
-pub(super) fn serialize(
-    query: &Query,
-    matches: &[Match],
-    lines: &[SourceLine],
-    project: &workspace::Project,
-    truncated: bool,
-) -> Result<String> {
-    let options = query.editor.as_ref().context("Missing editor settings")?;
-    ensure!(
-        !query.term.contains('\r')
-            && !query.include.contains(['\n', '\r', '\t'])
-            && !query.exclude.contains(['\n', '\r', '\t']),
-        "Remove line breaks or tabs from the file filters before saving"
-    );
-    let mut out = format!(
-        "# Query: {}\n",
-        query.term.replace('\\', "\\\\").replace('\n', "\\n")
-    );
+fn unescape(value: &str) -> Result<String> {
+    let mut term = String::new();
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        term.push(match c {
+            '\\' => match chars.next() {
+                Some('n') => '\n',
+                Some('\\') => '\\',
+                _ => bail!(r"All backslashes in Query string must be escaped (\\)"),
+            },
+            c => c,
+        });
+    }
+    Ok(term)
+}
+
+/// The first lines of a file, up to and with the empty one.
+pub(super) fn header(query: &Query) -> String {
+    let term = query.term.replace('\\', "\\\\").replace('\n', "\\n");
+    let mut out = format!("# Query: {term}\n");
     let flags = [
         (query.case, "CaseSensitive"),
         (query.word, "WordMatch"),
         (query.regex, "RegExp"),
         (query.only_open, "OpenEditors"),
         (query.ignore_excludes, "IgnoreExcludeSettings"),
-    ]
-    .into_iter()
-    .filter_map(|(on, flag)| on.then_some(flag))
-    .collect::<Vec<_>>();
-    if !flags.is_empty() {
-        writeln!(out, "# Flags: {}", flags.join(" "))?;
-    }
-    if !query.include.is_empty() {
-        writeln!(out, "# Including: {}", query.include)?;
-    }
-    if !query.exclude.is_empty() {
-        writeln!(out, "# Excluding: {}", query.exclude)?;
-    }
-    if options.context > 0 {
-        writeln!(out, "# ContextLines: {}", options.context)?;
+    ];
+    let flags = flags.iter().filter_map(|(on, flag)| on.then_some(*flag));
+    let flags = flags.collect::<Vec<_>>().join(" ");
+    let context = query.editor.as_ref().map_or(0, |editor| editor.context);
+    for (key, value) in [
+        ("Flags", flags),
+        ("Including", query.include.replace('\n', " ")),
+        ("Excluding", query.exclude.replace('\n', " ")),
+        (
+            "ContextLines",
+            match context {
+                0 => String::new(),
+                lines => lines.to_string(),
+            },
+        ),
+    ] {
+        if !value.is_empty() {
+            let _ = writeln!(out, "# {key}: {value}");
+        }
     }
     out.push('\n');
-    out.push_str(&body(matches, lines, project, truncated)?.0);
-    ensure!(
-        out.len() <= crate::document::MOST,
-        "This result set exceeds the 50 MiB editor limit"
-    );
-    Ok(out)
+    out
 }
 
-/// What a line of the text stands for.
-#[derive(Clone, Copy)]
-pub(in crate::workbench) enum Part {
-    Other,
-    /// The file of this match.
-    File(usize),
-    /// A line of a file by its number in the list, and how long the text in
-    /// front of it is.
-    Source(usize, usize),
-}
-
-/// The text without the search itself.
-pub(in crate::workbench) fn body(
+/// The text with the results, and where the matches are in it.
+pub(super) fn results(
     matches: &[Match],
     lines: &[SourceLine],
     project: &workspace::Project,
     truncated: bool,
-) -> Result<(String, Vec<Part>)> {
-    let mut out = String::new();
-    let files = lines.chunk_by(|a, b| a.file == b.file).count();
-    if matches.is_empty() {
-        out.push_str("No Results\n");
-        return Ok((out, vec![Part::Other]));
-    }
-    let mut parts = vec![Part::Other];
-    ensure!(files != 0, "This result set is too large to save");
-    let count = matches.len();
-    writeln!(
-        out,
-        "{count} result{} - {files} file{}",
-        if count == 1 { "" } else { "s" },
-        if files == 1 { "" } else { "s" }
-    )?;
+) -> (String, Vec<Range<usize>>) {
+    const PART: &str = "The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.";
+    let mut marks = Vec::with_capacity(matches.len());
+    let mut out = match (
+        matches.len(),
+        lines.chunk_by(|a, b| a.file == b.file).count(),
+    ) {
+        (0, _) => "No Results\n".to_owned(),
+        (count, files) => format!(
+            "{count} result{} - {files} file{}\n",
+            if count == 1 { "" } else { "s" },
+            if files == 1 { "" } else { "s" }
+        ),
+    };
     if truncated {
-        out.push_str("The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.\n");
-        parts.push(Part::Other);
+        out.push_str(PART);
+        out.push('\n');
     }
-    let mut index = 0;
     for file in lines.chunk_by(|a, b| a.file == b.file) {
         let path = &matches[file[0].file].path;
-        writeln!(out, "\n{}:", label(project, path)?)?;
-        parts.extend([Part::Other, Part::File(file[0].file)]);
-        let last_match = file
-            .iter()
-            .rev()
-            .find(|line| line.matched)
-            .context("Missing match line")?
-            .number;
+        let _ = writeln!(out, "\n{}:", project.label(path));
+        let last_match = file.iter().rfind(|line| line.matched());
+        let last_match = last_match.map_or(0, |line| line.number);
         let width = (last_match + 1).to_string().len();
         let mut previous = None;
         for line in file {
-            if !line.matched && previous.is_some_and(|prev| line.number != prev + 1) {
+            let matched = line.matched();
+            if !matched && previous.is_some_and(|previous| line.number != previous + 1) {
                 out.push('\n');
-                parts.push(Part::Other);
             }
             let number = line.number + 1;
-            let marker = if line.matched { ':' } else { ' ' };
+            let marker = if matched { ':' } else { ' ' };
             let width = if line.number > last_match { 0 } else { width };
-            let start = out.len();
-            write!(out, "  {number:>width$}{marker} ")?;
-            parts.push(Part::Source(index, out.len() - start));
-            writeln!(out, "{}", line.text)?;
+            let _ = write!(out, "  {number:>width$}{marker} ");
+            // A match that ends with a line break adds nothing here.
+            let seen = line.marks.iter().filter(|mark| mark.end > 0);
+            marks.extend(seen.map(|mark| out.len() + mark.start..out.len() + mark.end));
+            out.push_str(&line.text);
+            out.push('\n');
             previous = Some(line.number);
-            index += 1;
         }
-        ensure!(
-            out.len() <= crate::document::MOST,
-            "This result set exceeds the 50 MiB editor limit"
-        );
     }
-    Ok((out, parts))
+    (out, marks)
 }
 
 #[cfg(test)]
@@ -216,58 +156,38 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn filters_that_cannot_be_reopened_are_rejected_before_saving() {
-        let (mut query, _) = parse("# Query: needle\n\n").unwrap();
-        let project = workspace::Project::single("unused".into());
-        query.include = "a\tb".into();
-        assert!(serialize(&query, &[], &[], &project, false).is_err());
-        query.exclude = std::mem::take(&mut query.include);
-        assert!(serialize(&query, &[], &[], &project, false).is_err());
-    }
-
-    #[test]
-    fn header_escapes_and_preserves_every_search_flag() -> Result<()> {
-        let header = concat!(
+    fn the_header_keeps_every_choice_of_a_search() {
+        let first = concat!(
             "# Query: a\\\\b\\nc\n",
             "# Flags: CaseSensitive WordMatch RegExp OpenEditors IgnoreExcludeSettings\n",
             "# Including: *.{txt,md}\n# Excluding: ./private/**\n# ContextLines: 3\n\n",
         );
-        let text = format!("{header}No Results\n");
-        let (query, rows) = parse(&text)?;
+        let (query, text) = parse(&format!("{first}No Results\n")).unwrap();
         assert_eq!(query.term, "a\\b\nc");
         assert!(query.regex && query.word && query.case);
         assert_eq!(query.include, "*.{txt,md}");
         assert_eq!(query.exclude, "./private/**");
-        let options = query.editor.as_ref().unwrap();
         assert!(query.only_open && query.ignore_excludes);
-        assert_eq!(options.context, 3);
-        assert_eq!(
-            rows,
-            [Row::Snapshot {
-                start: header.len(),
-                end: header.len() + 10
-            }]
-        );
-        assert_eq!(
-            serialize(
-                &query,
-                &[],
-                &[],
-                &workspace::Project::single("unused".into()),
-                false
-            )?,
-            text
-        );
-        for invalid in [
-            "ordinary file\n",
-            "# Query: a\\b\n\n",
-            "# Query: x\n# Flags: Future\n\n",
-            "# Query: x\n# ContextLines: -1\n\n",
-            "# Query: a\n# Query: b\n\n",
-        ] {
-            assert!(parse(invalid).is_err(), "{invalid:?}");
-        }
-        Ok(())
+        assert_eq!(query.editor.as_ref().unwrap().context, 3);
+        assert_eq!(text, "No Results\n");
+        assert_eq!(header(&query), first);
+        assert_eq!(header(&Query::default()), "# Query: \n\n");
+    }
+
+    #[test]
+    fn a_file_that_somebody_changed_is_read_as_far_as_it_goes() {
+        let read = |text| parse(text).unwrap();
+        let (query, text) = read("ordinary file\n");
+        assert_eq!((query.term.as_str(), text.as_str()), ("", ""));
+        let (query, text) = read(concat!(
+            "# Query: a\r\n# Flags: Future\r\n# ContextLines: -1\r\n",
+            "note\r\n# Query: b\r\n\r\nmy own words\r\n\r\n# Query: c\r\n",
+        ));
+        assert_eq!(query.term, "b");
+        assert_eq!(query.editor.unwrap().context, 0);
+        assert_eq!(text, "my own words\r\n\r\n# Query: c\r\n");
+        assert_eq!(read("# Query: a").0.term, "a");
+        assert!(parse("# Query: a\\b\n\n").is_err());
     }
 
     #[test]
@@ -294,19 +214,22 @@ mod tests {
             lines.iter().map(|line| line.number).collect::<Vec<_>>(),
             [0, 1, 2, 3, 4, 6, 7, 8]
         );
-        let rows = result_rows(&result.hits, &lines);
-        assert!(matches!(rows[0], Row::File { first: 0, count: 4 }));
-        assert_eq!(next_row(&rows, None, false, false), Some(2));
-        assert_eq!(next_row(&rows, Some(3), false, false), Some(5));
-        let saved = serialize(&query, &result.hits, &lines, &project, false)?;
+        let (text, marks) = results(&result.hits, &lines, &project, false);
         assert_eq!(
-            saved,
+            text,
             concat!(
-                "# Query: hit\n# ContextLines: 1\n\n4 results - 1 file\n\nnotes.txt:\n",
+                "4 results - 1 file\n\nnotes.txt:\n",
                 "  1  first\n  2: 😀 hit hit\n  3  between\n  4: hit\n  5  after\n\n",
                 "  7  prefix\n  8: hit\n  9  suffix\n"
             )
         );
+        assert_eq!(marks.len(), 4);
+        assert!(marks.iter().all(|mark| &text[mark.clone()] == "hit"));
+        let (text, _) = results(&result.hits, &lines, &project, true);
+        assert!(text.starts_with("4 results - 1 file\nThe result set only contains"));
+        assert!(text.contains("your search to narrow down the results.\n\nnotes.txt:\n"));
+        let nothing = results(&[], &[], &project, false);
+        assert_eq!(nothing, ("No Results\n".to_owned(), Vec::new()));
         assert_eq!(fs::read_to_string(&path)?, "unchanged on disk");
         Ok(())
     }
@@ -346,13 +269,8 @@ mod tests {
         };
         let result = run(&query)?;
         assert_eq!(result.files, 2);
-        let text = serialize(
-            &query,
-            &result.hits,
-            &result.lines.unwrap(),
-            &project,
-            false,
-        )?;
+        let lines = result.lines.unwrap();
+        let (text, _) = results(&result.hits, &lines, &project, false);
         assert!(text.contains("api • same.txt:\n  1: item\n\nweb • same.txt:\n  1: item open\n"));
         query.only_open = true;
         let open = run(&query)?;
@@ -374,8 +292,15 @@ mod tests {
         let found = find(&root, &query, &Default::default(), || false)?;
         let lines = found.lines.unwrap();
         assert_eq!(lines.len(), 2);
-        assert!(lines.iter().all(|l| l.matched));
-        assert_eq!(lines[1].text, "end");
+        assert!(lines.iter().all(SourceLine::matched));
+        let project = workspace::Project::single(root);
+        let (text, marks) = results(&found.hits, &lines, &project, false);
+        assert_eq!(
+            text,
+            "1 result - 1 file\n\nword.txt:\n  2: start _\n  3: end\n"
+        );
+        let marked = marks.iter().map(|mark| &text[mark.clone()]);
+        assert_eq!(marked.collect::<Vec<_>>(), ["_", "end"]);
         Ok(())
     }
 }

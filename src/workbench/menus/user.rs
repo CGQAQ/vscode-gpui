@@ -346,7 +346,7 @@ impl Keys {
 
     pub(in crate::workbench) fn new(wb: &Workbench, focus: u16, window: &Window, cx: &App) -> Self {
         let tab = wb.tabs.get(wb.active);
-        let doc = tab.and_then(Tab::doc);
+        let doc = tab.and_then(Tab::own_text);
         let state = tab.and_then(Tab::editor).map(|editor| editor.read(cx));
         let provider = match tab {
             Some(Tab::Virtual(doc)) => Some(doc),

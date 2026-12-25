@@ -365,6 +365,7 @@ impl Workbench {
         self.tabs.iter().find_map(|tab| match tab {
             Tab::Doc(d) if d.editor == *editor => Some(doc(d)),
             Tab::Virtual(d) if d.editor == *editor => Some(doc(d)),
+            Tab::Search(page) if page.doc.editor == *editor => Some(doc(&page.doc)),
             Tab::Notebook(book) | Tab::Twin(book) => {
                 let doc = book.texts().find(|doc| doc.editor == *editor)?;
                 Some(Target {

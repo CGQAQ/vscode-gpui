@@ -1,6 +1,6 @@
 use super::*;
-use crate::workbench::search_editor::{self as editor, LINE as LINE_HEIGHT, Row};
-use gpui_kit::component::ActiveTheme;
+use crate::workbench::search_editor as editor;
+use gpui::{MouseButton, MouseUpEvent};
 
 impl Workbench {
     pub(super) fn search_editor_view(
@@ -12,8 +12,6 @@ impl Workbench {
         let colors = theme::palette(cx);
         let state = &page.search;
         let id = page.id();
-        let generation = state.generation;
-        let count = state.matches.len();
         let options = page.options();
         let context = options.context;
         let mut tools = row().flex_shrink_0().gap(px(2.)).text_size(px(12.));
@@ -115,37 +113,36 @@ impl Workbench {
             }
             controls = controls.child(flags);
         }
-        let status = if page.snapshot {
-            "Saved results · Search Again to navigate current matches".to_owned()
-        } else if page.overflow {
-            format!("{count} results · Narrow the search to save or show context")
-        } else if state.searching {
-            "Searching…".to_owned()
-        } else if page.waiting && !state.query.read(cx).value().is_empty() {
-            "Press Enter to search".to_owned()
+        let asked = !state.query.read(cx).value().is_empty();
+        let status = if state.searching {
+            "Searching…"
         } else if page.cancelled {
-            "Search cancelled".to_owned()
+            "Search cancelled"
         } else if let Some(error) = &state.error {
-            error.clone()
-        } else if state.query.read(cx).value().is_empty() {
-            "Type a query to search the workspace".to_owned()
-        } else if state.truncated {
-            format!("Showing the first {count} results")
+            error
+        } else if !asked && page.doc.text.is_empty() {
+            "Type a query to search the workspace"
         } else {
-            state.result_summary()
+            ""
         };
+        let run = asked && page.doc.text.is_empty() && !state.searching;
         controls = controls.child(
             row()
                 .text_size(px(12.))
                 .text_color(rgb(colors.dim))
-                .child(div().min_w_0().flex_1().line_clamp(3).child(status))
                 .gap(px(3.))
-                .when(count != 0 && width >= 690., |s| {
-                    s.child(match self.double_click() {
-                        editor::Select::Highlight => "Press Enter to open",
-                        _ => "Double-click or press Enter to open",
-                    })
-                })
+                .child(div().min_w_0().line_clamp(3).child(status.to_owned()))
+                .children(run.then(|| {
+                    div()
+                        .id(("run-search", id))
+                        .named(Role::Link, "Run Search")
+                        .cursor_pointer()
+                        .text_color(rgb(colors.link))
+                        .hover(|s| s.underline())
+                        .child("Run Search")
+                        .on_click(cx.listener(move |app, _, w, cx| app.search_and_go(id, w, cx)))
+                }))
+                .child(div().flex_1())
                 .child(
                     tool_button(editor::CONTEXT, "Toggle Context Lines", cx)
                         .w_auto()
@@ -194,202 +191,49 @@ impl Workbench {
                         .px(px(5.))
                         .child("Save")
                         .on_click(cx.listener(move |app, _, w, cx| {
-                            if matches!(app.tabs.get(app.active),Some(Tab::Search(page))
-                                if page.id()==id && page.search.generation==generation)
+                            if matches!(app.tabs.get(app.active),Some(Tab::Search(page)) if page.id()==id)
                             {
                                 app.save_active(false, w, cx);
                             }
                         })),
                 ),
         );
-        let list = div().relative().flex().flex_col().flex_1().min_h_0();
-        let list = list.children(self.listen_found(id, cx));
-        let list = list.child(
-            uniform_list(
-                ("search-editor-results", generation),
-                page.rows.len(),
-                cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
-                    let Some(Tab::Search(page)) = app
-                        .tabs
-                        .iter()
-                        .find(|tab| matches!(tab, Tab::Search(page) if page.id() == id))
-                    else {
-                        return Vec::new();
-                    };
-                    if page.search.generation != generation {
-                        return Vec::new();
-                    }
-                    app.forget_rows(id);
-                    range
-                        .filter_map(|i| app.search_editor_row(page, i, cx))
-                        .collect()
-                }),
-            )
-            .track_scroll(&page.scroll)
+        col()
             .flex_1()
-            .min_h_0(),
-        );
-        let section = col().flex_1().min_h_0().min_w_0();
-        let section = section.child(controls).child(list);
-        #[cfg(feature = "smoke")]
-        let section = section.on_children_prepainted(cx.processor(move |app, bounds, _, _| {
-            if let Some(page) = app.search_editor_mut(id) {
-                page.bounds = bounds;
-            }
-        }));
-        section
+            .min_h_0()
+            .min_w_0()
+            .child(controls)
+            .children(self.result_text(page, width, cx))
             .id(("search-editor", id))
-            .named(Role::Group, "Search Results")
+            .named(Role::Group, "Search Editor")
             .key_context("SearchEditor")
-            .track_focus(&page.focus)
     }
 
-    fn search_editor_row(
+    fn result_text(
         &self,
         page: &editor::Editor,
-        i: usize,
+        width: f32,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let colors = theme::palette(cx);
-        let id = page.id();
-        let generation = page.search.generation;
-        let line = row()
-            .w_full()
-            .h(px(LINE_HEIGHT))
-            .px(px(14.))
-            .gap(px(7.))
-            .overflow_hidden();
-        let marks = self.row_marks(page, i, cx);
-        let speaks = marks.as_ref().is_some_and(|marks| marks.speaks);
-        // What an extension draws there, or the usual text without it.
-        let show = |text: &str, found: Option<_>| Some(marks?.show(text.to_owned(), found, cx));
-        let behind = |line: Div, colors: Vec<gpui::Hsla>| {
-            let bands = colors.into_iter();
-            let bands = bands.map(|color| div().absolute().inset_0().bg(color));
-            line.relative().children(bands)
-        };
-        let element = match *page.rows.get(i)? {
-            Row::File { first, count } => {
-                let path = &page.search.matches[first].path;
-                let display = self.workspace.project.label(path);
-                let (bands, name) = match show(&display, None) {
-                    Some((bands, code)) => (bands, code),
-                    None => (vec![], div().min_w_0().truncate().child(display)),
-                };
-                behind(line.bg(rgb(colors.line)), bands)
-                    .child(self.file_icons.file(path, document::language(path), cx))
-                    .child(name.font_weight(FontWeight::SEMIBOLD))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(rgb(colors.dim))
-                            .child(count.to_string()),
-                    )
-            }
-            Row::Snapshot { start, end } => {
-                let text = page.snapshot_line(start, end)?;
-                let header = !text.starts_with(' ') && text.ends_with(':');
-                let text = text.chars().take(1024).collect::<String>();
-                let (bands, code) = match show(&text, None) {
-                    Some(shown) => shown,
-                    None => (vec![], div().min_w_0().truncate().child(text.clone())),
-                };
-                behind(line, bands)
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .when(header, |s| {
-                        s.bg(rgb(colors.line)).font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .when(
-                        !header
-                            && text.starts_with(' ')
-                            && !text
-                                .trim_start()
-                                .split_once(": ")
-                                .is_some_and(|(n, _)| n.parse::<usize>().is_ok()),
-                        |s| s.text_color(rgb(colors.dim)),
-                    )
-                    .child(code)
-            }
-            Row::Context(index) => {
-                let source = page.lines.get(index)?;
-                let text = source.text.chars().take(1024).collect::<String>();
-                let (bands, code) = match show(&text, None) {
-                    Some(shown) => shown,
-                    None => (vec![], div().min_w_0().truncate().child(text)),
-                };
-                behind(line, bands)
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_color(rgb(if source.matched {
-                        colors.editor_text
-                    } else {
-                        colors.dim
-                    }))
-                    .child(
-                        div()
-                            .min_w(px(64.))
-                            .text_right()
-                            .text_size(px(12.))
-                            .text_color(rgb(colors.line_number))
-                            .child((source.number + 1).to_string()),
-                    )
-                    .child(code)
-            }
-            Row::Hit(index) => {
-                let hit = &page.search.matches[index];
-                let location = format!("{}:{}", hit.start.line + 1, hit.start.character + 1);
-                let tooltip = format!("{}:{location}", hit.path.display());
-                let found = (hit.highlight.clone(), search::found(cx));
-                let (bands, code) = match show(&hit.text, Some(found)) {
-                    Some((bands, code)) => (bands, code.flex_1()),
-                    None => {
-                        let code = div().min_w_0().flex_1().truncate();
-                        (vec![], code.child(search::snippet(hit, cx)))
-                    }
-                };
-                behind(line, bands).child(
-                    row()
-                        .id(("search-editor-hit", i))
-                        .named(
-                            Role::ListItem,
-                            roles::words([&*hit.text, &format!("line {}", hit.start.line + 1)]),
-                        )
-                        .aria_position_in_set(i)
-                        .aria_selected(page.selected == Some(i))
-                        .follows(page.selected == Some(i), self)
-                        .size_full()
-                        .gap(px(10.))
-                        .cursor_pointer()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_color(rgb(colors.editor_text))
-                        .when(page.selected == Some(i), |s| s.bg(rgb(colors.selection)))
-                        .when(page.selected != Some(i), |s| s.hover(|s| s.hovered(colors)))
-                        .child(
-                            div()
-                                .min_w(px(64.))
-                                .text_right()
-                                .text_size(px(12.))
-                                .text_color(rgb(colors.line_number))
-                                .child(location),
-                        )
-                        .child(code)
-                        // It would cover what an extension says there.
-                        .when(!speaks, |s| {
-                            s.tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                                .tooltip_show_delay(tip_delay::delay())
-                        })
-                        .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
-                            let action = if event.modifiers().secondary(cx) {
-                                editor::Select::Beside
-                            } else if event.click_count() > 1 {
-                                app.double_click()
-                            } else {
-                                editor::Select::Highlight
-                            };
-                            app.select_search_result(id, generation, i, action, w, cx);
-                        })),
-                )
-            }
-        };
-        Some(element)
+        let ix = self.text_editor_index(&page.doc.editor)?;
+        let (path, doc) = (page.path(), &page.doc);
+        let (editor, language) = (&doc.editor, doc.language());
+        let text = self
+            .source_editor(editor, path, language, Some(doc), false, cx)
+            .into_any_element();
+        let aside = self.minimap_room(path, language, Some(doc), width);
+        let text = self
+            .text_area(editor, doc, false, text, cx)
+            .pl(px(10.))
+            .capture_any_mouse_up(cx.listener(move |_, event: &MouseUpEvent, w, cx| {
+                if event.button != MouseButton::Left || event.click_count != 2 {
+                    return;
+                }
+                let at = event.position;
+                // The editor selects the word first.
+                cx.defer_here(w, move |app, w, cx| app.results_double_clicked(at, w, cx));
+            }))
+            .children(self.floating_tools(ix, aside, cx));
+        Some(self.with_finder(editor, (width, aside), text, cx))
     }
 }

@@ -34,7 +34,7 @@ impl Workbench {
             Some(id) => (0..self.tabs.len()).find(|&ix| {
                 matches!(
                     self.tabs[ix],
-                    Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_)
+                    Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) | Tab::Search(_)
                 ) && self.tabs[ix].tab_id() == id
                     && self.text_of(ix).and_then(Document::key) == Some(path)
             }),
@@ -195,7 +195,9 @@ impl Workbench {
     /// Extensions learn which text is the active one.
     pub(super) fn tell_active(&self) {
         let tab = self.tabs.get(self.active);
-        let doc = tab.and_then(Tab::doc).filter(|doc| doc.key().is_some());
+        let doc = tab
+            .and_then(Tab::own_text)
+            .filter(|doc| doc.key().is_some());
         let custom = matches!(tab, Some(Tab::Custom(_)));
         if let (Some(doc), Some(host)) = (doc, &self.host) {
             host.send(doc.snapshot(!custom));
@@ -951,6 +953,7 @@ impl Workbench {
         self.colors_edited(editor, &edits);
         self.folds_edited(editor, &edits);
         self.move_points(ix, &old, &edits, cx);
+        self.results_edited(ix, &edits);
         self.publish_change(ix, &spans, window, cx);
         self.decorations_edited(ix, &edits, cx);
         self.tests_edited(ix, &edits, cx);
@@ -1016,7 +1019,7 @@ impl Workbench {
             if moved {
                 self.send_selection(ix);
             }
-        } else if let Some(doc) = self.tabs[ix].doc()
+        } else if let Some(doc) = self.tabs[ix].own_text()
             && let Some(host) = &self.host
             && doc.key().is_some()
         {

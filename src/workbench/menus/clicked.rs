@@ -43,6 +43,7 @@ impl Workbench {
                 let scheme = doc.uri.split_once(':').map_or("", |(scheme, _)| scheme);
                 scheme.to_owned().into()
             }
+            Tab::Search(_) => "search-editor".into(),
             Tab::Terminal(_) => "vscode-terminal".into(),
             Tab::Browser(_) => "vscode-browser".into(),
             _ if self.model_index(ix).is_some_and(untitled) => "untitled".into(),

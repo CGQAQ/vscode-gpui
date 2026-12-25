@@ -110,7 +110,7 @@ impl Workbench {
             let id = tab.tab_id();
             let is_front = group == self.groups.focused();
             match tab {
-                Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) if texts => {
+                Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) | Tab::Search(_) if texts => {
                     places.extend(context().map(|tab| {
                         json!({
                             "key":key(&id, ""), "name":TEXT, "tab":tab,

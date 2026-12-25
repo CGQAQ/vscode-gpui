@@ -264,7 +264,6 @@ impl Workbench {
                 self.index_quick_files(cx);
             }
             self.run_search(cx);
-            self.refresh_search_editors(cx);
         }
         self.apply_search_settings(cx);
         self.refresh_problems();
@@ -340,6 +339,10 @@ impl Workbench {
                 Tab::Virtual(doc) => doc.each_piece(|doc| {
                     doc.configure_editor(&self.settings, self.host.as_ref(), cx);
                 }),
+                Tab::Search(page) => {
+                    let doc = &mut page.doc;
+                    doc.configure_editor(&self.settings, self.host.as_ref(), cx);
+                }
                 Tab::Notebook(book) => {
                     book.configure_cells(&self.settings, self.host.as_ref(), cx);
                 }

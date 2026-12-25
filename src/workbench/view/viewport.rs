@@ -121,6 +121,10 @@ impl Workbench {
                     continue;
                 }
                 Tab::Doc(doc) if doc.key().is_some() => (&doc.editor, doc.version, None, doc.key()),
+                Tab::Search(page) => {
+                    let doc = &page.doc;
+                    (&doc.editor, doc.version, None, doc.key())
+                }
                 Tab::Linked(view) if view.key.is_some() => {
                     (&view.editor, view.version, None, view.key.as_deref())
                 }

@@ -46,6 +46,13 @@ pub(super) fn launch(root: &Path) -> Launch {
     }
 }
 
+fn results_of(app: &Workbench) -> Option<&Entity<EditorState>> {
+    match app.tabs.get(app.active)? {
+        Tab::Search(page) => Some(&page.doc.editor),
+        _ => None,
+    }
+}
+
 pub(super) async fn exercise(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
@@ -133,7 +140,10 @@ pub(super) async fn exercise(
     macro_rules! hover {
         ($id:expr, $at:expr, $said:expr, $name:expr) => {{
             let find = |app: &Workbench, cx: &App| {
-                let editor = app.more_editor($id)?;
+                let editor = match $id {
+                    "search" => results_of(app)?,
+                    id => app.more_editor(id)?,
+                };
                 let state = editor.read(cx);
                 let offset = $at.byte(state.text());
                 let (place, height) = match app.surface_of(editor) {
@@ -267,7 +277,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, cx: &App| marks(app, "/two.new", cx).contains(&10));
     picture(cx, "files-typed").await;
 
-    // The results of a search are one text.
+    // The results of a search are a text in a tab.
     with!(|app, w, c| {
         let query = workspace::search::Query {
             term: WORD.into(),
@@ -275,42 +285,39 @@ pub(super) async fn exercise(
         };
         app.open_search_editor(query, 1, w, c);
     });
-    wait_for!(|app: &Workbench, cx: &App| {
-        marks(app, "search", cx)
-            .first()
-            .is_some_and(|count| *count > 10)
+    wait_for!(|app: &Workbench, _: &App| {
+        results_of(app).is_some_and(|editor| app.decorations.all_ranges(editor).len() > 10)
     });
     picture(cx, "results").await;
     let first = Pos {
         line: 4,
         character: 6,
     };
-    hover!("search", first, ["seen 5"], "results-hover");
+    let said = ["**search-result**", "search-editor: alpha", "seen 5"];
+    hover!("search", first, said, "results-hover");
     let active = ask!(json!(["active"]));
     let results = active.trim_matches('"').to_owned();
     assert!(results.starts_with("search-editor:"), "{results}");
     let shown = ask!(json!(["text", results]));
     assert!(shown.contains("results - "), "{shown}");
-    // The first match, below the count, the file and a line before it.
-    ask!(json!(["select", results, [4, 0, 4, 0]]));
-    wait_for!(|app: &Workbench, _: &App| {
-        matches!(app.tabs.get(app.active), Some(Tab::Search(page)) if page.selected == Some(2))
+    ask!(json!(["select", results, [4, 5, 4, 5]]));
+    wait_for!(|app: &Workbench, cx: &App| {
+        let editor = results_of(app).unwrap().read(cx);
+        Pos::at(editor.text(), editor.cursor())
+            == Pos {
+                line: 4,
+                character: 5,
+            }
     });
     assert_eq!(ask!(json!(["selections", results])), "[[4,5,4,5]]");
     let last = view.read_with(cx, |app, cx| {
-        app.more_editor("search")
-            .unwrap()
-            .read(cx)
-            .text()
-            .lines_len()
-            - 1
+        let editor = results_of(app).unwrap().read(cx);
+        editor.text().lines_len() - 1
     });
     ask!(json!(["reveal", results, last - 1, 0]));
-    wait_for!(|app: &Workbench, _: &App| {
-        let Some(Tab::Search(page)) = app.tabs.get(app.active) else {
-            return false;
-        };
-        search_editor::visible_rows(&page.scroll, page.rows.len()).end == page.rows.len()
+    wait_for!(|app: &Workbench, cx: &App| {
+        let rows = results_of(app).unwrap().read(cx).visible_row_range();
+        rows.is_some_and(|rows| rows.contains(&(last - 1)))
     });
     picture(cx, "results-end").await;
     println!(

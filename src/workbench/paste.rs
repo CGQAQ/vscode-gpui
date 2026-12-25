@@ -320,7 +320,7 @@ impl Workbench {
 
     pub(super) fn clipboard_rules(&self, editor: &Entity<EditorState>) -> clipboard::Rules {
         let mut texts = self.tabs.iter().filter_map(|tab| match tab {
-            Tab::Doc(_) | Tab::Virtual(_) | Tab::Notebook(_) => tab.placed_text(),
+            Tab::Doc(_) | Tab::Search(_) | Tab::Virtual(_) | Tab::Notebook(_) => tab.placed_text(),
             _ => None,
         });
         let Some((doc, path)) = texts.find(|(doc, _)| doc.editor == *editor) else {

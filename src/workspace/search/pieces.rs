@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(old.text, "caf\u{fffd} needle");
         let lines = found.lines.as_ref().unwrap();
         let lines: Vec<_> = (lines.iter().filter(|line| line.file == 1))
-            .map(|line| (line.number, line.matched, line.text.as_str()))
+            .map(|line| (line.number, line.matched(), line.text.as_str()))
             .collect();
         assert_eq!(
             lines,

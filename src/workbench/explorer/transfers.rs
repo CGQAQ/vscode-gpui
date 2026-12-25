@@ -491,7 +491,6 @@ impl Workbench {
         }
         self.quick_files = Default::default();
         self.run_search(cx);
-        self.refresh_search_editors(cx);
         self.refresh_git(cx);
         self.refresh_git_gutters(cx);
         self.refresh_timeline(false, cx);

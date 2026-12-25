@@ -29,6 +29,13 @@ fn active(app: &Workbench) -> &Editor {
     page
 }
 
+/// The selected text of the editor in front, and the place of its cursor.
+fn selected(app: &Workbench, cx: &App) -> (String, Pos) {
+    let state = app.tabs[app.active].editor().unwrap().read(cx);
+    let at = Pos::at(state.text(), state.cursor());
+    (state.selected_text().to_string(), at)
+}
+
 pub(super) async fn exercise(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
@@ -93,7 +100,13 @@ pub(super) async fn exercise(
         let page = active(app);
         assert!(page.search.filters && page.search.word && page.search.case && page.search.regex);
         assert!(!page.search.replacing && page.search.matches[0].replacement.is_none());
-        assert_eq!(page.rows.len(), 4);
+        assert_eq!(
+            page.doc.text,
+            concat!(
+                "2 results - 2 files\n\nAPI • notes.txt:\n  1: x\n\n",
+                "Web • notes.txt:\n  1: 😀 Lens_2 lens_3 Lens_40\n"
+            )
+        );
         assert_eq!(page.search.matches[1].start.character, 3);
         assert_eq!(
             app.search.matches[0].replacement.as_deref(),
@@ -102,6 +115,7 @@ pub(super) async fn exercise(
         page.id()
     });
     key(cx, "down");
+    assert_eq!(view.read_with(cx, |app, cx| selected(app, cx).0), "x");
     key(cx, "escape");
     let query_focus = |cx: &mut AsyncApp| {
         view.downgrade()
@@ -121,51 +135,34 @@ pub(super) async fn exercise(
     key(cx, "escape");
     assert_eq!(query_focus(cx), (true, 1, true, false));
     key(cx, "down");
-    assert_eq!(view.read_with(cx, |app, _| active(app).selected), Some(3));
-    key(cx, "up");
-    key(cx, "enter");
-    view.read_with(cx, |app, cx| {
-        assert_eq!(app.active_path(), Some(file.as_path()));
-        assert_eq!(
-            app.tabs[app.active]
-                .editor()
-                .unwrap()
-                .read(cx)
-                .selected_text(),
-            "x"
-        );
-    });
-
-    // Selected text would become the new search.
-    key(cx, "right");
-    command(cx, editor::OPEN);
+    assert_eq!(view.read_with(cx, |app, cx| selected(app, cx).0), "Lens_2");
+    key(cx, "f4");
+    assert_eq!(view.read_with(cx, |app, cx| selected(app, cx).0), "x");
+    key(cx, "shift-f4");
     draw(cx, "search-editor");
-    let (x, y) = view.read_with(cx, |app, _| {
-        let page = active(app);
-        assert_eq!(page.id(), id);
-        let list = page.bounds.last().unwrap();
-        (
-            f32::from(list.left()) + 120.,
-            f32::from(list.top()) + 3.5 * 24.,
-        )
-    });
+    // A place in the second half of a letter counts for the next one.
+    let place = |cx: &mut AsyncApp, word: &str| {
+        view.read_with(cx, |app, cx| {
+            let page = active(app);
+            let at = page.doc.text.find(word).unwrap();
+            let state = page.doc.editor.read(cx);
+            let place = state.range_to_bounds(&(at..at)).unwrap();
+            (f32::from(place.left()) + 2., f32::from(place.center().y))
+        })
+    };
+    assert_eq!(view.read_with(cx, |app, _| active(app).id()), id);
+    let (x, y) = place(cx, "ens_2");
     click(cx, x, y, 1);
-    assert_eq!(view.read_with(cx, |app, _| active(app).selected), Some(3));
     click(cx, x, y, 2);
+    draw(cx, "");
     view.read_with(cx, |app, cx| {
         assert_eq!(app.active_path(), Some(other.join("notes.txt").as_path()));
-        assert_eq!(
-            app.tabs[app.active]
-                .editor()
-                .unwrap()
-                .read(cx)
-                .selected_text(),
-            "Lens_2"
-        );
+        let at = Pos {
+            line: 0,
+            character: 4,
+        };
+        assert_eq!(selected(app, cx), (String::new(), at));
     });
-
-    // Selected text would become the new search.
-    key(cx, "right");
     command(cx, editor::OPEN);
     key(cx, "cmd-shift-r");
     assert!(view.read_with(cx, |app, _| active(app).search.searching));
@@ -175,9 +172,16 @@ pub(super) async fn exercise(
         .await;
     view.read_with(cx, |app, _| {
         let page = active(app);
-        assert!(page.cancelled && !page.search.searching && page.rows.is_empty());
+        assert!(page.cancelled && !page.search.searching);
+        // What was found before stays until there is something else.
+        assert!(page.doc.text.starts_with("2 results"));
     });
     key(cx, "cmd-shift-r");
+    wait_until!(view, cx, |app: &Workbench, _: &App| active(app)
+        .search
+        .matches
+        .len()
+        == 2);
     command(cx, editor::SIDE);
     key(cx, "x");
     command(cx, editor::INCLUDE);
@@ -201,39 +205,60 @@ pub(super) async fn exercise(
             assert_eq!(active(app).title, "Search: x");
             let first = app.search_editor_mut(id).unwrap();
             assert_eq!(first.search.matches.len(), 2);
-            // Remove an entire root while a refresh against the old roots is pending.
-            app.command(&Cmd(editor::RERUN), w, cx);
-            assert!(active(app).search.searching);
             app.folder_changes.decisions.push_back(true);
             app.change_folders(Some(&other), vec![], w, cx);
             assert_eq!(app.workspace.project.folders.len(), 1);
-            assert!(app.search_editor_mut(id).unwrap().rows.is_empty());
+            // Results only change when somebody searches again.
+            let first = app.search_editor_mut(id).unwrap();
+            assert!(first.doc.text.contains("Web • notes.txt:"));
+            app.search_again(id, false, None, cx);
+            app.command(&Cmd(editor::RERUN), w, cx);
         })
         .unwrap();
-    // A file that is still open counts without its folder.
+    // The other notes are still open, so a search finds them outside of the
+    // workspace.
     wait_until!(view, cx, |app: &Workbench, _: &App| {
         let pages = app.tabs.iter().filter_map(|tab| match tab {
-            Tab::Search(page) => Some(&page.search.matches),
+            Tab::Search(page) if !page.search.searching => Some(page),
             _ => None,
         });
-        let mut counts: Vec<_> = pages
-            .filter(|found| found.first().is_some_and(|first| first.path == file))
-            .map(Vec::len)
+        let texts = pages.map(|page| (page.search.matches.len(), &page.doc.text));
+        let mut counts: Vec<_> = (texts.filter(|(_, text)| !text.contains(" • ")))
+            .map(|(count, _)| count)
             .collect();
         counts.sort();
         app.search.matches.len() == 2 && counts == [1, 2]
     });
+    let outside = workspace::full_label(&other.join("notes.txt"));
+    assert_eq!(
+        view.update(cx, |app, _| app
+            .search_editor_mut(id)
+            .unwrap()
+            .doc
+            .text
+            .clone()),
+        format!(
+            "2 results - 2 files\n\nnotes.txt:\n  1: x\n\n{outside}:\n  1: 😀 Lens_2 lens_3 Lens_40\n"
+        )
+    );
     command(cx, "close");
     command(cx, "reopenClosed");
     wait_until!(view, cx, |app: &Workbench, _: &App| active(app).title
         == "Search: x"
         && active(app).search.matches.len() == 1);
+    assert_eq!(
+        view.read_with(cx, |app, _| active(app).doc.text.clone()),
+        "1 result - 1 file\n\nnotes.txt:\n  1: x\n"
+    );
     view.downgrade()
         .update_in(cx, |app, w, cx| app.apply_matches(None, w, cx))
         .unwrap();
     wait_until!(view, cx, |app: &Workbench, _: &App| {
-        app.search.matches.is_empty() && !app.search.searching &&
-        app.tabs.iter().filter(|tab| matches!(tab, Tab::Search(page) if page.rows.is_empty() && !page.search.searching)).count() == 2
+        app.search.matches.is_empty() && !app.search.searching
+    });
+    key(cx, "cmd-shift-r");
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        active(app).doc.text == "No Results\n"
     });
     assert_eq!(fs::read_to_string(&file).unwrap(), "do not apply");
     view.read_with(cx, |app, _| {
@@ -242,6 +267,6 @@ pub(super) async fn exercise(
         assert_eq!(doc.text.as_ref(), "do not apply");
     });
     println!(
-        "Verified independent Search Editors, keyboard and mouse navigation, focus, cancellation, changing roots, reopening and refresh after replacement."
+        "Verified independent Search Editors, keyboard and mouse navigation, focus, cancellation, changing roots, reopening and searching again after replacement."
     );
 }

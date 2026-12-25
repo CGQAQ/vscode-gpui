@@ -124,7 +124,7 @@ pub(super) async fn exercise(
     draw(cx, "search-editor-use-excludes");
 
     // The settings watcher must replace an open Quick Open index and
-    // recompute live results, including the independent Search Editor.
+    // recompute live results. A Search Editor waits until someone asks.
     key(cx, "cmd-p");
     wait_until!(view, cx, |app: &Workbench, _: &App| matches!(
         app.picker,
@@ -164,10 +164,15 @@ pub(super) async fn exercise(
         .search
         .matches
         .len()
-        == 8
-        && matches!(&app.tabs[app.active], Tab::Search(page)
-            if page.search.matches.len() == 4 && page.search.matches.iter().any(|hit| hit.path == root.join("only-search.txt"))));
+        == 8);
     key(cx, "escape");
+    command(cx, search_editor::RERUN);
+    wait_until!(
+        view,
+        cx,
+        |app: &Workbench, _: &App| matches!(&app.tabs[app.active], Tab::Search(page)
+        if page.search.matches.len() == 4 && page.search.matches.iter().any(|hit| hit.path == root.join("only-search.txt")))
+    );
     command(cx, "search.toggleExcludes");
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .search

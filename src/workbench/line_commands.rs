@@ -205,9 +205,11 @@ impl Workbench {
             }
             return cx.notify();
         }
-        match &mut self.tabs[self.active] {
-            Tab::Doc(doc) => {
-                if doc.capture_selections(cx)
+        let tab = &mut self.tabs[self.active];
+        match tab {
+            Tab::Doc(_) | Tab::Search(_) => {
+                if let Some(doc) = tab.text_mut()
+                    && doc.capture_selections(cx)
                     && doc.key().is_some()
                     && let Some(host) = &self.host
                 {

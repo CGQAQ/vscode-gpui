@@ -16,6 +16,8 @@ impl settings::Settings {
             Some("off") => LineNumbers::Off,
             Some("relative") => LineNumbers::Relative,
             Some("interval") => LineNumbers::Interval,
+            // The text has numbers of its own.
+            None if language == search_editor::LANGUAGE => LineNumbers::Off,
             _ => LineNumbers::On,
         }
     }

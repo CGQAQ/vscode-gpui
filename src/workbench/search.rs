@@ -375,13 +375,7 @@ impl Workbench {
                     this.speak(&words, cx);
                 } else {
                     this.sort_for_editor(&mut found);
-                    if let Some(page) = this.search_editor_mut(id) {
-                        page.search.matches = found.hits;
-                        page.search.files = found.files;
-                        page.search.truncated = found.truncated;
-                        page.index_results(found.lines);
-                    }
-                    this.search_editor_finished(id, cx);
+                    this.search_editor_finished(id, found, cx);
                 }
                 cx.notify();
             });
@@ -459,9 +453,6 @@ impl Workbench {
                 this.found.writing = false;
                 this.end_joined();
                 this.found.notice = (all && error.is_none()).then_some(summary);
-                if !paths.is_empty() {
-                    this.refresh_search_editors(cx);
-                }
                 // Files changed, or more matches may follow now that some are gone.
                 let again = error.is_some() || this.search.truncated;
                 if let Some(text) = error.or(left_out) {

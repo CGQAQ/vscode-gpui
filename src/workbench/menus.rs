@@ -552,13 +552,15 @@ impl Workbench {
             Tab::Virtual(doc) => Some(&doc.uri),
             Tab::Doc(doc) if doc.path.is_none() => doc.address.as_deref()?.to_str(),
             Tab::Images(pair) => Some(&pair.modified),
+            Tab::Search(page) => page.doc.address.as_deref()?.to_str(),
             _ => self.diff_uri(),
         }
     }
 
     /// Whether the active editor can be split or stand beside a new file.
     pub(super) fn has_split_tools(&self) -> bool {
-        matches!(self.tabs.get(self.active), Some(Tab::Doc(_))) || self.menu_uri().is_none()
+        let tab = self.tabs.get(self.active);
+        matches!(tab, Some(Tab::Doc(_) | Tab::Search(_))) || self.menu_uri().is_none()
     }
 
     // Each bit represents one combination of focus, dirty state and selection.
@@ -967,6 +969,7 @@ impl Workbench {
     pub(super) fn editor_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let editor = match self.tabs.get(self.active) {
             Some(Tab::Doc(doc)) => &doc.editor,
+            Some(Tab::Search(page)) => &page.doc.editor,
             Some(Tab::Virtual(doc)) if doc.writable => &doc.editor,
             _ => return false,
         }

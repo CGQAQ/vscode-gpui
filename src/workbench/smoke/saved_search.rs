@@ -1,6 +1,6 @@
-//! Exercise a Code - OSS snapshot, live results, persistence and session restore.
+//! Exercise a file of Code - OSS, live results, persistence and session restore.
 use super::*;
-use crate::workbench::search_editor::{self as editor, Editor, Row};
+use crate::workbench::search_editor::{self as editor, Editor};
 use gpui::AsyncApp;
 const ORIGINAL: &str = concat!(
     "# Query: Lens_[0-9]+\r\n# Flags: CaseSensitive WordMatch RegExp\r\n",
@@ -52,15 +52,13 @@ pub(super) async fn exercise(
     draw(cx, "saved-search-open");
     view.read_with(cx, |app, cx| {
         let page = active(app);
-        assert!(page.snapshot && !page.dirty && !page.search.searching);
+        assert!(!page.dirty && !page.search.searching && page.marks.is_empty());
         assert_eq!(page.path(), Some(path.as_path()));
         assert_eq!(page.search.settings(cx).term, "Lens_[0-9]+");
         assert_eq!(page.options().context, 1);
-        assert!(
-            page.rows
-                .iter()
-                .any(|row| matches!(row,Row::Snapshot{start,end}
-            if page.snapshot_line(*start,*end)==Some("  1: Lens_99")))
+        assert_eq!(
+            page.doc.text,
+            "1 result - 1 file\n\nAPI • notes.txt:\n  1: Lens_99\n"
         );
     });
     key(cx, "cmd-shift-r");
@@ -70,19 +68,18 @@ pub(super) async fn exercise(
         .len()
         == 3);
     draw(cx, "saved-search-live");
-    let (id, generation) = view.read_with(cx, |app, _| {
+    // Lines of results and lines around them.
+    let lines = |app: &Workbench| {
+        let text = &active(app).doc.text;
+        let lines = text.lines().filter(|line| line.starts_with("  "));
+        let (found, around): (Vec<_>, Vec<_>) = lines.partition(|line| line.contains(": "));
+        (found.len(), around.len())
+    };
+    view.read_with(cx, |app, _| {
         let page = active(app);
-        assert!(!page.snapshot && page.dirty);
-        assert_eq!(page.search.files, 2);
-        assert_eq!(page.lines.len(), 6);
-        assert_eq!(
-            page.rows
-                .iter()
-                .filter(|row| matches!(row, Row::Context(_)))
-                .count(),
-            4
-        );
-        (page.id(), page.search.generation)
+        assert!(page.dirty);
+        assert_eq!((page.search.files, page.marks.len()), (2, 3));
+        assert_eq!(lines(app), (2, 4));
     });
     assert_eq!(fs::read_to_string(&path).unwrap(), ORIGINAL);
     key(cx, "cmd-s");
@@ -103,37 +100,20 @@ pub(super) async fn exercise(
         .context
         == 0
         && active(app).search.matches.len() == 3);
-    assert_eq!(view.read_with(cx, |app, _| active(app).rows.len()), 5);
-    view.downgrade()
-        .update_in(cx, |app, w, cx| {
-            app.select_search_result(id, generation, 1, editor::Select::Open, w, cx);
-            assert_eq!(active(app).id(), id);
-            assert!(active(app).selected.is_none());
-        })
-        .unwrap();
+    assert_eq!(view.read_with(cx, |app, _| lines(app)), (2, 0));
     key(cx, toggle);
     key(cx, "alt-=");
     wait_until!(view, cx, |app: &Workbench, _: &App| active(app)
         .options()
         .context
         == 2
-        && active(app).lines.len() == 7);
+        && lines(app) == (2, 5));
+    command(cx, editor::FOCUS);
     key(cx, "down");
-    assert_eq!(view.read_with(cx, |app, _| active(app).selected), Some(2));
-    key(cx, "enter");
     view.read_with(cx, |app, cx| {
-        assert_eq!(
-            app.tabs[app.active]
-                .editor()
-                .unwrap()
-                .read(cx)
-                .selected_text(),
-            "Lens_2"
-        );
+        let state = active(app).doc.editor.read(cx);
+        assert_eq!(state.selected_text().to_string(), "Lens_2");
     });
-    // Selected text would become the new search.
-    key(cx, "right");
-    command(cx, editor::OPEN);
     // A delayed external replacement must survive Save and Save As attempts.
     fs::write(&path, ORIGINAL).unwrap();
     view.downgrade()
@@ -166,7 +146,7 @@ pub(super) async fn exercise(
     command(cx, "reopenClosed");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            assert!(active(app).snapshot);
+            assert!(active(app).doc.text.starts_with("3 results - 2 files\n"));
             assert_eq!(active(app).path(), Some(copy.as_path()));
             assert_eq!(active(app).options().context, 2);
             assert!(app.open_file(&copy, None, w, cx));
@@ -190,12 +170,13 @@ pub(super) async fn exercise(
             let restored = cx.new(|cx| Workbench::new(launch, w, cx));
             let next = restored.read(cx);
             let page = active(next);
-            assert!(page.snapshot && !page.dirty && !page.search.searching);
+            assert!(!page.dirty && !page.search.searching);
+            assert!(page.doc.text.starts_with("3 results - 2 files\n"));
             assert_eq!(page.path(), Some(copy.as_path()));
             assert_eq!(page.options().context, 2);
         })
         .unwrap();
     println!(
-        "Verified Code - OSS saved search, multi-root context, keyboard navigation, stale results, atomic saves, external conflicts, reopening and session restoration."
+        "Verified Code - OSS saved search, multi-root context, keyboard navigation, atomic saves, external conflicts, reopening and session restoration."
     );
 }

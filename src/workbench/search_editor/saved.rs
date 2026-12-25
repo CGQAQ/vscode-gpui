@@ -1,42 +1,21 @@
-//! A .code-search file owns a disk snapshot, independent of the source
-//! documents. Its contents are never published as an editable text document.
+//! A `.code-search` file: the search in its first lines and then the text of
+//! the results.
 use super::*;
-use crate::workbench::file_dialogs::{Ask, Kind};
 use anyhow::{Context as _, Result, ensure};
 
 impl Editor {
-    fn load(path: &Path, w: &mut Window, cx: &mut Context<Workbench>) -> Result<Self> {
-        let disk = document::read(path)?;
-        let (mut query, rows) = format::parse(&disk.text)?;
-        query.editor.as_mut().unwrap().path = Some(path.to_owned());
-        let mut page = Self::new(query, w, cx);
-        page.rows = rows;
-        page.saved = Some(disk);
-        page.snapshot = true;
-        page.search.filters |= page.search.only_open;
-        Ok(page)
+    /// What the file of this search contains.
+    fn contents(&self, cx: &gpui::App) -> String {
+        format::header(&self.search.settings(cx)) + &self.doc.text
     }
+}
 
-    fn serialize(&self, project: &workspace::Project, cx: &gpui::App) -> Result<String> {
-        if self.snapshot {
-            return Ok(self.saved.as_ref().unwrap().text.to_string());
-        }
-        ensure!(
-            !self.search.searching,
-            "Wait for the search to finish before saving."
-        );
-        ensure!(
-            !self.cancelled && self.search.error.is_none(),
-            "Run the search successfully before saving."
-        );
-        format::serialize(
-            &self.search.settings(cx),
-            &self.search.matches,
-            &self.lines,
-            project,
-            self.search.truncated,
-        )
-    }
+/// What a file on disk searches for and shows.
+fn load(path: &Path) -> Result<(Query, String, document::FileContents)> {
+    let disk = document::read(path)?;
+    let (mut query, text) = format::parse(&disk.text)?;
+    query.editor.as_mut().unwrap().path = Some(path.to_owned());
+    Ok((query, text, disk))
 }
 
 impl Workbench {
@@ -53,7 +32,7 @@ impl Workbench {
     }
 
     // A tab can move, close, revert or start a different search while a
-    // system dialog is open. Never act on another version or a recycled slot.
+    // question is open. Never act on another version or a recycled slot.
     fn pending_search(&self, id: u64, generation: u64) -> Option<usize> {
         self.tabs.iter().position(|tab| {
             matches!(tab, Tab::Search(page)
@@ -76,7 +55,9 @@ impl Workbench {
             self.search_file_index(path).is_none(),
             "The search file is already open"
         );
-        let page = Editor::load(path, w, cx)?;
+        let (query, text, disk) = load(path)?;
+        let mut page = self.new_search_page(query, text, w, cx);
+        page.saved = Some(disk);
         self.tabs.push(Tab::Search(Box::new(page)));
         Ok(self.tabs.len() - 1)
     }
@@ -122,7 +103,7 @@ impl Workbench {
         if !renamed && !page.dirty {
             return Ok(());
         }
-        let contents = page.serialize(&self.workspace.project, cx)?;
+        let contents = page.contents(cx);
         let previous = page.saved.as_ref().cloned().unwrap_or_default();
         // Use the same atomic no-clobber and byte-for-byte conflict checks
         // as text documents. No tab state changes until persistence succeeds.
@@ -132,8 +113,7 @@ impl Workbench {
         };
         page.saved = Some(saved);
         page.search.editor.as_mut().unwrap().path = Some(path.clone());
-        page.title = name(&path);
-        page.search.generation += 1;
+        page.title = title("", Some(&path));
         page.dirty = false;
         if renamed {
             self.record_recent(recent::Entry::File(path), cx);
@@ -145,39 +125,15 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn prompt_search_file(
-        &self,
+        &mut self,
         ix: usize,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(Tab::Search(page)) = self.tabs.get(ix) else {
-            return;
-        };
-        let (id, generation) = (page.id(), page.search.generation);
-        let folder = page.path().and_then(Path::parent);
-        let folder = folder.map_or_else(|| self.file_folder(), Path::to_owned);
-        let title = if page.path().is_some() {
-            &page.title
-        } else {
-            "Search.code-search"
-        };
-        let ask = Ask::new(Kind::Save, folder).title("Save As").name(title);
-        let prompt = self.ask_path(ask, w, cx);
-        cx.spawn_in(w, async move |this, cx| {
-            let Some(path) = prompt.await else {
-                return;
-            };
-            let _ = this.update_here(cx, |app, w, cx| {
-                let Some(ix) = app.pending_search(id, generation) else {
-                    app.message("warn", "The search changed. Choose Save As again.", cx);
-                    return;
-                };
-                if let Err(e) = app.save_search_file(ix, Some(path), w, cx) {
-                    app.message("error", e.to_string(), cx);
-                }
-            });
-        })
-        .detach();
+        if let Some(Tab::Search(page)) = self.tabs.get(ix) {
+            let target = host::SaveTarget::Search { id: page.id() };
+            self.prompt_workspace_save(target, saving::Reason::Manual, w, cx);
+        }
     }
 
     pub(in crate::workbench) fn revert_search_file(
@@ -209,12 +165,19 @@ impl Workbench {
                 let Some(ix) = app.pending_search(id, generation) else {
                     return;
                 };
-                match Editor::load(&path, w, cx) {
-                    Ok(reloaded) => {
-                        app.tabs[ix] = Tab::Search(Box::new(reloaded));
-                        if app.active == ix {
-                            app.focus_editor(w, cx);
+                match load(&path) {
+                    Ok((query, text, disk)) => {
+                        let Tab::Search(page) = &mut app.tabs[ix] else {
+                            return;
+                        };
+                        page.search.cancel();
+                        page.show(query, None, w, cx);
+                        page.saved = Some(disk);
+                        app.show_results(id, text, vec![], w, cx);
+                        if let Some(page) = app.search_editor_mut(id) {
+                            page.dirty = false;
                         }
+                        app.title(w);
                         app.sync_tabs();
                         cx.notify();
                     }

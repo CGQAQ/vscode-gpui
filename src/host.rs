@@ -1855,6 +1855,9 @@ pub enum SaveTarget {
         id: String,
         revision: u64,
     },
+    Search {
+        id: u64,
+    },
     Untitled,
     /// The active editor, if it has changes and no file.
     ActiveDraft,

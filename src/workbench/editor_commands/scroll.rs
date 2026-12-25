@@ -135,7 +135,7 @@ impl Workbench {
             Tab::Virtual(doc) => (None, doc.language.clone()),
             tab => (
                 tab.path().map(Path::to_owned),
-                tab.doc().map_or("", |doc| doc.language()).to_owned(),
+                tab.own_text().map_or("", |doc| doc.language()).to_owned(),
             ),
         };
         if scroll.unit == Unit::Column {

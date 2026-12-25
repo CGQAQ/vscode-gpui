@@ -661,7 +661,7 @@ impl Workbench {
                 }
             }
             Tab::Virtual(_) => self.virtual_selection(self.active, cx),
-            Tab::Notebook(_) => self.send_selection(self.active),
+            Tab::Notebook(_) | Tab::Search(_) => self.send_selection(self.active),
             _ => {}
         }
         cx.notify();

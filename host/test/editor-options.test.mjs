@@ -530,7 +530,7 @@ test('Search Editors have the settings and commands of VS Code', async t => {
     const config = v.workspace.getConfiguration('search.searchEditor');
     const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
     const ids = ['search.action.openNewEditor', 'search.action.openEditor', 'search.action.openNewEditorToSide',
-      'search.action.openInEditor', 'rerunSearchEditorSearch', 'toggleSearchEditorContextLines'];
+      'search.action.openInEditor', 'rerunSearchEditorSearch', 'toggleSearchEditorContextLines', 'selectAllSearchEditorMatches'];
     const commands = new Set(await v.commands.getCommands());
     await v.commands.executeCommand('search.action.openNewEditor', { query: 'a', filesToInclude: '${relativeFileDirname}' });
     await v.window.showInformationMessage(JSON.stringify({ defaults, lines: config.get('defaultNumberOfContextLines'),

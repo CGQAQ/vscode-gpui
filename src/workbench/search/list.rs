@@ -259,9 +259,6 @@ impl Workbench {
     /// A Search Editor lists files in the same order as the view.
     pub(in crate::workbench) fn sort_for_editor(&self, found: &mut search::Results) {
         let order = self.search_options().order;
-        if order == Order::Path {
-            return;
-        }
         let firsts = |hits: &[Match]| {
             let mut first = 0;
             let groups = hits.chunk_by(|a, b| a.path == b.path).map(|group| {

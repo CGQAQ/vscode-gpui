@@ -43,7 +43,6 @@ mod tests_beside;
 mod toolbar;
 pub(super) mod viewer;
 pub(super) use advanced::{Hunk, Mark, Spot};
-pub(super) use line::listed;
 pub(super) use model::{LINE_LIMIT, Rules};
 pub(super) use partial::Selection;
 use std::{path::Path, sync::Arc};

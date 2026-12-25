@@ -340,7 +340,9 @@ impl Outline {
 impl Workbench {
     fn outline_target(&self) -> Option<Target> {
         let doc = match self.tabs.get(self.active)? {
-            Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) => self.text_of(self.active)?,
+            Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) | Tab::Search(_) => {
+                self.text_of(self.active)?
+            }
             Tab::Notebook(book) => {
                 return Some(Target {
                     path: book.outline_path(),

@@ -122,6 +122,7 @@ const EARLY: &[Entry] = &[
     key(search_editor::MORE, "alt-=", SEARCH_EDITOR),
     key(search_editor::LESS, "alt--", SEARCH_EDITOR),
     key(search_editor::FOCUS, "escape", SEARCH_EDITOR),
+    key(search_editor::ALL, "cmd-shift-l", SEARCH_EDITOR),
     key("workbench.action.terminal.focusFind", "cmd-f", TERMINAL),
     key(FIND_NEXT, "f3", TERMINAL),
     key(FIND_NEXT, "", TERMINAL).on_mac("cmd-g"),

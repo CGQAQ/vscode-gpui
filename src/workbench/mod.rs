@@ -1943,6 +1943,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Search Editor: Delete File Results",
         "",
     ),
+    (search_editor::ALL, "Search Editor: Select All Matches", ""),
     (search_editor::CLEAN, "Search Editor: Clean State", ""),
     (search_editor::CASE, "Search Editor: Toggle Match Case", ""),
     (
@@ -7076,7 +7077,7 @@ impl Tab {
         match self {
             Self::Linked(view) => Some(&view.editor),
             Self::Virtual(doc) => Some(&doc.editor),
-            _ => self.doc().map(|doc| &doc.editor),
+            _ => self.own_text().map(|doc| &doc.editor),
         }
     }
     fn doc(&self) -> Option<&Document> {

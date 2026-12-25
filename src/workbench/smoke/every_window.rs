@@ -284,7 +284,7 @@ pub(super) async fn exercise(
         let Tab::Search(page) = &app.tabs[app.active] else {
             return false;
         };
-        !page.rows.is_empty()
+        !page.marks.is_empty()
     });
     picture(cx, first, "every-window-search");
     dispatch(cx, first, "close");

@@ -195,7 +195,7 @@ fn in_order(mut edits: Vec<(Range<usize>, String)>) -> Option<Vec<(Range<usize>,
 impl Workbench {
     /// The text of an editor that can have boxes, and this editor.
     pub(super) fn colored(&self, editor: EntityId) -> Option<(&Document, &Entity<EditorState>)> {
-        let docs = || self.tabs.iter().filter_map(Tab::doc);
+        let docs = || self.tabs.iter().filter_map(Tab::own_text);
         if let Some(doc) = docs().find(|doc| doc.editor.entity_id() == editor) {
             return Some((doc, &doc.editor));
         }
@@ -551,7 +551,7 @@ impl Workbench {
         let (editor, range) = (editor.clone(), range.clone());
         let Some(ix) = self.tabs.iter().position(|tab| match tab {
             Tab::Virtual(doc) => doc.editor == editor,
-            tab => tab.doc().is_some_and(|doc| doc.editor == editor),
+            tab => tab.own_text().is_some_and(|doc| doc.editor == editor),
         }) else {
             return;
         };
@@ -627,7 +627,7 @@ impl Workbench {
         let Some((editor, path, version)) = self.tabs.get(self.active).and_then(|tab| match tab {
             Tab::Virtual(doc) => Some((doc.editor.clone(), None, None)),
             tab => tab
-                .doc()
+                .own_text()
                 .map(|doc| (doc.editor.clone(), doc.path.clone(), Some(doc.version))),
         }) else {
             return;

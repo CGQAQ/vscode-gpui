@@ -118,16 +118,36 @@ pub(super) async fn exercise(
     wait_until!(
         view,
         cx,
-        |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Search(page)) if page.search.matches.len() == 1)
+        |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Search(page)) if page.marks.len() == 1)
     );
+    draw(cx, "");
     key(cx, "f4");
-    key(cx, "enter");
+    wait_until!(view, cx, |app: &Workbench, cx: &App| {
+        let Tab::Search(page) = &app.tabs[app.active] else {
+            unreachable!()
+        };
+        let state = page.doc.editor.read(cx);
+        let place = state.range_to_bounds(&page.marks[0]);
+        place.is_some_and(|place| place.right() < state.input_bounds().right())
+    });
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let Tab::Search(page) = &app.tabs[app.active] else {
+                unreachable!()
+            };
+            let state = page.doc.editor.read(cx);
+            let place = state.range_to_bounds(&page.marks[0]).unwrap();
+            app.results_double_clicked(place.origin + gpui::point(px(2.), px(4.)), w, cx);
+        })
+        .unwrap();
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.active_path()
+        == Some(file));
     draw(cx, "");
     draw(cx, "");
     view.read_with(cx, |app, cx| {
         assert_eq!(app.active_path(), Some(file));
         let state = editor.read(cx);
-        assert_eq!(state.selected_text(), "wrong");
+        assert_eq!(state.selected_range(), offset..offset);
         assert!(state.display_map().is_buffer_line_hidden(4));
         assert!(!state.display_map().is_buffer_line_hidden(LINE));
         assert!(

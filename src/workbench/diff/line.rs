@@ -5,7 +5,7 @@ use super::{
     extras::{self, Extras, Frame},
     inline::Lost,
     model::{Row, Side, Source},
-    options::{Options, USUAL},
+    options::USUAL,
     over::{self, Bar},
     row,
     sides::Marks,
@@ -13,19 +13,14 @@ use super::{
 };
 use crate::{
     theme::Palette,
-    workbench::{
-        brackets,
-        decorations::{self, Drawn, look::Content},
-        fonts::Letters,
-        view::roles::words,
-    },
+    workbench::{brackets, decorations::look::Content, fonts::Letters, view::roles::words},
 };
 use gpui::{
     AnyElement, App, Div, FontId, HighlightStyle, Hsla, LineFragment, LineWrapper,
     LineWrapperHandle, Pixels, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle, div,
     pattern_slash, prelude::*, px, rgb, rgba,
 };
-use gpui_kit::component::{ActiveTheme as _, highlighter::HighlightTheme, input::Rope};
+use gpui_kit::component::highlighter::HighlightTheme;
 use std::{ops::Range, rc::Rc, sync::Arc};
 
 pub(super) const SIGN: f32 = 20.;
@@ -868,72 +863,6 @@ fn code(
 
 /// The pieces of a line, and the layouts of those with letters.
 type Code = (Vec<AnyElement>, Vec<(usize, TextLayout)>);
-
-/// A line of a text that is in no comparison, with what extensions draw there.
-/// `at` says which of its letters the shown text has, and where that begins.
-/// The layouts of its pieces come with it.
-pub(in crate::workbench) fn listed(
-    text: String,
-    drawn: &Drawn,
-    source: &Rope,
-    line: &Range<usize>,
-    at: (Range<usize>, usize),
-    found: Vec<Colored>,
-    cx: &App,
-) -> (Vec<Hsla>, Code) {
-    let options = Options::FIXED;
-    let letters = Letters {
-        font: gpui::font(cx.theme().mono_font_family.clone()),
-        size: px(options.size),
-    };
-    let mut extras = extras::line(
-        drawn,
-        source,
-        line,
-        &decorations::look::Inks::new(cx),
-        &options,
-    );
-    let (shown, start) = at;
-    let place = |byte: usize| {
-        let byte = byte.clamp(shown.start, shown.end) - shown.start + start;
-        text.floor_char_boundary(byte.min(text.len()))
-    };
-    let moved = |range: &Range<usize>| place(range.start)..place(range.end);
-    for layer in &mut extras.letters {
-        for (range, _) in layer.iter_mut() {
-            *range = moved(range);
-        }
-        layer.retain(|(range, _)| !range.is_empty());
-    }
-    extras
-        .frames
-        .iter_mut()
-        .for_each(|(range, _)| *range = moved(range));
-    extras.frames.retain(|(range, _)| !range.is_empty());
-    extras
-        .notes
-        .iter_mut()
-        .for_each(|note| note.at = place(note.at));
-    let behind = std::mem::take(&mut extras.behind);
-    let mut layers = vec![found];
-    layers.append(&mut extras.letters);
-    let look = Look {
-        styles: merge(&layers),
-        extras,
-        ..Default::default()
-    };
-    let chip = |content: &_| extras::chip(content, &letters, options.tall, cx);
-    let code = code(
-        text,
-        vec![],
-        vec![],
-        look,
-        Ink::default(),
-        (Hsla::default(), options.tall),
-        chip,
-    );
-    (behind, code)
-}
 
 fn mark(ink: Ink) -> Hsla {
     rgba(if ink.text == 0 { ink.edge } else { ink.text }).into()

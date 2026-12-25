@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 const LINES: &str = "search.searchEditor.defaultNumberOfContextLines";
 const REUSE: &str = "search.searchEditor.reusePriorSearchConfiguration";
 const FOCUS_RESULTS: &str = "search.searchEditor.focusResultsOnSearch";
-const DOUBLE_CLICK: &str = "search.searchEditor.doubleClickBehaviour";
+pub(super) const DOUBLE_CLICK: &str = "search.searchEditor.doubleClickBehaviour";
 
 /// How the last search in a Search Editor was set up, without its text.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -68,11 +68,11 @@ impl Prior {
 
 impl Editor {
     pub fn focused(&self, w: &Window, cx: &gpui::App) -> bool {
-        self.search.focused(w, cx) || self.focus.is_focused(w)
+        self.search.focused(w, cx) || self.doc.editor.focus_handle(cx).is_focused(w)
     }
 
     /// Fill in the fields with another search.
-    fn show(
+    pub(super) fn show(
         &mut self,
         query: Query,
         details: Option<bool>,
@@ -184,15 +184,13 @@ impl Workbench {
         let term = term.is_some_and(|term| !term.is_empty());
         if given.search.unwrap_or(term && self.search_on_type()) {
             self.search_again(id, false, given.focus_results, cx);
-        } else if let Some(page) = self.search_editor_mut(id) {
-            page.waiting |= open.is_none();
         }
         cx.notify();
     }
 
     /// Search because the user asked for it. The next search can start with
     /// the same settings.
-    pub(super) fn search_again(
+    pub(in crate::workbench) fn search_again(
         &mut self,
         id: u64,
         typed: bool,
@@ -204,53 +202,70 @@ impl Workbench {
             return;
         };
         page.to_results = focus;
+        page.resets = true;
         let query = page.search.settings(cx);
         let prior = Prior::new(&query, page.search.filters);
         if !query.term.is_empty() {
             self.found.prior = Some(prior);
         }
-        self.restart_search_editor(id, typed, cx);
+        self.start_search(id, typed, cx);
     }
 
-    /// Go to the results if the search was asked to end there. Without any,
-    /// the text can be corrected right away.
-    pub(in crate::workbench) fn search_editor_finished(&mut self, id: u64, cx: &mut Context<Self>) {
+    /// Search with what the fields say, and go to the results.
+    pub(in crate::workbench) fn search_and_go(
+        &mut self,
+        id: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(page) = self.search_editor_mut(id) {
+            let results = page.doc.editor.focus_handle(cx);
+            w.focus(&results, cx);
+            self.search_again(id, false, Some(true), cx);
+        }
+    }
+
+    /// A search ended. Its results replace the text as soon as the window can
+    /// take them.
+    pub(in crate::workbench) fn search_editor_finished(
+        &mut self,
+        id: u64,
+        found: Results,
+        cx: &mut Context<Self>,
+    ) {
+        let project = self.workspace.project.clone();
         let Some(page) = self.search_editor_mut(id) else {
             return;
         };
-        if !std::mem::take(&mut page.to_results) || page.rows.is_empty() {
+        let state = &mut page.search;
+        state.files = found.files;
+        state.truncated = found.truncated;
+        state.matches = found.hits;
+        if state.error.is_some() {
             return;
         }
+        let lines = found.lines.unwrap_or_default();
+        let (text, marks) = format::results(&state.matches, &lines, &project, found.truncated);
         let app = cx.weak_entity();
         cx.defer(move |cx| {
             let ix = |app: &Self| {
                 let mut tabs = app.tabs.iter();
                 tabs.position(|tab| matches!(tab, Tab::Search(page) if page.id() == id))
             };
-            let _ = Self::beside_tab(&app, cx, ix, |app, w, cx| app.focus_found(id, w, cx));
+            let _ = Self::beside_tab(&app, cx, ix, |app, w, cx| {
+                app.show_results(id, text, marks, w, cx)
+            });
         });
     }
 
-    fn focus_found(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(Tab::Search(page)) = self.tabs.get_mut(self.active) else {
-            return;
-        };
-        let inside = page.focused(w, cx);
-        let composing = page.search.query.read(cx).is_composing();
-        if page.id() == id
-            && inside
-            && !composing
-            && let Some(row) = next_row(&page.rows, None, false, false)
+    /// Go to the results after a search that was asked to end there.
+    pub(super) fn focus_found(&self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Tab::Search(page)) = self.tabs.get(self.active)
+            && page.id() == id
+            && page.focused(w, cx)
+            && !page.search.query.read(cx).is_composing()
         {
-            page.select(row, w, cx);
-        }
-    }
-
-    pub(in crate::workbench) fn double_click(&self) -> Select {
-        match self.settings.get(DOUBLE_CLICK, "").as_str() {
-            Some("selectWord") => Select::Highlight,
-            Some("openLocationToSide") => Select::Beside,
-            _ => Select::Open,
+            w.focus(&page.doc.editor.focus_handle(cx), cx);
         }
     }
 }

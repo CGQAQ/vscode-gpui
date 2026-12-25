@@ -493,7 +493,7 @@ impl Workbench {
                     }
                 }
                 _ => {
-                    if let Some(doc) = tab.doc() {
+                    if let Some(doc) = tab.own_text() {
                         add(&doc.editor, doc.path.as_deref(), doc.language());
                     }
                 }

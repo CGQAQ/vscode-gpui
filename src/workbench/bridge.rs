@@ -360,7 +360,7 @@ impl Workbench {
             self.send(json!({"type":"debug","action":"restoreFunctions","functions":self.debug.functions}));
         }
         for (ix, tab) in self.tabs.iter().enumerate() {
-            if let Some(doc) = tab.doc()
+            if let Some(doc) = tab.own_text()
                 && doc.key().is_some()
             {
                 self.send(doc.snapshot(ix == self.active))
@@ -1212,6 +1212,8 @@ impl Workbench {
                 let current = match self.tabs.get(self.active) {
                     Some(Tab::Doc(doc)) => doc.key().is_some() && doc.key() == path.as_deref()
                         && doc.version == version && doc.editor.read(cx).value() == doc.text,
+                    Some(Tab::Search(page)) => page.doc.key() == path.as_deref() && page.doc.version == version
+                        && page.doc.editor.read(cx).value() == page.doc.text,
                     Some(Tab::Virtual(doc)) => uri.as_ref() == Some(&doc.uri) && Some(doc.model) == model
                         && doc.version == version && doc.editor.read(cx).value() == doc.text,
                     _ => false,

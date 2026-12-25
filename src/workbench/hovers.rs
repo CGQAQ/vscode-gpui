@@ -661,7 +661,7 @@ impl Workbench {
             return self.hide_hover(cx);
         };
         let (path, version) = (&subject.key, subject.version);
-        let silent = self.host.is_none() || !subject.speaks;
+        let silent = self.host.is_none();
         let context = match self.active_path() == Some(path) {
             true => self.debug.local_frame_context(path),
             false => None,

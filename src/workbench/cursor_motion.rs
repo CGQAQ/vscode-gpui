@@ -421,7 +421,7 @@ impl Workbench {
             return false;
         };
         let (editor, text, version, tab_size, path, language) = match (tab, tab.placed_text()) {
-            (Tab::Doc(_) | Tab::Notebook(_), Some((doc, path))) => (
+            (Tab::Doc(_) | Tab::Notebook(_) | Tab::Search(_), Some((doc, path))) => (
                 &doc.editor,
                 doc.text.as_ref(),
                 doc.version,

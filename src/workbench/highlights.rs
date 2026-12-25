@@ -87,14 +87,16 @@ impl Workbench {
                     return None;
                 }
                 match self.tabs.get(ix)? {
-                    tab @ (Tab::Doc(_) | Tab::Virtual(_)) => tab.text().and_then(|doc| {
-                        Some(Peer {
-                            path: doc.key()?.to_owned(),
-                            version: doc.version,
-                            editor: doc.editor.entity_id(),
-                            language: doc.language().to_owned(),
+                    tab @ (Tab::Doc(_) | Tab::Virtual(_) | Tab::Search(_)) => {
+                        tab.text().and_then(|doc| {
+                            Some(Peer {
+                                path: doc.key()?.to_owned(),
+                                version: doc.version,
+                                editor: doc.editor.entity_id(),
+                                language: doc.language().to_owned(),
+                            })
                         })
-                    }),
+                    }
                     Tab::Linked(view) => peer(view),
                     _ => None,
                 }
@@ -301,6 +303,7 @@ impl Workbench {
         let tabs = (self.tabs.iter_mut().enumerate()).filter_map(|(ix, tab)| {
             let (editor, occurrences) = match tab {
                 Tab::Doc(doc) => (&doc.editor, &mut doc.occurrences),
+                Tab::Search(page) => (&page.doc.editor, &mut page.doc.occurrences),
                 Tab::Virtual(tab) => {
                     let doc: &mut Document = tab;
                     (&doc.editor, &mut doc.occurrences)

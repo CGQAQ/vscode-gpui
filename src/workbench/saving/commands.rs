@@ -12,6 +12,9 @@ impl Tab {
     pub(in crate::workbench) fn save_target(&self) -> Option<SaveTarget> {
         match self {
             Self::Doc(doc) if doc.path.is_none() => Some(SaveTarget::Untitled),
+            Self::Search(page) if page.path().is_none() => {
+                Some(SaveTarget::Search { id: page.id() })
+            }
             Self::Virtual(doc) if doc.draft.is_some() => Some(SaveTarget::Virtual {
                 uri: doc.uri.clone(),
                 model: doc.model,

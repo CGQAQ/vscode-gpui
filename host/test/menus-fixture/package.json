@@ -45,7 +45,7 @@
       "editor/title/context": [
         { "submenu": "menus.tabs", "when": "resourceScheme == file && resourceLangId == plaintext && editorLangId == plaintext && activeEditorIsFirstInGroup && editorTitleContextEditorId == default" },
         { "command": "menus.inspect", "when": "activeEditorIsPinned && multipleEditorGroups && activeEditorGroupIndex == 2", "group": "navigation@1" },
-        { "command": "menus.tab", "when": "activeEditorIsUntitled || editorReadonly || editorTitleContextEditorId == fixture.custom" }
+        { "command": "menus.tab", "when": "activeEditorIsUntitled || editorReadonly || editorTitleContextEditorId == fixture.custom || activeEditor == workbench.editor.searchEditor" }
       ],
       "openEditors/context": [
         { "command": "menus.tab", "when": "resourceExtname == .txt && !activeEditorIsDirty" }

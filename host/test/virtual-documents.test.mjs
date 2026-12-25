@@ -50,6 +50,25 @@ test('showTextDocument publishes a provider tab, selection and live text, with n
   await h.stop();
 });
 
+test('the results of a Search Editor are the document of the active editor', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const path = 'search-editor:#1';
+  h.send({ type: 'document', path, active: true, text: '1 result - 1 file\n\na.txt:\n  1: needle\n', languageId: 'search-result', version: 1 });
+  h.send({ type: 'tabs', active: 0, tabs: [{ id: 'text:' + path, kind: 'searchEditor', title: 'Search: needle', text: path }],
+    groups: [{ id: 1, indices: [0], active: 0 }] });
+  h.send({ type: 'selection', path, tabId: 'text:' + path, version: 1, anchor: { line: 3, character: 5 }, activePosition: { line: 3, character: 11 }, secondary: [] });
+  h.command('test.inspectSnapshot');
+  const { active, documents, selected } = await h.message();
+  assert.equal(active, path);
+  assert.ok(documents.includes(path));
+  assert.equal(selected, 'needle');
+  h.send(empty);
+  h.command('test.inspectSnapshot');
+  assert.equal((await h.message()).active, undefined);
+  await h.stop();
+});
+
 test('a text of the editor itself opens as a read-only document and can be another one later', async t => {
   const h = await launch(t, project(t), fixture);
   const own = 'code-gpui-merge-base:/work/notes.py';

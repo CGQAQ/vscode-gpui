@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.679.0
+
+**The results of a Search Editor are a text**, in the same form as in VS Code: the number of results, each file with its path, and its lines with their numbers. You can put cursors into it, copy, search, fold and change it. A new search is one step for Undo.
+
+**Go to a result** with a double-click, F12 or Ctrl+click, also on the name of a file. Alt+F12 shows it in place. F4 and Shift+F4 walk through the matches, and Ctrl+Shift+L selects all of them (`selectAllSearchEditorMatches`). Enter is a line break in the results now, as in VS Code.
+
+**Save what you changed.** A `.code-search` file has exactly the text that you see. If you changed the results of a search without a file, closing its tab asks whether to save them, and **Save As** suggests a name made from the query. Files that somebody changed by hand open as far as they can be read.
+
+Extensions see a Search Editor as a document of the language `search-result`. Long lines show the part around each match and say how much is left out. A Search Editor finds up to `search.maxResults` matches (20,000).
+
 ## 0.678.0
 
 **Text pasted into a cell of a notebook is indented and formatted like in a file**, with `editor.autoIndentOnPaste` and `editor.formatOnPaste`.

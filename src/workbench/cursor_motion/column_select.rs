@@ -188,6 +188,10 @@ impl Workbench {
         };
         let (editor, text, version, tab_size) = match tab {
             Tab::Doc(doc) => (&doc.editor, &doc.text, doc.version, doc.indent.tab_size),
+            Tab::Search(page) => {
+                let doc = &page.doc;
+                (&doc.editor, &doc.text, doc.version, doc.indent.tab_size)
+            }
             Tab::Virtual(doc) => (
                 &doc.editor,
                 &doc.text,

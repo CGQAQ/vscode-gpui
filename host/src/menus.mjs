@@ -54,7 +54,8 @@ function tabKeys(tab, resource) {
     editorHasMultipleSelections: tab.multipleSelections === true, editorLangId: tab.languageId,
     activeEditor: diff ? 'workbench.editors.textDiffEditor' : tab.merge ? 'mergeEditor' : tab.kind === 'text' ? fileEditor : text ? textEditor
       : ['webview', 'custom'].includes(tab.kind) ? 'WebviewEditor'
-        : tab.kind === 'notebookDiff' ? 'workbench.editor.notebookTextDiffEditor' : tab.viewType,
+        : tab.kind === 'notebookDiff' ? 'workbench.editor.notebookTextDiffEditor'
+          : tab.kind === 'searchEditor' ? 'workbench.editor.searchEditor' : tab.viewType,
     isInDiffEditor: diff, textCompareEditorActive: diff, textCompareEditorVisible: diff,
   };
 }

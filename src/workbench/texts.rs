@@ -38,13 +38,21 @@ pub(super) fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 impl Tab {
+    /// A text that the app has itself: of a file, or the results of a search.
+    pub(super) fn own_text(&self) -> Option<&Document> {
+        match self {
+            Self::Search(page) => Some(&page.doc),
+            tab => tab.doc(),
+        }
+    }
+
     /// The text that languages work with, whoever owns it. A notebook has one
     /// while the cursor is in a cell.
     pub(super) fn text(&self) -> Option<&Document> {
         match self {
             Self::Virtual(doc) => Some(doc),
             Self::Notebook(book) => book.text(),
-            tab => tab.doc(),
+            tab => tab.own_text(),
         }
     }
 
@@ -52,6 +60,7 @@ impl Tab {
         match self {
             Self::Virtual(doc) => Some(doc),
             Self::Notebook(book) => book.text_mut(),
+            Self::Search(page) => Some(&mut page.doc),
             tab => tab.doc_mut(),
         }
     }
@@ -60,6 +69,7 @@ impl Tab {
     pub(super) fn placed_text(&self) -> Option<(&Document, Option<&Path>)> {
         let path = match self {
             Self::Notebook(book) => book.path.as_deref(),
+            Self::Search(page) => page.path(),
             Self::Virtual(_) => None,
             tab => tab.path(),
         };
@@ -123,9 +133,12 @@ impl Tab {
     /// The text of a tab that is a text editor. An editor of an extension
     /// also has a text, but does not show it.
     pub(super) fn open_text(&self) -> Option<&Document> {
-        matches!(self, Self::Doc(_) | Self::Virtual(_) | Self::Notebook(_))
-            .then(|| self.text())
-            .flatten()
+        matches!(
+            self,
+            Self::Doc(_) | Self::Virtual(_) | Self::Notebook(_) | Self::Search(_)
+        )
+        .then(|| self.text())
+        .flatten()
     }
 
     /// The key of the text that a text editor shows, also in a split.
@@ -138,9 +151,12 @@ impl Tab {
     }
 
     pub(super) fn open_text_mut(&mut self) -> Option<&mut Document> {
-        matches!(self, Self::Doc(_) | Self::Virtual(_) | Self::Notebook(_))
-            .then(|| self.text_mut())
-            .flatten()
+        matches!(
+            self,
+            Self::Doc(_) | Self::Virtual(_) | Self::Notebook(_) | Self::Search(_)
+        )
+        .then(|| self.text_mut())
+        .flatten()
     }
 }
 
@@ -153,7 +169,7 @@ impl Workbench {
     /// The tab that owns the text of this view, of any kind.
     pub(super) fn text_index(&self, ix: usize) -> Option<usize> {
         match self.tabs.get(ix)? {
-            Tab::Virtual(_) | Tab::Notebook(_) => Some(ix),
+            Tab::Virtual(_) | Tab::Notebook(_) | Tab::Search(_) => Some(ix),
             _ => self.model_index(ix),
         }
     }

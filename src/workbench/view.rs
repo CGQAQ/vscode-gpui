@@ -79,6 +79,7 @@ mod repl;
 mod replace_review;
 mod report;
 mod restricted_view;
+mod result_marks;
 pub(super) mod rich_tip;
 pub(in crate::workbench) mod roles;
 mod row_files;

@@ -52,6 +52,16 @@ pub(super) struct Layers {
     pub(super) tokens: Queries<(Vec<String>, Vec<u32>)>,
 }
 
+#[cfg(feature = "smoke")]
+impl<T> Queries<T> {
+    /// What the host has last said about the text of a file.
+    pub(super) fn answer(&self, path: &Path) -> Option<&T> {
+        let mut known = self.known.iter();
+        let (_, (_, answer)) = known.find(|((of, _), _)| of == path)?;
+        Some(answer)
+    }
+}
+
 impl Default for Layers {
     fn default() -> Self {
         Self {

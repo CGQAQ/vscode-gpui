@@ -37,7 +37,7 @@ impl Tab {
             Self::Web(pane) => format!("web:{}", pane.id),
             Self::Terminal(page) => page.tab_id(),
             Self::Browser(page) => page.id.clone(),
-            Self::Search(page) => format!("search:{}", page.id()),
+            Self::Search(page) => page.doc.tab_id(),
             Self::Notebook(book) | Self::Twin(book) => format!("notebook:{}", book.view),
             Self::Settings(_) => "settings".into(),
             Self::Shortcuts(_) => "keybindings".into(),
@@ -85,7 +85,9 @@ impl Tab {
             Self::Shortcuts(_) => json!({"kind":"keybindings"}),
             Self::Profiles(_) => json!({"kind":"profiles"}),
             Self::Tool(_) => json!({"kind":"tool"}),
-            Self::Search(_) => json!({"kind":"searchEditor"}),
+            Self::Search(page) => {
+                json!({"kind":"searchEditor","path":page.path(),"text":page.doc.key()})
+            }
             Self::Extension(_) => json!({"kind":"extension"}),
             Self::Unopened(_) => json!({"kind":"unopened"}),
             Self::Image(page) => {
@@ -177,8 +179,8 @@ impl Workbench {
             context["multipleSelections"] = (state.selections().len() > 1).into();
         }
         if let Some(doc) = self
-            .model_index(text)
-            .and_then(|model| self.tabs[model].doc())
+            .text_index(text)
+            .and_then(|model| self.tabs[model].own_text())
         {
             context["languageId"] = doc.language().into();
         } else if let Some(path) = context["path"]
@@ -370,7 +372,7 @@ impl Workbench {
         {
             self.sync_panels();
             self.title(w);
-            if let Some(doc) = self.tabs[ix].doc().filter(|doc| doc.key().is_some()) {
+            if let Some(doc) = self.tabs[ix].own_text().filter(|doc| doc.key().is_some()) {
                 self.send(doc.snapshot(false));
             }
             cx.notify();
@@ -388,7 +390,7 @@ impl Workbench {
             self.groups.sync(self.tabs.len(), previous);
             self.sync_panels();
             self.title(w);
-            if let Some(doc) = self.tabs[ix].doc().filter(|doc| doc.key().is_some()) {
+            if let Some(doc) = self.tabs[ix].own_text().filter(|doc| doc.key().is_some()) {
                 self.send(doc.snapshot(ix == previous));
             }
             cx.notify();
@@ -402,7 +404,7 @@ impl Workbench {
                         return pane.panel.focus_handle(cx).is_focused(w);
                     }
                     if let Tab::Search(page) = tab {
-                        return page.focus.is_focused(w) || page.search.focused(w, cx);
+                        return page.focused(w, cx);
                     }
                     if let Tab::Image(page) = tab {
                         return page.focus(cx).is_focused(w);

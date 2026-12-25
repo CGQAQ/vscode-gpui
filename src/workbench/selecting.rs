@@ -43,6 +43,9 @@ impl Workbench {
         self.tabs.iter().find_map(|tab| match tab {
             Tab::Doc(doc) if doc.editor == *editor => Some((doc.path.as_deref(), doc.language())),
             Tab::Virtual(doc) if doc.editor == *editor => Some((None, doc.language.as_str())),
+            Tab::Search(page) if page.doc.editor == *editor => {
+                Some((page.path(), page.doc.language()))
+            }
             _ => None,
         })
     }

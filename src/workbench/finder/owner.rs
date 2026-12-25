@@ -72,6 +72,7 @@ impl Workbench {
                 (doc.path.as_deref(), doc.language())
             }
             Tab::Virtual(doc) => (None, doc.language.as_str()),
+            Tab::Search(page) => (page.path(), page.doc.language()),
             _ => return None,
         };
         let fit = self.tabs[ix]

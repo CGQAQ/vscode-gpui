@@ -146,7 +146,7 @@ export const nativeCommands = new Set([
   'quickInput.previousSeparatorWithQuickAccessFallback', 'quickInput.nextSeparator', 'quickInput.previousSeparator',
   'quickInput.accept', 'quickInput.acceptInBackground', 'quickInput.hide', 'quickInput.toggleCheckbox', 'quickInput.toggleHover',
   'acceptRenameInputWithPreview', 'focusNextRenameSuggestion', 'focusPreviousRenameSuggestion',
-  'editor.cancelOperation', 'search.searchEditor.action.deleteFileResults', 'cleanSearchEditorState', 'comments.reply',
+  'editor.cancelOperation', 'search.searchEditor.action.deleteFileResults', 'cleanSearchEditorState', 'comments.reply', 'selectAllSearchEditorMatches',
   'acceptSelectedCodeAction', 'previewSelectedCodeAction', 'hideCodeActionWidget',
   'clearFilterCodeActionWidget', 'selectNextCodeAction', 'selectPrevCodeAction', 'collapseSectionCodeAction',
   'expandSectionCodeAction', 'toggleSectionCodeAction',

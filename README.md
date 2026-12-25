@@ -580,13 +580,13 @@ Choose a match to open the file at the selected range. Choosing a suggested keyw
 
 Choose **Search: New Search Editor** to start with the selected text or **Search: Open Search Editor** to return to the last search. Text that is selected then becomes the new query. From Search in the sidebar, run **Search: Open Results in Editor** or press Cmd+Enter on macOS or Alt+Enter on Windows. The new tab copies your query and filters without applying replacements. To compare searches, use **Search: Open New Search Editor to the Side**.
 
-Each tab can search all local workspace folders, including unsaved edits in open files. Change the query, match options or include and exclude patterns to search again. Press Cmd+Shift+R on macOS or Ctrl+Shift+R on Windows to rerun, or Escape to cancel. Use Up and Down to select matches. F4 and Shift+F4 wrap at the ends. Press Enter or double-click to open the source. Cmd+click or Ctrl+click opens it beside the results.
+Each tab searches all folders of the workspace and unsaved text in open files. Change the query, the options or the files to include and exclude to search again. Ctrl+Shift+R searches once more, on macOS ⇧⌘R. Escape stops a search. The buttons of the filters limit it to open editors or add ignored files.
 
-Use **Search Editor: Toggle Context Lines** (Cmd+Alt+L on macOS, Alt+L on Windows) to show surrounding lines. Alt+= and Alt+- adjust the count. New searches show one line. Results from the sidebar do too, unless one of their files has unsaved changes. The [settings of Search Editors](docs/search.md#set-up-search-editors) change this, what a double-click does and what a new search starts with. The filter controls can limit the search to open editors or include ignored files.
+The results are a text. You can put cursors into it, copy, search and fold it, and change it. Double-click a result to open its file, or press F12. F4 and Shift+F4 go to the next and the previous match. A new search writes a new text, and Undo brings the old one back.
 
-Choose **Save** to store the query, filters and read-only results in a `.code-search` file. The snapshot can contain text from unsaved files. Review it before sharing. Results are limited to 5,000 matches. If the snapshot exceeds 100,000 source lines or 16 MiB, narrow your search before saving.
+Choose **Save** to keep the search and its text in a `.code-search` file. The text can contain unsaved text of other files. Read it before you share the file. If you changed the results and close the tab, a question asks whether to save them.
 
-Open the file or restore the window to see the saved snapshot. Rerun the search to update the results and navigate to source files. If another program changed the search file, choose **Revert File** to read the new version or **Save As** to keep your changes separately. Unsaved searches can be reopened with **Reopen Closed Editor** in the same window.
+[Use a Search Editor](docs/search.md#use-a-search-editor) lists the keys and [the settings](docs/search.md#set-up-search-editors).
 
 ## Exclude files from Explorer and search
 
@@ -630,7 +630,7 @@ Replacing saves the files. Before 0.350.0 they stayed open and unsaved.
 
 ## Follow a diagnostic through a Quick Fix
 
-Open a match from the Search Editor with **F4**. The editor expands the fold containing the match. With Sticky Scroll enabled, enclosing symbols stay above the visible code. Open **Problems**, select a diagnostic and press **⌘+.** on macOS or **Ctrl+.** on Windows to choose an available fix.
+Double-click a match in a [Search Editor](#open-a-search-editor). The editor expands the fold containing the match. With Sticky Scroll enabled, enclosing symbols stay above the visible code. Open **Problems**, select a diagnostic and press **⌘+.** on macOS or **Ctrl+.** on Windows to choose an available fix.
 
 A diagnostic tied to a specific revision loses its underline, popover and minimap mark when the document changes, even if the replacement has the same length. The provider can publish a fresh diagnostic for the edited text. Task output without a document revision can still point to a location.
 

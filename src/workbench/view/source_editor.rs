@@ -252,6 +252,7 @@ impl Workbench {
                 },
             ))
             .children(note_lines)
+            .children(self.result_marks(state, letters.clone()))
             .children(below)
             .children(edit_marks)
             .child(hover_card::listen(state, cx.weak_entity()))

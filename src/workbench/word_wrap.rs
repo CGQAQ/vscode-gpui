@@ -41,7 +41,7 @@ impl Workbench {
             let usual = || self.settings.wraps(None, &doc.language);
             return Some(doc.wraps.unwrap_or_else(usual));
         }
-        let doc = self.tabs[self.model_index(ix)?].doc()?;
+        let doc = self.tabs[self.text_index(ix)?].own_text()?;
         let usual = || self.settings.wraps(doc.path.as_deref(), doc.language());
         Some(doc.wraps.unwrap_or_else(usual))
     }
@@ -57,12 +57,12 @@ impl Workbench {
             return;
         };
         let ix = self.model_index(ix).unwrap_or(ix);
-        if self.tabs[ix].doc().is_some_and(|doc| doc.large) {
+        if self.tabs[ix].own_text().is_some_and(|doc| doc.large) {
             return;
         }
         let choice = match &mut self.tabs[ix] {
             Tab::Virtual(doc) => &mut doc.wraps,
-            tab => match tab.doc_mut() {
+            tab => match tab.text_mut() {
                 Some(doc) => &mut doc.wraps,
                 None => return,
             },

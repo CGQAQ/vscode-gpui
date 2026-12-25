@@ -23,15 +23,17 @@ use std::{
 };
 
 mod letter_case;
+mod lines;
 mod pieces;
 pub(super) mod places;
 pub(super) mod replace;
 pub use letter_case::preserve as preserve_case;
+pub use lines::{SKIP, SourceLine};
 
 /// A replacement must leave a text that the editor can open.
 const MAX_BYTES: u64 = crate::document::MOST as u64;
 const MAX_SNAPSHOTS: usize = 16 * 1024 * 1024;
-const MAX_LINES: usize = 100_000;
+const MAX_LINES: usize = 250_000;
 const MAX_EDIT_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_MATCHES: usize = 20_000;
 pub type Buffers = HashMap<PathBuf, (u64, SharedString)>;
@@ -137,16 +139,6 @@ pub struct EditorOptions {
     pub path: Option<PathBuf>,
 }
 
-/// One complete source line captured in the worker, against exactly the same
-/// text as the match. A shared line with many hits is copied only once.
-#[derive(Debug)]
-pub struct SourceLine {
-    pub file: usize,
-    pub number: usize,
-    pub matched: bool,
-    pub text: String,
-}
-
 #[derive(Clone, Debug)]
 pub struct Match {
     pub path: PathBuf,
@@ -184,56 +176,6 @@ pub struct Results {
     pub files: usize,
     pub lines: Option<Vec<SourceLine>>,
     pub modified: HashMap<PathBuf, SystemTime>,
-}
-
-// Bound both memory and the size of a saved .code-search snapshot. Exceeding
-// the bound still leaves the normal clipped, navigable matches available.
-fn collect_lines<'t>(
-    result: &mut Results,
-    first: usize,
-    text: impl Iterator<Item = (usize, &'t str)>,
-    context: usize,
-    budget: &mut usize,
-    cancelled: &impl Fn() -> bool,
-) {
-    if first == result.hits.len() {
-        return;
-    }
-    let Some(lines) = &mut result.lines else {
-        return;
-    };
-    let mut cursor = first;
-    for (number, line) in text {
-        if number.is_multiple_of(1024) && cancelled() {
-            return;
-        }
-        while result.hits.get(cursor).is_some_and(|m| m.end.line < number) {
-            cursor += 1;
-        }
-        let next = result.hits.get(cursor);
-        let before =
-            cursor > first && result.hits[cursor - 1].end.line.saturating_add(context) >= number;
-        if !before && next.is_none() {
-            break;
-        }
-        if before || next.is_some_and(|m| m.start.line <= number.saturating_add(context)) {
-            let Some(remaining) = budget.checked_sub(line.len() + 24) else {
-                result.lines = None;
-                return;
-            };
-            if lines.len() >= MAX_LINES {
-                result.lines = None;
-                return;
-            }
-            *budget = remaining;
-            lines.push(SourceLine {
-                file: first,
-                number,
-                matched: next.is_some_and(|m| m.start.line <= number),
-                text: line.into(),
-            });
-        }
-    }
 }
 
 // Split the filter field without breaking brace groups such as *.{ts,tsx}.
@@ -589,12 +531,16 @@ pub fn find_all(
                     result.hits.append(&mut scanned.hits);
                     if let Some(options) = options {
                         let lines: Box<dyn Iterator<Item = (usize, &str)>> = match &scanned.source {
-                            Source::Whole(text) => Box::new(text.split('\n').enumerate()),
+                            Source::Whole(text) => {
+                                // A line break at the end starts no line.
+                                let text = text.strip_suffix('\n').unwrap_or(text);
+                                Box::new(text.split('\n').enumerate())
+                            }
                             Source::Lines(lines) => {
                                 Box::new(lines.iter().map(|(number, line)| (*number, &**line)))
                             }
                         };
-                        collect_lines(
+                        lines::collect(
                             &mut result,
                             first,
                             lines,
@@ -602,6 +548,9 @@ pub fn find_all(
                             &mut snapshot_budget,
                             &cancelled,
                         );
+                        if result.truncated {
+                            stop.store(true, Ordering::Relaxed);
+                        }
                     }
                 }
             }

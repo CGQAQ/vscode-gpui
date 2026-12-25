@@ -3,8 +3,8 @@ import { plain, resource } from './diff-documents.mjs';
 import { keyOf } from './texts.mjs';
 
 // Extensions have an editor for each text on the screen, not only for those
-// of the tabs: for the original of a comparison, the files in a list, a peek,
-// the output and the results in a Search Editor.
+// of the tabs: for the original of a comparison, the files in a list, a peek
+// and the output.
 const prefix = 'more:';
 
 const position = at => Number.isSafeInteger(at?.line) && Number.isSafeInteger(at?.character);
@@ -48,7 +48,7 @@ export function createMoreEditors({ find, quiet, compared, focus, moved, modifie
     if (!Array.isArray(list)) return;
     const next = new Map(), known = new Map(), changes = [];
     sides = new Map();
-    for (const { id, tabId, modified, uri: address, side, version, languageId, column, lineNumbers, selections, ranges, source } of list) {
+    for (const { id, tabId, modified, uri: address, side, version, languageId, lineNumbers, selections, ranges, source } of list) {
       const cursor = cursorOf(selections);
       if (typeof id !== 'string' || !id.startsWith(prefix) || !Number.isSafeInteger(version) || !cursor || !spans(ranges)) continue;
       if (modified !== undefined) {
@@ -61,8 +61,7 @@ export function createMoreEditors({ find, quiet, compared, focus, moved, modifie
       try { uri = resource(address, side); } catch { continue; }
       const body = text(id, version, sent.find(text => text.id === id));
       if (body) known.set(id, body);
-      const from = Number.isSafeInteger(column) ? column : undefined;
-      next.set(id, { id, uri, key: keyOf(uri), address, side, version, languageId, column: from, lineNumbers, cursor, ranges, text: body?.text });
+      next.set(id, { id, uri, key: keyOf(uri), address, side, version, languageId, lineNumbers, cursor, ranges, text: body?.text });
       changes.push({ id, cursor, ranges, source });
     }
     editors = next;
@@ -82,7 +81,7 @@ export function createMoreEditors({ find, quiet, compared, focus, moved, modifie
     length: id => plain(find(editors.get(id).key).text).length,
     /** Whether an editor shows this file. */
     shows: path => [...editors.values()].some(({ key }) => key === path),
-    places: () => [...editors.values()].map(({ id, column }) => [id, column]),
+    ids: () => [...editors.keys()],
     /** The one with the keyboard. */
     front: () => front,
     cursor: id => (editors.get(id) ?? sides.get(id))?.cursor,
