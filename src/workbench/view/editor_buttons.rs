@@ -34,7 +34,9 @@ impl Workbench {
     ) -> Option<Div> {
         // The window has a button of its own there for workspaces.
         let path = self.text_of(ix).and_then(|doc| doc.path.as_deref());
-        let has_own = path.is_some_and(projects::from_editor::is_workspace);
+        let has_own = path.is_some_and(|path| {
+            projects::from_editor::is_workspace(path) || self.offers_merge(path)
+        });
         let corner = [28. + aside, if has_own { 52. } else { 18. }];
         self.corner_tools(self.text_buttons(ix), corner, cx)
     }

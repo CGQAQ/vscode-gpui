@@ -68,6 +68,7 @@ fn is_on_at_first(key: &str) -> bool {
             | "decorations.enabled"
             | "enableStatusBarSync"
             | "enabled"
+            | "mergeEditor"
             | "openDiffOnClick"
             | "optimisticUpdate"
             | "pullTags"
@@ -122,6 +123,11 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "Open Diff on Click",
             "A click on a change compares it. Otherwise the click opens the file.",
         ),
+        everywhere(switch(
+            merge::offer::SETTING,
+            "Merge Editor",
+            "A click on a file with conflicts opens the merge editor. Otherwise it opens the file, with a button for the merge editor.",
+        )),
         switch(
             "showInlineOpenFileAction",
             "Show Inline Open File Action",
@@ -334,7 +340,7 @@ impl Workbench {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 89);
+    assert_eq!(rows.len(), 90);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

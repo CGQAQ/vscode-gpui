@@ -135,7 +135,7 @@ impl Workbench {
     }
 
     /// Lay the find widget over an editor while it shows.
-    pub(super) fn with_finder(
+    pub(in crate::workbench) fn with_finder(
         &self,
         editor: &Entity<EditorState>,
         room: (f32, f32),

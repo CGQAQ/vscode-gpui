@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.648.0
+
+The merge editor finds text in every version. `Ctrl+F` looks through the text with the cursor: the result, a side or the base.
+
+`Ctrl+Z` works through what you accepted, ignored, removed and typed in the right order, also while the cursor is in a side.
+
+You can drag the edges between the editors of a merge, and a double click makes them equal. The sizes stay for other merges and after a restart. Long lines that wrap stay beside each other in every layout, and the sides and the base have the colors of brackets.
+
+A merge comes back after a restart, with your result and the conflicts that you have handled. Merges work with files of up to 16 MiB and 300,000 lines.
+
+**Resolve in Merge Editor** is a button in the lower right corner of a file with conflicts. With `git.mergeEditor` off, a click in Source Control opens the file instead of the merge editor.
+
 ## 0.647.0
 
 You can drag selected text to another editor: to another group, to the other half of a split editor, into a cell of a notebook and out of it, and to an editor in a window of its own and back. Ctrl, or Option on macOS, leaves a copy behind.

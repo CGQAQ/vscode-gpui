@@ -1,4 +1,4 @@
-use super::{paint::Pane, *};
+use super::{paint::Pane, sizes::Axis, *};
 use crate::{
     theme,
     workbench::{icons, view::roles::Spoken},
@@ -223,7 +223,9 @@ impl MergeEditor {
                 },
                 state.clone(),
             )
-            .flex_shrink_0()
+            // The buttons keep their place in a narrow editor.
+            .min_w_0()
+            .truncate()
             .text_size(px(12.))
             .text_color(rgb(colors.dim))
             .when(!hint.is_empty(), |s| {
@@ -270,10 +272,13 @@ impl Workbench {
         let language = document::language(path);
         let size = self.metrics(Some(path), language).font;
         let last = merge.panes.last.get();
+        let editor = &merge.panes.editors[ix];
+        let own = (ix != RESULT).then_some(path);
         let pane = Pane {
-            key: merge.panes.editors[RESULT].entity_id().as_u64(),
+            key: merge.key(),
             ix,
-            editor: merge.panes.editors[ix].clone(),
+            editor: editor.clone(),
+            letters: self.look_of(editor, own, language, cx).1,
             sight: merge.panes.sight.clone(),
             active: merge.active(),
             against: (last < RESULT).then_some(last),
@@ -291,6 +296,12 @@ impl Workbench {
         let [under, over] = self.layers_of(merge, ix, cx);
         let language = document::language(path);
         let content = self.source_editor_content(editor, Some(path), language, None, true, cx);
+        let width = merge.width_of(ix, cx).unwrap_or(f32::MAX);
+        let content = self.with_finder(editor, (width, 0.), content, cx);
+        let content = col()
+            .size_full()
+            .key_context(finding::CONTEXT)
+            .child(content);
         div()
             .flex_1()
             .min_h_0()
@@ -304,7 +315,7 @@ impl Workbench {
     }
 
     fn merge_side(&self, merge: &MergeEditor, ix: usize, cx: &mut Context<Self>) -> Div {
-        let key = merge.panes.editors[RESULT].entity_id().as_u64();
+        let key = merge.key();
         let (all, title, compare) = match ix {
             0 => (
                 ALL_LEFT,
@@ -321,11 +332,7 @@ impl Workbench {
             .header(&merge.titles[ix], &merge.details[ix], cx)
             .child(tool(key, all, title, CHECK_ALL, cx))
             .child(tool(key, compare, "Compare With Base", COMPARE_ICON, cx));
-        col()
-            .flex_1()
-            .h_full()
-            .child(header)
-            .child(self.merge_pane(merge, ix, cx))
+        col().child(header).child(self.merge_pane(merge, ix, cx))
     }
 
     fn merge_base(&self, merge: &MergeEditor, cx: &mut Context<Self>) -> Div {
@@ -358,7 +365,7 @@ impl Workbench {
     /// The editors of a merge, with its result.
     fn merge_view(&self, merge: &MergeEditor, result: Div, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let key = merge.panes.editors[RESULT].entity_id().as_u64();
+        let key = merge.key();
         let layout = merge.layout;
         let side = |d: Div| d.border_l_1().border_color(rgb(colors.border));
         let below = |d: Div| d.border_t_1().border_color(rgb(colors.border));
@@ -378,7 +385,6 @@ impl Workbench {
                 .child(button(key, ACCEPT, title, true, cx).h(px(26.)).shadow_md())
         });
         let result = col()
-            .flex_1()
             .relative()
             .child(merge.result_header(key, path, cx))
             .child(result)
@@ -388,49 +394,62 @@ impl Workbench {
         for bar in merge.bars(key, cx) {
             area = area.child(bar);
         }
-        let mut editors = col().flex_1();
-        if top {
-            let part = if layout.columns { 0.4 } else { 38. / 138. };
-            let base = self.merge_base(merge, cx);
-            editors = editors.child(base.flex_shrink_0().h(relative(part)));
-        }
-        let mut sides = row().items_stretch().min_h_0();
-        sides = sides.child(self.merge_side(merge, 0, cx));
+        // The sides, with the result or the base between them.
+        let mut result = Some(result);
+        let mut columns = vec![self.merge_side(merge, 0, cx)];
         if layout.columns {
-            sides = sides.child(side(result).h_full());
-            sides = sides.child(side(self.merge_side(merge, 1, cx)));
-            sides = sides.flex_1();
-            editors = editors.child(if top { below(sides) } else { sides });
-        } else {
-            if layout.center() {
-                sides = sides.child(side(self.merge_base(merge, cx)).flex_1().h_full());
-            }
-            sides = sides.child(side(self.merge_side(merge, 1, cx)));
-            let part = if top { 38. / 138. } else { 0.38 };
-            sides = sides.flex_shrink_0().h(relative(part));
-            editors = editors.child(if top { below(sides) } else { sides });
-            editors = editors.child(below(result));
+            columns.extend(result.take());
+        } else if layout.center() {
+            columns.push(self.merge_base(merge, cx));
         }
+        columns.push(self.merge_side(merge, 1, cx));
+        let parts = merge.parts(Axis::Columns).into_iter().enumerate();
+        let columns = columns.into_iter().zip(parts).map(|(column, (ix, part))| {
+            let column = column.h_full().w(relative(part));
+            if ix > 0 { side(column) } else { column }
+        });
+        let sides = row()
+            .items_stretch()
+            .min_h_0()
+            .relative()
+            .children(columns.collect::<Vec<_>>())
+            .children(self.merge_edges(merge, Axis::Columns, cx));
+        let base = top.then(|| self.merge_base(merge, cx));
+        let rows = base.into_iter().chain([sides]).chain(result);
+        let parts = merge.parts(Axis::Rows).into_iter().enumerate();
+        let rows = rows.zip(parts).map(|(editors, (ix, part))| {
+            let editors = editors.w_full().h(relative(part));
+            if ix > 0 { below(editors) } else { editors }
+        });
+        let editors = col()
+            .flex_1()
+            .relative()
+            .children(rows.collect::<Vec<_>>())
+            .children(self.merge_edges(merge, Axis::Rows, cx));
         // All editors have their lines when this is reached.
         let scroll = merge.panes.scroll.clone();
         let (editors_now, last) = (merge.panes.editors.clone(), merge.panes.last.get());
+        let room = merge.panes.area.clone();
         let owner = cx.weak_entity();
         let settle = canvas(
-            move |_, w, cx| {
-                let more = scroll.borrow_mut().settle(cx);
+            move |bounds, w, cx| {
+                let next = scroll.borrow_mut().settle(last, cx);
+                // The sizes of the editors depend on this.
+                let more = next.draws || room.replace(bounds) != bounds;
                 let focused = |editor: &Entity<EditorState>| editor.focus_handle(cx).is_focused(w);
                 let focused = editors_now.iter().position(focused);
                 let focused = focused.filter(|&editor| editor != last);
                 if more || focused.is_some() {
                     // Nothing can ask for a frame while one is drawn.
                     w.defer(cx, move |_, cx| {
-                        let _ = owner.update(cx, |app, cx| app.merge_drawn(key, focused, cx));
+                        let _ = owner.update(cx, |app, cx| {
+                            app.merge_drawn(key, focused, next.wraps, cx);
+                        });
                     });
                 }
             },
             |_, _, _, _| {},
         );
-        area.child(editors)
-            .child(settle.absolute().size_0().into_any_element())
+        area.child(editors.child(settle.absolute().size_full().into_any_element()))
     }
 }

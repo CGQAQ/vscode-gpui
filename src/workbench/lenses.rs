@@ -282,6 +282,8 @@ impl Workbench {
             let other = selected.and_then(|ix| self.other_half(ix));
             let other = other.map(|(editor, ..)| editor.clone());
             let editors: Vec<_> = match tab {
+                // The texts of a merge have rows of their own.
+                Tab::Doc(doc) if self.merge_for(doc).is_some() => continue,
                 Tab::Doc(doc) => vec![doc.editor.clone()],
                 Tab::Linked(view) => vec![view.editor.clone()],
                 Tab::Virtual(doc) => vec![doc.editor.clone()],

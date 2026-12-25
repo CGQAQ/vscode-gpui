@@ -52,6 +52,7 @@ Turn on `git.terminalGitEditor` to get the same for `git commit` in a new termin
 | `git.untrackedChanges` | `mixed` | Shows untracked files with the others, in a group of their own (`separate`) or not at all (`hidden`). Commands for all changes include them only with `mixed`. |
 | `git.countBadge` | `all` | What counts for the number on the icon: `all`, only `tracked` files, or nothing with `off` |
 | `git.openDiffOnClick` | `true` | A click on a change compares it. Otherwise it opens the file. |
+| `git.mergeEditor` | `true` | A click on a file with conflicts opens the [merge editor](merging.md). Otherwise it opens the file. VS Code has this off at first. |
 | `git.showInlineOpenFileAction` | `true` | Shows the button that opens the file |
 | `git.alwaysShowStagedChangesResourceGroup` | `false` | Shows **Staged Changes** even if it is empty |
 | `git.closeDiffOnOperation` | `false` | Closes the comparison of a file when you stage, unstage, discard or commit it. A tab with several files closes when that is done with all of them. |

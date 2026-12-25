@@ -424,7 +424,7 @@ impl Workbench {
     ) {
         if change.conflict {
             // Pictures can't be merged line by line.
-            if self.compares_images(&change.path) {
+            if self.compares_images(&change.path) || !self.git_setting_on(merge::offer::SETTING) {
                 return self.open_change(&change, w, cx);
             }
             return self.open_merge(change, w, cx);

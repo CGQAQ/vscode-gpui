@@ -292,6 +292,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = merge_editor_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MERGE_SIDES_PROBE").is_some() {
+        let launch = merge_sides_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_GIT_PARTIAL_PROBE").is_some() {
         let launch = git_partial_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -2550,6 +2554,8 @@ mod menu_key_probe;
 mod menu_table_probe;
 #[path = "smoke/merge_editor.rs"]
 mod merge_editor_probe;
+#[path = "smoke/merge_sides.rs"]
+mod merge_sides_probe;
 #[path = "smoke/more_editors.rs"]
 mod more_editors_probe;
 #[path = "smoke/own_folds.rs"]
@@ -3383,6 +3389,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_MERGE_EDITOR_PROBE").is_some() {
         merge_editor_probe::exercise(&view, &root, &file, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MERGE_SIDES_PROBE").is_some() {
+        merge_sides_probe::exercise(&view, &root, &file, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_GIT_RENAME_PROBE").is_some() {

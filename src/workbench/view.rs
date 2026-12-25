@@ -1811,7 +1811,8 @@ impl Workbench {
                 let text = self
                     .text_area(editor, doc, linked, text, cx)
                     .pl(px(10.))
-                    .when(!linked, |el| el.children(self.workspace_button(doc, cx)));
+                    .when(!linked, |el| el.children(self.workspace_button(doc, cx)))
+                    .children(self.merge_button(doc, cx));
                 let path = doc.path.as_deref();
                 let room = width;
                 let width = self.half_width(ix, room);
@@ -1821,11 +1822,9 @@ impl Workbench {
                     self.minimap_room(path, doc.language(), Some(doc), width)
                 };
                 // The result of a merge can be one of three columns.
-                let width = if merge.is_some_and(|merge| merge.columns()) {
-                    width / 3.
-                } else {
-                    width
-                };
+                let width = merge
+                    .and_then(|merge| merge.result_width(cx))
+                    .unwrap_or(width);
                 let text = text.children(self.floating_tools(ix, aside, cx));
                 let text = self.with_finder(editor, (width, aside), text, cx);
                 if let Some((doc, page)) = page {
@@ -2677,6 +2676,8 @@ impl Render for Workbench {
         self.tell_chosen_cell();
         self.sync_right_sides(window, cx);
         self.sync_finders(cx);
+        self.sync_merges(cx);
+        self.read_kept_merges(window, cx);
         self.sync_highlight_peers(cx);
         self.sync_brackets(window, cx);
         self.sync_large_files(window, cx);
@@ -2957,6 +2958,7 @@ impl Workbench {
                         Resize::Minimap(drag) => minimap::drag(this, drag, e.position.y, cx),
                         Resize::Halves(tab) => this.drag_halves(tab, e.position),
                         Resize::Sides(drag) => this.drag_comparison(drag, e.position.x),
+                        Resize::Merge(drag) => this.drag_merge(drag, e.position),
                         Resize::Contents(drag) => this.drag_contents(drag, e.position.x, cx),
                         Resize::Center(mut drag) => {
                             this.centered.state = drag.update(
@@ -3039,6 +3041,7 @@ impl Workbench {
                 cx.listener(|this, _, _, cx| match this.resizing.take() {
                     Some(Resize::Peek(_)) => this.keep_peek_layout(cx),
                     Some(Resize::Contents(_)) => this.keep_contents_width(false, cx),
+                    Some(Resize::Merge(_)) => this.keep_merge_sizes(cx),
                     Some(_) => cx.notify(),
                     None => {}
                 }),

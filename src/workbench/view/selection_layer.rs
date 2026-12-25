@@ -24,7 +24,7 @@ const RADIUS: f32 = 3.;
 
 /// A part of one row on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Piece {
+pub(in crate::workbench) struct Piece {
     left: Pixels,
     right: Pixels,
     top: Pixels,
@@ -36,7 +36,7 @@ impl Piece {
         self.bottom == below.top && self.left < below.right && below.left < self.right
     }
 
-    pub(super) fn bounds(&self) -> Bounds<Pixels> {
+    pub(in crate::workbench) fn bounds(&self) -> Bounds<Pixels> {
         Bounds::from_corners(point(self.left, self.top), point(self.right, self.bottom))
     }
 }
@@ -111,7 +111,7 @@ fn shape(points: &[Point<Pixels>]) -> Option<gpui::Path> {
 }
 
 /// The rows that are on the screen, with the text they start and end with.
-pub(super) struct Rows<'a> {
+pub(in crate::workbench) struct Rows<'a> {
     editor: &'a EditorState,
     rows: Vec<(Range<usize>, bool)>,
     letters: &'a Letters,
@@ -119,7 +119,11 @@ pub(super) struct Rows<'a> {
 }
 
 impl<'a> Rows<'a> {
-    pub(super) fn new(editor: &'a EditorState, letters: &'a Letters, w: &Window) -> Self {
+    pub(in crate::workbench) fn new(
+        editor: &'a EditorState,
+        letters: &'a Letters,
+        w: &Window,
+    ) -> Self {
         let map = editor.display_map();
         let text = editor.text();
         let mut rows = Vec::new();
@@ -205,7 +209,12 @@ impl<'a> Rows<'a> {
 
     /// The parts of the rows that a range covers. A line break inside it can
     /// look like a space.
-    pub(super) fn pieces(&self, range: &Range<usize>, with_breaks: bool, w: &Window) -> Vec<Piece> {
+    pub(in crate::workbench) fn pieces(
+        &self,
+        range: &Range<usize>,
+        with_breaks: bool,
+        w: &Window,
+    ) -> Vec<Piece> {
         let first = self.rows.partition_point(|(row, _)| row.end < range.start);
         let place = |at: usize| self.editor.range_to_bounds(&(at..at));
         self.rows[first..]

@@ -117,8 +117,9 @@ pub(super) fn replace_box(
 
 /// Where those keys apply. The inputs are the deepest context, so that the
 /// keys of the component do not come first.
-pub(crate) const CONTEXTS: [&str; 3] = [
+pub(crate) const CONTEXTS: [&str; 4] = [
     "CodeTextEditor > Input",
+    "MergeSide > Input",
     "EditorWindow > Input",
     "EditorFind > Input",
 ];

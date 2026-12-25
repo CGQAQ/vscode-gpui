@@ -53,6 +53,9 @@ struct Entry {
     /// A comparison, around the text of this entry if there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     compared: Option<diff::kept::Kept>,
+    /// The text is the result of a merge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    merge: Option<source_control::merge::kept::Kept>,
     /// A page of the browser. It loads when somebody sees it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     browser: Option<browsers::Saved>,
@@ -115,7 +118,7 @@ impl Editors {
     /// What has unsaved changes, in one group.
     fn unsaved(self) -> Self {
         let entries = self.panes.into_iter().flatten();
-        let mut pane: Vec<_> = entries.filter(|entry| entry.draft.is_some()).collect();
+        let mut pane: Vec<_> = entries.filter(Entry::is_unsaved).collect();
         for (ix, entry) in pane.iter_mut().enumerate() {
             entry.selected = ix == 0;
             entry.pinned = false;
@@ -358,13 +361,9 @@ pub(super) fn windows_with_drafts(known: &[String]) -> Result<Vec<String>> {
         let Ok((store, snapshot)) = Store::open(&path) else {
             continue;
         };
-        let drafts = snapshot.is_some_and(|snapshot| {
-            snapshot
-                .panes
-                .iter()
-                .flatten()
-                .any(|entry| entry.draft.is_some())
-        }) || !store.custom_drafts().is_ok_and(|drafts| drafts.is_empty())
+        let drafts = snapshot
+            .is_some_and(|snapshot| snapshot.panes.iter().flatten().any(Entry::is_unsaved))
+            || !store.custom_drafts().is_ok_and(|drafts| drafts.is_empty())
             || store.has_notebooks();
         if drafts {
             found.push(id);
@@ -477,11 +476,10 @@ impl Store {
         let snapshot: Option<Snapshot> =
             (fs::read(&self.path).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok());
         let entries = snapshot.iter().flat_map(|all| all.panes.iter().flatten());
-        let drafts =
-            (entries.filter(|entry| entry.draft.is_some())).map(|entry| match &entry.path {
-                Some(path) => (path.display().to_string(), "files"),
-                None => ("Untitled".to_owned(), "untitled"),
-            });
+        let drafts = (entries.filter(|entry| entry.is_unsaved())).map(|entry| match &entry.path {
+            Some(path) => (path.display().to_string(), "files"),
+            None => ("Untitled".to_owned(), "untitled"),
+        });
         let custom = self.custom_drafts().unwrap_or_default();
         let custom = custom
             .iter()
@@ -588,6 +586,11 @@ impl Store {
 }
 
 impl Entry {
+    /// Whether the entry has text that is nowhere else.
+    fn is_unsaved(&self) -> bool {
+        self.draft.is_some() && self.merge.as_ref().is_none_or(|merge| merge.changed)
+    }
+
     fn contents(&self) -> Result<(document::FileContents, bool)> {
         let disk = self
             .path
@@ -816,6 +819,8 @@ impl Workbench {
                         slots[ix] = Some(next);
                         next += 1;
                         let (detached, part) = self.detached_placement(ix).unzip();
+                        let merge = self.kept_merge(doc);
+                        let has_draft = doc.dirty() || merge.is_some();
                         Some(Entry {
                             search: false,
                             image: None,
@@ -824,6 +829,7 @@ impl Workbench {
                             media: None,
                             changes: None,
                             compared,
+                            merge: merge.filter(|_| linked.is_none()),
                             browser: None,
                             terminal: None,
                             path: doc.path.clone(),
@@ -836,7 +842,7 @@ impl Workbench {
                                 .filter(|e| *e != document::Encoding::Utf8),
                             saved_crlf: (linked.is_none() && !doc.saved.text.contains('\n'))
                                 .then_some(doc.saved.crlf),
-                            draft: (linked.is_none() && !discard && doc.dirty()).then(|| Draft {
+                            draft: (linked.is_none() && !discard && has_draft).then(|| Draft {
                                 crlf: Some(doc.crlf),
                                 original: doc.saved.original.clone(),
                                 encoding: doc.saved.encoding,
@@ -1225,9 +1231,12 @@ impl Workbench {
                     let Some((ix, conflict)) = self.restore_document(&entry, w, cx) else {
                         continue;
                     };
-                    recovered += usize::from(entry.draft.is_some());
+                    recovered += usize::from(entry.is_unsaved());
                     conflicts += usize::from(conflict);
                     models.insert((group, slot), ix);
+                    if let Some(kept) = entry.merge.clone() {
+                        self.await_merge(ix, kept);
+                    }
                     (ix, ix)
                 };
                 if let Some(half) = &entry.half {
@@ -2089,6 +2098,7 @@ mod tests {
             media: None,
             changes: None,
             compared: None,
+            merge: None,
             half: None,
             terminal: None,
         }

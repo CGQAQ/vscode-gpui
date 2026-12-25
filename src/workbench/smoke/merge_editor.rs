@@ -51,10 +51,14 @@ fn texts() -> [String; 3] {
 }
 
 pub(super) fn launch(root: &Path, file: &Path) -> Launch {
+    launch_with(root, file, &texts())
+}
+
+/// A merge of these versions stops with conflicts.
+pub(super) fn launch_with(root: &Path, file: &Path, texts: &[String; 3]) -> Launch {
     run(root, &["init", "--template=", "-b", "main"]);
     run(root, &["config", "core.autocrlf", "false"]);
-    let texts = texts();
-    for (side, text) in ["base", "other", "main"].into_iter().zip(&texts) {
+    for (side, text) in ["base", "other", "main"].into_iter().zip(texts) {
         match side {
             "other" => drop(run(root, &["checkout", "-b", "other"])),
             "main" => drop(run(root, &["checkout", "main"])),
@@ -111,12 +115,18 @@ pub(super) fn answer(n: usize, text: &str, detail: &str, buttons: &[PromptButton
     answer
 }
 
-fn front(app: &Workbench) -> &merge::MergeEditor {
+pub(super) fn front(app: &Workbench) -> &merge::MergeEditor {
     app.active_merge().unwrap()
 }
 
 /// The same lines are at the same height in these editors.
 fn assert_level(app: &Workbench, editors: &[usize], cx: &App) {
+    let seen = count_level(app, editors, cx);
+    assert!(seen > 5, "{seen}");
+}
+
+/// How many lines are in sight in all of these editors, at the same height.
+pub(super) fn count_level(app: &Workbench, editors: &[usize], cx: &App) -> usize {
     let merge = front(app);
     let mut seen = 0;
     let texts = editors.iter().map(|&ix| merge.editor(ix).read(cx).value());
@@ -143,7 +153,7 @@ fn assert_level(app: &Workbench, editors: &[usize], cx: &App) {
             );
         }
     }
-    assert!(seen > 5, "{seen}");
+    seen
 }
 
 pub(super) async fn exercise(

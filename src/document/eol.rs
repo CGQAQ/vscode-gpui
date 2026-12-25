@@ -17,6 +17,8 @@ enum Edit {
     Toggle,
     /// The file itself was created or renamed.
     File,
+    /// Something that belongs to the text but isn't in it, with its number.
+    Beside(u64),
     Text {
         destination: u64,
         toggle: bool,
@@ -100,6 +102,25 @@ impl EolHistory {
         self.record(Edit::File);
     }
 
+    pub fn mark_beside(&mut self, number: u64) {
+        self.cancel();
+        self.prepared = None;
+        self.linked = 0;
+        self.record(Edit::Beside(number));
+    }
+
+    /// If such a step is next, it is done with that.
+    pub fn take_beside(&mut self, undo: bool) -> Option<u64> {
+        let (from, to) = self.stacks(undo);
+        let &Edit::Beside(number) = &from.back()?.edit else {
+            return None;
+        };
+        push(to, from.pop_back()?);
+        self.cancel();
+        self.open = false;
+        Some(number)
+    }
+
     pub fn has_file_step(&self, link: u64) -> bool {
         let mut steps = self.undo.iter().chain(&self.redo);
         steps.any(|step| step.link == link && matches!(step.edit, Edit::File))
@@ -131,7 +152,7 @@ impl EolHistory {
             return None;
         }
         Some(match current.edit {
-            Edit::Toggle | Edit::File => None,
+            Edit::Toggle | Edit::File | Edit::Beside(_) => None,
             Edit::Text { destination, .. } => Some(destination),
         })
     }
@@ -325,6 +346,30 @@ mod tests {
         // Nobody else can take it back any more.
         assert!(history.drop_file_steps(true) && !history.drop_file_steps(true));
         assert!(!history.has_link(3));
+    }
+
+    #[test]
+    fn steps_beside_a_text_keep_their_order() {
+        let mut history = EolHistory::default();
+        history.text_changed("", "a", false);
+        history.mark_beside(4);
+        history.mark_beside(5);
+        history.text_changed("a", "ab", false);
+        assert_eq!(history.take_beside(true), None);
+        assert!(!history.replay(true));
+        history.text_changed("ab", "a", false);
+        assert_eq!(history.take_beside(true), Some(5));
+        assert_eq!(history.take_beside(true), Some(4));
+        assert_eq!(history.take_beside(true), None);
+        // The editor still knows an earlier step.
+        assert!(!history.replay(true));
+        history.text_changed("a", "", false);
+        assert!(!history.replay(false));
+        history.text_changed("", "a", false);
+        assert_eq!(history.take_beside(false), Some(4));
+        history.mark_beside(6);
+        assert_eq!(history.take_beside(false), None);
+        assert_eq!(history.take_beside(true), Some(6));
     }
 
     #[test]

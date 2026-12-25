@@ -232,7 +232,7 @@ pub(super) fn align(diffs: [&[Hunk]; 2]) -> Vec<Group> {
 }
 
 /// Which places are done. Undoing a step brings this back too.
-type Handled = Vec<[bool; 2]>;
+pub(super) type Handled = Vec<[bool; 2]>;
 
 #[derive(Clone)]
 pub(in crate::workbench) struct Model {
@@ -582,6 +582,14 @@ impl Model {
     pub fn mark(&mut self, ix: usize, handled: [bool; 2]) {
         self.handled[ix] = handled;
         self.keep();
+    }
+
+    /// What was handled in an earlier session.
+    pub fn recall(&mut self, handled: &Handled) {
+        if handled.len() == self.handled.len() {
+            self.handled.clone_from(handled);
+            self.keep();
+        }
     }
 
     /// How many places still need a decision.

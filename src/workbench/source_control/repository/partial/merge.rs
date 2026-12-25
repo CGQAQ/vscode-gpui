@@ -14,7 +14,7 @@ pub(in crate::workbench) mod markers;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::workbench) enum Side {
     Current,
     Incoming,
@@ -98,12 +98,16 @@ fn unmerged(change: &Change) -> Result<([Option<Blob>; 3], usize)> {
     Ok((stages, size))
 }
 
-fn check_text(text: &str) -> Result<()> {
+/// Every text of a merge can have this many bytes, and so many lines.
+pub(in crate::workbench) const MOST: usize = LIMIT;
+const LINES: usize = 300_000;
+
+pub(in crate::workbench) fn check_text(text: &str) -> Result<()> {
     ensure!(
-        text.len() <= 4 * 1024 * 1024
+        text.len() <= MOST
             && !text.contains('\0')
-            && text.split_inclusive('\n').take(100_001).count() <= 100_000,
-        "Merge review requires UTF-8 text up to 4 MiB and 100,000 lines."
+            && text.split_inclusive('\n').nth(LINES).is_none(),
+        "A merge needs UTF-8 text up to 16 MiB and 300,000 lines."
     );
     Ok(())
 }

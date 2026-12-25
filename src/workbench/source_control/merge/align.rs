@@ -1,7 +1,10 @@
 //! Rows without text that keep the editors of a merge next to each other, and
 //! which line of one text belongs to one of another. Lines count from one
 //! here, because a row can also stand before the first line.
-use super::model::{Block, Group, Model, SIDES, align};
+use super::{
+    heights::Heights,
+    model::{Block, Group, Model, SIDES, align},
+};
 use crate::workbench::diff::{Hunk, Mark, Spot};
 use std::{collections::BTreeMap, ops::Range};
 
@@ -9,7 +12,7 @@ pub(super) const RESULT: usize = 2;
 pub(super) const BASE: usize = 3;
 
 /// Which editors scroll as one, and where there are rows for commands.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(super) struct Rules {
     pub result: bool,
     pub base: bool,
@@ -17,13 +20,35 @@ pub(super) struct Rules {
     pub all: bool,
 }
 
-/// Rows after a line, or before the first one. Those for commands come first.
+impl Rules {
+    /// Whether two editors have the same height for the same lines.
+    pub fn joins(self, a: usize, b: usize) -> bool {
+        let own = |editor| match editor {
+            RESULT => self.result,
+            BASE => self.base,
+            _ => true,
+        };
+        a == b || own(a) && own(b)
+    }
+}
+
+/// Rows after a line, or before the first one, in this order.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(super) struct Gap {
+    /// Below the find box, before the first line.
+    pub room: usize,
+    /// Where the last line takes more rows in another editor.
+    pub above: usize,
     /// For the commands of the next line.
     pub commands: usize,
     /// Where another editor has more lines.
     pub fill: usize,
+}
+
+impl Gap {
+    pub fn rows(self) -> usize {
+        self.room + self.above + self.commands + self.fill
+    }
 }
 
 /// The gaps of the left side, the right side, the result and the base.
@@ -127,27 +152,36 @@ pub(super) fn shown(model: &Model, ix: usize, all: bool) -> bool {
     all || model.blocks[ix].conflicting() || !model.done(ix)
 }
 
-pub(super) fn gaps(model: &Model, rules: Rules, has_commands: impl Fn(usize) -> bool) -> Gaps {
+pub(super) fn gaps(
+    model: &Model,
+    rules: Rules,
+    heights: &Heights,
+    has_commands: impl Fn(usize) -> bool,
+) -> Gaps {
     let mut gaps = Gaps::default();
     // Rows that every editor has more so far.
     let mut added = [0; 4];
     let mut moved = [0isize; 3];
     let mut found = model.found.iter().peekable();
     let place = |line: usize, by: isize| line.saturating_add_signed(by);
-    let mut line_up = |rows: [Option<usize>; 4], gaps: &mut Gaps| {
-        let used = [true, true, rules.result, rules.base];
-        let on = |ix: usize| rows[ix].filter(|_| used[ix]);
-        let most = (0..4).filter_map(|ix| Some(on(ix)? + added[ix])).max();
+    let mut line_up = |rows: [Option<usize>; 4], gaps: &mut Gaps, wraps: bool| {
+        let on = |ix: usize| Some(rows[ix].filter(|_| rules.joins(0, ix))?.saturating_sub(1));
+        let top = |ix: usize| Some(heights.before(ix, on(ix)?) + added[ix]);
+        let tops: [_; 4] = std::array::from_fn(top);
+        let most = tops.into_iter().flatten().max();
         for ix in 0..4 {
-            if let (Some(line), Some(most)) = (on(ix), most) {
-                let fill = most - line - added[ix];
-                if fill > 0 {
-                    gaps[ix].entry(line - 1).or_default().fill += fill;
-                    added[ix] += fill;
-                }
+            if let (Some(line), Some(top), Some(most)) = (on(ix), tops[ix], most)
+                && most > top
+            {
+                let gap = gaps[ix].entry(line).or_default();
+                let fill = if wraps { &mut gap.above } else { &mut gap.fill };
+                *fill += most - top;
+                added[ix] += most - top;
             }
         }
     };
+    // Lines that no editor has changed can still wrap in different ways.
+    let mut done = 0;
     // Changes of the result where neither side has one.
     let alone = |hunk: &Hunk, moved: [isize; 3]| {
         let end = hunk.old.end + 1;
@@ -159,11 +193,23 @@ pub(super) fn gaps(model: &Model, rules: Rules, has_commands: impl Fn(usize) -> 
         ]
     };
     let delta = |hunk: &Hunk| hunk.new.end as isize - hunk.old.end as isize;
+    macro_rules! level {
+        ($to:expr) => {
+            for lines in heights.uneven(done..$to, moved, rules) {
+                line_up(lines.map(|line| Some(line + 2)), &mut gaps, true);
+            }
+        };
+    }
     for (ix, block) in model.blocks.iter().enumerate() {
         while let Some(hunk) = found.next_if(|hunk| hunk.old.end < block.base.start) {
+            level!(hunk.old.start);
+            done = hunk.old.end;
             moved[RESULT] = delta(hunk);
-            line_up(alone(hunk, moved), &mut gaps);
+            line_up(alone(hunk, moved), &mut gaps, false);
         }
+        let next = found.peek().map(|hunk| hunk.old.start);
+        level!(next.map_or(block.base.start, |line| line.min(block.base.start)));
+        done = block.base.end;
         if shown(model, ix, rules.all) {
             let mut commands = |editor: usize, line: usize| {
                 gaps[editor].entry(line).or_default().commands = 1;
@@ -178,6 +224,7 @@ pub(super) fn gaps(model: &Model, rules: Rules, has_commands: impl Fn(usize) -> 
             commands(RESULT, model.result_range(ix).start);
         }
         while let Some(hunk) = found.next_if(|hunk| hunk.old.start <= block.base.end) {
+            done = done.max(hunk.old.end);
             moved[RESULT] = delta(hunk);
         }
         let rows = rows(block);
@@ -187,15 +234,19 @@ pub(super) fn gaps(model: &Model, rules: Rules, has_commands: impl Fn(usize) -> 
                 continue;
             }
             let result = (i + 1 == count).then(|| place(block.base.end + 1, moved[RESULT]));
-            line_up([left, right, result, base], &mut gaps);
+            line_up([left, right, result, base], &mut gaps, false);
         }
         for side in SIDES {
             moved[side] = block.sides[side].end as isize - block.base.end as isize;
         }
     }
     for hunk in found {
-        line_up(alone(hunk, moved), &mut gaps);
+        level!(hunk.old.start);
+        done = hunk.old.end;
+        moved[RESULT] = delta(hunk);
+        line_up(alone(hunk, moved), &mut gaps, false);
     }
+    level!(model.base.len());
     gaps
 }
 
@@ -245,31 +296,76 @@ mod tests {
         Model::new(base.into(), [left.into(), right.into()])
     }
 
-    /// The lines of an editor as they are on the screen.
+    /// The lines of an editor as they are on the screen. Long ones wrap.
     fn screen(text: &str, gaps: &BTreeMap<usize, Gap>) -> Vec<String> {
         let mut out = Vec::new();
         let gap = |line: usize, out: &mut Vec<String>| {
             let gap = gaps.get(&line).copied().unwrap_or_default();
+            out.extend(vec!["=".to_owned(); gap.above]);
             out.extend(vec!["*".to_owned(); gap.commands]);
             out.extend(vec!["-".to_owned(); gap.fill]);
         };
         gap(0, &mut out);
         for (ix, line) in text.split('\n').enumerate() {
             out.push(line.to_owned());
+            out.extend(vec!["~".to_owned(); height(line) - 1]);
             gap(ix + 1, &mut out);
         }
         out
     }
 
+    fn height(line: &str) -> usize {
+        line.len().div_ceil(10).max(1)
+    }
+
     fn screens(model: &Model, rules: Rules) -> [Vec<String>; 4] {
-        let gaps = gaps(model, rules, |_| true);
         let texts = [
             &model.inputs[0],
             &model.inputs[1],
             &model.result,
             &model.base,
         ];
+        let heights = texts.map(|text| text.raw().split('\n').map(height).collect::<Vec<_>>());
+        let heights = Heights::new(heights.each_ref().map(|rows| Some(rows.as_slice())));
+        let gaps = gaps(model, rules, &heights, |_| true);
         std::array::from_fn(|ix| screen(texts[ix].raw(), &gaps[ix]))
+    }
+
+    #[test]
+    fn lines_that_wrap_stay_beside_each_other() {
+        let model = model(
+            "a\nlong words here\nb\nc\nd\n",
+            "a\nlong words here\nB\nc\nd\n",
+            "a\nlong words here\nmany more words\nc\nd\n",
+        );
+        let [left, right, ..] = screens(&model, RULES);
+        let long = "long words here";
+        assert_eq!(left, ["a", long, "~", "*", "B", "-", "c", "d", ""]);
+        let more = "many more words";
+        assert_eq!(right, ["a", long, "~", "*", more, "~", "c", "d", ""]);
+    }
+
+    #[test]
+    fn unchanged_lines_can_wrap_in_one_editor_only() {
+        let model = model("a\nb\nc\nd\ne\n", "a\nB\nc\nd\ne\n", "a\nX\nc\nd\ne\n");
+        let rows: [Option<&[usize]>; 4] = [Some(&[1, 1, 1, 3, 1]), None, Some(&[2; 5]), None];
+        let of = |rules| gaps(&model, rules, &Heights::new(rows), |_| true);
+        let above = |gaps: &Gaps, editor: usize| -> Vec<_> {
+            let gaps = gaps[editor].iter().filter(|(_, gap)| gap.above > 0);
+            gaps.map(|(line, gap)| (*line, gap.above)).collect()
+        };
+        let own = of(RULES);
+        assert_eq!(above(&own, 0), []);
+        assert_eq!(above(&own, 1), [(4, 2)]);
+        assert_eq!(above(&own, RESULT), []);
+        let rules = Rules {
+            result: true,
+            ..RULES
+        };
+        let all = of(rules);
+        assert_eq!(above(&all, 0), [(1, 1), (3, 1), (5, 1)]);
+        assert_eq!(above(&all, 1), [(1, 1), (3, 1), (4, 2), (5, 1)]);
+        assert_eq!(above(&all, RESULT), [(4, 1)]);
     }
 
     #[test]

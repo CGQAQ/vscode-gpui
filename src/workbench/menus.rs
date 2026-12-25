@@ -1299,7 +1299,8 @@ impl Workbench {
             self.run_commands(arg.as_ref().unwrap_or(&Value::Null), window, cx);
             return true;
         }
-        let finds = finder::handles(id) && self.find_field(window, cx).is_some();
+        let finds = finder::handles(id)
+            && (self.find_field(window, cx).is_some() || self.in_merge_side(window, cx));
         if (kind == 0 || finds)
             && self.editor_command(id, arg.as_ref().unwrap_or(&Value::Null), false, window, cx)
         {

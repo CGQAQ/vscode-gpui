@@ -6943,6 +6943,8 @@ enum Resize {
     Halves(u64),
     /// Between the sides of a comparison.
     Sides(diff::sash::Drag),
+    /// Between the editors of a merge.
+    Merge(source_control::merge::sizes::Drag),
     /// Between the changes of several files and their list.
     Contents(diff::many::contents::Drag),
     DebugToolbar {
@@ -7213,6 +7215,7 @@ pub struct Workbench {
     changes: source_control::changes::Changes,
     git_diff: Option<Task<()>>,
     git_merges: BTreeMap<u64, source_control::merge::MergeEditor>,
+    waiting_merges: BTreeMap<u64, source_control::merge::kept::Waiting>,
     debug: debug::Debugger,
     repl: repl::Repl,
     comments: comment_threads::State,
@@ -7531,6 +7534,7 @@ impl Workbench {
             changes: source_control::changes::Changes::new(cx),
             git_diff: None,
             git_merges: BTreeMap::new(),
+            waiting_merges: BTreeMap::new(),
             debug: debug::Debugger::new(cx),
             repl: repl::Repl::new(window, cx),
             comments: comment_threads::State::new(window, cx),

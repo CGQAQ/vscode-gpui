@@ -53,6 +53,8 @@ test('settings of the Source Control view have the defaults of VS Code', async t
 test('settings of Git have the defaults of its extension', async t => {
   const expected = {
     untrackedChanges: 'mixed', countBadge: 'all', openDiffOnClick: true, showInlineOpenFileAction: true,
+    // Here the merge editor is on at first, and the extension leaves it off.
+    mergeEditor: true,
     alwaysShowStagedChangesResourceGroup: false, showCommitInput: true, closeDiffOnOperation: false,
     enableSmartCommit: false, smartCommitChanges: 'all', suggestSmartCommit: true, promptToSaveFilesBeforeCommit: 'always',
     postCommitCommand: 'none', rememberPostCommitCommand: false, confirmSync: true, enableCommitSigning: false,

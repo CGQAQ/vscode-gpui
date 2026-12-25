@@ -2,9 +2,55 @@
 use super::*;
 use gpui::{App, Pixels, Point, point, px};
 
+impl Workbench {
+    /// What a click on **Ignore** does.
+    pub(in crate::workbench) fn ignore_in_front(
+        &mut self,
+        ix: usize,
+        side: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(merge) = self.active_merge() else {
+            return;
+        };
+        let (key, model) = (merge.key(), Rc::downgrade(&merge.panes.sight.model));
+        self.run_merge_action(key, &model, ix, Act::Ignore(side), w, cx);
+    }
+}
+
 impl MergeEditor {
     pub(in crate::workbench) fn editor(&self, ix: usize) -> &Entity<EditorState> {
         &self.panes.editors[ix]
+    }
+
+    pub(in crate::workbench) fn handled(&self, ix: usize) -> [bool; 2] {
+        self.model().handled[ix]
+    }
+
+    /// How large a part of the window is, along the columns or the rows.
+    pub(in crate::workbench) fn part(&self, rows: bool, ix: usize) -> f32 {
+        let (axis, size) = self.axis(rows);
+        self.parts(axis)[ix] * size
+    }
+
+    fn axis(&self, rows: bool) -> (sizes::Axis, f32) {
+        let size = self.panes.area.get().size;
+        match rows {
+            true => (sizes::Axis::Rows, f32::from(size.height)),
+            false => (sizes::Axis::Columns, f32::from(size.width)),
+        }
+    }
+
+    /// Where the mouse gets hold of an edge between two editors.
+    pub(in crate::workbench) fn edge_at(&self, rows: bool, ix: usize) -> Point<Pixels> {
+        let (axis, size) = self.axis(rows);
+        let along = self.parts(axis)[..=ix].iter().sum::<f32>() * size;
+        let area = self.panes.area.get().origin;
+        area + match rows {
+            true => point(px(60.), px(along)),
+            false => point(px(along), px(60.)),
+        }
     }
 
     /// Which algorithm has found the changes.

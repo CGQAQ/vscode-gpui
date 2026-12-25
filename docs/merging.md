@@ -1,6 +1,6 @@
 # Resolve conflicts in the merge editor
 
-The merge editor shows the two versions of a file next to each other and the result below them. It opens for a conflicted text file in Source Control, with **Git: Open Merge Editor**, and for `code-gpui --merge`. A file with conflict markers also has [actions of its own](built-in-extensions.md#conflicts-in-a-file).
+The merge editor shows the two versions of a file next to each other and the result below them. It opens for a conflicted text file in Source Control, with **Git: Open Merge Editor**, and for `code-gpui --merge`. If you open the file itself, **Resolve in Merge Editor** in its lower right corner opens the merge editor. A file with conflict markers also has [actions of its own](built-in-extensions.md#conflicts-in-a-file).
 
 Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**.
 
@@ -23,7 +23,7 @@ The row above a conflict has what you can do there:
 - **Ignore** says that you don't need this side. When you have accepted or ignored both sides, the conflict is handled.
 - **Remove Incoming** and **Remove Current** above the result take a side out again.
 
-You can also type in the result. The row then says **Manual Resolution**, and **Reset to base** brings back the lines of the base. **Undo** takes back what you accepted, removed and typed.
+You can also type in the result. The row then says **Manual Resolution**, and **Reset to base** brings back the lines of the base. **Undo** takes back what you accepted, removed, ignored and typed, also while the cursor is in one of the sides.
 
 **F7** and **Shift+F7**, or the arrows in the header of the result, go to the next and the previous conflict that is not handled. These commands work with the conflict at the cursor:
 
@@ -38,6 +38,8 @@ These are for the whole file:
 
 **Ctrl+Shift+T** goes from one side to the other.
 
+**Ctrl+F** looks through the text with the cursor: the result, a side or the base. Only the result can be changed, so there is no Replace in the others.
+
 ## Choose a layout
 
 The **…** menu of the editor has these choices. New merges start with your last ones.
@@ -45,6 +47,10 @@ The **…** menu of the editor has these choices. New merges start with your las
 - **Mixed Layout** has the result below both sides. **Column Layout** has it between them, with the same lines at the same height in all three.
 - **Show Base Top** adds the base above both sides, and **Show Base Center** adds it between them. In columns, **Show Base** adds it at the top. While the cursor is in one side, the base marks what that side changed.
 - **Show Non-Conflicting Changes** also marks changes that only one side made. You can take them out of the result like the others.
+
+Drag the edges between the editors to give one of them more room. A double click on an edge makes the editors beside it equal. The sizes stay for other merges and after a restart, until you choose another layout.
+
+**View: Toggle Word Wrap** wraps long lines in all editors. The lines stay beside each other.
 
 **Compare With Base** in the header of a side opens a [comparison](comparisons.md) of the base and that side.
 
@@ -64,10 +70,13 @@ If you close a merge that you have changed, you can save it first. **Save** or *
 
 If you have changed nothing but conflicts are left, you are asked before the merge closes. **Close and Don't Ask Again** turns this question off for your profile. **Merge Editor: Reset Choice for 'Close with Conflicts'** turns it on again.
 
+If you close the window or the app, there is no question. The merge opens again with the folder, with your result and with the conflicts that you have handled. If Git has no conflict in the file any more, you get the result as an untitled text. A merge of `code-gpui --merge` does not come back.
+
 ## Settings
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `git.mergeEditor` | `true` | A click on a file with conflicts in Source Control opens the merge editor. Otherwise it opens the file. VS Code has this off at first. |
 | `mergeEditor.diffAlgorithm` | `advanced` | `advanced` marks whole words and keeps related lines together. `legacy` looks for the fewest changed lines, so one conflict can become several. |
 | `mergeEditor.showDeletionMarkers` | `true` | Shows a bar where the base or one of the sides has less text. |
 
@@ -75,9 +84,5 @@ Open merges follow a change of these settings. Conflicts that you have handled s
 
 ## Limits
 
-- Each version can have up to 4 MiB and 100,000 lines of UTF-8 text with consistent line endings.
-- **Ignore** cannot be undone with Ctrl+Z.
-- Find works only in the result.
-- With word wrap, long lines can move the lines of both sides apart.
-- The sizes of the editors are fixed.
-- Closing the whole window does not ask about conflicts that are left. It asks about unsaved changes as for other files.
+- Each version can have up to 16 MiB and 300,000 lines of UTF-8 text with consistent line endings.
+- You see the base and the sides, but you cannot change them.

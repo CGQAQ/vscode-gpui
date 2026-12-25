@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.647.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.648.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.648** · [Merges](docs/merging.md) have Find in every version, edges to drag and Undo for every step, and come back after a restart.
 - [x] **0.647** · You can [drag selected text](docs/selecting.md) to other editors, notebooks and windows.
 - [x] **0.646** · [Tests](docs/testing.md) are beside the line numbers, where a click runs or debugs them.
 - [x] **0.645** · [Line endings](docs/editor-eol.md), indentation and the older comparison agree with VS Code.

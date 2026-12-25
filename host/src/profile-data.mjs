@@ -127,7 +127,7 @@ const toggles = new Set([
   'imageCarousel.explorerContextMenu.enabled', 'mediaPreview.video.autoPlay', 'mediaPreview.video.loop',
   'scm.compactFolders', 'scm.autoReveal', 'scm.alwaysShowActions', 'scm.alwaysShowRepositories', 'scm.repositories.explorer', 'scm.showActionButton',
   'files.simpleDialog.enable',
-  'git.openDiffOnClick', 'git.showInlineOpenFileAction', 'git.alwaysShowStagedChangesResourceGroup', 'git.showCommitInput',
+  'git.openDiffOnClick', 'git.mergeEditor', 'git.showInlineOpenFileAction', 'git.alwaysShowStagedChangesResourceGroup', 'git.showCommitInput',
   'git.closeDiffOnOperation', 'git.enableSmartCommit', 'git.suggestSmartCommit', 'git.rememberPostCommitCommand', 'git.confirmSync',
   'git.enableCommitSigning', 'git.alwaysSignOff', 'git.requireGitUserConfig', 'git.allowNoVerifyCommit',
   'git.confirmNoVerifyCommit', 'git.confirmEmptyCommits', 'git.diagnosticsCommitHook.enabled', 'git.inputValidation',

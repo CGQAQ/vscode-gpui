@@ -1,6 +1,6 @@
 //! Standalone CLI merges never read a repository or stage a result. All
 //! paths are fixed at startup and every side is checked again before publish.
-use super::*;
+use super::{repository::partial::merge as review, *};
 use crate::{
     cli::MergePaths,
     document::{Encoding, FileContents, Stamp},
@@ -13,7 +13,6 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-const LIMIT: usize = 4 * 1024 * 1024;
 const STALE: &str = "A merge file or the result directory changed. Reopen the merge.";
 
 struct Snapshot {
@@ -23,12 +22,7 @@ struct Snapshot {
 }
 
 fn check_text(raw: &str) -> Result<()> {
-    ensure!(
-        raw.len() <= LIMIT
-            && raw.split_inclusive('\n').take(100_001).count() <= 100_000
-            && !raw.contains('\0'),
-        "Merge files must be UTF-8 text up to 4 MiB and 100,000 lines."
-    );
+    review::check_text(raw)?;
     if raw.contains('\r') {
         ensure!(
             !raw.replace("\r\n", "").contains(['\r', '\n']),
@@ -51,7 +45,8 @@ impl Snapshot {
         let meta = file.metadata()?;
         let stamp = Stamp::new(&meta).context("Missing file timestamp")?;
         let mut raw = String::new();
-        file.take(LIMIT as u64 + 1).read_to_string(&mut raw)?;
+        file.take(review::MOST as u64 + 1)
+            .read_to_string(&mut raw)?;
         check_text(&raw)?;
         ensure!(Stamp::read(path) == Some(stamp), STALE);
         Ok(Self {
@@ -209,7 +204,9 @@ impl Local {
             STALE
         );
         let mut raw = String::new();
-        draft.take(LIMIT as u64 + 1).read_to_string(&mut raw)?;
+        draft
+            .take(review::MOST as u64 + 1)
+            .read_to_string(&mut raw)?;
         ensure!(
             raw == saved.original.as_ref() && Stamp::read(temp.path()) == saved.stamp,
             STALE
@@ -368,8 +365,9 @@ mod tests {
             fs::write(&paths.current, invalid)?;
             assert!(Local::open(paths, true).is_err());
         }
-        assert!(check_text(&"a".repeat(LIMIT + 1)).is_err());
-        assert!(check_text(&"x\n".repeat(100_001)).is_err());
+        assert!(check_text(&"a".repeat(review::MOST + 1)).is_err());
+        assert!(check_text(&"x\n".repeat(300_000)).is_ok());
+        assert!(check_text(&"x\n".repeat(300_001)).is_err());
         let (_tmp, paths) = fixture()?;
         fs::hard_link(&paths.current, &paths.result)?;
         assert!(Local::open(paths, true).is_err());

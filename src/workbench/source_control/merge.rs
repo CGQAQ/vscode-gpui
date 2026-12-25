@@ -6,15 +6,21 @@ mod align;
 mod closing;
 mod commands;
 mod complete;
+mod finding;
+mod heights;
+mod ignored;
+pub(in crate::workbench) mod kept;
 mod layout;
 mod local;
 mod model;
+pub(in crate::workbench) mod offer;
 pub(in crate::workbench) mod options;
 mod paint;
 mod panes;
 #[cfg(feature = "smoke")]
 mod probe;
 mod rename;
+pub(in crate::workbench) mod sizes;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -173,6 +179,11 @@ impl MergeEditor {
         &self.panes.sight.model
     }
 
+    /// The merge has the number of its result.
+    fn key(&self) -> u64 {
+        self.panes.editors[RESULT].entity_id().as_u64()
+    }
+
     /// Whether the side is on the left or on the right.
     fn side(&self, side: Side) -> usize {
         usize::from(self.sides[0] != side)
@@ -200,6 +211,13 @@ impl MergeEditor {
 
     fn refresh(&mut self, cx: &mut gpui::App) {
         self.panes.refresh(self.layout, cx);
+    }
+
+    /// The commands work with this editor from now on.
+    fn use_editor(&mut self, ix: usize, cx: &gpui::App) {
+        self.panes.last.set(ix);
+        self.panes.keep_line(cx);
+        self.picked = None;
     }
 }
 
@@ -330,15 +348,46 @@ impl Workbench {
             }
             return;
         }
+        self.untitled += 1;
+        let ix = self.add_doc(None, start.draft.clone(), w, cx);
+        let doc = self.tabs[ix].doc_mut().unwrap();
+        doc.title = kept::title(review.path());
+        // Extensions don't see the result before it is saved.
+        doc.address = None;
+        let key = doc.editor.entity_id().as_u64();
+        self.attach_merge(ix, review, start, w, cx);
+        self.activate(ix, w, cx);
+        if let Some(merge) = self.active_merge()
+            && let Some(first) = merge.picked
+        {
+            merge.panes.start_at(first);
+        }
+        if local && let Some(wait) = &mut self.cli_wait {
+            wait.merge_opened(key);
+        }
+    }
+
+    /// Show the other texts beside a result that is there.
+    fn attach_merge(
+        &mut self,
+        ix: usize,
+        review: Review,
+        start: Start,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.tabs[ix].editor().cloned() else {
+            return;
+        };
         let path = review.path().to_owned();
         let lang = document::language(&path).to_owned();
         let tabs = self.settings.tab_size(Some(&path), &lang);
         let Start {
             model,
-            draft,
             sides,
             titles,
             details,
+            ..
         } = start;
         let pane = |text: &str, w: &mut Window, cx: &mut Context<Self>| {
             cx.new(|cx| {
@@ -356,13 +405,6 @@ impl Workbench {
         let left = pane(model.inputs[0].raw(), w, cx);
         let right = pane(model.inputs[1].raw(), w, cx);
         let base = pane(model.base.raw(), w, cx);
-        self.untitled += 1;
-        let ix = self.add_doc(None, draft, w, cx);
-        let doc = self.tabs[ix].doc_mut().unwrap();
-        doc.title = format!("Merging: {}", name(&path));
-        // Extensions don't see the result before it is saved.
-        doc.address = None;
-        let editor = doc.editor.clone();
         let layout = Layout::load();
         let conflicts = || model.blocks.iter().enumerate();
         let first = (conflicts().find(|(ix, _)| !model.done(*ix)))
@@ -391,15 +433,6 @@ impl Workbench {
             },
         );
         self.set_mode(ix, lang, false, cx);
-        self.activate(ix, w, cx);
-        if let Some(merge) = self.active_merge()
-            && let Some(first) = first
-        {
-            merge.panes.start_at(first);
-        }
-        if local && let Some(wait) = &mut self.cli_wait {
-            wait.merge_opened(editor.entity_id().as_u64());
-        }
         // The settings may have changed while the texts were compared.
         self.refresh_merges(cx);
     }
@@ -463,6 +496,11 @@ impl Workbench {
             merge.layout = layout;
             merge.refresh(cx);
         }
+        self.keep_merge_layout(layout, cx);
+        cx.notify();
+    }
+
+    fn keep_merge_layout(&mut self, layout: Layout, cx: &mut Context<Self>) {
         if let Err(error) = layout.store() {
             self.message(
                 "warn",
@@ -470,7 +508,6 @@ impl Workbench {
                 cx,
             );
         }
-        cx.notify();
     }
 
     fn go_to_conflict(&mut self, next: bool, w: &mut Window, cx: &mut Context<Self>) {
@@ -538,13 +575,20 @@ impl Workbench {
     }
 
     /// Another editor has the focus, or one has to scroll with the others.
-    fn merge_drawn(&mut self, key: u64, focused: Option<usize>, cx: &mut Context<Self>) {
-        if let Some(focused) = focused
-            && let Some(merge) = self.git_merges.get_mut(&key)
-        {
-            merge.panes.last.set(focused);
-            merge.panes.keep_line(cx);
-            merge.picked = None;
+    fn merge_drawn(
+        &mut self,
+        key: u64,
+        focused: Option<usize>,
+        wraps: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(merge) = self.git_merges.get_mut(&key) {
+            if let Some(focused) = focused {
+                merge.use_editor(focused, cx);
+            }
+            if wraps {
+                merge.panes.rewrap(merge.layout, cx);
+            }
         }
         cx.notify();
     }
@@ -648,7 +692,7 @@ impl Workbench {
         if doc.is_none_or(|doc| doc.editor.entity_id().as_u64() != key) {
             return;
         }
-        let Some(merge) = self.git_merges.get_mut(&key) else {
+        let Some(merge) = self.git_merges.get(&key) else {
             return;
         };
         // The row was for an earlier text.
@@ -658,13 +702,7 @@ impl Workbench {
         }
         match act {
             Act::Set(state) => self.resolve_conflict(ix, state, w, cx),
-            Act::Ignore(side) => {
-                let mut handled = merge.model().handled[ix];
-                handled[side] = true;
-                merge.panes.edit(|model| model.mark(ix, handled));
-                merge.refresh(cx);
-                self.pick_conflict(ix, cx);
-            }
+            Act::Ignore(side) => self.ignore_side(ix, side, cx),
         }
     }
 

@@ -81,13 +81,6 @@ pub(crate) fn key_context(id: &str) -> Option<&'static str> {
     matches!(id, ACCEPT | SWITCH).then_some("MergeEditor > Input")
 }
 
-impl MergeEditor {
-    /// Whether the result is between both sides.
-    pub(in crate::workbench) fn columns(&self) -> bool {
-        self.layout.columns
-    }
-}
-
 impl Workbench {
     /// Whether the palette has a command now.
     pub(in crate::workbench) fn merge_available(&self, id: &str) -> bool {
@@ -162,6 +155,11 @@ impl Workbench {
             ACCEPT | ABORT => self.finish_merge(id == ABORT, w, cx),
             MIXED | COLUMNS | BASE | BASE_TOP | BASE_CENTER | ALL_CHANGES => {
                 let next = merge.layout.after(id);
+                let hidden = &merge.panes.editors[BASE_PANE];
+                if !next.show_base && hidden.focus_handle(cx).is_focused(w) {
+                    let result = merge.panes.editors[RESULT].focus_handle(cx);
+                    w.focus(&result, cx);
+                }
                 self.arrange_merges(next, cx);
             }
             NEXT | NEXT_OPEN => self.go_to_conflict(true, w, cx),

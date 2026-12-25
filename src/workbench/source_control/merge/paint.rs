@@ -9,7 +9,11 @@ use super::{
 };
 use crate::{
     theme,
-    workbench::{diff::Spot, view::roles::Spoken},
+    workbench::{
+        diff::Spot,
+        fonts::Letters,
+        view::{roles::Spoken, selection_layer::Rows},
+    },
 };
 use gpui::{
     AnyElement, App, AvailableSpace, BorderStyle, Bounds, ContentMask, MouseButton, Pixels, Rgba,
@@ -36,6 +40,7 @@ pub(super) struct Pane {
     pub titles: Rc<[String; 2]>,
     /// Whether to show where another editor has more text.
     pub deletions: bool,
+    pub letters: Letters,
     pub font: (Option<gpui::Font>, f32),
 }
 
@@ -172,7 +177,13 @@ impl Pane {
     }
 
     /// The parts of a change in each visible line.
-    fn words(&self, sheet: &Sheet, mark: &Range<Spot>) -> Vec<Bounds<Pixels>> {
+    fn words(
+        &self,
+        sheet: &Sheet,
+        rows: &Rows,
+        mark: &Range<Spot>,
+        w: &Window,
+    ) -> Vec<Bounds<Pixels>> {
         let text = self.sight.model.text(self.ix);
         let last = mark.end.line.min(text.len().saturating_sub(1));
         let lines = mark.start.line.max(sheet.lines.start)..(last + 1).min(sheet.lines.end);
@@ -187,8 +198,11 @@ impl Pane {
                 false => usize::MAX,
             };
             let [start, end] = [start, end].map(|column| text.offset(Spot { line, column }));
-            if let Some(bounds) = sheet.state.range_to_bounds(&(start..end.max(start))) {
-                list.push(bounds);
+            if start < end {
+                let pieces = rows.pieces(&(start..end), false, w);
+                list.extend(pieces.iter().map(|piece| piece.bounds()));
+            } else if mark.is_empty() {
+                list.extend(sheet.state.range_to_bounds(&(start..start)));
             }
         }
         list
@@ -201,26 +215,31 @@ impl Pane {
         };
         let ink = |key, dark, light| rgba(theme::ink(cx, key, dark, light));
         let colors = self.colors(cx);
+        let rows = Rows::new(state, &self.letters, w);
         let hatch = theme::palette(cx).line_number << 8 | 0x30;
         let mut quads = Vec::new();
         // The rows where another editor has more lines.
         let gaps = self.sight.gaps[self.ix].range(sheet.lines.start..=sheet.lines.end);
-        for (&line, gap) in gaps.filter(|(_, gap)| gap.fill > 0) {
-            let bottom = sheet.top(line);
-            let top = bottom - sheet.height * gap.fill as f32;
-            quads.push(fill(
-                sheet.wide(top, bottom),
-                pattern_slash(rgba(hatch), 1., 5.),
-            ));
+        for (&line, gap) in gaps {
+            let mut bottom = sheet.top(line);
+            for (rows, after) in [(gap.fill, gap.commands), (gap.above, 0)] {
+                let top = bottom - sheet.height * rows as f32;
+                if rows > 0 {
+                    let pattern = pattern_slash(rgba(hatch), 1., 5.);
+                    quads.push(fill(sheet.wide(top, bottom), pattern));
+                }
+                bottom = top - sheet.height * after as f32;
+            }
         }
         let bars = self.deletions && self.ix != RESULT;
         for (range, marks) in self.changes(&sheet.lines) {
             if !range.is_empty() {
-                let last = sheet.top(range.end) - self.rows(&sheet, range.end);
+                let gap = self.sight.gap(self.ix, range.end);
+                let last = sheet.top(range.end) - sheet.height * gap.rows() as f32;
                 quads.push(fill(sheet.wide(sheet.top(range.start), last), colors.line));
             }
             for mark in marks.iter().filter(|mark| bars || !mark.is_empty()) {
-                for word in self.words(&sheet, mark) {
+                for word in self.words(&sheet, &rows, mark, w) {
                     let word = if mark.is_empty() {
                         let start = word.origin + point(px(3.), px(0.));
                         Bounds::new(start, size(px(3.), sheet.height))
@@ -292,7 +311,7 @@ impl Pane {
         });
     }
 
-    /// The height of the rows without text before a line.
+    /// The height of the rows that belong to the place before a line.
     fn rows(&self, sheet: &Sheet, line: usize) -> Pixels {
         let gap = self.sight.gap(self.ix, line);
         sheet.height * (gap.commands + gap.fill) as f32

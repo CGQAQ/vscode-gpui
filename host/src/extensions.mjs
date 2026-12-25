@@ -790,7 +790,7 @@ export async function setup(workspace, roots, report, mode) {
     'git.detectWorktrees': false, 'git.detectWorktreesLimit': 50, 'git.openRepositoryInParentFolders': 'prompt',
     'git.useEditorAsCommitInput': true, 'git.verboseCommit': false, 'git.useIntegratedAskPass': true,
     'git.terminalAuthentication': true, 'git.terminalGitEditor': false,
-    'git.untrackedChanges': 'mixed', 'git.countBadge': 'all', 'git.openDiffOnClick': true, 'git.showInlineOpenFileAction': true,
+    'git.untrackedChanges': 'mixed', 'git.countBadge': 'all', 'git.openDiffOnClick': true, 'git.mergeEditor': true, 'git.showInlineOpenFileAction': true,
     'git.alwaysShowStagedChangesResourceGroup': false, 'git.showCommitInput': true, 'git.closeDiffOnOperation': false,
     'git.enableSmartCommit': false, 'git.smartCommitChanges': 'all', 'git.suggestSmartCommit': true,
     'git.promptToSaveFilesBeforeCommit': 'always', 'git.postCommitCommand': 'none', 'git.rememberPostCommitCommand': false,

@@ -130,6 +130,18 @@ impl Workbench {
         if self.is_replaying_linked() {
             return;
         }
+        let resume = move |w: &mut Window, cx: &mut Context<Self>| {
+            use gpui_kit::component::input::{Redo, Undo};
+            if undo {
+                w.dispatch_action(Box::new(Undo), cx);
+            } else {
+                w.dispatch_action(Box::new(Redo), cx);
+            }
+        };
+        if self.undo_in_result(w, cx) {
+            cx.stop_propagation();
+            return resume(w, cx);
+        }
         let ix = self.active;
         let Some(tab) = self.tabs.get_mut(ix) else {
             return;
@@ -147,6 +159,10 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
+        if self.replay_ignored(undo, cx) {
+            cx.stop_propagation();
+            return;
+        }
         self.before_replay(&editor, undo, w, cx);
         let Some((current, history)) = self.tabs[ix].eol_state() else {
             return;
@@ -155,14 +171,6 @@ impl Workbench {
         // Each GPUI replace_all is atomic. Continue through the linked
         // entries only after GPUI reaches the expected intermediate model.
         let more = history.continuation(undo);
-        let resume = move |w: &mut Window, cx: &mut Context<Self>| {
-            use gpui_kit::component::input::{Redo, Undo};
-            if undo {
-                w.dispatch_action(Box::new(Undo), cx);
-            } else {
-                w.dispatch_action(Box::new(Redo), cx);
-            }
-        };
         if history.replay(undo) {
             cx.stop_propagation();
             *current = !*current;

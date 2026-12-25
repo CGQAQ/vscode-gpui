@@ -18,6 +18,7 @@ pub(super) struct Layout {
     pub base_at_top: bool,
     /// Also mark changes that only one side has.
     pub show_non_conflicting_changes: bool,
+    pub sizes: sizes::Sizes,
 }
 
 /// What the file has.
@@ -37,6 +38,7 @@ impl Default for Layout {
             show_base: false,
             base_at_top: true,
             show_non_conflicting_changes: false,
+            sizes: Default::default(),
         }
     }
 }
@@ -44,6 +46,7 @@ impl Default for Layout {
 impl Layout {
     /// What a command makes of it.
     pub fn after(mut self, id: &str) -> Self {
+        let old = self;
         let mut base = |top: bool| {
             self.show_base = !self.show_base || self.base_at_top != top;
             self.base_at_top = top;
@@ -58,6 +61,11 @@ impl Layout {
                 self.show_non_conflicting_changes = !self.show_non_conflicting_changes;
             }
             _ => {}
+        }
+        // The editors have other places.
+        let places = |layout: Self| (layout.columns, layout.show_base, layout.center());
+        if places(self) != places(old) {
+            self.sizes = Default::default();
         }
         self
     }

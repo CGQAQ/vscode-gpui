@@ -25,6 +25,8 @@ impl Workbench {
     pub(super) fn virtual_wrap(&self, editor: &Entity<EditorState>) -> Option<bool> {
         self.tabs.iter().find_map(|tab| match tab {
             Tab::Virtual(doc) if doc.editor == *editor => doc.wraps,
+            // The other texts of a merge wrap like its result.
+            Tab::Doc(doc) if self.is_beside_result(doc, editor) => doc.wraps,
             _ => None,
         })
     }

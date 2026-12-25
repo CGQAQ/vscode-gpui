@@ -80,6 +80,12 @@ impl Workbench {
             let rules = Rules::read(&self.settings, None, "jsonc", line);
             return Some((editor, rules));
         }
+        if let Some((editor, path)) = self.merge_side_used(ix) {
+            let language = document::language(path);
+            let line = self.metrics(Some(path), language).height;
+            let rules = Rules::read(&self.settings, Some(path), language, line);
+            return Some((editor, rules));
+        }
         // An editor inside of a comparison is one of its sides.
         if let Some(Tab::Diff(diff, _)) = self.tabs.get(self.groups.outer(ix)) {
             if let Some(doc) = diff.searched_text() {
@@ -140,6 +146,7 @@ impl Workbench {
         if self.find_in_notebook(id, w, cx) {
             return true;
         }
+        self.follow_merge_focus(w, cx);
         let Some(finder) = self.finder(w, cx) else {
             return false;
         };
@@ -227,6 +234,7 @@ impl Workbench {
     ) {
         let in_editor = self.binding_focus(w, cx) == 0
             || self.find_field(w, cx).is_some()
+            || self.in_merge_side(w, cx)
             || self
                 .notebook_state(w, cx)
                 .is_some_and(|s| s.list || s.text || s.in_box)

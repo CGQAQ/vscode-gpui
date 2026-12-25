@@ -2,10 +2,11 @@
 //! between their lines, and their common scrolling.
 use super::{
     align::{BASE, Gap, Gaps, Map, Rules, gaps, shown},
+    heights::Heights,
     *,
 };
 use crate::{theme, workbench::diff::Spot};
-use gpui::{App, Pixels, Subscription, px};
+use gpui::{App, Bounds, Pixels, Subscription, px};
 use gpui_kit::component::input::{OverviewRulerDecoration, RopeExt, Spacer, SpacerProvider};
 use std::{
     cell::{Cell, RefCell},
@@ -28,9 +29,20 @@ pub(super) struct Sight {
 }
 
 impl Sight {
-    pub fn new(model: Rc<Model>, rules: Rules) -> Self {
+    /// `room` is an editor with rows above its text, and how many.
+    pub fn new(
+        model: Rc<Model>,
+        rules: Rules,
+        heights: &Heights,
+        room: Option<(usize, usize)>,
+    ) -> Self {
         let has_actions = |ix| SIDES.iter().any(|&side| actions::has(&model, ix, side));
-        let gaps = gaps(&model, rules, has_actions);
+        let mut gaps = gaps(&model, rules, heights, has_actions);
+        if let Some((editor, rows)) = room {
+            for ix in (0..4).filter(|&ix| rules.joins(ix, editor)) {
+                gaps[ix].entry(0).or_default().room = rows;
+            }
+        }
         let count = 0..model.blocks.len();
         let places = [
             model.blocks.iter().map(|b| b.sides[0].clone()).collect(),
@@ -62,6 +74,12 @@ impl Sight {
     pub fn gap(&self, editor: usize, line: usize) -> Gap {
         self.gaps[editor].get(&line).copied().unwrap_or_default()
     }
+
+    /// All rows above a line.
+    fn rows_above(&self, heights: &Heights, editor: usize, line: usize) -> usize {
+        let gaps = self.gaps[editor].range(..=line);
+        heights.before(editor, line) + gaps.map(|(_, gap)| gap.rows()).sum::<usize>()
+    }
 }
 
 struct Rows {
@@ -73,7 +91,7 @@ impl SpacerProvider for Rows {
     fn spacers(&self, lines: Range<usize>, _: &App) -> Vec<Spacer> {
         let own = self.gaps.range(lines.start..=lines.end);
         own.filter_map(|(&line, gap)| {
-            let rows = gap.commands + gap.fill;
+            let rows = gap.rows();
             if line < self.lines {
                 (line < lines.end).then(|| Spacer::above(line, rows))
             } else {
@@ -99,6 +117,29 @@ pub(super) struct Scroll {
     leader: Option<usize>,
     /// Lines of an editor to show then.
     first: Option<(usize, Range<usize>)>,
+    heights: Heights,
+    /// The rows of each editor that `heights` is about.
+    versions: [usize; 4],
+    top: Option<Top>,
+}
+
+/// The line at the top of an editor. It stays there when lines wrap at other
+/// places.
+#[derive(Clone, Copy)]
+struct Top {
+    editor: usize,
+    line: usize,
+    /// The rows between the line and the top.
+    rows: f64,
+}
+
+/// What has to follow a frame.
+#[derive(Default)]
+pub(super) struct Next {
+    /// Another frame.
+    pub draws: bool,
+    /// The lines wrap at other places now.
+    pub wraps: bool,
 }
 
 /// The distance from the top of a text to one of its lines.
@@ -136,16 +177,6 @@ impl Scroll {
         editor != BASE || self.base
     }
 
-    /// Whether two editors have the same height for the same lines.
-    fn joined(&self, a: usize, b: usize) -> bool {
-        let own = |editor| match editor {
-            RESULT => self.rules.result,
-            BASE => self.rules.base,
-            _ => true,
-        };
-        own(a) && own(b)
-    }
-
     fn position(&self, editor: usize, cx: &App) -> (Pixels, f64) {
         let state = self.editors[editor].read(cx);
         (state.scroll_offset().x, state.scroll_y_f64())
@@ -166,19 +197,36 @@ impl Scroll {
     fn lead(&mut self, leader: usize, cx: &mut App) {
         let (x, y) = self.position(leader, cx);
         self.seen[leader] = (x, y);
+        let from = self.editors[leader].read(cx);
+        let own = |editor: usize| {
+            let to = self.editors[editor].read(cx);
+            follow(from, to, &self.maps[leader][editor])
+        };
+        // Lines that belong to each other can start at different heights.
+        // Editors that scroll as one show all of them.
+        let together = (0..4)
+            .filter(|&editor| self.is_shown(editor) && self.rules.joins(0, editor))
+            .filter(|&editor| !self.rules.joins(leader, editor))
+            .filter_map(own)
+            .reduce(f64::max);
+        let places: [_; 4] = std::array::from_fn(|editor| {
+            if self.rules.joins(leader, editor) {
+                Some(y)
+            } else if self.rules.joins(0, editor) {
+                together
+            } else {
+                own(editor)
+            }
+        });
         for editor in (0..4).filter(|&editor| editor != leader) {
             if !self.is_shown(editor) {
                 continue;
             }
             let state = self.editors[editor].read(cx);
-            let y = if self.joined(leader, editor) {
-                Some(y)
-            } else {
-                let from = self.editors[leader].read(cx);
-                follow(from, state, &self.maps[leader][editor])
-            };
             let (now_x, now_y) = (state.scroll_offset().x, state.scroll_y_f64());
-            let Some(y) = y else { continue };
+            let Some(y) = places[editor] else {
+                continue;
+            };
             let stays = (now_x - x).abs() <= px(0.5) && (now_y - y).abs() <= 0.5;
             if stays && !self.waiting[editor] {
                 self.seen[editor] = (now_x, now_y);
@@ -192,15 +240,62 @@ impl Scroll {
         }
     }
 
+    /// Whether the lines take other rows than those that the gaps are for.
+    fn rewraps(&mut self, cx: &App) -> bool {
+        let version = |editor: &Entity<EditorState>| editor.read(cx).display_map().version();
+        let versions = self.editors.each_ref().map(version);
+        if std::mem::replace(&mut self.versions, versions) == versions {
+            return false;
+        }
+        self.heights.read(&self.editors, cx) != self.heights
+    }
+
+    fn read_top(&self, editor: usize, cx: &App) -> Option<Top> {
+        let state = self.editors[editor].read(cx);
+        let height = line_height(state)?;
+        let at = -state.scroll_y_f64() / height;
+        let line = state.display_map().display_row_to_buffer_line(at as usize);
+        Some(Top {
+            editor,
+            line,
+            rows: at - top(state, line, 1.),
+        })
+    }
+
+    /// Scroll to the line that was at the top before.
+    fn restore_top(&mut self, sight: &Sight, cx: &mut App) {
+        let Some(Top { editor, line, rows }) = self.top else {
+            return;
+        };
+        let Some(height) = line_height(self.editors[editor].read(cx)) else {
+            return;
+        };
+        let above = sight.rows_above(&self.heights, editor, line) as f64;
+        let most = self.heights.before(editor, line + 1) - self.heights.before(editor, line);
+        let y = -(above + rows.min(most as f64)).max(0.) * height;
+        self.editors[editor].update(cx, |state, cx| state.set_scroll_y_f64(y, cx));
+        self.leader = Some(editor);
+    }
+
     /// The editors have their places in this frame. One may have scrolled to
-    /// show its cursor. Tells whether another frame has to follow.
-    pub fn settle(&mut self, cx: &mut App) -> bool {
+    /// show its cursor. `last` was used last.
+    pub fn settle(&mut self, last: usize, cx: &mut App) -> Next {
+        if self.rewraps(cx) {
+            return Next {
+                draws: true,
+                wraps: true,
+            };
+        }
+        let again = Next {
+            draws: true,
+            wraps: false,
+        };
         if let Some((editor, lines)) = self.first.take() {
             if !reveal(&self.editors[editor], lines.clone(), 0.5, cx) {
                 self.first = Some((editor, lines));
             }
             // The others follow when this one is there.
-            return true;
+            return again;
         }
         for editor in 0..4 {
             if std::mem::take(&mut self.waiting[editor]) {
@@ -213,7 +308,11 @@ impl Scroll {
         if let Some(leader) = leader {
             self.lead(leader, cx);
         }
-        self.waiting.contains(&true)
+        if self.waiting.contains(&true) {
+            return again;
+        }
+        self.top = self.read_top(if self.is_shown(last) { last } else { 0 }, cx);
+        Next::default()
     }
 }
 
@@ -224,6 +323,10 @@ pub(super) struct Panes {
     /// The editor that had the focus last, and the line of its cursor.
     pub last: Cell<usize>,
     pub line: Cell<usize>,
+    /// Where all of them are together.
+    pub area: Rc<Cell<Bounds<Pixels>>>,
+    /// The editor with the find box, and its rows above the text.
+    room: Option<(usize, usize)>,
     /// The conflicts in the scroll bars.
     marks: [ruler::Ruler; 4],
     _events: Vec<Subscription>,
@@ -267,17 +370,22 @@ impl Panes {
             waiting: [false; 4],
             leader: None,
             first: None,
+            heights: Heights::default(),
+            versions: [0; 4],
+            top: None,
         };
         let marks = editors
             .each_ref()
             .map(|editor| editor.update(cx, |state, cx| ruler::Ruler::new(state, Vec::new(), cx)));
         let panes = Self {
-            sight: Rc::new(Sight::new(model, rules)),
+            sight: Rc::new(Sight::new(model, rules, &Heights::default(), None)),
             marks,
             editors,
             scroll: Rc::new(RefCell::new(scroll)),
             last: Cell::new(RESULT),
             line: Cell::new(0),
+            area: Default::default(),
+            room: None,
             _events: events,
         };
         panes.show(None, cx);
@@ -286,14 +394,18 @@ impl Panes {
 
     /// Change what is known about the merge. `refresh` comes next.
     pub fn edit(&mut self, change: impl FnOnce(&mut Model)) {
+        // The editor shows its cursor by itself.
+        self.scroll.borrow_mut().top = None;
         change(Rc::make_mut(&mut Rc::make_mut(&mut self.sight).model));
     }
 
     /// The model or the layout has changed.
     pub fn refresh(&mut self, layout: Layout, cx: &mut App) {
-        let next = Sight::new(self.sight.model.clone(), layout.rules());
-        let old = std::mem::replace(&mut self.sight, Rc::new(next));
         let mut scroll = self.scroll.borrow_mut();
+        scroll.heights = scroll.heights.read(&self.editors, cx);
+        let model = self.sight.model.clone();
+        let next = Sight::new(model, layout.rules(), &scroll.heights, self.room);
+        let old = std::mem::replace(&mut self.sight, Rc::new(next));
         if (scroll.rules, scroll.base) != (layout.rules(), layout.show_base) {
             scroll.leader = Some(match self.last.get() {
                 BASE => RESULT,
@@ -347,6 +459,36 @@ impl Panes {
         let model = &sight.model;
         let maps = |from| (0..4).map(move |to| Map::new(model, from, to)).collect();
         self.scroll.borrow_mut().maps = (0..4).map(maps).collect();
+    }
+
+    /// The lines wrap at other places.
+    pub fn rewrap(&mut self, layout: Layout, cx: &mut App) {
+        self.refresh(layout, cx);
+        self.scroll.borrow_mut().restore_top(&self.sight, cx);
+    }
+
+    /// The find box is over an editor. Rows above the text keep it from
+    /// covering that.
+    pub fn make_room(&mut self, room: Option<(usize, usize)>, layout: Layout, cx: &mut App) {
+        let old = std::mem::replace(&mut self.room, room);
+        if old == room {
+            return;
+        }
+        let rows = |of: Option<(usize, usize)>, editor| {
+            of.map_or(0, |(ix, rows)| rows * usize::from(ix == editor))
+        };
+        let mut changed: Vec<_> = [old, room]
+            .into_iter()
+            .flatten()
+            .map(|(ix, _)| ix)
+            .collect();
+        changed.dedup();
+        for &editor in &changed {
+            let (old, new) = (rows(old, editor), rows(room, editor));
+            finder::make_room(&self.editors[editor], old, new, cx);
+        }
+        self.refresh(layout, cx);
+        self.scroll.borrow_mut().leader = changed.last().copied();
     }
 
     /// Show a place in the middle as soon as the editors have a size.
