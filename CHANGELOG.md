@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.732.0
+
+[Shortcuts can tell more commands what to do](docs/shortcuts.md#tell-a-command-what-to-do). `args` in `keybindings.json` reach every command that takes them from extensions: a text for Quick Open, Settings and Keyboard Shortcuts, the language of a new file, the profile and the place of a terminal, the number of rows in a list, the editor to reopen a file with, and the search in files and in Search Editors.
+
+`workbench.action.files.newUntitledFile` takes `languageId` and `viewType`, `workbench.action.editor.changeLanguageMode` takes the name of a language, and `workbench.action.terminal.newWithProfile` takes `profileName` and `location`, also for profiles of extensions. Extensions can use them too.
+
+With `"preserveFocus": true`, the command of a view shows it and leaves the keyboard in the editor.
+
+`workbench.action.debug.start` takes `config` and `noDebug`. The values change the configuration that Run and Debug shows. From your own shortcut the program starts at once, and from an extension after your choice.
+
+Editors of extensions can show a new text that has no name yet. **Reopen Editor With…** lists all of them for it. After **Save As**, the usual editor for the new name opens. The notes of 0.727.0 already said so, but it works since this version.
+
 ## 0.731.0
 
 A click on a file, suite or test in the Testing view opens and closes its row again. Since 0.719.0 only the keyboard and the menus did. With Alt, the rows inside follow.

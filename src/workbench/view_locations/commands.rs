@@ -86,6 +86,41 @@ impl Workbench {
         }
     }
 
+    /// Show the view of a command and leave the keyboard where it is.
+    pub(in crate::workbench) fn show_view_only(
+        &mut self,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // The commands that also hide a view don't have its name.
+        let id = match id {
+            "workbench.actions.view.problems" => "workbench.panel.markers.view.open",
+            "workbench.action.output.toggleOutput" => "workbench.panel.output.open",
+            "workbench.debug.action.toggleRepl" => "workbench.panel.repl.view.open",
+            "workbench.action.terminal.toggleTerminal" => "terminal.open",
+            id => id,
+        };
+        if !id.ends_with(".open") && !id.ends_with(".focus") {
+            return false;
+        }
+        if self.place_command(id, &json!({"preserveFocus": true}), w, cx) {
+            return true;
+        }
+        // The other views have a command of their own, which takes the keyboard.
+        let own = menus::user::alias(id).unwrap_or(id);
+        let own = COMMANDS.iter().find(|entry| entry.0 == own);
+        let Some(&(own, _, _)) = own.filter(|_| !id.starts_with("workbench.action.")) else {
+            return false;
+        };
+        let before = w.focused(cx);
+        self.command(&Cmd(own), w, cx);
+        if let Some(before) = before {
+            w.focus(&before, cx);
+        }
+        true
+    }
+
     /// The commands that each view and each container of Code has. Those of
     /// extensions reach their views by another way.
     pub(in crate::workbench) fn place_command(
@@ -112,7 +147,7 @@ impl Workbench {
             return false;
         }
         match op {
-            "open" | "focus" => self.present_view(name, false, w, cx),
+            "open" | "focus" => self.present_view(name, arg["preserveFocus"] == true, w, cx),
             "toggleVisibility" | "removeView" | "resetViewLocation" => {
                 self.view_command(name, op, w, cx);
             }

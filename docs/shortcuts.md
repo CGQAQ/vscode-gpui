@@ -75,6 +75,29 @@ These names work in conditions: `inKeybindings`, `inKeybindingsSearch`, `keybind
 
 You can also [write shortcuts in JSON](settings.md#add-a-shortcut-in-json).
 
+## Tell a command what to do
+
+Many commands take `args` in a shortcut. They get the same as from an extension:
+
+```json
+{ "key": "ctrl+alt+j", "command": "workbench.action.files.newUntitledFile", "args": { "languageId": "json" } }
+```
+
+| Command | `args` |
+| --- | --- |
+| `workbench.action.quickOpen` | A text to start with, such as `"@"` or `">git"` |
+| `workbench.action.openSettings`, `workbench.action.openGlobalKeybindings` | A text to search for |
+| `workbench.action.findInFiles`, `search.action.openNewEditor` | [Fields of the search](search.md) |
+| `workbench.action.files.newUntitledFile` | `languageId` is the language of the new file. `viewType` opens it in an editor of an extension, or makes a notebook |
+| `workbench.action.editor.changeLanguageMode` | The name or the ID of a language |
+| `workbench.action.reopenWithEditor` | The ID of an editor |
+| `workbench.action.terminal.newWithProfile` | `profileName` is the profile, also one of an extension. `location` is `view` or `editor` |
+| `workbench.action.debug.start` | `config` and `noDebug`. See [Debugging](debugging.md#start-with-a-shortcut) |
+| `list.focusDown`, `list.focusUp`, `list.focusAnyDown`, `list.focusAnyUp`, `list.expandSelectionDown`, `list.expandSelectionUp` | The number of rows |
+| Commands that end in `.focus` or `.open` and show a view, `workbench.actions.view.problems`, `workbench.action.output.toggleOutput`, `workbench.debug.action.toggleRepl`, `workbench.action.terminal.toggleTerminal` | `{ "preserveFocus": true }` shows the view and leaves the keyboard where it is |
+
+Other pages describe the `args` of their own commands, for example [Tasks](tasks.md) and [Terminal](terminal.md).
+
 ## Several commands with one key
 
 `runCommands` runs a list of commands. Write it in `keybindings.json`:

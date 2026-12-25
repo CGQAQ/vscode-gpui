@@ -112,7 +112,7 @@ function problemOf({ type, request }, types) {
 
 export function launchPicker({ workspace, computer, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen }) {
   const { scopeLabel, options: optionsOf } = choices;
-  return async ({ file: key, requested, folderUri, noDebug, startedByUser, wanted, browses, query }, token) => {
+  return async ({ file: key, requested, folderUri, noDebug, startedByUser, wanted, fills, written, browses, query }, token) => {
     // Its extension host says which system it has.
     if (computer.far) await activate('onDebug');
     const file = computer.fileOf(key), uri = URI.revive(folderUri);
@@ -120,7 +120,10 @@ export function launchPicker({ workspace, computer, contributions, types, adapte
     if (uri && !scoped) throw new Error('Debug request is outside the workspace');
     const active = scoped ?? (file && folderAround(workspace, file, computer)) ?? workspace.folders[0];
     const roots = scoped ? [scoped] : active ? [active, ...workspace.folders.filter(f => f !== active)] : [];
-    const options = requested && typeof requested === 'object' ? optionsOf({ configurations: [requested] }, active)
+    // A command can leave out what the chosen configuration has.
+    const around = fills ? await choices.latest() : undefined;
+    const options = around?.config ? [{ ...around, config: { ...structuredClone(around.config), ...requested } }]
+      : requested && typeof requested === 'object' ? optionsOf({ configurations: [requested] }, active)
       : await choices.fromFiles(roots, !!scoped);
     if (!options.length && !requested) {
       await activate('onDebug');
@@ -139,8 +142,8 @@ export function launchPicker({ workspace, computer, contributions, types, adapte
     const shown = requested ? options.filter(item => typeof requested !== 'string' || (item.compound ?? item.config).name === requested)
       : visible(options);
     if (!shown.length && !browses) throw new Error('Add a configuration to .vscode/launch.json for your debugger extension.');
-    // The user started this one by its name, so there is nothing to ask.
-    const choice = shown.find(item => isSame(item, wanted)) ?? await choices.choose(shown, {
+    // The user started this one by its name, or wrote it in a shortcut, so there is nothing to ask.
+    const choice = written ? shown[0] : shown.find(item => isSame(item, wanted)) ?? await choices.choose(shown, {
       browses, query, placeholder: 'Choose a trusted configuration to start' }, token);
     if (!choice) return;
     if (startedByUser && !requested && !choice.isDynamic) await chosen(targetOf(choice));

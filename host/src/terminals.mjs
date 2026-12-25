@@ -265,7 +265,8 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     const { defaults, userLocal, workspace: own } = configuration;
     const place = defaults.merge(userLocal, own).getValue('terminal.integrated.defaultLocation');
     const usual = place === 'editor' ? TerminalLocation.Editor : undefined;
-    const location = config.location?.gpuiProfile ? usual : config.location ?? usual;
+    const asked = { editor: TerminalLocation.Editor, view: TerminalLocation.Panel }[config.location?.gpuiPlace];
+    const location = config.location?.gpuiProfile ? asked ?? usual : config.location ?? usual;
     const hidden = config.hideFromUser || undefined;
     if (!hidden) dispatch(activate('onTerminal:*'));
     const editor = (location === TerminalLocation.Editor || Number.isSafeInteger(location?.viewColumn))
@@ -358,23 +359,30 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       // Only request the native widget. No query or screen contents cross the bridge.
       if (active && (!active.task || active.desktopTask) && !active.closed) emit(active, 'find', { command });
     },
-    async chooseProfile() {
+    /** With a name nobody has to choose. The window has profiles of its own. */
+    async chooseProfile(options) {
+      const { profileName, location: place } = options ?? {};
       // An unactivated declaration can still be selected. Once explicitly
       // unregistered it stays unavailable until a provider registers again.
       const available = profiles.filter(p => profileProviders.get(p.id) !== null)
         .map(p => ({ ...p, registration: profileProviders.get(p.id) }));
+      const named = !!profileName && typeof profileName === 'string';
+      if (named && !available.some(p => p.label === profileName)) {
+        const arg = { profileName, location: place, sought: true };
+        return void await request({ type: 'nativeCommand', id: 'workbench.action.terminal.newWithProfile', arg });
+      }
       if (!available.length) {
         send({ type: 'message', level: 'info', text: 'No loaded extensions contribute terminal profiles.' });
         return;
       }
-      const choice = await request({
+      const choice = named ? { ok: true, value: available.findIndex(p => p.label === profileName) } : await request({
         type: 'pick', title: 'Create New Terminal', placeholder: 'Select a terminal profile',
         items: available.map(({ label, owner }, handle) => ({ handle, label, description: owner })),
       });
       if (!choice.ok || !Number.isSafeInteger(choice.value)) return;
       const profile = available[choice.value];
       if (!profile) return;
-      const location = { gpuiProfile: true };
+      const location = { gpuiProfile: true, gpuiPlace: place };
       if (workspace.folders.length > 1) {
         const choices = workspace.folders.slice();
         const folder = await request({

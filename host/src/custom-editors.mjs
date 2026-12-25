@@ -308,10 +308,10 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     return offered().find(item => isDefault(item) && matches(path, item, scheme))?.viewType;
   }
 
-  /** The editors for a file: those of extensions, of the app, and notebooks. */
-  function editorsFor(path, uri) {
+  /** The editors for a file: those of extensions, of the app, and notebooks. A new text can have `any` of the first. */
+  function editorsFor(path, uri, any) {
     const local = uri.scheme === 'file';
-    const fits = item => local ? matches(path, item) : matches(uri.path, item, uri.scheme);
+    const fits = item => any || (local ? matches(path, item) : matches(uri.path, item, uri.scheme));
     return {
       own: offered().filter(fits), native: nativeEditors.filter(item => local && matches(path, item)),
       books: local ? notebooks.typesOf(path) : [],
@@ -336,7 +336,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const chosen = [];
     for (const { path, readError, options } of files) {
       const uri = resourceOf(path);
-      const viewType = await choose(posix.basename(uri.path), editorsFor(path, uri), readError);
+      const viewType = await choose(posix.basename(uri.path), editorsFor(path, uri, isUntitled(path)), readError);
       if (!viewType) return;
       // The first one opens last, so that it shows.
       chosen.unshift({ path, viewType, readError, options });
@@ -383,7 +383,9 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       if (!viewType) return;
     }
     if (pick || (!viewType && defaults.length > 1 && wanted !== 'default')) {
-      viewType = await choose(title, { own: matchesPath, native, books }, pick && readError);
+      // The name of a new text says nothing about what it will be.
+      const own = pick && isUntitled(path) ? offered() : matchesPath;
+      viewType = await choose(title, { own, native, books }, pick && readError);
       if (!viewType) return;
     }
     // The workbench has only one editor for a notebook and its text.

@@ -3,15 +3,12 @@
 //! as a shortcut or the command palette, including any question it asks.
 use super::*;
 
+/// The name of the command that starts a program.
+pub(super) const START_WITH: &str = "workbench.action.debug.start";
 const CLOSE_EDITOR: &str = "workbench.action.closeActiveEditor";
 
 pub(super) fn native(id: &str) -> Option<&'static str> {
     menus::native_id(id).or_else(|| COMMANDS.iter().find(|entry| entry.0 == id).map(|e| e.0))
-}
-
-/// Commands that fill in a search with what a shortcut names.
-pub(super) fn takes_fields(id: &str) -> bool {
-    search_editor::opens(id) || id == "workbench.action.findInFiles"
 }
 
 impl Workbench {
@@ -36,14 +33,33 @@ impl Workbench {
             // Without an argument it goes on as any other command.
             self.guide_event(&format!("onCommand:{id}"), cx);
         }
+        if let Some(done) = self.command_with(id, arg, w, cx) {
+            return done;
+        }
+        let Some(id) = native(id) else {
+            return false;
+        };
+        self.command(&Cmd(id), w, cx);
+        true
+    }
+
+    /// A command with what a shortcut or an extension gives it. Nothing if the
+    /// command is the same without.
+    pub(super) fn command_with(
+        &mut self,
+        id: &str,
+        arg: &Value,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<bool> {
         match id {
             walkthroughs::OPEN if !arg.is_null() => {
                 self.guide_command_with(id, arg, w, cx);
-                return true;
+                return Some(true);
             }
             id if walkthroughs::takes_step(id) => {
                 self.guide_command_with(id, arg, w, cx);
-                return true;
+                return Some(true);
             }
             "undo" | "redo" => {
                 let found = self
@@ -51,44 +67,73 @@ impl Workbench {
                     .get(self.active)
                     .is_some_and(|t| t.binary().is_some());
                 self.binary_action(self.active, id, false);
-                return found;
+                return Some(found);
+            }
+            "workbench.action.quickOpen" if arg.is_string() => {
+                match arg.as_str().unwrap_or_default() {
+                    "" => self.show_quick("", w, cx),
+                    text => self.show_quick_as_is(text, w, cx),
+                }
+                return Some(true);
+            }
+            "workbench.action.files.newUntitledFile" if arg.is_object() => {
+                self.new_file_with(arg, w, cx);
+                return Some(true);
+            }
+            "workbench.action.editor.changeLanguageMode" if arg.is_string() => {
+                self.change_mode(arg.as_str().unwrap_or_default(), w, cx);
+                return Some(true);
+            }
+            START_WITH if arg.is_object() => {
+                self.debug_with(arg, false, w, cx);
+                return Some(true);
+            }
+            id if list_commands::counts(id) && arg.is_u64() => {
+                self.repeat_list_command(id, arg.as_u64().unwrap_or(1), w, cx);
+                return Some(true);
+            }
+            id if arg["preserveFocus"] == true && self.show_view_only(id, w, cx) => {
+                return Some(true);
+            }
+            id if source_control::start::handles(id) => {
+                return Some(self.start_git(id, arg, None, w, cx));
             }
             "workbench.action.findInFiles" if arg.is_object() => {
                 self.find_in_files(arg, w, cx);
-                return true;
+                return Some(true);
             }
             "workbench.action.openSettings" => {
                 self.open_settings(arg, w, cx);
-                return true;
+                return Some(true);
             }
             menus::shortcuts::OPEN if arg.is_string() => {
                 self.search_shortcuts(arg.as_str().unwrap(), w, cx);
-                return true;
+                return Some(true);
             }
             settings::files::PAGE => {
                 let query = arg.as_str().or_else(|| arg["query"].as_str());
                 self.show_settings(query, w, cx);
-                return true;
+                return Some(true);
             }
             "workbench.action.openSettingsJson" | "workbench.action.openWorkspaceSettingsFile"
                 if settings::files::wanted(arg).is_some() =>
             {
                 self.command(&Cmd(menus::native_id(id).unwrap()), w, cx);
                 self.reveal_wanted(arg, w, cx);
-                return true;
+                return Some(true);
             }
-            id if self.run_terminal_command(id, arg, w, cx) => return true,
+            id if self.run_terminal_command(id, arg, w, cx) => return Some(true),
             id if settings::commands::handles(id) => {
                 self.settings_command(id, arg, w, cx);
-                return true;
+                return Some(true);
             }
             id if search_editor::opens(id) => {
                 self.open_search_with(id, arg, w, cx);
-                return true;
+                return Some(true);
             }
             new_file::CREATE => {
                 self.create_new_file(arg, w, cx);
-                return true;
+                return Some(true);
             }
             editor_types::WITH if arg.is_string() => {
                 let id = arg.as_str().unwrap();
@@ -97,60 +142,77 @@ impl Workbench {
                 } else {
                     self.reopen_as(id);
                 }
-                return true;
+                return Some(true);
             }
             projects::from_editor::OPEN if arg.is_object() => {
                 self.open_edited_workspace(file_commands::named(arg), w, cx);
-                return true;
+                return Some(true);
             }
             id if file_commands::handles(id) => {
                 let path = file_commands::named(arg);
                 if path.is_none() && arg["scheme"].is_string() {
-                    return false;
+                    return Some(false);
                 }
                 self.file_command(id, path, w, cx);
-                return true;
+                return Some(true);
             }
             id if lookalikes::handles(id) => {
                 self.lookalike_command(id, arg, w, cx);
-                return true;
+                return Some(true);
             }
             id if notebook::handles(id) && arg.is_object() => {
-                return self.cell_call(id, arg, w, cx);
+                return Some(self.cell_call(id, arg, w, cx));
             }
-            id if self.log_command_with(id, arg, w, cx) => return true,
+            id if self.log_command_with(id, arg, w, cx) => return Some(true),
             // Some of them are also in the palette, under their own names.
-            id if native(id).is_none() && self.place_command(id, arg, w, cx) => return true,
+            id if native(id).is_none() && self.place_command(id, arg, w, cx) => return Some(true),
             id if inline::snooze::handles(id) => {
                 self.inline_command(id, arg, w, cx);
-                return true;
+                return Some(true);
             }
             id if editor_walk::handles(id) => {
                 self.walk_editors(id, arg, w, cx);
-                return true;
+                return Some(true);
             }
             id if developer::report::handles(id) => {
                 self.open_report(id, arg, w, cx);
-                return true;
+                return Some(true);
             }
             id if updates::handles(id) => {
                 self.call_update_command(id, arg, w, cx);
-                return true;
+                return Some(true);
             }
             debug::INSTALL_DEBUGGERS if arg.is_string() => {
                 self.find_debuggers(arg.as_str(), w, cx);
-                return true;
+                return Some(true);
             }
             id if gallery::commands::takes_argument(id) => {
-                return self.gallery_request(id, arg, w, cx);
+                return Some(self.gallery_request(id, arg, w, cx));
             }
             _ => {}
         }
-        let Some(id) = native(id) else {
-            return false;
-        };
-        self.command(&Cmd(id), w, cx);
-        true
+        None
+    }
+
+    /// Start a configuration that no file has. The user has seen what runs if
+    /// they have `written` the shortcut, and otherwise has to agree.
+    pub(super) fn debug_with(
+        &mut self,
+        arg: &Value,
+        written: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !arg["config"].is_object() {
+            let id = match arg["noDebug"] == true {
+                true => "debug.run",
+                false => "debug.start",
+            };
+            self.command(&Cmd(id), w, cx);
+        } else if self.require_trust_there(cx) && (self.host.is_some() || self.start_host(w, cx)) {
+            self.send(json!({"type": "command", "id": START_WITH, "args": [arg],
+                "written": written}));
+        }
     }
 
     /// Open the settings that match a text.

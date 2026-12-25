@@ -441,6 +441,8 @@ export const probes = [
     'Verified default keys: tests and comments at the cursor, editors, breadcrumbs, lists, fields and the console, and rules of the user for the keys of a view.'],
   ['settings', 'KEY_COMMANDS', 'smoke/key_commands.rs',
     'Verified several commands with one key and their errors, earlier texts in fields, keys between the parts of a view, and AltGr as Ctrl+Alt.'],
+  ['settings', 'KEY_ARGUMENTS', 'smoke/key_arguments.rs',
+    'Verified arguments of commands in shortcuts: texts of Quick Open and Settings, new files, languages, views, lists, terminals and debugging.'],
   ['settings', 'SHORTCUTS_PAGE', 'smoke/shortcuts_page.rs',
     'Verified the commands of Keyboard Shortcuts: another key, conditions with names, recorded searches, precedence, sources, copies, the menu of a row and earlier searches.'],
   ['settings', 'SHORTCUTS', 'menus/user/shortcuts/probe.rs',

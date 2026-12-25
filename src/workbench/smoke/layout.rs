@@ -1629,7 +1629,8 @@ pub(super) async fn copy_editor(
     };
     let original = view.read_with(cx, |a, _| a.tabs[a.active].tab_id());
 
-    // Drag into an empty adjacent pane with the platform copy modifier.
+    // Drag into the middle of an empty group with the platform copy modifier.
+    // Near an edge the group would split.
     command(cx, "workbench.action.newGroupRight");
     command(cx, "group.first");
     draw(cx, "");
@@ -1641,8 +1642,8 @@ pub(super) async fn copy_editor(
         cx,
         left + 14.,
         52.,
-        left + width / 2. + 40.,
-        52.,
+        left + width * 0.75,
+        300.,
         gpui::Modifiers {
             alt: cfg!(target_os = "macos"),
             control: !cfg!(target_os = "macos"),

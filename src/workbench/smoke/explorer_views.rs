@@ -196,7 +196,6 @@ pub(super) async fn exercise(
     assert_eq!(focused(cx), [true, false]);
 
     // Problems count for the innermost symbol and mark the ones around it.
-    command(cx, "symbols.problems");
     view.update(cx, |app, _| app.execute("symbols.problems"));
     wait_until!(view, cx, |app: &Workbench, _: &App| {
         let rows = &app.outline.rows;

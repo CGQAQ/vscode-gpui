@@ -27,6 +27,8 @@ import { debugVisualizers } from './visualizers.mjs';
 const bringsProgram = (extensions, type) => extensions.some(({ contributes }) => contributes?.debuggers?.some(item =>
   item?.type === type && [item, item.windows, item.osx, item.linux].some(place => place?.program || place?.runtime)));
 
+export const startDebugging = 'workbench.action.debug.start';
+
 /** `computer` is the one with the folder of the window. Its programs and files count for everything here. */
 export function createDebug({ ext, extensions, configuration, docs, computer = here, activeFile = docs.activeFile, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft, execute, testRuns }) {
   const api = ext.ExtHostDebugService;
@@ -889,9 +891,9 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
         line: (pos?.line ?? 0) + 1, column: (pos?.character ?? 0) + 1 });
     });
   }
-  const launch = (requested, noDebug, browses) =>
-    start({ file: activeFile(), requested, browses, startedByUser: true, options: { noDebug } });
-  commands.set('workbench.action.debug.start', options => launch(options?.config, options?.noDebug));
+  const launch = (requested, noDebug, browses, written) =>
+    start({ file: activeFile(), requested, browses, written, fills: !!requested && typeof requested === 'object', startedByUser: true, options: { noDebug } });
+  commands.set(startDebugging, options => launch(options?.config, options?.noDebug));
   commands.set('workbench.action.debug.run', () => launch(undefined, true));
   commands.set('workbench.action.debug.selectandstart', (_, options) => launch(undefined, options?.noDebug, true));
   commands.set('debug.startFromConfig', requested => start({ file: activeFile(), requested }));
@@ -932,6 +934,8 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
 
   return {
     action, commands, refreshLanguages: files.refreshLanguages,
+    /** The user wrote this configuration into a shortcut, so no question comes. */
+    startWritten: ({ config, noDebug }) => launch(config, noDebug, undefined, true),
     hover: (...args) => active?.hover(...args),
     /** The user saved a file. A new configuration shows at once. */
     saved(path) {

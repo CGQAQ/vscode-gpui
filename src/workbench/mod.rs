@@ -8541,7 +8541,11 @@ impl Workbench {
                     )
                 }
             }
-            _ => {}
+            // A desktop check that runs a wrong name would check nothing.
+            id => debug_assert!(
+                !cfg!(feature = "smoke") || COMMANDS.iter().any(|entry| entry.0 == id),
+                "there is no command {id}"
+            ),
         }
         cx.notify()
     }

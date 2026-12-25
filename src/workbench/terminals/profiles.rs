@@ -427,6 +427,32 @@ impl Workbench {
         self.start_profile(Some(name), self.usual_place(), None, w, cx);
     }
 
+    /// The profile of a shortcut, which can be one of an extension.
+    pub(in crate::workbench) fn create_shell_with(
+        &mut self,
+        arg: &Value,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let place = match arg["location"].as_str() {
+            Some("editor") => Destination::Editor(None),
+            Some("view") => Destination::Panel(None),
+            _ => self.usual_place(),
+        };
+        let name = arg["profileName"].as_str();
+        let is_own = self
+            .shell_offers()
+            .iter()
+            .any(|(own, _)| own.as_deref() == name);
+        // The host has asked its extensions before.
+        if is_own || arg["sought"] == true || !self.offers_extension_shells() {
+            self.start_profile(name, place, None, w, cx);
+        } else if self.host.is_some() || self.start_host(w, cx) {
+            let id = "workbench.action.terminal.newWithProfile";
+            self.send(json!({"type": "command", "id": id, "args": [arg]}));
+        }
+    }
+
     /// The same in some place. Beside another terminal, the shell starts in
     /// the folder that splits start in.
     pub(super) fn start_profile(

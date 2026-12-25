@@ -268,6 +268,24 @@ test('run and debug command variants apply noDebug to every member in a compound
   await h.stop();
 });
 
+test('a configuration in a command fills in the chosen one, and only a shortcut of the user starts it without a question', async t => {
+  const { h, command, running, pick, inspect } = await setup(t);
+  const id = 'workbench.action.debug.start';
+  // The type comes from the first configuration of the file.
+  h.send({ type: 'command', id, args: [{ config: { name: 'Mine' }, noDebug: true }], written: true });
+  const { sessions } = await running(1, 'Mine');
+  assert.equal(sessions[0].noDebug, true);
+  command(id, { config: { name: 'Other' } });
+  await pick('Other');
+  await running(2, 'Other');
+  // An extension can't say that the user wrote it.
+  command('inline.callDebugCommand', id, { config: { name: 'Third' }, written: true }, { written: true });
+  await pick('Third');
+  await running(3, 'Third');
+  assert.deepEqual((await h.message()).active, (await inspect()).find(s => s.name === 'Third').id);
+  await h.stop();
+});
+
 for (const mode of [undefined, 'neverOpen', 'openOnSessionStart', 'openOnFirstSessionStart']) {
   test('debug.openDebug respects launch, breakpoint, suppression and noDebug, mode=' + mode, async t => {
     const { h, command, pick, action, idle } = await setup(t, { settings: { 'debug.openDebug': mode } });

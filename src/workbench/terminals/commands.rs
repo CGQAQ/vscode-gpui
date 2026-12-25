@@ -391,6 +391,17 @@ impl Workbench {
         let Some(name) = name(id) else {
             return false;
         };
+        match name {
+            "newWithProfile" if arg["profileName"].is_string() => {
+                self.create_shell_with(arg, w, cx);
+                return true;
+            }
+            "new" if arg["cwd"].is_string() => {
+                self.shell_with_folder(arg, w, cx);
+                return true;
+            }
+            _ => {}
+        }
         if let Some(number) = name.strip_prefix("focusAtIndex") {
             let index = number.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
             let id = index.and_then(|index| self.terminals.layout.ids().nth(index));

@@ -272,7 +272,7 @@ impl Flow {
 
 impl Workbench {
     /// Extensions can name a folder or an address.
-    pub(super) fn start_git(
+    pub(in crate::workbench) fn start_git(
         &mut self,
         id: &str,
         arg: &Value,

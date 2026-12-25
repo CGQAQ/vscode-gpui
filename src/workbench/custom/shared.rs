@@ -128,6 +128,13 @@ impl Workbench {
         self.send(json!({"type":"dispose","id":id}));
     }
 
+    /// What an editor of an extension can open: a file, or a text that has no
+    /// name yet.
+    pub(in crate::workbench) fn text_key(&self, ix: usize) -> Option<&Path> {
+        let text = || self.tabs[self.model_index(ix)?].doc()?.key();
+        self.tabs.get(ix)?.path().or_else(text)
+    }
+
     /// The group in which something would open. None is one that is still to come.
     pub(in crate::workbench) fn group_for(&mut self, placement: &host::Placement) -> Option<usize> {
         let Some(column) = placement.column.filter(|&col| col >= 0 || col == -2) else {
@@ -161,7 +168,7 @@ impl Workbench {
         auto: bool,
         placement: &host::Placement,
     ) -> Option<usize> {
-        let text = self.index(path).filter(|&ix| self.tabs[ix].doc().is_some());
+        let text = (self.key_index(path)).filter(|&ix| self.tabs[ix].doc().is_some());
         let shows = |app: &Self, ix: usize| match &app.tabs[ix] {
             Tab::Unopened(page) => page.path == path,
             _ => text.is_some() && app.model_index(ix) == text,

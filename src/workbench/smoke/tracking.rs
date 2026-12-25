@@ -456,7 +456,7 @@ pub(super) async fn exercise(
 
     // A separate window has cursors of its own.
     run(cx, "workbench.action.closeOtherEditors");
-    run(cx, "workbench.action.joinAllGroups");
+    run(cx, "group.join");
     run(cx, auxiliary::MOVE);
     wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
     draw(cx, "");

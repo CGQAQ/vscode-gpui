@@ -171,10 +171,8 @@ impl Menu {
                 let id = self.languages[ix].id.clone();
                 if let Some(pattern) = self.pattern {
                     app.associate_files(pattern, id, cx);
-                } else if app.focused_cell().is_some() {
-                    app.set_cell_language(id, w, cx);
                 } else {
-                    app.set_mode(app.active, id, true, cx);
+                    app.use_mode(id, w, cx);
                 }
                 app.start_script_host(w, cx);
             }
@@ -196,6 +194,33 @@ impl Workbench {
             return;
         };
         self.pick(Picker::Modes(Box::new(menu)), window, cx);
+    }
+
+    /// Give the text or the cell in front another language.
+    fn use_mode(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
+        if self.focused_cell().is_some() {
+            self.set_cell_language(id, w, cx);
+        } else {
+            self.set_mode(self.active, id, true, cx);
+        }
+    }
+
+    /// The same for a shortcut, with the name of a language or its identifier.
+    pub(super) fn change_mode(&mut self, name: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if self.focused_cell().is_none() && self.tabs.get(self.active).and_then(Tab::text).is_none()
+        {
+            return;
+        }
+        let list = languages::list();
+        let by_name = |language: &&languages::Named| language.name.eq_ignore_ascii_case(name);
+        let found = list.iter().find(by_name);
+        let Some(language) = found.or_else(|| list.iter().find(|language| language.id == name))
+        else {
+            let text = format!("There is no language with the name {name}.");
+            return self.message("error", text, cx);
+        };
+        self.use_mode(language.id.clone(), w, cx);
+        self.start_script_host(w, cx);
     }
 
     /// Go back to the language that the name, the first line or the text tells.

@@ -121,7 +121,7 @@ import { userTasks } from './standalone-settings.mjs';
 import { createScm } from './scm.mjs';
 import { createTesting } from './testing.mjs';
 import { testingProfileCommands } from './testing-profiles.mjs';
-import { createDebug } from './debug/index.mjs';
+import { createDebug, startDebugging } from './debug/index.mjs';
 import { outputCommands, showsChannel } from './output.mjs';
 import { createUI } from './ui.mjs';
 import { sendPart } from './whole-edits.mjs';
@@ -580,7 +580,7 @@ const terminalFind = new Set(['focusFind', 'findNext', 'findPrevious', 'hideFind
 
 const shellCommands = new Map([
   ['workbench.action.terminal.showQuickFixes', () => terminals.quickFixes()],
-  ['workbench.action.terminal.newWithProfile', () => terminals.chooseProfile()],
+  ['workbench.action.terminal.newWithProfile', options => terminals.chooseProfile(options)],
 ]);
 
 const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine', 'jump', 'commitAlternativeAction']
@@ -850,7 +850,7 @@ async function execute(id, args = [], current) {
   }
   if (id === 'registerWindowTitleVariable') return titleVariables.register(...args);
   if (terminalFind.has(id)) return terminals.find(id);
-  if (shellCommands.has(id)) return shellCommands.get(id)();
+  if (shellCommands.has(id)) return shellCommands.get(id)(args[0]);
   if (tasks.commands.has(id)) return tasks.commands.get(id)(args[0]);
   const takesPlace = id === 'editor.action.linkedEditing' || id === 'editor.action.rename';
   if (takesPlace && args[0]?.[0]?.scheme === 'file' && args[0][1]?.lineNumber) {
@@ -1259,7 +1259,7 @@ const events = {
   },
   customNavigation(event) { dispatch(custom.navigation(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
-  command({ id, args, resource, resources, resourceUri, run }) {
+  command({ id, args, resource, resources, resourceUri, run, written }) {
     // Only native actions enter the manual flow. Requests made through
     // workspace.openTunnel always carry the requesting extension's identity.
     const done = (() => {
@@ -1268,6 +1268,8 @@ const events = {
       if (speech.handles(id)) return speech.run(id);
       if (mcp.handles(id)) return mcp.run(id);
       if (id === shareCommand) return share.share(true);
+      // Only a shortcut of the user comes this way, never an extension.
+      if (written && id === startDebugging) return debug.startWritten(args[0]);
       const files = resources ? [resources.map(path => fileUri(path))] : [];
       return execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [fileUri(resource), ...files] : args);
     })();

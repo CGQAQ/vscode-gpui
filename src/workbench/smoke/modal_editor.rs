@@ -332,7 +332,7 @@ pub(super) async fn exercise(
     assert!(inside(cx));
 
     // Groups beside each other stay as they are.
-    run(cx, "splitRight");
+    run(cx, "split");
     run(cx, "workbench.action.focusLeftGroup");
     assert_eq!(view.read_with(cx, |app, _| app.groups.grid_len()), 1);
     assert!(inside(cx));

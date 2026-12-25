@@ -252,7 +252,7 @@ pub(super) async fn exercise(
         draw(cx, "");
     };
     let row = |app: &Workbench, cx: &App| editor(app).read(cx).cursor_position().line as usize;
-    run(cx, "focusEditor");
+    run(cx, "group.first");
     set(cx, "editor.stickyScroll.enabled", json!(false));
     for around in [0, 4] {
         set(cx, "editor.cursorSurroundingLines", json!(around));
@@ -313,12 +313,19 @@ pub(super) async fn exercise(
                 draw(cx, "");
             } else {
                 caret(cx, 120);
-                assert_eq!(spot(cx).1 < 1., smooth, "{:?}", spot(cx));
+                // With a screen reader the first frame is not drawn again.
+                let is_read =
+                    |_: &mut Workbench, w: &mut Window, _: &mut Context<_>| w.is_a11y_active();
+                if !view.downgrade().update_in(cx, is_read).unwrap() {
+                    assert_eq!(spot(cx).1 < 1., smooth, "{:?}", spot(cx));
+                }
             }
             let end = match places.get(ends.len()) {
                 Some(end) => *end,
                 None => spot(cx).1,
             };
+            // And then only the next one is on the way.
+            draw(cx, "");
             wait_for!(|app: &Workbench, cx: &App| near(place(app, cx).1, end));
             cx.background_executor()
                 .timer(Duration::from_millis(200))

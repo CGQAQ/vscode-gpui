@@ -113,10 +113,11 @@ pub(super) async fn exercise(
 
     // A new text gets the page of an extension, and keeps it under a name for
     // which the page is the usual editor.
-    run(cx, "workbench.action.files.newUntitledFile");
+    run(cx, "new");
     write(cx, "- [ ] First\n- [x] Second\n");
     let (at, key) = view.read_with(cx, |app, _| {
-        let key = app.tabs[app.active].path().unwrap().to_owned();
+        let key = app.text_key(app.active).unwrap().to_owned();
+        assert_eq!(key, Path::new("untitled:Untitled-1"));
         app.send(json!({"type":"openEditor","path":key,"viewType":"sample.tasks"}));
         (app.active, key)
     });
@@ -219,7 +220,16 @@ pub(super) async fn exercise(
     drag(cx, main, row, away);
     drop_at(cx, main, away);
     assert_eq!(inside(cx), (made.clone(), vec![]));
-    let there = free(cx, window, &[main], false) - place(cx, main).0;
+    // It opened in front of the other one, and now it is wider.
+    let wide = gpui::size(px(1500.), px(620.));
+    (window.update(cx, |_, w, _| w.resize(wide))).unwrap();
+    while place(cx, window).1.width <= place(cx, main).1.width {
+        cx.background_executor()
+            .timer(Duration::from_millis(20))
+            .await;
+    }
+    picture(cx, window, "small-rest-wide");
+    let there = free(cx, window, &[main], true) - place(cx, main).0;
     drag(cx, main, row, there);
     view.read_with(cx, |app, _| assert!(app.drop_target.is_some()));
     picture(cx, window, "small-rest-row-over");

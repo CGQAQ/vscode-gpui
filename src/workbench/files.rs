@@ -540,6 +540,32 @@ impl Workbench {
         self.new_file_at(Default::default(), window, cx);
     }
 
+    /// A new file in some language, a new notebook, or a page of an extension
+    /// for a new text.
+    pub(super) fn new_file_with(&mut self, arg: &Value, w: &mut Window, cx: &mut Context<Self>) {
+        let view = arg["viewType"].as_str();
+        let view = view.and_then(|view| self.editor_types.iter().find(|kind| kind.id == view));
+        let view = view.map(|kind| (kind.id.clone(), kind.notebook));
+        if let Some((id, true)) = view {
+            if self.require_trust(cx) {
+                self.send(json!({"type": "notebook", "op": "new", "viewType": id}));
+            }
+            return;
+        }
+        self.new_file(w, cx);
+        let ids = document::languages::list();
+        let mut ids = ids.into_iter().map(|language| language.id);
+        if let Some(id) = ids.find(|id| arg["languageId"].as_str() == Some(id)) {
+            self.set_mode(self.active, id, true, cx);
+            self.start_script_host(w, cx);
+        }
+        if let Some((id, _)) = view
+            && let Some(path) = self.text_key(self.active)
+        {
+            self.send(json!({"type": "openEditor", "path": path, "viewType": id}));
+        }
+    }
+
     pub(super) fn new_file_at(
         &mut self,
         placement: host::Placement,

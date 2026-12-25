@@ -218,6 +218,20 @@ A configuration or a compound can have `presentation`. It changes the lists, not
 
 **Debug: Install Additional Debuggers…** looks for extensions with a debugger.
 
+### Start with a shortcut
+
+A shortcut can start a program with other values than `launch.json` has. `config` changes the configuration that Run and Debug shows, or stands alone if there is none:
+
+```json
+{
+  "key": "ctrl+alt+d",
+  "command": "workbench.action.debug.start",
+  "args": { "config": { "args": ["--verbose"] }, "noDebug": true }
+}
+```
+
+With `noDebug` the program runs without the debugger. If an extension sends such a configuration, you choose first whether it starts.
+
 ### Run a program in a terminal
 
 Many debuggers can run your program in a terminal, for example with `"console": "integratedTerminal"` in its configuration. Code GPUI first shows the program with its arguments, folder and variables. **Run Once** starts it.

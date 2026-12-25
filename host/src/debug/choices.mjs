@@ -102,11 +102,16 @@ export function launchChoices({ workspace, configuration, contributions, extensi
   // What the user started or chose last. The window keeps it for the next time.
   let recent;
 
-  /** What Run and Debug offers to start: the last choice, or the first configuration. */
+  /** The last choice, or the first configuration. */
+  async function latest() {
+    const all = visible(await fromFiles(workspace.folders));
+    return all.find(item => isSame(item, recent)) ?? all[0];
+  }
+
+  /** What Run and Debug offers to start. */
   async function current(target) {
     if (target) recent = target;
-    const all = visible(await fromFiles(workspace.folders));
-    const option = all.find(item => isSame(item, recent)) ?? all[0];
+    const option = await latest();
     return option && { ...targetOf(option), type: option.config?.type, scope: scopeLabel(option.folder, option.isUser) || undefined };
   }
 
@@ -179,5 +184,5 @@ export function launchChoices({ workspace, configuration, contributions, extensi
     return chosen?.run ? await chosen.run(token) || undefined : chosen?.option;
   }
 
-  return { scopeLabel, options, shared, fromFiles, again, current, choose };
+  return { scopeLabel, options, shared, fromFiles, again, latest, current, choose };
 }

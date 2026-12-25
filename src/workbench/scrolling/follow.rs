@@ -125,18 +125,24 @@ impl Motion {
                     editor.prepaint_as_root(bounds.origin, size, w, cx);
                     editor
                 };
+                // GPUI keeps what it told a screen reader about the first
+                // one. A build for tests stops if it hears that again, so
+                // the first one stays for a frame there.
+                let once = cfg!(debug_assertions) && w.is_a11y_active();
+                let mut way = None;
                 let laid = w.transact(|w| {
                     let editor = place(first, w, cx);
-                    match motion.way(&state, space, f64::from(line), w, cx) {
-                        Some(way) => Err(way),
-                        None => Ok(editor),
+                    way = motion.way(&state, space, f64::from(line), w, cx);
+                    match way {
+                        Some(_) if !once => Err(()),
+                        _ => Ok(editor),
                     }
                 });
-                let editor = laid.unwrap_or_else(|(from, to)| {
+                if let Some((from, to)) = way {
                     state.update(cx, |state, cx| put(state, from, cx));
                     motion.set_out(&state, from, to, w);
-                    place(second, w, cx)
-                });
+                }
+                let editor = laid.unwrap_or_else(|()| place(second, w, cx));
                 let id = state.entity_id();
                 if let Some(reach) = &mut *motion.0.reach.borrow_mut()
                     && reach.editor.entity_id() == id

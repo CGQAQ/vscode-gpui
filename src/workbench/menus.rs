@@ -1344,21 +1344,18 @@ impl Workbench {
                 window,
                 cx,
             );
-        } else if native_commands::takes_fields(id)
-            && let Some(fields) = arg.as_ref().filter(|arg| arg.is_object())
-        {
-            self.native_command(id, fields, window, cx);
         } else if let Some(args) = arg.as_ref().and_then(|arg| folding::arguments(id, arg)) {
             self.fold_command(id, &args, window, cx);
         } else if custom
-            && let Some(arg) = &arg
-            && self.run_terminal_command(id, arg, window, cx)
+            && id == native_commands::START_WITH
+            && let Some(arg) = arg.as_ref().filter(|arg| arg.is_object())
         {
-        } else if custom
-            && let Some(arg) = &arg
-            && gallery::releases::handles(id)
+            self.debug_with(arg, true, window, cx);
+        } else if let Some(arg) = arg.as_ref().filter(|arg| !arg.is_null())
+            && !updates::handles(id)
+            && self.command_with(id, arg, window, cx).is_some()
         {
-            self.gallery_request(id, arg, window, cx);
+            self.guide_event(&format!("onCommand:{id}"), cx);
         } else if custom && let Some(&(native, _, _)) = COMMANDS.iter().find(|e| e.0 == id) {
             self.command(&Cmd(native), window, cx);
         } else if !id.is_empty() {

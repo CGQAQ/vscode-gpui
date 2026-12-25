@@ -180,7 +180,7 @@ impl Workbench {
         }
         let path = match self.tabs.get(self.active) {
             Some(Tab::Notebook(book)) => book.path.as_deref(),
-            tab => tab.and_then(Tab::path),
+            _ => self.text_key(self.active),
         };
         if let Some(path) = path
             && self.host.is_some()
@@ -215,7 +215,7 @@ impl Workbench {
         }
         let path = custom.path.clone();
         let text = self
-            .index(&path)
+            .key_index(&path)
             .filter(|&ix| self.tabs[ix].doc().is_some());
         let place = match &custom.replaces {
             Some(id) => self.tabs.iter().position(|tab| &tab.tab_id() == id),

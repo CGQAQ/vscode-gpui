@@ -12,6 +12,9 @@ impl Tab {
     pub(in crate::workbench) fn save_target(&self) -> Option<SaveTarget> {
         match self {
             Self::Doc(doc) if doc.path.is_none() => Some(SaveTarget::Untitled),
+            Self::Custom(page) if page.document.is_some() && page.is_untitled() => {
+                Some(SaveTarget::Untitled)
+            }
             Self::Search(page) if page.path().is_none() => {
                 Some(SaveTarget::Search { id: page.id() })
             }
@@ -101,6 +104,11 @@ impl Workbench {
     pub(in crate::workbench) fn save_raw(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         match self.tabs.get(self.active) {
             Some(Tab::Doc(doc)) if doc.path.is_none() => {
+                self.prompt_save(self.active, Reason::Raw, w, cx)
+            }
+            Some(Tab::Custom(page))
+                if (page.document.is_some() || page.owner.is_some()) && page.is_untitled() =>
+            {
                 self.prompt_save(self.active, Reason::Raw, w, cx)
             }
             Some(Tab::Doc(doc)) if self.merge_for(doc).is_none() => {

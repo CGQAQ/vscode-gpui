@@ -171,7 +171,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| {
         app.git.branch == "main" && app.git.changes.iter().any(|change| change.staged)
     });
-    command(cx, "workbench.view.scm");
+    command(cx, "scm");
     command(cx, "git.commit");
     wait_for!(|app: &Workbench, _: &App| {
         shown(app).is_some_and(|text| text.contains("# Please enter the commit message"))

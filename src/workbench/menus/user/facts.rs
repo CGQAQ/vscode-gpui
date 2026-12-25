@@ -84,7 +84,10 @@ impl Workbench {
             ("dirtyWorkingCopies", self.tabs.iter().any(Tab::dirty)),
             ("canReopenClosedEditor", self.can_reopen()),
             ("activeEditorCanRevert", path.is_some()),
-            ("resourceSet", path.is_some() || self.menu_uri().is_some()),
+            (
+                "resourceSet",
+                self.text_key(self.active).is_some() || self.menu_uri().is_some(),
+            ),
             (
                 "editorAreaFocus",
                 self.focused_part(w, cx) == Some(Part::Editor),

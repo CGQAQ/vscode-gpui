@@ -195,7 +195,7 @@ impl Workbench {
             _ => false,
         };
         let inside = self.groups.is_inner(self.active);
-        kind && !inside && self.host.is_some() && tab.and_then(Tab::path).is_some()
+        kind && !inside && self.host.is_some() && self.text_key(self.active).is_some()
     }
 
     pub(super) fn editor_type_command(&self, id: &str) {
@@ -216,7 +216,7 @@ impl Workbench {
         }
         let tab = &self.tabs[self.active];
         event["type"] = "openEditor".into();
-        event["path"] = json!(tab.path());
+        event["path"] = json!(self.text_key(self.active));
         if let Tab::Unopened(page) = tab {
             event["readError"] = page.why.text().into();
         } else if let Tab::Image(page) = tab {

@@ -40,6 +40,19 @@ const PRESSES: [(&str, &str); 13] = [
     ("list.selectAll", "secondary-a"),
 ];
 
+/// The commands that take a number of rows.
+pub(super) fn counts(id: &str) -> bool {
+    matches!(
+        id,
+        "list.focusDown"
+            | "list.focusUp"
+            | "list.focusAnyDown"
+            | "list.focusAnyUp"
+            | "list.expandSelectionDown"
+            | "list.expandSelectionUp"
+    )
+}
+
 /// Keys that mean the same in every list.
 const SHORTCUTS: [(&str, &str); 8] = [
     ("list.focusAnyDown", "alt-down"),
@@ -875,6 +888,23 @@ impl Workbench {
             _ => return false,
         }
         true
+    }
+
+    /// A shortcut can say how many rows to go.
+    pub(super) fn repeat_list_command(
+        &mut self,
+        id: &str,
+        times: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(&(id, _, _)) = COMMANDS.iter().find(|entry| entry.0 == id) else {
+            return;
+        };
+        let rows = self.selected_line(w).map_or(1000, |(_, rows, _)| rows);
+        for _ in 0..times.min(rows as u64) {
+            self.command(&Cmd(id), w, cx);
+        }
     }
 
     pub(super) fn run_list_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {

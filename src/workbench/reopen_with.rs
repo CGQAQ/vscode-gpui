@@ -32,7 +32,7 @@ impl Workbench {
     fn file_to_reopen(&self, ix: usize, several: bool) -> Option<Value> {
         let tab = self.tabs.get(ix)?;
         let (path, error) = match tab {
-            Tab::Doc(_) | Tab::Linked(_) | Tab::Custom(_) => (tab.path()?, None),
+            Tab::Doc(_) | Tab::Linked(_) | Tab::Custom(_) => (self.text_key(ix)?, None),
             Tab::Notebook(book) | Tab::Twin(book) => (book.path.as_deref()?, None),
             Tab::Image(page) => (page.path.as_path(), Some(media::SHOWN.to_owned())),
             Tab::Unopened(page) => match page.why {
