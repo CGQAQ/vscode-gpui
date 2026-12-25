@@ -203,6 +203,12 @@ With **Shift+Enter** on the last cell, a new one of the same kind appears. On Wi
 
 When outputs have the keyboard, the arrow keys, **Page Up**, **Page Down**, **Home** and **End** scroll them. **Escape** goes back to the list, **Ctrl+Shift+Up** (⌃⌘↑) to the text of the cell, and **Ctrl+Down** (⌃⌘↓) to the next cell. On Windows, **Ctrl+Down** goes into outputs too. A web page in an output has all other keys for itself.
 
+### Long cells
+
+A cell is as tall as its text, and the notebook scrolls. The page follows the cursor while you move it, type or select text, and it goes to the line itself when you search, choose a symbol or follow a link. Only a text with more than 1,000 rows scrolls in its cell.
+
+Long lines have a scroll bar below the text. Press **Alt+Z** (**View: Toggle Word Wrap**) in a cell to continue its lines in the next row, or use the setting `editor.wordWrap` for all cells, also with [a column](line-display.md#long-lines). `"[python]": { "editor.wordWrap": "on" }` is for the cells and files in one language.
+
 ### Use the buttons without a mouse
 
 The toolbar of a notebook is [one stop for **Tab**](window.md), and the arrow keys go from button to button. The next **Tab** goes to the list of cells. From there **Tab** goes to what belongs to the chosen cell, one after the other:

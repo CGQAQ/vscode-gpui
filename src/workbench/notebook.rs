@@ -9,6 +9,7 @@ mod context;
 mod cursors;
 mod drafts;
 mod drag;
+pub(super) mod extent;
 mod failures;
 mod find;
 mod folding;
@@ -97,6 +98,7 @@ struct Cell {
     last: LastRun,
     status: Option<Box<status::Bar>>,
     look: look::Look,
+    extent: extent::Extent,
     /// What the host knows of the look.
     told: look::Told,
     told_indent: document::indentation::Indent,
@@ -166,6 +168,7 @@ pub(super) struct Notebook {
     last_place: Option<Place>,
     outline: outline::Outline,
     sticky: sticky::Sticky,
+    follow: extent::Follow,
     viewport: Option<std::ops::Range<usize>>,
     /// Draws running times again after a moment.
     clock: Option<Task<()>>,
@@ -349,7 +352,7 @@ impl Workbench {
     /// An editor for the text of a cell, with what follows its changes.
     fn make_face(
         &mut self,
-        (handle, markup, language): (u64, bool, &str),
+        (handle, language): (u64, &str),
         text: String,
         home: &Home,
         window: &mut Window,
@@ -365,12 +368,12 @@ impl Workbench {
                     .searchable(false)
                     .indent_guides(false)
                     .line_number(false)
-                    .soft_wrap(markup)
                     // A cell is as tall as its text.
                     .scroll_beyond_last_line(Some(0))
                     .default_value(text)
             });
             bound::born(&editor, window, cx);
+            ruler::silence(&editor, cx);
             (editor, Default::default())
         });
         let sent = editor.read(cx).value();
@@ -411,7 +414,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Cell {
-        let about = (data.handle, data.markup, data.language.as_str());
+        let about = (data.handle, data.language.as_str());
         let mut face = self.make_face(about, data.text, home, window, cx);
         face.doc.version = data.version;
         let mut cell = Cell {
@@ -432,6 +435,7 @@ impl Workbench {
             last: data.last,
             status: None,
             look: look::Look::default(),
+            extent: Default::default(),
             told: look::Told::default(),
             told_indent: cell_text::USUAL,
             source: None,
@@ -946,6 +950,7 @@ impl Workbench {
                 last_place: None,
                 outline: Default::default(),
                 sticky: Default::default(),
+                follow: Default::default(),
                 viewport: None,
                 clock: None,
                 revision,
@@ -1302,6 +1307,7 @@ mod tests {
             draft: Default::default(),
             outline: Default::default(),
             sticky: Default::default(),
+            follow: Default::default(),
         }
     }
 

@@ -865,7 +865,8 @@ fn paint(
         for scope in scopes {
             rows.paint_lines(scope, layout.clip, colors.scope, w);
         }
-        if let Some(current) = current.filter(|_| finder.is_some() || other.is_some()) {
+        // Notebooks mark only the match itself.
+        if let Some(current) = current.filter(|_| finder.is_some()) {
             rows.paint_lines(current, layout.clip, colors.line, w);
         }
         let echoes = echoes.shown(state.entity_id());

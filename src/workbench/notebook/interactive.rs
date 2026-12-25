@@ -409,12 +409,13 @@ impl Notebook {
                 .child(format!("Press {key} to execute."));
             hint(&cell.editor, words)
         });
-        let rows = cell.editor.read(cx).text().lines_len() + app.spacer_rows(&cell.editor);
+        let lines = cell.editor.read(cx).text().lines_len() + app.spacer_rows(&cell.editor);
+        let rows = cell.extent.rows(lines, 1);
         let field = self.text_box(app, cell, options, border, cx);
         let row = div()
             .flex()
             .min_h_0()
-            .h(px(metrics.height * rows as f32 + 14.))
+            .h(px((metrics.height * rows as f32).ceil() + 14.))
             .gap(px(6.))
             .child(play.self_start())
             .child(field.relative().h_full().flex_1().min_w_0().children(hint));

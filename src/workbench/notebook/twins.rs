@@ -278,7 +278,6 @@ impl Workbench {
                 .searchable(false)
                 .indent_guides(false)
                 .line_number(false)
-                .soft_wrap(own.markup)
                 .scroll_beyond_last_line(Some(0))
                 .tab_size(doc.indent.editor())
                 .default_value(doc.text.clone());
@@ -287,6 +286,7 @@ impl Workbench {
             state
         });
         bound::born(&editor, w, cx);
+        ruler::silence(&editor, cx);
         self.attach_layers(&editor, cx);
         let lines = editor.update(cx, |state, cx| {
             state.create_line_decorations_collection(points, cx)
@@ -313,6 +313,7 @@ impl Workbench {
             last: own.last.clone(),
             status: own.status.clone(),
             look: look::Look::default(),
+            extent: Default::default(),
             told: look::Told::default(),
             told_indent: doc.indent,
             level: None,
@@ -421,6 +422,7 @@ impl Workbench {
             last_place: None,
             outline,
             sticky: shown.sticky.copy(),
+            follow: Default::default(),
             viewport: None,
             clock: None,
             revision: own.revision,

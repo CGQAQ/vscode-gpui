@@ -137,9 +137,12 @@ impl Notebook {
                 return;
             }
         }
-        // The start of a long cell says more than its end.
+        // The start of a long cell says more than its end, and the cursor even
+        // more.
         if cell.is_some_and(|cell| cell.size.height > view.size.height) {
-            self.scroll.scroll_to_top_of_item(index);
+            if !self.follows_text() {
+                self.scroll.scroll_to_top_of_item(index);
+            }
         } else {
             self.scroll.scroll_to_item(index);
         }

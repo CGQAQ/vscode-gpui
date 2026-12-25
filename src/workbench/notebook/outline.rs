@@ -419,9 +419,9 @@ impl Workbench {
             let cell = &mut book.cells[index];
             cell.look.input = false;
             multi_cursor::set(&cell.editor, (at, at), &[], cx);
-            Self::reveal_editor(&cell.editor, at, at, 2, cx);
+            let handle = cell.handle;
             book.in_text = true;
-            book.show_in_middle(index);
+            book.show_text(handle, None);
         } else {
             book.in_text = enter && symbol.kind == CODE && book.cells[index].shows_text();
             book.scroll.scroll_to_top_of_item(index);

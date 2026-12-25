@@ -135,7 +135,8 @@ impl Notebook {
         let cell = &mut self.cells[index];
         cell.look.editing = cell.markup;
         cell.look.input = false;
-        self.scroll.scroll_to_item(index);
+        let handle = cell.handle;
+        self.show_text(handle, None);
     }
 
     /// An extension gave the text in turn another language.

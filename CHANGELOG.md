@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.742.0
+
+Cells of notebooks are as tall as their text. Before the cursor leaves the page, the notebook scrolls to it, also while you select text with the mouse. Searching, **Go to Symbol**, breadcrumbs and links show the line itself, in the middle of the page. Only texts with more than 1,000 rows still scroll in their cell.
+
+Long lines in code cells can continue in the next row: `editor.wordWrap` and `editor.wordWrapColumn` count in cells, and **View: Toggle Word Wrap** (Alt+Z) changes the cell with the cursor. The cell grows with its rows.
+
+As in VS Code, cells have no strip for marks at their right edge, and a search in a notebook marks only the match and not its whole line.
+
 ## 0.741.0
 
 **Undo** in a notebook takes back metadata that an extension changed, as a step of its own. What an extension notes in a cell right after you made it or changed its language belongs to that change, such as the ID that a Jupyter notebook gives to each cell. So one **Undo** takes back a new cell, and the notebook has no unsaved changes any more.

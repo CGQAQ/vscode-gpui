@@ -529,14 +529,20 @@ impl Notebook {
         let path = self.path.as_deref();
         let metrics = app.metrics(path, &cell.language);
         let least = if self.is_interactive() { 1 } else { 2 };
-        let lines = cell.editor.read(cx).text().lines_len().clamp(least, 18);
-        let rows = lines + app.spacer_rows(&cell.editor);
+        let lines = cell.editor.read(cx).text().lines_len() + app.spacer_rows(&cell.editor);
+        let rows = cell.extent.rows(lines, least);
         let numbers = cell.look.has_lines(options);
         let look = app.settings.lines(path, &cell.language, false);
         let look = look.in_cell(numbers);
         let cursor = app.cursor_shape(path, &cell.language, None);
         let cursor = cursor.at_rest(cell.editor.read(cx));
         let letters = app.letters(path, &cell.language, cx);
+        let space = app.settings.space(path, &cell.language);
+        let space = space.wrapping(cell.doc.wraps).in_cell();
+        let letter = letters.column(cx);
+        let wrap_column = space
+            .column
+            .map(|column| word_wrap::column::width(cell.editor.read(cx), column, letter));
         let tab_size = cell.doc.indent.tab_size;
         let mouse = app.settings.mouse(path, &cell.language, tab_size);
         let text = pointer::Text {
@@ -562,14 +568,17 @@ impl Notebook {
         let pressed = cell.editor.clone();
         let (owner, target) = (cx.weak_entity(), cell.editor.entity_id());
         div()
-            .h(px(metrics.height * rows as f32 + 14.))
+            .h(px((metrics.height * rows as f32).ceil() + 14.))
             .border_1()
             .rounded(px(4.))
             .border_color(rgb(border))
             .bg(rgb(colors.panel))
             .overflow_hidden()
             .p(px(6.))
-            .child(
+            .child(extent::Area::new(
+                cell,
+                (space, metrics.height, lines),
+                &app.motion,
                 clipboard::actions(
                     keys,
                     cx.weak_entity(),
@@ -582,6 +591,9 @@ impl Notebook {
                 }))
                 .relative()
                 .size_full()
+                .children(
+                    wrap_column.map(|_| word_wrap::column::beside(&cell.editor, space.bar_width())),
+                )
                 .when(has_icons, |area| {
                     area.pl(px(metrics.height * decoration_layer::COLUMN))
                 })
@@ -609,6 +621,13 @@ impl Notebook {
                         .then(|| control_layer::under(&cell.editor, letters.clone())),
                 )
                 .child(pointer::before(&app.pointer, &cell.editor, mouse))
+                .child(scrolling::prepare(
+                    &cell.editor,
+                    space,
+                    metrics.height,
+                    wrap_column,
+                    &app.motion,
+                ))
                 .child(
                     Editor::new(&cell.editor)
                         .aria_label(self.name_of(cell))
@@ -622,6 +641,7 @@ impl Notebook {
                         // The box around it has the space.
                         .xsmall()
                         .size_full()
+                        .when_some(wrap_column, |editor, width| editor.w(width).max_w_full())
                         .font(letters.font.clone())
                         .text_size(letters.size)
                         .line_height(px(metrics.height))
@@ -673,6 +693,6 @@ impl Notebook {
                     &app.cursor_blink,
                     &app.cursor_trips,
                 )),
-            )
+            ))
     }
 }

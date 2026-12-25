@@ -215,7 +215,9 @@ impl Workbench {
         let Some(book) = self.view_mut(view) else {
             return;
         };
-        if book.arrive() {
+        let grew = book.take_growth();
+        let followed = book.follow_text(cx);
+        if book.arrive() || grew || followed {
             cx.defer_here(w, |_, _, cx| cx.notify());
         }
         book.last_place = Some(book.place_now(cx));

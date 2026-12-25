@@ -131,6 +131,8 @@ impl Cell {
         // Another text does not change how the cell is indented.
         face.doc.indent_defaults = self.doc.indent_defaults;
         face.doc.indent = self.doc.indent;
+        face.doc.wraps = self.doc.wraps;
+        self.extent.forget();
         let size = self.doc.indent.editor();
         self.editor
             .update(cx, |state, cx| state.set_tab_size(size, cx));
@@ -394,7 +396,7 @@ impl Workbench {
                 continue;
             };
             let (before, language) = (cell.sent.clone(), cell.language.clone());
-            let data = (handle, cell.markup, language.as_str());
+            let data = (handle, language.as_str());
             let other = self.make_face(data, text, &home, window, cx);
             rewrites.push(Rewrite {
                 handle,

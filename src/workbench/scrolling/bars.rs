@@ -57,6 +57,12 @@ impl Bars {
         Self {
             vertical: Show::Never,
             horizontal: Show::Never,
+            ..self.without_ruler()
+        }
+    }
+
+    pub(super) fn without_ruler(self) -> Self {
+        Self {
             border: false,
             cursor: false,
             ..self

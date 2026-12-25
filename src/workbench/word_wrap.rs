@@ -37,6 +37,12 @@ impl Workbench {
     }
 
     fn wraps_at(&self, ix: usize) -> Option<bool> {
+        if let Some(Tab::Notebook(book)) = self.tabs.get(ix) {
+            // Each cell has its own choice.
+            let doc = book.text()?;
+            let usual = || self.settings.wraps(book.path.as_deref(), doc.language());
+            return Some(doc.wraps.unwrap_or_else(usual));
+        }
         if let Some(Tab::Virtual(doc)) = self.tabs.get(ix) {
             let usual = || self.settings.wraps(None, &doc.language);
             return Some(doc.wraps.unwrap_or_else(usual));
@@ -57,7 +63,7 @@ impl Workbench {
             return;
         };
         let ix = self.model_index(ix).unwrap_or(ix);
-        if self.tabs[ix].own_text().is_some_and(|doc| doc.large) {
+        if self.tabs[ix].text().is_some_and(|doc| doc.large) {
             return;
         }
         let choice = match &mut self.tabs[ix] {

@@ -18,14 +18,29 @@ const LEAST: f64 = 6.;
 struct Known {
     marks: RefCell<Vec<Mark>>,
     shown: OverviewRulerDecorationCollection,
+    /// The editor shows no marks at all.
+    is_quiet: bool,
 }
 
 type Editors = HashMap<EntityId, (WeakEntity<EditorState>, Vec<Rc<Known>>)>;
 
 #[derive(Default)]
-struct All(Editors);
+struct All(Editors, HashMap<EntityId, WeakEntity<EditorState>>);
 
 impl Global for All {}
+
+/// An editor without marks, such as the text of a cell in a notebook.
+pub(super) fn silence(editor: &Entity<EditorState>, cx: &mut App) {
+    let quiet = &mut cx.default_global::<All>().1;
+    quiet.retain(|_, editor| editor.is_upgradable());
+    quiet.insert(editor.entity_id(), editor.downgrade());
+}
+
+/// Whether it is the text of a cell.
+pub(super) fn is_silent(editor: EntityId, cx: &App) -> bool {
+    cx.try_global::<All>()
+        .is_some_and(|all| all.1.contains_key(&editor))
+}
 
 /// Some marks of one editor. Its text moves them along.
 #[derive(Clone, Default)]
@@ -37,11 +52,15 @@ impl Ruler {
         marks: Vec<Mark>,
         cx: &mut Context<EditorState>,
     ) -> Self {
+        let id = cx.entity_id();
+        let is_quiet = cx.default_global::<All>().1.contains_key(&id);
+        let marks = if is_quiet { Vec::new() } else { marks };
         let known = Rc::new(Known {
             shown: state.create_overview_ruler_decorations_collection(marks.clone(), cx),
             marks: RefCell::new(marks),
+            is_quiet,
         });
-        let (id, editor) = (cx.entity_id(), cx.weak_entity());
+        let editor = cx.weak_entity();
         let all = &mut cx.default_global::<All>().0;
         all.retain(|_, (editor, _)| editor.is_upgradable());
         let (_, list) = all.entry(id).or_insert_with(|| (editor, Vec::new()));
@@ -50,6 +69,9 @@ impl Ruler {
     }
 
     pub(super) fn set(&self, marks: Vec<Mark>, cx: &mut App) {
+        if self.0.is_quiet {
+            return;
+        }
         self.0.marks.replace(marks.clone());
         self.0.shown.set(marks, cx);
     }

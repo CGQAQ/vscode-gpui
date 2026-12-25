@@ -209,7 +209,8 @@ impl Workbench {
         book.selection = Selection::single(index, book.cells.len());
         book.ask(false);
         book.unfold_to(index);
-        book.scroll.scroll_to_item(index);
+        let handle = book.cells[index].handle;
+        book.show_text(handle, None);
         book.sticky.keep(index);
         book.focus(&self.focus, w, cx);
         let mut events = book.look_events();

@@ -816,6 +816,10 @@ impl Workbench {
         kind: u8,
         cx: &mut gpui::App,
     ) {
+        if ruler::is_silent(editor.entity_id(), cx) {
+            let at = start.byte(editor.read(cx).text());
+            notebook::extent::ask(editor, at, kind, cx);
+        }
         editor.update(cx, |state, cx| {
             let height = f64::from(f32::from(state.line_height().unwrap_or(gpui::px(20.))));
             let bounds = state.input_bounds();

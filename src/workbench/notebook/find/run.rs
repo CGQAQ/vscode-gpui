@@ -554,7 +554,8 @@ impl Workbench {
                 cell.editor.update(cx, |state, cx| {
                     state.set_selections(vec![(place, false)], cx);
                 });
-                finder::reveal(&cell.editor, &hit.range, cx);
+                let handle = cell.handle;
+                book.show_text(handle, Some(hit.range.start));
             }
             Area::Formatted => {
                 let state = cell.formatted_text(cx);

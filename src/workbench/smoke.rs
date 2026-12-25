@@ -703,6 +703,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_layout_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_TALL_PROBE").is_some() {
+        let launch = notebook_tall_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_UNDO_PROBE").is_some() {
         let launch = notebook_undo_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2907,6 +2911,8 @@ mod notebook_moves;
 mod notebook_outline_probe;
 #[path = "smoke/notebook_outputs.rs"]
 mod notebook_outputs_probe;
+#[path = "smoke/notebook_tall.rs"]
+mod notebook_tall_probe;
 #[path = "smoke/notebook_undo.rs"]
 mod notebook_undo_probe;
 #[cfg(feature = "smoke")]
@@ -4171,6 +4177,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_LAYOUT_PROBE").is_some() {
         notebook_layout_probe::exercise(handle, &view, cx, &root, draw, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_TALL_PROBE").is_some() {
+        notebook_tall_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_UNDO_PROBE").is_some() {

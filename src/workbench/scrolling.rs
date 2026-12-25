@@ -289,6 +289,11 @@ impl Motion {
         }
     }
 
+    /// Whether an editor has a line that is longer than its rows.
+    pub(super) fn is_wide(&self, editor: &Entity<EditorState>) -> bool {
+        self.0.wide.borrow().contains(&editor.entity_id())
+    }
+
     /// What the wheel has begun is over.
     pub(super) fn stop_turn(&self) {
         self.0.turn.take();
@@ -397,6 +402,20 @@ impl Space {
         }
     }
 
+    /// The page around a cell of a notebook scrolls, and its box has the space.
+    pub(super) fn in_cell(self) -> Self {
+        Self {
+            top: 0.,
+            bottom: 0.,
+            bars: self.bars.without_ruler(),
+            ..self.as_high_as_the_text()
+        }
+    }
+
+    pub(super) fn wraps(self) -> bool {
+        self.wraps
+    }
+
     /// The list around the text scrolls, and its files have only space.
     pub(super) fn listed(self) -> Self {
         Self {
@@ -437,7 +456,12 @@ impl Space {
         } else if self.beyond {
             ((area / line) as usize).saturating_sub(1)
         } else {
-            let bar = if wide { self.bars.reserved() } else { 0. };
+            // What it was before lines began to wrap doesn't count.
+            let bar = if wide && !self.wraps {
+                self.bars.reserved()
+            } else {
+                0.
+            };
             ((self.bottom + bar) / line).ceil() as usize
         }
     }
