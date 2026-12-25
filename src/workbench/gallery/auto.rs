@@ -83,11 +83,11 @@ fn now() -> i64 {
 
 impl Workbench {
     pub(super) fn auto_updates_on(&self) -> bool {
-        is_on(&self.settings.user[AUTO_UPDATE])
+        is_on(self.settings.personal(AUTO_UPDATE))
     }
 
     fn update_delay(&self) -> f64 {
-        let hours = self.settings.user[DELAY].as_f64();
+        let hours = self.settings.personal(DELAY).as_f64();
         hours.filter(|hours| *hours >= 0.).unwrap_or(12.)
     }
 
@@ -398,6 +398,9 @@ impl Workbench {
     pub(super) fn set_auto_updates(&mut self, on: bool, w: &mut Window, cx: &mut Context<Self>) {
         if on == self.auto_updates_on() {
             return;
+        }
+        if let Err(error) = self.require_free(AUTO_UPDATE) {
+            return self.message("error", error.to_string(), cx);
         }
         let (title, button) = match on {
             true => (

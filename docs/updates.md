@@ -35,6 +35,8 @@ Set `update.mode` in your user settings:
 
 A check that starts by itself only shows the button and a number on the gear if there is a new version. It sends nothing about you or your files.
 
+An administrator can [fix this setting for everybody](policies.md). The card then says so if updates are off.
+
 On a [metered connection](extensions.md#save-data-on-a-metered-connection) these checks wait. **Check for Updates…** still works, but the download that follows needs another click.
 
 | Setting | What it does |

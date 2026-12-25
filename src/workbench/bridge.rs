@@ -146,7 +146,8 @@ impl Workbench {
                 || enabled(
                     "codeGPUI.markdown.enabled",
                     "CODE_GPUI_MARKDOWN_EDITING_PROBE",
-                ),
+                )
+                || enabled("codeGPUI.markdown.enabled", "CODE_GPUI_POLICIES_PROBE"),
             html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE")
                 || practice("codeGPUI.html.enabled")
@@ -305,6 +306,7 @@ impl Workbench {
         let refused = self.refused_packages();
         off.extend(refused.keys().cloned());
         let metered = self.metered_for_host();
+        let policies = self.policies_for_host();
         let mut builtins = self.wanted_builtins();
         // Notebooks stay text in Restricted Mode.
         builtins.notebooks &= self.trust.trusted;
@@ -320,6 +322,7 @@ impl Workbench {
                 theme: self.chosen_theme(cx),
                 plain: self.developer.is_plain(),
                 metered,
+                policies,
                 restricted: self.restricted_mode(&paths),
                 window: self.app_links.own(),
             },
@@ -336,6 +339,7 @@ impl Workbench {
         self.gallery.disabled = disabled;
         self.gallery.rules.refused = refused;
         self.host = Some(host);
+        self.tell_policies();
         self.drop_owned(notices::model::Owner::Profile, cx);
         // Before anything that makes the host answer with its own list.
         if !self.debug.points.is_empty() {

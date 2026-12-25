@@ -13,6 +13,7 @@ A search covers all categories again and counts the matches in each one. Choose 
 | Filter | What it finds |
 | --- | --- |
 | `@modified` | Settings that the selected scope changes |
+| `@hasPolicy` | Settings that [your organization manages](policies.md) |
 | `@lang:rust` | Settings that Rust can have for itself |
 | `@ext:publisher.name` | Settings of one extension |
 | `@id:editor.tabSize`, `@id:editor.minimap.*` | One setting, or all that begin like this |
@@ -74,6 +75,8 @@ Some settings are only for you or for your computer, such as the path of a progr
 | a file or a language | Yes | Yes | Yes |
 
 Settings only offers the scopes that a setting can have.
+
+An administrator can [fix some settings for everybody](policies.md). They say **Managed by your organization**, and nobody else can change them.
 
 If an extension declares a setting that VS Code or another extension already has, its declaration does nothing.
 

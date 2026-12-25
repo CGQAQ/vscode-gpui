@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.649.0
+
+An administrator can fix settings for everybody on a computer: `extensions.allowed`, `extensions.autoUpdate`, `extensions.autoUpdateDelay` and `update.mode`. Windows has group policies for that, macOS configuration profiles, and Linux the file `/etc/code-gpui/policy.json`. The names and values are those of VS Code, and `docs/policies` has templates and samples.
+
+Settings says **Managed by your organization** at such a setting, and `@hasPolicy` finds all of them. In a `settings.json`, a setting that a policy overrides is gray. **Developer: Policy Diagnostics** lists what is fixed, where it comes from and what is ignored.
+
 ## 0.648.0
 
 The merge editor finds text in every version. `Ctrl+F` looks through the text with the cursor: the result, a side or the base.

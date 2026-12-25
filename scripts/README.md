@@ -41,6 +41,16 @@ node scripts/docs-pictures.mjs
 
 A window opens for a moment. Look at the six pictures before you commit them.
 
+## The templates for administrators
+
+The files in `docs/policies` come from `host/src/policies.json`, the list of settings that [an administrator can fix](../docs/policies.md). After a change to the list, write them again:
+
+```sh
+node scripts/policy-templates.mjs
+```
+
+A host test compares the files with the list, and the list with VS Code.
+
 ## Windows
 
 Use a native x64 or ARM64 MSVC Rust toolchain, Visual Studio C++ Build Tools, the Windows SDK, WebView2 Runtime and a matching official Node.js 24 zip distribution. Keep npm and its `LICENSE` beside `node.exe`. From the checkout in PowerShell, run

@@ -2,6 +2,7 @@
 //! line ask here. Only the settings of the default profile count, never those
 //! of a folder, and a mistake in a file doesn't open what was closed.
 use super::allowed::{self, Allowed};
+use crate::policies;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -39,8 +40,17 @@ impl Policy {
         }
     }
 
-    /// The settings in this file, or what counted before if it has a mistake.
+    /// The settings in this file and what an administrator says.
     fn read(file: &Path, last: Option<&Self>) -> Self {
+        let mut policy = Self::of_file(file, last);
+        if let Some(list) = policies::current().get(allowed::SETTING) {
+            policy.allowed = Allowed::new(list);
+        }
+        policy
+    }
+
+    /// What counted before goes on while the file has a mistake.
+    fn of_file(file: &Path, last: Option<&Self>) -> Self {
         let user = crate::jsonc::read(file, json!({}));
         if let Some(user) = user.ok().filter(Value::is_object) {
             return Self::new(&user);
@@ -145,5 +155,21 @@ pub mod tests {
         // Without a word about it, a mistake elsewhere takes nothing away.
         assert_eq!(read(r#"{"editor.fontSize": "#, None).allowed, Allowed::All);
         assert_eq!(read("{}", Some(&strict)).allowed, Allowed::All);
+    }
+
+    #[test]
+    fn a_policy_of_the_computer_replaces_the_list_of_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        policies::tests::fix(json!({"AllowedExtensions": {"b": true}}));
+        let own = r#"{"extensions.allowed": {"a": true}}"#;
+        for text in ["{}", "{", own] {
+            fs::write(&file, text).unwrap();
+            let read = Policy::read(&file, None);
+            assert_eq!(read.allowed, Allowed::new(&json!({"b": true})), "{text}");
+        }
+        policies::tests::fix(json!({}));
+        let own = Allowed::new(&json!({"a": true}));
+        assert_eq!(Policy::read(&file, None).allowed, own);
     }
 }

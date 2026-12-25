@@ -8,6 +8,7 @@ mod installed;
 mod jsonc;
 mod long_path;
 mod pattern;
+mod policies;
 mod processes;
 mod profile_lock;
 mod registry;

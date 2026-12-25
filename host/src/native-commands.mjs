@@ -347,7 +347,7 @@ export const nativeCommands = new Set([
   'editor.action.clipboardCopyWithSyntaxHighlightingAction', 'editor.action.selectionClipboardPaste',
   'editor.action.inspectTMScopes', 'editor.action.startDebugTextMate', 'workbench.action.inspectContextKeys',
   'workbench.action.inspectKeyMappings', 'workbench.action.inspectKeyMappingsJSON', 'workbench.action.toggleKeybindingsLog',
-  'workbench.action.toggleScreencastMode', 'workbench.action.logStorage', 'workbench.action.logWorkingCopies',
+  'workbench.action.toggleScreencastMode', 'workbench.action.logStorage', 'workbench.action.logWorkingCopies', 'workbench.action.showPolicyDiagnostics',
   'workbench.action.openIssueReporter', 'workbench.action.reportPerformanceIssueUsingReporter', 'vscode.openIssueReporter',
   'workbench.action.issueReporter.captureScreenshot',
   'perfview.show', 'workbench.action.openProcessExplorer', 'workbench.action.showRuntimeExtensions', 'editor.action.measureExtHostLatency',

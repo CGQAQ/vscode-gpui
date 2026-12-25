@@ -47,7 +47,7 @@ export const leftOut = [
     workbench.remoteIndicator.showExtensionRecommendations workbench.remoteTunnel.*`],
   ['Services of Microsoft', 'They belong to an account at Microsoft and its sync of settings, to the rules that a company sets for it, or to pages about VS Code.', `
     extensions.experimental.marketplaceDeprecation extensions.gallery.authProvider extensions.gallery.serviceUrl workbench.accounts.showAvatar workbench.action.openNewsletterSignupUrl
-    workbench.action.openPrivacyStatementUrl workbench.action.openYouTubeUrl workbench.action.showPolicyDiagnostics
+    workbench.action.openPrivacyStatementUrl workbench.action.openYouTubeUrl
     workbench.action.syncAccountPolicy workbench.actions.accounts.signIn workbench.extensions.action.installAndDonotSync
     workbench.extensions.action.installPrereleaseAndDonotSync
     workbench.extensions.actions.gallery.signIn workbench.getCodeExchangeProxyEndpoints

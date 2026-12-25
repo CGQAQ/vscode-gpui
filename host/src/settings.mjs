@@ -72,11 +72,15 @@ export function profileSettings(own, shared, everywhere) {
 
 // Settings for one document. A folder of a multi-root workspace adds its own
 // layer, and the document's language can override any of them.
-export function documentSettings({ defaults, userLocal, workspace, folders }, { path, languageId, notebook }) {
+export function documentSettings({ defaults, policy, userLocal, workspace, folders }, { path, languageId, notebook }) {
   // A cell is where its notebook is.
   const file = notebook?.uri.fsPath ?? path;
   const folder = file && containingFolder(folders.map(([uri, model]) => ({ uri, model })), file);
-  return defaults.merge(userLocal, workspace, ...(folder ? [folder.model] : [])).override(languageId);
+  const found = defaults.merge(userLocal, workspace, ...(folder ? [folder.model] : [])).override(languageId);
+  if (!policy?.keys.length) return found;
+  const fixed = found.merge();
+  for (const key of policy.keys) fixed.setValue(key, policy.getValue(key));
+  return fixed;
 }
 
 const targets = new Map([[ConfigurationTarget.USER, 'User Settings'], [ConfigurationTarget.WORKSPACE, 'Workspace Settings'],
@@ -116,6 +120,10 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     workspace: empty, userLocal: empty, folders: folders.map(folder => [folder.uri, empty]), configurationScopes: [],
   };
   const previous = {};
+  // The window reads what an administrator fixes.
+  fix(JSON.parse(process.env.CODE_GPUI_POLICIES || '{}'));
+  delete process.env.CODE_GPUI_POLICIES;
+  function fix(values) { configuration.policy = model(previous.policy = values); }
   let api, onChange, isDirty = () => false;
 
   // While somebody looks for the reason of a problem, own settings can be off.
@@ -236,6 +244,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     target ??= ConfigurationTarget.WORKSPACE;
     const alone = standalone(key);
     const refuse = reason => { throw new Error('Unable to write ' + reason); };
+    if (Object.hasOwn(previous.policy, key)) refuse(`${key} because it is configured in system policy.`);
     check();
     let scope = 'workspace';
     // This allowlist is a separate user opt-in. A provider must not be
@@ -324,6 +333,11 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     service: {
       $updateConfigurationOption: update,
       $removeConfigurationOption: (target, key, overrides, language) => update(target, key, undefined, overrides, language),
+    },
+    async setPolicies({ values }) {
+      const old = previous.policy;
+      fix(values);
+      await publish([[old, values]]);
     },
     userFile: paths.get('userLocal'),
     refreshUser: () => refresh('userLocal'),

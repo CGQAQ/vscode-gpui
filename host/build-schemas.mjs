@@ -168,6 +168,11 @@ export async function buildSchemas() {
           write(name, schema);
         }
         const settings = Registry.as(Settings.Configuration).getConfigurationProperties();
+        // What an administrator can fix. A test compares src/policies.json with it.
+        const hidden = Registry.as(Settings.Configuration).getExcludedConfigurationProperties();
+        write('policies', Object.entries({ ...hidden, ...settings }).flatMap(([setting, { policy, type, enum: choices, minimum }]) =>
+          policy ? [{ name: policy.name, category: policy.category, setting, type, choices, minimum }] : [])
+          .sort((a, b) => a.name < b.name ? -1 : 1));
         // Extensions get the usual values of settings that this editor doesn't have.
         write('core-settings', Object.fromEntries(Object.entries(settings).filter(([key]) => !key.startsWith('[')).map(([key, schema]) =>
           [key, { scope: ${JSON.stringify(scopes)}[schema.scope], ...!${foreign}.test(key) && { default: schema.default } }])));

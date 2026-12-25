@@ -1,0 +1,45 @@
+[
+  {
+    "name": "AllowedExtensions",
+    "setting": "extensions.allowed",
+    "category": "Extensions",
+    "type": "object",
+    "description": "Which extensions can be installed and run, as JSON, by publisher or by ID. For example, {\"publisher\": true, \"publisher.name\": false} allows all extensions of a publisher except one. \"stable\" leaves out pre-releases, and a list such as [\"1.2.3\", \"2.0.0@win32-x64\"] allows only these versions of one extension. What is not named is not allowed, unless there is \"*\": true. Extensions that are part of Code GPUI always run.",
+    "example": { "*": true }
+  },
+  {
+    "name": "ExtensionsAutoUpdate",
+    "setting": "extensions.autoUpdate",
+    "category": "Extensions",
+    "type": "string",
+    "choices": [
+      ["on", "Download signed updates of enabled extensions from Open VSX after each check for updates. They run after the extensions restart."],
+      ["off", "Extensions don't update themselves."]
+    ],
+    "description": "Whether extensions update themselves.",
+    "example": "off"
+  },
+  {
+    "name": "ExtensionsAutoUpdateDelay",
+    "setting": "extensions.autoUpdateDelay",
+    "category": "Extensions",
+    "type": "number",
+    "minimum": 0,
+    "description": "How many hours a new version of an extension has to be public before an extension updates itself to it. This only matters while ExtensionsAutoUpdate is on.",
+    "example": 12
+  },
+  {
+    "name": "UpdateMode",
+    "setting": "update.mode",
+    "category": "Update",
+    "type": "string",
+    "choices": [
+      ["none", "Never. Nobody can check for updates."],
+      ["manual", "Only when somebody asks for it."],
+      ["start", "Once after each start."],
+      ["default", "After the start and then every hour."]
+    ],
+    "description": "When Code GPUI looks on GitHub for a new version of itself.",
+    "example": "manual"
+  }
+]

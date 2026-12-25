@@ -240,6 +240,8 @@ Capital letters make no difference. An entry that Code GPUI can't read allows no
 
 A folder can't change the list, and neither can a profile: only the user settings of the default profile count. If that file has a mistake, the list from before the mistake stays. The list helps you to keep order. It doesn't stop an extension that runs already from changing your settings.
 
+An administrator can [fix the list for everybody](policies.md) on a computer. Your own list then does nothing.
+
 VS Code also knows names of publishers that stand for several, such as `microsoft`. Here each entry means exactly the publisher or the ID that it names.
 
 ## When Open VSX is slow

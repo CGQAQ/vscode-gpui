@@ -46,8 +46,9 @@ const RESTRICTED: &[&str] = &[
     "workbench.externalBrowser",
 ];
 
-const TAGS: [&str; 11] = [
+const TAGS: [&str; 12] = [
     "@modified",
+    managed::FILTER,
     "@tag:requireTrustedWorkspace",
     "@tag:workspaceTrust",
     "@tag:usesOnlineServices",
@@ -96,7 +97,8 @@ pub(super) fn tagged(item: &Preference, tag: &str) -> bool {
             }
 }
 
-pub(super) fn matches(item: &Preference, query: &str, modified: bool) -> bool {
+/// `managed` is about settings that an administrator fixes.
+pub(super) fn matches(item: &Preference, query: &str, modified: bool, managed: bool) -> bool {
     if item.deprecated && !modified {
         return false;
     }
@@ -118,6 +120,7 @@ pub(super) fn matches(item: &Preference, query: &str, modified: bool) -> bool {
         })
         && query.split_whitespace().all(|word| match word {
             "@modified" => modified,
+            "@haspolicy" => managed,
             "@stable" => !tagged(item, "preview") && !tagged(item, "experimental"),
             _ => match word.strip_prefix('@').and_then(|word| word.split_once(':')) {
                 Some(("tag", tag)) => tagged(item, tag),
@@ -177,7 +180,8 @@ mod tests {
     fn filters_of_one_kind_add_up_and_others_limit_them() {
         let find = |query: &str| -> Vec<String> {
             let query = query.to_lowercase();
-            let all = view::preferences::native().filter(|item| matches(item, &query, false));
+            let all =
+                view::preferences::native().filter(|item| matches(item, &query, false, false));
             all.map(|item| item.key).collect()
         };
         assert_eq!(find("@id:editor.fontSize,editor.wordWrap").len(), 2);
@@ -200,6 +204,9 @@ mod tests {
             assert!(is_in(&key, RESTRICTED), "{key}");
         }
         assert!(find("@stable").len() > 500);
+        let item = view::preferences::native().next().unwrap();
+        let query = managed::FILTER.to_lowercase();
+        assert!(matches(&item, &query, false, true) && !matches(&item, &query, true, false));
     }
 
     #[test]

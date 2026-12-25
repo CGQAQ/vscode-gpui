@@ -934,7 +934,8 @@ impl Workbench {
     fn problem_parts(&self, doc: &Document, text: &Rope, anchor: &Range<usize>) -> Vec<Part> {
         let key = doc.key().map(diff::sides::subject);
         let mine = |problem: &&Problem| Some(problem.path.as_path()) == key;
-        let known = self.problems.iter().chain(&self.quiet_problems);
+        let hints = key.map_or_else(Vec::new, |path| self.policy_hints(path, text));
+        let known = (self.problems.iter().chain(&self.quiet_problems)).chain(&hints);
         problems_at(known.filter(mine), self.problem_version(doc), text, anchor)
     }
 

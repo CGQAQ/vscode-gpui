@@ -10,7 +10,7 @@ const EDITOR: &str = "workbench.settings.editor";
 pub(super) const ADVANCED: &str = "workbench.settings.alwaysShowAdvancedSettings";
 
 /// Where the name of a setting starts, and where its value is.
-fn find(text: &str, keys: &[&str]) -> Option<(usize, Range<usize>)> {
+pub(in crate::workbench) fn find(text: &str, keys: &[&str]) -> Option<(usize, Range<usize>)> {
     let shift = text.len() - text.trim_start_matches('\u{feff}').len();
     let plain = stripped(text).ok()?;
     let mut area = 0..plain.len();

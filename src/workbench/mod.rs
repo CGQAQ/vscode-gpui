@@ -101,6 +101,7 @@ mod local_history;
 mod locations;
 mod lookalikes;
 pub(crate) mod main_menu;
+mod managed;
 mod media;
 pub(crate) mod menu_key;
 mod menus;
@@ -257,6 +258,7 @@ use crate::{
     document::{self, Document, Pos, name},
     external,
     host::{self, Host},
+    policies,
     terminal::Terminal,
     theme::{self, Marks as _},
     webview::Panel,
@@ -5424,6 +5426,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (developer::COPIES, "Developer: Log Working Copies", ""),
+    (managed::DIAGNOSTICS, "Developer: Policy Diagnostics", ""),
     ("complete", "Trigger Suggest", "ctrl-space"),
     ("inline.trigger", "Trigger Inline Suggestion", ""),
     ("signature", "Trigger Parameter Hints", "cmd-shift-space"),
@@ -7106,6 +7109,7 @@ pub struct Workbench {
     detached: detached::State,
     auxiliary: auxiliary::State,
     parts: parts::Parts,
+    managed: managed::State,
     metered: metered::State,
     arrangement: arrangement::Arrangement,
     workspace: Workspace,
@@ -7431,6 +7435,7 @@ impl Workbench {
             detached: Default::default(),
             auxiliary: Default::default(),
             parts: parts::Parts::new(cx),
+            managed: Default::default(),
             metered: Default::default(),
             arrangement: arrangement::Arrangement::load(),
             workspace: Workspace::from_project(launch.project),
@@ -8093,6 +8098,7 @@ impl Workbench {
             id if updates::handles(id) => self.update_command(id, &Value::Null, window, cx),
             id if parts::handles(id) => self.part_command(id, window, cx),
             id if parts::banner::handles(id) => self.banner_command(id, window, cx),
+            managed::DIAGNOSTICS => self.show_policy_diagnostics(window, cx),
             metered::CONFIGURE => self.pick_metered(window, cx),
             id if arrangement::handles(id) => self.layout_command(id, window, cx),
             id if arrangement::named::handles(id) => self.named_layout_command(id, window, cx),

@@ -1465,6 +1465,9 @@ pub(crate) fn run(cx: &mut App) {
         answers::install(cx);
         allowed_extensions_probe::launch(&root, &mut launch);
     }
+    if std::env::var_os("CODE_GPUI_POLICIES_PROBE").is_some() {
+        policies_probe::launch(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_EXTENSION_NEEDS_PROBE").is_some() {
         answers::install(cx);
         extension_needs_probe::launch(&root, &mut launch);
@@ -2562,6 +2565,8 @@ mod more_editors_probe;
 mod own_folds_probe;
 #[path = "smoke/placed_cursors.rs"]
 mod placed_cursors_probe;
+#[path = "smoke/policies.rs"]
+mod policies_probe;
 #[path = "smoke/sites.rs"]
 mod sites_probe;
 #[path = "smoke/toolbars.rs"]
@@ -3315,6 +3320,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_ALLOWED_EXTENSIONS_PROBE").is_some() {
         allowed_extensions_probe::exercise(&view, &root, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_POLICIES_PROBE").is_some() {
+        policies_probe::exercise(&view, &root, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_NEEDS_PROBE").is_some() {

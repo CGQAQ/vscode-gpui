@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions" revision="1.0" schemaVersion="1.0">
+	<displayName>Code GPUI</displayName>
+	<description>Settings of Code GPUI that an administrator fixes</description>
+	<resources>
+		<stringTable>
+			<string id="Application">Code GPUI</string>
+			<string id="Supported">Code GPUI</string>
+			<string id="Category_Extensions">Extensions</string>
+			<string id="Category_Update">Update</string>
+			<string id="AllowedExtensions">AllowedExtensions</string>
+			<string id="AllowedExtensions_Help">Which extensions can be installed and run, as JSON, by publisher or by ID. For example, {&quot;publisher&quot;: true, &quot;publisher.name&quot;: false} allows all extensions of a publisher except one. &quot;stable&quot; leaves out pre-releases, and a list such as [&quot;1.2.3&quot;, &quot;2.0.0@win32-x64&quot;] allows only these versions of one extension. What is not named is not allowed, unless there is &quot;*&quot;: true. Extensions that are part of Code GPUI always run.
+
+This fixes the setting extensions.allowed.</string>
+			<string id="ExtensionsAutoUpdate">ExtensionsAutoUpdate</string>
+			<string id="ExtensionsAutoUpdate_Help">Whether extensions update themselves.
+
+This fixes the setting extensions.autoUpdate.</string>
+			<string id="ExtensionsAutoUpdate_on">on: Download signed updates of enabled extensions from Open VSX after each check for updates. They run after the extensions restart.</string>
+			<string id="ExtensionsAutoUpdate_off">off: Extensions don't update themselves.</string>
+			<string id="ExtensionsAutoUpdateDelay">ExtensionsAutoUpdateDelay</string>
+			<string id="ExtensionsAutoUpdateDelay_Help">How many hours a new version of an extension has to be public before an extension updates itself to it. This only matters while ExtensionsAutoUpdate is on.
+
+This fixes the setting extensions.autoUpdateDelay.</string>
+			<string id="UpdateMode">UpdateMode</string>
+			<string id="UpdateMode_Help">When Code GPUI looks on GitHub for a new version of itself.
+
+This fixes the setting update.mode.</string>
+			<string id="UpdateMode_none">none: Never. Nobody can check for updates.</string>
+			<string id="UpdateMode_manual">manual: Only when somebody asks for it.</string>
+			<string id="UpdateMode_start">start: Once after each start.</string>
+			<string id="UpdateMode_default">default: After the start and then every hour.</string>
+		</stringTable>
+		<presentationTable>
+			<presentation id="AllowedExtensions"><multiTextBox refId="AllowedExtensions">AllowedExtensions</multiTextBox></presentation>
+			<presentation id="ExtensionsAutoUpdate"><dropdownList refId="ExtensionsAutoUpdate" noSort="true">ExtensionsAutoUpdate</dropdownList></presentation>
+			<presentation id="ExtensionsAutoUpdateDelay"><decimalTextBox refId="ExtensionsAutoUpdateDelay" defaultValue="12">ExtensionsAutoUpdateDelay</decimalTextBox></presentation>
+			<presentation id="UpdateMode"><dropdownList refId="UpdateMode" noSort="true">UpdateMode</dropdownList></presentation>
+		</presentationTable>
+	</resources>
+</policyDefinitionResources>

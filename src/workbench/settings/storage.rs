@@ -254,6 +254,9 @@ impl Scope {
         language: &str,
         project: &workspace::Project,
     ) -> (&'a Value, String) {
+        if let Some(value) = settings.policies.get(&preference.key) {
+            return (value, "Policy".into());
+        }
         let mut scopes = vec![Scope::User, Scope::Workspace];
         if matches!(self, Self::Folder(_)) {
             scopes.push(self.clone());

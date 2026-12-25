@@ -177,6 +177,8 @@ pub(super) enum State {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Why {
     Chosen,
+    /// By a policy.
+    Organization,
     Administrator,
 }
 
@@ -463,6 +465,14 @@ pub(super) fn connection(metered: bool, cx: &mut App) {
     }
 }
 
+/// Who switched updates off in the settings.
+fn chosen() -> Why {
+    match policies::current().get(MODE) {
+        Some(_) => Why::Organization,
+        None => Why::Chosen,
+    }
+}
+
 /// Nothing goes on any more. Only the window that asked says so.
 fn settle(said: Result<(), Problem>, asker: Option<WindowId>, cx: &mut App) {
     let updates = cx.global_mut::<Updates>();
@@ -470,7 +480,7 @@ fn settle(said: Result<(), Problem>, asker: Option<WindowId>, cx: &mut App) {
     let off = updates.mode == Mode::Off;
     set(
         match off {
-            true => State::Off(Why::Chosen),
+            true => State::Off(chosen()),
             false => State::Idle(asker.map(|_| said)),
         },
         cx,
@@ -656,13 +666,21 @@ fn schedule(cx: &mut App) {
 
 fn set_mode(mode: Mode, cx: &mut App) {
     let updates = cx.global_mut::<Updates>();
+    let off = State::Off(chosen());
     if updates.mode == mode {
+        // Somebody else can decide the same.
+        if let (State::Off(old), State::Off(new)) = (&updates.state, &off)
+            && *old != Why::Administrator
+            && old != new
+        {
+            set(off, cx);
+        }
         return;
     }
     updates.mode = mode;
     let next = match (&updates.state, mode) {
-        (State::Off(Why::Chosen), Mode::Off) => None,
-        (State::Off(Why::Chosen), _) => Some(State::Idle(None)),
+        (State::Off(Why::Chosen | Why::Organization), Mode::Off) => None,
+        (State::Off(Why::Chosen | Why::Organization), _) => Some(State::Idle(None)),
         (State::Downloading { progress, .. }, Mode::Off) => {
             progress.stop();
             Some(State::Cancelling)
@@ -670,7 +688,7 @@ fn set_mode(mode: Mode, cx: &mut App) {
         // It ends by itself in a moment.
         (State::Checking | State::Installing(_), Mode::Off) => None,
         (State::Off(_) | State::Cancelling | State::Restarting(..), _) => None,
-        (_, Mode::Off) => Some(State::Off(Why::Chosen)),
+        (_, Mode::Off) => Some(off),
         _ => None,
     };
     if let Some(next) = next {
@@ -744,7 +762,7 @@ impl Workbench {
             cx.global_mut::<Updates>().eager = eager;
         }
         connection(self.is_metered(), cx);
-        set_mode(Mode::read(&self.settings.user[MODE]), cx);
+        set_mode(Mode::read(self.settings.personal(MODE)), cx);
         if !self.update_option(REMINDER, true) {
             self.drop_owned(Owner::Version, cx);
         }

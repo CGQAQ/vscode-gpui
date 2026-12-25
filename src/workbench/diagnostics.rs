@@ -71,7 +71,9 @@ impl Workbench {
             };
             // Each publication replaces the previous snapshot. A missing path
             // clears its previous squiggles, including when the host stops.
+            let hints = self.policy_hints(path, doc.editor.read(cx).text());
             let markers = by_path.get(path).map(Vec::as_slice).unwrap_or_default();
+            let markers: Vec<_> = markers.iter().copied().chain(&hints).collect();
             let on = |key| self.settings.at(Some(path), key, doc.language()) != false;
             let shown = Shown {
                 unused: on("editor.showUnused"),

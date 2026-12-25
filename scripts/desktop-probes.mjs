@@ -766,6 +766,8 @@ export const probes = [
     'Verified extensions in Restricted Mode: only those that say so run, without settings, terminals or programs of the folder, until the user trusts it.'],
   ['extensions', 'ALLOWED_EXTENSIONS', 'smoke/allowed_extensions.rs',
     'Verified a list of allowed extensions that no folder can change, for installed ones, files, versions and updates, packages without a check of their signature, a restart for updates while nobody looks, views of searches, and what a report is about.'],
+  ['settings', 'POLICIES', 'smoke/policies.rs',
+    'Verified settings that an administrator fixes: allowed extensions and updates, the page with the settings, a settings file, refused commands, changes while the window is open, and the diagnostics.'],
   ['extensions', 'WEB_EXTENSIONS', 'smoke/web_extensions.rs',
     'Verified extensions for the web and moved extensions in processes of their own, and the end of one of them.'],
   ['extensions', 'EXTENSION_VERSIONS', 'smoke/versions.rs',

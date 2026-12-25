@@ -2,7 +2,7 @@
 //! can advance its version. Ordinary typing cancels the save instead.
 use super::*;
 use settings::Settings;
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 pub(super) mod commands;
 pub(super) mod conflict;
 mod leaving;
@@ -158,10 +158,14 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(500))
                     .await;
-                let Ok(Some((trusted, applied, Some(user)))) = this.read_with(cx, |app, _| {
-                    (revision == (app.folder_changes.revision, app.profiles.revision))
-                        .then(|| (app.trust.trusted, app.saves.settings, app.user_files().ok()))
-                }) else {
+                let Ok(Some((trusted, applied, Some(user), fixed))) =
+                    this.read_with(cx, |app, _| {
+                        let fixed = app.settings.policies.clone();
+                        let applied = app.saves.settings;
+                        (revision == (app.folder_changes.revision, app.profiles.revision))
+                            .then(|| (app.trust.trusted, applied, app.user_files().ok(), fixed))
+                    })
+                else {
                     break;
                 };
                 let paths = files.clone();
@@ -170,8 +174,8 @@ impl Workbench {
                 let (next, updated) = cx
                     .background_spawn(async move {
                         let next = stamps_of(&paths);
-                        let updated =
-                            (next != old).then(|| Settings::read(&user, &folder, trusted));
+                        let same = Arc::ptr_eq(&policies::refresh(), &fixed) && next == old;
+                        let updated = (!same).then(|| Settings::read(&user, &folder, trusted));
                         (next, updated)
                     })
                     .await;
@@ -211,6 +215,7 @@ impl Workbench {
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.saves.settings += 1;
+        self.follow_policies();
         self.follow_allowed(cx);
         if self.developer.is_plain() {
             self.settings.user = json!({});

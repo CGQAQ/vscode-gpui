@@ -834,6 +834,8 @@ pub struct Conditions {
     pub plain: bool,
     /// The connection costs by volume.
     pub metered: bool,
+    /// Settings that an administrator fixes, as JSON.
+    pub policies: String,
     /// How extensions run in a folder that nobody trusts. None trusts it.
     pub restricted: Option<restricted::Mode>,
     /// What a link says that comes back to this window.
@@ -3185,6 +3187,7 @@ impl Host {
         ] {
             command.env(name, if on { "1" } else { "0" });
         }
+        command.env("CODE_GPUI_POLICIES", &conditions.policies);
         command.env("CODE_GPUI_WINDOW", conditions.window.to_string());
         command.env(
             "CODE_GPUI_COLOR_THEME",

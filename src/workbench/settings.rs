@@ -2,7 +2,7 @@
 use super::profiles::{Files, Part, is_application};
 use super::*;
 use anyhow::{Context as _, Result, ensure};
-use std::fs;
+use std::{fs, sync::Arc};
 
 /// The data of the editor. Profiles have their own settings and shortcuts in it.
 pub(super) fn profile() -> Result<PathBuf> {
@@ -25,6 +25,8 @@ use crate::jsonc::{jsonc, stripped};
 
 #[derive(Clone, Default)]
 pub(super) struct Settings {
+    /// What an administrator fixes. Nothing else counts for these settings.
+    pub policies: Arc<policies::Policies>,
     /// Other defaults that extensions bring. The files don't have them.
     pub defaults: Value,
     pub user: Value,
@@ -123,6 +125,7 @@ impl Settings {
     fn scoped(project: &workspace::Project, trusted: bool) -> Found {
         let mut found = Found {
             settings: Self {
+                policies: policies::current(),
                 user: json!({}),
                 workspace: json!({}),
                 ..Self::default()
@@ -169,7 +172,15 @@ impl Settings {
         self.at(None, key, language)
     }
 
+    /// For settings that a folder has no say in.
+    pub fn personal(&self, key: &str) -> &Value {
+        self.policies.get(key).unwrap_or_else(|| &self.user[key])
+    }
+
     pub fn at(&self, path: Option<&Path>, key: &str, language: &str) -> &Value {
+        if let Some(value) = self.policies.get(key) {
+            return value;
+        }
         let folder = path
             .and_then(|p| self.folders.iter().find(|(dir, _)| p.starts_with(dir)))
             .map(|(_, v)| v);
@@ -191,6 +202,9 @@ impl Settings {
     /// An object setting is the union of its layers. A later layer replaces
     /// only the keys that it names.
     pub fn merged(&self, path: Option<&Path>, key: &str) -> serde_json::Map<String, Value> {
+        if let Some(value) = self.policies.get(key) {
+            return value.as_object().cloned().unwrap_or_default();
+        }
         let folder = path
             .and_then(|p| self.folders.iter().find(|(dir, _)| p.starts_with(dir)))
             .map(|(_, v)| v);
@@ -420,6 +434,37 @@ mod tests {
     }
 
     #[test]
+    fn a_policy_wins_over_every_file_and_in_restricted_mode() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = workspace::canonicalize(dir.path())?;
+        fs::create_dir(root.join(".vscode"))?;
+        let text = r#"{"update.mode":"start","[x]":{"update.mode":"start"},"extensions.allowed":{"a":true}}"#;
+        let own = root.join("settings.json");
+        fs::write(root.join(".vscode/settings.json"), text)?;
+        fs::write(&own, text)?;
+        let files = Files {
+            own,
+            ..Default::default()
+        };
+        let project = workspace::Project::open(vec![root])?;
+        let read = |trusted| Settings::read(&files, &project, trusted).settings;
+        assert_eq!(read(true).get("update.mode", ""), "start");
+        let fixed = json!({"UpdateMode":"none","AllowedExtensions":{"b":true}});
+        policies::tests::fix(fixed);
+        for trusted in [true, false] {
+            let settings = read(trusted);
+            assert_eq!(settings.get("update.mode", "x"), "none");
+            assert_eq!(settings.personal("update.mode"), "none");
+            let allowed = settings.merged(None, "extensions.allowed");
+            assert_eq!(Value::Object(allowed), json!({"b":true}));
+            let mut items = view::preferences::native();
+            let item = items.find(|item| item.key == "update.mode").unwrap();
+            let (value, source) = Scope::User.effective(&settings, &item, "", &project);
+            assert_eq!((value, &*source), (&json!("none"), "Policy"));
+        }
+        Ok(())
+    }
+    #[test]
     fn defaults_of_extensions_come_before_all_files() {
         let mut s = Settings {
             defaults: json!({"a.size":1,"a.list":{"x":1,"y":1},"[json]":{"a.size":2}}),
@@ -604,6 +649,9 @@ impl Workbench {
         value: impl Into<Option<Value>>,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        for key in keys {
+            self.require_free(key)?;
+        }
         ensure!(
             !workspace || self.require_trust(cx),
             "Workspace is in Restricted Mode."

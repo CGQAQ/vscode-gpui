@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+	<dict>
+		<key>PayloadContent</key>
+		<array>
+			<dict>
+				<key>PayloadDisplayName</key>
+				<string>Code GPUI</string>
+				<key>PayloadIdentifier</key>
+				<string>local.code-gpui.editor.7C9C1F0E-3B57-4C2B-8C0E-2F4D9A6E5B18</string>
+				<key>PayloadType</key>
+				<string>local.code-gpui.editor</string>
+				<key>PayloadUUID</key>
+				<string>7C9C1F0E-3B57-4C2B-8C0E-2F4D9A6E5B18</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+				<key>AllowedExtensions</key>
+				<string>{&quot;*&quot;:true}</string>
+				<key>ExtensionsAutoUpdate</key>
+				<string>off</string>
+				<key>ExtensionsAutoUpdateDelay</key>
+				<integer>12</integer>
+				<key>UpdateMode</key>
+				<string>manual</string>
+			</dict>
+		</array>
+		<key>PayloadDescription</key>
+		<string>This profile manages Code GPUI. For more information see docs/policies.md of its source code.</string>
+		<key>PayloadDisplayName</key>
+		<string>Code GPUI</string>
+		<key>PayloadIdentifier</key>
+		<string>local.code-gpui.editor</string>
+		<key>PayloadType</key>
+		<string>Configuration</string>
+		<key>PayloadUUID</key>
+		<string>E1F6E0A3-6E0D-4E0A-9B52-5B0B2B1C7D41</string>
+		<key>PayloadVersion</key>
+		<integer>1</integer>
+		<key>TargetDeviceType</key>
+		<integer>5</integer>
+	</dict>
+</plist>

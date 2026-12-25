@@ -26,6 +26,8 @@ pub(in crate::workbench) enum Action {
     Quick(usize, usize, String, Scope, String),
     /// Whether all profiles share the setting.
     Everywhere(String, bool),
+    /// Show only what an administrator fixes.
+    Managed,
     Cancel,
     Confirm,
 }
@@ -137,7 +139,7 @@ fn group_query(query: &str, group: &str) -> String {
 /// Whether a search in lowercase asks for a setting, or for all like it.
 fn is_wanted(item: &Preference, query: &str) -> bool {
     !filters::tagged(item, "advanced")
-        || query.split_whitespace().any(|word| word == "@tag:advanced")
+        || (query.split_whitespace()).any(|word| ["@tag:advanced", "@haspolicy"].contains(&word))
         || query.contains(&item.key.to_lowercase())
 }
 
@@ -320,15 +322,11 @@ impl Workbench {
         page.rows = view::preferences::native()
             .chain(self.preferences.iter().cloned())
             .filter(|p| {
-                (advanced || is_wanted(p, &query))
-                    && page.scope.supports(p, &page.language)
-                    && matches(
-                        p,
-                        &query,
-                        page.scope
-                            .slot(&self.settings, &p.key, &page.language)
-                            .is_some(),
-                    )
+                (advanced || is_wanted(p, &query)) && page.scope.supports(p, &page.language) && {
+                    let managed = self.settings.policies.get(&p.key).is_some();
+                    let slot = page.scope.slot(&self.settings, &p.key, &page.language);
+                    matches(p, &query, slot.is_some() && !managed, managed)
+                }
             })
             .collect();
         let behavior = self.settings.get(toc::BEHAVIOR, "");
@@ -346,6 +344,7 @@ impl Workbench {
         }) else {
             return Ok(());
         };
+        self.require_free(&key)?;
         // Revalidate trust and target paths before reading any inherited values.
         let path = scope.file(self, &key, cx)?;
         let files = self.user_files()?;
@@ -519,6 +518,11 @@ impl Workbench {
                     .get(index)
                     .context("Select a setting first.")?
                     .clone();
+                if self.settings.policies.get(&item.key).is_some() {
+                    page.select(index);
+                    page.notice = managed::TIP.into();
+                    return Ok(());
+                }
                 let expected = page
                     .scope
                     .slot(&self.settings, &item.key, &page.language)
@@ -665,6 +669,11 @@ impl Workbench {
                 self.preference_action_inner(Action::Edit(row), w, cx)?;
                 self.preference_action_inner(Action::Choice(index), w, cx)?;
                 self.commit_preference(w, cx)?;
+            }
+            Action::Managed => {
+                page.filter
+                    .update(cx, |s, cx| s.set_value(managed::FILTER, w, cx));
+                w.focus(&page.filter.focus_handle(cx), cx);
             }
             Action::Everywhere(key, on) => {
                 ensure!(page.draft.is_none(), "Save or cancel this setting first.");
@@ -855,6 +864,7 @@ mod tests {
 
     #[test]
     fn language_search_and_contribution_filters_are_exact() {
+        let matches = |item: &_, query: &str, modified: bool| matches(item, query, modified, false);
         let setting = Preference {
             owner: "fixture.setting-ui".into(),
             key: "fixtureUi.width".into(),
@@ -894,6 +904,7 @@ mod tests {
         assert!(is_wanted(&tagged, "ruler") && !is_wanted(&advanced, "ruler"));
         for query in [
             "ruler @tag:advanced",
+            "@haspolicy",
             "@id:fixtureui.depth",
             "fixtureui.depth",
         ] {

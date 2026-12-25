@@ -1,0 +1,8 @@
+{
+  "AllowedExtensions": {
+    "*": true
+  },
+  "ExtensionsAutoUpdate": "off",
+  "ExtensionsAutoUpdateDelay": 12,
+  "UpdateMode": "manual"
+}

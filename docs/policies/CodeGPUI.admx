@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions" revision="1.0" schemaVersion="1.0">
+	<policyNamespaces>
+		<target prefix="CodeGPUI" namespace="CodeGPUI.Policies" />
+	</policyNamespaces>
+	<resources minRequiredRevision="1.0" />
+	<supportedOn>
+		<definitions>
+			<definition name="Supported" displayName="$(string.Supported)" />
+		</definitions>
+	</supportedOn>
+	<categories>
+		<category displayName="$(string.Application)" name="Application" />
+		<category displayName="$(string.Category_Extensions)" name="Extensions"><parentCategory ref="Application" /></category>
+		<category displayName="$(string.Category_Update)" name="Update"><parentCategory ref="Application" /></category>
+	</categories>
+	<policies>
+		<policy name="AllowedExtensions" class="Both" displayName="$(string.AllowedExtensions)" explainText="$(string.AllowedExtensions_Help)" key="Software\Policies\CodeGPUI" presentation="$(presentation.AllowedExtensions)">
+			<parentCategory ref="Extensions" />
+			<supportedOn ref="Supported" />
+			<elements>
+				<multiText id="AllowedExtensions" valueName="AllowedExtensions" required="true" />
+			</elements>
+		</policy>
+		<policy name="ExtensionsAutoUpdate" class="Both" displayName="$(string.ExtensionsAutoUpdate)" explainText="$(string.ExtensionsAutoUpdate_Help)" key="Software\Policies\CodeGPUI" presentation="$(presentation.ExtensionsAutoUpdate)">
+			<parentCategory ref="Extensions" />
+			<supportedOn ref="Supported" />
+			<elements>
+				<enum id="ExtensionsAutoUpdate" valueName="ExtensionsAutoUpdate" required="true">
+					<item displayName="$(string.ExtensionsAutoUpdate_on)"><value><string>on</string></value></item>
+					<item displayName="$(string.ExtensionsAutoUpdate_off)"><value><string>off</string></value></item>
+				</enum>
+			</elements>
+		</policy>
+		<policy name="ExtensionsAutoUpdateDelay" class="Both" displayName="$(string.ExtensionsAutoUpdateDelay)" explainText="$(string.ExtensionsAutoUpdateDelay_Help)" key="Software\Policies\CodeGPUI" presentation="$(presentation.ExtensionsAutoUpdateDelay)">
+			<parentCategory ref="Extensions" />
+			<supportedOn ref="Supported" />
+			<elements>
+				<decimal id="ExtensionsAutoUpdateDelay" valueName="ExtensionsAutoUpdateDelay" minValue="0" required="true" />
+			</elements>
+		</policy>
+		<policy name="UpdateMode" class="Both" displayName="$(string.UpdateMode)" explainText="$(string.UpdateMode_Help)" key="Software\Policies\CodeGPUI" presentation="$(presentation.UpdateMode)">
+			<parentCategory ref="Update" />
+			<supportedOn ref="Supported" />
+			<elements>
+				<enum id="UpdateMode" valueName="UpdateMode" required="true">
+					<item displayName="$(string.UpdateMode_none)"><value><string>none</string></value></item>
+					<item displayName="$(string.UpdateMode_manual)"><value><string>manual</string></value></item>
+					<item displayName="$(string.UpdateMode_start)"><value><string>start</string></value></item>
+					<item displayName="$(string.UpdateMode_default)"><value><string>default</string></value></item>
+				</enum>
+			</elements>
+		</policy>
+	</policies>
+</policyDefinitions>

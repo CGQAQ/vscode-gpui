@@ -1052,6 +1052,7 @@ const events = {
   browserTabs: browsers.sync,
   power: power.changed,
   metered: metered.changed,
+  policies: settings.setPolicies,
   workspaceChanged: folderChanges.accept,
   trusted,
   editorInset: editorInsets.event,

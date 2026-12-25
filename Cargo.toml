@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.648.0"
+version = "0.649.0"
 edition = "2024"
 publish = false
 default-run = "code-gpui"
@@ -52,7 +52,7 @@ rustls = { version = "0.23", default-features = false, features = ["std", "aws-l
 webpki-roots = "1"
 zeroize = "1"
 objc2 = "0.6.5"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSFileManager", "NSURL", "NSString", "NSError", "NSNotification", "NSProcessInfo"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSFileManager", "NSURL", "NSString", "NSError", "NSNotification", "NSProcessInfo", "NSValue"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "WKContentWorld", "WKFrameInfo", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKWebView", "WKWebViewConfiguration"] }
 block2 = "0.6"
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.16" }
@@ -80,6 +80,7 @@ windows = { version = "0.61", features = [
     "Win32_System_Console",
     "Win32_System_DataExchange",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_GroupPolicy",
     "Win32_System_IO",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",

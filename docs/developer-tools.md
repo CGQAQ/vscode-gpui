@@ -60,6 +60,10 @@ The strip covers the main window. Editors in a window of their own have none.
 
 **Developer: Log Working Copies** lists the open files. A dot marks those with changes. Below are the files whose changes are in the recovery file.
 
+## See what an administrator fixes
+
+**Developer: Policy Diagnostics** opens a page that lists the [settings that your organization manages](policies.md), their values and where these come from. It also names values that are ignored, and why. The page is the preview of a Markdown text, which opens in the tab beside it.
+
 ## Measure the start
 
 **Developer: Startup Performance** opens a report: how long the window and the extension host took to start, and how long each extension took to load and to activate. Copy it from there. It is a document that you cannot change.

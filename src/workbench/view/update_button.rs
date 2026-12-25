@@ -80,6 +80,11 @@ fn words(state: &State, mode: Mode) -> Words {
             Some("warn"),
             "Updates are manually disabled. Change the \"update.mode\" setting to enable.",
         ),
+        State::Off(Why::Organization) => say(
+            "Updates Disabled",
+            Some("info"),
+            "Updates are disabled by your organization.",
+        ),
         State::Off(Why::Administrator) => say(
             "Updates Disabled",
             Some("warn"),

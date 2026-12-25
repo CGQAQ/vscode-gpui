@@ -29,9 +29,9 @@ pub(super) fn prepare(root: &Path) {
     fs::write(root.join("more.md"), "# More\n\ntext\n\n## Second\n\nend\n").unwrap();
 }
 
-struct Page<'a> {
-    view: &'a Entity<Workbench>,
-    id: String,
+pub(super) struct Page<'a> {
+    pub view: &'a Entity<Workbench>,
+    pub id: String,
 }
 
 impl Page<'_> {
@@ -52,7 +52,7 @@ impl Page<'_> {
         serde_json::from_str(&rx.recv().await.unwrap()).unwrap_or(Value::Null)
     }
 
-    async fn until(&self, cx: &mut AsyncApp, js: &str) {
+    pub async fn until(&self, cx: &mut AsyncApp, js: &str) {
         for _ in 0..375 {
             if self.ask(cx, js).await == json!(true) {
                 return;
@@ -72,7 +72,7 @@ impl Page<'_> {
     }
 
     #[cfg(windows)]
-    async fn picture(&self, cx: &mut AsyncApp, name: &str) {
+    pub async fn picture(&self, cx: &mut AsyncApp, name: &str) {
         use base64::Engine;
         let shot = self.devtools(cx, "Page.captureScreenshot", json!({})).await;
         let bytes = base64::engine::general_purpose::STANDARD

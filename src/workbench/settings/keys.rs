@@ -256,6 +256,7 @@ impl Workbench {
         let text = if json {
             let project = &self.workspace.project;
             let slot = page.scope.slot(&self.settings, &item.key, &page.language);
+            let slot = self.settings.policies.get(&item.key).or(slot);
             let value = slot.unwrap_or_else(|| {
                 let found = (page.scope).effective(&self.settings, item, &page.language, project);
                 found.0
@@ -283,8 +284,9 @@ impl Workbench {
             return;
         };
         let slot = page.scope.slot(&self.settings, &item.key, &page.language);
+        let kept = slot.is_none() || self.settings.policies.get(&item.key).is_some();
         let mut menu = NativeMenu::new()
-            .menu_with_disabled("Reset Setting", slot.is_none(), Box::new(Cmd(RESET)))
+            .menu_with_disabled("Reset Setting", kept, Box::new(Cmd(RESET)))
             .separator()
             .menu("Copy Setting ID", Box::new(Cmd(COPY_ID)))
             .menu("Copy Setting as JSON", Box::new(Cmd(COPY_JSON)));

@@ -72,7 +72,7 @@ const inExplorer = { explorerViewletFocus: true, filesExplorerFocus: true, explo
 const inModal = { editorPartModal: true, editorPartModalVisible: true };
 
 function setting(configuration, key, language, folder) {
-  for (const layer of [folder, configuration.workspace, configuration.userLocal, configuration.defaults]) {
+  for (const layer of [configuration.policy, folder, configuration.workspace, configuration.userLocal, configuration.defaults]) {
     if (!layer) continue;
     const value = (language ? layer.override(language) : layer).getValue(key);
     if (value !== undefined) return value;

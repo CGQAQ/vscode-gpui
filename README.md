@@ -435,7 +435,7 @@ Filter by extension with `@ext:publisher.name`, by setting with `@id:editor.tabS
 
 With the list focused, move through settings with Up and Down. Left goes to the categories, and **Alt+Left** and **Alt+Right** switch scopes. Enter opens an editor and confirms a value. Delete starts a reset for just the selected scope and language. Escape cancels. Use **Open JSON** for complex objects, multiline values or unsupported constraints.
 
-The [guide to settings](docs/settings.md) lists the categories, filters and commands. It also shows how to [record a shortcut in JSON](docs/settings.md#add-a-shortcut-in-json). With [profiles](docs/profiles.md) you can keep several sets of settings and shortcuts, and give each folder its own.
+The [guide to settings](docs/settings.md) lists the categories, filters and commands. It also shows how to [record a shortcut in JSON](docs/settings.md#add-a-shortcut-in-json). With [profiles](docs/profiles.md) you can keep several sets of settings and shortcuts, and give each folder its own. An administrator can [fix some settings for everybody](docs/policies.md) on a computer.
 
 ### Share a setting between languages
 

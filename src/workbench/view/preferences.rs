@@ -4111,6 +4111,60 @@ fn option(item: &Preference, index: usize) -> String {
         .unwrap_or_else(|| label(&item.choices[index]))
 }
 
+/// What a setting shows that an administrator fixes: its value, and why it
+/// can't change.
+fn managed_controls(
+    app: &Workbench,
+    index: usize,
+    value: String,
+    cx: &mut Context<Workbench>,
+) -> Div {
+    let p = theme::palette(cx);
+    let sign = app.product_icons.get("briefcase", icons::drawn('\u{eaac}'));
+    let note = row()
+        .id(("managed", index))
+        .named(
+            Role::Note,
+            "Managed by your organization; setting value not applied",
+        )
+        .gap(px(4.))
+        .child(icon(sign, 14., p.dim))
+        .child(div().text_color(rgb(p.dim)).child(say(managed::TITLE)))
+        .tooltip_show_delay(tip_delay::delay())
+        .tooltip(|w, cx| Tooltip::new(say(managed::TIP)).build(w, cx))
+        .tooltip_show_delay(tip_delay::delay());
+    row()
+        .gap(px(10.))
+        .min_w_0()
+        .overflow_hidden()
+        .text_size(px(12.))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .px(px(9.))
+                .py(px(3.))
+                .rounded(px(2.))
+                .field(theme::field(cx, "settings.dropdown", p))
+                .opacity(0.6)
+                .child(value),
+        )
+        .child(note)
+        .child(
+            div()
+                .id(("managed-all", index))
+                .link("View policy settings", cx)
+                .flex_none()
+                .cursor_pointer()
+                .text_color(rgb(p.link))
+                .child(say("View policy settings"))
+                .on_click(cx.listener(|app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.preference_action(Action::Managed, w, cx);
+                })),
+        )
+}
+
 fn setting_row(
     app: &Workbench,
     page: &Page,
@@ -4119,13 +4173,25 @@ fn setting_row(
 ) -> Stateful<Div> {
     let p = theme::palette(cx);
     let item = &page.rows[index];
+    let managed = app.settings.policies.get(&item.key).is_some();
     let slot = page.scope.slot(&app.settings, &item.key, &page.language);
+    let slot = slot.filter(|_| !managed);
     let (effective, source) =
         page.scope
             .effective(&app.settings, item, &page.language, &app.workspace.project);
     let current = slot.unwrap_or(effective);
     let mut controls = row().gap(px(4.)).min_w_0().overflow_hidden();
-    if item.kind == "native" && item.choices.len() <= 6 && item.key != "files.encoding" {
+    if managed {
+        let choice = item.choices.iter().position(|value| value == current);
+        let value = choice.map_or_else(
+            || match current {
+                Value::Object(_) => current.to_string().chars().take(120).collect(),
+                _ => label(current),
+            },
+            |choice| option(item, choice),
+        );
+        controls = managed_controls(app, index, value, cx);
+    } else if item.kind == "native" && item.choices.len() <= 6 && item.key != "files.encoding" {
         for (i, value) in item.choices.iter().enumerate() {
             controls = controls.child(button(
                 "native-option",
@@ -4240,7 +4306,12 @@ fn setting_row(
         .id(("preference", index))
         .named(
             Role::TreeItem,
-            roles::words([&*item.title, &label(current), &item.help]),
+            roles::words([
+                &*item.title,
+                &label(current),
+                if managed { managed::TITLE } else { "" },
+                &item.help,
+            ]),
         )
         .aria_position_in_set(index)
         .aria_selected(index == page.selected)
