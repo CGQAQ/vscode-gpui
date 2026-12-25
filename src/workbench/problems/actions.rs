@@ -259,7 +259,7 @@ impl Workbench {
         let twice = event.click_count() > 1;
         let how = Opening {
             focus: twice,
-            keep: twice,
+            keep: view::clicks::keeps(event),
             side: mods.alt,
         };
         self.open_problem_row(how, w, cx);

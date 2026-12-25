@@ -3,6 +3,7 @@ import test from 'node:test';
 import { resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 import { extendSelection, selectAll, topOf } from '../src/tree-selection.mjs';
+import { withClick } from '../src/click-options.mjs';
 
 async function fixture(t) {
   const h = await launch(t, project(t), resolve('test/tree-keys-fixture'));
@@ -56,6 +57,37 @@ test('keys move the focus, open and close rows without choosing them', async t =
   await next(3);
   assert.deepEqual(names(), ['animals', ['animals']]);
   await h.stop();
+});
+
+test('a click with Alt takes the rows inside that were open before', async t => {
+  const { h, next, act, log } = await fixture(t);
+  act('toggle', 'animals', { all: true });
+  await next(7);
+  act('toggle', 'animals', { all: true });
+  await next(3);
+  assert.deepEqual(await log(), ['=animals', '+animals', '-animals', '-birds']);
+  // The row alone leaves the others as they are.
+  act('toggle', 'animals');
+  await next(5);
+  act('toggle', 'animals');
+  await next(3);
+  act('open', 'animals', { all: true });
+  await next(7);
+  assert.deepEqual(await log(), ['+animals', '-animals', '+animals', '+birds']);
+  await h.stop();
+});
+
+test('a command that opens a file learns how someone clicked', () => {
+  const file = { scheme: 'file', path: '/a.txt' };
+  const how = { preserveFocus: true, pinned: true, side: false };
+  assert.deepEqual(withClick({ id: '_workbench.open', arguments: [file] }, how),
+    [file, [undefined, { preserveFocus: true, pinned: true }]]);
+  // What the extension wants comes first, but Alt opens a group beside.
+  assert.deepEqual(withClick({ id: '_workbench.open', arguments: [file, [1, { preserveFocus: false }], 'A'] }, { ...how, side: true }),
+    [file, [-2, { preserveFocus: false, pinned: true }], 'A']);
+  assert.deepEqual(withClick({ id: '_workbench.diff', arguments: [file, file, 'A', { position: 2, preview: true }] }, how)[3],
+    [2, { preserveFocus: true, pinned: true, position: 2, preview: true }]);
+  assert.deepEqual(withClick({ id: 'other', arguments: [file] }, how), [file]);
 });
 
 test('keys select one row after the other, everything around them, and nothing', async t => {

@@ -5,6 +5,7 @@ use settings::{
 };
 
 pub(super) fn render(
+    app: &Workbench,
     mut content: Stateful<Div>,
     page: &Page,
     item: &Preference,
@@ -178,8 +179,12 @@ pub(super) fn render(
                     app.preference_action(Member(command), w, cx);
                 }))
                 .child(div().flex_1().min_w_0().truncate().child(name))
-                .child(div().flex_1().min_w_0().truncate().child(value));
-            if !array {
+                .child(div().flex_1().min_w_0().truncate().child(value.clone()));
+            if array {
+                line = list_drag::entry(line, &item.key, i, value, cx)
+                    .relative()
+                    .children(app.noted(format!("entry-{i}")));
+            } else {
                 line = line.child(
                     div()
                         .text_color(rgb(p.dim))

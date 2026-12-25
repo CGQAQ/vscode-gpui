@@ -36,7 +36,7 @@ Type a whole path, or one that starts with `~/`, to open a file outside the work
 | Enter | Open the file |
 | Ctrl+Enter | Open it and keep its tab |
 | Alt+Enter | Open it to the side |
-| → at the end of the text | Open it and leave the list on screen |
+| → at the end of the text, or a middle click | Open it and leave the list on screen |
 | Alt+↓ and Alt+↑ | Go to the next or previous group |
 | Ctrl+Home and Ctrl+End | Go to the first or last row |
 | Ctrl+Space | Show all of a long row, or what an extension says about it |

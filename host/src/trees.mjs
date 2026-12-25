@@ -7,6 +7,7 @@ import { picture, shortName } from './item-icons.mjs';
 import { plainTip } from './rich-tips.mjs';
 import { messageParts } from './tree-message.mjs';
 import { keyOf } from './texts.mjs';
+import { withClick } from './click-options.mjs';
 import { extUri } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
@@ -56,6 +57,15 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
   async function close(tree, rows) {
     for (const { handle } of rows) tree.expanded.set(handle, false);
     for (const { handle } of rows) await api.$setExpanded(tree.id, handle, false);
+    return rebuild(tree);
+  }
+  // Alt also opens or closes the rows inside. What was never open stays
+  // closed.
+  async function turnAll(tree, item, open) {
+    const turned = tree.all.seen(item).filter(({ handle, collapsibleState }) =>
+      (tree.expanded.get(handle) ?? collapsibleState === 2) !== open);
+    for (const { handle } of turned) tree.expanded.set(handle, open);
+    for (const { handle } of turned) await api.$setExpanded(tree.id, handle, open);
     return rebuild(tree);
   }
   // Keys that only change what is focused, selected or open.
@@ -254,6 +264,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     await select(tree, selectRow(unhidden(tree, event.hidden), handle, modify ? event : {}));
     if (modify) return publish(tree);
     if (row.branch && (action === 'toggle' || (!item.command && event.expand !== false))) {
+      if (event.all) return turnAll(tree, item, !row.expanded);
       tree.expanded.set(handle, !row.expanded);
       await api.$setExpanded(id, handle, !row.expanded);
       return rebuild(tree);
@@ -262,7 +273,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     // Rows can wait for a double click.
     if (event.run === false) return;
     if (!item.command) await resolve(tree, item);
-    if (item.command) await execute(item.command.id, item.command.arguments);
+    if (item.command) await execute(item.command.id, event.how ? withClick(item.command, event.how) : item.command.arguments);
   }
 
   function provided(id) {

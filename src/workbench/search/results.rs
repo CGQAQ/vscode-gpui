@@ -507,6 +507,24 @@ impl Results {
         self.layout(matches);
     }
 
+    /// Open or close a row with all the folders and files in it.
+    pub fn turn_all(&mut self, row: usize, matches: &[Match]) {
+        let Some(row) = self.rows.get(row) else {
+            return;
+        };
+        let (open, Some(top)) = (!row.open, row.path(matches)) else {
+            return;
+        };
+        let folders = self.folders().into_iter().flat_map(|folder| {
+            let files = folder.files.iter().map(|file| &matches[file.start].path);
+            files.chain([&folder.path])
+        });
+        let inside = folders.filter(|path| path.starts_with(top));
+        let inside: Vec<_> = inside.map(|path| (path.clone(), open)).collect();
+        self.open.extend(inside);
+        self.layout(matches);
+    }
+
     /// Something can still be closed.
     pub fn any_open(&self) -> bool {
         self.rows.iter().any(|row| row.open)
@@ -737,6 +755,22 @@ mod tests {
         found.arrange(false, Order::Path);
         assert_eq!(found.show(), list);
         assert_eq!(found.matches.len(), 8);
+    }
+
+    #[test]
+    fn a_row_closes_and_opens_with_all_in_it() {
+        let mut found = sample();
+        found.arrange(true, Order::Path);
+        found.results.turn_all(3, &found.matches);
+        let closed = ["docs/ 1", " a.md 1", "  @0", "src/ 3", "m.rs 1", " @0"];
+        assert_eq!(found.show(), closed);
+        // Everything inside is closed as well.
+        found.results.set_open(3, true, &found.matches);
+        let folder = [&closed[..4], &[" deep/er/ 2", " z.txt 3"], &closed[4..]].concat();
+        assert_eq!(found.show(), folder);
+        found.results.set_open(3, false, &found.matches);
+        found.results.turn_all(3, &found.matches);
+        assert_eq!(found.show().len(), 16);
     }
 
     #[test]

@@ -84,6 +84,39 @@ impl<'a> Folds<'a> {
             .collect()
     }
 
+    /// A click on the arrow of a line. `others` turns the folds beside it: not
+    /// this one, and none in it or around it.
+    pub fn pressed(&self, line: usize, others: bool) -> Changes {
+        let own = (self.all.iter()).position(|fold| fold.start_line == line);
+        let Some(own) = own else {
+            return Changes::new();
+        };
+        let was_closed = self.is_closed(own);
+        let turned: Vec<_> = if others {
+            let one = &self.all[own];
+            let is_beside = |ix: &usize| {
+                let other = &self.all[*ix];
+                !is_inside(other, one) && !is_inside(one, other)
+            };
+            let beside: Vec<_> = (0..self.all.len()).filter(is_beside).collect();
+            let closed = beside.iter().copied().filter(|ix| self.is_closed(*ix));
+            let closed: Vec<_> = closed.collect();
+            if closed.is_empty() { beside } else { closed }
+        } else {
+            let inner = self.inside(Some(own)).map(|(ix, _)| ix);
+            let mut same: Vec<_> = inner
+                .filter(|ix| self.is_closed(*ix) == was_closed)
+                .collect();
+            // The parts inside close first, and the one around them later.
+            if was_closed || same.is_empty() {
+                same.push(own);
+            }
+            same
+        };
+        let turn = |ix: usize| (self.all[ix].start_line, !self.is_closed(ix));
+        turned.into_iter().map(turn).collect()
+    }
+
     /// `kinds` has what the provider says about its folds, by their lines.
     pub fn changes(
         &self,

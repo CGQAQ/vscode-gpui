@@ -146,6 +146,10 @@ impl Sections {
         self.memory.0[section as usize].height
     }
 
+    pub fn set_height(&mut self, section: Section, height: f32) {
+        self.memory.0[section as usize].height = Some(height.max(2. * ROW));
+    }
+
     pub fn memory(&self) -> Memory {
         self.memory.clone()
     }

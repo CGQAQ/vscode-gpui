@@ -42,7 +42,7 @@ const FIXED: [(&str, &str); 15] = [
 
 impl Workbench {
     /// Whether the keyboard is in a field that is no editor.
-    pub(super) fn is_typing(&self, w: &Window, cx: &App) -> bool {
+    pub(in crate::workbench) fn is_typing(&self, w: &Window, cx: &App) -> bool {
         self.picker.is_some()
             || self.console_focused(w, cx)
             || bound::has_drawn(w) && w.context_stack().iter().any(|part| part.contains("Input"))

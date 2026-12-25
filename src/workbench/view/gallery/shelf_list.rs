@@ -156,7 +156,11 @@ impl Workbench {
                 MouseButton::Left,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    app.start_shelf_drag(shelves, f32::from(event.position.y));
+                    match event.click_count {
+                        2 => app.even_shelves(shelves),
+                        _ => app.start_shelf_drag(shelves, f32::from(event.position.y)),
+                    }
+                    cx.notify();
                 }),
             )
     }

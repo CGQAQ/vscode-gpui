@@ -2,6 +2,7 @@
 mod changes;
 pub(super) mod commands;
 mod dropped;
+mod found;
 pub(super) mod from_editor;
 pub(super) mod untitled;
 use super::*;

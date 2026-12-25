@@ -297,6 +297,22 @@ impl Outline {
         self.stale = true;
     }
 
+    /// Open or close a symbol with all symbols in it.
+    fn turn_inside(&mut self, row: usize, open: bool) {
+        let Some(top) = self.rows.get(row).map(|row| row.item) else {
+            return;
+        };
+        let usual = self.options.is_none_or(|options| options.start_open);
+        let inside = self.tree.inside(top).map(str::to_owned);
+        match open == usual {
+            true => inside.for_each(|id| {
+                self.state.turned.remove(&id);
+            }),
+            false => self.state.turned.extend(inside),
+        }
+        self.stale = true;
+    }
+
     fn turn_all(&mut self, open: bool) {
         let usual = self.options.is_none_or(|options| options.start_open);
         self.state.turned = if open == usual {
@@ -600,7 +616,7 @@ impl Workbench {
             return;
         };
         if all {
-            view.turn_all(!open);
+            view.turn_inside(row, !open);
         } else {
             view.turn(row, !open);
         }

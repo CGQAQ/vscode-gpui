@@ -6,6 +6,7 @@ mod bars;
 mod card_view;
 mod carry;
 mod change_marks;
+pub(super) mod clicks;
 mod color_picker;
 mod comment_cells;
 mod comment_faces;
@@ -24,6 +25,7 @@ mod distant_view;
 mod drag_scroll;
 mod dragged_rows;
 pub(super) mod drop_area;
+pub(super) mod edges;
 mod editing;
 mod editor_buttons;
 mod empty_group;
@@ -54,6 +56,7 @@ mod inner;
 mod item_look;
 mod key_hints;
 pub(super) mod language_status;
+pub(super) mod late_parts;
 mod layout_controls;
 pub(super) mod letter_banner;
 mod lightbulb;
@@ -904,7 +907,7 @@ impl Workbench {
             .children(self.grip("sidebar-edge", true, cx))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.resizing = Some(Resize::Primary)),
+                cx.listener(|app, event, w, cx| app.press_side_edge(Side::Primary, event, w, cx)),
             )
     }
 
@@ -2452,8 +2455,8 @@ impl Workbench {
                                         Some(item) => rich_tip::choice_tip(s, item, live, cx),
                                         None => s,
                                     })
-                                    .on_click(cx.listener(
-                                        move |this, event: &gpui::ClickEvent, w, cx| {
+                                    .map(|s| {
+                                        clicks::both(s, cx, move |this, event, w, cx| {
                                             if this.live_input() != live
                                                 || rename.as_ref().is_some_and(|(id, name)| {
                                                     this.rename_session() != Some(*id)
@@ -2466,14 +2469,17 @@ impl Workbench {
                                                 return;
                                             }
                                             if !this.toggle_choice(ix, w, cx) {
-                                                let how = quick_access::How::pressed(
-                                                    event.modifiers(),
-                                                    cx,
-                                                );
+                                                let how = quick_access::How {
+                                                    background: event.is_middle_click(),
+                                                    ..quick_access::How::pressed(
+                                                        event.modifiers(),
+                                                        cx,
+                                                    )
+                                                };
                                                 this.choose_with(ix, how, w, cx)
                                             }
-                                        },
-                                    ))
+                                        })
+                                    })
                             })
                             .collect()
                     }),
@@ -2865,8 +2871,9 @@ impl Workbench {
                             let at = if left { 1. - at } else { at };
                             this.results.memory.split = at.clamp(0.1, 0.9);
                         }
-                        Resize::Primary => {
-                            this.drag_side_bar(Side::Primary, f32::from(e.position.x), window);
+                        Resize::Side(side, before) => {
+                            let x = f32::from(e.position.x);
+                            this.drag_side_bar((side, before), x, window, cx);
                         }
                         Resize::Pane => this.drag_pane(e.position),
                         Resize::Extensions => this.drag_shelf(f32::from(e.position.y)),
@@ -2884,6 +2891,7 @@ impl Workbench {
                             drag,
                             [f32::from(e.position.x), f32::from(e.position.y)],
                             window,
+                            cx,
                         ),
                         Resize::Device(drag) => this.pull_device(drag, e.position, window, cx),
                         Resize::Peek(drag) => {
@@ -2898,9 +2906,6 @@ impl Workbench {
                             let position = if stacked { e.position.y } else { e.position.x };
                             let place = (f32::from(position) - offset) / length;
                             this.groups.resize_at(gap, place);
-                        }
-                        Resize::Secondary => {
-                            this.drag_side_bar(Side::Secondary, f32::from(e.position.x), window);
                         }
                     }
                     cx.notify();
@@ -3005,6 +3010,8 @@ impl Workbench {
                     .children(rail)
             })
             .children(status)
+            .children(self.closed_edges(panel, window, cx))
+            .children(self.parts_open_late(cx))
             .children(modal)
             .when(self.debug_toolbar_location() == Toolbar::Floating, |s| {
                 s.child(self.debug_toolbar(

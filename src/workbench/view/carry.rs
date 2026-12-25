@@ -64,6 +64,7 @@ pub(super) fn source(
                 let _ = app.update(cx, |app, cx| {
                     app.view_locations.panes.carried = None;
                     app.view_locations.panes.hover = None;
+                    app.view_locations.panes.near = Default::default();
                     cx.notify();
                 });
             })

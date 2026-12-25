@@ -60,7 +60,7 @@ fn drag_stays_attached_to_the_pointer_from_every_edge() {
     ] {
         let layout = fit(position, true, [880., 700.]);
         let start = [111., 208.];
-        let drag = layout.drag(start);
+        let drag = layout.drag(start, [350., 245.]);
         assert_eq!(drag.extent(start), layout.panel[position.axis()]);
         assert_eq!(drag.extent([156., 178.]), size);
     }

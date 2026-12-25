@@ -10,6 +10,26 @@ impl Workbench {
         (self.click_adds(mods, cx), mods.shift)
     }
 
+    /// What a row says, with the folders that it joins.
+    pub(super) fn explorer_name(&self, entry: &workspace::tree::Entry) -> String {
+        let project = &self.workspace.project;
+        if entry.depth == 0 && project.multi() {
+            return (project.relative(&entry.path).to_string_lossy()).into_owned();
+        }
+        let line = match self.authority() {
+            Some(_) => "/",
+            None => std::path::MAIN_SEPARATOR_STR,
+        };
+        let parts: Vec<_> = entry.parts().map(|part| name(part)).collect();
+        parts.join(line)
+    }
+
+    /// Where the name of a row starts, behind its arrow and icon.
+    pub(super) fn name_start(&self, entry: &workspace::tree::Entry) -> f32 {
+        let icons = if entry.is_dir { 42. } else { 33. };
+        10. + self.indent_of(entry.depth) + icons
+    }
+
     pub(super) fn explorer_edit_row(
         &self,
         depth: usize,
@@ -154,7 +174,7 @@ impl Workbench {
                             return app.fold_pinned(List::Files, ix, w, cx);
                         }
                         w.focus(&app.explorer.focus, cx);
-                        app.workspace.toggle(&toggled);
+                        app.turn_folder(&toggled, event, cx);
                         cx.notify();
                     }
                 }))
@@ -192,11 +212,7 @@ impl Workbench {
                 }
             })
             .child(if entry.above.is_empty() {
-                let text = if entry.depth == 0 && project.multi() {
-                    project.relative(&path).to_string_lossy().into_owned()
-                } else {
-                    name(&path)
-                };
+                let text = self.explorer_name(entry);
                 let hits = self.found_letters(&path);
                 div().truncate().flex_1().map(|s| {
                     if hits.is_empty() {
@@ -220,10 +236,12 @@ impl Workbench {
                     app.explorer_menu(path, folder, event.position, w, cx)
                 }),
             )
-            .on_click(cx.listener(move |app, event, w, cx| {
-                cx.stop_propagation();
-                app.click_entry(&clicked, event, w, cx)
-            }))
+            .map(|s| {
+                clicks::both(s, cx, move |app, event, w, cx| {
+                    cx.stop_propagation();
+                    app.click_entry(&clicked, event, w, cx)
+                })
+            })
     }
 
     /// Every folder in a joined row can be selected, dragged and dropped on.
@@ -252,10 +270,12 @@ impl Workbench {
                         app.explorer_menu(menu.clone(), true, event.position, w, cx)
                     }),
                 )
-                .on_click(cx.listener(move |app, event, w, cx| {
-                    cx.stop_propagation();
-                    app.click_entry(&path, event, w, cx)
-                }))
+                .map(|s| {
+                    clicks::both(s, cx, move |app, event, w, cx| {
+                        cx.stop_propagation();
+                        app.click_entry(&path, event, w, cx)
+                    })
+                })
                 .into_any_element();
             let separator = (index > 0).then(|| {
                 div()
@@ -299,7 +319,7 @@ impl Workbench {
             cx.notify();
         } else if folder {
             if self.click_expands(event) {
-                self.workspace.toggle(path);
+                self.turn_folder(path, event, cx);
             }
             cx.notify()
         } else if !self.click_opens(event) {
@@ -309,10 +329,24 @@ impl Workbench {
             if event.click_count() == 1 || self.waits_to_open() {
                 self.open_to_side(path, w, cx);
             }
+        } else if event.is_middle_click() {
+            let place = host::Placement {
+                preview: Some(false),
+                preserve_focus: true,
+                ..Default::default()
+            };
+            self.open_file_as(path, None, true, place, w, cx);
         } else if event.click_count() == 1 {
             self.preview_file(path, None, w, cx);
         } else {
             self.open_file(path, None, w, cx);
+        }
+    }
+
+    fn turn_folder(&mut self, path: &Path, event: &gpui::ClickEvent, cx: &gpui::App) {
+        match self.click_takes_all(event, cx) {
+            true => self.workspace.toggle_all(path),
+            false => self.workspace.toggle(path),
         }
     }
 

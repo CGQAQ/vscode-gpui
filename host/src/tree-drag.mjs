@@ -98,7 +98,8 @@ export function treeDrags(api, trees, dispatch, folders) {
     } finally { finish(job, false); }
   }
 
-  async function dropFiles({ id, version, handle, paths }) {
+  // Lists and tabs of the app give only the addresses of their files.
+  async function dropFiles({ id, version, handle, paths, inside }) {
     const target = trees.get(id);
     if (!target?.dropTypes.length || target.version !== version || target.renderedRevision !== target.revision
         || (handle != null && !target.items.has(handle))) return;
@@ -107,8 +108,8 @@ export function treeDrags(api, trees, dispatch, folders) {
     try {
       const transfer = await transferFiles(paths, folders);
       if (!transfer || !pending.has(job) || trees.get(id) !== target || target.version !== version) return;
-      const items = transfer.data.items.filter(([mime, item]) => target.dropTypes.includes(mime)
-        || (item.fileData && target.dropTypes.includes('files')));
+      const items = transfer.data.items.filter(([mime, item]) => inside && item.fileData ? false
+        : target.dropTypes.includes(mime) || (item.fileData && target.dropTypes.includes('files')));
       if (!items.length) return;
       job.transfer = transfer;
       job.files = new Set(items.flatMap(([, item]) => item.fileData ? [item.fileData.id] : []));

@@ -51,14 +51,20 @@ impl Workbench {
         self.settings.get(HIDE, "") != false
     }
 
-    /// The dots for an edge. A line takes their place where the mouse is.
+    /// The dots for an edge. A line takes their place where the mouse is. A
+    /// closed part has none.
     pub(super) fn grip(
         &self,
         edge: &'static str,
         upright: bool,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        if self.sash_is_lit(&edge.into()) {
+        let open = match edge {
+            "sidebar-edge" => self.sidebar_visible,
+            "secondary-edge" => self.secondary.visible,
+            _ => self.bottom_visible,
+        };
+        if !open || self.sash_is_lit(&edge.into()) {
             return None;
         }
         let color = theme::line(cx, "modernSash.gripForeground");

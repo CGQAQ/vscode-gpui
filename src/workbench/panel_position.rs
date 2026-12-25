@@ -2,6 +2,7 @@
 //! Requested width and height are remembered separately from the fitted size.
 use super::*;
 use serde::{Deserialize, Serialize};
+use view_locations::Side;
 
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
@@ -188,12 +189,14 @@ impl Layout {
         self
     }
 
-    pub fn drag(self, pointer: [f32; 2]) -> Drag {
+    /// `stored` has the sizes that the panel gets back when it opens again.
+    pub fn drag(self, pointer: [f32; 2], stored: [f32; 2]) -> Drag {
         let axis = self.position.axis();
         Drag {
             position: self.position,
             start: pointer[axis],
             size: self.panel[axis],
+            before: stored[axis],
         }
     }
 }
@@ -203,6 +206,7 @@ pub(super) struct Drag {
     position: Position,
     start: f32,
     size: f32,
+    before: f32,
 }
 
 impl Drag {
@@ -269,7 +273,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn set_panel_size(&mut self, layout: Layout, size: f32) -> f32 {
+    pub(super) fn set_panel_size(&mut self, layout: Layout, size: f32) -> f32 {
         let fitted = size.clamp(layout.minimum, layout.maximum);
         let change = fitted - layout.panel[layout.position.axis()];
         if change != 0. {
@@ -290,12 +294,29 @@ impl Workbench {
         self.set_panel_size(layout, layout.panel[layout.position.axis()] + step)
     }
 
-    pub(super) fn drag_panel(&mut self, drag: Drag, pointer: [f32; 2], w: &Window) {
+    pub(super) fn drag_panel(
+        &mut self,
+        drag: Drag,
+        pointer: [f32; 2],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let layout = self.panel_layout(w);
-        if self.bottom_visible && !layout.maximized && drag.position == layout.position {
-            self.set_panel_size(layout, drag.extent(pointer));
-        } else {
+        if layout.maximized || drag.position != layout.position {
             self.resizing = None;
+            return;
+        }
+        let size = drag.extent(pointer);
+        if view::edges::stays(size, layout.minimum) {
+            self.set_panel_size(layout, size);
+            self.snap(Side::Panel, true, w, cx);
+        } else {
+            if layout.position.vertical() {
+                self.panel_placement.width = drag.before;
+            } else {
+                self.bottom_height = drag.before;
+            }
+            self.snap(Side::Panel, false, w, cx);
         }
     }
 }

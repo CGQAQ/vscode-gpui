@@ -164,6 +164,12 @@ impl Workbench {
         let options = json!({
             "toggle":self.click_adds(modifiers, cx), "range":modifiers.shift,
             "expand":self.click_expands(event), "run":self.click_opens(event),
+            "all":self.click_takes_all(event, cx),
+            "how":{
+                "preserveFocus":event.click_count() < 2,
+                "pinned":view::clicks::keeps(event),
+                "side":modifiers.alt || modifiers.secondary(cx),
+            },
         });
         self.send_to_tree(action, options);
         cx.notify();
@@ -223,7 +229,8 @@ impl Workbench {
             }
             "enter" if !shift => {
                 if at.is_some() {
-                    self.act_on_tree(ix, at, "open", json!({}));
+                    let how = json!({"how":{"preserveFocus":false, "pinned":true}});
+                    self.act_on_tree(ix, at, "open", how);
                 }
             }
             "space" if !shift && !typing => match at {
@@ -231,7 +238,10 @@ impl Workbench {
                     let open = !tree.rows[row].expanded;
                     self.act_on_tree(ix, at, "fold", json!({"open":open}));
                 }
-                Some(_) => self.act_on_tree(ix, at, "open", json!({})),
+                Some(_) => {
+                    let how = json!({"how":{"preserveFocus":true, "pinned":false}});
+                    self.act_on_tree(ix, at, "open", how);
+                }
                 None => {}
             },
             "escape" if tree.selection.len() > 1 => {

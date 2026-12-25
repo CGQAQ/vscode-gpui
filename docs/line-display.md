@@ -63,6 +63,9 @@ JavaScript, TypeScript, JSON, CSS and HTML work without an extension. The same f
 
 Arrows to fold code appear while the mouse is beside the text. Folded code always keeps its arrow. Click the dots at the end of a folded line to open it.
 
+- Click an arrow with Shift, or with the middle button, to fold only what is inside. The next click folds the code itself too, and one more unfolds everything.
+- Click it with Alt (⌥ on macOS) to fold everything beside this code, but not what is around it. If some of it is folded, the click unfolds it.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `editor.showFoldingControls` | `mouseover` | `always` shows every arrow, `never` hides them all |

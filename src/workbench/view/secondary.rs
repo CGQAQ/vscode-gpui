@@ -150,7 +150,9 @@ impl Workbench {
             .children(self.grip("secondary-edge", true, cx))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|app, _, _, _| app.resizing = Some(Resize::Secondary)),
+                cx.listener(|app, event, w, cx| {
+                    app.press_side_edge(Side::Secondary, event, w, cx);
+                }),
             )
     }
 

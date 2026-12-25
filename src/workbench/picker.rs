@@ -19,6 +19,8 @@ pub(super) enum Picker {
     Walkthroughs,
     /// Folders whose recommended extensions a command changes.
     Places(Box<gallery::recommend::Places>),
+    /// The workspace files of the folder that is open.
+    Workspaces(Vec<PathBuf>),
     NewExtensionProfile(bool),
     Transfer(Box<explorer::Review>),
     Repositories(Vec<source_control::repositories::Repo>),
@@ -224,6 +226,7 @@ impl Picker {
             Self::Installed(_) => "Select Extension",
             Self::Walkthroughs => "Select a Walkthrough to Open",
             Self::Places(places) => places.prompt(),
+            Self::Workspaces(_) => "Select a workspace to open",
             Self::ExtensionProfiles(_) => "Select an extension profile for this workspace",
             Self::NewExtensionProfile(_) => "Enter a new extension profile name",
             Self::Recent => "Search recently opened files, folders and workspaces",
@@ -529,6 +532,11 @@ impl Workbench {
             Picker::Places(places) => {
                 for (index, (name, detail)) in places.choices().enumerate() {
                     add(index, name, detail);
+                }
+            }
+            Picker::Workspaces(files) => {
+                for (index, file) in files.iter().enumerate() {
+                    add(index, &name(file), "");
                 }
             }
             Picker::LocalHistory(menu) => menu.choices(&self.workspace.project, add),
@@ -1049,6 +1057,11 @@ impl Workbench {
                 }
             }
             Picker::Places(places) => self.choose_places(*places, item, window, cx),
+            Picker::Workspaces(files) => {
+                if let Some(file) = item.and_then(|index| files.get(index)) {
+                    self.open_edited_workspace(Some(file.clone()), window, cx);
+                }
+            }
             Picker::Installed(items) => {
                 if let Some((id, _)) = item.and_then(|index| items.get(index)) {
                     self.versions_of(id, window, cx);

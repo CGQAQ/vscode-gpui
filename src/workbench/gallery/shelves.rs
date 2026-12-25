@@ -521,6 +521,15 @@ impl Workbench {
         self.resizing = Some(Resize::Extensions);
     }
 
+    /// Give two shelves the same size.
+    pub(in crate::workbench) fn even_shelves(&mut self, shelves: [Shelf; 2]) {
+        self.start_shelf_drag(shelves, 0.);
+        self.resizing = None;
+        let sizes = shelves.map(|shelf| self.gallery.shelves.share(shelf).0);
+        self.drag_shelf((sizes[1] - sizes[0]) / 2.);
+        self.gallery.shelves.drag = None;
+    }
+
     pub(in crate::workbench) fn drag_shelf(&mut self, to: f32) {
         let state = &mut self.gallery.shelves;
         if let Some(drag) = &state.drag {

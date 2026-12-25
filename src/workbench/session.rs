@@ -1113,6 +1113,7 @@ impl Workbench {
             }
         };
         self.start_secondary(previous.is_some());
+        self.find_workspaces(previous.is_none(), w, cx);
         self.recall_shells(Some(&store), w, cx);
         store.drop_unfinished_notebooks();
         self.find_drafts(&store);

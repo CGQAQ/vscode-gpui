@@ -107,5 +107,11 @@ export function treeItems(tree, { fetch, checked, failed, busy }) {
     follow(boxes);
   }
 
-  return { inside, follow, refresh, clear, get isEmpty() { return !known.size; } };
+  /** An item and all items in it that were open before. */
+  function seen(item) {
+    const inner = (children.get(item.handle) ?? []).filter(({ handle }) => children.has(handle));
+    return [item, ...inner.flatMap(seen)];
+  }
+
+  return { inside, seen, follow, refresh, clear, get isEmpty() { return !known.size; } };
 }

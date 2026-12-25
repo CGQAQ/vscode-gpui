@@ -113,6 +113,9 @@ pub struct Workspace {
     pub excludes: Excludes,
     options: Options,
     expanded: HashSet<PathBuf>,
+    /// Folders that were open before. They open again together with the one
+    /// that they are in.
+    seen: HashSet<PathBuf>,
     /// Files whose nest is not in the state that the settings ask for.
     turned: HashSet<PathBuf>,
     /// A folder that keeps a row of its own while its name is being edited.
@@ -152,6 +155,7 @@ impl Workspace {
             schemes,
             excludes: Default::default(),
             options: Default::default(),
+            seen: HashSet::new(),
             turned: HashSet::new(),
             apart: None,
             rows: Vec::new(),
@@ -172,6 +176,7 @@ impl Workspace {
             excludes: self.excludes.clone(),
             options: self.options.clone(),
             expanded: self.expanded.clone(),
+            seen: self.seen.clone(),
             turned: self.turned.clone(),
             apart: self.apart.clone(),
             rows: Vec::new(),
@@ -474,7 +479,7 @@ impl Workspace {
 
     // A batch remaps all expanded subtrees before rereading the tree once.
     pub fn remap_expansion(&mut self, old: &Path, new: Option<&Path>) {
-        for paths in [&mut self.expanded, &mut self.turned] {
+        for paths in [&mut self.expanded, &mut self.seen, &mut self.turned] {
             *paths = paths
                 .drain()
                 .filter_map(|path| match path.strip_prefix(old) {
@@ -484,6 +489,30 @@ impl Workspace {
                 })
                 .collect();
         }
+    }
+
+    /// Open or close a folder with the folders in it. Those that were never
+    /// open stay closed.
+    pub fn toggle_all(&mut self, path: &Path) {
+        let row = self.position(path).map(|ix| &self.rows[ix]);
+        let Some(row) = row.filter(|row| row.is_dir) else {
+            return self.toggle(path);
+        };
+        let (folder, open) = (row.path.clone(), row.expanded);
+        let is_inside = |path: &PathBuf| path.starts_with(&folder);
+        if let Some(filter) = &mut self.filter {
+            let shown = filter.shown.keys().filter(|path| is_inside(path));
+            match open {
+                true => filter.closed.extend(shown.cloned()),
+                false => filter.closed.retain(|path| !is_inside(path)),
+            }
+        } else if open {
+            self.seen.extend(self.expanded.extract_if(is_inside));
+        } else {
+            self.expanded.extend(self.seen.extract_if(is_inside));
+            self.expanded.insert(folder);
+        }
+        self.refresh();
     }
 
     pub fn toggle(&mut self, path: &Path) {
@@ -517,7 +546,9 @@ impl Workspace {
         let mut rows = Vec::new();
         if row.expanded {
             // Keep nested expansion state when collapsing a parent.
-            self.expanded.remove(&row.path);
+            if self.expanded.remove(&row.path) {
+                self.seen.insert(row.path.clone());
+            }
             row.expanded = false;
             rows.push(row);
         } else if !row.is_dir {

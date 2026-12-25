@@ -397,6 +397,7 @@ impl Workbench {
             | Owner::Report
             | Owner::Reader
             | Owner::Connection
+            | Owner::Workspaces
             | Owner::Nobody => {}
         }
     }
@@ -468,6 +469,8 @@ impl Workbench {
                 self.search_for_extensions("@restartRequired ", w, cx);
             }
             (Act::Recommend(answer), _) => self.answer_recommendations(answer, w, cx),
+            (Act::OpenWorkspace(files), _) => self.open_found_workspace(files, w, cx),
+            (Act::HideWorkspaces, _) => self.hide_found_workspaces(cx),
             (Act::Page(url), _) => self.open_page(url, sites::From::Elsewhere, false, w, cx),
             (Act::Rerun(command), _) => {
                 if let Some((id, command)) = command {

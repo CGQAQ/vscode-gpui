@@ -1,7 +1,7 @@
 //! The messages of a window: what its list keeps, which of them show up on
 //! their own, and what the bell tells.
 use super::text::Text;
-use crate::workbench::{distant::way::Step, saving::conflict::Fix, terminals};
+use crate::workbench::{PathBuf, distant::way::Step, saving::conflict::Fix, terminals};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -85,6 +85,10 @@ pub enum Act {
     Program(Reply),
     /// Runs a command line in a terminal, or does not.
     Rerun(Option<(terminals::Id, String)>),
+    /// Opens a workspace file, or asks which one.
+    OpenWorkspace(Vec<PathBuf>),
+    /// Never asks about them again.
+    HideWorkspaces,
     /// Opens an address.
     Page(&'static str),
     /// Whether to serve a screen reader.
@@ -133,6 +137,8 @@ pub enum Owner {
     Reader,
     /// The way to the other computer is closed.
     Connection,
+    /// The folder has workspace files.
+    Workspaces,
 }
 
 #[derive(Clone, Debug, PartialEq)]

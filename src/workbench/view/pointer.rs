@@ -291,6 +291,10 @@ impl Pointer {
         if self.0.replaying.get() || state.is_composing() {
             return false;
         }
+        if folding::mouse::press(editor, event, cx) {
+            return true;
+        }
+        let state = editor.read(cx);
         let keys = event.modifiers;
         let (secondary, alt) = (keys.secondary(cx), keys.alt);
         let block = Modifiers {

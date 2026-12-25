@@ -1,8 +1,13 @@
 //! Keep provider objects and DataTransfer payloads in the extension host.
+use super::file_drop::FileDrag;
 use super::rest::Held;
+use super::tab_drag::TabDrag;
 use super::*;
-use gpui::DragMoveEvent;
+use gpui::{App, DragMoveEvent};
 use std::cell::Cell;
+
+/// What files and tabs of the app are for a tree.
+const URIS: &str = "text/uri-list";
 
 pub(super) struct TreeDrag {
     owner: gpui::EntityId,
@@ -13,6 +18,13 @@ pub(super) struct TreeDrag {
 impl TreeDrag {
     fn accepted(&self, owner: gpui::EntityId, types: &[String]) -> bool {
         self.owner == owner && self.types.iter().any(|mime| types.contains(mime))
+    }
+
+    fn dropped(&self, place: &Place) -> Value {
+        json!({
+            "type":"treeAction", "action":"drop", "operation":self.operation.get().to_string(),
+            "id":place.id, "version":place.version, "handle":place.handle,
+        })
     }
 }
 
@@ -91,8 +103,9 @@ pub(super) fn source(
     let mut types = tree.drag_types.clone();
     let multiple = tree.selection.len() > 1 && tree.selection.contains(&item.handle);
     if item.resource.is_some() || (multiple && selected_resource) {
-        types.push("text/uri-list".into());
+        types.push(URIS.into());
     }
+    let is_file = types.iter().any(|kind| kind == URIS);
     let drag = TreeDrag {
         owner: cx.entity_id(),
         operation: Cell::new(0),
@@ -107,7 +120,7 @@ pub(super) fn source(
     let id = tree.id.clone();
     let version = tree.version;
     let handle = item.handle.clone();
-    row.on_drag(drag, move |drag, offset, w, cx| {
+    let begin = move |drag: &TreeDrag, offset, w: &mut Window, cx: &mut App| {
         let app = app.clone();
         cx.new(|cx| {
             let operation = cx.entity_id().as_u64();
@@ -131,6 +144,25 @@ pub(super) fn source(
             .detach();
             carry::Ghost::new(cx.new(|_| Preview(label.clone())), offset, w)
         })
+    };
+    if !is_file {
+        return row.on_drag(drag, begin);
+    }
+    // An editor or a list of tabs can show the files.
+    let [id, handle] = [&tree.id, &item.handle].map(String::to_owned);
+    file_drop::with_tree(row, drag, cx, begin, move |app| {
+        let tree = app.trees.iter().map(|(tree, _)| tree);
+        let Some(tree) = tree.into_iter().find(|tree| tree.id == id) else {
+            return vec![];
+        };
+        let many = tree.selection.contains(&handle);
+        let goes = |row: &&host::TreeRow| match many {
+            true => tree.selection.contains(&row.handle),
+            false => row.handle == handle,
+        };
+        let files = tree.rows.iter().filter(goes);
+        let files = files.filter_map(|row| row.resource.clone());
+        files.filter(|path| path.is_absolute()).collect()
     })
 }
 
@@ -145,11 +177,12 @@ pub(super) fn target<T: InteractiveElement>(
     }
     let types = tree.drop_types.clone();
     let owner = cx.entity_id();
-    let id = tree.id.clone();
-    let version = tree.version;
-    let handle = item.map(|row| row.handle.clone());
-    let file_id = id.clone();
-    let file_handle = handle.clone();
+    let place = Place {
+        id: tree.id.clone(),
+        version: tree.version,
+        handle: item.map(|row| row.handle.clone()),
+    };
+    let [own, outside, file, tab] = [(); 4].map(|_| place.clone());
     let background = theme::line(cx, "list.dropBackground");
     let element = match item {
         None => element.on_drag_move(file_drop::external_move),
@@ -158,37 +191,86 @@ pub(super) fn target<T: InteractiveElement>(
     };
     element
         .can_drop(move |drag, _, _| {
-            drag.downcast_ref::<TreeDrag>()
-                .is_some_and(|drag| drag.accepted(owner, &types))
-                || drag
-                    .downcast_ref::<gpui::ExternalPaths>()
-                    .is_some_and(|drag| accepts_files(&types, drag.paths()))
+            if let Some(drag) = drag.downcast_ref::<TreeDrag>() {
+                drag.accepted(owner, &types)
+            } else if let Some(drag) = drag.downcast_ref::<FileDrag>() {
+                takes(drag, owner, &types)
+            } else if let Some(drag) = drag.downcast_ref::<gpui::ExternalPaths>() {
+                accepts_files(&types, drag.paths())
+            } else {
+                drag.is::<TabDrag>() && types.iter().any(|kind| kind == URIS)
+            }
         })
         .drag_over::<TreeDrag>(move |s, _, _, _| s.bg(background))
         .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| s.bg(background))
+        .drag_over::<FileDrag>(move |s, _, _, _| s.bg(background))
+        .drag_over::<TabDrag>(move |s, _, _, _| s.bg(background))
         .on_drop(cx.listener(move |app, drag: &gpui::ExternalPaths, _, cx| {
-            if app
-                .visible_tree(&file_id)
-                .is_none_or(|tree| tree.version != version)
-                || !app.may_use_extensions(cx)
-            {
-                return;
-            }
-            let mut event = json!({
-                "type":"treeAction", "action":"dropFiles", "id":file_id,
-                "version":version, "paths":drag.paths(),
-            });
-            if let Some(handle) = &file_handle {
-                event["handle"] = json!(handle);
-            }
-            app.send(event);
+            app.drop_on_tree(&outside, drag.paths(), false, cx);
+        }))
+        .on_drop(
+            cx.listener(move |app, drag: &FileDrag, _, cx| match &drag.tree {
+                Some(drag) => app.send(drag.dropped(&file)),
+                None => app.drop_on_tree(&file, drag.paths(), true, cx),
+            }),
+        )
+        .on_drop(cx.listener(move |app, drag: &TabDrag, _, cx| {
+            let ix = drag.index(app, owner);
+            let path = ix.and_then(|ix| app.tabs[ix].path()).map(Path::to_owned);
+            app.drop_on_tree(&tab, path.as_slice(), true, cx);
         }))
         .on_drop(cx.listener(move |app, drag: &TreeDrag, _, _| {
-            app.send(json!({
-                "type":"treeAction", "action":"drop", "operation":drag.operation.get().to_string(),
-                "id":id, "version":version, "handle":handle,
-            }));
+            app.send(drag.dropped(&own));
         }))
+}
+
+/// Whether a tree takes rows of a tree, or files of a list.
+fn takes(drag: &FileDrag, owner: gpui::EntityId, types: &[String]) -> bool {
+    match &drag.tree {
+        Some(drag) => drag.accepted(owner, types),
+        None => types.iter().any(|kind| kind == URIS) && file_drop::valid_paths(drag.paths()),
+    }
+}
+
+/// A row of a tree, or the room below the rows.
+#[derive(Clone)]
+struct Place {
+    id: String,
+    version: u64,
+    handle: Option<String>,
+}
+
+impl Workbench {
+    /// `inside` tells that the files are from a part of this app. The tree gets
+    /// only their addresses then.
+    fn drop_on_tree(
+        &mut self,
+        place: &Place,
+        paths: &[PathBuf],
+        inside: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Place {
+            id,
+            version,
+            handle,
+        } = place;
+        let tree = self.visible_tree(id);
+        if tree.is_none_or(|tree| tree.version != *version)
+            || !file_drop::valid_paths(paths)
+            || !self.may_use_extensions(cx)
+        {
+            return;
+        }
+        let mut event = json!({
+            "type":"treeAction", "action":"dropFiles", "id":id,
+            "version":version, "paths":paths, "inside":inside,
+        });
+        if let Some(handle) = handle {
+            event["handle"] = json!(handle);
+        }
+        self.send(event);
+    }
 }
 
 /// A closed row opens for what the tree takes, if that waits there.
@@ -198,8 +280,10 @@ fn opens_late<T: InteractiveElement>(
     item: &host::TreeRow,
     cx: &Context<Workbench>,
 ) -> T {
-    let [own, other] = [(); 2].map(|_| Held::Row(tree.id.clone(), item.handle.clone()));
-    let [types, kinds] = [(); 2].map(|_| tree.drop_types.clone());
+    let held = [(); 4].map(|_| Held::Row(tree.id.clone(), item.handle.clone()));
+    let [own, other, file, tab] = held;
+    let [types, kinds, takes_files] = [(); 3].map(|_| tree.drop_types.clone());
+    let takes_tabs = types.iter().any(|kind| kind == URIS);
     row.on_drag_move(
         cx.listener(move |app, event: &DragMoveEvent<TreeDrag>, w, cx| {
             let here = event.bounds.contains(&event.event.position)
@@ -214,6 +298,19 @@ fn opens_late<T: InteractiveElement>(
             app.rest_on(&other, here, w, cx);
         },
     ))
+    .on_drag_move(
+        cx.listener(move |app, event: &DragMoveEvent<FileDrag>, w, cx| {
+            let here = event.bounds.contains(&event.event.position)
+                && takes(event.drag(cx), cx.entity_id(), &takes_files);
+            app.rest_on(&file, here, w, cx);
+        }),
+    )
+    .on_drag_move(
+        cx.listener(move |app, event: &DragMoveEvent<TabDrag>, w, cx| {
+            let here = takes_tabs && event.bounds.contains(&event.event.position);
+            app.rest_on(&tab, here, w, cx);
+        }),
+    )
 }
 
 #[cfg(test)]

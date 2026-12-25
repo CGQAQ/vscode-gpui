@@ -10,6 +10,7 @@ mod points;
 mod scripts;
 mod stack_rows;
 pub(super) mod values;
+mod watch_drag;
 use super::*;
 use crate::workbench::debug::{
     DataEdit, DataField, FramePart, FunctionEdit, FunctionField, Tone, Toolbar, function_menu,

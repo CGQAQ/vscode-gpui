@@ -141,6 +141,18 @@ impl Tree {
             .map(|above| self.id(above))
     }
 
+    /// This symbol and those in it, as far as others are in them.
+    pub fn inside(&self, top: usize) -> impl Iterator<Item = &str> {
+        let is_inside = move |index: &usize| {
+            let mut above = std::iter::successors(Some(*index), |ix| self.items[*ix].parent);
+            above.any(|index| index == top)
+        };
+        (top..self.items.len())
+            .filter(is_inside)
+            .filter(|index| !self.items[*index].children.is_empty())
+            .map(|index| self.id(index))
+    }
+
     /// Every symbol that others are in.
     pub fn branches(&self) -> impl Iterator<Item = &str> {
         self.items
@@ -341,6 +353,14 @@ mod tests {
         assert_eq!(at(30, 99), "");
         let inner = *zoo.path_at(pos(5, 1), &|_| false).last().unwrap();
         assert_eq!(zoo.above(inner).count(), 2);
+    }
+
+    #[test]
+    fn a_symbol_has_others_inside() {
+        let zoo = zoo();
+        assert_eq!(zoo.inside(0).count(), 2);
+        assert_eq!(zoo.inside(3).collect::<Vec<_>>(), [zoo.id(3)]);
+        assert_eq!(zoo.inside(5).count(), 0);
     }
 
     #[test]

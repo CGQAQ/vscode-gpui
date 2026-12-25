@@ -619,11 +619,13 @@ impl Workbench {
                         }
                     }),
                 )
-                .on_click(cx.listener(move |app, event, w, cx| {
-                    if app.search.generation == generation {
-                        app.search_row_clicked(ix, event, w, cx);
-                    }
-                })),
+                .map(|s| {
+                    clicks::both(s, cx, move |app, event, w, cx| {
+                        if app.search.generation == generation {
+                            app.search_row_clicked(ix, event, w, cx);
+                        }
+                    })
+                }),
         )
     }
 

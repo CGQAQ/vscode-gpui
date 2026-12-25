@@ -2,6 +2,7 @@ use super::*;
 use gpui_kit::component::input::Textarea;
 mod components;
 mod contents;
+mod list_drag;
 
 struct Setting {
     key: &'static str,
@@ -4502,7 +4503,7 @@ impl Workbench {
                 ))
                 .child(div().text_color(rgb(p.dim)).child(item.help.clone()));
             if let Some(list) = &draft.collection {
-                return area.child(components::render(content, page, item, list, cx));
+                return area.child(components::render(self, content, page, item, list, cx));
             }
             if item.collection.is_none()
                 && item.kind != "json"

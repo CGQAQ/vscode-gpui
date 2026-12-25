@@ -487,10 +487,9 @@ impl Workbench {
             .children(self.grip("panel-edge", vertical, cx))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |app, e: &gpui::MouseDownEvent, _, cx| {
+                cx.listener(move |app, event, w, cx| {
                     cx.stop_propagation();
-                    let pointer = [f32::from(e.position.x), f32::from(e.position.y)];
-                    app.resizing = Some(Resize::Panel(layout.drag(pointer)));
+                    app.press_panel_edge(layout, event, w, cx);
                 }),
             )
     }

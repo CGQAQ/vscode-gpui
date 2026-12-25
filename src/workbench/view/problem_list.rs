@@ -331,9 +331,11 @@ impl Workbench {
                     app.problem_menu(generation, i, event.position, w, cx);
                 }),
             )
-            .on_click(cx.listener(move |app, event, w, cx| {
-                app.problem_clicked(generation, i, event, w, cx)
-            }))
+            .map(|s| {
+                clicks::both(s, cx, move |app, event, w, cx| {
+                    app.problem_clicked(generation, i, event, w, cx)
+                })
+            })
     }
 
     /// What a screen reader says for a row.

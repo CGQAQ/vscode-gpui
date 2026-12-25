@@ -65,6 +65,49 @@ fn open_branches_survive_and_new_files_are_revealed() {
 }
 
 #[test]
+fn a_folder_opens_again_with_the_folders_in_it() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    for file in ["src/a/one.txt", "src/b/two.txt", "src/c/three.txt", "z.txt"] {
+        write(root, file, "");
+    }
+    let mut ws = Workspace::new(root.to_owned());
+    let src = root.join("src");
+    ws.toggle_all(&src);
+    // Nobody has seen what is in these.
+    let seen = ["-src", "  +a", "  +b", "  +c", " z.txt"];
+    assert_eq!(show(&ws), seen);
+    ws.toggle(&src.join("a"));
+    ws.toggle(&src.join("b"));
+    ws.toggle(&src.join("b"));
+    ws.toggle_all(&src);
+    assert_eq!(show(&ws), ["+src", " z.txt"]);
+    ws.toggle(&src);
+    assert_eq!(show(&ws), seen);
+    ws.toggle(&src);
+    ws.toggle_all(&src);
+    let open = [
+        "-src",
+        "  -a",
+        "     one.txt",
+        "  -b",
+        "     two.txt",
+        "  +c",
+        " z.txt",
+    ];
+    assert_eq!(show(&ws), open);
+    // A search has folders of its own.
+    let found = super::super::names::find(&ws.project, &ws.excludes, "o.txt", true, || false);
+    ws.filter(Some(found.unwrap().shown()));
+    ws.toggle_all(&src);
+    assert_eq!(show(&ws), ["+src"]);
+    ws.toggle(&src);
+    assert_eq!(show(&ws)[..2], ["-src", "  +a"]);
+    ws.filter(None);
+    assert_eq!(show(&ws), open);
+}
+
+#[test]
 fn rows_read_elsewhere_never_replace_newer_ones() {
     let project = tempfile::tempdir().unwrap();
     let root = project.path();

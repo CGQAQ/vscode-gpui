@@ -964,7 +964,13 @@ impl Workbench {
         results.choose(key);
         if clicked.item != Item::Hit {
             if self.click_expands(event) {
-                self.toggle_row(row);
+                match self.click_takes_all(event, cx) {
+                    true => {
+                        let matches = &self.search.matches;
+                        self.found.results.turn_all(row, matches);
+                    }
+                    false => self.toggle_row(row),
+                }
             }
             return;
         }
@@ -974,7 +980,7 @@ impl Workbench {
         let twice = event.click_count() > 1;
         let how = Opening {
             focus: twice,
-            keep: twice,
+            keep: view::clicks::keeps(event),
             side,
         };
         self.open_match(clicked.hits.start, how, w, cx);

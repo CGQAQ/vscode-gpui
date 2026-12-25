@@ -395,6 +395,7 @@ impl Workbench {
                     | Picker::ExtensionProfiles(_)
                     | Picker::Installed(_)
                     | Picker::Places(_)
+                    | Picker::Workspaces(_)
                     | Picker::NewExtensionProfile(_)
             )
         ) {
@@ -412,6 +413,7 @@ impl Workbench {
         self.tree_scroll = Default::default();
         self.watch_project_settings(cx);
         self.reset_recommendations(cx);
+        self.find_workspaces(false, w, cx);
         self.refresh_problems();
         self.run_search(cx);
         self.look_again(cx);

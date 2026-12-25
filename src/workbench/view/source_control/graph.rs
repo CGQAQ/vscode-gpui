@@ -369,8 +369,12 @@ impl Workbench {
             .right_0()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|app, event: &gpui::MouseDownEvent, _, cx| {
+                cx.listener(|app, event: &gpui::MouseDownEvent, w, cx| {
                     cx.stop_propagation();
+                    if event.click_count == 2 {
+                        app.even_graph(w);
+                        return cx.notify();
+                    }
                     let rows = app.graph.scroll.0.borrow().base_handle.bounds();
                     app.resizing = Some(Resize::Graph(Drag {
                         height: f32::from(rows.size.height),

@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.719.0
+
+**Edges close and open what is beside them.** Drag the edge of a side bar or the panel far enough and it closes. Drag it back to open it again, also later. A double click gives a side bar or the panel its usual size, and makes two views in a side bar equally high.
+
+**The middle button and Alt do more.** A middle click on a file in Explorer, Search, Problems or the tree of an extension opens it in a tab that stays. In Quick Open the list stays open. Alt and a click close a folder with all folders in it, and open them again as they were.
+
+- Click the arrow of folded code with Shift or the middle button to fold what is inside, or with Alt to fold what is beside it.
+- Drag expressions in Watch and entries of a list in Settings to change their order.
+- A message offers to open the workspace file of a new folder. **Don't Show Again** counts for this folder.
+- Rows of extension trees that stand for files can be dragged to editors, tabs and terminals. Trees that take files get them from Explorer and from tabs, too.
+- A closed side bar or panel opens if you hold a view near the edge where it belongs.
+
 ## 0.718.0
 
 **The menu of an extension has the entries, order and names of VS Code.** Entries that other extensions add stand between them. **Enable (Workspace)** and **Disable (Workspace)** say what they count for, and the one that does nothing now is gray.

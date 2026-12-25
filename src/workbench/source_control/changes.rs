@@ -572,6 +572,46 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Open or close a group or a folder with all folders in it. Other rows
+    /// do the same as always.
+    pub(in crate::workbench) fn turn_change_rows(
+        &mut self,
+        row: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let found = self.changes.rows.get(row);
+        let Some((top, Some(open))) = found
+            .filter(|row| matches!(row.key, Key::Group(_) | Key::Folder(..)))
+            .map(|row| (row.key.clone(), row.open))
+        else {
+            return self.open_change_row(row, true, w, cx);
+        };
+        if !self.enter_row(row, w, cx) {
+            return;
+        }
+        self.changes.mark(row);
+        w.focus(&self.changes.focus, cx);
+        let is_inside = |key: &Key| match (&top, key) {
+            (Key::Group(own), Key::Folder(group, _)) => own == group,
+            (Key::Folder(own, path), Key::Folder(group, inner)) => {
+                own == group && inner.starts_with(path)
+            }
+            _ => *key == top,
+        };
+        // Folders in closed folders have no row.
+        let rows = self.change_rows_with(&BTreeSet::new()).into_iter();
+        let inside: Vec<_> = rows.map(|row| row.key).filter(is_inside).collect();
+        let owner = self.shown_repository();
+        let closed = self.changes.closed.entry(owner).or_default();
+        match open {
+            true => closed.extend(inside),
+            false => closed.retain(|key| !inside.contains(key)),
+        }
+        self.build_changes();
+        cx.notify();
+    }
+
     /// A click on a row leaves the keys in the list, Enter moves them to the
     /// editor.
     pub(in crate::workbench) fn open_change_row(

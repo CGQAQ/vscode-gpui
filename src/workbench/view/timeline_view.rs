@@ -337,9 +337,11 @@ impl Workbench {
                     }
                     _ => self.tip(s, (List::Timeline, index), tooltip, cx),
                 })
-                .on_click(cx.listener(move |app, event, w, cx| {
-                    app.click_timeline_row(version, index, event, w, cx)
-                })),
+                .map(|s| {
+                    clicks::both(s, cx, move |app, event, w, cx| {
+                        app.click_timeline_row(version, index, event, w, cx)
+                    })
+                }),
         )
     }
 }

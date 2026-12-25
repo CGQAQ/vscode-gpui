@@ -163,6 +163,31 @@ fn inherited_list_replaces_as_a_unit_and_enforces_count_length_and_uniqueness() 
 }
 
 #[test]
+fn entries_of_a_list_change_places() -> Result<()> {
+    let item: Preference = serde_json::from_value(json!({
+        "key":"demo.names","kind":"array","default":["a","b","c"],
+        "collection":{"entry":{"kind":"string"}}
+    }))?;
+    let settings = Settings::default();
+    let mut list = start(&item, &settings)?;
+    list.act(&item, Move(0, 2), "")?;
+    assert_eq!(list.selected, 2);
+    assert_eq!(
+        finish(&list, &item, &settings)?,
+        Some(json!(["b", "c", "a"]))
+    );
+    list.act(&item, Move(2, 1), "")?;
+    assert_eq!(
+        finish(&list, &item, &settings)?,
+        Some(json!(["b", "a", "c"]))
+    );
+    assert!(list.act(&item, Move(3, 0), "").is_err());
+    list.act(&item, Edit(0), "")?;
+    assert!(list.act(&item, Move(0, 1), "").is_err());
+    Ok(())
+}
+
+#[test]
 fn enum_list_buttons_ignore_free_text_and_allow_explicit_empty_lists() -> Result<()> {
     let item: Preference = serde_json::from_value(json!({
         "key":"demo.mode", "kind":"array", "default":["auto"],

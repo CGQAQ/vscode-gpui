@@ -7,6 +7,7 @@ import { iconPicture, statusLabel } from './item-icons.mjs';
 import { createScmMenus, scmArguments } from './scm-menus.mjs';
 import { createScmLists, isCompared } from './scm-lists.mjs';
 import { messageRows } from './message-rows.mjs';
+import { opensEditor, withClick } from './click-options.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { basename, dirname, relative } from 'node:path';
 
@@ -21,18 +22,6 @@ function resource(root, [handle, source, icons, tooltip, strike, faded, contextV
   return { uri, command, contextValue, sides, row: { handle, path, name: basename(path) || uri.toString(), folder,
     tooltip: [uri.scheme === 'file' ? path : uri.toString(), tooltip].filter(Boolean).join('\n'),
     strike: !!strike, faded: !!faded, icons: looks } };
-}
-
-// What opens a file or a comparison can leave the focus in the list. Options
-// of the command itself come first.
-const openers = new Map([['_workbench.open', 1], ['_workbench.diff', 3]]);
-function focusing({ id, arguments: args = [] }, preserveFocus) {
-  if (!preserveFocus || !openers.has(id)) return args;
-  const place = openers.get(id);
-  const [column, options] = Array.isArray(args[place]) ? args[place] : [args[place]?.position, args[place]];
-  args = [...args];
-  args[place] = [column, { preserveFocus, ...options }];
-  return args;
 }
 
 function splice(provider, splices) {
@@ -189,12 +178,12 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, place
       const item = p.groups.get(group)?.items.find(r => r.row.handle === resource);
       if (!item) return;
       if (op === 'diff') return quick.resource(p, item, event);
-      if (op === 'several' && p.root && isCompared(item) && openers.has(item.command?.id)) {
+      if (op === 'several' && p.root && isCompared(item) && opensEditor(item.command?.id)) {
         return lists.show({ provider: p, group: p.groups.get(group) }, { item, preserveFocus: event.preserveFocus });
       }
       // vscode.open/diff are converted by ExtHostSCM. Other commands stay with
       // the resource state and receive its original arguments + preserveFocus.
-      if (item.command) return execute(item.command.id, focusing(item.command, event.preserveFocus));
+      if (item.command) return execute(item.command.id, event.preserveFocus ? withClick(item.command, { preserveFocus: true }) : item.command.arguments);
       return api.$executeResourceCommand(handle, group, resource, !!event.preserveFocus);
     }
     if (!p.input.visible || !p.input.enabled || revision !== p.input.revision) return;

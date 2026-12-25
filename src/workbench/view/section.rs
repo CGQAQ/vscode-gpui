@@ -99,6 +99,10 @@ impl Workbench {
                 MouseButton::Left,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, _, cx| {
                     cx.stop_propagation();
+                    if event.click_count == 2 {
+                        app.even_section(section);
+                        return cx.notify();
+                    }
                     app.resizing = Some(Resize::Section(Drag {
                         section,
                         height: rows,

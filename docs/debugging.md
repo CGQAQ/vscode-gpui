@@ -115,6 +115,8 @@ Press F3 in one of these lists, in **Breakpoints** or in **Loaded Scripts** to [
 
 A double click also changes a value. Right-click it for **Copy as Expression**, which copies how to reach the value in the program, and for **Add to Watch**. If the debugger allows it, **Copy Value** has the whole value, even where the list shows a short form.
 
+Drag an expression in Watch up or down to change the order.
+
 Some values run code when they are read. They show an eye. Click it to see the value.
 
 | Setting | What it does |

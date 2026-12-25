@@ -186,8 +186,18 @@ impl Workbench {
             self.open_test(row, event.click_count() > 1, w, cx);
         } else if self.click_expands(event) {
             let id = item.id.clone();
-            self.test_action("toggle", Some(&id), cx);
+            self.turn_clicked_test(&id, event, cx);
         }
+    }
+
+    pub(super) fn turn_clicked_test(
+        &mut self,
+        id: &str,
+        event: &ClickEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let all = self.click_takes_all(event, cx);
+        self.tell_tests("toggle", Some(id), json!([{"all":all}]), cx);
     }
 
     /// Show why a test failed, or its source.

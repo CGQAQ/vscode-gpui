@@ -270,7 +270,11 @@ impl Workbench {
                 false => colors.hover,
             }))
             .children(self.value_buttons(pane, row_, cx));
-        bar.close(line.child(buttons), cx)
+        let line = bar.close(line.child(buttons), cx);
+        match pane {
+            Pane::Variables => line,
+            Pane::Watch => self.drag_watch(line, trail, cx),
+        }
     }
 
     /// What a pointer over the row brings up.

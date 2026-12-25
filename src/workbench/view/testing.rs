@@ -325,7 +325,11 @@ impl Workbench {
             .cursor_pointer();
         let line = self
             .tip(line, (List::Tests, ix), title, cx)
-            .on_click(cx.listener(move |app, event, w, cx| app.click_test(ix, event, w, cx)))
+            .map(|s| {
+                clicks::both(s, cx, move |app, event, w, cx| {
+                    app.click_test(ix, event, w, cx)
+                })
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
@@ -348,13 +352,15 @@ impl Workbench {
                             14.,
                             colors.sidebar_text,
                         ))
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            if app.is_pinned(List::Tests, ix) {
-                                return app.fold_pinned(List::Tests, ix, w, cx);
-                            }
-                            app.test_action("toggle", Some(&id), cx);
-                        }))
+                        .on_click(cx.listener(
+                            move |app, event, w, cx| {
+                                cx.stop_propagation();
+                                if app.is_pinned(List::Tests, ix) {
+                                    return app.fold_pinned(List::Tests, ix, w, cx);
+                                }
+                                app.turn_clicked_test(&id, event, cx);
+                            },
+                        ))
                     }),
             )
             .child(div().text_color(rgb(tint)).child(mark))

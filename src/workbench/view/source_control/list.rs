@@ -115,8 +115,12 @@ impl Workbench {
         let line = self.drag_change(bar.close(line, cx), &key, cx);
         Some(
             line.on_click(cx.listener(move |app, event, w, cx| {
-                if !app.takes_pinned(List::Changes, ix, event, w, cx) {
-                    app.open_change_row(ix, true, w, cx);
+                if app.takes_pinned(List::Changes, ix, event, w, cx) {
+                    return;
+                }
+                match app.click_takes_all(event, cx) {
+                    true => app.turn_change_rows(ix, w, cx),
+                    false => app.open_change_row(ix, true, w, cx),
                 }
             }))
             .on_mouse_down(

@@ -7016,14 +7016,14 @@ enum Resize {
         start: f32,
         origin: f32,
     },
-    Primary,
+    /// The inner edge of a side bar, and how wide that was before.
+    Side(view_locations::Side, f32),
     Divider {
         gap: usize,
         stacked: bool,
         offset: f32,
         length: f32,
     },
-    Secondary,
     Panel(panel_position::Drag),
     Peek(peek::Drag),
     Section(explorer::sections::Drag),

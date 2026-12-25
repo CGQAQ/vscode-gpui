@@ -557,17 +557,4 @@ impl Workbench {
         }
         cx.notify();
     }
-
-    /// Dragging the inner edge of a side bar.
-    pub(super) fn drag_side_bar(&mut self, side: view_locations::Side, x: f32, w: &Window) {
-        let primary = side == view_locations::Side::Primary;
-        let width = f32::from(w.viewport_size().width);
-        let at_right = self.side_right() == primary;
-        let edge = if at_right { width - x } else { x };
-        if primary {
-            self.sidebar_width = (edge - self.activity_width()).max(155.);
-        } else {
-            self.secondary.width = edge.max(260.);
-        }
-    }
 }

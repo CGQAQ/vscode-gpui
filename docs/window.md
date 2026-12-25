@@ -80,6 +80,8 @@ There is no question when the last window closes or you choose **Exit**, because
 
 The text of a workspace file that isn't open has a button **Open Workspace** in its lower right corner. It opens the workspace in this window.
 
+If a new folder has workspace files, a message offers to open one. **Don't Show Again** is for this folder only. There is no message while you type or if the window had this folder before.
+
 ### Work on the same folders twice
 
 **File > Duplicate Workspace** opens the folders of this window in a second one. Use it to work on two things at the same time, each with its own tabs and layout. The copy is a workspace without a name. It starts with the settings of this workspace, and changes to its settings stay in the copy. In the Command Palette, the command is **Workspaces: Duplicate As Workspace in New Window**.
@@ -240,6 +242,8 @@ Each part of the window can show almost every view. For example, put the termina
 
 Drag an icon, a tab or the title of a side bar to another bar. A line shows where it goes. Drag it along its own bar to change the order. You can also drag the header of a view: onto a bar to give it a place of its own, or onto another view to put it before or after that one. An icon or a tab dropped on a view brings all its views along. Wait above an icon for a moment to open it while you drag. This also works with files, tabs and terminals.
 
+A closed side bar or panel opens if you hold a view for a moment near the edge of the editors where it belongs.
+
 Without the mouse, right-click an icon or a tab and choose **Move To**, then **Primary Side Bar**, **Secondary Side Bar** or **Panel**. The arrow at the top of a side bar moves what is open to the other side bar.
 
 To move one view, run **View: Move View**, or **View: Move Focused View** for the one you work with. Choose a new entry in one of the parts, or an icon or tab that takes the view in. **Move View…** in the menu of a header does the same. Extensions takes no other views. The files in Explorer and the changes in Source Control stay where they are, and all other views can move on their own.
@@ -357,6 +361,10 @@ Menus and the Command Palette have no frosted glass. Web pages in an editor or a
 ### Edges and tooltips
 
 Three dots mark the edges beside the side bars and the panel. Point at an edge between two parts until it lights up, then drag it. The dots fade away while the mouse rests, and come back when it moves.
+
+Drag the edge of a side bar or the panel far enough and it closes. As long as you hold the button, you can also drag it open again. Later, take the place where the edge went and drag it back. If a command opens the part, it has the size from before.
+
+Double-click an edge for the usual size. For a side bar, that is 300 pixels, or more if a name in Explorer needs it. The panel gets 40% of the window. Between two views in a side bar, a double click makes both equally high.
 
 | Setting | What it does |
 | --- | --- |

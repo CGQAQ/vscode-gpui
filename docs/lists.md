@@ -60,6 +60,8 @@ Rows of Explorer, Search, Problems and Source Control stand for files. Drag one 
 
 A list scrolls while you hold something near its upper or lower end. To look into a closed folder in Explorer, or into a closed row of an extension's tree that takes what you drag, wait above it for half a second. Icons of views open in the same way, after a little longer.
 
+Rows of an extension's tree that stand for files go to editors, tabs and terminals like the ones above. Some trees also take files. Drag them there from Explorer, or drag the tab of an editor.
+
 ## Find a name in a tree
 
 Press **F3** or **Ctrl+Alt+F** (⌥⌘F on macOS) in a tree and type a part of a name. The keyboard goes to the first match, and the letters that match are colored. The field looks through the rows that the tree has, and Explorer also through [folders that are closed](explorer.md#search-for-a-name).
@@ -134,3 +136,7 @@ The scroll bar of a list shows while the mouse is over the list, and for a momen
 | `workbench.list.multiSelectModifier` | `ctrlCmd` adds a row to the selection with Ctrl, or Cmd on macOS. `alt` does that with Alt. In Explorer and Search, the other key opens a file to the side. |
 
 The lists in Source Control keep their own click behavior.
+
+Click a file with the middle button to open it in a tab that stays. The keyboard is still in the list then. This works in Explorer, Search, Problems and the trees of extensions. In [Quick Open](quick-open.md#go-to-a-file) the list stays open, and in Source Control you see the file [among all changes of its group](changes.md).
+
+Hold Alt (⌥ on macOS) while you click a folder to close it with all folders in it. The next click with Alt opens those again that you had opened before. This works in Explorer, Search, Outline, Source Control, Testing and the trees of extensions, but not if Alt selects several rows.

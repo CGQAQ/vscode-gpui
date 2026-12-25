@@ -126,6 +126,17 @@ impl Debugger {
         }
     }
 
+    /// Put an expression before or after another one, or at the end.
+    pub(in crate::workbench) fn move_watch(&mut self, name: &str, place: Option<(&str, bool)>) {
+        let at = |name: &str| self.watches.iter().position(|row| row.name == name);
+        let Some(from) = at(name) else { return };
+        let to = place.and_then(|(name, after)| Some(at(name)? + usize::from(after)));
+        let to = to.unwrap_or(self.watches.len());
+        let row = self.watches.remove(from);
+        let to = if from < to { to - 1 } else { to };
+        self.watches.insert(to, row);
+    }
+
     fn watched_text(&self) -> String {
         let rows = self.watches.iter();
         let rows: Vec<_> = rows
@@ -326,6 +337,26 @@ mod tests {
         assert!(!root.contains("Set Value"));
         debug.supports_setting = [true, true];
         assert!(titles(&debug, Pane::Watch, None, &full).contains("Set Value,"));
+    }
+
+    #[test]
+    fn a_dragged_expression_goes_above_or_below_another_one() {
+        let moved = |name, place| {
+            let mut debug = Debugger::default();
+            for name in ["a", "b", "c"] {
+                debug.watch(name);
+            }
+            debug.move_watch(name, place);
+            let names = debug.watches.iter().map(|row| &*row.name);
+            names.collect::<String>()
+        };
+        assert_eq!(moved("a", Some(("c", false))), "bac");
+        assert_eq!(moved("a", Some(("c", true))), "bca");
+        assert_eq!(moved("c", Some(("a", false))), "cab");
+        assert_eq!(moved("c", Some(("a", true))), "acb");
+        assert_eq!(moved("b", Some(("b", true))), "abc");
+        assert_eq!(moved("a", None), "bca");
+        assert_eq!(moved("gone", None), "abc");
     }
 
     #[test]

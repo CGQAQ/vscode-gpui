@@ -96,6 +96,16 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     return selected.length ? selected : available.sort(byDefault).slice(0, 1);
   }
 
+  // Open or close a row, with `all` also the rows inside. Returns whether it
+  // is open now.
+  function turn({ expanded, nodes }, id, all) {
+    const open = !expanded.has(id);
+    const parents = new Set(all && [...nodes.keys()].map(TestId.parentId));
+    const inside = [...nodes].filter(([key, node]) => all && TestId.isChild(id, key) && (node.expand || parents.has(key)));
+    for (const key of [id, ...inside.map(([key]) => key)]) expanded[open ? 'add' : 'delete'](key);
+    return open;
+  }
+
   function report(text, level = 'info') { send({ type: 'message', level, text }); }
 
   // Coalesce bursts of discovery diffs and state/output changes into a single frame.
@@ -331,8 +341,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       return;
     }
     if (op === 'toggle' && history.selected) {
-      const open = history.selected.expanded;
-      if (!open.delete(id)) open.add(id);
+      turn(history.selected, id, args?.[0]?.all);
       changed();
       return;
     }
@@ -403,10 +412,8 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       return run({ ...previous.request, targets, group });
     }
     if (op === 'toggle' && nodes.has(id)) {
-      if (!expanded.delete(id)) {
-        expanded.add(id);
-        await api.$expandTest(id, 0);
-      }
+      const all = args?.[0]?.all;
+      if (turn({ expanded, nodes }, id, all)) await api.$expandTest(id, all ? -1 : 0);
     } else if (op === 'refresh') {
       const source = new CancellationTokenSource();
       refreshing.add(source);

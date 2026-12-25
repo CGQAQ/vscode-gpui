@@ -139,9 +139,9 @@ test('dragging a selected row snapshots all selected elements and resource URIs'
   await h.stop();
 });
 
-function dropFiles(h, tree, paths, row) {
+function dropFiles(h, tree, paths, row, inside) {
   h.send({ type: 'treeAction', action: 'dropFiles', id: tree.id, version: tree.version,
-    handle: tree.rows[row]?.handle, paths });
+    handle: tree.rows[row]?.handle, paths, inside });
 }
 
 test('OS drops deliver only declared items, preserve file order and support row and root targets', async t => {
@@ -168,6 +168,11 @@ test('OS drops deliver only declared items, preserve file order and support row 
   const receive = await open('demo.Receive');
   dropFiles(h, receive, [c]);
   assert.deepEqual((await h.message()).data, [['text/uri-list', fileUri(c)]]);
+  // Files of the app itself are only addresses, also for types of texts.
+  dropFiles(h, source, [a], 1, true);
+  dropFiles(h, receive, [a, b], 1, true);
+  const inside = await h.message();
+  assert.deepEqual([inside.target, inside.data], ['target', [['text/uri-list', [a, b].map(fileUri).join('\r\n')]]]);
   await h.stop();
 });
 

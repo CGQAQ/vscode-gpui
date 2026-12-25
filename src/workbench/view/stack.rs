@@ -344,7 +344,11 @@ impl Workbench {
                 MouseButton::Left,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    app.start_pane_drag(views.clone(), across, event.position);
+                    match event.click_count {
+                        2 => app.even_panes(views.clone(), across),
+                        _ => app.start_pane_drag(views.clone(), across, event.position),
+                    }
+                    cx.notify();
                 }),
             )
     }

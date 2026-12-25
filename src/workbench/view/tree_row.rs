@@ -198,11 +198,13 @@ impl Workbench {
             .map(|s| self.tree_row_actions(s, tree, row, cx))
             .map(|s| tree_drag::source(s, tree, item, marks.file, cx))
             .map(|s| tree_drag::target(s, tree, Some(item), cx))
-            .on_click(cx.listener(move |app, event, w, cx| {
-                if !app.takes_pinned(list, row, event, w, cx) {
-                    app.click_tree_item(open.clone(), event, cx);
-                }
-            }))
+            .map(|s| {
+                clicks::both(s, cx, move |app, event, w, cx| {
+                    if !app.takes_pinned(list, row, event, w, cx) {
+                        app.click_tree_item(open.clone(), event, cx);
+                    }
+                })
+            })
     }
 
     pub(super) fn tree_picture(&self, item: &TreeRow, cx: &App) -> Option<AnyElement> {

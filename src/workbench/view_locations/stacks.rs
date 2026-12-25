@@ -51,6 +51,8 @@ pub(in crate::workbench) struct Panes {
     pub carried: Option<Subject>,
     /// The container under it, which opens after a moment.
     pub(in crate::workbench) hover: Option<(String, gpui::Task<()>)>,
+    /// The end of the editors that it is near to.
+    pub near: view::late_parts::Near,
     /// The view under the pointer and the one with the keyboard.
     pub pointed: Option<String>,
     pub focused: Option<String>,
@@ -884,6 +886,17 @@ impl Workbench {
     ) {
         self.view_locations.start_drag(views, across, from);
         self.resizing = Some(Resize::Pane);
+    }
+
+    /// Give two views the same size.
+    pub(in crate::workbench) fn even_panes(&mut self, views: [String; 2], across: bool) {
+        let layout = &mut self.view_locations;
+        layout.start_drag(views, across, Point::default());
+        if let Some(drag) = &layout.panes.drag {
+            let half = gpui::px((drag.sizes[1] - drag.sizes[0]) / 2.);
+            layout.move_drag(gpui::point(half, half));
+        }
+        layout.panes.drag = None;
     }
 
     pub(in crate::workbench) fn drag_pane(&mut self, to: Point<Pixels>) {

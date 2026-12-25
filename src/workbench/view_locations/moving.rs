@@ -109,7 +109,7 @@ impl Workbench {
             .map(|kind| kind.container().to_owned())
     }
 
-    pub(super) fn open_side(&mut self, side: Side, open: bool) {
+    pub(in crate::workbench) fn open_side(&mut self, side: Side, open: bool) {
         match side {
             Side::Primary => self.sidebar_visible = open,
             Side::Secondary => self.secondary.visible = open,

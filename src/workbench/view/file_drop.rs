@@ -1,5 +1,6 @@
 //! Files can be dragged from an Explorer row or the platform file manager.
 //! Only an explicit Shift-drop asks extension providers for document edits.
+use super::tree_drag::TreeDrag;
 use super::*;
 use gpui_kit::component::input::InputHitArea;
 
@@ -7,6 +8,8 @@ pub(in crate::workbench) struct FileDrag {
     pub owner: gpui::EntityId,
     pub origin: Origin,
     held: std::cell::OnceCell<Files>,
+    /// It is a row of a tree of an extension.
+    pub(super) tree: Option<TreeDrag>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,6 +89,7 @@ impl FileDrag {
             owner: cx.entity_id(),
             origin,
             held: Default::default(),
+            tree: None,
         }
     }
 
@@ -158,6 +162,36 @@ fn drag(
         let copies = origin == Origin::Explorer;
         let name = cx.new(|_| Preview { label, copies });
         cx.new(|_| carry::Ghost::new(name, offset, w))
+    })
+}
+
+/// A row of a tree of an extension with files that an editor can show.
+/// `begin` tells the extension about the drag.
+pub(super) fn with_tree(
+    row: Stateful<Div>,
+    tree: TreeDrag,
+    cx: &Context<Workbench>,
+    begin: impl Fn(
+        &TreeDrag,
+        gpui::Point<gpui::Pixels>,
+        &mut Window,
+        &mut gpui::App,
+    ) -> Entity<carry::Ghost>
+    + 'static,
+    files: impl Fn(&Workbench) -> Vec<PathBuf> + 'static,
+) -> Stateful<Div> {
+    let entity = cx.weak_entity();
+    let drag = FileDrag {
+        tree: Some(tree),
+        ..FileDrag::new(Origin::Elsewhere, cx)
+    };
+    row.on_drag(drag, move |drag, offset, w, cx| {
+        drag.held.get_or_init(|| {
+            let app = entity.upgrade();
+            let files = app.map(|app| files(app.read(cx))).unwrap_or_default();
+            Files::of(files.into_iter().map(|path| (path, None)).collect())
+        });
+        begin(drag.tree.as_ref().unwrap(), offset, w, cx)
     })
 }
 

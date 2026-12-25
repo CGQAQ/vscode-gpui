@@ -11,6 +11,7 @@ use std::{
 
 mod commands;
 mod lines;
+pub(super) mod mouse;
 mod own;
 use crate::host::FoldArgs;
 use commands::{Folds, contains};
@@ -492,6 +493,11 @@ fn apply_command(
     for (line, closes) in folds.changes(id, args, &lines, kinds) {
         state.set_folded(line, closes, cx);
     }
+    leave_closed(state, cx);
+}
+
+/// Move the cursors out of the parts that are closed.
+fn leave_closed(state: &mut EditorState, cx: &mut Context<EditorState>) {
     // The display map hides buffer lines, but keyboard input still targets
     // buffer offsets. Never leave a caret typing into an invisible line.
     let mut selections = state.selections();
@@ -729,6 +735,26 @@ mod tests {
             run("editor.fold", json!({"levels": 1}), &[1], 2),
             BTreeMap::new()
         );
+    }
+
+    #[test]
+    fn the_arrow_turns_what_is_inside_or_beside() {
+        let ranges = [(0, 9), (1, 4), (2, 3), (5, 8), (10, 14), (11, 13)];
+        let ranges = ranges.map(|(start, end)| FoldRange::new(start, end));
+        let press = |closed: &[usize], line, others| {
+            let folds = Folds::new(&ranges, closed.iter().copied().collect());
+            let changes = folds.pressed(line, others).into_iter();
+            changes.collect::<Vec<_>>()
+        };
+        // Folds inside close first, and then the one that was clicked.
+        assert_eq!(press(&[], 0, false), [(1, true), (2, true), (5, true)]);
+        assert_eq!(press(&[1, 2, 5], 0, false), [(0, true)]);
+        assert_eq!(press(&[0, 2], 0, false), [(0, false), (2, false)]);
+        assert_eq!(press(&[], 2, false), [(2, true)]);
+        // The first one is around the second one, not beside it.
+        assert_eq!(press(&[], 1, true), [(5, true), (10, true), (11, true)]);
+        assert_eq!(press(&[11], 1, true), [(11, false)]);
+        assert_eq!(press(&[], 7, true), []);
     }
 
     #[test]

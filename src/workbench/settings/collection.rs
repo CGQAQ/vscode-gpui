@@ -14,6 +14,8 @@ pub(in crate::workbench) enum Command {
     Edit(usize),
     Add,
     Remove(usize),
+    /// Put an entry of a list where another one is.
+    Move(usize, usize),
     Choice(usize),
     Apply,
     Back,
@@ -496,6 +498,17 @@ impl Collection {
                     self.local.as_object_mut().unwrap().remove(&entry.name);
                 }
                 self.selected = i.min(self.rows(item).0.len().saturating_sub(1));
+            }
+            Command::Move(from, to) => {
+                ensure!(self.array, "Only entries of a list have an order.");
+                let list = self.local.as_array_mut().unwrap();
+                ensure!(
+                    from.max(to) < list.len(),
+                    "This list changed. Choose an entry again."
+                );
+                let entry = list.remove(from);
+                list.insert(to, entry);
+                self.selected = to;
             }
             Command::Back => self.field = None,
             Command::Choice(i) => {
