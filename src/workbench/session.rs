@@ -75,6 +75,9 @@ struct Entry {
     /// The number of a shell that a window can have again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     terminal: Option<u64>,
+    /// How the server of another computer calls it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    process: Option<u64>,
     path: Option<PathBuf>,
     // The first saved view of a model carries the draft. Later views point
     // to its (pane, slot), including for untitled editors without a path.
@@ -489,13 +492,21 @@ impl Store {
         &self,
         name: &str,
     ) -> Result<Option<T>> {
+        let value = self.read_beside(name);
+        self.remove_beside(name)?;
+        value
+    }
+
+    pub(super) fn read_beside<T: serde::de::DeserializeOwned>(
+        &self,
+        name: &str,
+    ) -> Result<Option<T>> {
         let path = self.path.with_file_name(name);
         if !path.try_exists()? {
             return Ok(None);
         }
         let size = fs::metadata(&path)?.len();
         let bytes = (size <= LIMIT).then(|| fs::read(&path)).transpose()?;
-        self.remove_beside(name)?;
         let bytes = bytes.context("The file is too large")?;
         Ok(Some(serde_json::from_slice(&provided::renumbered(bytes))?))
     }
@@ -1150,11 +1161,11 @@ impl Workbench {
             }
         }
         self.recall_drafts(w, cx);
-        self.place_shells();
         match later {
             Some(editors) => self.restore_later(store, editors, w, cx),
             None => self.attach_session(store, cx),
         }
+        self.place_shells();
     }
 
     fn attach_session(&mut self, mut store: Store, cx: &mut Context<Self>) {
@@ -1191,7 +1202,8 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(750))
                     .await;
-                let Ok(Some((target, snapshot))) = this.update(cx, |app, _| {
+                let Ok(Some((target, snapshot))) = this.update(cx, |app, cx| {
+                    app.arrange_shells_there(cx);
                     if !attached(app) {
                         return None;
                     }
@@ -1887,6 +1899,7 @@ mod tests {
             merge: None,
             half: None,
             terminal: None,
+            process: None,
         }
     }
 

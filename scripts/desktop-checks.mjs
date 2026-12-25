@@ -77,6 +77,15 @@ async function otherComputer(dir) {
   return { CODE_GPUI_TEST_SERVER: await buildServer(), CODE_GPUI_TEST_THERE: there };
 }
 
+// It ends with its extension, and so with a window that loads again. This
+// one stays for the whole workflow.
+export async function serverBeside(env) {
+  const { default: { startServer } } = await import('../host/test/remote-fixture/server.cjs');
+  const running = await startServer({ server: env.CODE_GPUI_TEST_SERVER, dir: env.CODE_GPUI_TEST_THERE });
+  env.CODE_GPUI_TEST_ADDRESS = `${running.port} ${running.token}`;
+  return running;
+}
+
 // No inherited probe flags, credentials, Git overrides or Node startup hooks.
 // Keep only platform launch requirements and use a private root even for
 // the app's own temporary workspaces, browser caches and target/smoke images.
@@ -103,7 +112,7 @@ export async function environment(dir, flag) {
   if (flag === 'CODE_GPUI_LOCALIZATION_PROBE') env.CODE_GPUI_LOCALE = 'fr';
   // Without a camera, a page would hear that there is none, not that it may not use it.
   if (flag === 'CODE_GPUI_PAGE_RIGHTS_PROBE') env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--use-fake-device-for-media-stream';
-  if (/^CODE_GPUI_REMOTE_(CHANGES|CONNECTION|DEBUG|EXTENSION_SHELLS|EXTENSIONS|FOLDER|GIT|INSTALLS|PORTS|SEARCH|TASKS|TERMINALS|WINDOWS)_PROBE$/.test(flag)) Object.assign(env, await otherComputer(dir));
+  if (/^CODE_GPUI_REMOTE_(CHANGES|CONNECTION|DEBUG|EXTENSION_SHELLS|EXTENSIONS|FOLDER|GIT|INSTALLS|PORTS|SEARCH|SESSIONS|TASKS|TERMINALS|WINDOWS)_PROBE$/.test(flag)) Object.assign(env, await otherComputer(dir));
   if (flag) env[flag] = flag === 'CODE_GPUI_SETI_PROBE' ? await setiFixture(dir) : '1';
   return env;
 }
@@ -125,9 +134,11 @@ export async function isolated(binary, args, { timeoutMs, signal, verbose, flag,
   // One workflow runs in a folder with a letter that is not ASCII, as VS Code tests it.
   const name = flag === 'CODE_GPUI_SCENARIOS_PROBE' ? 'gpui-ø-' : 'gpui-';
   const dir = await mkdtemp(join(await realpath(tmpdir()), name));
+  let beside;
   try {
     const env = { ...await environment(dir, flag), ...vars };
     if (reader) env.CODE_GPUI_SMOKE_READER = '1';
+    if (flag === 'CODE_GPUI_REMOTE_SESSIONS_PROBE') beside = await serverBeside(env);
     signal?.throwIfAborted();
     return await new Promise((resolveRun, reject) => {
       const child = spawn(binary, args, { env, cwd: dir, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -164,6 +175,7 @@ export async function isolated(binary, args, { timeoutMs, signal, verbose, flag,
       });
     });
   } finally {
+    await beside?.stop();
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }

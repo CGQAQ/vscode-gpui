@@ -61,6 +61,12 @@ export async function link(address, authority = 'test+plain') {
     /** Watch these folders and files. Nobody hears an answer. */
     watch: wanted => send({ type: 'watch', id: 0, wanted }),
     now: () => send({ type: 'now' }),
+    /** The process stops without a word. */
+    crash() {
+      ended = new Promise(done => child.once('exit', done));
+      child.kill();
+      return ended;
+    },
     end: () => ended ??= (async () => {
       const exit = new Promise(done => child.once('exit', done));
       child.stdin.end();

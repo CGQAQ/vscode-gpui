@@ -130,3 +130,67 @@ test('a new connection goes on with a program', async t => {
   await next.end();
   assert.equal(typeof await said.ended, 'number');
 });
+
+test('a program that was let go waits for another window', async t => {
+  const { open, order, files } = await start(t);
+  const c = await open(), said = c.terminal(1);
+  await c.ask('open', '/', { ...order, keeps: true, secret: 'abc' });
+  await said.until('there');
+  assert.deepEqual((await c.ask('sessions', '/')), []);
+  c.send({ type: 'detach', id: 0, terminal: 1 });
+  // What was said last still counts when the window goes.
+  await c.end();
+  const next = await open(), [one, ...others] = await next.ask('sessions', '/');
+  assert.deepEqual(others, []);
+  assert.deepEqual([one.pid, one.secret, one.workspace, one.named], [said.pid, 'abc', 'files', false]);
+  assert.equal(realpathSync.native(one.folder), files);
+  await next.ask('attach', '/', { terminal: 2, process: one.process, pid: one.pid, columns: 90, rows: 20 });
+  await next.terminal(2).until('there 90x20 one');
+  assert.deepEqual((await next.ask('sessions', '/')), []);
+  // The terminal was closed while nobody could say so.
+  next.send({ type: 'detach', id: 0, terminal: 2 });
+  const last = await open();
+  await last.ask('end', '/', { process: one.process, pid: one.pid + 1 });
+  assert.equal((await last.ask('sessions', '/')).length, 1);
+  await last.ask('end', '/', { process: one.process, pid: one.pid });
+  while ((await last.ask('sessions', '/')).length) await new Promise(done => setTimeout(done, 100));
+});
+
+test('the next window finds the terminals of one that has stopped', async t => {
+  const { open, order } = await start(t);
+  const c = await open(), root = order.root, numbers = [];
+  for (const terminal of [1, 2, 3]) {
+    const { process } = await c.ask('open', '/', { ...order, terminal, keeps: true, task: terminal === 3 });
+    await c.terminal(terminal).until('there');
+    numbers.push(process);
+  }
+  const [one, two, task] = numbers;
+  await c.ask('arrange', '/', { root, groups: [
+    { terminals: [{ process: one, width: 0.25, title: 'node', icon: 'star', color: 'terminal.ansiRed' }, { process: two, width: 0.75, name: 'Mine', title: 'node' }], selected: two },
+    { terminals: [{ process: task, width: 1 }] },
+  ] });
+  await c.crash();
+  const next = await open();
+  assert.deepEqual(await next.ask('layout', root + '/other', { root: root + '/other' }), []);
+  const groups = await next.ask('layout', '/', { root });
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].selected, two);
+  assert.deepEqual(groups[0].terminals.map(({ process, title, named, icon, color, width }) => [process, title, named, icon, color, width]),
+    [[one, 'node', false, 'star', 'terminal.ansiRed', 0.25], [two, 'Mine', true, undefined, undefined, 0.75]]);
+});
+
+test('a terminal from the last time goes on or begins again', async t => {
+  const { open, order } = await start(t);
+  const c = await open(), said = c.terminal(1);
+  const { process } = await c.ask('open', '/', { ...order, keeps: true });
+  await said.until('there');
+  c.send({ type: 'detach', id: 0, terminal: 1 });
+  await c.end();
+  const next = await open(), kept = { process, pid: said.pid };
+  assert.equal((await next.ask('open', '/', { ...order, terminal: 2, kept })).process, process);
+  await next.terminal(2).until('there 90x20 one');
+  assert.equal(next.terminal(2).pid, said.pid);
+  // Its folder is gone as well.
+  await next.ask('open', '/', { ...order, terminal: 3, kept: { process: 999, pid: 1 }, start: order.root + '/nowhere', anywhere: true });
+  await next.terminal(3).until('there 90x20 one');
+});

@@ -8,13 +8,16 @@ use super::{
     *,
 };
 use crate::{
+    remote::{shells::Kept, written},
     terminal::Past,
-    workbench::{session::Store, source_control::helper::Desk, windows::Next},
+    workbench::{distant, session::Store, source_control::helper::Desk, windows::Next},
 };
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use gpui::{App, Global, WindowId};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
+
+pub(in crate::workbench) mod there;
 
 const FILE: &str = "terminals.json";
 
@@ -60,12 +63,17 @@ struct Old {
     id: u64,
     profile: Option<String>,
     /// The workspace folder, and where the shell was.
+    #[serde(with = "written")]
     root: PathBuf,
+    #[serde(with = "written::maybe", default)]
     folder: Option<PathBuf>,
     name: Option<String>,
     icon: Option<String>,
     color: Option<String>,
     past: Past,
+    /// The program on another computer, if nobody could end it there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kept: Option<Kept>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -83,6 +91,7 @@ pub(super) struct Sessions {
     /// The shells that came back, by the numbers that they had.
     back: BTreeMap<u64, Id>,
     places: Places,
+    far: there::Far,
 }
 
 /// Shells on their way to the next workbench of a window.
@@ -93,6 +102,9 @@ struct Moved {
     shells: Vec<(u64, Shell)>,
     places: Places,
     desk: Option<Desk>,
+    /// The other computer that they are on.
+    authority: Option<String>,
+    recalled: bool,
 }
 
 impl Global for Moving {}
@@ -133,7 +145,7 @@ impl Pane {
 }
 
 impl Workbench {
-    fn persists_shells(&self) -> bool {
+    pub(in crate::workbench) fn persists_shells(&self) -> bool {
         self.terminal_setting("enablePersistentSessions") != false
     }
 
@@ -145,8 +157,7 @@ impl Workbench {
     /// Whether the shells just go on in the next workbench of this window.
     pub(super) fn shells_go_on(&self, next: &Next) -> bool {
         let stays = self.terminals.sessions.stays || matches!(next, Next::Reload { .. });
-        // The next workbench has a connection of its own.
-        stays && self.persists_shells() && self.authority().is_none()
+        stays && self.persists_shells()
     }
 
     /// Get ready to go. The last window takes the whole process with it.
@@ -158,18 +169,22 @@ impl Workbench {
             (Next::Close, _) => last,
         };
         let revives = revives && self.persists_shells();
-        self.terminals.sessions.leaving = revives.then(|| self.old_shells(cx));
+        // Those that this window never saw stay as they are.
+        let unseen = self.terminals.sessions.far.saved.take();
+        self.terminals.sessions.leaving = unseen.or_else(|| revives.then(|| self.old_shells(cx)));
     }
 
     fn old_shells(&self, cx: &App) -> Saved {
         let lines = self.terminal_setting("persistentSessionScrollback");
         let lines = lines.as_u64().unwrap_or(100) as usize;
+        let connected = self.distant.reach() == distant::Reach::Here;
         let shells = self.shells().filter_map(|(id, pane)| {
             let (Id::Shell(id), term) = (*id, pane.terminal.read(cx)) else {
                 return None;
             };
-            // One on another computer has none here. It ends with the window.
-            term.pid()?;
+            if !term.runs() {
+                return None;
+            }
             let first = || term.first_folder().map(Path::to_owned);
             Some(Old {
                 id,
@@ -180,6 +195,7 @@ impl Workbench {
                 icon: pane.face.icon.clone(),
                 color: pane.face.color.clone(),
                 past: term.past(lines),
+                kept: (!connected).then(|| term.spare()).flatten(),
             })
         });
         Saved {
@@ -234,11 +250,12 @@ impl Workbench {
             Some((number(&shell), shell))
         });
         let shells = shells.collect();
-        let desk = self.leave_desk();
         let moved = Moved {
             shells,
             places,
-            desk,
+            desk: self.leave_desk(),
+            authority: self.authority().map(str::to_owned),
+            recalled: self.terminals.sessions.far.recalled,
         };
         let id = w.window_handle().window_id();
         cx.default_global::<Moving>().0.insert(id, moved);
@@ -251,14 +268,18 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let saved = store.map(|store| store.take_beside::<Saved>(FILE));
+        // Another computer is not there yet. Until then the file has to stay.
+        let far = self.authority().is_some();
+        let saved = store.map(|store| match far {
+            true => store.read_beside::<Saved>(FILE),
+            false => store.take_beside(FILE),
+        });
         let id = w.window_handle().window_id();
         let moved = cx.default_global::<Moving>().0.remove(&id);
-        // Those are shells of this computer.
-        if self.authority().is_some() {
-            return;
-        }
+        // Shells of one computer never go on in a window of another one.
+        let moved = moved.filter(|moved| moved.authority.as_deref() == self.authority());
         if let Some(moved) = moved {
+            self.terminals.sessions.far.recalled = moved.recalled;
             if let Some(desk) = moved.desk
                 && self.trust.trusted
             {
@@ -269,7 +290,9 @@ impl Workbench {
                 self.terminals.sessions.back.insert(old, id);
             }
             self.terminals.sessions.places = moved.places;
-            return;
+            if !far || moved.recalled {
+                return;
+            }
         }
         let saved = match saved {
             Some(Ok(Some(saved))) => saved,
@@ -278,10 +301,17 @@ impl Workbench {
             }
             _ => return,
         };
-        let allowed = self.trust.trusted || self.own_shells_anyway();
-        if !allowed || !self.persists_shells() {
+        if far {
+            self.terminals.sessions.far.saved = Some(saved);
             return;
         }
+        let allowed = self.trust.trusted || self.own_shells_anyway();
+        if allowed && self.persists_shells() {
+            self.revive_shells(saved, w, cx);
+        }
+    }
+
+    fn revive_shells(&mut self, saved: Saved, w: &mut Window, cx: &mut Context<Self>) {
         for old in saved.shells {
             let id = old.id;
             match self.revive_shell(old, w, cx) {
@@ -299,18 +329,35 @@ impl Workbench {
     }
 
     /// A profile that is gone gives way to the usual one, and so does a folder.
-    fn revive_shell(&mut self, old: Old, w: &mut Window, cx: &mut Context<Self>) -> Result<Id> {
+    fn revive_shell(&mut self, mut old: Old, w: &mut Window, cx: &mut Context<Self>) -> Result<Id> {
+        let face = (old.name.take(), old.icon.take(), old.color.take());
+        let mut shell = match self.authority().is_some() {
+            true => self.revive_there(old, w, cx)?,
+            false => self.revive_here(old, w, cx)?,
+        };
+        shell.face.name = face.0;
+        shell.face.icon = face.1.or(shell.face.icon);
+        shell.face.color = face.2.or(shell.face.color);
+        Ok(self.adopt_shell(shell, w, cx))
+    }
+
+    fn revive_here(&mut self, old: Old, w: &mut Window, cx: &mut Context<Self>) -> Result<Shell> {
         let folders = &self.workspace.project.folders;
         let root = folders.iter().position(|folder| folder.path == old.root);
         let choice: Option<Selection> = self.profile_named(old.profile.as_deref())?;
         let folder = old.folder.filter(|folder| start::check(folder).is_ok());
         let past = Some(old.past);
-        let mut shell =
-            self.open_shell(root.unwrap_or(0), choice, folder.as_deref(), past, w, cx)?;
-        shell.face.name = old.name;
-        shell.face.icon = old.icon.or(shell.face.icon);
-        shell.face.color = old.color.or(shell.face.color);
-        Ok(self.adopt_shell(shell, w, cx))
+        self.open_shell(root.unwrap_or(0), choice, folder.as_deref(), past, w, cx)
+    }
+
+    /// They are in this window now.
+    fn forget_stored_shells(&mut self) {
+        let earlier = self.distant.earlier.as_ref();
+        let store = self.session.as_deref();
+        let store = store.or_else(|| earlier.map(|earlier| &earlier.store));
+        if let Some(Err(error)) = store.map(|store| store.remove_beside(FILE)) {
+            self.log(format!("Could not remove the terminals. {error:#}"));
+        }
     }
 
     /// The shell can come from another window, with other folders.
@@ -327,7 +374,8 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn has_earlier_shells(&self) -> bool {
-        !self.terminals.sessions.back.is_empty()
+        let sessions = &self.terminals.sessions;
+        !sessions.back.is_empty() || sessions.far.saved.is_some()
     }
 
     /// The tab of a shell that was in an editor before.
@@ -337,13 +385,25 @@ impl Workbench {
         (!known).then(|| self.add_terminal_editor(id)).flatten()
     }
 
-    /// All shells that are in no editor now go to the panel.
+    /// All shells that are in no editor now go to the panel. Some wait for
+    /// theirs until the other computer is there.
     pub(in crate::workbench) fn place_shells(&mut self) {
-        let sessions = std::mem::take(&mut self.terminals.sessions);
-        let mut back = sessions.back;
+        let earlier = self.distant.earlier.iter();
+        let waiting: Vec<u64> = earlier
+            .flat_map(|all| all.shells().map(|(old, _)| old))
+            .collect();
+        let sessions = &mut self.terminals.sessions;
+        let back = std::mem::take(&mut sessions.back).into_iter();
+        let (later, mut back) =
+            back.partition::<BTreeMap<_, _>, _>(|(old, _)| waiting.contains(old));
+        sessions.back = later;
+        let places = match sessions.back.is_empty() {
+            true => std::mem::take(&mut sessions.places),
+            false => sessions.places.clone(),
+        };
         back.retain(|_, id| self.editor_index_for_terminal(*id).is_none());
-        let groups = sessions.places.groups(&back);
-        let selected = sessions.places.selected.and_then(|old| back.get(&old));
+        let groups = places.groups(&back);
+        let selected = places.selected.and_then(|old| back.get(&old));
         let layout = &mut self.terminals.layout;
         layout.recall(groups, selected.copied());
         for id in back.into_values() {
@@ -359,7 +419,11 @@ impl Workbench {
             return;
         };
         let pane = &self.terminals.panes[&id];
-        if pane.choice.is_none() || pane.terminal.read(cx).pid().is_none() {
+        let term = pane.terminal.read(cx);
+        if pane.choice.is_some() && term.kept().is_some() {
+            return self.detach_there(id, w, cx);
+        }
+        if pane.choice.is_none() || term.pid().is_none() {
             let text = "Only a shell that you opened yourself can go on without its window.";
             return self.message("info", text, cx);
         }
@@ -384,6 +448,9 @@ impl Workbench {
 
     /// Ask which shell without a window comes to this one.
     pub(super) fn ask_session(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.authority().is_some() {
+            return self.ask_session_there(w, cx);
+        }
         let mut rows = vec![];
         if cx.has_global::<Loose>() {
             let mut loose = std::mem::take(&mut cx.global_mut::<Loose>().0);
@@ -402,6 +469,10 @@ impl Workbench {
             });
             cx.global_mut::<Loose>().0 = loose;
         }
+        self.show_sessions(rows, w, cx);
+    }
+
+    fn show_sessions(&mut self, rows: Vec<Row>, w: &mut Window, cx: &mut Context<Self>) {
         if rows.is_empty() {
             let text = "There are no unattached terminals to attach to";
             return self.message("info", text, cx);
@@ -410,6 +481,9 @@ impl Workbench {
     }
 
     pub(super) fn attach_shell(&mut self, id: Id, w: &mut Window, cx: &mut Context<Self>) {
+        if let (Id::Shell(process), Some(_)) = (id, self.authority()) {
+            return self.attach_shell_there(process, w, cx);
+        }
         let loose = &mut cx.default_global::<Loose>().0;
         let ix = loose
             .iter()
@@ -550,6 +624,7 @@ mod tests {
             icon: None,
             color: None,
             past: Past::default(),
+            kept: None,
         };
         let stored = serde_json::to_value(&old).unwrap();
         let mut keys: Vec<_> = stored.as_object().unwrap().keys().collect();
@@ -558,5 +633,8 @@ mod tests {
             "color", "folder", "icon", "id", "name", "past", "profile", "root",
         ];
         assert_eq!(keys, known);
+        // Earlier versions have written the same.
+        let old: Old = serde_json::from_value(stored).unwrap();
+        assert_eq!((old.root, old.kept), (PathBuf::from("/a"), None));
     }
 }

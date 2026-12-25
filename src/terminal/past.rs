@@ -153,6 +153,9 @@ impl Terminal {
 
     /// Nobody sees it for a while.
     pub fn leave(&mut self, cx: &mut Context<Self>) {
+        if let Some(there) = self.session.there() {
+            there.far.leave();
+        }
         self.dismiss_suggestions(cx);
         self.mouse.forget();
         self.end_record();

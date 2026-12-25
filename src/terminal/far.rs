@@ -6,7 +6,7 @@ use crate::{
     remote::{
         self,
         link::Link,
-        shells::{self, Far, Order},
+        shells::{self, Far, Kept, Order},
     },
 };
 
@@ -24,6 +24,8 @@ pub struct Start {
     pub again: bool,
     /// The extension host reads all of its output, and says when the terminal goes.
     pub task: bool,
+    /// Only go on with the program that the order names.
+    pub found: bool,
 }
 
 /// Where the program of a terminal is.
@@ -100,7 +102,11 @@ pub(super) struct Begun {
 
 impl Session {
     fn spawn_there(text: &str, start: &Start, size: PtySize, stream: OutputStream) -> Begun {
-        let (far, output, news) = Far::open(&start.link, &start.order, start.again, size);
+        let (link, order) = (&start.link, &start.order);
+        let (far, output, news) = match order.kept.filter(|_| start.found) {
+            Some(kept) => Far::find(link, kept, size),
+            None => Far::open(link, order, start.again, size),
+        };
         let there = There {
             far: far.clone(),
             place: start.place(),
@@ -261,6 +267,23 @@ impl Terminal {
     pub fn attach(&self, link: &Arc<Link>) {
         if let Some(there) = self.session.there() {
             there.far.attach(link);
+        }
+    }
+
+    /// How another window finds a program over there.
+    pub fn kept(&self) -> Option<Kept> {
+        self.session.there()?.far.kept()
+    }
+
+    /// The same for the next start.
+    pub fn spare(&self) -> Option<Kept> {
+        self.session.there()?.far.spare()
+    }
+
+    /// The program over there goes on without this terminal.
+    pub fn let_go(&self) {
+        if let Some(there) = self.session.there() {
+            there.far.let_go();
         }
     }
 

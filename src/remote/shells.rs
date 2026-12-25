@@ -45,12 +45,29 @@ pub struct Program {
     pub env: Value,
 }
 
+/// How to find a program again. Without the number of its process it could
+/// be the one of someone else by now.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Kept {
+    pub process: u64,
+    pub pid: u32,
+}
+
 /// Everything that the server has to know about a new terminal.
 #[derive(Clone, Default, Serialize)]
 pub struct Order {
     /// The folder of the window over there, and its name.
     pub root: String,
     pub name: String,
+    /// The name of a window without a folder.
+    pub window: Option<String>,
+    /// The next window of this folder can go on with the program.
+    pub keeps: bool,
+    /// The one of the last window, if it is still there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept: Option<Kept>,
+    /// Start in the usual folder if the one to start in is gone.
+    pub anywhere: bool,
     /// Without one the settings say where the program starts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<String>,
@@ -112,6 +129,8 @@ struct State {
     end: Option<End>,
     /// The server has forgotten the program. What it has printed stays.
     lost: bool,
+    /// The next start wants to find it, so nobody ends it later.
+    spared: bool,
     /// Nobody reads any more after the end.
     output: Option<mpsc::Sender<Piece>>,
 }
@@ -128,7 +147,10 @@ struct Piece {
 }
 
 struct Inner {
-    number: u64,
+    /// Another one for each window that has the program, so that nobody
+    /// hears an old connection.
+    number: AtomicU64,
+    authority: String,
     link: Mutex<Weak<Link>>,
     state: Mutex<State>,
     ended: Condvar,
@@ -144,6 +166,29 @@ static ALL: LazyLock<Mutex<HashMap<u64, Weak<Inner>>>> = LazyLock::new(Default::
 
 fn all() -> MutexGuard<'static, HashMap<u64, Weak<Inner>>> {
     ALL.lock().unwrap_or_else(|lock| lock.into_inner())
+}
+
+/// Programs that somebody has closed, by their computer, until they have ended.
+/// Without a connection the next one has to say it.
+static CLOSED: Mutex<Vec<(String, Kept)>> = Mutex::new(vec![]);
+
+fn closed() -> MutexGuard<'static, Vec<(String, Kept)>> {
+    CLOSED.lock().unwrap_or_else(|lock| lock.into_inner())
+}
+
+/// There is a connection again.
+pub fn end_closed(link: &Link) {
+    let ours = closed()
+        .extract_if(.., |(authority, _)| *authority == link.authority)
+        .collect::<Vec<_>>();
+    for (_, kept) in ours {
+        link.tell_terminal("end", 0, json!(kept));
+    }
+}
+
+fn next_number() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 fn known(number: u64) -> Option<Far> {
@@ -204,12 +249,26 @@ impl Far {
         (far, output, news)
     }
 
+    /// Go on with a program that no window has.
+    pub fn find(link: &Arc<Link>, kept: Kept, size: PtySize) -> (Self, Output, Receiver<()>) {
+        let (far, output, news) = Self::new(link, size);
+        let mut state = far.state();
+        state.process = Some(kept.process);
+        state.facts.pid = Some(kept.pid);
+        drop(state);
+        let mut question = json!(kept);
+        question["columns"] = size.cols.into();
+        question["rows"] = size.rows.into();
+        far.ask(link, "attach", question);
+        (far, output, news)
+    }
+
     fn new(link: &Arc<Link>, size: PtySize) -> (Self, Output, Receiver<()>) {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
         let (output, from) = mpsc::channel();
         let (news, heard) = async_channel::bounded(1);
         let far = Self(Arc::new(Inner {
-            number: NEXT.fetch_add(1, Ordering::Relaxed),
+            number: AtomicU64::new(next_number()),
+            authority: link.authority.clone(),
             link: Mutex::new(Arc::downgrade(link)),
             state: Mutex::new(State {
                 size: (size.cols, size.rows),
@@ -219,7 +278,7 @@ impl Far {
             ended: Condvar::new(),
             news,
         }));
-        all().insert(far.0.number, Arc::downgrade(&far.0));
+        all().insert(far.number(), Arc::downgrade(&far.0));
         let output = Output {
             far: far.clone(),
             from,
@@ -230,9 +289,50 @@ impl Far {
     }
 
     fn ask(&self, link: &Arc<Link>, what: &str, question: Value) {
-        if !link.ask_terminal(what, self.0.number, question) {
-            answered(self.0.number, Err(None));
+        if !link.ask_terminal(what, self.number(), question) {
+            answered(self.number(), Err(None));
         }
+    }
+
+    fn number(&self) -> u64 {
+        self.0.number.load(Ordering::Relaxed)
+    }
+
+    /// How another window finds the program, while it runs.
+    pub fn kept(&self) -> Option<Kept> {
+        let state = self.state();
+        Some(Kept {
+            process: state.process.filter(|_| state.end.is_none())?,
+            pid: state.facts.pid?,
+        })
+    }
+
+    /// The same for the next start, which has to find it.
+    pub fn spare(&self) -> Option<Kept> {
+        self.state().spared = true;
+        self.kept()
+    }
+
+    /// The next window goes on with the program, over a connection of its own.
+    pub fn leave(&self) {
+        // Nobody could find one that is still about to start.
+        let runs = self.state().process.is_some();
+        self.tell(if runs { "detach" } else { "close" }, json!({}));
+        *self.0.link.lock().unwrap() = Weak::new();
+        let mut all = all();
+        let number = next_number();
+        let old = self.0.number.swap(number, Ordering::Relaxed);
+        all.remove(&old);
+        all.insert(number, Arc::downgrade(&self.0));
+    }
+
+    /// The program goes on without any window.
+    pub fn let_go(&self) {
+        self.leave();
+        let mut state = self.state();
+        (state.process, state.order) = (None, None);
+        drop(state);
+        self.end(None, None);
     }
 
     /// Find the program again over a new connection, or start it now.
@@ -317,6 +417,9 @@ impl Far {
         let changed = before != *facts;
         drop(state);
         if let Some(code) = told.code {
+            if let Some(kept) = self.kept() {
+                closed().retain(|(at, one)| *at != self.0.authority || *one != kept);
+            }
             // Windows has numbers that are negative for some.
             self.end(Some(code as u32), None);
         } else if changed {
@@ -337,7 +440,7 @@ impl Far {
     /// Say something that needs no answer. False without a connection.
     fn tell(&self, what: &str, more: Value) -> bool {
         let link = self.0.link.lock().unwrap().upgrade();
-        link.is_some_and(|link| link.tell_terminal(what, self.0.number, more))
+        link.is_some_and(|link| link.tell_terminal(what, self.number(), more))
     }
 
     pub fn resize(&self, size: PtySize) {
@@ -401,12 +504,16 @@ impl Write for Far {
 
 impl fmt::Debug for Far {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(to, "Far({})", self.0.number)
+        write!(to, "Far({})", self.number())
     }
 }
 
 impl ChildKiller for Far {
     fn kill(&mut self) -> io::Result<()> {
+        let ends = !self.state().spared;
+        if let Some(kept) = self.kept().filter(|_| ends) {
+            closed().push((self.0.authority.clone(), kept));
+        }
         if !self.tell("close", json!({})) {
             self.end(None, None);
         }
@@ -447,7 +554,7 @@ impl Child for Far {
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        all().remove(&self.number);
+        all().remove(self.number.get_mut());
     }
 }
 
@@ -500,7 +607,7 @@ mod tests {
     #[test]
     fn a_program_tells_and_ends() {
         let (mut far, mut output, news) = far();
-        let number = far.0.number;
+        let number = far.number();
         answered(number, Ok(&json!({"process": 7})));
         let told = |value: Value, text: &str| {
             let told = serde_json::from_value(value).unwrap();
@@ -537,7 +644,7 @@ mod tests {
             let (far, ..) = far();
             for answer in answers {
                 let answer = answer.as_ref().map_err(|text| text.map(str::to_owned));
-                answered(far.0.number, answer);
+                answered(far.number(), answer);
             }
             far.problem()
         };
@@ -554,7 +661,7 @@ mod tests {
     #[test]
     fn a_lost_program_leaves_its_text() {
         let (far, mut output, _news) = far();
-        let number = far.0.number;
+        let number = far.number();
         answered(number, Ok(&json!({"process": 7})));
         super::told(number, Told::default(), b"text".to_vec());
         answered(number, Err(Some("Could not find pty 7 on pty host".into())));
@@ -569,7 +676,7 @@ mod tests {
         let open = |order| {
             let (far, ..) = far();
             far.state().order = order;
-            answered(far.0.number, Err(None));
+            answered(far.number(), Err(None));
             far
         };
         assert!(open(None).problem().is_some());
@@ -579,7 +686,7 @@ mod tests {
         assert_eq!(far.problem().as_deref(), Some(NOT_STARTED));
 
         let far = open(Some(json!({})));
-        answered(far.0.number, Ok(&json!({"process": 7})));
+        answered(far.number(), Ok(&json!({"process": 7})));
         far.give_up();
         assert_eq!(far.problem(), None);
     }
@@ -590,6 +697,70 @@ mod tests {
         far.kill().unwrap();
         far.wait().unwrap();
         assert_eq!(output.read(&mut [0; 9]).unwrap(), 0);
+    }
+
+    fn running(process: u64, pid: u32) -> (Far, Output, Receiver<()>) {
+        let (far, output, news) = far();
+        answered(far.number(), Ok(&json!({ "process": process })));
+        let pid = Some(pid);
+        super::told(
+            far.number(),
+            Told {
+                pid,
+                ..Told::default()
+            },
+            vec![],
+        );
+        (far, output, news)
+    }
+
+    #[test]
+    fn the_next_window_hears_only_its_own_connection() {
+        let (far, _output, _news) = running(3, 30);
+        let old = far.number();
+        assert_eq!(
+            far.kept(),
+            Some(Kept {
+                process: 3,
+                pid: 30
+            })
+        );
+        far.leave();
+        assert!(far.number() != old && known(old).is_none());
+        assert!(known(far.number()).is_some() && far.kept().is_some());
+        // It goes on, so nobody may end it later.
+        assert!(!closed().iter().any(|(_, kept)| kept.pid == 30));
+    }
+
+    #[test]
+    fn a_program_that_was_closed_is_remembered_until_it_has_ended() {
+        let waits = |pid| closed().iter().any(|(_, kept)| kept.pid == pid);
+        let (mut far, _output, _news) = running(4, 40);
+        far.kill().unwrap();
+        assert!(waits(40));
+        let (mut other, _output, _news) = running(5, 50);
+        closed().push(("test+gone".into(), other.kept().unwrap()));
+        super::told(
+            other.number(),
+            Told {
+                code: Some(0),
+                ..Told::default()
+            },
+            vec![],
+        );
+        assert!(!waits(50) && waits(40));
+        other.kill().unwrap();
+        assert!(!waits(50));
+
+        let (mut later, _output, _news) = running(7, 70);
+        assert_eq!(later.spare().unwrap().pid, 70);
+        later.kill().unwrap();
+        assert!(!waits(70));
+
+        let (mut free, _output, _news) = running(6, 60);
+        free.let_go();
+        free.kill().unwrap();
+        assert!(!waits(60) && free.try_wait().unwrap().is_some());
     }
 
     #[test]

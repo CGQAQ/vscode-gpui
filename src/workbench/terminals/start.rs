@@ -29,6 +29,20 @@ impl Workbench {
         self.new_shell_at(Destination::Panel(None), w, cx);
     }
 
+    /// The shells of the last window can still be on their way.
+    pub(in crate::workbench) fn first_panel_shell(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let show = |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            app.show_bottom(Bottom::Terminal, w, cx);
+        };
+        if !self.awaits_shells() || !self.shells_first(w, cx, show) {
+            self.new_panel_shell(w, cx);
+        }
+    }
+
     pub(super) fn new_shell_at(
         &mut self,
         place: Destination,

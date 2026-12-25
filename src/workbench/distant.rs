@@ -112,9 +112,6 @@ fn lacks(id: &str) -> Option<&'static str> {
         files::COMPARE_WITH => "Comparing with a file from a list",
         files::OPEN_WITH | "openWith" => "Another editor",
         files::TERMINAL | files::CONSOLE => "A window with another terminal app",
-        "workbench.action.terminal.attachToSession" | "workbench.action.terminal.detachSession" => {
-            "A shell without a window"
-        }
         "addFolder" | "saveWorkspaceAs" => "A workspace with several folders",
         id if projects::commands::finds(id) => return None,
         id if projects::commands::handles(id) => "A workspace with several folders",

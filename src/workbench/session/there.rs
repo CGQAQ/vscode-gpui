@@ -4,8 +4,18 @@ use super::*;
 use crate::{disk, remote};
 
 pub(in crate::workbench) struct Earlier {
-    store: Store,
+    pub store: Store,
     editors: Editors,
+    /// Their files, while some editors still wait for their shells.
+    files: Option<Vec<disk::Loaded>>,
+}
+
+impl Earlier {
+    /// The numbers of the shells in editors, here and over there.
+    pub fn shells(&self) -> impl Iterator<Item = (u64, Option<u64>)> {
+        let entries = self.editors.entries();
+        entries.filter_map(|entry| Some((entry.terminal?, entry.process)))
+    }
 }
 
 impl Editors {
@@ -67,7 +77,11 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let waits = !needed(&editors).is_empty();
-        self.distant.earlier = Some(Earlier { store, editors });
+        self.distant.earlier = Some(Earlier {
+            store,
+            editors,
+            files: None,
+        });
         if !waits {
             self.restored_there(vec![], w, cx);
         }
@@ -100,7 +114,38 @@ impl Workbench {
         .detach();
     }
 
+    /// The shells have come back, or nobody can tell about them.
+    pub(in crate::workbench) fn restore_with_shells(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let earlier = self.distant.earlier.as_mut();
+        if let Some(files) = earlier.and_then(|earlier| earlier.files.take()) {
+            self.restore_all_there(files, w, cx);
+        }
+        self.place_shells();
+    }
+
     fn restored_there(&mut self, files: Vec<disk::Loaded>, w: &mut Window, cx: &mut Context<Self>) {
+        let waits = self.awaits_shells();
+        if let Some(earlier) = &mut self.distant.earlier
+            && waits
+            && earlier.shells().next().is_some()
+        {
+            earlier.files = Some(files);
+            return;
+        }
+        self.restore_all_there(files, w, cx);
+        self.place_shells();
+    }
+
+    fn restore_all_there(
+        &mut self,
+        files: Vec<disk::Loaded>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(mut earlier) = self.distant.earlier.take() else {
             return;
         };

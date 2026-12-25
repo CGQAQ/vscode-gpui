@@ -14,6 +14,7 @@ mod arrivals;
 pub(in crate::workbench) mod command_line;
 mod commands;
 mod computer_files;
+mod computer_shells;
 mod computers;
 mod everywhere;
 mod extension_sets;
@@ -192,6 +193,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 virtual_folders::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_VIRTUAL_FILES_PROBE").is_some() {
                 virtual_files::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_REMOTE_SESSIONS_PROBE").is_some() {
+                computer_shells::exercise(cx).await;
             } else if std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some() {
                 options::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_FILES_PROBE").is_some() {

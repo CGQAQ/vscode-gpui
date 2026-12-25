@@ -61,7 +61,17 @@ If the connection is lost, the programs go on. The text that they print meanwhil
 
 Extensions of both sides open their terminals over there, too, once you trust the folder. An extension that asks for a terminal on your own computer gets an error. What extensions add to the variables of your shells comes on top of the variables that the other computer has.
 
-The programs end when you close the window or load it again.
+### Terminals that come back
+
+As [on your own computer](terminal.md#terminals-that-come-back), your shells and their programs go on while the window reloads. What they print meanwhile is there afterwards. When you close the last window or quit the app, they end. The next start shows their text again, with new shells below it.
+
+The server of the other computer keeps the programs, so more is possible there:
+
+- If the app stops without a word, for example after a crash, the next window of the folder finds the shells again with their programs, names and places.
+- If the connection is lost when you quit, nobody can end the programs. The next start goes on with them.
+- If you close a terminal while the connection is lost, its program ends as soon as there is a connection again. This works until you quit the app.
+
+**Terminal: Detach Session** leaves a shell to the server. **Terminal: Attach to Session** in any window for the same computer lists such shells, also after a restart of the app. The server ends a shell that nobody takes back, mostly after three hours. As soon as a window asks for them, five minutes are left.
 
 ## Search
 
@@ -154,7 +164,7 @@ Open files and unsaved text come back at the next start, as soon as the computer
 
 These parts say in the window that they don't work there yet:
 
-- Suggestions in terminals, from extensions and from the history of a shell, and terminals that go on without their window
+- Suggestions in terminals, from extensions and from the history of a shell
 - Sound, videos, PDF files and other files that are no text
 - Workspaces with several folders
 - Local history

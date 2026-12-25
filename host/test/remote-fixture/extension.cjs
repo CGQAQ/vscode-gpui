@@ -6,7 +6,13 @@ const { startServer } = require('./server.cjs');
 
 let server, cut = false;
 const sockets = new Set();
-const start = () => startServer({ server: process.env.CODE_GPUI_TEST_SERVER, dir: process.env.CODE_GPUI_TEST_THERE });
+const { CODE_GPUI_TEST_SERVER, CODE_GPUI_TEST_THERE, CODE_GPUI_TEST_ADDRESS } = process.env;
+function start() {
+  if (!CODE_GPUI_TEST_ADDRESS) return startServer({ server: CODE_GPUI_TEST_SERVER, dir: CODE_GPUI_TEST_THERE });
+  // Somebody else has started it, and it stays without this extension.
+  const [port, token] = CODE_GPUI_TEST_ADDRESS.split(' ');
+  return { host: '127.0.0.1', port: Number(port), token, stop() {} };
+}
 const running = () => server ??= start();
 
 function managed({ host, port, token }) {

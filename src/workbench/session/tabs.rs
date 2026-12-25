@@ -155,8 +155,10 @@ impl Workbench {
                 });
             }
             Tab::Terminal(page) => {
+                let shell = page.shell()?;
                 return Some(Entry {
-                    terminal: Some(page.shell()?),
+                    terminal: Some(shell),
+                    process: self.process_of_shell(shell),
                     ..Default::default()
                 });
             }

@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.726.0
+
+**Terminals on another computer come back.** Your shells and their programs go on while the window reloads, and what they print meanwhile is there afterwards. When you close the last window or quit the app, they end, and the next start shows their text again with new shells below it.
+
+- The server of the other computer keeps the programs. If the app stops without a word, for example after a crash, the next window of the folder finds the shells again with their programs, names and places.
+- If you close a terminal while the connection is lost, its program ends as soon as there is a connection again.
+- **Terminal: Detach Session** leaves a shell to the server. **Terminal: Attach to Session** in any window for the same computer lists such shells, also after a restart of the app.
+
 ## 0.725.0
 
 **You can copy, move and drop files in folders of extensions.** Copy, cut, paste and drag files in Explorer, also between two such folders. Drop files from your computer into them, or take files the other way with **Download…**. Undo takes all of this back. A deleted file of up to 5 MB comes back as well. Before something is replaced or deleted for good, a question says so.

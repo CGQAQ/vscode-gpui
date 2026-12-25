@@ -5,6 +5,7 @@ use super::*;
 use crate::{
     remote::shells::{Order, Shells},
     terminal::{Past, far::Start, integration},
+    workbench::terminals::sessions::there::Group,
 };
 use anyhow::{Context as _, Result, ensure};
 use gpui::App;
@@ -80,9 +81,16 @@ impl Workbench {
         };
         let settings = self.settings_of_shells();
         let about = Some((self.distant.links, settings.clone()));
-        if self.distant.reach() != Reach::Here || self.distant.shells.about == about {
+        let same = self.distant.shells.about == about;
+        // Somebody can trust the folder later.
+        let again = self.awaits_shells() && !self.distant.shells.asks;
+        if self.distant.reach() != Reach::Here || same && !again {
             return;
         }
+        let groups = self.asks_for_groups().then(|| {
+            let owner = self.owner_of_shells();
+            link.ask("layout", &self.workspace.root, owner, None)
+        });
         self.distant.shells.about = about;
         self.distant.shells.asks = true;
         let question = json!({"settings": settings});
@@ -98,11 +106,26 @@ impl Workbench {
                 Ok(answer) => serde_json::from_value(answer.value).map_err(Into::into),
                 Err(error) => Err(error.into()),
             };
-            let _ = this.update_here(cx, |app, w, cx| app.hear_shells(shells, w, cx));
+            let groups = match groups {
+                Some(groups) => groups.recv().await,
+                None => Ok(Err(ErrorKind::NotFound.into())),
+            };
+            let groups = match groups {
+                Ok(Ok(answer)) => serde_json::from_value(answer.value).unwrap_or_default(),
+                Ok(Err(error)) if error.kind() == ErrorKind::NotConnected => return,
+                _ => vec![],
+            };
+            let _ = this.update_here(cx, |app, w, cx| app.hear_shells(shells, groups, w, cx));
         }));
     }
 
-    fn hear_shells(&mut self, shells: Result<Shells>, w: &mut Window, cx: &mut Context<Self>) {
+    fn hear_shells(
+        &mut self,
+        shells: Result<Shells>,
+        groups: Vec<Group>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let known = &mut self.distant.shells;
         let waiting = std::mem::take(&mut known.waiting);
         known.asks = false;
@@ -110,12 +133,15 @@ impl Workbench {
             Ok(shells) => {
                 known.shells = Some(shells);
                 self.tell_usual_shell(false, cx);
+                self.recall_shells_there(groups, w, cx);
+                self.restore_with_shells(w, cx);
                 for act in waiting {
                     act(self, w, cx);
                 }
             }
             Err(error) => {
                 known.about = None;
+                self.restore_with_shells(w, cx);
                 self.terminals_now(w, cx);
                 let text = format!("Could not ask for the shells there. {error:#}");
                 match waiting.is_empty() {
@@ -168,7 +194,13 @@ impl Workbench {
         self.terminals_now(w, cx);
     }
 
-    pub(super) fn unconnected(&self) -> String {
+    /// The way to the other computer, while it is open.
+    pub(in crate::workbench) fn connection(&self) -> Option<Arc<remote::link::Link>> {
+        let here = self.distant.reach() == Reach::Here;
+        self.distant.link.clone().filter(|_| here)
+    }
+
+    pub(in crate::workbench) fn unconnected(&self) -> String {
         let place = remote::place(self.authority().unwrap_or_default());
         format!("This window isn't connected to {place}.")
     }
@@ -213,6 +245,10 @@ impl Workbench {
         let order = Order {
             root: folder(&root.path)?,
             name: root.name.clone(),
+            window: self.workspace.project.window.clone(),
+            keeps: false,
+            kept: None,
+            anywhere: false,
             start: start.map(folder).transpose()?,
             shell,
             inherit: self.terminal_setting("inheritEnv") != false,
@@ -231,6 +267,7 @@ impl Workbench {
             message: None,
             again: true,
             task: false,
+            found: false,
         })
     }
 
@@ -243,7 +280,8 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Entity<Terminal>> {
-        let start = self.start_there(root, start, shell)?;
+        let mut start = self.start_there(root, start, shell)?;
+        start.order.keeps = self.persists_shells();
         Ok(Terminal::open_there(&start, past, w, cx))
     }
 
@@ -261,7 +299,8 @@ impl Workbench {
         let root = root.context("Folder unavailable.")?;
         let first = term.read(cx).first_folder().map(Path::to_owned);
         let first = first.filter(|first| *first != root.path);
-        let start = self.start_there(&root, first.as_deref(), shell)?;
+        let mut start = self.start_there(&root, first.as_deref(), shell)?;
+        start.order.keeps = self.persists_shells();
         term.update(cx, |term, cx| term.restart_there(&start, cx));
         Ok(())
     }
@@ -269,6 +308,9 @@ impl Workbench {
     /// The terminals go on over the connection that is there now.
     pub(super) fn attach_terminals(&self, cx: &App) {
         let link = self.distant.link.iter();
+        if let Some(link) = &self.distant.link {
+            remote::shells::end_closed(link);
+        }
         for (link, term) in link.flat_map(|link| self.terminals.all().map(move |term| (link, term)))
         {
             term.read(cx).attach(link);

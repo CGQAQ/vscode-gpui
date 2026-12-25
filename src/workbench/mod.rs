@@ -7923,7 +7923,7 @@ impl Workbench {
         }
         if tab == Bottom::Terminal && self.active_terminal().is_none() && !self.tab_waits_there(tab)
         {
-            return self.new_panel_shell(window, cx);
+            return self.first_panel_shell(window, cx);
         }
         self.focus_tab(tab, window, cx);
         self.raise_tab(tab);
