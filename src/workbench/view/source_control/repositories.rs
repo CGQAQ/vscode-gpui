@@ -80,7 +80,8 @@ impl Workbench {
             .key_context("ScmRepositories")
             .track_focus(&self.repositories.focus)
             .child(tree_lines::with_guides(
-                list.size_full().track_scroll(&self.repositories.scroll),
+                (list.size_full().track_scroll(&self.repositories.scroll))
+                    .with_decoration(self.bars(&self.repositories.scroll)),
                 self.tree_guides(edge, depths, at),
             ))
     }

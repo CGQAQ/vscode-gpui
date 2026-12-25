@@ -325,7 +325,8 @@ impl Workbench {
                     }),
                 )
                 .size_full()
-                .track_scroll(&state.scroll),
+                .track_scroll(&state.scroll)
+                .with_decoration(self.bars(&state.scroll)),
             ),
         )
     }

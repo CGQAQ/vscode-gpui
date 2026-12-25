@@ -60,13 +60,19 @@ impl Workbench {
             Inner::Breakpoints => self.point_list(cx),
             Inner::Run => return body.children(self.run_view(cx)),
         };
+        let scroll = self.debug_scroll(inner);
         body.child(
             div()
                 .id(inner.view())
                 .size_full()
                 .overflow_y_scroll()
-                .track_scroll(self.debug_scroll(inner))
+                .track_scroll(scroll)
                 .child(list),
+        )
+        .child(
+            div()
+                .id(format!("{}-bars", inner.view()))
+                .child(self.bars(scroll)),
         )
     }
 

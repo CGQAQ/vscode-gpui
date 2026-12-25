@@ -1466,6 +1466,12 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "workbench.list.scrollByPage",
+        title: "Workbench · List: Scroll By Page",
+        help: "Let a click in the scroll bar of a list go one page on, and not to the place of the click.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "workbench.view.alwaysShowHeaderActions",
         title: "Workbench · View: Always Show Header Actions",
         help: "Show the buttons of a view even while it is not in use.",
@@ -4715,14 +4721,18 @@ impl Workbench {
         .track_scroll(&page.scroll)
         .flex_1()
         .min_w_0()
-        .h_full();
+        .h_full()
+        .with_decoration(self.bars(&page.scroll));
         area.child(
             div()
                 .flex()
                 .flex_1()
                 .min_h_0()
                 .gap(px(8.))
-                .children(page.contents.shown.then(|| contents::render(page, cx)))
+                .children(page.contents.shown.then(|| {
+                    let bars = self.bars(&page.contents.scroll);
+                    contents::render(page, bars, cx)
+                }))
                 .child(list),
         )
     }

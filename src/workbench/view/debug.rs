@@ -883,15 +883,17 @@ impl Workbench {
                 .when(!points_closed, |s| s.child(self.point_list(cx)));
         }
         body = body.children(self.notebook_variables(cx));
-        list.child(body)
-            .when(self.debug.status == Status::Paused, |s| {
+        list.child(body).child(self.bars(&self.debug.scroll)).when(
+            self.debug.status == Status::Paused,
+            |s| {
                 s.child(row().px(px(8.)).pb(px(8.)).child(control(
                     "debug.evaluate",
                     "Evaluate…",
                     "Evaluate Expression",
                     cx,
                 )))
-            })
+            },
+        )
     }
 
     /// The name at the start of a row, with what a search found in it.

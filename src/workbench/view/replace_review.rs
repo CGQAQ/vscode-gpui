@@ -255,6 +255,7 @@ impl Workbench {
                     }),
                 )
                 .track_scroll(&review.scroll)
+                .with_decoration(self.bars(&review.scroll))
                 .flex_1()
                 .min_h_0(),
             );

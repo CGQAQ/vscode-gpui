@@ -15,6 +15,7 @@ use std::{
     time::Instant,
 };
 mod bars;
+pub(super) use bars::slider;
 mod follow;
 mod glide;
 mod preferences;

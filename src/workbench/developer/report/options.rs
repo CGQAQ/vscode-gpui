@@ -1,11 +1,15 @@
 //! What the settings say about the form for a report. A workspace has no say:
 //! it must not choose where reports go.
 use super::*;
+use placement::Placement;
 
 /// More repositories for reports about the app.
 pub(super) const PLACES: &str = "issueReporter.additionalRepositories";
 const LAYOUT: &str = "issueReporter.wizard.layout";
 const SCAN: &str = "issueReporter.wizard.fullWorkspaceScan";
+const PLACE: &str = "issueReporter.wizard.openLocation";
+/// Its size in a window of its own.
+const SIZE: [f32; 2] = [800., 900.];
 /// So many files are counted when it should not be all of them.
 const SOME: usize = 20_000;
 
@@ -53,7 +57,17 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = host::Preferen
         "boolean",
         json!(true),
     );
-    [places, layout, scan].into_iter()
+    let place = host::Preference {
+        choices: ["window", "editor"].map(Value::from).into(),
+        ..row(
+            PLACE,
+            "Wizard: Open Location",
+            "Where a new report opens: in a window of its own, or in a tab like an editor. One that is open already stays where it is.",
+            "native",
+            json!("window"),
+        )
+    };
+    [places, layout, place, scan].into_iter()
 }
 
 /// The name of a repository on GitHub, with its owner.
@@ -86,6 +100,19 @@ fn repositories(value: &Value) -> Option<Vec<String>> {
 impl Workbench {
     fn report_option(&self, key: &str) -> &Value {
         &self.settings.user[key]
+    }
+
+    /// Brings the form to the front. A new one can get its own window.
+    pub(super) fn place_report(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let is_new = !self.report_open();
+        self.show_tool(tool::Kind::Report, w, cx);
+        if is_new && self.report_option(PLACE) != "editor" {
+            let look = auxiliary::Look {
+                placement: Placement::in_corner(w, SIZE, cx),
+                compact: true,
+            };
+            self.tabs_to_new_window(vec![self.active], look, w, cx);
+        }
     }
 
     /// Whether new reports get the short form.

@@ -484,7 +484,8 @@ impl Workbench {
                     }),
                 )
                 .size_full()
-                .track_scroll(scroll),
+                .track_scroll(scroll)
+                .with_decoration(self.bars(scroll)),
                 self.tree_guides(5., depths, tree.position()),
             ))
     }

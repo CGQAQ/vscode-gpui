@@ -117,14 +117,11 @@ impl Workbench {
             .flex()
             .flex_col()
             .children(self.search_field(Lists::Listed(id), cx))
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.dress(Lists::Listed(id), rows, cx))
-                    .vertical_scrollbar(&page.contents.scroll),
-            )
+            .child(div().relative().flex_1().min_h_0().child(self.dress(
+                Lists::Listed(id),
+                rows,
+                cx,
+            )))
     }
 
     pub(in crate::workbench) fn contents_row(

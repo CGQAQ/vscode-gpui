@@ -322,6 +322,7 @@ impl Workbench {
             }),
         )
         .track_scroll(state.scroll(shelf))
+        .with_decoration(self.bars(state.scroll(shelf)))
         .flex_1()
         .min_h_0();
         col()

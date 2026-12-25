@@ -593,7 +593,8 @@ impl Workbench {
                     }),
                 )
                 .size_full()
-                .track_scroll(&list.scroll),
+                .track_scroll(&list.scroll)
+                .with_decoration(self.bars(&list.scroll)),
             )
             .children(self.terminal_end_target(ROW * count as f32, cx))
             .child(border)
@@ -657,7 +658,7 @@ impl Workbench {
             .when(!marked, |s| s.hover(|s| s.hovered(colors)))
             .map(|s| match narrow {
                 true => s.justify_center(),
-                false => s.pl(px(9.)).pr(px(4.)),
+                false => s.pl(px(9.)).pr(px(view::list_bars::ROOM)),
             })
             .when(active, |s| {
                 let edge = edge.unwrap_or(colors.accent);
@@ -720,6 +721,7 @@ impl Workbench {
                         .absolute()
                         .right_0()
                         .h_full()
+                        .pr(px(view::list_bars::ROOM))
                         .flex()
                         .items_center()
                         .bg(rgb(if marked {

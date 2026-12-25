@@ -63,6 +63,7 @@ pub use paths::Place;
 pub use plain::Plain;
 pub use program::About;
 pub use record::Recording;
+pub(crate) use ruler::styled as bar_look;
 pub use signal::SIGNALS;
 pub use sticky::IGNORED;
 pub use targets::{SCHEMES, Target};

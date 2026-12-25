@@ -620,7 +620,7 @@ impl Workbench {
                 form.data = tidy(&data, std::env::home_dir().as_deref());
             }
         }
-        self.show_tool(tool::Kind::Report, w, cx);
+        self.place_report(w, cx);
         self.sync_report_hint(w, cx);
         self.collect_facts(w, cx);
     }

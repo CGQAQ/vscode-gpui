@@ -338,6 +338,7 @@ impl Workbench {
                 }),
             )
             .track_scroll(&page.scroll)
+            .with_decoration(self.bars(&page.scroll))
             .flex_1()
             .min_h_0(),
         )

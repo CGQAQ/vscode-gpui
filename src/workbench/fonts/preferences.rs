@@ -64,6 +64,13 @@ fn rows() -> Vec<Row> {
             size,
         ),
         (
+            "editor.inlineSuggest.fontFamily",
+            "Editor · Inline Suggest: Font Family",
+            "Font of the grey text that extensions suggest at the cursor. With default it is that of the editor.",
+            json!("default"),
+            None,
+        ),
+        (
             "terminal.integrated.fontFamily",
             "Terminal · Font Family",
             "Font of terminals. Leave it empty for that of the editor.",

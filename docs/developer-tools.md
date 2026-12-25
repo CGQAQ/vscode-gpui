@@ -115,7 +115,7 @@ Only the extension host restarts for this, so your editors stay open. Nothing ch
 
 ## Report a problem
 
-**Help: Report Issue…** opens a form. Say if it is a bug, a performance issue or a feature request, and if it is about Code GPUI or about one of your extensions. Then write a title and a description. **Help: Report Performance Issue…** opens the same form for a slow Code GPUI. The context menu of a row in Running Extensions and the end of a bisect also lead there. So does `issue ` in [Quick Open](quick-open.md): choose Code GPUI or an extension, or open the page of an extension with the button in its row. Turn off `extensions.experimental.issueQuickAccess` if you don't want this list.
+**Help: Report Issue…** opens a form in a window of its own. Say if it is a bug, a performance issue or a feature request, and if it is about Code GPUI or about one of your extensions. Then write a title and a description. **Help: Report Performance Issue…** opens the same form for a slow Code GPUI. The context menu of a row in Running Extensions and the end of a bisect also lead there. So does `issue ` in [Quick Open](quick-open.md): choose Code GPUI or an extension, or open the page of an extension with the button in its row. Turn off `extensions.experimental.issueQuickAccess` if you don't want this list.
 
 The form collects what helps to find the cause:
 
@@ -137,11 +137,11 @@ The whole text is below the form and changes while you type. Nothing leaves your
 
 An extension without a link to its problems or its code has no page. You can still copy the text.
 
-You can close the tab and come back later. The form keeps what you wrote until you close the window or choose **Start Over**.
+You can close the form and come back later. It keeps what you wrote until you close the main window or choose **Start Over**.
 
 ### Add screenshots
 
-On Windows and macOS, **Take Screenshot** adds a picture of the window to the form. Mostly you want to show something else than the form: leave its tab open, go there and press **Ctrl+Shift+S** (**Cmd+Shift+S** on macOS). While the tab is open, this key takes a screenshot instead of saving a file under another name. **In 5 Seconds** gives you time to open a menu first. A report can have five screenshots.
+On Windows and macOS, **Take Screenshot** adds a picture of the main window to the form. Go to what you want to show, leave the form open and press **Ctrl+Shift+S** (**Cmd+Shift+S** on macOS). While the form is open, this key takes a screenshot instead of saving a file under another name. **In 5 Seconds** gives you time to open a menu first. A report can have five screenshots.
 
 The page on GitHub can't take pictures from Code GPUI. **Copy** a screenshot and paste it into the text on the page, or save it with **Save…** and drag the file there. Look at each one first: it shows everything that was in the window.
 
@@ -150,6 +150,7 @@ The page on GitHub can't take pictures from Code GPUI. **Copy** a screenshot and
 | Setting | What it does |
 | --- | --- |
 | `issueReporter.wizard.layout` | `detailed` is the form above. `simple` only asks for a description. It starts with a screenshot of the window as it was, makes the title from the first sentence if you leave it empty, and has one box to tick for all facts. The log is not among them. |
+| `issueReporter.wizard.openLocation` | `window` opens a new report in a window of its own, and `editor` in a tab. A report that is open already stays where it is. |
 | `issueReporter.additionalRepositories` | More repositories that can get a report about Code GPUI, for example `["my-team/editor-notes"]`. **Change…** in the form lists them. |
 | `issueReporter.wizard.fullWorkspaceScan` | Set to `false` to stop at 20,000 files when Code GPUI counts your files for a report about performance |
 

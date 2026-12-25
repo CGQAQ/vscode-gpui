@@ -4,7 +4,11 @@ use settings::toc::Entry;
 
 const ROW: f32 = 22.;
 
-pub(super) fn render(page: &Page, cx: &mut Context<Workbench>) -> impl IntoElement + use<> {
+pub(super) fn render<B: gpui::UniformListDecoration + 'static>(
+    page: &Page,
+    bars: B,
+    cx: &mut Context<Workbench>,
+) -> impl IntoElement + use<B> {
     let p = theme::palette(cx);
     div()
         .id("settings-contents")
@@ -38,6 +42,7 @@ pub(super) fn render(page: &Page, cx: &mut Context<Workbench>) -> impl IntoEleme
                 }),
             )
             .track_scroll(&page.contents.scroll)
+            .with_decoration(bars)
             .size_full(),
         )
 }

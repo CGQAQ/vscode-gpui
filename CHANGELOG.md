@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.701.0
+
+**Lists have scroll bars like VS Code.** The long lists show a bar while the mouse is over them and for a moment after scrolling. With `workbench.list.scrollByPage`, a click beside the slider goes one page on.
+
+**A report opens in a window of its own.** `issueReporter.wizard.openLocation` can be set to `editor` to get a tab.
+
+- `editor.inlineSuggest.fontFamily` gives the gray text of extensions at the cursor its own font.
+- Every command and setting of VS Code that Code GPUI doesn't have now has a reason in the list for contributors.
+
 ## 0.700.0
 
 **Terminals work in a folder of another computer.** They run the shells of that computer, in the folder there, and never one of your own computer.

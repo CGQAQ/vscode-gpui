@@ -117,6 +117,12 @@ pub(super) async fn exercise(
     };
 
     cx.update(answers::install);
+    view.update(cx, |app, cx| {
+        let place = "issueReporter.wizard.openLocation";
+        app.write_preference(false, place, json!("editor"), cx)
+            .unwrap();
+        app.apply_settings(cx);
+    });
     wait_for!(|app: &Workbench, _: &App| app.is_loaded("local.one")
         && app.is_loaded("local.two")
         && app.is_loaded("local.three"));

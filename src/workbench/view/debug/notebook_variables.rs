@@ -51,7 +51,8 @@ impl Workbench {
             }),
         )
         .h(px(ROW * count.min(ROWS) as f32))
-        .track_scroll(&state.scroll);
+        .track_scroll(&state.scroll)
+        .with_decoration(self.bars(&state.scroll));
         let list = col()
             .id("notebook-variable-rows")
             .rows(title, count)
@@ -94,7 +95,7 @@ impl Workbench {
             .w_full()
             .h(px(ROW))
             .pl(px(11. + self.indent_of(item.depth)))
-            .pr(px(5.))
+            .pr(px(list_bars::ROOM))
             .gap(px(4.))
             .cursor_pointer()
             .when(is_chosen, |s| s.chosen(colors))

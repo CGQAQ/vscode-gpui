@@ -553,6 +553,7 @@ export async function setup(workspace, roots, report, mode) {
   defaults['workbench.tree.enableStickyScroll'] = true;
   defaults['workbench.tree.stickyScrollMaxItemCount'] = 7;
   defaults['workbench.list.horizontalScrolling'] = false;
+  defaults['workbench.list.scrollByPage'] = false;
   defaults['terminal.integrated.allowMnemonics'] = false;
   defaults['workbench.panel.defaultLocation'] = 'bottom';
   defaults['workbench.sideBar.location'] = 'left';
@@ -579,6 +580,7 @@ export async function setup(workspace, roots, report, mode) {
   // VS Code looks for updates by itself. This app asks nobody until somebody tells it to.
   defaults['issueReporter.additionalRepositories'] = [];
   defaults['issueReporter.wizard.layout'] = 'detailed';
+  defaults['issueReporter.wizard.openLocation'] = 'window';
   defaults['issueReporter.wizard.fullWorkspaceScan'] = true;
   defaults['update.mode'] = 'manual';
   defaults['update.enableWindowsBackgroundUpdates'] = true;
@@ -932,7 +934,7 @@ export async function setup(workspace, roots, report, mode) {
     'inlineSuggest.minShowDelay': 0, 'inlineSuggest.suppressInSnippetMode': true,
     'inlineSuggest.experimental.suppressInlineSuggestions': '', 'inlineSuggest.experimental.showOnSuggestConflict': 'never',
     'inlineSuggest.edits.allowCodeShifting': 'always', 'inlineSuggest.edits.renderSideBySide': 'auto', 'inlineSuggest.edits.showCollapsed': false,
-    'inlineSuggest.syntaxHighlightingEnabled': true, 'inlineSuggest.triggerCommandOnProviderChange': false,
+    'inlineSuggest.syntaxHighlightingEnabled': true, 'inlineSuggest.fontFamily': 'default', 'inlineSuggest.triggerCommandOnProviderChange': false,
     'dropIntoEditor.enabled': true, 'dropIntoEditor.showDropSelector': 'afterDrop', 'dropIntoEditor.preferences': [],
     'pasteAs.enabled': true, 'pasteAs.showPasteSelector': 'afterPaste', 'pasteAs.preferences': [],
     'suggest.insertMode': 'insert', 'suggest.filterGraceful': true, 'suggest.matchOnWordStartOnly': true,

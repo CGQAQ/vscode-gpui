@@ -108,6 +108,7 @@ impl Workbench {
                     }),
                 )
                 .track_scroll(&view.scroll)
+                .with_decoration(self.bars(&view.scroll))
                 .flex_1()
                 .min_h_0(),
             );
@@ -155,7 +156,7 @@ impl Workbench {
             .w_full()
             .flex_shrink_0()
             .h(px(41.))
-            .pr(px(5.))
+            .pr(px(list_bars::ROOM))
             .when(selected, |s| s.chosen(colors))
             .when(!selected, |s| s.hover(|s| s.hovered(colors)))
             .child(

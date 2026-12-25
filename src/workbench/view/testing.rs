@@ -317,7 +317,7 @@ impl Workbench {
             .w_full()
             .h(px(24.))
             .pl(px(4. + self.indent_of(item.depth)))
-            .pr(px(6.))
+            .pr(px(list_bars::ROOM))
             .gap(px(4.))
             .when(selected, |s| s.chosen(colors))
             .when(!selected, |s| s.hover(|s| s.hovered(colors)))

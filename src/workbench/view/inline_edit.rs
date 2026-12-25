@@ -128,13 +128,14 @@ struct Pen<'a> {
     tint: Rc<Tint>,
     letters: &'a Letters,
     tab: usize,
+    /// The color of what has none in its language.
+    usual: Hsla,
     alpha: f32,
 }
 
 impl Pen<'_> {
     fn shape(&self, line: usize, part: Range<usize>, w: &Window, cx: &App) -> ShapedLine {
         let (text, runs) = expand(&self.lines[line], part, self.tab, &self.tint.line(line, cx));
-        let usual: Hsla = rgb(theme::palette(cx).editor_text).into();
         let runs = runs.into_iter().map(|(len, style)| {
             let mut font = self.letters.font.clone();
             font.weight = style.font_weight.unwrap_or(font.weight);
@@ -142,7 +143,7 @@ impl Pen<'_> {
             TextRun {
                 len,
                 font,
-                color: style.color.unwrap_or(usual).opacity(self.alpha),
+                color: style.color.unwrap_or(self.usual).opacity(self.alpha),
                 background_color: None,
                 underline: style.underline,
                 strikethrough: style.strikethrough,
@@ -581,6 +582,7 @@ impl Workbench {
                     tint,
                     letters: &letters,
                     tab,
+                    usual: rgb(theme::palette(cx).editor_text).into(),
                     alpha: 1.,
                 };
                 let known = beside.get();
@@ -708,7 +710,8 @@ impl Workbench {
         ))
     }
 
-    /// Grey text at the cursor, in the colors of its language.
+    /// Grey text at the cursor, in the colors of its language or in a font of
+    /// its own.
     pub(super) fn grey_layer(
         &self,
         editor: &Entity<EditorState>,
@@ -735,12 +738,23 @@ impl Workbench {
                     - editor
                         .text()
                         .line_start_offset(editor.text().offset_to_point(at).row);
+                let mut letters = letters.clone();
+                if let Some(own) = tint.font() {
+                    letters.font.family = own.family.clone();
+                    letters.font.fallbacks = own.fallbacks.clone();
+                }
+                let grey = theme::ink(cx, "editorGhostText.foreground", 0xffff_ff56, 0x0000_0077);
+                let (usual, alpha) = match tint.is_plain() {
+                    true => (rgba(grey).into(), 1.),
+                    false => (rgb(theme::palette(cx).editor_text).into(), FAINT),
+                };
                 let pen = Pen {
                     lines: &lines,
                     tint,
                     letters: &letters,
                     tab,
-                    alpha: FAINT,
+                    usual,
+                    alpha,
                 };
                 let texts = lines.iter().enumerate().map(|(ix, line)| {
                     let (x, from) = if ix == 0 {

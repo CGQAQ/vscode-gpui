@@ -171,6 +171,7 @@ test('inline suggestions and dropped files have the defaults of VS Code and comm
   const expected = {
     'inlineSuggest.enabled': true, 'inlineSuggest.showToolbar': 'onHover', 'inlineSuggest.minShowDelay': 0,
     'inlineSuggest.suppressInSnippetMode': true, 'inlineSuggest.experimental.suppressInlineSuggestions': '', 'inlineSuggest.experimental.showOnSuggestConflict': 'never',
+    'inlineSuggest.fontFamily': 'default',
     'dropIntoEditor.enabled': true, 'dropIntoEditor.showDropSelector': 'afterDrop', 'dropIntoEditor.preferences': [],
     'pasteAs.enabled': true, 'pasteAs.showPasteSelector': 'afterPaste', 'pasteAs.preferences': [],
   };
@@ -508,14 +509,14 @@ test('the app only looks for a new version when somebody asks it to', async t =>
 test('reports about the app go to its own repository, unless the user names others', async t => {
   const h = await run(t, project(t), async () => {
     const config = v.workspace.getConfiguration('issueReporter');
-    const names = ['additionalRepositories', 'wizard.layout', 'wizard.fullWorkspaceScan'];
+    const names = ['additionalRepositories', 'wizard.layout', 'wizard.openLocation', 'wizard.fullWorkspaceScan'];
     const commands = await v.commands.getCommands();
     await v.window.showInformationMessage(JSON.stringify([
       names.map(name => config.inspect(name).defaultValue),
       commands.includes('workbench.action.issueReporter.captureScreenshot'),
     ]));
   });
-  assert.deepEqual(await h.message(), [[[], 'detailed', true], true]);
+  assert.deepEqual(await h.message(), [[[], 'detailed', 'window', true], true]);
 });
 
 test('Search Editors have the settings and commands of VS Code', async t => {

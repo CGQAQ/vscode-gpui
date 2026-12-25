@@ -1,6 +1,7 @@
 //! Report Issue in its short form, with screenshots of the window, and the
-//! repositories that a report can go to. No browser opens here.
-use super::*;
+//! repositories that a report can go to, and the window of a report. No
+//! browser opens here.
+use super::{editor_windows_probe::picture, *};
 use crate::workbench::{
     developer::report::{self, Class, Picture},
     notices::model::Owner,
@@ -9,6 +10,7 @@ use gpui::AsyncApp;
 
 const PLACES: &str = "issueReporter.additionalRepositories";
 const LAYOUT: &str = "issueReporter.wizard.layout";
+const PLACE: &str = "issueReporter.wizard.openLocation";
 /// Only here a picture can be taken for sure. A window on a Mac may be out of
 /// reach for a check.
 const PICTURES: bool = cfg!(windows);
@@ -63,6 +65,7 @@ pub(super) async fn exercise(
     };
 
     cx.update(answers::install);
+    set(cx, PLACE, json!("editor"));
     set(cx, LAYOUT, json!("simple"));
     set(cx, PLACES, json!(["octo/private", "Octo/Private"]));
     let before = view.read_with(cx, |app, _| app.active);
@@ -213,9 +216,72 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         assert_eq!(form(app).address().as_deref(), Some(own));
     });
+    assert!(view.read_with(cx, |app, _| app.auxiliary_windows().is_empty()));
     run(cx, "close");
     assert!(!view.read_with(cx, |app, _| app.report_open()));
+
+    // A new report has a window of its own.
+    set(cx, PLACE, json!("window"));
+    let tabs = view.read_with(cx, |app, _| app.tabs.len());
+    let (main, area) = view
+        .downgrade()
+        .update_in(cx, |_, w, _| {
+            (
+                w.viewport_size().to_device_pixels(w.scale_factor()),
+                w.bounds(),
+            )
+        })
+        .unwrap();
+    run(cx, report::OPEN);
+    wait_for!(|app: &Workbench, _: &App| {
+        (app.auxiliary_windows().first()).is_some_and(|found| found.window.is_some())
+    });
+    let found = view
+        .read_with(cx, |app, _| app.auxiliary_windows())
+        .remove(0);
+    assert!(found.compact);
+    assert_eq!(found.groups, [["Issue Reporter"]]);
+    let window = found.window.unwrap();
+    picture(cx, window, "report-window");
+    let owner = view.clone();
+    let (focused, own) = window
+        .update(cx, |_, w, cx| {
+            let first = form(owner.read(cx)).first(cx);
+            (first.is_focused(w), w.bounds())
+        })
+        .unwrap();
+    assert!(focused);
+    assert!(own.left() >= area.left() - px(1.), "{own:?} in {area:?}");
+    if PICTURES {
+        // Its screenshots still show the main window.
+        let owner = view.clone();
+        window
+            .update(cx, |_, w, cx| {
+                owner.update(cx, |app, cx| app.take_report_picture(Duration::ZERO, w, cx));
+            })
+            .unwrap();
+        draw(cx, "");
+        wait_for!(has(1));
+        let shot = view.read_with(cx, |app, _| form(app).pictures.list[0].clone());
+        let dots = image::load_from_memory(shot.image.bytes()).unwrap();
+        assert_eq!(dots.width(), u32::from(main.width));
+        assert_eq!(dots.height(), u32::from(main.height));
+    }
+    // It is there once, and goes with its window.
+    run(cx, report::OPEN);
+    assert_eq!(
+        view.read_with(cx, |app, _| app.auxiliary_windows().len()),
+        1
+    );
+    window
+        .update(cx, |_, w, cx| w.dispatch_action(Box::new(Cmd("close")), cx))
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| app.auxiliary_windows().is_empty());
+    view.read_with(cx, |app, _| {
+        assert!(!app.report_open());
+        assert_eq!(app.tabs.len(), tabs);
+    });
     println!(
-        "Verified the short form of the issue report, screenshots of the window, titles from the description and additional repositories."
+        "Verified the short form of the issue report, screenshots of the window, titles from the description, additional repositories and a window of its own."
     );
 }

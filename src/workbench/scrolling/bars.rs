@@ -85,7 +85,7 @@ impl Bars {
 }
 
 /// The part of a track that the slider covers.
-fn slider(track: f64, view: f64, content: f64, offset: f64) -> Range<f64> {
+pub(in crate::workbench) fn slider(track: f64, view: f64, content: f64, offset: f64) -> Range<f64> {
     let length = (view / content * track).max(LEAST).min(track);
     let start = (offset / (content - view)).clamp(0., 1.) * (track - length);
     start..start + length

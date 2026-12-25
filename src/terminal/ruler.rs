@@ -123,7 +123,8 @@ impl Terminal {
     }
 }
 
-pub(super) fn styled(bar: Scrollbar, width: Pixels, cx: &App) -> Scrollbar {
+/// The look of a scroll bar in the colors of the theme.
+pub(crate) fn styled(bar: Scrollbar, width: Pixels, cx: &App) -> Scrollbar {
     let color = |key, dark, light| rgba(theme::ink(cx, key, dark, light));
     let rest = color("scrollbarSlider.background", 0x79797966, 0x64646466);
     let hover = color("scrollbarSlider.hoverBackground", 0x646464b3, 0x646464b3);

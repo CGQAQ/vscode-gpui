@@ -420,6 +420,7 @@ impl Workbench {
                     }),
                 )
                 .track_scroll(&peek.scroll)
+                .with_decoration(self.bars(&peek.scroll))
                 .w_full()
                 .flex_1()
                 .min_h_0(),
@@ -480,7 +481,7 @@ impl Workbench {
             .follows(selected, self)
             .w_full()
             .h(px(ROW))
-            .pr(px(8.))
+            .pr(px(list_bars::ROOM))
             .gap(px(6.))
             .overflow_hidden()
             .cursor_pointer()

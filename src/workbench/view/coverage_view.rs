@@ -231,7 +231,8 @@ impl Workbench {
                             }),
                         )
                         .size_full()
-                        .track_scroll(&self.coverage.scroll),
+                        .track_scroll(&self.coverage.scroll)
+                        .with_decoration(self.bars(&self.coverage.scroll)),
                         self.tree_guides(4., depths, self.coverage.tree.position()),
                     )),
             )

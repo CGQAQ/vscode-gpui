@@ -91,15 +91,19 @@ impl Workbench {
         self.tool_page(tool::Kind::Report).is_some()
     }
 
-    /// Adds a picture of this window to the report, after a while if that is
-    /// wanted.
+    /// Adds a picture of the main window to the report, after a while if that
+    /// is wanted.
     pub(in crate::workbench) fn take_report_picture(
         &mut self,
         wait: Duration,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !window_picture::HERE {
+        if !window_picture::HERE
+            || self.in_main(false, w, cx, move |app, w, cx| {
+                app.take_report_picture(wait, w, cx);
+            })
+        {
             return;
         }
         let Some(form) = &self.developer.report else {

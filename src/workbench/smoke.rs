@@ -395,6 +395,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = lists_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LIST_BARS_PROBE").is_some() {
+        let launch = list_bars_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TREE_FINDING_PROBE").is_some() {
         let launch = tree_finding_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2651,6 +2655,8 @@ mod line_reading_probe;
 mod lines_probe;
 #[path = "smoke/linked_editing.rs"]
 mod linked_editing_probe;
+#[path = "smoke/list_bars.rs"]
+mod list_bars_probe;
 #[path = "smoke/list_editing.rs"]
 mod list_editing_probe;
 #[path = "smoke/list_marks.rs"]
@@ -3679,6 +3685,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LISTS_PROBE").is_some() {
         lists_probe::exercise(&view, cx, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LIST_BARS_PROBE").is_some() {
+        list_bars_probe::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TREE_FINDING_PROBE").is_some() {

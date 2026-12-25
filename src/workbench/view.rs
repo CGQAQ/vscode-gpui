@@ -51,6 +51,7 @@ mod layout_controls;
 pub(super) mod letter_banner;
 mod lightbulb;
 pub(super) mod lines;
+pub(super) mod list_bars;
 mod looks;
 pub(super) mod menu_bar;
 mod modal_view;
@@ -435,7 +436,7 @@ pub(in crate::workbench) fn list_row(
         .w_full()
         .h(px(22.))
         .gap(px(5.))
-        .pr(px(8.))
+        .pr(px(list_bars::ROOM))
         .cursor_pointer()
         .overflow_hidden()
         .when(selected, |s| s.chosen(colors))
@@ -2482,7 +2483,8 @@ impl Workbench {
                 )
                 .mt(px(5.))
                 .h(px(height))
-                .track_scroll(&self.choice_scroll),
+                .track_scroll(&self.choice_scroll)
+                .with_decoration(self.bars(&self.choice_scroll)),
             );
         } else if !matches!(
             picker,

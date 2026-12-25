@@ -204,7 +204,7 @@ impl Workbench {
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
             .pl(px(11. + self.indent_of(trail.len() - 1)))
-            .pr(px(5.))
+            .pr(px(list_bars::ROOM))
             .gap(px(4.))
             .h(px(ROW))
             .flex_shrink_0()
@@ -260,7 +260,7 @@ impl Workbench {
             .right_0()
             .h_full()
             .pl(px(4.))
-            .pr(px(5.))
+            .pr(px(list_bars::ROOM))
             .gap(px(4.))
             .when(!is_chosen, |s| {
                 s.invisible().group_hover("debug-value", |s| s.visible())

@@ -44,7 +44,11 @@ impl Workbench {
             false => rows,
         };
         let rows = self.list_guides(list, rows);
-        self.pinned(list, rows, cx)
+        let rows = self.pinned(list, rows, cx);
+        match self.scroll_of(list) {
+            Some(scroll) => rows.with_decoration(self.bars(scroll)),
+            None => rows,
+        }
     }
 
     /// The list measures one row only, so this guesses which is the longest.

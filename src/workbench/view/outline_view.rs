@@ -212,7 +212,8 @@ impl Workbench {
                         .show(event.position(), w, cx);
                 }))
         });
-        let tools = row().absolute().right_0().top_0().h_full().px(px(4.));
+        let tools = row().absolute().right_0().top_0().h_full();
+        let tools = tools.pl(px(4.)).pr(px(list_bars::ROOM));
         Some(
             tools
                 .bg(rgb(colors.hover))

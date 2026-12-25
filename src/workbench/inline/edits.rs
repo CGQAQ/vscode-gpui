@@ -230,7 +230,8 @@ impl Workbench {
         let was_seen = state.visible_row_range().is_some_and(seen);
         if what.look != Look::Jump {
             let text = with_lines(state.text(), what.start, what.count, &what.lines);
-            self.tint_inline((id, 0), text, what.start, (path.as_deref(), &language), cx);
+            let place = (path.as_deref(), language.as_str());
+            self.tint_inline((id, 0), text, what.start, place, None, cx);
         }
         self.inline.change = Some(Change {
             id,

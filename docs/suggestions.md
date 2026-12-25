@@ -72,6 +72,7 @@ Extensions can also show grey text, for example with code from an AI. Run **Snoo
 | `editor.inlineSuggest.suppressInSnippetMode` | `true` | Shows none while you fill in the fields of a snippet |
 | `editor.inlineSuggest.experimental.suppressInlineSuggestions` | | Ids of extensions that show none, with commas between them |
 | `editor.inlineSuggest.syntaxHighlightingEnabled` | `true` | Shows suggested text in the colors of its language |
+| `editor.inlineSuggest.fontFamily` | `default` | Font of this text. `default` means that of the editor |
 | `editor.inlineSuggest.showToolbar` | `onHover` | Shows the buttons under the mouse, `always` or `never`. **Toggle Always Show Inline Suggestion Toolbar** changes this too |
 
 ## Settings

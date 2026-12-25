@@ -29,7 +29,7 @@ export const leftOut = [
     editor.dirtyDiff.useDiffPackage diffEditor.experimental.verifyDiffSampleRate editor.editContext
     editor.experimental.asyncTokenization* editor.experimental.editorView* editor.experimental.preferTreeSitter.*
     editor.experimentalGpuAcceleration editor.experimentalWhitespaceRendering editor.minimalEdits.useDiffPackage
-    editor.textMateWebAssembly http.electronFetch issueReporter.wizard.enabled
+    editor.renderRichScreenReaderContent editor.textMateWebAssembly http.electronFetch issueReporter.wizard.enabled
     terminal.integrated.gpuAcceleration
     workbench.action.terminal.restartPtyHost workbench.enableExperiments`],
   ['VS Code in a browser', 'They only do something when a browser shows VS Code as a page.', `
@@ -39,7 +39,7 @@ export const leftOut = [
     workbench.extensions.action.openInstalledWebExtensionsResource`],
   ['Remote machines', 'This app opens folders of this computer. A window for another machine needs a server that only VS Code has.', `
     http.useLocalProxyConfiguration notebook.experimental.remoteSave remote.autoForwardPorts* remote.defaultExtensionsIfInstalledLocally
-    remote.downloadExtensionsLocally remote.localPortHost remote.restoreForwardedPorts
+    remote.downloadExtensionsLocally remote.forwardOnOpen remote.localPortHost remote.restoreForwardedPorts
     remoteExplorer.toggleForwardedPortsView security.promptForRemoteFileProtocolHandling terminal.integrated.localEcho* workbench.action.files.openLocalFile
     workbench.action.files.openLocalFileFolder workbench.action.files.openLocalFolder workbench.action.files.saveLocalFile
     workbench.action.openRemoteSettings workbench.action.openRemoteSettingsFile
@@ -54,13 +54,14 @@ export const leftOut = [
     workbench.extensions.action.installPrereleaseAndDonotSync
     workbench.extensions.actions.gallery.signIn workbench.getCodeExchangeProxyEndpoints
     workbench.views.extensions.marketplaceAccess.focus`],
+  ['Services of Microsoft', 'Only the gallery of Microsoft has a list of featured extensions. With another gallery VS Code hides this command too.', 'extensions.filter.featured'],
   ['Updates from Microsoft', 'They choose how the server of Microsoft hands out VS Code, show a video about it, or restart the app without a click. This app takes its versions from its releases on GitHub, and only restarts when somebody says so.', `
     update.channel update.enableEarlyStaging update.restartWhenIdle update.showReleaseHighlightsVideo`],
   ['Help of an AI', 'They need the chat of VS Code, its agents or its extension for speech.', `
     accessibility.signals.confetti accessibility.signals.dictationDisconnected accessibility.signals.editsKept accessibility.signals.editsUndone
     accessibility.signals.voice* accessibility.verbosity.browserElementCommenting accessibility.verbosity.customizationDiscovery
     accessibility.verbosity.customizationMigrations accessibility.verbosity.mcpServerConfiguration
-    accessibility.verbosity.sandboxProfiles accessibility.voice.autoSynthesize editor.action.inlineSuggest.renameSymbol notebook.experimental.generate scm.editor.triggerSetup search.action.searchWithAI
+    accessibility.verbosity.sandboxProfiles accessibility.voice.autoSynthesize editor.action.inlineSuggest.renameSymbol notebook.experimental.generate scm.editor.triggerSetup scm.input.triggerSetup search.action.searchWithAI
     search.searchView.keywordSuggestions search.searchView.semanticSearchBehavior settings.action.toggleAiSearch
     terminal.integrated.initialHint
     workbench.action.askVScode workbench.action.editorDictation.* workbench.action.returnToPrimaryFolderLocation
@@ -78,6 +79,16 @@ export const leftOut = [
   ['Always so in this app', 'They ask for something that this app does anyway: a program that you debug gets a new terminal, no part of a window looks like frosted glass, nothing on the welcome page moves by itself, the system looks for ligatures in the font, and on Wayland the keys come from the compositor.', `
     debug.terminal.clearBeforeReusing keyboard.waylandKeymap terminal.integrated.fontLigatures.fallbackLigatures
     workbench.reduceTransparency workbench.welcomePage.preferReducedMotion`],
+  ['Old names', 'VS Code only says that this name is old, and nothing reads it. Its five followers work.', 'editor.gotoLocation.multiple'],
+  ['Old names', 'VS Code reads this one only when `workbench.list.defaultFindMode` has no valid value. That setting works here.', 'workbench.list.keyboardNavigation'],
+  ['Screen readers', 'VS Code gives a screen reader some lines of a text at a time, and this says how many. Here it gets all lines of a text up to 1 MB.', 'editor.accessibilityPageSize'],
+  ['Pages in the app', 'VS Code shows a still picture of a page while a menu covers it, and makes that picture darker. Here the page goes on beside the menu.', 'workbench.browser.dimOnOverlay'],
+  ['Window', 'The bars and the panel of the app are flat, so none of them throws a shadow on the editor.', 'workbench.shadows'],
+  ['Window', 'An experiment that is off in VS Code. It shows the colors and the icons of a terminal in one panel beside the menu, and a menu of the system has no room for that. Change Color... and Change Icon... are two items here.', `
+    accessibility.verbosity.appearanceCustomization workbench.appearanceCustomization.enabled workbench.appearanceCustomization.layout`],
+  ['Window', 'GPUI can blur the desktop behind a window, but not what is behind a menu or a list in it.', `
+    workbench.experimental.modernUIFrostedGlass workbench.experimental.modernUIFrostedGlassOpacity
+    workbench.modernUIFrostedGlass workbench.modernUIFrostedGlassOpacity`],
 ].map(([title, why, names]) => ({ title, why, names: names.trim().split(/\s+/) }));
 
 /** Why some names stay in the tables of missing ones. */
@@ -104,6 +115,11 @@ export const reasons = [
   ['Sharing is a command here. The title bar has no button for it that could be hidden.', 'toggle.workbench.experimental.share.enabled'],
   ['The library that draws the windows cannot put anything on the Touch Bar of a Mac.', 'keyboard.touchbar.enabled keyboard.touchbar.ignored'],
   ['On macOS the window gets a swipe as the back and forward buttons of a mouse, so it cannot tell them apart. `workbench.editor.mouseBackForwardToNavigate` decides about both.', 'workbench.editor.swipeToNavigate'],
+  ['The text editor has no space between its letters that could change.', 'editor.letterSpacing'],
+  ['The text editor chooses itself where a long line goes on below. It measures the letters for that, and has no other rules for Chinese, Japanese and Korean text or for a written line break.', 'editor.wordBreak editor.wrapOnEscapedLineFeeds editor.wrappingStrategy'],
+  ['The system tells the app which key was pressed and what it writes. The app can neither read the keys by their place nor choose another layout.', 'keyboard.dispatch workbench.action.openKeyboardLayoutPicker'],
+  ['For `@workspaceUnsupported`, VS Code shows one more list with the extensions that its groups below have too. The app only has the groups, and they have commands of their own.', 'workbench.views.extensions.searchWorkspaceUnsupported.focus'],
+  ['The report of an issue can have screenshots, but the app cannot record the screen.', 'workbench.action.issueReporter.toggleRecording'],
 ].map(([why, names]) => ({ why, names: names.split(' ') }));
 
 /** Parts of the sources that go to a group as a whole. */
@@ -149,7 +165,9 @@ export const buttons = new Map(Object.entries({
 /** Commands that work without being in a list of the app or of the host: an
  * extension or a page of the app runs them. */
 export const direct = new Map(Object.entries({
-  'editor.action.hideLongLineWarningHover': 'src/workbench/hovers/keys.rs', 'vscode.diff': 'host/src/host.mjs',
+  'editor.action.hideLongLineWarningHover': 'src/workbench/hovers/keys.rs', 'editor.emmet.action.expandAbbreviation': 'host/build-emmet.mjs',
+  'workbench.action.auxiliarybar.toggleShowLabels': 'src/workbench/arrangement.rs', 'workbench.action.panel.toggleShowLabels': 'src/workbench/arrangement.rs',
+  'vscode.diff': 'host/src/host.mjs',
   'vscode.newWindow': 'host/src/window-commands.mjs', 'vscode.open': 'host/src/host.mjs',
   'vscode.openFolder': 'host/src/window-commands.mjs',
   'workbench.debug.viewlet.action.copyWorkspaceVariableValue': 'src/workbench/notebook/variables.rs', 'workbench.action.share': 'host/src/share.mjs',

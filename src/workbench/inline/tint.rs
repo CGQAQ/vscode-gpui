@@ -3,11 +3,20 @@
 use super::*;
 use crate::workbench::{
     diff::colors::{Colored, Colors},
+    fonts,
     layers::Spans,
 };
+use gpui::Font;
 use gpui_kit::component::{ActiveTheme, input::Rope};
 
 const SETTING: &str = "editor.inlineSuggest.syntaxHighlightingEnabled";
+const FONT: &str = "editor.inlineSuggest.fontFamily";
+
+/// The fonts of a setting, or none if the text looks like the one around it.
+fn own_font(setting: &Value) -> Option<&str> {
+    let list = setting.as_str()?.trim();
+    (!matches!(list, "" | "default")).then_some(list)
+}
 
 #[derive(Default)]
 pub(in crate::workbench) struct Tint {
@@ -16,13 +25,25 @@ pub(in crate::workbench) struct Tint {
     text: Rope,
     first: usize,
     colors: RefCell<Colors>,
+    /// All of it is grey.
+    is_plain: bool,
+    /// Instead of that of the text around it.
+    font: Option<Font>,
 }
 
 impl Tint {
+    pub fn is_plain(&self) -> bool {
+        self.is_plain
+    }
+
+    pub fn font(&self) -> Option<&Font> {
+        self.font.as_ref()
+    }
+
     /// The styles of a line of the suggestion.
     pub fn line(&self, ix: usize, cx: &App) -> Rc<[Colored]> {
         let row = self.first + ix;
-        if self.of.is_none() || row >= self.text.lines_len() {
+        if self.of.is_none() || self.is_plain || row >= self.text.lines_len() {
             return Rc::from([]);
         }
         let range = self.text.line_start_offset(row)..self.text.line_end_offset(row);
@@ -36,7 +57,8 @@ impl Tint {
 }
 
 impl Inline {
-    /// The lines that grey text in this editor makes, if it has colors.
+    /// The lines that grey text in this editor makes, if it has colors or a
+    /// font of its own.
     pub(in crate::workbench) fn tinted_lines(
         &self,
         editor: &Entity<EditorState>,
@@ -75,7 +97,9 @@ impl Workbench {
         text.replace(r.offset..r.offset, &item.text);
         let of = (r.id, r.index);
         let (path, language) = (doc.path.clone(), doc.language().to_owned());
-        self.tint_inline(of, text, first, (path.as_deref(), &language), cx);
+        let font = own_font(self.settings.at(path.as_deref(), FONT, &language));
+        let font = font.map(|list| fonts::find(list, cx));
+        self.tint_inline(of, text, first, (path.as_deref(), &language), font, cx);
     }
 
     /// Find the colors for a whole text with a suggestion in it.
@@ -85,20 +109,24 @@ impl Workbench {
         text: Rope,
         first: usize,
         (path, language): (Option<&Path>, &str),
+        font: Option<Font>,
         cx: &mut Context<Self>,
     ) {
         self.inline.tint = Default::default();
-        if self.settings.at(path, SETTING, language) == false {
+        let is_plain = self.settings.at(path, SETTING, language) == false;
+        if is_plain && font.is_none() {
             return;
         }
         let mut colors = Colors::default();
-        let rest = colors.parse(language, &text);
+        let rest = (!is_plain).then(|| colors.parse(language, &text)).flatten();
         let (of, colors) = (Some(of), RefCell::new(colors));
         self.inline.tint = Rc::new(Tint {
             of,
             text,
             first,
             colors,
+            is_plain,
+            font,
         });
         let Some(rest) = rest else {
             return;
@@ -129,5 +157,27 @@ impl Workbench {
             tint.colors.borrow_mut().set_spans(spans);
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_font_of_its_own_has_a_name() {
+        for same in [
+            json!("default"),
+            json!(" "),
+            json!(""),
+            json!(4),
+            Value::Null,
+        ] {
+            assert_eq!(own_font(&same), None);
+        }
+        assert_eq!(
+            own_font(&json!(" 'Fira Code', serif")),
+            Some("'Fira Code', serif")
+        );
     }
 }

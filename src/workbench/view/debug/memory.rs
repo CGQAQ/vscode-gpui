@@ -112,6 +112,7 @@ impl Workbench {
                     cx.processor(|app, range: Range<usize>, _, cx| app.memory_rows(range, cx)),
                 )
                 .track_scroll(&page.scroll)
+                .with_decoration(self.bars(&page.scroll))
                 .flex_1()
                 .min_h_0(),
             )

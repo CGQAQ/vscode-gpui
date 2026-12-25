@@ -28,6 +28,7 @@ const ONLINE: &[&str] = &[
 /// Settings that a folder can't have before it is trusted, in VS Code. Here
 /// that is true for all of them.
 const RESTRICTED: &[&str] = &[
+    "editor.inlineSuggest.fontFamily",
     "editor.unicodeHighlight.*",
     "http.*",
     "task.allowAutomaticTasks",

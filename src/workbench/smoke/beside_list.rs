@@ -1,5 +1,5 @@
 //! Grey text of an extension beside the list of suggestions, if a setting
-//! wants both.
+//! wants both, and the font of that text.
 use super::*;
 use gpui::AsyncApp;
 use gpui_kit::component::input::{EditorMode, InputModeKind as _};
@@ -191,5 +191,43 @@ pub(super) async fn exercise(
     both!();
     greys!("llo big world");
 
-    println!("Verified grey text of extensions beside the list of suggestions, and its keys.");
+    // Another font works with the colors of the language and without them.
+    let look = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, _| {
+            let tint = &app.inline.tint;
+            let font = tint.font().map(|font| font.family.clone());
+            (app.inline.is_tinted(), tint.is_plain(), font)
+        })
+    };
+    let other = cx.update(|cx| crate::workbench::fonts::find("Georgia", cx).family);
+    for (colors, font, expected) in [
+        (true, "default", (true, false, None)),
+        (false, "default", (false, false, None)),
+        (true, "Georgia", (true, false, Some(other.clone()))),
+        (false, "Georgia", (true, true, Some(other))),
+    ] {
+        view.update(cx, |app, cx| {
+            for (name, value) in [
+                (
+                    "editor.inlineSuggest.syntaxHighlightingEnabled",
+                    json!(colors),
+                ),
+                ("editor.inlineSuggest.fontFamily", json!(font)),
+            ] {
+                app.write_preference(false, name, value, cx).unwrap();
+            }
+            app.apply_settings(cx);
+        });
+        draw(cx, "");
+        pause(cx, 500).await;
+        write(cx, "he");
+        run(cx, "inline.trigger");
+        greys!("llo big world");
+        assert_eq!(look(cx), expected);
+        draw(cx, &format!("beside-list-{font}-{colors}"));
+    }
+
+    println!(
+        "Verified grey text of extensions beside the list of suggestions, its keys and its font."
+    );
 }

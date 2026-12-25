@@ -45,7 +45,7 @@ impl Workbench {
             .h(px(22.))
             .w_full()
             .gap(px(5.))
-            .pr(px(6.))
+            .pr(px(list_bars::ROOM))
             .pl(px(10. + self.indent_of(depth)))
             .child(div().ml(px(12.)).child(glyph))
             .child(

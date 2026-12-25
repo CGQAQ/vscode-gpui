@@ -109,6 +109,7 @@ impl Workbench {
             }),
         )
         .track_scroll(&self.open_editors.scroll)
+        .with_decoration(self.bars(&self.open_editors.scroll))
     }
 
     fn open_editor_row(

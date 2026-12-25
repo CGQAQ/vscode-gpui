@@ -55,11 +55,12 @@ test('extensions read what a click does in lists', async t => {
   writeFileSync(join(p.dir, 'test.cjs'), "const v = require('vscode'); exports.activate = " + (async () => {
     const settings = v.workspace.getConfiguration('workbench');
     const names = ['list.horizontalScrolling', 'tree.enableStickyScroll', 'tree.stickyScrollMaxItemCount',
-      'list.openMode', 'list.multiSelectModifier', 'tree.expandMode', 'tree.indent', 'tree.renderIndentGuides'];
+      'list.openMode', 'list.multiSelectModifier', 'tree.expandMode', 'tree.indent', 'tree.renderIndentGuides',
+      'list.scrollByPage'];
     await v.window.showInformationMessage(JSON.stringify(names.map(name => settings.inspect(name).defaultValue)));
   }).toString());
   const h = await launch(t, p, p.dir);
-  assert.deepEqual(await h.message(), [false, true, 7, 'singleClick', 'ctrlCmd', 'singleClick', 8, 'onHover']);
+  assert.deepEqual(await h.message(), [false, true, 7, 'singleClick', 'ctrlCmd', 'singleClick', 8, 'onHover', false]);
   await h.stop();
 });
 

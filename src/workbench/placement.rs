@@ -100,6 +100,30 @@ impl Placement {
         }
     }
 
+    /// A window in the lower right corner of another one. A larger one starts
+    /// where that one does.
+    pub(super) fn in_corner(w: &Window, [width, height]: [f32; 2], cx: &App) -> Self {
+        let near = Self::capture(w, cx);
+        let bounds = w.bounds();
+        #[cfg(windows)]
+        let bounds = {
+            let zoom = crate::webview::zoom(w) as f32;
+            Bounds::new(bounds.origin * zoom, bounds.size.map(|side| side * zoom))
+        };
+        Self {
+            frame: [
+                f32::from(bounds.left()) + (f32::from(bounds.size.width) - width).max(0.),
+                f32::from(bounds.top()) + (f32::from(bounds.size.height) - height).max(0.),
+                width,
+                height,
+            ],
+            focused: true,
+            mode: Mode::Windowed,
+            on_top: false,
+            ..near
+        }
+    }
+
     /// A window with this point of the screen `grip` away from its corner.
     pub(super) fn under(
         at: gpui::Point<gpui::Pixels>,

@@ -77,6 +77,7 @@ impl Workbench {
                 }),
             )
             .track_scroll(&ports.scroll)
+            .with_decoration(self.bars(&ports.scroll))
             .flex_1()
             .min_h_0(),
         )

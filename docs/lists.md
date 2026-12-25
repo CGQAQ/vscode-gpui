@@ -115,6 +115,10 @@ The settings apply to all trees, such as Explorer, Source Control, Testing, Test
 
 Rows that are too long end with an ellipsis. Turn on `workbench.list.horizontalScrolling` to scroll to the side instead. Large trees get slower with it.
 
+## Use the scroll bar
+
+The scroll bar of a list shows while the mouse is over the list, and for a moment after it has scrolled. Drag its slider, or click beside the slider to go to that place. Turn on `workbench.list.scrollByPage` to go only one page up or down with such a click. If rows can scroll to the side, there is a second bar at the bottom that works the same way.
+
 ## Choose what a click does
 
 | Setting | Values |

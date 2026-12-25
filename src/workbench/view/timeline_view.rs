@@ -136,6 +136,7 @@ impl Workbench {
             })
             .min_h_0()
             .track_scroll(&state.scroll)
+            .with_decoration(self.bars(&state.scroll))
             .into_any_element()
         });
         let searched = field.is_some() || count > 0;

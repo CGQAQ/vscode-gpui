@@ -533,7 +533,8 @@ impl Workbench {
                 } else {
                     colors.hover
                 };
-                let actions = actions.absolute().right_0().top_0().h_full().pr(px(6.));
+                let actions = actions.absolute().right_0().top_0().h_full();
+                let actions = actions.pr(px(list_bars::ROOM));
                 (None, Some(actions.bg(rgb(back))))
             }
         };
