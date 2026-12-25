@@ -87,6 +87,7 @@ impl DiffEditor {
             width: state.width.clone(),
             split: state.split.clone(),
             icons: Cell::new(state.icons.get()),
+            talks: Cell::new(state.talks.get()),
             steady: state.steady.clone(),
             decided: state.decided.clone(),
             kept: state.kept.clone(),

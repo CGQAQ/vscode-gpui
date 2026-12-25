@@ -200,7 +200,7 @@ impl Workbench {
         state.lenses.replace(lenses.clone());
         let right = diff.right.as_deref();
         let leads = right.is_some_and(Right::leads);
-        if let Some(next) = state.next_rows(Vec::new(), right, &style, cx) {
+        if let Some(next) = state.next_rows(Default::default(), right, &style, cx) {
             let next = Rc::new(next);
             let last = state.rows.replace(next.clone());
             let place = list.track.place();

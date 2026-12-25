@@ -94,14 +94,18 @@ export function createReviewComments({ ext, docs, menus, places: menuPlaces, sen
     return menus.reviewActions(thread.owner.id, thread.uri, thread, comment);
   }
 
+  // Those of a cell are always open, below what the cell has printed.
+  const inCell = thread => thread.uri.scheme === 'vscode-notebook-cell';
+  const isOpen = thread => thread.collapseState === 1 || inCell(thread);
+
   function row(thread) {
     const { owner, uri } = thread;
     // Nothing is loaded for a discussion that nobody can see.
-    const face = thread.collapseState === 1 && places.has(uri.toString()) ? pictureOf : () => {};
+    const face = inCell(thread) || isOpen(thread) && places.has(uri.toString()) ? pictureOf : () => {};
     return {
       ...key(thread), menu: listMenus.number(listKeys(thread)), revision: thread.revision, owner: owner.label, uri: uri.toString(), path: localPath(uri),
       range: tuple(thread.range), label: text(thread.label), resolved: thread.state === 1, unresolved: thread.state === 0, outdated: thread.applicability === 1,
-      expanded: thread.collapseState === 1, draft: thread.draft, canReply: thread.canReply !== false,
+      expanded: isOpen(thread), draft: thread.draft, canReply: thread.canReply !== false,
       face: face(thread.canReply?.iconPath),
       placeholder: text(owner.options?.placeHolder ?? owner.options?.prompt), ...actions(thread),
       comments: thread.comments.map(comment => {
@@ -255,7 +259,8 @@ export function createReviewComments({ ext, docs, menus, places: menuPlaces, sen
     const request = ++generation;
     const live = () => request === generation && get(owner.handle, handle) === thread &&
       (!comment || find(thread, comment.uniqueIdInThread));
-    const id = await editors.$tryShowTextDocument(uri, { preserveFocus });
+    // The comparison in front may show the text, on either side.
+    const id = docs.comparedEditor(uri) ?? await editors.$tryShowTextDocument(uri, { preserveFocus });
     if (!live() || !id) return;
     const doc = docs.editorDocument(id);
     const range = thread.range && doc && inside(new EditPositions(doc.text), tuple(thread.range));

@@ -1,7 +1,7 @@
 //! A comparison is a virtualized list, not a pair of text editor entities.
 //! Keep model indices independent of webview rows so a spacer can never
 //! become a Git action or contribute to the modified document's viewport.
-use super::{rows::Extra, *};
+use super::{reviews::Review, rows::Extra, *};
 use crate::host::insets::View;
 use gpui::{AnyElement, App, Bounds, point, size};
 
@@ -16,7 +16,7 @@ impl State {
     /// The rows for this frame, unless they are the same as in the last one.
     pub(super) fn next_rows(
         &self,
-        insets: Vec<(u64, usize, usize)>,
+        (insets, reviews): (Vec<(u64, usize, usize)>, Vec<Review>),
         right: Option<&Right>,
         style: &Style,
         cx: &App,
@@ -40,6 +40,7 @@ impl State {
                 .map(|(i, region)| (i, region.hidden()))
                 .collect(),
             insets,
+            reviews,
             lenses: self.lenses.borrow().lines(),
             top: self.find_rows.get(),
             ..Default::default()
@@ -67,14 +68,14 @@ impl State {
     /// Make the rows for this frame and keep the place in the text.
     fn update_rows(
         &self,
-        insets: Vec<(u64, usize, usize)>,
+        between: (Vec<(u64, usize, usize)>, Vec<Review>),
         right: Option<&Right>,
         style: &Style,
         cx: &App,
     ) -> Rc<Rows> {
         let goal = self.goal.take();
         self.glide.jumps.set(goal.is_some());
-        let next = self.next_rows(insets, right, style, cx);
+        let next = self.next_rows(between, right, style, cx);
         let mut current = self.rows.borrow_mut();
         let Some(next) = next else {
             return current.clone();
@@ -134,8 +135,10 @@ impl DiffEditor {
             .flat_map(|place| place.insets.comparison(place.tab, self.version))
             .collect::<Vec<_>>();
         insets.sort_unstable_by_key(|&(handle, line, _)| (line, handle));
+        let reviews = place.map(|place| self.reviews(place.workbench, style.tall, cx));
         let right = self.right.as_deref().filter(|_| place.is_some());
-        let rows = state.update_rows(insets, right, &style, cx);
+        let between = (insets, reviews.unwrap_or_default());
+        let rows = state.update_rows(between, right, &style, cx);
         let scroll = state.scroll.clone();
         let overlay = place.and_then(|place| {
             place

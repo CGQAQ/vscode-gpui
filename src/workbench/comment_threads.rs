@@ -173,7 +173,7 @@ impl Workbench {
     }
 
     fn comment_selection(&self, cx: &App) -> Option<Range> {
-        let editor = self.tabs.get(self.active)?.editor()?.read(cx);
+        let editor = self.review_editor()?.read(cx);
         let (a, b) = document::selections(editor).0;
         let (a, b) = (a.min(b), a.max(b));
         Some([a.line, a.character, b.line, b.character])
@@ -251,26 +251,26 @@ impl Workbench {
         if threads.is_empty() || !self.holds_reviews(editor, text) {
             return vec![];
         }
-        let state = editor.read(cx);
-        // Long discussions scroll inside their own widget.
-        let scrolls = self.settings.get("comments.maxHeight", "") != false;
-        let mut rows = Vec::new();
-        for thread in threads {
-            if thread.line() < state.text().lines_len() {
-                let reply = !thread.reply_actions.is_empty();
-                let editing = thread.comments.iter().any(|c| c.editing);
-                let guess = 74 * thread.comments.len() + 58 * usize::from(editing);
-                let known = self.comments.heights.get(&thread.key());
-                let mut notes = known.copied().unwrap_or(guess as f32);
-                if scrolls {
-                    notes = notes.min(LIMIT);
-                }
-                let px = (40 + 74 * usize::from(reply)) as f32 + notes;
-                rows.push((thread.line(), px, thread));
-            }
-        }
+        let count = editor.read(cx).text().lines_len();
+        let threads = threads.into_iter().filter(|t| t.line() < count);
+        let rows = threads.map(|t| (t.line(), self.review_height(t), t));
+        let mut rows: Vec<_> = rows.collect();
         rows.sort_by_key(|r| r.0);
         rows
+    }
+
+    /// How many pixels an open discussion takes.
+    pub(super) fn review_height(&self, thread: &Thread) -> f32 {
+        let reply = !thread.reply_actions.is_empty();
+        let editing = thread.comments.iter().any(|c| c.editing);
+        let guess = 74 * thread.comments.len() + 58 * usize::from(editing);
+        let known = self.comments.heights.get(&thread.key());
+        let mut notes = known.copied().unwrap_or(guess as f32);
+        // Long discussions scroll inside their own widget.
+        if self.settings.get("comments.maxHeight", "") != false {
+            notes = notes.min(LIMIT);
+        }
+        (40 + 74 * usize::from(reply)) as f32 + notes
     }
 
     pub(super) fn comment_blocks(
@@ -333,8 +333,11 @@ impl Workbench {
                 }
             }
         }
-        if reveal.is_some() {
+        if let Some(reveal) = &reveal {
             self.set_commenting(true);
+            if !reveal.preserve_focus {
+                self.enter_reviewed_side((reveal.controller, reveal.handle), window, cx);
+            }
         }
         let state = &mut self.comments;
         state
@@ -466,7 +469,7 @@ impl Workbench {
                     || !previous
                         .threads
                         .iter()
-                        .any(|t| self.current_thread(t) && !t.draft)
+                        .any(|t| self.has_in_front(t) && !t.draft)
             }
             "firstFile" | "firstFileUnresolved" => !self.comments.opened,
             _ => false,
@@ -474,7 +477,7 @@ impl Workbench {
         if started
             || open
                 && self.comments.data.threads.iter().any(|t| {
-                    self.current_thread(t)
+                    self.has_in_front(t)
                         && !t.comments.is_empty()
                         && (setting != "firstFileUnresolved" || !t.resolved)
                 })
@@ -548,7 +551,7 @@ impl Workbench {
             );
             return;
         }
-        let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) else {
+        let Some(editor) = self.review_editor() else {
             return;
         };
         let text = editor.read(cx).text();
@@ -784,7 +787,7 @@ impl Workbench {
         ) {
             let Some(t) = focused
                 .and_then(|key| self.comments.thread(key))
-                .filter(|t| t.expanded && self.current_thread(t))
+                .filter(|t| t.expanded && self.has_in_front(t))
             else {
                 return;
             };

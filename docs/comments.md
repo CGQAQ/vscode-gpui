@@ -25,6 +25,10 @@ Type in the filter to find text, authors or file names. `*` stands for any text,
 
 Every file that you see has its discussions, also when several editors are open beside each other. A **+** beside a line starts a new one there, and the icon beside a discussion opens or closes it. A file that is open in two editors shows a discussion in the one you used last. Its icon in the other editor brings it there.
 
+In a comparison, the original has discussions too while both texts are beside each other. In one column, only the changed text has them. A click in the list goes to the side with the discussion if the comparison is in front.
+
+A discussion about a cell of a notebook is below the output of the cell. It is always open.
+
 Comments have the picture of their author if the extension gives one. Reactions show their picture or name and how many people chose them. Hold the mouse over a reaction to see who. Click it to add yours or take it back. **Pick Reactions…** also shows those that nobody has chosen.
 
 ## Show and hide comments
@@ -52,7 +56,7 @@ The list has all comments even if editors hide them. Opening one from there show
 
 Set `comments.thread.experimental.style` to `floating`, and open discussions no longer push the lines apart. Each has a small window beside its line, with a line that leads to the code. Drag its title to move it, and its edges to resize it. The next windows get the same width. Two clicks on the title put it back.
 
-The windows scroll along with the text. In a narrow editor, discussions stay between the lines.
+The windows scroll along with the text. In a narrow editor and in a text of a comparison that you can't change, discussions stay between the lines.
 
 ## Text that you did not send
 

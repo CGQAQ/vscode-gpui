@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.705.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.706.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.706** · [Discussions](docs/comments.md) in both sides of a comparison and below cells of a notebook.
 - [x] **0.705** · Headers, rows and buttons of all [side bars](docs/window.md) without a mouse.
 - [x] **0.704** · Menus and buttons of [tests](docs/testing.md), searches, problems, Timeline and terminals as in VS Code.
 - [x] **0.703** · Interactive windows and REPLs in several editors, and hidden [snippets](docs/snippets.md).

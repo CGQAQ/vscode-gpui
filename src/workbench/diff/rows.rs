@@ -1,6 +1,6 @@
 //! Which source line, control or webview is in a row of the list. All rows are
 //! equally high, so a wrapped line and a webview take several of them.
-use super::{Layout, Model, lenses::LensLines, model::Side};
+use super::{Layout, Model, lenses::LensLines, line, model::Side, reviews::Review};
 use crate::workbench::fonts::Letters;
 use gpui::Pixels;
 use std::{collections::BTreeMap, ops::Range, rc::Rc, sync::Arc};
@@ -27,7 +27,7 @@ pub(super) enum Item {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Inset(u64),
-    /// Room that an editor needs below a line.
+    /// Room below a line, for an editor or for discussions.
     Space,
     Moved([Option<usize>; 2]),
     Lenses([Option<usize>; 2]),
@@ -60,6 +60,8 @@ pub(super) struct Extra {
     pub top: usize,
     /// Lines of the modified text with rows below them in its editor.
     pub spaces: Vec<(usize, usize)>,
+    /// Discussions below lines of texts without an editor, in their order.
+    pub reviews: Vec<Review>,
     /// Rows of the empty line at the end.
     pub tail: usize,
     /// How many rows the lines of the modified text take in its editor.
@@ -118,12 +120,21 @@ impl Rows {
                 gaps.push(gap(Kind::Inset(handle), row + 1, 0, height));
             }
         }
+        // What is below the same line on both sides is side by side.
+        let mut below = BTreeMap::<usize, [usize; 3]>::new();
         for &(line, height) in &extra.spaces {
-            if let Some(row) = model.modified_row(line, layout)
-                && !covers(row)
-            {
-                gaps.push(gap(Kind::Space, row + 1, 0, height));
+            if let Some(row) = model.modified_row(line, layout) {
+                below.entry(row).or_default()[2] += height;
             }
+        }
+        for review in &extra.reviews {
+            if let Some(row) = review.row(&model, layout) {
+                below.entry(row).or_default()[review.side.index()] += review.rows;
+            }
+        }
+        for (row, heights) in below.into_iter().filter(|(row, _)| !covers(*row)) {
+            let height = heights.into_iter().max().unwrap_or(0);
+            gaps.push(gap(Kind::Space, row + 1, 0, height));
         }
         if layout == Layout::Split {
             let mut labels = BTreeMap::<_, [Option<usize>; 2]>::new();
@@ -379,6 +390,25 @@ impl Rows {
             Kind::Hidden(region) => Some((region, gap.at..gap.at + gap.height)),
             _ => None,
         })
+    }
+
+    /// The discussions that are not among hidden lines, and their rows.
+    pub fn reviews(&self) -> Vec<(Review, Range<usize>)> {
+        let mut used = BTreeMap::<(usize, usize), usize>::new();
+        let reviews = self.extra.reviews.iter().filter_map(|review| {
+            let row = review.row(&self.model, self.layout)?;
+            let is_line = matches!(self.item(self.display(row)), Item::Line { row: shown, .. } if shown == row);
+            let used = used.entry((row, review.side.index())).or_default();
+            let start = self.below(row) + *used;
+            *used += review.rows;
+            is_line.then_some((*review, start..start + review.rows))
+        });
+        reviews.collect()
+    }
+
+    /// The line of a side in a row of the comparison.
+    pub fn line_in(&self, side: Side, row: usize) -> Option<usize> {
+        line::sides(self.layout, &self.model.row(row, self.layout))[side.index()]
     }
 
     pub fn insets(&self) -> impl Iterator<Item = (u64, Range<usize>)> {

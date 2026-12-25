@@ -106,6 +106,10 @@ impl Thread {
     pub fn line(&self) -> usize {
         self.range.map_or(0, |r| r[0])
     }
+    /// Whether it is about a cell of a notebook.
+    pub fn in_cell(&self) -> bool {
+        self.uri.starts_with("vscode-notebook-cell:")
+    }
 }
 
 #[derive(Debug, Deserialize)]

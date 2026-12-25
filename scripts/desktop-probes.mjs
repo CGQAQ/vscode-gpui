@@ -948,6 +948,8 @@ export const probes = [
     'Verified the fields of a snippet by command, channels by shortcut, commands that many people use, explanations of rows, keys of the console, discussions in windows and the log of a grammar.'],
   ['extensions', 'REVIEW_COMMENTS', 'smoke/review_comments.rs',
     'Verified review gutter, inline replies, editing, reactions, resolution, creation and disposal.'],
+  ['extensions', 'SIDE_COMMENTS', 'smoke/side_comments.rs',
+    'Verified discussions in both sides of comparisons and below a cell of a notebook.'],
   ['extensions', 'SPEECH', 'smoke.rs',
     'Verified native speech approvals, reading, reviewed dictation and keyword cancellation.'],
   ['extensions', 'STATUS', 'smoke.rs',

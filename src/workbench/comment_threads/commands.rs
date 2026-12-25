@@ -73,11 +73,15 @@ impl Workbench {
 
     /// The expanded threads about the lines that the editor shows.
     fn threads_in_view(&self, cx: &App) -> Vec<Key> {
-        let editor = self.tabs.get(self.active).and_then(Tab::editor);
+        let editor = self.review_editor();
         let Some(editor) = editor.filter(|editor| self.text_with_reviews(editor).is_some()) else {
             return vec![];
         };
-        let Some(lines) = editor.read(cx).visible_row_range() else {
+        let side = match &self.tabs[self.active] {
+            Tab::Diff(diff, _) => diff.lines_in_sight(editor),
+            _ => None,
+        };
+        let Some(lines) = side.or_else(|| editor.read(cx).visible_row_range()) else {
             return vec![];
         };
         (self.comments.data.threads.iter())
@@ -168,7 +172,9 @@ impl Workbench {
             let Some(key) = keys.pop_front() else {
                 return;
             };
-            let Some(thread) = self.comments.thread(key).filter(|t| t.expanded) else {
+            // Those of a cell are always open, as in Code OSS.
+            let thread = self.comments.thread(key);
+            let Some(thread) = thread.filter(|t| t.expanded && !t.in_cell()) else {
                 continue;
             };
             if asks && self.unsubmitted(key, cx) {

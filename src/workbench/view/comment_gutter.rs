@@ -1,14 +1,67 @@
 //! Review actions occupy their own lane immediately left of the editor.
 use super::*;
-use gpui::{AnyElement, AvailableSpace, canvas, point, size};
+use gpui::{AnyElement, App, AvailableSpace, EntityId, Pixels, WeakEntity, canvas, point, size};
 use std::{ops::RangeInclusive, sync::LazyLock};
 
-pub(super) const WIDTH: f32 = 18.;
+pub(in crate::workbench) const WIDTH: f32 = 18.;
+
+/// The buttons beside the lines of an editor.
+pub(in crate::workbench) struct Mark {
+    owner: WeakEntity<Workbench>,
+    pub editor: EntityId,
+    /// The discussions of its text are in another editor.
+    opens: bool,
+    comment: Vec<u8>,
+    add: Vec<u8>,
+}
+
+impl Mark {
+    /// The icon of a discussion, or the plus that begins one.
+    pub fn button(&self, line: usize, thread: bool, height: Pixels, cx: &App) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let (owner, target, opens) = (self.owner.clone(), self.editor, self.opens);
+        let (glyph, tint, tip) = if thread {
+            (&self.comment, colors.link, "Show Comments")
+        } else {
+            (&self.add, colors.button_text, "Add Comment")
+        };
+        row()
+            .id(line)
+            // A button on every line would be in the way of a reader.
+            .when(thread, |s| {
+                s.named(Role::Button, format!("{tip}, line {}", line + 1))
+            })
+            .absolute()
+            .left_0()
+            .h(height)
+            .justify_center()
+            .rounded(px(3.))
+            .cursor_pointer()
+            .group("comment-row")
+            .hover(move |s| s.bg(rgb(if thread { colors.hover } else { colors.button })))
+            .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
+            .child(
+                div()
+                    .when(!thread, |s| {
+                        s.invisible().group_hover("comment-row", |s| s.visible())
+                    })
+                    .child(icon(glyph, f32::from(height).min(16.), tint)),
+            )
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+                let _ = owner.update(cx, |app, cx| {
+                    app.open_gutter_review((target, opens), line, window, cx)
+                });
+            })
+    }
+}
 pub(in crate::workbench) type GutterRows = (Vec<RangeInclusive<usize>>, Vec<usize>);
 
 // Providers can overlap, and a single range can span millions of rows. Walk
 // only the visible buffer lines. An existing discussion wins over the plus.
-fn markers(
+pub(in crate::workbench) fn markers(
     visible: impl Iterator<Item = usize>,
     (mut ranges, mut threads): GutterRows,
 ) -> impl Iterator<Item = (usize, bool)> {
@@ -23,6 +76,21 @@ fn markers(
 }
 
 impl Workbench {
+    pub(in crate::workbench) fn comment_mark(
+        &self,
+        editor: &Entity<EditorState>,
+        cx: &Context<Self>,
+    ) -> Mark {
+        static COMMENT: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea6b}').unwrap());
+        Mark {
+            owner: cx.weak_entity(),
+            editor: editor.entity_id(),
+            opens: !self.has_reviews(editor),
+            comment: self.product_icons.get("comment", &COMMENT).to_owned(),
+            add: self.product_icons.get("add", icons::ADD).to_owned(),
+        }
+    }
+
     pub(super) fn comment_gutter(
         &self,
         state: &Entity<EditorState>,
@@ -32,13 +100,8 @@ impl Workbench {
         if rows.0.is_empty() && rows.1.is_empty() {
             return None;
         }
-        let opens = !self.has_reviews(state);
-        static COMMENT: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea6b}').unwrap());
-        let comment = self.product_icons.get("comment", &COMMENT).to_owned();
-        let add = self.product_icons.get("add", icons::ADD).to_owned();
-        let owner = cx.weak_entity();
+        let mark = self.comment_mark(state, cx);
         let state = state.clone();
-        let target = state.entity_id();
         Some(
             canvas(
                 move |_, window, cx| {
@@ -51,15 +114,13 @@ impl Workbench {
                     if height <= px(0.) || area.size.height <= px(0.) || area.size.width <= px(0.) {
                         return None;
                     }
-                    let colors = theme::palette(cx);
                     let width = px(WIDTH);
                     let mut lane = div()
-                        .id(("comment-gutter", target))
+                        .id(("comment-gutter", mark.editor))
                         .relative()
                         .w(width)
                         .h(area.size.height)
                         .overflow_hidden();
-                    let glyph_size = f32::from(height).min(16.);
                     for (line, thread) in markers(guide_layer::visible_rows(editor, visible), rows)
                     {
                         let Some(bounds) = editor.row_bounds(line) else {
@@ -69,48 +130,10 @@ impl Workbench {
                         if bounds.top() >= area.bottom() || bounds.top() + height <= area.top() {
                             continue;
                         }
-                        let owner = owner.clone();
-                        let (glyph, tint, tip) = if thread {
-                            (&comment, colors.link, "Show Comments")
-                        } else {
-                            (&add, colors.button_text, "Add Comment")
-                        };
                         lane = lane.child(
-                            row()
-                                .id(line)
-                                // A button on every line would be in the way of a reader.
-                                .when(thread, |s| {
-                                    s.named(Role::Button, format!("{tip}, line {}", line + 1))
-                                })
-                                .absolute()
-                                .left_0()
+                            mark.button(line, thread, height, cx)
                                 .top(bounds.top() - area.top())
-                                .w(width)
-                                .h(height)
-                                .justify_center()
-                                .rounded(px(3.))
-                                .cursor_pointer()
-                                .group("comment-row")
-                                .hover(move |s| {
-                                    s.bg(rgb(if thread { colors.hover } else { colors.button }))
-                                })
-                                .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
-                                .tooltip_show_delay(tip_delay::delay())
-                                .child(
-                                    div()
-                                        .when(!thread, |s| {
-                                            s.invisible()
-                                                .group_hover("comment-row", |s| s.visible())
-                                        })
-                                        .child(icon(glyph, glyph_size, tint)),
-                                )
-                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                    window.prevent_default();
-                                    cx.stop_propagation();
-                                    let _ = owner.update(cx, |app, cx| {
-                                        app.open_gutter_review((target, opens), line, window, cx)
-                                    });
-                                }),
+                                .w(width),
                         );
                     }
                     let mut layer = lane.into_any_element();

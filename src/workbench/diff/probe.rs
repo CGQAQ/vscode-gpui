@@ -1,6 +1,7 @@
 //! What a comparison shows, for the desktop workflows.
 use super::{rows::Item, *};
-use crate::workbench::EditorState;
+use crate::{host::review_comments::Key, workbench::EditorState};
+use gpui::{Bounds, Point, point};
 
 pub(in crate::workbench) struct Shown {
     pub split: bool,
@@ -56,6 +57,37 @@ impl DiffEditor {
         let mine = strips.iter().filter(|strip| strip.side == Side::New);
         let notes = mine.flat_map(|strip| strip.notes.iter().map(|(_, area)| (strip.line, *area)));
         notes.collect()
+    }
+
+    /// The discussions between the rows, with their sides and places.
+    pub fn review_areas(&self) -> Vec<(bool, Key, Bounds<Pixels>)> {
+        let state = &self.state;
+        let (top, tall) = (state.top(), px(state.tall()));
+        let all = state.rows.borrow().reviews().into_iter();
+        all.map(|(review, rows)| {
+            let area = state.area(review.side);
+            let at = |row: usize| area.top() + tall * (row as f32 - top);
+            let start = point(area.left(), at(rows.start));
+            let frame = Bounds::from_corners(start, point(area.right(), at(rows.end)));
+            (review.side == Side::New, review.key, frame)
+        })
+        .collect()
+    }
+
+    /// The middle of the icon for discussions beside a line. The sides are
+    /// beside each other.
+    pub fn review_button(&self, is_new: bool, line: usize) -> Option<Point<Pixels>> {
+        let state = &self.state;
+        let (model, layout) = (state.model(), state.layout());
+        let (side, row) = match is_new {
+            true => (Side::New, model.modified_row(line, layout)?),
+            false => (Side::Old, model.original_row(line, layout)?),
+        };
+        let row = state.rows.borrow().display(row) as f32 + 0.5 - state.top();
+        let area = state.area(side);
+        let (before, wide) = state.mark_lanes();
+        let x = area.left() + before + wide / 2.;
+        Some(point(x, area.top() + px(state.tall()) * row))
     }
 
     /// If the rows are the ones of this text in the modified side.

@@ -462,12 +462,22 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return docs.get(diff.uri.fsPath) ?? (diff.snapshot && diffDocuments.get(diff.uri.fsPath));
   }
 
-  /** The texts that tabs show in editors of their own, the active one first. */
+  const originalOf = view => `more:${view.id} old`;
+
+  /** The side with this text in the comparison in front. */
+  function comparedEditor(uri) {
+    const view = comparisonOf(activeEditor), address = uri.toString();
+    const has = doc => doc && (doc.uri ?? resourceOf(doc.path)).toString() === address;
+    return view && [activeEditor, originalOf(view)].find(id => visible.has(id) && has(editorDocument(id)));
+  }
+
+  /** The texts that tabs show, the active one first. A comparison has two. */
   function shownDocuments() {
     const active = activeDocument();
     const shown = new Set(active ? [active] : []);
+    const originals = new Set([...diffViews.values()].map(originalOf));
     for (const id of visible.keys()) {
-      const doc = id.startsWith('diff:') || more.has(id) ? undefined : editorDocument(id);
+      const doc = more.has(id) && !originals.has(id) ? undefined : editorDocument(id);
       if (doc && !isCell(doc.path)) shown.add(doc);
     }
     return [...shown];
@@ -1242,7 +1252,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     prepareCopy: transfers.prepareCopy, clearCopy: transfers.clearCopy,
     paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste, changeTransfer: transfers.changeTransfer,
     /** The commands of the editor itself treat the cells of notebooks alone. */
-    activeDocument, shownDocuments, speechTarget,
+    activeDocument, shownDocuments, comparedEditor, speechTarget,
     putCell: (book, cell) => { cells.put(book, cell); invalidateQueries(); },
     /** The cells of this notebook have changed, or others are on the screen. */
     async syncCells(book) {

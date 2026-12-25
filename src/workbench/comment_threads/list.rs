@@ -56,10 +56,7 @@ fn updated(thread: &Thread) -> Option<&str> {
 }
 
 pub(in crate::workbench) fn file_name(thread: &Thread) -> String {
-    thread.path.as_deref().map(name).unwrap_or_else(|| {
-        let end = thread.uri.rsplit('/').next();
-        end.unwrap_or(&thread.uri).to_owned()
-    })
+    name(thread.text())
 }
 
 /// Rows that Page Up and Page Down go over.
@@ -260,6 +257,19 @@ mod tests {
             filter: filter.into(),
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn versions_and_cells_are_named_after_their_file() {
+        let name = |uri| file_name(&thread(1, uri, 0, "", &[]));
+        assert_eq!(
+            name("git:/p/my%20sum.js?%7B%22ref%22%3A%22a%2Fb%22%7D"),
+            "my sum.js"
+        );
+        assert_eq!(
+            name("vscode-notebook-cell:/p/plan.ipynb#W0sZmlsZQ%3D%3D"),
+            "plan.ipynb"
+        );
     }
 
     #[test]

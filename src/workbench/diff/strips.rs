@@ -25,8 +25,9 @@ pub(super) struct Strip {
     pub notes: Vec<Noted>,
 }
 
-/// Where a text or a picture stands between the pieces.
-pub(super) type Noted = (usize, Bounds<Pixels>);
+/// A text or a picture between the pieces: the place of its letter, which an
+/// inlay hint doesn't have, and where it is in the window.
+pub(super) type Noted = (Option<usize>, Bounds<Pixels>);
 
 /// The place under the mouse, in bytes of its line.
 #[derive(Debug)]
@@ -76,7 +77,7 @@ impl Strip {
     fn note(&self, source: &Source, at: Point<Pixels>) -> Option<usize> {
         let mut notes = self.notes.iter();
         let (place, _) = notes.find(|(_, area)| area.contains(&at))?;
-        let place = self.part.start + place.saturating_sub(self.indent);
+        let place = self.part.start + place.as_ref()?.saturating_sub(self.indent);
         let letter = source.letter(self.line, self.lost.split(place));
         Some(letter.map_or(source.shown_len(self.line), |letter| letter.start))
     }
@@ -251,12 +252,21 @@ mod tests {
         };
         let at = |strip: &Strip, x: f32| strip.note(&source, point(px(x), px(5.)));
         // The tab is four columns wide, and the letter there is the bracket.
-        let whole = strip(0..11, 0, vec![(8, place(100.)), (11, place(200.))]);
+        let whole = strip(
+            0..11,
+            0,
+            vec![
+                (Some(8), place(100.)),
+                (Some(11), place(200.)),
+                (None, place(300.)),
+            ],
+        );
         assert_eq!(at(&whole, 110.), Some(5));
         assert_eq!(at(&whole, 210.), Some(8));
         assert_eq!(at(&whole, 150.), None);
+        assert_eq!(at(&whole, 310.), None);
         // The second row of a wrapped line has blanks before it.
-        let second = strip(8..11, 4, vec![(5, place(60.))]);
+        let second = strip(8..11, 4, vec![(Some(5), place(60.))]);
         assert_eq!(at(&second, 70.), Some(6));
     }
 

@@ -45,6 +45,15 @@ fn beside(ranges: &[Range], line: usize, back: bool) -> Option<Range> {
 }
 
 impl Workbench {
+    /// Select a part of the text that has the comments.
+    fn select_reviewed(&self, from: Pos, to: Pos, cx: &mut Context<Self>) {
+        let editor = self.review_editor();
+        match (&self.tabs[self.active], editor) {
+            (Tab::Diff(diff, _), Some(editor)) => diff.select_in(editor, (from, to), cx),
+            _ => self.set_selection(self.active, from, to, cx),
+        }
+    }
+
     pub(in crate::workbench) fn go_to_comment_range(
         &mut self,
         id: &str,
@@ -69,7 +78,7 @@ impl Workbench {
                 true => at(range[2], range[3]),
                 false => at(range[0], range[1]),
             };
-            self.set_selection(self.active, to, to, cx);
+            self.select_reviewed(to, to, cx);
             if self.reader_optimized() {
                 let (first, last) = (range[0] + 1, range[2] + 1);
                 let text = match first == last {
@@ -93,7 +102,7 @@ impl Workbench {
                 return;
             };
             let (from, to) = (at(range[0], range[1]), at(range[2], range[3]));
-            self.set_selection(self.active, from, to, cx);
+            self.select_reviewed(from, to, cx);
             self.focus_editor(w, cx);
             self.review_action(key, revision, None, Action::Collapse(true), w, cx);
             return;

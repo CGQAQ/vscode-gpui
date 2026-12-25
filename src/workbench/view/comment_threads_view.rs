@@ -31,7 +31,7 @@ fn thread_words(t: &Thread) -> String {
 }
 
 /// How high all comments of a discussion are, once they were drawn.
-pub(super) fn notes_height(scroll: &gpui::ScrollHandle, count: usize) -> Option<f32> {
+pub(in crate::workbench) fn notes_height(scroll: &gpui::ScrollHandle, count: usize) -> Option<f32> {
     let first = scroll.bounds_for_item(0)?;
     let last = scroll.bounds_for_item(count.saturating_sub(1))?;
     Some(f32::from(last.bottom() - first.top()))
@@ -192,7 +192,7 @@ impl Workbench {
     }
 
     /// The title of a window over the text also moves it.
-    pub(super) fn comment_widget(
+    pub(in crate::workbench) fn comment_widget(
         &self,
         t: &Thread,
         (editor, floats): (gpui::EntityId, bool),
@@ -235,7 +235,9 @@ impl Workbench {
                 ))
                 .child(target.button("Discard", Action::Discard, true, false, cx));
         }
-        header = header.child(target.button("Collapse", Action::Hide, true, false, cx));
+        if !t.in_cell() {
+            header = header.child(target.button("Collapse", Action::Hide, true, false, cx));
+        }
         let mut list = col()
             .id("comment-history")
             .named(Role::List, "Comments")

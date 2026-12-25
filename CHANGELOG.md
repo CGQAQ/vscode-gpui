@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.706.0
+
+**Both sides of a comparison have discussions.** They stand between the lines, and the lines of both sides stay beside each other. An icon beside a line opens and closes its discussion, and a **+** begins a new one. The right side has these icons, too, also where you can type.
+
+**A discussion about a cell of a notebook** is below the output of the cell. It is always open.
+
+- A click in the list of comments goes to the side with the discussion if the comparison is in front. Nothing else opens.
+- The list of comments names a cell by its notebook and number, and a version from Git by its file.
+
 ## 0.705.0
 
 **The side bars work without a mouse.** The header of a view that shares its side bar with others is a stop for **Tab**: Open Editors, Outline, Timeline, Graph, Test Coverage and all lists of Run and Debug. **Enter**, **Space**, **←** and **→** open and close the view, **↑** and **↓** go to the next header, and **Shift+F10** opens its menu.

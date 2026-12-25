@@ -209,8 +209,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let name = comment_threads::file_name(thread);
-        let path = thread.path.clone().unwrap_or_else(|| name.clone().into());
+        let name = self.text_name(thread.text());
+        let path =
+            { thread.path.clone() }.unwrap_or_else(|| comment_threads::file_name(thread).into());
         let folder = (thread.path.as_deref())
             .and_then(Path::parent)
             .map(|folder| self.workspace.project.label(folder));

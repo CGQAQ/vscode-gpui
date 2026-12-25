@@ -150,7 +150,7 @@ impl Workbench {
 
     fn comment_at_cursor(&self, cx: &App) -> bool {
         let Some(line) = (self.tabs.get(self.active))
-            .and_then(Tab::text)
+            .and_then(Tab::read_text)
             .map(|doc| doc.current_selection(cx).1.line)
         else {
             return false;

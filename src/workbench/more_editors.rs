@@ -546,8 +546,11 @@ impl Workbench {
     /// A file in a list has no documents until somebody needs them. Marks do.
     fn read_marked_sides(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let marked = self.more.told.iter().filter(|more| {
-            matches!(more.place, Place::Side { .. })
-                && self.decorations.marks(Path::new(&more.seen.id))
+            let Place::Side { version, is_new } = more.place else {
+                return false;
+            };
+            self.decorations.marks(Path::new(&more.seen.id))
+                || self.has_side_reviews(version, is_new)
         });
         let ids: Vec<_> = marked.map(|more| more.seen.id.clone()).collect();
         if ids.is_empty() {

@@ -59,10 +59,9 @@ impl State {
         let layout = self.layout();
         let gutter = if hide_line_numbers {
             px(0.)
-        } else if self.icons.get() {
-            model.gutter(options.size) + extras::ICONS
         } else {
-            model.gutter(options.size)
+            let (icons, talks) = self.mark_lanes();
+            model.gutter(options.size) + icons + talks
         };
         let mut style = Style {
             size: options.size,

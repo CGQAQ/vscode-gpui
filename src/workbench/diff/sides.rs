@@ -290,7 +290,9 @@ impl DiffEditor {
         let right = self.right.as_ref().map(|right| right.editor.entity_id());
         let has_tests = right.is_some_and(|editor| app.tests_beside(editor).is_some());
         let has_pictures = kinds.any(|kind| kind.look.gutter.is_some());
+        let has_reviews = self.has_review_marks(app, cx);
         self.state.icons.set(has_tests || has_pictures);
+        self.state.talks.set(has_reviews);
         Paint {
             state: self.state.clone(),
             marks,

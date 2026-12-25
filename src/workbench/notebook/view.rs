@@ -383,7 +383,8 @@ impl Notebook {
                             .filter(|bar| shows_text && bar.visible(visibility, ix, cell)),
                         |row, bar| row.child(bar.render(app, width, cx)),
                     )
-                    .children(output);
+                    .children(output)
+                    .children(app.cell_comments(&cell.doc, cx));
                 div()
                     .id(("cell", handle))
                     .group(group)

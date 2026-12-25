@@ -57,6 +57,29 @@ impl DiffEditor {
         self.state.text(side(is_new))
     }
 
+    /// The lines of a side in sight, if this is its editor.
+    pub(in crate::workbench) fn lines_in_sight(
+        &self,
+        editor: &Entity<EditorState>,
+    ) -> Option<Range<usize>> {
+        let side = self.editors().find(|side| side.editor == Some(editor))?;
+        let shown = side.shown?;
+        Some(shown.start.line..shown.end.line + 1)
+    }
+
+    /// Select a part of the side with this editor, and scroll there.
+    pub(in crate::workbench) fn select_in(
+        &self,
+        editor: &Entity<EditorState>,
+        (from, to): (Pos, Pos),
+        cx: &mut Context<Workbench>,
+    ) {
+        crate::workbench::multi_cursor::set(editor, (from, to), &[], cx);
+        let is_new = self.editor_of(true) == Some(editor);
+        self.reveal_in(is_new, from.min(to), from.max(to), 2);
+        cx.notify();
+    }
+
     /// Scroll to a part of a side as an extension wants it.
     pub(in crate::workbench) fn reveal_in(&self, is_new: bool, start: Pos, end: Pos, kind: u8) {
         let state = &self.state;

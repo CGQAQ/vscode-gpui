@@ -402,3 +402,56 @@ test('proposed menus use the thread resource, and reveal opens that file before 
   assert.deepEqual((await inspect()).calls, ['pin']);
   await h.stop();
 });
+
+test('both sides of a comparison have discussions, also those of a version from Git', async t => {
+  const { h, doc, uri, run, configure, next, find, act } = await setup(t);
+  const at = (line, character) => ({ line, character });
+  const original = uri.replace('file:', 'code-gpui-head:');
+  const tab = { id: 'review', kind: 'diff', title: 'Review', original, modified: uri, diffVersion: 7 };
+  h.send({ type: 'diffDocument', tabId: tab.id, original, modified: uri, version: 7, before: 'first\nolder\nlast\n', text: doc.text });
+  h.send({ type: 'tabs', active: 0, tabs: [tab], groups: [{ id: 1, active: 0, indices: [0] }] });
+  const left = { id: 'more:review old', uri: original, side: 'old', version: 7, selections: [[at(0, 0), at(0, 0)]], ranges: [{ start: at(0, 0), end: at(2, 0) }] };
+  // Files in lists and peeks have none.
+  const listed = { ...left, id: 'more:list old 0', uri: original + '.other', version: 8 };
+  h.send({ type: 'moreEditors', active: null, texts: [{ id: listed.id, version: 8, text: 'listed' }], editors: [left, listed] });
+  configure('wide', [[0, 0, 1, 3]]);
+  const seen = await next(s => [s, ...s.others].filter(place => place.controllers[0]?.ranges.length).length === 2);
+  assert.equal([seen, ...seen.others].filter(place => place.resource).length, 2);
+  const [{ resource }] = seen.others.filter(place => place.resource.startsWith('git:'));
+  assert.match(decodeURIComponent(resource), /"ref":"HEAD"/);
+
+  run('seed', resource);
+  const thread = await find(item => item.uri === resource && item.label === 'Check this line');
+  assert.ok(thread.expanded && !thread.path);
+  act(thread, 'reveal', { comment: thread.comments[0].id });
+  // The comparison stays, and nothing else opens.
+  const revealed = await next(s => s.reveal?.handle === thread.handle);
+  assert.equal(revealed.reveal.preserveFocus, false);
+  const select = await h.next('moreSelect');
+  assert.deepEqual([select.id, select.version, select.selections[0][0].line], [left.id, 7, 1]);
+  assert.equal((await h.next('moreReveal')).id, left.id);
+
+  configure('wide', [[0, 0, 1, 3]]);
+  await next(s => s.others.some(place => place.resource === resource && place.controllers[0]?.ranges.length));
+  h.send({ type: 'reviewComment', op: 'create', controller: thread.controller, uri: resource, range: [0, 0, 0, 5] });
+  const draft = await find(item => item.draft);
+  assert.deepEqual([draft.uri, draft.range], [resource, [0, 0, 0, 5]]);
+  // A text that nobody can see takes no discussion.
+  h.send({ type: 'moreEditors', active: null, texts: [], editors: [] });
+  const alone = await next(s => !s.others.some(place => place.resource === resource));
+  assert.deepEqual([alone, ...alone.others].map(place => place.resource).filter(Boolean), [uri]);
+  await h.stop();
+});
+
+test('discussions about a cell are always open', async t => {
+  const { run, configure, find, h } = await setup(t);
+  const uri = 'vscode-notebook-cell:/data/plan.ipynb#W0sZmlsZQ%3D%3D';
+  run('seed', uri);
+  const mine = item => item.uri === uri;
+  const open = await find(item => mine(item) && item.label === 'Check this line');
+  assert.ok(open.expanded && open.comments[0].reactions[0].picture);
+  run('hide');
+  configure('context', undefined);
+  assert.ok((await find(item => mine(item) && !item.comments[0].actions.length)).expanded);
+  await h.stop();
+});

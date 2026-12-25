@@ -669,11 +669,12 @@ impl Style {
         let letters = paint.map(|paint| paint.state.letters());
         // The mouse finds them by their places.
         let noted = Rc::new(RefCell::new(Vec::new()));
-        let chip = |at, content: &_| {
+        let chip = |at, content: &Content| {
             let Some(letters) = &letters else {
                 return div().into_any_element();
             };
             let noted = noted.clone();
+            let at = content.hint.is_none().then_some(at);
             let chip = extras::chip(content, letters, self.tall, cx);
             let chip = row().flex_shrink_0().child(chip);
             let chip = chip.on_children_prepainted(move |areas, _, _| {
