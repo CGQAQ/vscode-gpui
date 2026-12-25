@@ -1,0 +1,39 @@
+{
+  "name": "chosen-debuggers",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "activationEvents": [
+    "onDebug"
+  ],
+  "main": "./extension.cjs",
+  "contributes": {
+    "debuggers": [
+      {
+        "type": "shown",
+        "label": "Shown",
+        "initialConfigurations": []
+      },
+      {
+        "type": "other",
+        "label": "Other",
+        "hiddenWhen": "chosen.never",
+        "initialConfigurations": []
+      },
+      {
+        "type": "hidden",
+        "label": "Hidden",
+        "hiddenWhen": "!chosen.never",
+        "initialConfigurations": []
+      },
+      {
+        "type": "disabled",
+        "label": "Disabled",
+        "when": "chosen.never",
+        "initialConfigurations": []
+      }
+    ]
+  }
+}

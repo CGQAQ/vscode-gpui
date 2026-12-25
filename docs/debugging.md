@@ -204,6 +204,8 @@ The title is hidden while the debug toolbar is docked in the view and a program 
 
 Without a configuration, Run and Debug has the view **Run** at the top. Its button lists what your debuggers suggest and starts what you choose. Its links open a file or create a `launch.json` file. Extensions can add buttons of their own there. The view goes away as soon as there is a configuration.
 
+An extension can say when its debugger is of use. If it is of none now, these lists leave it out, and a configuration for it doesn't start but says so. Some debuggers only hide from the list for a new configuration. Those start as usual.
+
 **Debug: Open 'launch.json'** opens the file with your configurations at the one that ran last. If the folder has none, it writes one with the suggestions of a debugger. The gear in the title of Run and Debug does the same.
 
 **Debug: Add Configuration…** makes room for a new configuration at the top of the list in this file, and shows suggestions there.

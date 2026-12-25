@@ -198,7 +198,7 @@ test('inline suggestions and dropped files have the defaults of VS Code and comm
 test('names in the minimap, unusual line ends, wrapping and the hint in new files have the defaults of VS Code', async t => {
   const expected = {
     'editor.minimap.autohide': 'none', 'editor.minimap.showRegionSectionHeaders': true, 'editor.minimap.showMarkSectionHeaders': true,
-    'editor.minimap.markSectionHeaderRegex': '\\bMARK:\\s*(?<separator>\\-?)\\s*(?<label>.*)$',
+    'editor.minimap.markSectionHeaderRegex': '\\bMARK:\\s*(?<separator>-?)\\s*(?<label>.*)$',
     'editor.minimap.sectionHeaderFontSize': 9, 'editor.minimap.sectionHeaderLetterSpacing': 1,
     'editor.unusualLineTerminators': 'prompt', 'workbench.editor.empty.hint': 'text',
     'workbench.settings.editor': 'ui', 'workbench.settings.openDefaultSettings': false,

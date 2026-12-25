@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.736.0
+
+Debuggers only show where they are of use. If the extension says that a debugger doesn't fit this folder or this computer, the lists leave it out, and a configuration for it says so instead of starting. A debugger can also hide only from the list for a new configuration.
+
 ## 0.735.0
 
 A light bulb appears beside the language of a notebook cell when its text looks like another language. Click it to accept that language. It offers Markdown and what the kernel can run, and only after you have changed the cell.

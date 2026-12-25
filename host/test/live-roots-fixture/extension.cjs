@@ -41,7 +41,7 @@ exports.activate = context => {
     chained = true;
     message([rename(0, 'First'), rename(0, 'Second')]);
   });
-  register('invalid', () => w.updateWorkspaceFolders(0, 0, { uri: Uri.parse('remote:/project') }));
+  register('invalid', () => w.updateWorkspaceFolders(0, 0, { uri: Uri.parse('untitled:/project') }));
   register('write', async (index, value) => {
     await config(w.workspaceFolders[index].uri).update('value', value, ConfigurationTarget.WorkspaceFolder);
     message(values());

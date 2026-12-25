@@ -57,7 +57,7 @@ export function difference(before, after) {
 }
 
 /** `files` reads and writes, also on another computer. */
-export function launchFiles({ workspace, computer, files, contributions, providers, activate, api, request, docs, send, setting, menus, execute, written }) {
+export function launchFiles({ workspace, computer, files, contributions, isOn, providers, activate, api, request, docs, send, setting, menus, execute, written }) {
   async function choose(title, items) {
     const { ok, value } = await request({ type: 'pick', title, items: items.map((label, handle) => ({ label, handle })) });
     return ok ? value : undefined;
@@ -112,12 +112,14 @@ export function launchFiles({ workspace, computer, files, contributions, provide
     await activate('onDebug');
     await activate('onDebugInitialConfigurations');
     const language = docs.activeDocument()?.languageId;
-    const known = contributions.filter(item => typeof item?.type === 'string');
+    const known = contributions.filter(item => typeof item?.type === 'string' && isOn(item));
     const fitting = known.filter(item => language && item.languages?.includes(language));
     if (fitting.length === 1) return fitting[0];
     const helpful = known.filter(item => Array.isArray(item.initialConfigurations) ||
       [...providers.values()].some(provider => provider.initial && provider.type === item.type));
-    const items = (fitting.length ? fitting : helpful)
+    // Some are only for files that already name them, or for one language.
+    const isHidden = ({ hiddenWhen }) => typeof hiddenWhen === 'string' && !!hiddenWhen && menus.taskEnabled(hiddenWhen);
+    const items = (fitting.length ? fitting : helpful).filter(item => !isHidden(item))
       .map(item => ({ item, label: item.label || item.type })).sort((a, b) => a.label.localeCompare(b.label));
     const more = menus.choices('debug/createConfiguration');
     if (!items.length && !more.length) {

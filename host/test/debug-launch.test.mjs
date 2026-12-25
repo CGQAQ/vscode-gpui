@@ -328,3 +328,24 @@ test('a script has the folders that a person knows', () => {
   assert.deepEqual(there('d:\\work\\src\\a.js'), { parts: ['src', 'a.js'], rank: 999 });
   assert.deepEqual(there('c:\\lib\\a.js').parts, ['C:', 'lib', 'a.js']);
 });
+
+test('the list for a new file leaves out debuggers that hide or are off', async t => {
+  const { h, action } = await setup(t, undefined, { fixture: 'chosen-debuggers-fixture' });
+  action('configure');
+  const picker = await h.next('pick');
+  assert.deepEqual(picker.items.map(item => item.label), ['Other', 'Shown']);
+  h.send({ type: 'result', id: picker.requestId, ok: false });
+  await h.stop();
+});
+
+test('a hidden debugger runs, and one that is off says so', async t => {
+  const own = type => ({ name: type, type, request: 'launch' });
+  const { h, folder, action, isRunning, until } = await setup(t, { configurations: [own('hidden'), own('disabled')] }, { fixture: 'chosen-debuggers-fixture' });
+  action('start', { wanted: { name: 'disabled', folder } });
+  assert.match((await h.next('error')).text, /'disabled' is installed but not supported in this environment/);
+  action('start', { wanted: { name: 'hidden', folder } });
+  const { sessions: [session] } = await until('sessions', update => update.sessions.length);
+  assert.equal(session.name, 'hidden');
+  await isRunning();
+  await h.stop("Error: Configured debug type 'disabled' is installed but not supported in this environment.");
+});

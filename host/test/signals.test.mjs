@@ -12,13 +12,14 @@ const silent = ['lineHasInlineSuggestion', 'diffLineInserted', 'diffLineDeleted'
 
 test('signals and their options have the defaults of VS Code and native commands', async t => {
   const all = (names, value) => names.map(name => ['accessibility.signals.' + name, value]);
-  const delays = (name, sound) => ['accessibility.signalOptions.experimental.delays.' + name, { sound, announcement: 3000 }];
+  // VS Code only has defaults for the numbers in it, so the object is empty.
+  const delays = name => ['accessibility.signalOptions.experimental.delays.' + name, {}];
   const expected = Object.fromEntries([
     ...all(auto, { sound: 'auto', announcement: 'auto' }), ...all(silent, { sound: 'auto' }),
     ...all(['progress'], { sound: 'auto', announcement: 'off' }),
     ...all(['save', 'format'], { sound: 'never', announcement: 'never' }),
     ['accessibility.signalOptions.volume', 70], ['accessibility.signalOptions.debouncePositionChanges', false],
-    delays('general', 400), delays('errorAtPosition', 1000), delays('warningAtPosition', 1000),
+    delays('general'), delays('errorAtPosition'), delays('warningAtPosition'),
     ['editor.accessibilitySupport', 'auto'],
   ]);
   const p = project(t);

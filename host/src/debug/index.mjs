@@ -47,6 +47,8 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
   // The extension host names them a little later, and a program can start before.
   const types = new Set(contributions.filter(item => item.type && (item.label || item.program || item.runtime))
     .map(item => item.type));
+  /** A debugger can have a condition. */
+  const isOn = item => menus.taskEnabled(item.when);
   const factories = new Map();
   // $startDASession invokes the selected factory in the Node host, including
   // inline adapters. Asking for a descriptor here would invoke it twice.
@@ -60,7 +62,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     rowMenus.flush();
     send({ type: 'debug', update });
   };
-  const launchFile = launchFiles({ workspace, computer, files: texts, contributions, providers, activate, api, request, docs, send, setting, menus, execute,
+  const launchFile = launchFiles({ workspace, computer, files: texts, contributions, isOn, providers, activate, api, request, docs, send, setting, menus, execute,
     written: () => dispatch(showLaunch()) });
   const choices = launchChoices({ workspace, computer, read: texts.read, configuration, contributions, extensions, providers, activate, api, request,
     addConfiguration: folder => folder ? launchFile.add(folder.uri) : launchFile.addToWorkspace() });
@@ -71,7 +73,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     // The files are read again for each change. Only the last answer counts.
     if (number === shown) publish({ kind: 'launch', launch });
   }
-  const pick = launchPicker({ workspace, computer, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions,
+  const pick = launchPicker({ workspace, computer, contributions, types, isOn, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions,
     choices, chosen: showLaunch });
   const modes = breakpointModes(publish);
   const scripts = loadedScripts(sessions, publish);

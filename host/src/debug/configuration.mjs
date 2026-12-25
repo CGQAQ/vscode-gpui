@@ -110,7 +110,7 @@ function problemOf({ type, request }, types) {
   if (!types.has(type)) return `Configured debug type '${type}' is not supported.`;
 }
 
-export function launchPicker({ workspace, computer, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen }) {
+export function launchPicker({ workspace, computer, contributions, types, isOn, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen }) {
   const { scopeLabel, options: optionsOf } = choices;
   return async ({ file: key, requested, folderUri, noDebug, startedByUser, wanted, fills, written, browses, query }, token) => {
     // Its extension host says which system it has.
@@ -265,6 +265,8 @@ export function launchPicker({ workspace, computer, contributions, types, adapte
       type = config.type;
       const problem = problemOf({ type, request: asks }, types);
       if (problem) throw new Error(problem);
+      const known = contributions.find(item => item.type === type);
+      if (known && !isOn(known)) throw new Error(`Configured debug type '${type}' is installed but not supported in this environment.`);
       if (config.debugServer) {
         throw new Error('debugServer is unavailable in this workbench.');
       }
