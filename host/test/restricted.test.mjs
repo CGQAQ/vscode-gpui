@@ -83,9 +83,11 @@ test('every service is open or closed on purpose, and a new one is closed', asyn
     const far = createGate(readMode(JSON.stringify({ support: {}, inside: [], remote: 'test+box', granted })), { send: () => {} });
     for (const kind of ['service', 'there']) {
       assert.equal(far[kind]('MainThreadTerminalService', service) === service, granted);
-      assert.notEqual(far[kind]('MainThreadTask', service), service);
+      assert.equal(far[kind]('MainThreadTask', service) === service, granted);
+      assert.notEqual(far[kind]('MainThreadDebugService', service), service);
     }
-    assert.deepEqual([far.drops('terminal'), far.drops('task'), far.closes('terminals'), far.closes('tasks')], [!granted, true, !granted, true]);
+    assert.deepEqual([far.drops('terminal'), far.drops('task'), far.drops('debug')], [!granted, !granted, true]);
+    assert.deepEqual([far.closes('terminals'), far.closes('tasks'), far.closes('debug')], [!granted, !granted, true]);
   }
   const open = createGate(readMode(undefined), {});
   assert.equal(open.service('MainThreadTask', service), service);

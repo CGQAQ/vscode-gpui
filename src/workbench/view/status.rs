@@ -324,6 +324,18 @@ impl Workbench {
         }
         status = self.scm_status_bar(status, &items, cx);
         status = self.problem_status(status, &items, cx);
+        if let Some((count, tip)) = self.ports_note() {
+            let item = row()
+                .gap(px(4.))
+                .child(glyph("radio-tower", icons::drawn('\u{eb34}'), 14.))
+                .child(count);
+            let item = items.add("ports-status", item, command(LIST_PORTS), cx);
+            status = status.child(
+                item.says(tip.clone())
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay()),
+            );
+        }
         status = self.profile_status(status, &items, cx);
         if self.debug_status_item() {
             let launch = self.debug.last_launch.clone().unwrap_or_default();

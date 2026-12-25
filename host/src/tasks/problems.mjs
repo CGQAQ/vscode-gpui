@@ -2,8 +2,6 @@
 // what fits and when old problems go. Here, their expressions get a limit of
 // time, and a file that is only named in part is found in the workspace.
 import { createHash } from 'node:crypto';
-import { stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { Script } from 'node:vm';
 import { Emitter, Event } from 'vs/base/common/event.js';
@@ -12,6 +10,7 @@ import { isUUID } from 'vs/base/common/uuid.js';
 import { MarkerSeverity } from 'vs/platform/markers/common/markers.js';
 import { FileLocationKind } from 'vs/workbench/contrib/tasks/common/problemMatcher.js';
 import { StartStopProblemCollector, WatchingProblemCollector } from 'vs/workbench/contrib/tasks/common/problemCollectors.js';
+import { fileUri, keyOf } from '../texts.mjs';
 import { firstFolder, namedFolder } from '../workspace.mjs';
 import { taskFolder } from './configuration.mjs';
 import { allMatchers, namedMatcher, note, registerMatchers, taskIssues, taskMatchers } from './matchers.mjs';
@@ -78,13 +77,14 @@ function toMarker(marker) {
     endColumn: endColumn > 0 ? endColumn : startColumn };
 }
 
-const files = {
-  stat: async uri => ({ isFile: (await stat(uri.fsPath)).isFile() }),
-  // Search is done here, with one index for all problems.
-  getProvider() {},
-};
-
-export function createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn }) {
+export function createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn, computer, files: all }) {
+  const files = {
+    stat: async uri => ({ isFile: await all.isFile(uri) }),
+    // Search is done here, with one index for all problems.
+    getProvider() {},
+  };
+  const uriProvider = computer.far ? path => computer.uri(path) : undefined;
+  const resolve = (...parts) => computer.paths.resolve(...parts);
   const reportStatus = extensions.some(e => e.enabledApiProposals?.includes('taskProblemMatcherStatus'));
   const closed = new Emitter();
   registerMatchers(extensions, warn);
@@ -92,14 +92,14 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
   /** Where the names in the output begin. */
   function locate(matcher, root, cwd, fill) {
     const substitute = value => fill(value.replaceAll('${cwd}', () => cwd)
-      .replace(/\$\{(?:workspaceFolder|workspaceRoot)(?::([^}]+))?}/g, (_, name) => name ? namedFolder(workspace, name) : root));
+      .replace(/\$\{(?:workspaceFolder|workspaceRoot)(?::([^}]+))?}/g, (_, name) => name ? namedFolder(workspace, name, computer.path) : root));
     const { filePrefix, fileLocation } = matcher;
-    if (fileLocation !== FileLocationKind.Search) return { ...matcher, filePrefix: filePrefix && resolve(root, substitute(filePrefix)) };
-    return { ...matcher, search: problemSearch(filePrefix, root, workspace, substitute, warn), root };
+    if (fileLocation !== FileLocationKind.Search) return { ...matcher, uriProvider, filePrefix: filePrefix && resolve(root, substitute(filePrefix)) };
+    return { ...matcher, uriProvider, search: problemSearch(filePrefix, root, workspace, substitute, warn, computer, all), root };
   }
 
   function make(task, cwd, fill = value => value) {
-    const root = (taskFolder(task, workspace)?.uri ?? firstFolder(workspace)).fsPath;
+    const root = computer.path(taskFolder(task, workspace)?.uri ?? firstFolder(workspace));
     const matchers = [];
     for (const [index, item] of (task[taskMatchers] ?? task.problemMatchers ?? []).entries()) {
       try {
@@ -146,7 +146,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     const record = collector.recordMarker;
     collector.recordMarker = (...args) => { if (collector.numberOfMatches <= MOST) record.apply(collector, args); };
     if (isBackground) texts.earlier = () => collector.lines;
-    collector.openModels = new Proxy({}, { get: (_, uri) => isOpen(URI.parse(uri).fsPath) });
+    collector.openModels = new Proxy({}, { get: (_, uri) => isOpen(keyOf(URI.parse(uri))) });
     let disabled = false, rounds = 0, settle;
     const errors = () => collector.maxMarkerSeverity >= MarkerSeverity.Error;
     const seen = () => ({ found: collector.numberOfMatches, worst: collector.maxMarkerSeverity ?? 0 });
@@ -157,7 +157,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     for (const matcher of Object.values(collector.matchers).flat()) {
       const { search, root } = matcher.matcher;
       if (!search) continue;
-      matcher.getResource = async file => URI.file(await search.find(file, searches, () => disabled || cancelled()) ?? resolve(root, file));
+      matcher.getResource = async file => computer.uri(await search.find(file, searches, () => disabled || cancelled()) ?? resolve(root, file));
     }
     collector.onDidStateChange(({ kind }) => {
       const wasIdle = !rounds;
@@ -268,6 +268,6 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
   };
   make.named = allMatchers;
   /** A task can have more to say about a file once it is closed. */
-  make.closed = path => closed.fire({ uri: URI.file(path) });
+  make.closed = path => closed.fire({ uri: fileUri(path) });
   return make;
 }

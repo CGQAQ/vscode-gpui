@@ -106,7 +106,7 @@ impl Workbench {
             order.only_own();
         }
         start.message = config.message.clone();
-        start.again = false;
+        (start.again, start.task) = (false, config.task);
         let terminal = Terminal::open_there(&start, past, w, cx);
         terminal.read(cx).enable_data_events(config.data_events);
         Ok(terminal)

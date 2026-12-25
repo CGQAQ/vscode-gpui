@@ -29,7 +29,7 @@ exports.activate = context => {
   run('both', async () => say(await commands.executeCommand((name === 'test.far' ? 'test.near' : 'test.far') + '.answer', { from: root })));
   run('answer', ({ from }) => name + ' has heard ' + from.scheme);
   run('move', () => workspace.fs.rename(Uri.joinPath(root, 'side.txt'), Uri.joinPath(root, 'moved.txt')));
-  run('task', () => vscode.tasks.executeTask(new vscode.Task({ type: 'x' }, vscode.TaskScope.Workspace, 'x', 'x', new vscode.ShellExecution('x'))).then(() => {}, error => say(error.message)));
+  run('debug', () => vscode.debug.startDebugging(undefined, { type: 'x', name: 'x', request: 'launch' }).then(say, error => say(error.message)));
   const seen = () => { const box = workspace.getConfiguration('box'); return [box.get('one'), box.get('two'), box.get('machine')]; };
   run('settings', () => say(seen()));
   run('page', () => {
@@ -65,7 +65,7 @@ test('extensions of both sides work together', async t => {
   });
   const install = (dir, name, more) => {
     mkdirSync(dir, { recursive: true });
-    const commands = ['where', 'read', 'open', 'both', 'answer', 'move', 'task', 'models', 'settings', 'write', 'kinds', 'page', 'terminal', 'wrong'].map(id => ({ command: `test.${name}.${id}`, title: id }));
+    const commands = ['where', 'read', 'open', 'both', 'answer', 'move', 'debug', 'models', 'settings', 'write', 'kinds', 'page', 'terminal', 'wrong'].map(id => ({ command: `test.${name}.${id}`, title: id }));
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ publisher: 'test', name, version: '1.0.0', engines: { vscode: '^1.90.0' }, main: './main.js',
       activationEvents: ['onLanguage:plaintext'], contributes: { commands, ...name === 'far' && { configuration: { properties: {
         'box.one': { type: 'string', default: 'usual' }, 'box.two': { type: 'string', default: 'usual' }, 'box.machine': { type: 'string', default: 'usual', scope: 'machine' } } } } }, ...more }));
@@ -89,6 +89,8 @@ test('extensions of both sides work together', async t => {
   const h = await launch(t, p, fixture, near, copy);
   assert.deepEqual(h.ready.extensions.map(({ id, far }) => [id, far]), [['local.remote', undefined], ['test.near', undefined], ['test.far', { builtin: false }]]);
   const ask = id => { h.command(id); return h.message(); };
+  // Nobody is there yet, and a command of this side doesn't need anybody.
+  assert.deepEqual(await ask('test.near.where'), ['here', 'test', 1, 'file', 'vscode-remote']);
   // Whoever is early waits for the connection. This host has just started again,
   // and nobody has asked it where the server is.
   h.command('test.far.where');
@@ -121,9 +123,9 @@ test('extensions of both sides work together', async t => {
 
   // Nothing of these may start on the wrong side.
   for (const side of ['near', 'far']) {
-    h.command(`test.${side}.task`);
-    assert.match((await h.told()).text, /can't run tasks in a folder of another computer yet/);
-    assert.match(await h.message(), /can't run tasks/);
+    h.command(`test.${side}.debug`);
+    assert.match((await h.told()).text, /can't start debugging in a folder of another computer yet/);
+    assert.equal(await h.message(), false);
   }
   assert.deepEqual(await ask('test.far.models'), [[], 0]);
 

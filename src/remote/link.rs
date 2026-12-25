@@ -74,6 +74,11 @@ pub enum Event {
     Changed(Vec<(Change, String)>),
     /// Why nobody can tell what changes.
     Unwatched(String),
+    /// A program in a terminal has printed where a browser can reach it.
+    Printed {
+        host: String,
+        port: u16,
+    },
     Log(String),
 }
 
@@ -136,6 +141,10 @@ enum Line {
     },
     Unwatched {
         text: String,
+    },
+    Printed {
+        host: String,
+        port: u16,
     },
     Log {
         text: String,
@@ -424,6 +433,7 @@ fn read(
             Line::Log { text } => Event::Log(text),
             Line::Changed { changes } => Event::Changed(changes),
             Line::Unwatched { text } => Event::Unwatched(text),
+            Line::Printed { host, port } => Event::Printed { host, port },
             Line::Terminal {
                 terminal,
                 bytes,

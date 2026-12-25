@@ -75,8 +75,9 @@ function startHost(number, place, { log, answer, ended }) {
  * All extension hosts. `ext` calls extensions, wherever they run, and `set`
  * gives them a service of the workbench. With a single host both go straight to it.
  * `far` has what the host on another computer needs, and `far.limit` the services for it.
+ * `events` has what activates each extension.
  */
-export function createHosts({ rpc, places, log, answer = () => {}, ended = () => {}, far }) {
+export function createHosts({ rpc, places, events, log, answer = () => {}, ended = () => {}, far }) {
   const names = Object.keys(ExtHostContext);
   if (places.length === 1) {
     return {
@@ -85,7 +86,7 @@ export function createHosts({ rpc, places, log, answer = () => {}, ended = () =>
       start() {}, connect() {}, tell() {}, stop: async () => {}, place: () => undefined,
     };
   }
-  const owners = createOwners(), filter = createFilter();
+  const owners = createOwners(), filter = createFilter(places.findIndex(({ there }) => there));
   const others = places.slice(1).map((place, i) => {
     const name = hostName(place), left = why => {
       owners.leave(i + 1);
@@ -99,6 +100,11 @@ export function createHosts({ rpc, places, log, answer = () => {}, ended = () =>
   for (const [host, { extensions }] of places.entries()) {
     for (const extension of extensions) owners.set('extension', extension.identifier.value.toLowerCase(), host);
   }
+
+  // As in VS Code, a host whose extensions don't wait for an event hears nothing of it.
+  // So a command here also runs while another computer is out of reach.
+  const wanted = places.map(({ extensions }) => new Set(extensions.flatMap(({ identifier }) => events[identifier.value.toLowerCase()] ?? [])));
+  const wants = (host, method, [event]) => method !== '$activateByEvent' || wanted[host].has(event);
 
   const call = (host, name, method, args) => hosts[host]?.alive()
     ? hosts[host].rpc.getProxy(ExtHostContext[name])[method](...args) : Promise.reject(new CancellationError());
@@ -123,7 +129,7 @@ export function createHosts({ rpc, places, log, answer = () => {}, ended = () =>
 
   // A command may belong to an extension that is still about to start.
   let ready;
-  const started = () => ready ??= Promise.all(others.map(host =>
+  const started = () => ready ??= Promise.all(others.filter(({ place }) => place.extensions.length).map(host =>
     quiet(host.wait(host.rpc.getProxy(ExtHostContext.ExtHostExtensionService).$activateByEvent('*', 0)))));
 
   function send(name, method, args) {
@@ -136,7 +142,7 @@ export function createHosts({ rpc, places, log, answer = () => {}, ended = () =>
     if (parts) return split(name, method, args, parts);
     if (groups) return Promise.all([...groups].map(([host, list]) => call(host, name, method, [list, ...args.slice(1)]))).then(join);
     if (!every) return call(host, name, method, args);
-    const one = i => i && !hosts[i].alive() ? Promise.resolve() : call(i, name, method, args);
+    const one = i => i && !(hosts[i].alive() && wants(i, method, args)) ? Promise.resolve() : call(i, name, method, args);
     if (inTurn) return askInTurn(one).then(join);
     const [first, ...rest] = hosts.map((_, i) => one(i));
     const waiting = rest.map((promise, i) => {

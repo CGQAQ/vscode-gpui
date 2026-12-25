@@ -62,13 +62,14 @@ const registers = {
     $registerCompletionProvider: adds('terminalWords'), $unregisterCompletionProvider: drops('terminalWords'),
     $registerQuickFixProvider: adds('terminalFix'), $unregisterQuickFixProvider: drops('terminalFix'),
   },
+  MainThreadTask: { $registerTaskSystem: adds('taskSystem') },
   MainThreadMcp: { $upsertMcpCollection: adds('mcp', ({ id }) => id), $deleteMcpCollection: drops('mcp') },
   MainThreadDebugService: {
     $registerDebugTypes(owners, host, [types]) { for (const type of types) owners.set('debugType', type, host); },
     $registerDebugVisualizer: adds('visualizer'), $registerDebugVisualizerTree: adds('visualizerTree'),
   },
   MainThreadQuickOpen: { $show: adds('list', () => 'open'), $input: adds('input', () => 'open') },
-  MainThreadTunnelService: { $setTunnelProvider: adds('tunnels', () => 'all') },
+  MainThreadTunnelService: { $setTunnelProvider: adds('tunnels', () => 'all'), $setRemoteTunnelService: adds('portFinder', () => 'all') },
 };
 
 /** Notes what a call of a host registers or gives up. */
@@ -86,14 +87,14 @@ const stops = {
   $stopLinkProvider: '$startLinkProvider', $stopHearingShells: '$startHearingShells', $unsubscribeFromDiffs: '$subscribeToDiffs',
 };
 
-/** Whether the workbench must hear a call. One host may not turn off what another still needs. */
-export function createFilter() {
+/** Whether the workbench must hear a call. One host may not turn off what another still needs. `far` runs on another computer and speaks for its system. */
+export function createFilter(far) {
   const wanted = new Map(Object.values(stops).map(start => [start, new Set()])), types = new Map();
   return {
     allows(host, service, method) {
       // A host that has seen a debug session would get only its ID from then on, and so would the others.
       if (method === '$sessionCached') return false;
-      if (host && ofFirst[service]?.includes(method)) return false;
+      if (host && ofFirst[service]?.includes(method) && !(host === far && ['MainThreadTask', 'MainThreadTunnelService'].includes(service))) return false;
       wanted.get(method)?.add(host);
       const needed = wanted.get(stops[method]);
       return !needed || (needed.delete(host), !needed.size);
@@ -202,9 +203,9 @@ const targets = {
     $cancelSpeechToTextSession: at('voice'), $cancelTextToSpeechSession: at('voice'), $cancelKeywordRecognitionSession: at('voice'),
   },
   // Only one host has the terminal of the task, but it may fail to open it.
-  ExtHostTask: { $onDidStartTask: { ...joined(nothing), strict: true } },
+  ExtHostTask: { $onDidStartTask: { ...joined(nothing), strict: true }, $resolveVariables: at('taskSystem', ({ scheme }) => scheme) },
   ExtHostTunnelService: {
-    $forwardPort: at('tunnels', () => 'all'), $closeTunnel: every,
+    $forwardPort: at('tunnels', () => 'all'), $registerCandidateFinder: at('portFinder', () => 'all'), $closeTunnel: every,
     $providePortAttributes: (_, [handles]) => ({ groups: Map.groupBy(handles, hostOf), join: lists }),
   },
   ExtHostDataChannels: { $createLinkPresentationWatcher: (_, [, provider]) => ({ host: hostOf(provider) }), $disposeLinkPresentationWatcher: every },

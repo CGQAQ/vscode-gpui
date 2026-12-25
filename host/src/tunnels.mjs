@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { address, endpoint, parseEndpoint, listen } from './loopback.mjs';
-import { endLease, isLive, startLease } from './tunnel-handles.mjs';
 import { createPortAttributes } from './port-attributes.mjs';
+import { createTunnelCommands } from './tunnel-commands.mjs';
+import { endLease, startLease } from './tunnel-handles.mjs';
 
 const privateOnly = options => (options.public === undefined || options.public === false)
   && (options.privacy === undefined || ['private', 'constantPrivate'].includes(options.privacy));
-const view = '~remote.forwardedPorts.focus';
 const webProtocol = value => value === 'http' || value === 'https';
 const label = value => typeof value === 'string' ? value.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').trim().slice(0, 100) : '';
 const notices = {
@@ -16,12 +16,6 @@ const notices = {
   openBrowserOnce: 'Opening a browser was suggested. No browser will open automatically.',
   openPreview: 'Opening a preview was suggested. No preview will open automatically.',
 };
-
-// What VS Code takes for a row of the Ports view, and what extensions get for a port.
-function targetOf(value) {
-  if (value?.tunnelType && value.remoteHost && value.source) return endpoint(value.remoteHost, value.remotePort);
-  if (value?.tunnelRemoteHost && value.tunnelRemotePort) return endpoint(value.tunnelRemoteHost, value.tunnelRemotePort);
-}
 
 async function bounded(work, milliseconds) {
   let timer;
@@ -38,7 +32,7 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
   const owners = new Map(extensions.map(e => [e.identifier.value, e.enabledApiProposals ?? []]));
   const allowed = (id, proposal) => owners.get(id)?.includes(proposal) && /^[\w.-]+$/.test(id);
   const sessions = new Map();
-  let provider, menu, rows, stopped = false;
+  let provider, rows, stopped = false;
   const active = () => [...sessions.values()].filter(item => item.dto);
   const current = item => sessions.get(item.key) === item;
   const notify = (text, level = 'info') => { if (!stopped) send({ type: 'message', level, text }); };
@@ -101,7 +95,10 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
     if (sessions.has(key) || active().some(item => item.dto.localAddress === key)) {
       throw new Error('This port is already forwarded or under review.');
     }
-    const item = { key, remote, requester, source: newSource(parent), lease: randomUUID() };
+    const item = {
+      key, remote, requester, source: newSource(parent), lease: randomUUID(),
+      get detail() { return (requester ?? 'Manual') + ' · ' + (item.provider?.owner ?? 'Local forwarding'); },
+    };
     sessions.set(key, item);
     try {
       const info = await attributes.describe(remote);
@@ -176,80 +173,6 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
     },
   };
 
-  async function pick(source, title, placeholder, items) {
-    const reply = await request({ type: 'pick', title, placeholder, items,
-      options: { matchDescription: true, matchDetail: true } }, source.token);
-    if (source.token.isCancellationRequested || !reply.ok) return;
-    return items ? Number.isInteger(reply.value) ? reply.value : undefined : reply.value;
-  }
-
-  async function forward(source) {
-    const title = 'Forward a Port';
-    // The view opens behind the question.
-    void show();
-    let candidates = [];
-    try {
-      candidates = (await bounded(attributes.suggestions(), 3000)).filter(p => !sessions.has(address(p)));
-    } catch { log('Port suggestions unavailable. Enter a port manually.'); }
-    let remoteAddress;
-    if (candidates.length) {
-      const choice = await pick(source, title, 'Choose a candidate to review', [
-        { handle: 0, label: 'Enter a port...' },
-        ...candidates.map((p, i) => ({ handle: i + 1, label: address(p) })),
-      ]);
-      if (choice === undefined) return;
-      remoteAddress = candidates[choice - 1];
-    }
-    if (!remoteAddress) {
-      const value = await pick(source, title, 'Enter a port or loopback address such as 127.0.0.1:3000');
-      if (value === undefined) return;
-      remoteAddress = parseEndpoint(typeof value === 'string' ? value.trim() : '', true);
-      if (!remoteAddress) return notify('Enter a loopback port from 1 to 65535.', 'warn');
-    }
-    if (!source.token.isCancellationRequested) await open({ remoteAddress }, undefined, source.token);
-  }
-
-  // The window shows an input in a row of the Ports view.
-  async function edit(source, kind, item, value) {
-    const reply = await request({ type: 'portInput', kind, key: item?.key, value }, source.token);
-    if (!source.token.isCancellationRequested && reply.ok && typeof reply.value === 'string') return reply.value.trim();
-  }
-
-  async function forwardInline(source) {
-    const remoteAddress = parseEndpoint(await edit(source, 'new', undefined, ''), true);
-    if (remoteAddress) await open({ remoteAddress }, undefined, source.token);
-  }
-
-  async function rename(source, item) {
-    const before = item.label || String(item.remote.port);
-    const value = await edit(source, 'label', item, before);
-    if (value === undefined || value === before || !current(item)) return;
-    item.label = label(value);
-    publish();
-    return { port: item.remote.port, label: item.label };
-  }
-
-  async function move(source, item) {
-    const value = await edit(source, 'localPort', item, '');
-    if (!value || !current(item)) return;
-    const { remote, asked, requester, answer, provider: by } = item;
-    await close(item);
-    const localAddressPort = Number(value);
-    const dto = await open({ remoteAddress: remote, localAddressPort, protocol: asked }, requester, source.token,
-      { answer, provider: by, label: item.label });
-    const port = dto && parseEndpoint(dto.localAddress)?.port;
-    if (localAddressPort && port && port !== localAddressPort) {
-      notify('The local port ' + value + ' is not available. Port number ' + port + ' has been used instead', 'warn');
-    }
-  }
-
-  // The choice stays in the user settings, for this port in every window.
-  async function setProtocol(item, protocol) {
-    const setting = 'remote.portsAttributes', port = String(item.remote.port);
-    const mine = configuration.userLocal.getValue(setting) ?? {};
-    await saveSetting(setting, { ...mine, [port]: { ...mine[port], protocol } });
-  }
-
   function settingsChanged() {
     let some = false;
     for (const item of active()) {
@@ -264,81 +187,44 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
     if (some) changed();
   }
 
-  const link = item => item.dto.protocol + '://' + item.dto.localAddress;
-  const browse = (item, guest) => visit(link(item), !guest);
-
-  async function chooseToOpen(source, guest) {
-    const list = active(), last = list.length;
-    const chosen = await pick(source, 'Open Port in Browser', 'Choose the port to open', [
-      ...list.map((item, handle) => ({ handle, label: item.dto.localAddress + ' → ' + item.key, description: item.label })),
-      { handle: last, label: last ? 'Open the Ports view...'
-        : 'No ports currently forwarded. Open the Ports view to get started.' },
-    ]);
-    if (chosen === last) return show();
-    if (list[chosen] && current(list[chosen])) return browse(list[chosen], guest);
-  }
-  const show = () => request({ type: 'nativeCommand', id: view });
-
-  async function manage(source, mode) {
-    const verify = mode === 'verify';
-    const list = active().filter(item => !verify || (item.listener && !item.provider && item.dto.protocol === 'http'));
-    if (verify && !list.length) return notify('Forward a local HTTP port before verifying a browser connection.');
-    if (!list.length) return notify('No ports are forwarded in this window.');
-    const title = verify ? 'Verify Browser Connection' : mode === 'stop' ? 'Stop Forwarding' : 'Copy Local Address';
-    const choice = await pick(source, title, 'Choose a forwarded port', list.map((item, handle) => ({
-      handle, label: item.dto.localAddress + ' → ' + item.key, description: item.label,
-      detail: (item.requester ?? 'Manual') + ' · ' + (item.provider?.owner ?? 'Local forwarding'),
-    })));
-    const item = list[choice];
-    if (!item || !current(item)) return;
-    if (verify) {
-      const subscription = item.source.token.onCancellationRequested(() => source.cancel());
-      const live = () => current(item) && isLive(item.lease);
-      try {
-        const result = await browserNetwork.verify(item, source, live);
-        if (result && live() && !source.token.isCancellationRequested) notify(result);
-      } finally { subscription.dispose(); }
-      return;
-    }
-    await (mode === 'stop' ? stop(item) : copy(source, item));
+  async function suggestions() {
+    const found = await bounded(attributes.suggestions(), 3000);
+    return found.filter(p => !sessions.has(address(p))).map(p => ({ label: address(p), address: p }));
   }
 
-  const copy = (source, item) => ui.writeClipboard(item.dto.localAddress, source.token);
-  async function stop(item) {
+  function rename(item, value) {
+    item.label = label(value);
+    publish();
+    return item.label;
+  }
+
+  async function move(item, localAddressPort, source) {
+    const { remote, asked, requester, answer, provider: by } = item;
     await close(item);
-    notify('Stopped forwarding ' + item.key + '.');
+    const dto = await open({ remoteAddress: remote, localAddressPort, protocol: asked }, requester, source.token,
+      { answer, provider: by, label: item.label });
+    return dto && parseEndpoint(dto.localAddress)?.port;
   }
 
-  function command(action) {
-    return async (arg, guest = false) => {
-      if (stopped) return;
-      menu?.cancel();
-      const source = menu = newSource();
-      try { return await action(source, arg, guest); }
-      catch (error) { if (!source.token.isCancellationRequested) notify(error.message, 'warn'); }
-      finally {
-        if (menu === source) menu = undefined;
-        source.dispose();
-      }
-    };
-  }
-
-  // Without a row from a menu or an extension, the selected one is meant.
-  function forRow(action) {
-    return command(async (source, arg, guest) => {
-      const target = targetOf(arg);
-      let item = target && sessions.get(address(target));
-      if (!target) {
-        const reply = await request({ type: 'portInput', kind: 'selected' }, source.token);
-        item = reply.ok ? sessions.get(reply.value) : undefined;
-      }
-      if (item?.dto && !source.token.isCancellationRequested) return action(source, item, guest);
-    });
-  }
+  const commands = createTunnelCommands({
+    ui, request, notify, log, newSource, browserNetwork, visit, preview, saveSetting, configuration, candidates: suggestions,
+    ports: {
+      active, current, close, rename, move,
+      find({ host, port }) {
+        const target = endpoint(host, port);
+        return target && sessions.get(address(target));
+      },
+      parse: text => parseEndpoint(text, true),
+      open: (options, source) => open(options, undefined, source.token),
+    },
+    words: {
+      choose: 'Choose a candidate to review', enter: 'Enter a port or loopback address such as 127.0.0.1:3000',
+      wrong: 'Enter a loopback port from 1 to 65535.', stopped: true,
+    },
+  });
 
   function reset() {
-    menu?.cancel();
-    menu = undefined;
+    commands.cancel();
     attributes.reset();
     return Promise.all([...sessions.values()].map(item => close(item)));
   }
@@ -347,25 +233,11 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
     service, settingsChanged,
     /** What extensions add to the rows of the view. */
     useRows(make) { rows = make(key => active().find(item => item.key === key)); },
-    commands: new Map([
-      ['codeGPUI.ports.verifyBrowserConnection', command(source => manage(source, 'verify'))],
-      ['remote.tunnel.forwardCommandPalette', command(forward)],
-      ['remote.tunnel.forwardInline', command(forwardInline)],
-      ['remote.tunnel.label', forRow(rename)],
-      ['remote.tunnel.changeLocalPort', forRow(move)],
-      ['remote.tunnel.closeInline', forRow((_, item) => stop(item))],
-      ['remote.tunnel.copyAddressInline', forRow(copy)],
-      ['remote.tunnel.open', forRow((_, item, guest) => browse(item, guest))],
-      ['remote.tunnel.openPreview', forRow((_, item) => preview(link(item)))],
-      ['remote.tunnel.openCommandPalette', command((source, _, guest) => chooseToOpen(source, guest))],
-      ['remote.tunnel.setProtocolHttp', forRow((_, item) => setProtocol(item, 'http'))],
-      ['remote.tunnel.setProtocolHttps', forRow((_, item) => setProtocol(item, 'https'))],
-      ['remote.tunnel.closeCommandPalette', command(source => manage(source, 'stop'))],
-      ['remote.tunnel.copyAddressCommandPalette', command(source => manage(source, 'copy'))],
-    ]),
+    commands: commands.all,
     reset,
     shutdown() {
       stopped = true;
+      commands.stop();
       provider = undefined;
       return reset();
     },

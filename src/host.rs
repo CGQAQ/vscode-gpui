@@ -122,12 +122,19 @@ pub struct LanguageRules {
 pub struct Port {
     /// The address that a program listens on.
     pub key: String,
+    pub port: u16,
     pub label: String,
     /// Where others reach it.
     pub address: String,
     pub protocol: String,
     /// The extension that asked for it, or how else it came here.
     pub origin: String,
+    /// The program that listens on another computer.
+    #[serde(default)]
+    pub process: String,
+    /// What has forwarded it doesn't let anybody stop that.
+    #[serde(default)]
+    pub fixed: bool,
     /// The numbers of the menus with the buttons of the columns Port and Origin.
     #[serde(default)]
     pub menus: Option<[Option<usize>; 2]>,

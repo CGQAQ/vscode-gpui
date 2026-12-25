@@ -21,6 +21,8 @@ test('an extension with only an entry for browsers runs in the host for the web'
   assert.deepEqual(ids(placeExtensions(all)), [[[false, 0, 'a.theme a.node a.both'], [true, 0, 'a.web a.first']], []]);
   assert.deepEqual(ids(placeExtensions(all, { webWorker: false })), [[[false, 0, 'a.theme a.node a.both a.first']], ['a.web']]);
   assert.deepEqual(ids(placeExtensions([all[0]])), [[[false, 0, 'a.node']], []], 'no host without an extension for it');
+  const far = placeExtensions([all[0]], { runsThere: true }).hosts.at(-1);
+  assert.deepEqual([far.there, far.extensions], [true, []], 'the other computer has one for its files and tasks');
   assert.deepEqual(ids(placeExtensions([all[0]], { webWorker: true })), [[[false, 0, 'a.node'], [true, 0, '']], []]);
 });
 

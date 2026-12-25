@@ -12,16 +12,18 @@ const calls = {
   },
   SCM: { $registerSourceControl: [0, 1] },
   Workspace: { $startTextSearch: [3], $updateWorkspaceFolders: [] },
+  // The other numbers are a process and a way to find ports.
+  TunnelService: { $registerPortsAttributesProvider: [1], $setRemoteTunnelService: [], $setCandidatePortSource: [] },
   // The workbench counts who asks a provider for the look of a link.
   DataChannels: { $acceptLinkPresentationProviderData: [] },
 };
 const plain = ['Comments', 'Decorations', 'DocumentContentProviders', 'EditorInsets', 'FileSystem', 'LabelService',
-  'Languages', 'Progress', 'QuickDiff', 'QuickOpen', 'Search', 'Share', 'Urls'];
+  'Languages', 'Progress', 'QuickDiff', 'QuickOpen', 'Search', 'Share', 'Task', 'Urls'];
 for (const name of plain) calls[name] = {};
 
 const answers = {
   Comments: {}, Decorations: {}, DocumentContentProviders: {}, EditorInsets: {}, FileSystem: {}, LanguageFeatures: {},
-  Progress: {}, QuickDiff: {}, SCM: {}, Search: {}, Share: {}, Urls: {},
+  Progress: {}, QuickDiff: {}, SCM: {}, Search: {}, Share: {}, Task: {}, Urls: {},
   DataChannels: { $createLinkPresentationWatcher: [1], $disposeLinkPresentationWatcher: [] },
   // An item is known by its place in the list.
   QuickOpen: { $onItemSelected: [] },
@@ -40,6 +42,8 @@ const names = {
   MainThreadDiagnostics: { $changeMany: 0, $clear: 0 },
   MainThreadTextEditors: { $registerTextEditorDecorationType: 1, $removeTextEditorDecorationType: 0, $trySetDecorations: 1, $trySetDecorationsFast: 1 },
 };
+// Calls with a list of them.
+const several = { ExtHostTunnelService: { $providePortAttributes: 0 } };
 const numbered = /^((?:_generated_diagnostic_collection_name_#|TextEditorDecorationType)?)(\d+)$/;
 
 /** Changes the handles of what the workbench gives to commands. */
@@ -62,6 +66,8 @@ export function createHandles(first) {
     if (service === 'ExtHostCommands') return [args[0], ...args.slice(1).map(value => marshalled(value, move))];
     const name = names[service]?.[method], next = [...args];
     if (name !== undefined) next[name] = String(next[name]).replace(numbered, (_, kind, number) => kind + move(Number(number)));
+    const list = several[service]?.[method];
+    if (list !== undefined) next[list] = next[list].map(move);
     // A list of its own is known by its number too.
     if (method === '$createOrUpdate') next[0] = { ...next[0], id: move(next[0].id) };
     for (const i of places(service, method) ?? []) if (Number.isInteger(next[i])) next[i] = move(next[i]);

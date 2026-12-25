@@ -76,7 +76,15 @@ impl Workbench {
         &mut self,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.settings_there().is_none() {
+        match self.settings_there() {
+            Some(_) => self.require_trust_there(cx),
+            None => self.require_trust(cx),
+        }
+    }
+
+    /// The same for what runs on the computer that has the folder.
+    pub(in crate::workbench) fn require_trust_there(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.authority().is_none() {
             return self.require_trust(cx);
         }
         if !self.is_trusted() {
@@ -86,10 +94,21 @@ impl Workbench {
         self.is_trusted()
     }
 
-    /// Open the file over there, or a new one.
     pub(in crate::workbench) fn open_settings_there(
         &mut self,
         path: &Path,
+        placement: crate::host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_or_make_there(path, EMPTY, placement, w, cx);
+    }
+
+    /// Open the file over there, or a new one.
+    pub(in crate::workbench) fn open_or_make_there(
+        &mut self,
+        path: &Path,
+        fresh: &'static [u8],
         placement: crate::host::Placement,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -98,7 +117,7 @@ impl Workbench {
         cx.spawn_in(w, async move |this, cx| {
             let made = match disk::load(path.clone(), 0).await.is_gone() {
                 true => {
-                    (disk::there::save(&path, EMPTY, None, b"", Default::default()).await).map(drop)
+                    (disk::there::save(&path, fresh, None, b"", Default::default()).await).map(drop)
                 }
                 false => Ok(()),
             };
@@ -107,7 +126,7 @@ impl Workbench {
                     app.open_text(&path, placement, w, cx);
                 }
                 Err(error) => {
-                    let text = format!("Could not open preferences. {error:#}");
+                    let text = format!("Could not open {}. {error:#}", name(&path));
                     app.message("error", text, cx);
                 }
             });

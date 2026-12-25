@@ -188,7 +188,9 @@ impl Workbench {
                 w.focus(&self.explorer.focus, cx);
             }
             Target::Address(link) => {
-                self.open_page(&link, sites::From::Elsewhere, false, w, cx);
+                if !self.opens_port(&link, w, cx) {
+                    self.open_page(&link, sites::From::Elsewhere, false, w, cx);
+                }
             }
             Target::Anchor(link) => self.open_hidden(id, link, w, cx),
             Target::Word(text, line) => self.open_word(id, &text, &line, w, cx),
@@ -266,6 +268,9 @@ impl Workbench {
     }
 
     fn open_allowed(&mut self, id: Id, link: String, w: &mut Window, cx: &mut Context<Self>) {
+        if self.opens_port(&link, w, cx) {
+            return;
+        }
         if !link.starts_with("file:") {
             // The user has allowed the other kinds of links before.
             return match url::Url::parse(&link) {

@@ -53,9 +53,10 @@ function numbers(extensions, wanted, first, log) {
 /**
  * Shares out extensions to extension hosts. The first host is the usual one.
  * Without a host for web extensions, these have no place. Those that `far` has
- * by their ID run on another computer, in the last host.
+ * by their ID run on another computer, in the last host. That one also looks
+ * for files and starts tasks there, so with `runsThere` it's there without them.
  */
-export function placeExtensions(extensions, { webWorker = 'auto', affinity, far } = {}, log = () => {}) {
+export function placeExtensions(extensions, { webWorker = 'auto', affinity, far, runsThere = false } = {}, log = () => {}) {
   const wanted = affinity && typeof affinity === 'object' ? affinity : {};
   const hosts = [{ web: false, affinity: 0, extensions: [] }];
   const left = [], runs = [], there = [];
@@ -82,7 +83,7 @@ export function placeExtensions(extensions, { webWorker = 'auto', affinity, far 
       hosts[base + at].extensions.push(extension);
     }
   }
-  if (there.some(extension => extension.main || extension.browser)) hosts.push({ web: false, affinity: 0, there: true, extensions: there });
+  if (runsThere || there.some(extension => extension.main || extension.browser)) hosts.push({ web: false, affinity: 0, there: true, extensions: there });
   else hosts[0].extensions.push(...there);
   return { hosts, left };
 }

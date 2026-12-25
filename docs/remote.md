@@ -63,6 +63,35 @@ Extensions of both sides open their terminals over there, too, once you trust th
 
 The programs end when you close the window or load it again.
 
+## Tasks
+
+[Tasks](tasks.md) of such a folder run on the other computer, also your own ones and those of extensions. The review before a task names the computer. Values such as `${env:PATH}` and the parts for `linux`, `osx` or `windows` are those of that computer, and the errors in **Problems** open the files there. Tasks need a server that runs extensions, because it knows these values.
+
+A shell task runs in the usual shell of the other computer, or in the one that `terminal.integrated.automationProfile` names for its system.
+
+**Tasks: Configure Task** opens `.vscode/tasks.json` there, or creates it with an example. These two don't work there yet: tasks that run when a folder opens, and the dialogs that choose a default task. Set `"group": { "kind": "build", "isDefault": true }` in the file instead.
+
+## Ports
+
+A program of the other computer that listens on a port, such as a development server, can be reached at an address of your own computer. The **Ports** view in the panel lists these addresses, and the status bar counts them. **Forward a Port** adds one: a number such as `3000`, or an address that the other computer can reach, such as `10.10.10.10:2000`. If the number is free here, the address has the same one.
+
+Ports come by themselves, too, once you trust the folder:
+
+- If a program prints an address such as `http://localhost:3000` in a terminal, its port is forwarded, and a message offers to open it.
+- On Linux, a server that runs extensions also finds the programs that listen on a port and print nothing. Their ports go when the programs end. That hasn't been tested with a real server yet.
+- If you open a link such as `http://localhost:3000` in a terminal, its port is forwarded first. `remote.forwardOnOpen` turns this off, and the link then means your own computer.
+
+`remote.autoForwardPorts` turns the first two off, and `remote.autoForwardPortsSource` chooses between them. `remote.portsAttributes` says what happens with a port:
+
+```json
+"remote.portsAttributes": {
+  "3000": { "label": "Site", "onAutoForward": "openBrowser" },
+  "9229": { "onAutoForward": "ignore" }
+}
+```
+
+`remote.localPortHost` decides who can reach the addresses: `localhost` is only your own computer, and `allInterfaces` is everybody in your network. The ports that you have forwarded come back with the folder, unless `remote.restoreForwardedPorts` is off.
+
 ## A lost connection
 
 If the connection is lost, the app tries to get it back by itself, at first after a few seconds and then less often. After 40 seconds without an answer, a message says when the next try comes. **Reconnect Now** doesn't wait for it. Your text stays in the editors, and a save waits for the connection.
@@ -85,7 +114,7 @@ Open files and unsaved text come back at the next start, as soon as the computer
 
 These parts say in the window that they don't work there yet:
 
-- Tasks, debugging, testing and Git
+- Debugging, testing and Git
 - Suggestions in terminals, from extensions and from the history of a shell, and terminals that go on without their window
 - Search, and files by name in Quick Open
 - Sound, videos, PDF files and other files that are no text

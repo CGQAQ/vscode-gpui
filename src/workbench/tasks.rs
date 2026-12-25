@@ -409,6 +409,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let trusted = self.is_trusted();
         let Some(item) = self.tasks.items.iter_mut().find(|r| r.key == key) else {
             return;
         };
@@ -437,9 +438,7 @@ impl Workbench {
                 cx.notify();
             }
             Action::Restart
-                if item.repeatable
-                    && matches!(item.phase, Phase::Running)
-                    && self.trust.trusted =>
+                if item.repeatable && matches!(item.phase, Phase::Running) && trusted =>
             {
                 item.phase = Phase::Restarting;
                 let id = item.id.clone();
@@ -490,7 +489,7 @@ impl Workbench {
             self.send(json!({"type":"task","op":"stopAll"}));
             return;
         }
-        if !self.require_trust(cx) || (self.host.is_none() && !self.start_host(window, cx)) {
+        if !self.require_trust_there(cx) || (self.host.is_none() && !self.start_host(window, cx)) {
             return;
         }
         match command {
@@ -516,7 +515,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.trust.trusted
+        if !self.is_trusted()
             || !self.check_folder_task(review.folder_token, cx)
             || !self.tasks.review(id, review)
         {
@@ -534,7 +533,8 @@ impl Workbench {
             Phase::Review(_, review) => review.folder_token,
             _ => None,
         });
-        let approved = approved && self.require_trust(cx) && self.check_folder_task(token, cx);
+        let approved =
+            approved && self.require_trust_there(cx) && self.check_folder_task(token, cx);
         if self.terminals.answer_debug(id, approved) {
             // Terminal reviews own no task. Drop all review text immediately.
             self.tasks.input_done(id, true);

@@ -22,6 +22,8 @@ pub struct Start {
     pub message: Option<String>,
     /// Someone can start the program again after it has ended.
     pub again: bool,
+    /// The extension host reads all of its output, and says when the terminal goes.
+    pub task: bool,
 }
 
 /// Where the program of a terminal is.
@@ -143,13 +145,18 @@ impl Terminal {
             .as_ref()
             .map(|past| past.replay(size.rows, start.windows));
         let text = text.unwrap_or_default() + start.message.as_deref().unwrap_or_default();
-        let stream = OutputStream::events(false);
+        let stream = match start.task {
+            true => OutputStream::Required,
+            false => OutputStream::events(false),
+        };
         let begun = Session::spawn_there(&text, start, size, stream);
         let folder = start.again.then(|| start.folder.clone());
         let terminal = Self::from_session(folder, begun.session, Some(begun.changed), window, cx);
         terminal.update(cx, |term, cx| {
             term.past = past;
             term.began_there(start);
+            term.session.task = start.task;
+            term.run = term.run.take().filter(|_| !start.task);
             Self::hear_news(begun.news, 0, cx);
         });
         terminal

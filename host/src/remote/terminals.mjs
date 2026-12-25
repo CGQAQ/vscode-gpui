@@ -1,11 +1,13 @@
 // Terminals on the other computer. The server there owns their programs, so
 // they go on when the connection is lost for a while.
 import { randomUUID } from 'node:crypto';
+import { Emitter, Event } from 'vs/base/common/event.js';
 import { OperatingSystem } from 'vs/base/common/platform.js';
 import { URI } from 'vs/base/common/uri.js';
 import { Extensions } from 'vs/platform/configuration/common/configurationRegistry.js';
 import { Registry } from 'vs/platform/registry/common/platform.js';
 import { registerTerminalPlatformConfiguration } from 'vs/platform/terminal/common/terminalPlatformConfiguration.js';
+import { UrlFinder } from 'vs/workbench/contrib/remote/browser/urlFinder.js';
 
 const PATIENCE = 1000;
 const systems = { [OperatingSystem.Windows]: 'windows', [OperatingSystem.Macintosh]: 'osx', [OperatingSystem.Linux]: 'linux' };
@@ -25,9 +27,16 @@ export function createTerminals({ terminals, environment, authority, send, log }
   const quiet = promise => promise.catch(error => log(`A terminal of the other computer: ${error.message}`));
   const call = (name, ...values) => terminals.call(name, values);
   const forget = terminal => {
-    numbers.delete(all.get(terminal)?.id);
+    const one = all.get(terminal);
+    if (one) over.fire(one);
+    numbers.delete(one?.id);
     all.delete(terminal);
   };
+
+  // Programs print where a browser can reach them.
+  const begun = new Emitter(), over = new Emitter(), none = { onDidNewSession: Event.None, onDidEndSession: Event.None };
+  const finder = new UrlFinder({ instances: [], onDidCreateInstance: begun.event, onDidDisposeInstance: over.event }, none);
+  finder.onDidMatchLocalUrl(address => send({ type: 'printed', ...address }));
 
   let variables;
   /** Only the names that a path of a shell can have. */
@@ -48,6 +57,7 @@ export function createTerminals({ terminals, environment, authority, send, log }
     });
     on('$onProcessDataEvent', (about, { event }) => {
       const text = typeof event === 'string' ? event : event.data;
+      all.get(about.terminal)?.printed.fire(text);
       send({ ...about, chars: text.length }, Buffer.from(text));
     });
     on('$onProcessReplayEvent', (about, { event }) => {
@@ -73,8 +83,9 @@ export function createTerminals({ terminals, environment, authority, send, log }
   /** What is asked before the program runs has to wait for it. */
   async function begin(terminal, start) {
     listen();
-    const begins = Promise.withResolvers(), one = { begins: begins.promise };
+    const begins = Promise.withResolvers(), printed = new Emitter(), one = { begins: begins.promise, printed, onData: printed.event };
     one.begins.catch(() => {});
+    begun.fire(one);
     all.set(terminal, one);
     const know = id => numbers.set(one.id = id, terminal);
     try {

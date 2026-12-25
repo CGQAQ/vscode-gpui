@@ -1,5 +1,7 @@
 import { slowTask, startsAnyway } from './before-debug.mjs';
 import { askForMatcher, asksForMatcher, saving } from './before-run.mjs';
+import { fileUri } from '../texts.mjs';
+import { folderAround, here, taskFiles, tasksOf, thereAt } from './computer.mjs';
 import { createCustomizer, place } from './customize.mjs';
 import { customize, means, taskDefinitions } from './definitions.mjs';
 import { finishedText, isLong, taskEvents } from './events.mjs';
@@ -7,12 +9,12 @@ import { createTaskPicker } from './picker.mjs';
 import { isSame, trace } from './recent.mjs';
 import { identity, matchesTask, refreshTask, rememberTask } from './repeat.mjs';
 import { createHash } from 'node:crypto';
-import { basename, join, relative } from 'node:path';
+import { basename, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { taskMatchers } from './matchers.mjs';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
-import { automation, fileScope, folderOrigin, taskFolder, unchanged, visiblePlan, workspaceTasks } from './configuration.mjs';
+import { automationOf, fileScope, folderOrigin, taskFolder, unchanged, visiblePlan, workspaceTasks } from './configuration.mjs';
 import { firstFolder } from '../workspace.mjs';
 import { createTaskSystems } from './systems.mjs';
 import { completeCustomExecution } from './terminals.mjs';
@@ -42,10 +44,11 @@ const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).
 
 export function createTasks({ ext, menus, activate, resolveInputs, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
   userFile, send, request, report, dispatch: run, setting, ownSetting, ui, openFile, showProblems,
-  recent, isDirty, saveAll, isUnsaved, textOf, saveSetting, execute }) {
+  recent, isDirty, saveAll, isUnsaved, textOf, saveSetting, execute, authority, files: allFiles, usualShell }) {
+  const computer = authority === undefined ? here : thereAt(authority), files = taskFiles(allFiles);
   const api = { __proto__: ext.ExtHostTask, $onDidStartTask: ({ id, task }, ...about) =>
     ext.ExtHostTask.$onDidStartTask({ id, task: told(task, workspace) }, ...about) };
-  const systems = createTaskSystems(api, workspace, menus);
+  const systems = createTaskSystems(api, workspace, menus, computer);
   const providers = new Map();
   const known = new Map();
   const discovered = new WeakSet();
@@ -67,7 +70,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     emit({ op: 'log', level: 'error', text: error.message });
     throw error;
   }));
-  const matchers = createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn });
+  const matchers = createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn, computer, files });
   const multi = () => !!workspace.configuration || workspace.folders.length > 1;
   const detects = () => setting('task.autoDetect') === 'on';
   const verbose = text => { if (setting('task.verboseLogging')) emit({ op: 'log', level: 'info', text }); };
@@ -75,7 +78,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     if (isLong(ms, setting('task.notifyWindowOnTaskCompletion'))) emit({ op: 'finished', text: finishedText(task.name, ms) });
   } });
   const save = saving({ setting, isDirty, saveAll, ask: ui.modalMessage });
-  const customizer = createCustomizer({ folderOf: task => taskFolder(task, workspace), setting, isDirty: isUnsaved, textOf, show: openFile });
+  const customizer = createCustomizer({ files, folderOf: task => taskFolder(task, workspace), setting, isDirty: isUnsaved, textOf, show: openFile });
   function sourceLabel(task, label) {
     const folder = multi() && taskFolder(task, workspace);
     return folder ? folder.name + ' · ' + label : label;
@@ -84,8 +87,9 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
 
   /** The tasks of the files as they are written there, without a start of an extension. */
   async function configuredTasks(say = warn) {
+    await systems.ready();
     const jsonSupported = await systems.jsonSupported();
-    const tasks = (await workspaceTasks(workspace, say, systems, userFile))
+    const tasks = (await workspaceTasks(workspace, say, systems, userFile, computer, files))
       .filter(task => enabled(task.definition.type) && (jsonSupported || !task.execution));
     return tasks.filter(task => {
       if (!task.execution && !task.compound) task.definition = definitions.complete(task.definition);
@@ -208,6 +212,15 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     }
   }
 
+  /** The shell for tasks that don't name one. */
+  async function shellOf(tasks) {
+    const own = ownSetting(automationOf(computer.platform));
+    if (!computer.far || own?.path || !tasks.some(({ execution }) => execution && !execution.customExecution && execution.process == null)) return own;
+    const { path, args = [], env } = await usualShell();
+    // As in VS Code, a task doesn't log in on a Mac.
+    return { path, env, args: computer.platform === 'darwin' ? args.filter(arg => arg !== '-l') : args };
+  }
+
   // Always bind consent to one immutable launch plan. Even executeTask calls
   // originating in an extension must go through the native review panel.
   async function prepare(value, debug, folderToken, plans) {
@@ -224,11 +237,12 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       const source = task => [folderToken ? 'Folder open' : debug?.phase, sourceLabel(task, task.source.extensionId ?? task.source.label)]
         .filter(Boolean).join(' · ');
       const folder = task => taskFolder(task, workspace)?.uri ?? firstFolder(workspace);
+      const shell = await shellOf(group.ordered.map(({ execution }) => execution.task));
       const inputs = await taskInputs(group.ordered.filter(job => !job.earlier), task => ({
-        run: group.run, name: task.name, source: source(task), cwd: folder(task).fsPath, folderToken,
-      }), (task, variables) => systems.resolveVariables(folder(task), variables));
+        run: group.run, name: task.name, source: source(task), cwd: computer.path(folder(task)), folderToken,
+      }), (task, variables) => systems.resolveVariables(folder(task), variables), { isThere: computer.far, shell });
       if (!await resolveInputs(inputs.prompts, group.consent.token) || disconnected || group.cancelled) return;
-      await preparePlans(group, workspace, file, matchers, inputs, systems, ownSetting(automation));
+      await preparePlans(group, workspace, file, matchers, inputs, systems, shell, computer);
       if (disconnected || group.cancelled) return;
       for (const [index, job] of group.reviews.entries()) {
         const { execution: { task } } = job, prepared = visiblePlan(job.plan);
@@ -469,7 +483,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   function configure(task) {
     const file = task.source.scope === TaskScope.Workspace && workspace.configuration?.fsPath;
     const folder = taskFolder(task, workspace)?.uri ?? firstFolder(workspace);
-    return openFile(file || join(folder.fsPath, '.vscode', 'tasks.json')).catch(report);
+    return openFile(file || fileUri(tasksOf(folder))).catch(report);
   }
 
   // Look up the exact run before waiting for a picker. A stale click must
@@ -629,6 +643,8 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     const [placeholder, label, configures] = groupTexts[group] ?? [RUN, 'Configure a Task', CONFIGURE];
     const fallback = { label, task: null, icon: group ? undefined : { id: 'plus' } };
     let available;
+    if (!await systems.ready()) return send({ type: 'message', level: 'warn', text: 'Tasks need an extension host on the other computer, and none runs there.' });
+    if (isStale()) return;
     if (group || filter || setting('task.quickOpen.showAll')) {
       available = (await fetchTasks()).filter(task => !group || task.group?._id === group);
       if (isStale()) return;
@@ -646,7 +662,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     }
     if (!available) return take(await picker.pick({ placeholder, fallback }));
     if (group) {
-      const defaults = defaultTasks(available, activeFile(), workspace);
+      const defaults = defaultTasks(available, computer.fileOf(activeFile()), workspace, computer);
       // launch always goes through review. Ambiguities retain the task picker.
       if (defaults.length === 1) return launch(defaults[0]);
       if (defaults.length) available = defaults;
@@ -665,7 +681,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   }
 
   return {
-    closed: matchers.closed, choose, runDebugTask, resolveVariables: systems.resolveVariables,
+    closed: matchers.closed, choose, runsNoneThere: systems.runsNone, runDebugTask, resolveVariables: systems.resolveVariables,
     /** The button in the status bar while a program waits for its task. */
     cancelProgress(id) {
       if (!slow || slow.id !== id) return false;
@@ -732,10 +748,14 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         return group.execution;
       },
       $executeTask(value, run) {
-        const group = groups.get(run);
-        if (!group || group.approvedKey !== fingerprint(value)) throw new Error('Task execution was not approved');
+        const key = fingerprint(value);
+        // The extension host over there is VS Code's own and doesn't say which run it means. Equal ones are as good.
+        const isTheirs = computer.far && run === undefined;
+        const group = isTheirs ? [...groups.values()].find(({ approvedKey }) => approvedKey === key) : groups.get(run);
+        if (!group || group.approvedKey !== key) throw new Error('Task execution was not approved');
         group.approvedKey = undefined;
-        group.root.callback = undefined;
+        // It knows its callback by the task, and ours by the run.
+        if (!isTheirs) group.root.callback = undefined;
         dispatch(begin(group).done);
         return group.execution;
       },

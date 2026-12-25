@@ -9,6 +9,18 @@ use gpui::App;
 pub(in crate::workbench) use source::{Source, Target};
 
 const LIMIT: usize = 2 * 1024 * 1024;
+/// A new file on another computer. There is no dialog that could fill it.
+const FRESH: &[u8] = br#"{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "echo",
+            "type": "shell",
+            "command": "echo Hello"
+        }
+    ]
+}
+"#;
 pub(in crate::workbench) const CONFIGURE: &str = "workbench.action.tasks.configureTaskRunner";
 pub(in crate::workbench) const DEFAULT_BUILD: &str =
     "workbench.action.tasks.configureDefaultBuildTask";
@@ -336,10 +348,17 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) {
+        if !self.require_trust_there(cx) {
             return;
         }
         let project = self.workspace.project.clone();
+        if self.authority().is_some() {
+            if !project.folders.is_empty() {
+                let path = Target::new(&project, Some(0)).path;
+                self.open_or_make_there(&path, FRESH, Default::default(), w, cx);
+            }
+            return;
+        }
         let group = match command {
             DEFAULT_BUILD => Some("build"),
             DEFAULT_TEST => Some("test"),

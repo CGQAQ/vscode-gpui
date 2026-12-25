@@ -70,11 +70,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn tab_waits_there(&self, tab: Bottom) -> bool {
-        let waits = matches!(
-            tab,
-            Bottom::Tasks | Bottom::Ports | Bottom::Debug | Bottom::TestResults
-        );
-        waits && self.authority().is_some()
+        matches!(tab, Bottom::Debug | Bottom::TestResults) && self.authority().is_some()
     }
 
     pub(super) fn not_there(&self, cx: &Context<Self>) -> Div {

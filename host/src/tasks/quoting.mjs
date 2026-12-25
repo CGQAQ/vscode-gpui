@@ -1,4 +1,4 @@
-import { parse } from 'node:path';
+import nodePath from 'node:path';
 
 // ShellQuoting of the extension API.
 const Escape = 1, Strong = 2, Weak = 3;
@@ -19,12 +19,12 @@ export function word(value) {
   return inner ? { value: inner, quoting: names[String(value.quoting).toLowerCase()] ?? Strong } : undefined;
 }
 
-export const shellName = path => parse(path).name.toLowerCase();
+export const shellName = (path, { parse } = nodePath) => parse(path).name.toLowerCase();
 
 /** What a shell runs for a command and its arguments. A text without its own kind of quotes gets some only for a blank. */
-export function commandLine(execution, substitute, shell, own) {
-  const name = shellName(shell);
-  const marks = own ?? shells[name] ?? (process.platform === 'win32' ? powershell : posix);
+export function commandLine(execution, substitute, shell, own, { paths, platform } = { platform: process.platform }) {
+  const name = shellName(shell, paths);
+  const marks = own ?? shells[name] ?? (platform === 'win32' ? powershell : posix);
   const isPowerShell = marks === powershell;
 
   function needsQuotes(value) {

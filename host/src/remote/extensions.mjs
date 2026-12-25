@@ -24,7 +24,7 @@ export function original(extensions, far) {
 /** What VS Code's client has to tell about its connections. */
 export const createLogger = (authority, log) => quietLog((level, text) => { if (level !== 'info') log(`[${authority}] ${text}`); });
 
-export function createThere({ authority, place, logger, hosts, docs, settings, folder, report }) {
+export function createThere({ authority, place, logger, hosts, docs, settings, folder, report, reached }) {
   let joined;
 
   async function join({ version, commit }) {
@@ -32,7 +32,11 @@ export function createThere({ authority, place, logger, hosts, docs, settings, f
     docs.reach(connection.files);
     // The extensions over there ask for settings as soon as they start.
     await settings.reach(farSettings({ files: docs.files, machine: connection.environment.settingsPath, folder: folder && URI.parse(folder.uri, true) }));
-    if (version) hosts.connect({ version, commit, environment: connection.environment });
+    if (version) {
+      const server = { version, commit, environment: connection.environment };
+      hosts.connect(server);
+      reached(server);
+    }
     return connection;
   }
 

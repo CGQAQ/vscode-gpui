@@ -30,7 +30,7 @@ export function farFile(path, files) {
 
 export function createAuthority({ authority, ext, labels, pipes, send }) {
   own = authority;
-  let place;
+  let place, ports;
   if (own !== undefined) {
     let last;
     const tell = () => {
@@ -47,6 +47,7 @@ export function createAuthority({ authority, ext, labels, pipes, send }) {
       const { type, value, error } = await ext.ExtHostExtensionService.$resolveAuthority(own, attempt);
       if (type !== 'ok') return fail(error.code, error.message || 'The extension could not find the server.', error.detail);
       const { connectTo, connectionToken: token } = value.authority;
+      ports = value.tunnelInformation;
       if (connectTo.type === RemoteConnectionType.Managed) return { pipe: await pipes.serve(connectTo.id), token };
       return { host: connectTo.host, port: connectTo.port, token };
     } catch (error) {
@@ -67,6 +68,8 @@ export function createAuthority({ authority, ext, labels, pipes, send }) {
   }
   return {
     resolve,
+    /** The ports that the extension has forwarded by itself, and what it can do with others. */
+    ports: () => ports,
     /** Where the server listens. The link to the files asks again after a loss. A new extension host asks once, because the link may still be fine. */
     async place() {
       if (place && !asking) return place;

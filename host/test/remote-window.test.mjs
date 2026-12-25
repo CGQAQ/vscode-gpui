@@ -18,8 +18,10 @@ test('nobody runs programs of this computer for the other one', () => {
   assert.throws(() => readMode('{"support":{},"inside":[],"remote":7}'));
   const said = [];
   const gate = createGate(readMode(mode('test+box')), { send: event => said.push(event.text) });
-  assert.throws(() => gate.refuse('tasks'), /can't run tasks in a folder of another computer yet/);
-  assert.equal(said.length, 1);
+  assert.throws(() => gate.refuse('debug'), /can't start debugging in a folder of another computer yet/);
+  // Tasks only wait for trust.
+  assert.throws(() => gate.refuse('tasks'), /can't run tasks in Restricted Mode/);
+  assert.equal(said.length, 2);
 });
 
 async function start(t, authority) {
@@ -92,6 +94,10 @@ test('an extension can carry the connection itself', async t => {
   await c.ask('write', path, {}, bytes);
   assert.ok(readFileSync(path).equals(bytes));
   assert.equal((await c.ask('read', path, { limit: 1e7 })).text.length, bytes.length);
+  // Another way to the same computer doesn't cut the first one.
+  await resolve(7);
+  const late = AbortSignal.timeout(5000), lost = new Promise((_, reject) => { late.onabort = () => reject(new Error('Nobody answers.')); });
+  assert.equal((await Promise.race([lost, c.ask('read', path, { limit: 1e7 })])).text.length, bytes.length);
   await c.end();
   await h.stop();
 });

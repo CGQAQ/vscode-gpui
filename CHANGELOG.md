@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.708.0
+
+**Tasks run on the other computer** in a window for a folder over there: those of its `tasks.json`, your own tasks and those of extensions. The review before a task names the computer, and errors in the output open the files over there.
+
+**The Ports view lists the ports of the other computer** that you can reach from yours. **Forward a Port** takes a number or an address. If a program over there prints an address such as `http://localhost:3000`, its port is forwarded and a message offers to open it. A link in a terminal does the same.
+
+- New settings: `remote.autoForwardPorts`, `remote.autoForwardPortsSource`, `remote.autoForwardPortsFallback`, `remote.forwardOnOpen`, `remote.localPortHost` and `remote.restoreForwardedPorts`. `remote.portsAttributes` counts for these ports, too.
+- The status bar counts the forwarded ports in such a window, and the **Ports** tab has a number.
+- Extensions on both sides can start tasks and forward ports there once you trust the folder.
+- If an extension carries the connection itself, the extensions over there and forwarded ports keep working when the window connects anew.
+- A command of an extension on your computer runs at once, also while the other computer is out of reach.
+
 ## 0.707.0
 
 **Choose several tabs at once.** **Ctrl** (⌘ on macOS) and a click adds a tab or takes it out, and **Shift** and a click chooses all tabs up to that one. Closing, pinning, keeping open, saving, splitting, copying and moving then act on all of them, also in other groups and windows.

@@ -1,14 +1,11 @@
 // Changes to the file of a task: the answer to the question about its output,
 // and an entry for a task of an extension. Comments stay as they are.
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
-import { dirname, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { findNodeAtLocation, parse, parseTree } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
-import { URI } from 'vs/base/common/uri.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
+import { fileUri } from '../texts.mjs';
+import { tasksOf } from './computer.mjs';
 
 /** Where a task is: `path`, the `list` in the file and the `index` there, or none for a file that is one task.
  * With its `label`, or a `guess` before its extension says it, and whether the name alone puts it into its group
@@ -59,43 +56,32 @@ export function rangeOf(text, at) {
   return { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column };
 }
 
-export function createCustomizer({ folderOf, setting, isDirty, textOf, show }) {
+export function createCustomizer({ files, folderOf, setting, isDirty, textOf, show }) {
   const format = () => ({ insertSpaces: setting('editor.insertSpaces') !== false, tabSize: setting('editor.tabSize') || 4 });
-
-  async function replace(path, text) {
-    const temp = path + '.' + randomUUID();
-    await mkdir(dirname(path), { recursive: true });
-    const mode = existsSync(path) ? (await stat(path)).mode : undefined;
-    try {
-      await writeFile(temp, text, { flag: 'wx', mode });
-      await rename(temp, path);
-    } finally {
-      await rm(temp, { force: true });
-    }
-  }
 
   /** Changes the file. Gives what shows the task in it. */
   async function write(task, label, properties) {
-    const at = task[place] ?? { path: join(folderOf(task).uri.fsPath, '.vscode', 'tasks.json'), list: ['tasks'] };
+    const at = task[place] ?? { path: tasksOf(folderOf(task).uri), list: ['tasks'] };
     const entry = task[place] ? undefined : entryOf(task, label, properties);
     if (isDirty(at.path)) throw new Error(isDirtyText);
     let text, index = 0;
-    if (existsSync(at.path)) {
-      const before = await readFile(at.path, 'utf8'), errors = [], bom = before.startsWith('\uFEFF') ? '\uFEFF' : '';
+    const before = await files.read(at.path);
+    if (before !== undefined) {
+      const errors = [], bom = before.startsWith('\uFEFF') ? '\uFEFF' : '';
       parse(before.slice(bom.length), errors, { allowTrailingComma: true });
       if (errors.length) throw new Error(brokenText);
       ({ text, index } = changed(before.slice(bom.length), at, { properties, entry }, format()));
       text = bom + text;
     } else text = newText(entry, format());
-    await replace(at.path, text);
+    await files.write(at.path, text);
     return () => open({ ...at, index }, text);
   }
 
   async function open(at, written) {
     // An editor that has the file reads it again in a moment.
     for (let i = 0; written && i < 40 && ![undefined, written].includes(textOf(at.path)); i++) await pause(50);
-    const text = (written ?? await readFile(at.path, 'utf8')).replace(/^\uFEFF/, '');
-    await show(URI.file(at.path), { selection: rangeOf(text, at), pinned: false });
+    const text = (written ?? await files.read(at.path) ?? '').replace(/^\uFEFF/, '');
+    await show(fileUri(at.path), { selection: rangeOf(text, at), pinned: false });
   }
 
   return { write, open: task => open(task[place]) };

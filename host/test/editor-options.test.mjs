@@ -239,6 +239,8 @@ test('settings that once had no row have the defaults of VS Code', async t => {
     'editor.semanticHighlighting.enabled', 'files.associations', 'files.defaultLanguage', 'files.autoGuessEncoding',
     'files.candidateGuessEncodings', 'http.proxy', 'http.noProxy', 'http.proxySupport', 'http.proxyAuthorization',
     'http.proxyKerberosServicePrincipal', 'notebook.showCellStatusBar', 'search.followSymlinks',
+    'remote.autoForwardPorts', 'remote.autoForwardPortsFallback', 'remote.autoForwardPortsSource', 'remote.forwardOnOpen', 'remote.localPortHost',
+    'remote.restoreForwardedPorts',
     'terminal.integrated.drawBoldTextInBrightColors', 'workbench.externalUriOpeners'];
   const file = join(import.meta.dirname, '..', 'dist', 'schemas', 'all-settings.json');
   const known = JSON.parse(readFileSync(file, 'utf8'));

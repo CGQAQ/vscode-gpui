@@ -120,6 +120,8 @@ impl Workbench {
     /// What that extension host has to know about the other computer.
     pub(in crate::workbench) fn far_side(&self, first: usize) -> Option<Far> {
         let (list, _) = self.distant.extensions.started.as_ref()?;
+        // Such a server runs nothing for this app.
+        list.version.as_ref()?;
         let extensions = list.extensions.iter().map(|item| item.copied.clone());
         Some(Far {
             first,

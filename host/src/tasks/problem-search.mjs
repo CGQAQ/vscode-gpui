@@ -1,35 +1,42 @@
 import { opendir, realpath } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
-import { containingFolder, isWithin } from '../workspace.mjs';
+import { relative } from 'node:path';
+import { isWithin } from '../workspace.mjs';
+import { folderAround } from './computer.mjs';
 
 // fileLocation: ["search", { include, exclude }] names directories, not
 // globs. Only inspect workspace folders, after the task has been approved.
-function directories(value, folder, layout, substitute) {
+function directories(value, folder, layout, substitute, computer) {
   const paths = Array.isArray(value) ? value : [value];
   if (paths.length > 32) throw new Error('Task problem search accepts up to 32 directories per list');
   return paths.map(entry => {
     if (typeof entry !== 'string' || !entry || entry.length > 4096 || entry.includes('\0')) {
       throw new Error('Expected a directory in task problem search');
     }
-    const path = resolve(folder, substitute(entry));
-    if (!containingFolder(layout.folders, path)) {
+    const path = computer.paths.resolve(folder, substitute(entry));
+    if (!folderAround(layout, path, computer)) {
       throw new Error('Task problem search directories must be inside the workspace');
     }
     return path;
   });
 }
 
-const fold = value => process.platform === 'win32' ? value.toLowerCase() : value;
-const portable = value => fold(value.replaceAll('\\', '/'));
+/** Each entry of a folder. An alias has none. */
+async function* entries(path, computer, files) {
+  if (computer.far) return yield* await files.list(computer.uri(path));
+  // Includes can contain a symlink, and directories can change after
+  // their parent was inspected. Skip aliases before opening a directory.
+  if (relative(path, await realpath(path))) return;
+  for await (const entry of await opendir(path)) yield { name: entry.name, isFile: entry.isFile(), isDirectory: entry.isDirectory() };
+}
 
 // One lazy index per matcher and build. Visit direct files before descending
 // into children, honoring include order for duplicate names. The index holds
 // paths only. No reading file contents or following directory symlinks.
-async function scan(include, exclude, warn, cancelled) {
+async function scan(include, exclude, warn, cancelled, computer, files, fold) {
   const index = new Map();
   const seen = new Set();
   const deadline = performance.now() + 2000;
-  let entries = 0, bytes = 0;
+  let count = 0, bytes = 0;
   const truncated = () => {
     warn(new Error('Task problem search reached its workspace scan limit. Narrow the include directories.'));
     return index;
@@ -40,22 +47,19 @@ async function scan(include, exclude, warn, cancelled) {
       if (cancelled()) return index;
       if (performance.now() > deadline) return truncated();
       const path = stack.pop();
-      if (seen.has(path) || exclude.some(dir => isWithin(dir, path))) continue;
+      if (seen.has(path) || exclude.some(dir => isWithin(dir, path, computer.paths))) continue;
       seen.add(path);
       const children = [];
       try {
-        // Includes can contain a symlink, and directories can change after
-        // their parent was inspected. Skip aliases before opening a directory.
-        if (relative(path, await realpath(path))) continue;
-        for await (const entry of await opendir(path)) {
+        for await (const entry of entries(path, computer, files)) {
           if (cancelled()) return index;
-          if (++entries > 32768 || performance.now() > deadline) return truncated();
-          if (!entry.isFile() && !entry.isDirectory()) continue;
-          const full = join(path, entry.name);
+          if (++count > 32768 || performance.now() > deadline) return truncated();
+          if (!entry.isFile && !entry.isDirectory) continue;
+          const full = computer.paths.join(path, entry.name);
           if (full.length > 4096) continue;
           bytes += Buffer.byteLength(full);
           if (bytes > 8 * 1024 * 1024) return truncated();
-          if (entry.isDirectory()) children.push(full);
+          if (entry.isDirectory) children.push(full);
           else {
             const name = fold(entry.name);
             if (!index.has(name)) index.set(name, []);
@@ -71,12 +75,14 @@ async function scan(include, exclude, warn, cancelled) {
   return index;
 }
 
-export function problemSearch(options = {}, folder, layout, substitute, warn) {
+export function problemSearch(options = {}, folder, layout, substitute, warn, computer, files) {
+  const fold = value => computer.platform === 'win32' ? value.toLowerCase() : value;
+  const portable = value => fold(value.replaceAll('\\', '/'));
   if (!options || typeof options !== 'object' || Array.isArray(options)) {
     throw new Error('Expected include/exclude directories in task problem search');
   }
-  const include = directories(options.include ?? folder, folder, layout, substitute);
-  const exclude = directories(options.exclude ?? [], folder, layout, substitute);
+  const include = directories(options.include ?? folder, folder, layout, substitute, computer);
+  const exclude = directories(options.exclude ?? [], folder, layout, substitute, computer);
   const key = JSON.stringify([include, exclude]);
   let index;
   return {
@@ -87,7 +93,7 @@ export function problemSearch(options = {}, folder, layout, substitute, warn) {
       if (!index) {
         index = snapshots.get(key);
         if (!index) {
-          index = await scan(include, exclude, warn, cancelled);
+          index = await scan(include, exclude, warn, cancelled, computer, files, fold);
           snapshots.set(key, index);
         }
       }

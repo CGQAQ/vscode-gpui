@@ -233,6 +233,7 @@ impl Workbench {
     pub(in crate::workbench) fn tab_badge(&self, tab: Bottom) -> u64 {
         match tab {
             Bottom::Problems if !self.problems.is_empty() => self.problem_view.rows.total() as u64,
+            Bottom::Ports => self.ports.all.len() as u64,
             _ => 0,
         }
     }

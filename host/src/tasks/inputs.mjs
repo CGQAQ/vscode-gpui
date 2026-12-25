@@ -28,13 +28,14 @@ const known = new Set(['input', 'command', 'env', 'workspaceFolder', 'workspaceR
   'fileBasenameNoExtension']);
 const scoped = new Set(['workspaceFolder', 'workspaceRoot', 'workspaceFolderBasename', 'input', 'command', 'env']);
 
-/** The variables in some texts that only the extension host can tell. */
-export function hostTokens(fields) {
+/** The variables in some texts that only the extension host can tell. The one of another computer knows all of them. */
+export function hostTokens(fields, isThere = false) {
   const tokens = new Set();
   for (const field of fields) {
     if (typeof field !== 'string') continue;
     for (const [token, name, colon] of field.matchAll(/\$\{([^}:]+)(:)?[^}]*}/g)) {
-      if (!known.has(name) || colon && !scoped.has(name)) tokens.add(token);
+      const own = isThere ? ['input', 'command'].includes(name) : known.has(name) && (!colon || scoped.has(name));
+      if (!own) tokens.add(token);
     }
   }
   return [...tokens];
@@ -42,7 +43,7 @@ export function hostTokens(fields) {
 
 // Snapshot editor and scoped configuration variables before an input
 // command can change focus. Never expand variables inside a user's answer.
-export async function taskInputs(jobs, review, resolveVariables) {
+export async function taskInputs(jobs, review, resolveVariables, { isThere, shell } = {}) {
   // Jobs share answers only within their own parsed configuration and run.
   const answers = new Map(), variables = new Map(), secrets = new Map();
   const prompts = [];
@@ -57,7 +58,9 @@ export async function taskInputs(jobs, review, resolveVariables) {
     collectInputs(fields, {
       definitions, values, prompts, kind: 'task', review: () => review(task), secrets: secrets.get(definitions),
     });
-    const tokens = hostTokens(fields);
+    // The shell of the settings can have variables, too.
+    const { path, args = [], env = {} } = shell ?? {};
+    const tokens = hostTokens(isThere ? [...fields, path, ...args, ...Object.values(env)] : fields, isThere);
     if (tokens.length) variables.set(task, await resolveVariables(task, tokens));
   }
   function values(task) {

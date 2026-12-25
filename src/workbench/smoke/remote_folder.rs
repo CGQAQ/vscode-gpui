@@ -231,7 +231,6 @@ pub(super) async fn exercise(
 
     // What would use this computer says so.
     for (id, words) in [
-        ("workbench.action.tasks.build", "A task"),
         (file_commands::CONSOLE, "A window with another terminal app"),
         ("workbench.action.findInFiles", "Search"),
         (file_commands::REVEAL_ACTIVE, file_commands::REVEAL_TITLE),

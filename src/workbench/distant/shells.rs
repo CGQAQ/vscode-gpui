@@ -220,6 +220,7 @@ impl Workbench {
             home: self.distant.home.clone(),
             message: None,
             again: true,
+            task: false,
         })
     }
 

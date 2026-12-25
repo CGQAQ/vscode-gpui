@@ -18,6 +18,7 @@ mod begin;
 mod changes;
 pub(super) mod extensions;
 pub(super) mod menu;
+mod ports;
 mod settings;
 pub(super) mod shells;
 pub(super) mod way;
@@ -118,13 +119,8 @@ fn lacks(id: &str) -> Option<&'static str> {
         id if projects::commands::finds(id) => return None,
         id if projects::commands::handles(id) => "A workspace with several folders",
         id if local_history::handles(id) => "Local history",
-        id if ports::handles(id) => "Port forwarding",
-        _ if starts(&["workbench.action.tasks."])
-            || id.ends_with("Task")
-            || id.ends_with("Tasks") =>
-        {
-            "A task"
-        }
+        tasks::MANAGE => "Tasks that run when a folder opens",
+        tasks::DEFAULT_BUILD | tasks::DEFAULT_TEST => "A dialog for the default task",
         _ if starts(&["workbench.action.debug.", "debug.", "editor.debug."]) => "A debugger",
         _ if starts(&["git."]) => "Git",
         _ if starts(&[
@@ -199,6 +195,9 @@ impl Workbench {
             link::Event::Listed => self.workspace.refresh(),
             link::Event::Changed(changes) => self.changed_there(&changes, w, cx),
             link::Event::Unwatched(text) => self.unwatched_there(&text, cx),
+            link::Event::Printed { host, port } => {
+                self.send(json!({"type": "portPrinted", "host": host, "port": port}));
+            }
             link::Event::Log(text) => self.log(text),
             link::Event::State(state) => self.link_state(state, w, cx),
         }
@@ -419,9 +418,7 @@ mod tests {
         for (id, what) in [
             (file_commands::REVEAL, file_commands::REVEAL_TITLE),
             (file_commands::CONSOLE, "A window with another terminal app"),
-            ("runTask", "A task"),
-            ("stopTasks", "A task"),
-            (FORWARD_PORT, "Port forwarding"),
+            (tasks::DEFAULT_BUILD, "A dialog for the default task"),
             ("debug.start", "A debugger"),
             ("workbench.action.findInFiles", "Search"),
         ] {
@@ -433,6 +430,9 @@ mod tests {
             "explorer.file",
             "new",
             "terminalNew",
+            "runTask",
+            FORWARD_PORT,
+            tasks::CONFIGURE,
             file_commands::SHELL,
         ] {
             assert_eq!(lacks(id), None, "{id}");

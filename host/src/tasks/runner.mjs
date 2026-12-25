@@ -58,7 +58,8 @@ async function stopWindowsTree(child) {
 }
 
 function killProcess(job, force) {
-  if (!job.pid || job.closed) return;
+  // A number from another computer can belong to anybody here.
+  if (!job.pid || job.closed || job.plan?.far) return;
   if (process.platform === 'win32') return job.stopping ??= stopWindowsTree(job.child);
   // Unix jobs run in their own process group.
   try {
@@ -143,6 +144,7 @@ export async function run(job, api, send, terminals, tell) {
       code = await job.terminal.run();
       return;
     }
+    if (plan.far) throw new Error('Tasks of another computer need a terminal.');
     const child = spawn(plan.executable, plan.args, {
       cwd: plan.cwd, env: plan.env, stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32', windowsHide: true,

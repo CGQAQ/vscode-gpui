@@ -95,7 +95,8 @@ export const OPEN_THERE = new Set([...OPEN].filter(name => !UNNAMED.includes(nam
 
 // Open for all extensions once the user trusts a folder of another computer.
 // The window starts these programs there.
-const PROGRAMS = new Set(['MainThreadTerminalService', 'MainThreadTerminalShellIntegration']);
+const PROGRAMS = new Set(['MainThreadTask', 'MainThreadTerminalService', 'MainThreadTerminalShellIntegration', 'MainThreadTunnelService']);
+const PARTS = ['ports', 'tasks', 'terminals'], MESSAGES = ['task', 'cancelInput', 'terminal'];
 
 // The others are closed. An extension may register something with them, but
 // nobody asks for it. These calls want an answer.
@@ -152,7 +153,7 @@ export function createGate(mode, { ext, send }) {
   const isOpen = name => !restricted || OPEN.has(name) || (starts && PROGRAMS.has(name)) || (mode.remote !== undefined && name === 'MainThreadManagedSockets');
   let sequence = 0;
   const say = what => {
-    const known = mode.remote === undefined ? TEXTS[what] : TEXTS[what].replace(' in Restricted Mode.', THERE);
+    const known = mode.remote === undefined || PARTS.includes(what) ? TEXTS[what] : TEXTS[what].replace(' in Restricted Mode.', THERE);
     const text = known + (mode.trusted ? LATER : '');
     send({ type: 'message', level: 'warn', text });
     return text;
@@ -182,9 +183,9 @@ export function createGate(mode, { ext, send }) {
     /** The same for those that run on another computer. */
     there: (name, service) => OPEN_THERE.has(name) || (starts && PROGRAMS.has(name)) ? service : shut(closed[name]),
     isOpen,
-    drops: type => restricted && DROPPED.has(type) && !(starts && type === 'terminal'),
+    drops: type => restricted && DROPPED.has(type) && !(starts && MESSAGES.includes(type)),
     /** Whether the commands of a part are closed. */
-    closes: what => restricted && !(starts && what === 'terminals'),
+    closes: what => restricted && !(starts && PARTS.includes(what)),
     /** A command of a part that is closed. */
     refuse: what => refuse(what)(),
   };

@@ -272,7 +272,10 @@ export class ExtHostExtensionService extends NodeService {
   }
 
   $resolveAuthority(authority, attempt) {
-    return isOwn(authority) ? super.$resolveAuthority(authority, attempt) : resolveManaged(this, authority, attempt);
+    if (!isOwn(authority)) return resolveManaged(this, authority, attempt);
+    // The window asks again after a loss, but others may still use the way they know.
+    this._extHostManagedSockets.keepsSockets = true;
+    return super.$resolveAuthority(authority, attempt);
   }
 
   constructor(...services) {

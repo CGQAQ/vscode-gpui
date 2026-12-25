@@ -626,6 +626,8 @@ export async function setup(workspace, roots, report, mode) {
     'files.associations': {}, 'files.defaultLanguage': '', 'files.autoGuessEncoding': false,
     'files.candidateGuessEncodings': [], 'http.proxyAuthorization': null, 'http.proxyKerberosServicePrincipal': '',
     'notebook.showCellStatusBar': 'visible', 'search.followSymlinks': true,
+    'remote.autoForwardPorts': true, 'remote.autoForwardPortsFallback': 20, 'remote.autoForwardPortsSource': 'process', 'remote.forwardOnOpen': true,
+    'remote.localPortHost': 'localhost', 'remote.restoreForwardedPorts': true,
     'terminal.integrated.drawBoldTextInBrightColors': true,
   });
   defaults['editor.comments.insertSpace'] = true;

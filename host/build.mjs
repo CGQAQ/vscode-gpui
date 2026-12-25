@@ -173,10 +173,12 @@ await build({
         const release = 'socket.actual.end();\n\t\t\tsocket.dispose();';
         const create = 'this._factory = new ManagedSocketFactory(socketFactoryId, makeConnection);';
         const open = 'const socket = await this._factory.makeConnection();';
-        if (source.split(previous).length !== 3 || ![create, open, release].every(s => source.split(s).length === 2))
+        const all = 'for (const socket of this._managedRemoteSockets.values()) {';
+        if (source.split(previous).length !== 3 || ![create, open, release, all].every(s => source.split(s).length === 2))
           throw new Error('Review Code - OSS managed socket disposal');
         return { loader: 'ts', contents: source
           .replace(previous, 'this.$remoteSocketEnd(socket.socketId);')
+          .replace(all, 'if (!this.keepsSockets) ' + all)
           .replace(release, 'try { socket.actual.end(); } finally { socket.dispose(); }')
           .replace(create, 'if (!makeConnection) { this._factory = null; return; }\n' + create)
           .replace(open, 'const factory = this._factory;\n' + open +

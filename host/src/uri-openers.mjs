@@ -41,7 +41,8 @@ function editorTarget(uri, virtual) {
   return !!uri && !/^(?:command|https?|javascript|data)$/i.test(uri.scheme) && virtual.supports(uri.scheme);
 }
 
-export function createUriOpeners({ ext, activate, request, configuration, ui, docs, browsers, execute, log }) {
+/** `tunnel` gives a link to a port of another computer its address here. */
+export function createUriOpeners({ ext, activate, request, configuration, ui, docs, browsers, execute, log, tunnel = uri => uri }) {
   const openers = new Map(hasTabs ? [[tabs, { id: tabs, schemes: new Set(['http', 'https']), label: 'Open in Integrated Browser' }]] : []);
   const setting = key => {
     const { defaults, userLocal, workspace } = configuration;
@@ -81,9 +82,9 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
 
   // Other programs can't read the files of this window, not even those of its
   // extensions. They get a link that leads back here, as VS Code makes it.
-  async function asExternalUri(resource) {
+  async function asExternalUri(resource, options) {
     const link = webLink(resource);
-    if (link) return reachable(link);
+    if (link) return reachable(options?.allowTunneling ? webLink(await tunnel(link.uri)) : link);
     const uri = URI.revive(resource);
     // This is a wrong address, or one with a password.
     if (/^https?$/.test(uri.scheme)) throw new Error('Could not resolve external URI');
@@ -101,7 +102,11 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
       const same = original && URI.parse(original).toString() === URI.revive(resource).toString();
       return ui.openExternal(resource, same ? original : undefined, options.clicked);
     }
-    const link = webLink(resource, original);
+    let link = webLink(resource, original);
+    if (link && options.allowTunneling) {
+      const uri = await tunnel(link.uri);
+      if (uri !== link.uri) link = webLink(uri);
+    }
     if (!link) return false;
     const { uri, url } = link;
     const fallback = () => ui.openExternal(uri, url, options.clicked);

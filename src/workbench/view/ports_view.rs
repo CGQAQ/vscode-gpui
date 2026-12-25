@@ -32,7 +32,7 @@ fn cell() -> Div {
 impl Workbench {
     pub(super) fn ports_view(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let ports = &self.ports;
+        let (ports, far) = (&self.ports, self.authority().is_some());
         let rows = ports.rows();
         let body = col()
             .id("ports")
@@ -43,7 +43,14 @@ impl Workbench {
             .when(ports.edit.is_none(), |s| s.key_context("PortsView"))
             .when_some(ports.list.focus.as_ref(), |s, focus| s.track_focus(focus));
         if ports.all.is_empty() && ports.edit.is_none() {
-            let text = "No forwarded ports. Forward a port to give a service on this computer another address.";
+            let text = match far {
+                true => {
+                    "No forwarded ports. Forward a port to access your running services locally."
+                }
+                false => {
+                    "No forwarded ports. Forward a port to give a service on this computer another address."
+                }
+            };
             return body.child(
                 col()
                     .w_full()
@@ -69,6 +76,7 @@ impl Workbench {
                 .pr(px(8.))
                 .child(head("Port"))
                 .child(head("Forwarded Address"))
+                .when(far, |s| s.child(head("Running Process").flex_grow(2.)))
                 .child(head("Origin")),
         )
         .child(
@@ -189,6 +197,15 @@ impl Workbench {
                 Some(Kind::LocalPort) => cell().child(self.port_input(Kind::LocalPort, cx)),
                 _ => cell().child(link).child(div().flex_1()).child(beside_link),
             })
+            .when(self.authority().is_some(), |s| {
+                let text = port.process.clone();
+                let process = div().id("process").min_w_0().truncate().child(text.clone());
+                let process = process.when(!text.is_empty(), |s| {
+                    s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
+                });
+                s.child(cell().flex_grow(2.).child(process))
+            })
             .child(
                 cell()
                     .child(
@@ -214,7 +231,7 @@ impl Workbench {
     ) -> Div {
         let facts = Facts::default().with([
             ("tunnelType", "Forwarded".into()),
-            ("tunnelCloseable", flag(true)),
+            ("tunnelCloseable", flag(!port.fixed)),
         ]);
         let color = theme::palette(cx).icon;
         let own = tools_in(menu, group, &facts).into_iter().map(|tool| {
@@ -267,7 +284,7 @@ impl Workbench {
                     }))
                     .child(
                         Input::new(&self.ports.input)
-                            .aria_label(kind.hint())
+                            .aria_label(kind.hint(self.authority().is_some()))
                             .appearance(false)
                             .bordered(false)
                             .size_full()

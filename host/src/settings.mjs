@@ -164,7 +164,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
   function fix(values) { configuration.policy = model(previous.policy = values); }
   let api, onChange, isDirty = () => false;
   // The files on the computer that has the folder, as soon as it is there.
-  let far;
+  let far, isOver = false;
   const farTurns = new Sequencer();
 
   // While somebody looks for the reason of a problem, own settings can be off.
@@ -394,7 +394,11 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     }
   }
   return {
-    configuration, rebind, stop,
+    configuration, rebind,
+    stop() {
+      isOver = true;
+      stop();
+    },
     start(proxy, changed, dirty) {
       api = proxy;
       onChange = changed;
@@ -414,7 +418,8 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     /** There is a connection to the files of the other computer. */
     async reach(files) {
       far = files;
-      const again = scope => refreshFar(scope).catch(report);
+      // The connection ends in the middle of a read, too.
+      const again = scope => refreshFar(scope).catch(error => { if (!isOver) report(error); });
       await Promise.all(far.scopes().map(again));
       far.follow(again);
     },

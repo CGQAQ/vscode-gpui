@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.707.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.708.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -37,7 +37,7 @@ The protocol totals above say what an extension can call. They don't cover every
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
 | Commands | 1922/1937 (99.2%) | 15 |
-| Settings | 1023/1053 (97.2%) | 30 |
+| Settings | 1029/1059 (97.2%) | 30 |
 <!-- parity:end -->
 
 Known means that this editor has the command, or a row for the setting or reads it. The behavior can still differ. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.708** · [Tasks and ports](docs/remote.md) of folders on other computers.
 - [x] **0.707** · Choose several [tabs](docs/tabs.md) to close, move, drag or compare them together.
 - [x] **0.706** · [Discussions](docs/comments.md) in both sides of a comparison and below cells of a notebook.
 - [x] **0.705** · Headers, rows and buttons of all [side bars](docs/window.md) without a mouse.

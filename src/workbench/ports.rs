@@ -66,8 +66,10 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    pub fn hint(self) -> &'static str {
+    /// `far` is for the ports of another computer.
+    pub fn hint(self, far: bool) -> &'static str {
         say(match self {
+            Self::New if far => "Port number or address (eg. 3000 or 10.10.10.10:2000).",
             Self::New => "Port number or address (eg. 3000 or 127.0.0.1:2000).",
             Self::Label => "Port label",
             Self::LocalPort => "New local port",
@@ -75,7 +77,7 @@ impl Kind {
     }
 
     /// Why a text can't be used.
-    pub fn error(self, text: &str, ports: &[Port]) -> Option<&'static str> {
+    pub fn error(self, text: &str, ports: &[Port], far: bool) -> Option<&'static str> {
         let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
         let high = |text: &str| text.parse::<u32>().is_ok_and(|port| port < 65536);
         let error = match self {
@@ -86,19 +88,27 @@ impl Kind {
                     "Forwarded port should be a number or a host:port."
                 } else if !high(port) {
                     TOO_HIGH
-                } else if !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
+                } else if !far && !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
                     "Only ports of this computer can be forwarded."
                 } else {
-                    let host = if host == "[::1]" { host } else { "127.0.0.1" };
-                    let key = format!("{host}:{}", port.parse::<u32>().unwrap_or_default());
-                    let known = ports.iter().any(|port| port.key == key);
+                    let places = match host {
+                        "[::1]" if !far => &["[::1]"][..],
+                        "localhost" | "127.0.0.1" => &["localhost", "127.0.0.1"],
+                        host => &[host],
+                    };
+                    let port = port.parse::<u32>().unwrap_or_default();
+                    let known = places.iter().any(|host| {
+                        let key = format!("{host}:{port}");
+                        ports.iter().any(|port| port.key == key)
+                    });
                     return known.then_some("Port is already forwarded");
                 }
             }
             Self::LocalPort if !digits(text) => "Local port should be a number.",
             Self::LocalPort if !high(text) => TOO_HIGH,
             Self::LocalPort => {
-                let low = matches!(text.parse::<u32>(), Ok(1..1024));
+                // The other computer has them often, and a tunnel takes another one here.
+                let low = !far && matches!(text.parse::<u32>(), Ok(1..1024));
                 return low.then_some("Choose a local port from 1024 to 65535.");
             }
         };
@@ -137,10 +147,9 @@ impl Port {
 
     /// The name, with the port that a program listens on.
     pub fn title(&self) -> String {
-        let place = match self.key.strip_prefix("127.0.0.1:") {
-            Some(port) => port,
-            None => &self.key,
-        };
+        let here = ["127.0.0.1:", "localhost:"];
+        let port = here.iter().find_map(|host| self.key.strip_prefix(host));
+        let place = port.unwrap_or(&self.key);
         match self.label.as_str() {
             "" => place.to_owned(),
             label => format!("{label} ({place})"),
@@ -224,18 +233,18 @@ impl Workbench {
         }
         // On macOS Enter names a port, and there is no port in the last row.
         let add = id == LABEL && self.ports.list.chosen == Some(Row::Add);
-        if self.require_trust(cx) && (self.host.is_some() || self.start_host(w, cx)) {
+        if self.require_trust_there(cx) && (self.host.is_some() || self.start_host(w, cx)) {
             self.execute(if add { ADD } else { id });
         }
     }
 
     /// The names that a shortcut can ask for.
     pub(super) fn ports_context(&self, w: &Window) -> [(&'static str, bool); 4] {
-        let chosen = self.ports.chosen().is_some();
+        let chosen = self.ports.chosen();
         [
             ("tunnelViewFocus", self.ports.list.is_focused(w)),
-            ("tunnelCloseable", chosen),
-            ("tunnelChangeable", chosen),
+            ("tunnelCloseable", chosen.is_some_and(|port| !port.fixed)),
+            ("tunnelChangeable", chosen.is_some()),
             ("forwardedPortsViewEnabled", true),
         ]
     }
@@ -325,6 +334,7 @@ impl Workbench {
                 return self.reply(request, key.is_some(), json!(key));
             }
         };
+        let far = self.authority().is_some();
         self.drop_port_edit();
         self.raise_tab(Bottom::Ports);
         self.ports.list.chosen = Some(key.clone().map_or(Row::Add, Row::Port));
@@ -334,7 +344,7 @@ impl Workbench {
         }
         self.ports.edit = Some(Edit { kind, key, request });
         self.ports.input.update(cx, |input, cx| {
-            input.set_placeholder(kind.hint(), w, cx);
+            input.set_placeholder(kind.hint(far), w, cx);
             let end = value.len();
             input.set_value(value, w, cx);
             input.set_selected_range(0..end, cx);
@@ -346,7 +356,8 @@ impl Workbench {
     pub(super) fn port_error(&self, cx: &App) -> Option<&'static str> {
         let edit = self.ports.edit.as_ref()?;
         let text = self.ports.input.read(cx).value();
-        edit.kind.error(text.trim(), &self.ports.all).map(say)
+        let far = self.authority().is_some();
+        edit.kind.error(text.trim(), &self.ports.all, far).map(say)
     }
 
     fn drop_port_edit(&mut self) {
@@ -410,7 +421,7 @@ mod tests {
     #[test]
     fn only_free_ports_of_this_computer_can_be_typed() {
         let ports = [port("127.0.0.1:3000", ""), port("[::1]:4000", "")];
-        let new = |text| Kind::New.error(text, &ports);
+        let new = |text| Kind::New.error(text, &ports, false);
         for good in ["80", "4000", "localhost:4000", "[::1]:3000"] {
             assert_eq!(new(good), None, "{good}");
         }
@@ -429,13 +440,26 @@ mod tests {
             let error = new(text).unwrap_or_else(|| panic!("{text}"));
             assert!(error.contains(part), "{text}: {error}");
         }
-        let local = |text| Kind::LocalPort.error(text, &ports);
+        let local = |text| Kind::LocalPort.error(text, &ports, false);
         assert_eq!(
             (local("0"), local("1024"), local("3000")),
             (None, None, None)
         );
         assert!(local("80").is_some() && local("x").is_some() && local("70000").is_some());
-        assert_eq!(Kind::Label.error("any: thing", &ports), None);
+        assert_eq!(Kind::Label.error("any: thing", &ports, false), None);
+    }
+
+    #[test]
+    fn another_computer_can_forward_ports_of_others() {
+        let ports = [port("localhost:3000", ""), port("db:5432", "")];
+        let new = |text| Kind::New.error(text, &ports, true);
+        for good in ["80", "db:5433", "10.10.10.10:2000", "other:3000"] {
+            assert_eq!(new(good), None, "{good}");
+        }
+        for text in ["3000", "localhost:3000", "127.0.0.1:3000", "db:5432", ":80"] {
+            assert!(new(text).is_some(), "{text}");
+        }
+        assert_eq!(Kind::LocalPort.error("80", &ports, true), None);
     }
 
     #[test]
@@ -443,6 +467,8 @@ mod tests {
         assert_eq!(port("127.0.0.1:3000", "").title(), "3000");
         assert_eq!(port("127.0.0.1:3000", "Site").title(), "Site (3000)");
         assert_eq!(port("[::1]:3000", "").title(), "[::1]:3000");
+        assert_eq!(port("localhost:3000", "").title(), "3000");
+        assert_eq!(port("db:3000", "Data").title(), "Data (db:3000)");
         assert_eq!(port("[::1]:3000", "").url(), "http://127.0.0.1:4000");
     }
 }

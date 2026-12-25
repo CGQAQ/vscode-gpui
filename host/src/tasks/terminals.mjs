@@ -106,7 +106,7 @@ export function createTaskTerminals({ allocate, api, close, emit, start, input, 
         const beside = !old && look.group && [...open].find(other => other.look.group === look.group);
         emit(term, 'open', {
           name: term.name, custom: term.custom, task: true, cwd: plan.cwd, ...icon(task),
-          shell: plan.executable, args: plan.args ?? [], strict: false, env,
+          shell: plan.executable, args: plan.args ?? [], line: plan.line, strict: false, env,
           message: look.echo ? opening(task, shown, folderOf(task)) : undefined,
           replaces: old?.id, clear: old && look.clear || undefined, parentId: beside ? beside.id : undefined,
         });

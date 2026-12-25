@@ -430,10 +430,66 @@ fn parts() -> Vec<Preference> {
                 (json!("hidden"), "Never."),
             ],
         ),
+        switch(
+            "remote.autoForwardPorts",
+            "Remote · Auto Forward Ports",
+            "Forward the ports that programs of another computer open while its folder is in this window.",
+            true,
+        ),
+        number(
+            "remote.autoForwardPortsFallback",
+            "Remote · Auto Forward Ports Fallback",
+            "After so many forwarded ports, new programs count no more, and only what terminals print does. With 0, this never happens.",
+            20,
+            (0., 65535.),
+        ),
+        choice(
+            "remote.autoForwardPortsSource",
+            "Remote · Auto Forward Ports Source",
+            "How the window finds the ports. The other computer can only look for programs if it runs Linux. Others always have `output`.",
+            &[
+                (
+                    json!("process"),
+                    "Look for programs that listen on a port. When one ends, its port isn't forwarded any more.",
+                ),
+                (
+                    json!("output"),
+                    "Look for addresses that programs print in a terminal.",
+                ),
+                (
+                    json!("hybrid"),
+                    "Look for addresses in terminals, and stop when the program ends.",
+                ),
+            ],
+        ),
+        switch(
+            "remote.forwardOnOpen",
+            "Remote · Forward On Open",
+            "Forward the port of a link such as http://localhost:3000 when you open it in a terminal of another computer.",
+            true,
+        ),
+        choice(
+            "remote.localPortHost",
+            "Remote · Local Port Host",
+            "Who can reach the forwarded ports of another computer.",
+            &[
+                (json!("localhost"), "Only this computer."),
+                (
+                    json!("allInterfaces"),
+                    "All computers that can reach this one.",
+                ),
+            ],
+        ),
+        switch(
+            "remote.restoreForwardedPorts",
+            "Remote · Restore Forwarded Ports",
+            "Forward the ports of the last time again when you open a folder of another computer.",
+            true,
+        ),
         file(
             "remote.portsAttributes",
             "Remote · Ports Attributes",
-            "The label, the protocol and the action for ports of this computer in the Ports view. The name of an entry is a port, a range such as 40000-55000, or a host with a port.",
+            "The label, the protocol and the action for ports in the Ports view. The name of an entry is a port, a range such as 40000-55000, or a host with a port.",
             json!({"443": {"protocol": "https"}, "8443": {"protocol": "https"}}),
         ),
         table(

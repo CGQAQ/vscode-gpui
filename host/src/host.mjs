@@ -132,6 +132,8 @@ import { createAuthority } from './remote/authorities.mjs';
 import { createLogger, createThere, original, withFolder } from './remote/extensions.mjs';
 import { withOwnAddresses } from './remote/pages.mjs';
 import { createPipes } from './remote/pipes.mjs';
+import { createPortsThere } from './remote/ports.mjs';
+import { usualShellThere, workspaceThere } from './remote/starts.mjs';
 
 // The same file is also the program of the extension hosts beside this one.
 if (own) await serve();
@@ -201,16 +203,16 @@ const rpc = new RPCProtocol({
 }, null, null);
 const [webWorker, affinity, nodeNavigator] = ['webWorker', 'experimental.affinity', 'supportNodeGlobalNavigator'].map(key =>
   configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue('extensions.' + key));
-const { hosts: places, left: idle } = placeExtensions(init.extensions.allExtensions, { webWorker, affinity, far }, log);
+const { hosts: places, left: idle } = placeExtensions(init.extensions.allExtensions, { webWorker, affinity, far, runsThere: !!mode.far }, log);
 const logger = createLogger(mode.remote, log);
-const hosts = createHosts({ rpc, places, log, answer: (message, reply) => ({
+const hosts = createHosts({ rpc, places, events: init.extensions.activationEvents, log, answer: (message, reply) => ({
   workbench: () => send(message.message),
   stuck: () => runtime.stuck(message.id, message.took),
   quiet: () => runtime.quiet(message.stack),
   checkpoint: () => answerBackup(message, reply).catch(report),
   decision: () => decide(message),
 })[message.type]?.(), ended: host => runtime.ended(host, () => execute('workbench.action.restartExtensionHost')),
-  far: { authority: mode.remote, address: () => authority.place(), language: hostLanguage(), logger, limit: (name, service) => withOwnAddresses(name, gate.there(name, service)) } });
+  far: { authority: mode.remote, address: () => authority.place(), language: hostLanguage(), logger, limit: (name, service) => withOwnAddresses(name, gate.there(name, service.there ?? service)) } });
 const ext = hosts.ext;
 const gate = createGate(mode, { ext, send });
 // Those whose tasks, debuggers and the like may start.
@@ -252,13 +254,17 @@ const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLe
   provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id),
   files: () => docs.services.MainThreadFileSystem, storage });
 const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.current() });
-const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, configuration,
+const forwarding = { browserNetwork, ext, request, send, log, ui, configuration,
   preview: url => browsers.open({ url }), visit: (url, clicked) => ui.openExternal(URI.parse(url), url, clicked),
   saveSetting: (key, value) => settings.service.$updateConfigurationOption(ConfigurationTarget.USER, key, value),
-  extensions: starters, newSource: parent => new CancellationTokenSource(parent) });
+  extensions: starters, newSource: parent => new CancellationTokenSource(parent) };
+const isThere = mode.remote !== undefined && mode.granted;
+const tunnels = isThere ? createPortsThere({ ...forwarding, authority: mode.remote, folder: mode.folder, place: () => authority.place(), extensions: init.extensions.allExtensions, storage, logger, activate, execute })
+  : createTunnels(forwarding);
 const pipes = createPipes({ sockets: () => ext.ExtHostManagedSockets, log });
 const authority = createAuthority({ authority: mode.remote, ext, labels, pipes, send });
-const there = mode.remote !== undefined ? createThere({ authority: mode.remote, place: authority.place, logger, hosts, docs, settings, folder: mode.granted ? mode.folder : undefined, report }) : undefined;
+const there = mode.remote !== undefined ? createThere({ authority: mode.remote, place: authority.place, logger, hosts, docs, settings, folder: mode.granted ? mode.folder : undefined, report,
+  reached: server => { if (isThere) dispatch(tunnels.joined(server, authority.ports())); } }) : undefined;
 const managed = createManagedSockets({ ext, pipes, request, send, ui, extensions: starters,
   trusted: () => trust.current() });
 builtinCommands.push(...managed.commands);
@@ -375,7 +381,7 @@ const power = createPower({
     && init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('environmentPower')),
 });
 const metered = createMetered({ ext });
-const openers = createUriOpeners({ ext, activate, request, configuration, ui, docs, browsers, execute, log });
+const openers = createUriOpeners({ ext, activate, request, configuration, ui, docs, browsers, execute, log, tunnel: tunnels.resolve });
 const typedUrl = createOpenUrl({ ui, send, file: join(dataDir, 'state', init.workspace.id, 'last-url.json'), open(uri, original) {
   if (uri.scheme === 'mailto') return ui.openExternal(uri, original, true);
   if (!['http', 'https'].includes(uri.scheme)) return execute('vscode.open', [uri]);
@@ -403,9 +409,12 @@ const terminals = createTerminals({
 terminalRows(rowPlaces, terminals.number);
 const inputs = createInputResolver({ request, execute, send,
   answers: lastAnswers(join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'inputs.json')) });
-const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: starters,
+const shellThere = usualShellThere();
+const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: workspaceThere(mode) ?? init.workspace, terminals,
+  extensions: gate.isOpen('MainThreadTask') ? init.extensions.allExtensions : [],
+  authority: mode.remote, files: () => docs.files, usualShell: shellThere.wait,
   diagnostics: ui.problems, isOpen: docs.has,
-  activeFile: docs.activeFile, userFile: userTasks(dataDir), send, request, report, dispatch, ui,
+  activeFile: mode.remote === undefined ? docs.activeFile : () => docs.activeDocument()?.path, userFile: userTasks(dataDir), send, request, report, dispatch, ui,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),
   ownSetting: key => configuration.userLocal.getValue(key),
   openFile: (path, options) => docs.showTextDocument(typeof path === 'string' ? URI.file(path) : path, options),
@@ -1031,7 +1040,8 @@ await themes.initialize();
 // One of another computer is known later, and this computer has nothing like it.
 const usualShell = mode.remote !== undefined ? '' : process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
 // The window tells which profile new terminals have, now and after each change.
-async function defaultShell({ name = 'Default', path = usualShell, args } = {}) {
+async function defaultShell({ name = 'Default', path = usualShell, args, env } = {}) {
+  if (path) shellThere.tell({ path, args, env });
   const profile = { profileName: name, path, args, isDefault: true };
   await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
 }
@@ -1096,7 +1106,15 @@ async function trusted() {
 
 const events = {
   resolveAuthority(event) { dispatch(authority.resolve(event)); },
-  there(event) { if (there) dispatch(there.join(event)); },
+  there(event) {
+    if (!there) return;
+    if (!event.version || !mode.far) tasks.runsNoneThere();
+    dispatch(there.join(event));
+  },
+  openForwarded({ url }) {
+    dispatch(openers.open(URI.parse(url, true), url, { allowContributedOpeners: true, allowTunneling: true, clicked: true }));
+  },
+  portPrinted({ host, port }) { if (isThere) dispatch(tunnels.printed({ host, port })); },
   browserTabs: browsers.sync,
   power: power.changed,
   metered: metered.changed,
@@ -1199,7 +1217,7 @@ const events = {
     // Only native actions enter the manual flow. Requests made through
     // workspace.openTunnel always carry the requesting extension's identity.
     const done = (() => {
-      if (tunnels.commands.has(id) && !gate.restricted) return tunnels.commands.get(id)();
+      if (tunnels.commands.has(id) && !gate.closes('ports')) return tunnels.commands.get(id)();
       if (id === checkManaged && managed.commands.length) return managed.run();
       if (speech.handles(id)) return speech.run(id);
       if (mcp.handles(id)) return mcp.run(id);

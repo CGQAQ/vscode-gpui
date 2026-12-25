@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, readFile } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, relative, sep } from 'node:path';
 import { parse } from 'vs/base/common/json.js';
 import { Platform } from 'vs/base/common/platform.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { parse as parseTasks, TaskConfigSource } from 'vs/workbench/contrib/tasks/common/taskConfiguration.js';
 import { RunOnOptions, RuntimeType, TaskGroup } from 'vs/workbench/contrib/tasks/common/tasks.js';
+import { fileUri, keyOf } from '../texts.mjs';
+import { here, tasksOf } from './computer.mjs';
 import { place } from './customize.mjs';
 import { configured } from './definitions.mjs';
 import { inputDefinitions } from './inputs.mjs';
@@ -44,9 +46,9 @@ export async function unchanged(origin) {
 
 // Parsing alone must never schedule work. A native user selection is required.
 // The user's own tasks go with every workspace, and never start on their own.
-export async function workspaceTasks(workspace, warn, systems, userFile) {
-  const sources = workspace.folders.filter(folder => folder.uri.scheme === 'file').map(folder => ({
-    path: join(folder.uri.fsPath, '.vscode', 'tasks.json'),
+export async function workspaceTasks(workspace, warn, systems, userFile, computer, files) {
+  const sources = workspace.folders.filter(folder => computer.has(folder.uri)).map(folder => ({
+    path: tasksOf(folder.uri),
     label: '.vscode/tasks.json', scope: folder.uri, folder: workspace.folders.indexOf(folder),
   }));
   const file = workspace.configuration?.scheme === 'file' && workspace.configuration.fsPath;
@@ -54,8 +56,11 @@ export async function workspaceTasks(workspace, warn, systems, userFile) {
   if (userFile) sources.push({ path: userFile, label: 'User', scope: TaskScope.Global, folder: null });
   const tasks = [];
   for (const { path, folder, ...source } of sources) {
+    const shown = path === userFile ? path : computer.fileOf(path);
     try {
-      const text = await readFile(path, 'utf8');
+      const text = await files.read(path);
+      // One malformed tasks file must not hide tasks in the other folders.
+      if (text === undefined) continue;
       const errors = [];
       const data = parse(text.replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true });
       if (errors.length) throw new Error('Invalid JSONC');
@@ -65,10 +70,10 @@ export async function workspaceTasks(workspace, warn, systems, userFile) {
       const root = typeof source.scope === 'number' ? firstFolder(workspace) : source.scope;
       const above = source.scope === TaskScope.Workspace ? ['tasks'] : [];
       const read = configuredTasks(config, source, root, platforms[platform] ?? platforms[process.platform],
-        error => warn(Object.assign(error, { message: path + ': ' + error.message })));
+        error => warn(Object.assign(error, { message: shown + ': ' + error.message })));
       let hash;
       for (const task of read) {
-        if (task.runOptions.runOn === 'folderOpen' && source.scope !== TaskScope.Global) {
+        if (!computer.far && task.runOptions.runOn === 'folderOpen' && source.scope !== TaskScope.Global) {
           hash ??= digest(text);
           task[folderOrigin] = { folder, path, digest: hash, index: task.index };
         }
@@ -77,8 +82,7 @@ export async function workspaceTasks(workspace, warn, systems, userFile) {
         tasks.push(task);
       }
     } catch (error) {
-      // One malformed tasks file must not hide tasks in the other folders.
-      if (error.code !== 'ENOENT') warn(new Error(path + ': ' + error.message));
+      warn(new Error(shown + ': ' + error.message));
     }
   }
   return tasks;
@@ -170,7 +174,12 @@ export function unresolved(key, file, several) {
   return variable;
 }
 
-function substitutions(layout, workspace, file, inputs, lenient) {
+function substitutions(layout, workspace, file, inputs, lenient, computer) {
+  // Only an extension host over there knows its variables, and it has told all of them.
+  if (computer.far) return value => {
+    if (typeof value !== 'string') throw new Error('Expected a string in the command, arguments or environment');
+    return value.replace(/\$\{([^}]+)\}/g, (all, key) => inputs?.get(key) ?? (lenient ? all : unresolved(key)));
+  };
   const folder = layout.folders.length ? workspace : undefined;
   const variables = {
     workspaceFolder: folder, workspaceRoot: folder, workspaceFolderBasename: folder && basename(folder),
@@ -201,8 +210,8 @@ const PROMPT_LINE = 'CODE_GPUI_TASK_LINE';
 
 // The shell for tasks that don't name one, from the settings of the person.
 // Those of a workspace could start anything.
-export const automation = 'terminal.integrated.automationProfile.'
-  + ({ win32: 'windows', darwin: 'osx' }[process.platform] ?? 'linux');
+export const automationOf = platform => 'terminal.integrated.automationProfile.' + ({ win32: 'windows', darwin: 'osx' }[platform] ?? 'linux');
+export const automation = automationOf(process.platform);
 
 /** What people see of a plan. It has no passwords. */
 export function visiblePlan(plan) {
@@ -211,26 +220,27 @@ export function visiblePlan(plan) {
 }
 
 /** What runs for a task. `shown` has the same without passwords, if there are any. */
-export function plan(task, layout, file, inputs, shell, shown) {
-  if (shown) return { ...plan(task, layout, file, inputs, shell), shown: plan(task, layout, file, shown, shell) };
+export function plan(task, layout, file, inputs, shell, shown, computer = here) {
+  if (shown) return { ...plan(task, layout, file, inputs, shell, undefined, computer), shown: plan(task, layout, file, shown, shell, undefined, computer) };
   const folder = taskFolder(task, layout);
   if (!folder && task.source.scope?.scheme) throw new Error('Unknown workspace folder for task ' + task.name);
   // Workspace and global tasks use the first root unless options.cwd overrides it.
-  const workspace = (folder?.uri ?? firstFolder(layout)).fsPath;
+  const workspace = computer.path(folder?.uri ?? firstFolder(layout)), { far, platform } = computer;
   const execution = task.execution;
   if (execution?.customExecution) {
     // The callback gets the definition with values. What nobody knows stays.
-    const sub = substitutions(layout, workspace, file, inputs, true);
+    const sub = substitutions(layout, workspace, file, inputs, true, computer);
     const fill = value => typeof value === 'string' ? sub(value) : Array.isArray(value) ? value.map(fill)
       : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fill(item)])) : value;
-    return { custom: true, cwd: workspace, keys: [], definition: fill(task.definition) };
+    return { far, custom: true, cwd: workspace, keys: [], definition: fill(task.definition) };
   }
   if (!execution) throw new Error('No task provider resolved ' + task.name);
-  const sub = substitutions(layout, workspace, file, inputs);
+  const sub = substitutions(layout, workspace, file, inputs, false, computer);
   const { options = {} } = execution;
-  const cwd = options.cwd == null ? workspace : resolve(workspace, sub(options.cwd));
+  const cwd = options.cwd == null ? workspace : computer.paths.resolve(workspace, sub(options.cwd));
   const own = execution.process == null && !options.executable && typeof shell?.path === 'string' && shell.path ? shell : {};
-  const env = { ...process.env };
+  // The variables of this computer stay here.
+  const env = far ? {} : { ...process.env };
   const changes = { ...own.env, ...options.env };
   const keys = Object.keys(changes);
   for (const key of keys) {
@@ -240,24 +250,29 @@ export function plan(task, layout, file, inputs, shell, shown) {
   }
   let executable;
   let args;
+  let whole;
   if (execution.process != null) {
     executable = sub(execution.process);
     args = (execution.args ?? []).map(sub);
   } else {
-    executable = sub(options.executable || own.path || (process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/sh'));
-    const kind = shellName(executable), powershell = ['powershell', 'pwsh'].includes(kind), prompt = kind === 'cmd';
-    const usual = own.path ? own.args ?? [] : powershell ? ['-NoProfile', '-NonInteractive'] : [];
-    const defaults = [...usual, ...powershell ? ['-Command'] : prompt ? ['/d', '/c'] : ['-c']];
-    const line = commandLine(execution, sub, executable, options.shell?.quoting ?? options.shellQuoting);
+    const usual = far ? undefined : platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/sh';
+    executable = sub(options.executable || own.path || usual);
+    const kind = shellName(executable, computer.paths), powershell = ['powershell', 'pwsh'].includes(kind), prompt = kind === 'cmd';
+    const first = own.path ? own.args ?? [] : powershell ? ['-NoProfile', '-NonInteractive'] : [];
+    const defaults = [...first, ...powershell ? ['-Command'] : prompt ? ['/d', '/c'] : ['-c']];
+    const line = commandLine(execution, sub, executable, options.shell?.quoting ?? options.shellQuoting, computer);
     if (!line.trim()) throw new Error('The task command is empty');
     const flags = (options.shellArgs ?? defaults).map(sub);
     args = [...flags, line];
     // Quotes in an argument reach the Command Prompt with a backslash. From a variable they come as they are.
-    if (prompt && line.includes('"') && /^\/[ck]$/i.test(flags.at(-1))) {
+    if (prompt && line.includes('"') && far) {
+      // Over there the whole line can go as it is. The Command Prompt takes the outer quotes away.
+      whole = [...flags, `"${line}"`].join(' ');
+    } else if (prompt && line.includes('"') && /^\/[ck]$/i.test(flags.at(-1))) {
       env[PROMPT_LINE] = promptLine(line, env);
       return { executable, args: [...flags, '%' + PROMPT_LINE + '%'], cwd, env, keys: [...keys, PROMPT_LINE], shown: { executable, args, cwd, keys } };
     }
   }
   if (!executable) throw new Error('The task executable is empty');
-  return { executable, args, cwd, env, keys };
+  return { executable, args: whole === undefined ? args : [whole], line: whole !== undefined, cwd, env, keys, far };
 }

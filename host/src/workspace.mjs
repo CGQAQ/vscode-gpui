@@ -1,4 +1,4 @@
-import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
+import nodePath, { basename, isAbsolute, resolve } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 
 // Rust resolves workspace-file entries before launching the host. Treat the
@@ -44,7 +44,7 @@ export function workspaceFolders(entries) {
   });
 }
 
-export function isWithin(base, path) {
+export function isWithin(base, path, { relative, sep, isAbsolute } = nodePath) {
   const rel = relative(base, path);
   return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
 }
@@ -59,8 +59,8 @@ export function containingFolder(folders, path) {
   return match;
 }
 
-export function namedFolder(workspace, name) {
+export function namedFolder(workspace, name, pathOf = uri => uri.fsPath) {
   const matches = workspace.folders.filter(folder => folder.name === name);
   if (matches.length !== 1) throw new Error((matches.length ? 'Ambiguous' : 'Unknown') + ' workspace folder: ' + name);
-  return matches[0].uri.fsPath;
+  return pathOf(matches[0].uri);
 }

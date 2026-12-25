@@ -158,6 +158,10 @@ impl Workbench {
                 .text_color(rgb(colors.text))
                 .line_height(px(20.))
                 .child(div().child(format!("Source    {:?}", review.source)))
+                .when(self.authority().is_some(), |view| {
+                    let place = crate::remote::place(self.authority().unwrap_or_default());
+                    view.child(div().child(format!("Computer    {place:?}")))
+                })
                 .child(div().child(format!(
                     "{}    {:?}",
                     if review.input_command {
@@ -259,7 +263,7 @@ impl Workbench {
                             } else if let Some(item) = this
                                 .tasks
                                 .current()
-                                .filter(|r| r.key == key && r.repeatable && this.trust.trusted)
+                                .filter(|r| r.key == key && r.repeatable && this.is_trusted())
                             {
                                 this.send(json!({"type":"task","op":"rerun","run":item.id}));
                             }
