@@ -40,7 +40,7 @@ function ofGit() {
 }
 const git = ofGit();
 
-const isLeftOut = ({ id = '', submenu = '', file }) => [file, id, submenu].some(text => outOfScope.test(text))
+const isLeftOut = ({ id = '', submenu = '', file }) => [file, /^extensions\.actions\.searchByCategory\./.test(id) ? '' : id, submenu].some(text => outOfScope.test(text))
   || leftOut.some(({ title }) => areas[areaOf(file.replace(/^vs\//, ''))] === title);
 // These show the names with letters to press, which can be others.
 const isBar = menu => /^Menubar|^(PanelPosition|PanelAlignment|ActivityBarPosition|ThemesSub|EditorRenderWhitespace|EditorActionsPosition|EditorTabsBarShow|OpenProfile$|Profiles$)/.test(menu);

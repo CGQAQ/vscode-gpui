@@ -9,7 +9,10 @@ use super::{
     suited::{self, Suited},
     *,
 };
-use crate::workbench::tasks::{Source, Target};
+use crate::workbench::{
+    menus::items::{Fact, flag},
+    tasks::{Source, Target},
+};
 use anyhow::{Context as _, Result, ensure};
 use std::collections::BTreeSet;
 
@@ -534,23 +537,17 @@ impl Workbench {
     }
 
     /// Rows of the context menu of an extension.
-    pub(super) fn recommend_actions(&self, id: &str) -> Vec<(&'static str, &'static str)> {
-        let mut actions = vec![];
-        if !self.trust.trusted || self.disable_extensions {
-            return actions;
-        }
-        let (listed, ignored) = (self.listed_here(id), self.ignores(id));
-        if ignored {
-            actions.push((UNDO_IGNORE, "Undo Ignored Recommendation"));
-        } else if listed || self.recommended_because(id).is_some() {
-            actions.push((IGNORE, "Ignore Recommendation"));
-        }
-        if listed {
-            actions.push((UNLIST, "Remove from Workspace Recommendations"));
-        } else if !ignored && !self.workspace.project.is_empty() {
-            actions.push((LIST, "Add to Workspace Recommendations"));
-        }
-        actions
+    /// What the menu of an extension asks before it offers the commands.
+    pub(super) fn recommend_facts(&self, id: &str) -> [Fact; 3] {
+        let id = id.to_ascii_lowercase();
+        let ignored = self.ignores(&id);
+        let listed = self.listed_here(&id) && !ignored;
+        let recommended = listed || self.recommended_because(&id).is_some();
+        [
+            ("isExtensionRecommended", flag(recommended)),
+            ("isExtensionWorkspaceRecommended", flag(listed)),
+            ("isUserIgnoredRecommendation", flag(ignored)),
+        ]
     }
 
     fn install_recommended(&mut self, w: &mut Window, cx: &mut Context<Self>) {

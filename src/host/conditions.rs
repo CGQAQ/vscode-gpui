@@ -74,6 +74,10 @@ impl Condition {
             return taken(rest, ")").then_some(inner);
         }
         if taken(rest, "!") {
+            if taken(rest, "(") {
+                let inner = Self::either(rest)?;
+                return taken(rest, ")").then(|| inner.turned());
+            }
             return Some(Self::Not(word(rest)?));
         }
         let name = word(rest)?;
@@ -111,6 +115,27 @@ impl Condition {
             }
         }
         Some(Self::Is(name))
+    }
+
+    /// Holds where this one doesn't.
+    fn turned(self) -> Self {
+        let all = |parts: Vec<Self>| parts.into_iter().map(Self::turned).collect();
+        match self {
+            Self::Is(name) => Self::Not(name),
+            Self::Not(name) => Self::Is(name),
+            Self::Equal(name, wanted) => Self::Unequal(name, wanted),
+            Self::Unequal(name, wanted) => Self::Equal(name, wanted),
+            Self::Like(pattern) => Self::Unlike(pattern),
+            Self::Unlike(pattern) => Self::Like(pattern),
+            Self::Above(name, limit) => Self::AtMost(name, limit),
+            Self::AtMost(name, limit) => Self::Above(name, limit),
+            Self::AtLeast(name, limit) => Self::Below(name, limit),
+            Self::Below(name, limit) => Self::AtLeast(name, limit),
+            Self::Among(name, list) => Self::Outside(name, list),
+            Self::Outside(name, list) => Self::Among(name, list),
+            Self::All(parts) => Self::Any(all(parts)),
+            Self::Any(parts) => Self::All(all(parts)),
+        }
     }
 
     /// All names that it asks for.
@@ -268,6 +293,8 @@ mod tests {
             "count != '4' && count > 2 && count<=3",
             "file =~ /\\.(?:html?|a\\/b)$/i && shown",
             "unknown == ''",
+            "!(file =~ /css$/) && !(hidden || count > 3)",
+            "!(shown && hidden)",
         ] {
             assert!(holds(yes), "{yes}");
         }
@@ -276,10 +303,20 @@ mod tests {
             "shown && (hidden || unknown)",
             "file =~ /html$/ || hidden",
             "count >= 4",
+            "!(file =~ /html$/i)",
+            "!(hidden || shown)",
         ] {
             assert!(!holds(no), "{no}");
         }
-        for broken in ["", "shown &&", "(shown", "shown hidden", "a =~ b", "a < b"] {
+        for broken in [
+            "",
+            "shown &&",
+            "(shown",
+            "!(shown",
+            "shown hidden",
+            "a =~ b",
+            "a < b",
+        ] {
             assert!(Condition::parse(broken).is_none(), "{broken}");
         }
         let both = Condition::parse("a && (b =~ /c/ || !d)").unwrap();

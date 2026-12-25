@@ -324,6 +324,13 @@ impl Workbench {
         }
     }
 
+    /// Whether the page of an extension has a box for this.
+    pub(in crate::workbench) fn can_choose_updates(&self, id: &str) -> bool {
+        self.is_installed(id)
+            && self.refusal(id).is_none()
+            && !(self.auto_updates_on() && self.explicitly_disabled(id))
+    }
+
     /// Entries of the menu of an extension: command, title, whether it is on
     /// and whether it can change.
     pub(super) fn update_choices(

@@ -84,6 +84,9 @@ pub(in crate::workbench) struct RowMenu {
     inner: Vec<Inner>,
     /// Another title for one of the entries.
     title: Option<(&'static str, &'static str)>,
+    /// Commands that are on, and those that have to wait.
+    marks: [Vec<&'static str>; 2],
+    groups: &'static [(&'static str, &'static str)],
     act: Act,
 }
 
@@ -96,6 +99,8 @@ impl RowMenu {
             more: vec![],
             inner: vec![],
             title: None,
+            marks: Default::default(),
+            groups: &[],
             act: Rc::new(|id| Some(Box::new(Cmd(id)))),
         }
     }
@@ -139,6 +144,24 @@ impl RowMenu {
         self.title = Some((title, other));
         self
     }
+
+    /// Commands with a check mark.
+    pub fn on(mut self, commands: impl IntoIterator<Item = &'static str>) -> Self {
+        self.marks[0].extend(commands);
+        self
+    }
+
+    /// Commands that can't run now, whatever their conditions say.
+    pub fn off(mut self, commands: impl IntoIterator<Item = &'static str>) -> Self {
+        self.marks[1].extend(commands);
+        self
+    }
+
+    /// Other names for groups, for a menu that has another order than its name.
+    pub fn regroup(mut self, groups: &'static [(&'static str, &'static str)]) -> Self {
+        self.groups = groups;
+        self
+    }
 }
 
 impl Workbench {
@@ -158,6 +181,7 @@ impl Workbench {
     pub(in crate::workbench) fn row_items(&self, menu: RowMenu, w: &Window, cx: &App) -> Items {
         let mut facts = self.facts(3, w, cx).with(menu.facts);
         facts.list(menu.name, menu.more);
+        [facts.on, facts.off] = menu.marks;
         let mut items = Items::of(menu.name, &facts, &*menu.act);
         items.leave_out(BUTTONS);
         for (place, title, rows) in menu.inner {
@@ -204,6 +228,7 @@ impl Workbench {
         w: &Window,
         cx: &App,
     ) -> Items {
+        let groups = menu.groups;
         let mut items = self.row_items(menu, w, cx);
         if let Some((spot, entries)) = added {
             let (_, entries) = split(spot.place, entries);
@@ -215,6 +240,7 @@ impl Workbench {
                 (item.title.clone(), Box::new(command))
             });
         }
+        items.regroup(groups);
         items
     }
 }

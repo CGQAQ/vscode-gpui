@@ -3,13 +3,14 @@ use super::*;
 use crate::registry::details::Details;
 use crate::workbench::browsers::web_link;
 use crate::workbench::details::{Changelog, ExtensionPage, Images, PageState, Section};
-use crate::workbench::gallery::page::BUTTONS;
+use crate::workbench::gallery::{auto, page::BUTTONS};
 use gpui_kit::component::text::{TextView, TextViewState};
 
 mod features;
 mod find;
 mod related;
 mod there;
+use super::report::choice;
 
 // Wrapped header controls and optional metadata move the buttons. Record
 // the visible label inside each clickable row for native pointer checks.
@@ -299,6 +300,14 @@ impl Workbench {
                 ))));
             }
         }
+        if self.can_choose_updates(&item.id) {
+            let own = item.id.clone();
+            let on = self.updates_itself(&own);
+            let toggle = cx.listener(move |app, _, w, cx| {
+                app.release_command(auto::TOGGLE, &own, w, cx);
+            });
+            controls = controls.child(choice("Auto Update", on, colors).on_click(toggle));
+        }
         if !self.disable_extensions
             && self.gallery.installing.is_none()
             && (self.is_anywhere(&item.id) || (!page.local && !self.is_loaded(&item.id)))
@@ -360,7 +369,7 @@ impl Workbench {
             tool_button("manage-page-extension", "Manage", cx)
                 .child(icon(gear, 16., colors.text))
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
-                    app.extension_menu(&menu, event.position(), w, cx);
+                    app.extension_menu(&menu, true, event.position(), w, cx);
                 })),
         );
         if self.is_deprecated(&item.id) {

@@ -9,6 +9,7 @@ pub(super) mod icons;
 mod kept;
 mod limits;
 pub(super) mod manage;
+pub(super) mod menus;
 pub(super) mod needs;
 pub(super) mod page;
 pub(super) mod query;

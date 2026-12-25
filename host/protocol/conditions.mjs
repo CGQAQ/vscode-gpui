@@ -44,6 +44,9 @@ for (const path of files('../src', '.rs')) {
 const [, decided] = /const mine = new Set\(\[([^\]]*)\]/.exec(readFileSync('src/menus.mjs', 'utf8'));
 for (const [, name] of decided.matchAll(/'(\w+)'/g)) known.add(name);
 const host = new Set();
+// These have no value in a window. The workflow of the table lists them.
+const [, listed] = /const OF_PLACES: &str = "([^"]*)"/.exec(readFileSync('../src/workbench/smoke/menu_table.rs', 'utf8'));
+const ofRows = new Set(listed.split(/[\s\\]+/));
 // The menus that the app builds itself fill in what is true of their row.
 for (const path of files('../src/workbench/menus', '.rs')) {
   for (const [, name] of readFileSync(path, 'utf8').matchAll(/\(\s*"([\w.:-]+)",\s*(?:flag|match|"|cut)/g)) host.add(name);
@@ -88,6 +91,7 @@ const count = { total: 0, window: 0, host: 0, missing: 0, purpose: 0 }, missing 
 for (const [name, { about, file }] of [...names].sort(([a], [b]) => a < b ? -1 : 1)) {
   if (isLeftOut(file ?? '', name)) continue;
   count.total++;
+  if (ofRows.has(name)) { count.host++; onlyHost.push(name); continue; }
   if (known.has(name)) { count.window++; continue; }
   if (reason(name)) { count.purpose++; continue; }
   if (host.has(name)) { count.host++; onlyHost.push(name); continue; }
@@ -97,7 +101,7 @@ for (const [name, { about, file }] of [...names].sort(([a], [b]) => a < b ? -1 :
 }
 
 const summary = [
-  `| Code OSS ${version} | Known in the window | Only in menus of extensions | Missing | Left out |`, '| ---: | ---: | ---: | ---: | ---: |',
+  `| Code OSS ${version} | Known in the window | Only in menus of rows | Missing | Left out |`, '| ---: | ---: | ---: | ---: | ---: |',
   `| ${Object.values(count).join(' | ')} |`,
 ].join('\n');
 const report = [
@@ -106,7 +110,7 @@ const report = [
   + ' agents, telemetry and Microsoft account services are left out. **Developer: Inspect Context Keys** shows the values.', '', summary, '',
   '## Missing', '', 'The app does not know the name. A condition that asks for it never holds, or always with `!`.', '',
   ...[...missing].flatMap(([area, rows]) => [`<details><summary>${area} · ${rows.length}</summary>`, '', ...rows, '', '</details>', '']),
-  '## Only in menus of extensions', '', 'The extension host fills these in for the row or the page that a menu is for. `keybindings.json` can\'t use them.', '',
+  '## Only in menus of rows', '', 'The app and the extension host fill these in for the row or the page that a menu is for. `keybindings.json` can\'t use them.', '',
   onlyHost.map(name => `\`${name}\``).join(', ') + '.', '',
   '## Left out', '', ...conditionReasons.map(({ why, names }) => `- ${names.map(name => `\`${name}\``).join(', ')}: ${why}`), '',
 ].join('\n');

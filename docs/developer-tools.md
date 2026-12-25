@@ -70,7 +70,7 @@ The strip covers the main window. Editors in a window of their own have none.
 
 ## See what extensions cost
 
-**Developer: Show Running Extensions** lists the extensions that have started, the built-in ones too. Each row says why it started, how long that kept the extension host busy, and how many errors it did not catch. Double-click a row, or press Enter, for the page of the extension. The context menu copies its ID or disables it.
+**Developer: Show Running Extensions** lists the extensions that have started, the built-in ones too. Each row says why it started, how long that kept the extension host busy, and how many errors it did not catch. Double-click a row, or press Enter, for the page of the extension. The context menu copies its ID, reports an issue, disables it, and starts or saves a profile.
 
 An error that an extension does not catch no longer ends the extension host. It counts for that extension.
 

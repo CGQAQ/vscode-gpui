@@ -15,6 +15,14 @@ export const constants = new Map([
 
 const opposite = { '==': '!=', '!=': '==' };
 
+/** What holds where this term does not. */
+function turned(term) {
+  const [name, sign, ...value] = term.split(' ');
+  if (opposite[sign]) return [name, opposite[sign], ...value].join(' ');
+  if (sign) return term.startsWith('!(') ? term.slice(2, -1) : `!(${term})`;
+  return name.startsWith('!') ? name.slice(1) : '!' + name;
+}
+
 /** The terms of a condition without those that are always the same. */
 export function terms(when, known = constants) {
   if (!when) return [[]];
@@ -29,6 +37,13 @@ export function terms(when, known = constants) {
   const one = () => {
     if (all[0] === '(') { next(); const list = any(); next(); return list; }
     const no = all[0] === '!' && !!next();
+    // `!(a && b)` is `!a || !b`.
+    if (no && all[0] === '(') {
+      next();
+      const list = any();
+      next();
+      return list.reduce((found, both) => found.flatMap(a => both.map(term => [...a, turned(term)])), [[]]);
+    }
     const name = next();
     if (name === 'true' || name === 'false') return (name === 'true') !== no ? [[]] : [];
     if (/^(==|!=|=~|>=|<=|[<>])$/.test(all[0])) {

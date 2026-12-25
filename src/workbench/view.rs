@@ -627,6 +627,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let menu = match side {
             Sidebar::Git => toolbars::CHANGES,
+            Sidebar::Extensions => toolbars::CONTAINER,
             _ => toolbars::VIEW,
         };
         let bar = self.toolbar(menu, cx);
@@ -781,7 +782,7 @@ impl Workbench {
             })
             .when(
                 side == Sidebar::Extensions && !self.disable_extensions,
-                |s| s.child(self.extensions_more(cx)),
+                |s| s.children(self.extensions_tools(&bar, cx)),
             )
     }
 

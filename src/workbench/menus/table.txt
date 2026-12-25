@@ -1133,3 +1133,91 @@ worktrees@2 | git.deleteWorktree2 | Delete Worktree | scmProviderContext == 'wor
 1_stash@1 | git.stash | Stash | can !operationInProgress
 2_stash@1 | git.stashStaged | Stash Staged | gitVersion2.35 | can !operationInProgress && gitVersion2.35
 2_stash@2 | git.stashIncludeUntracked | Stash (Include Untracked) | can !operationInProgress
+
+## ExtensionContext
+1_copy@0 | workbench.extensions.action.copyExtension | Copy
+1_copy@0 | workbench.extensions.action.copyExtensionId | Copy Extension ID
+1_copy@0 | workbench.extensions.action.copyLink | Copy Link | extensionHasGalleryLink
+_theme_@0 | workbench.extensions.action.setColorTheme | Set Color Theme | extensionHasColorThemes && !inExtensionEditor && extensionStatus == 'installed'
+_theme_@0 | workbench.extensions.action.setFileIconTheme | Set File Icon Theme | extensionHasFileIconThemes && !inExtensionEditor && extensionStatus == 'installed'
+_theme_@0 | workbench.extensions.action.setProductIconTheme | Set Product Icon Theme | extensionHasProductIconThemes && !inExtensionEditor && extensionStatus == 'installed'
+0_install@0 | workbench.extensions.action.showPreReleaseVersion | Show Pre-Release Version | galleryExtensionHasPreReleaseVersion && inExtensionEditor && isPreReleaseExtensionAllowed && !isBuiltinExtension && !showPreReleaseVersion
+0_install@1 | workbench.extensions.action.showReleasedVersion | Show Release Version | extensionHasReleaseVersion && galleryExtensionHasPreReleaseVersion && inExtensionEditor && showPreReleaseVersion && !isBuiltinExtension
+0_update@1 | workbench.extensions.action.toggleAutoUpdateForExtension | Auto Update | !inExtensionEditor && !isBuiltinExtension && extensionStatus == 'installed' | can isExtensionAllowed && !extensionDisallowInstall && (isExtensionEnabled || config.extensions.autoUpdate != 'on')
+0_update@2 | workbench.extensions.action.toggleAutoUpdatesForPublisher | Auto Update All (From Publisher) | !isBuiltinExtension && extensionStatus == 'installed' | can config.extensions.autoUpdate == 'off'
+0_install@2 | workbench.extensions.action.switchToPreRlease | Switch to Pre-Release Version | galleryExtensionHasPreReleaseVersion && isPreReleaseExtensionAllowed && !inExtensionEditor && !installedExtensionIsOptedToPreRelease && !isBuiltinExtension && extensionStatus == 'installed'
+0_install@2 | workbench.extensions.action.switchToRelease | Switch to Release Version | galleryExtensionHasPreReleaseVersion && installedExtensionIsOptedToPreRelease && isExtensionAllowed && !inExtensionEditor && !isBuiltinExtension && extensionStatus == 'installed'
+0_install@0 | workbench.extensions.action.clearLanguage | Clear Display Language | canSetLanguage && isActiveLanguagePackExtension && !inExtensionEditor
+0_install@1 | workbench.extensions.action.installUnsigned | Install | extensionIsUnsigned && isGalleryExtension && !extensionDisallowInstall && extensionStatus == 'uninstalled' && (extensionIsPrivate && galleryAllPrivateRepositorySigned || galleryAllPublicRepositorySigned && !extensionIsPrivate)
+0_install@3 | workbench.extensions.action.install.anotherVersion | Install Specific Version… | isExtensionAllowed && isGalleryExtension && !extensionDisallowInstall && extensionStatus == 'uninstalled'
+2_configure@1 | workbench.extensions.action.configure | Settings | extensionHasConfiguration && extensionStatus == 'installed'
+@1 | workbench.extensions.action.download | Download VSIX | isGalleryExtension && !extensionDisallowInstall
+@0 | workbench.extensions.action.downloadPreRelease | Download Pre-Release VSIX | extensionHasPreReleaseVersion && isGalleryExtension && !extensionDisallowInstall
+@2 | workbench.extensions.action.downloadSpecificVersion | Download Specific Version VSIX… | isGalleryExtension && !extensionDisallowInstall
+2_configure@2 | workbench.extensions.action.manageAccountPreferences | Account Preferences | extensionHasAccountPreferences && extensionStatus == 'installed'
+2_configure@2 | workbench.extensions.action.configureKeybindings | Keyboard Shortcuts | extensionHasKeybindings && extensionStatus == 'installed'
+2_configure@3 | workbench.extensions.action.toggleApplyToAllProfiles | Apply Extension to all Profiles | !isBuiltinExtension && !isDefaultApplicationScopedExtension && !isWorkspaceScopedExtension && extensionStatus == 'installed' | on isApplicationScopedExtension
+3_recommendations@1 | workbench.extensions.action.ignoreRecommendation | Ignore Recommendation | isExtensionRecommended
+3_recommendations@1 | workbench.extensions.action.undoIgnoredRecommendation | Undo Ignored Recommendation | isUserIgnoredRecommendation
+3_recommendations@2 | workbench.extensions.action.addExtensionToWorkspaceRecommendations | Add to Workspace Recommendations | !isBuiltinExtension && !isExtensionWorkspaceRecommended && !isUserIgnoredRecommendation && extensionSource != 'resource' && workbenchState != 'empty'
+3_recommendations@2 | workbench.extensions.action.removeExtensionFromWorkspaceRecommendations | Remove from Workspace Recommendations | isExtensionWorkspaceRecommended && !isBuiltinExtension && workbenchState != 'empty'
+
+## extensionsFilterSubMenu
+1_predefined@2 | workbench.extensions.action.showPopularExtensions | Most Popular
+1_predefined@2 | workbench.extensions.action.showRecommendedExtensions | Recommended
+1_predefined@2 | workbench.extensions.action.recentlyPublishedExtensions | Recently Published
+2_categories@1 | >extensionsCategoryFilterSubMenu | Category | galleryFilterCapabilities =~ /_Category_/
+3_installed@1 | workbench.extensions.action.installedExtensions | Installed
+3_installed@3 | workbench.extensions.action.listBuiltInExtensions | Built-in
+3_installed@2 | workbench.extensions.action.extensionUpdates | Updates
+3_installed@6 | workbench.extensions.action.listWorkspaceUnsupportedExtensions | Workspace Unsupported
+3_installed@4 | workbench.extensions.action.showEnabledExtensions | Enabled
+3_installed@5 | workbench.extensions.action.showDisabledExtensions | Disabled
+4_sort@1 | >extensionsSortSubMenu | Sort By
+
+## extensionsCategoryFilterSubMenu
+@0 | extensions.actions.searchByCategory.AI | AI
+@1 | extensions.actions.searchByCategory.Azure | Azure
+@2 | extensions.actions.searchByCategory.Chat | Chat
+@3 | extensions.actions.searchByCategory.Data Science | Data Science
+@4 | extensions.actions.searchByCategory.Debuggers | Debuggers
+@5 | extensions.actions.searchByCategory.Extension Packs | Extension Packs
+@6 | extensions.actions.searchByCategory.Education | Education
+@7 | extensions.actions.searchByCategory.Formatters | Formatters
+@8 | extensions.actions.searchByCategory.Keymaps | Keymaps
+@9 | extensions.actions.searchByCategory.Language Packs | Language Packs
+@10 | extensions.actions.searchByCategory.Linters | Linters
+@11 | extensions.actions.searchByCategory.Machine Learning | Machine Learning
+@12 | extensions.actions.searchByCategory.Notebooks | Notebooks
+@13 | extensions.actions.searchByCategory.Programming Languages | Programming Languages
+@14 | extensions.actions.searchByCategory.SCM Providers | SCM Providers
+@15 | extensions.actions.searchByCategory.Snippets | Snippets
+@16 | extensions.actions.searchByCategory.Testing | Testing
+@17 | extensions.actions.searchByCategory.Themes | Themes
+@18 | extensions.actions.searchByCategory.Visualization | Visualization
+@19 | extensions.actions.searchByCategory.Other | Other
+
+## extensionsSortSubMenu
+@0 | extensions.sort.installs | Install Count | gallerySortCapabilities =~ /_InstallCount_/ | can !builtInExtensions && gallerySortCapabilities =~ /_InstallCount_/ && !(extensionsSearchValue =~ /^@contribute:/) | on extensionsSortByValue == 'installs'
+@1 | extensions.sort.rating | Rating | gallerySortCapabilities =~ /_WeightedRating_/ | can !builtInExtensions && gallerySortCapabilities =~ /_WeightedRating_/ && !(extensionsSearchValue =~ /^@contribute:/) | on extensionsSortByValue == 'rating'
+@2 | extensions.sort.name | Name | gallerySortCapabilities =~ /_Title_/ | can !builtInExtensions && gallerySortCapabilities =~ /_Title_/ && !(extensionsSearchValue =~ /^@contribute:/) | on extensionsSortByValue == 'name'
+@3 | extensions.sort.publishedDate | Published Date | gallerySortCapabilities =~ /_PublishedDate_/ | can !builtInExtensions && gallerySortCapabilities =~ /_PublishedDate_/ && !(extensionsSearchValue =~ /^@contribute:/) | on extensionsSortByValue == 'publishedDate'
+@4 | extensions.sort.updateDate | Updated Date | gallerySortCapabilities =~ /_UpdateDate_/ | can !builtInExtensions && !recommendedExtensions && !searchMarketplaceExtensions && gallerySortCapabilities =~ /_UpdateDate_/ && !(extensionsSearchValue =~ /^@contribute:/) | on extensionsSortByValue == 'updateDate'
+
+## ViewContainerTitle
+2_enablement@4 | extension.bisect.start | Start Extension Bisect | viewContainer == 'workbench.view.extensions' | can !isExtensionBisectActive
+2_enablement@3 | workbench.action.showRuntimeExtensions | Show Running Extensions | viewContainer == 'workbench.view.extensions'
+1_updates@1 | workbench.extensions.action.checkForUpdates | Check for Extension Updates | viewContainer == 'workbench.view.extensions'
+1_updates@5 | workbench.extensions.action.enableAutoUpdate | Enable Auto Update for Extensions | config.extensions.autoUpdate == 'off' && viewContainer == 'workbench.view.extensions'
+1_updates@5 | workbench.extensions.action.disableAutoUpdate | Disable Auto Update for Extensions | viewContainer == 'workbench.view.extensions' && config.extensions.autoUpdate != 'off'
+1_updates@2 | workbench.extensions.action.updateAllExtensions | Update All Extensions | viewContainer == 'workbench.view.extensions' | can hasOutdatedExtensions
+2_enablement@1 | workbench.extensions.action.enableAll | Enable All Extensions | viewContainer == 'workbench.view.extensions'
+2_enablement@2 | workbench.extensions.action.disableAll | Disable All Installed Extensions | viewContainer == 'workbench.view.extensions'
+3_install@1 | workbench.extensions.action.installVSIX | Install from VSIX… | viewContainer == 'workbench.view.extensions'
+navigation@2 | workbench.extensions.action.refreshExtension | Refresh | viewContainer == 'workbench.view.extensions'
+
+## ExtensionEditorContextMenu
+profiling@0 | workbench.extensions.action.extensionHostProfile | Start Extension Host Profile | profileSessionState != 'running' | can profileSessionState == 'none'
+profiling@0 | workbench.extensions.action.stopExtensionHostProfile | Stop Extension Host Profile | profileSessionState == 'running'
+profiling@0 | workbench.extensions.action.saveExtensionHostProfile | Save Extension Host Profile | extensionHostProfileRecorded
+profiling@0 | workbench.extensions.action.openExtensionHostProfile | Open Extension Host Profile | extensionHostProfileRecorded

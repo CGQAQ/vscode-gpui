@@ -1,10 +1,7 @@
 //! The keyboard in the shelves of the Extensions view, their commands and
 //! their menus.
-use super::{
-    super::{commands, manage, recommend, updates},
-    *,
-};
-use gpui::{KeyDownEvent, Keystroke, ScrollStrategy};
+use super::{super::manage, *};
+use gpui::{KeyDownEvent, Keystroke, ScrollStrategy, point, px};
 use manage::ExtensionAction;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -195,6 +192,15 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if menu_key::opens(&event.keystroke) {
+            let area = self.gallery.shelves.bounds.borrow().get(&shelf).copied();
+            if let Some(area) = area {
+                cx.stop_propagation();
+                let below = point(px(8.), px(HEADER));
+                self.shelf_menu(shelf, area.origin + below, w, cx);
+            }
+            return;
+        }
         if event.keystroke.modifiers.modified() {
             return;
         }
@@ -266,7 +272,7 @@ impl Workbench {
         })
     }
 
-    fn shelf_choices(&self, menu: NativeMenu) -> NativeMenu {
+    pub(in crate::workbench) fn shelf_choices(&self, menu: NativeMenu) -> NativeMenu {
         Shelf::OWN.into_iter().fold(menu, |menu, shelf| {
             let action = Box::new(ExtensionAction::view(manage::Step::ToggleView, shelf));
             let shown = !self.gallery.shelves.hidden(shelf);
@@ -318,52 +324,6 @@ impl Workbench {
         if let Some(next) = self.shelf_beside(shelf, down) {
             self.move_shelf(shelf, next, down, cx);
         }
-    }
-
-    /// The menu of the "…" button above the view.
-    pub(in crate::workbench) fn extensions_menu(
-        &mut self,
-        position: gpui::Point<Pixels>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let run = |id: &'static str| Box::new(Cmd(id));
-        let none = self.installed.is_empty();
-        let busy = self.gallery.installing.is_some();
-        let checking = self.gallery.updates.checking;
-        let vsix = match self.gallery.profile.name() {
-            Some(_) => "Install VSIX for Profile…",
-            None => "Install VSIX for Workspace…",
-        };
-        let advice = self.recommended_extensions("").is_empty();
-        let (command, update) = match self.auto_update_hidden(auto::ENABLE) {
-            true => (auto::DISABLE, "Disable Auto Update…"),
-            false => (auto::ENABLE, "Enable Auto Update…"),
-        };
-        NativeMenu::new()
-            .submenu("Views", self.shelf_choices(NativeMenu::new()))
-            .separator()
-            .menu_with_disabled("Check for Updates", none || checking, run(updates::CHECK))
-            .menu_with_disabled("Update All…", none || busy, run(installs::UPDATE_ALL))
-            .menu(update, run(command))
-            .separator()
-            .menu_with_disabled("Enable All…", none || busy, run(manage::ENABLE_ALL))
-            .menu_with_disabled("Disable All…", none || busy, run(manage::DISABLE_ALL))
-            .separator()
-            .menu_with_disabled(vsix, busy, run("install"))
-            .menu_with_disabled(
-                "Install Recommended Extensions…",
-                advice || busy,
-                run(recommend::INSTALL),
-            )
-            .separator()
-            .menu("Load from VSIX…", run("vsix"))
-            .menu("Load Extension Directory…", run("load"))
-            .separator()
-            .menu("Switch Extension Profile…", run(installs::PROFILES))
-            .menu("Open Extensions Folder", run(manage::FOLDER))
-            .menu("Refresh", run(commands::REFRESH))
-            .show(position, w, cx);
     }
 }
 

@@ -8,17 +8,29 @@ use gpui::{AsyncApp, Focusable, point, px};
 /// has a layout, and only Jupyter names its kernels.
 const OF_PLACES: &str = "\
     breakWhenValueIsAccessedSupported breakWhenValueIsReadSupported canReply \
-    debugSetExpressionSupported debugSetVariableSupported \
-    explorerResourceAvailableEditorIds explorerResourceReadonly focusedView \
-    gitFreshRepository gitState jupyter.kernel.isjupyter listDoubleSelection \
+    canSetLanguage debugSetExpressionSupported debugSetVariableSupported \
+    explorerResourceAvailableEditorIds explorerResourceReadonly \
+    extensionDisallowInstall extensionHasAccountPreferences \
+    extensionHasColorThemes extensionHasConfiguration extensionHasFileIconThemes \
+    extensionHasGalleryLink extensionHasKeybindings extensionHasPreReleaseVersion \
+    extensionHasProductIconThemes extensionHasReleaseVersion extensionIsPrivate \
+    extensionIsUnsigned extensionSource extensionStatus focusedView \
+    galleryExtensionHasPreReleaseVersion gitFreshRepository gitState \
+    installedExtensionIsOptedToPreRelease isActiveLanguagePackExtension \
+    isApplicationScopedExtension isBuiltinExtension \
+    isDefaultApplicationScopedExtension isExtensionAllowed isExtensionEnabled \
+    isExtensionRecommended isExtensionWorkspaceRecommended isGalleryExtension \
+    isPreReleaseExtensionAllowed isUserIgnoredRecommendation \
+    isWorkspaceScopedExtension jupyter.kernel.isjupyter listDoubleSelection \
     listMultiSelection mergeEditorLayout portChangable protocolChangable \
-    scmArtifactGroup scmArtifactGroupId scmArtifactIsHistoryItemRef scmHistoryItemRef \
-    scmProvider scmProviderContext scmProviderHasRootUri scmResourceGroup \
-    scmResourceState terminalSplitTerminal testing.canRefresh \
-    testing.hasNonDefaultProfile testing.isParentRunningContinuously \
-    testing.isRefreshing testing.peekHasStack testing.testItemHasUri \
-    testing.testItemIsHidden timelineForWorkspace timelineHasWorkspaceProvider \
-    timelineItem variableEvaluateNamePresent variableIsReadonly variableValue view";
+    scmArtifactGroup scmArtifactGroupId scmArtifactIsHistoryItemRef \
+    scmHistoryItemRef scmProvider scmProviderContext scmProviderHasRootUri \
+    scmResourceGroup scmResourceState showPreReleaseVersion terminalSplitTerminal \
+    testing.canRefresh testing.hasNonDefaultProfile \
+    testing.isParentRunningContinuously testing.isRefreshing testing.peekHasStack \
+    testing.testItemHasUri testing.testItemIsHidden timelineForWorkspace \
+    timelineHasWorkspaceProvider timelineItem variableEvaluateNamePresent \
+    variableIsReadonly variableValue view viewContainer";
 
 pub(super) fn launch(root: &Path) -> Launch {
     let base = root.with_file_name("menus");

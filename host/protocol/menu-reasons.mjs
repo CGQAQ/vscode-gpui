@@ -18,6 +18,10 @@ export const menuReasons = [
   { why: 'It belongs to the web page that a window of VS Code is.', names: ['workbench.action.toggleDevTools'] },
   { why: 'The symbols in it come from an extension with an unfinished API.', names: ['workbench.scm.action.toggleShowStructuralDiff'] },
   { why: 'It opens the chat.', names: ['workbench.action.askVScode'] },
+  { why: 'The app puts its views above the entries, as VS Code does.', names: ['ViewContainerTitle >Views'] },
+  { why: 'Run and Debug has buttons of its own in its title.', names: ['ViewContainerTitle workbench.action.debug.*'] },
+  { why: 'Only the marketplace of VS Code has featured extensions.', names: ['extensions.filter.featured'] },
+  { why: 'The app has no Settings Sync.', names: ['workbench.extensions.action.installAndDonotSync', 'workbench.extensions.action.installPrereleaseAndDonotSync', 'workbench.extensions.action.toggleIgnoreExtension'] },
   { why: 'Only the releases of VS Code know the addresses, so the comparison does not see them.', names: [
     'update.showCurrentReleaseNotes', 'workbench.action.keybindingsReference', 'workbench.action.openDocumentationUrl', 'workbench.action.openRequestFeatureUrl', 'workbench.action.openTipsAndTricksUrl',
     'workbench.action.openVideoTutorialsUrl'] },
@@ -30,5 +34,6 @@ export const noPlace = [
 ];
 export const others = [
   { why: 'It is the list of all commands, which `parity.md` compares.', names: ['CommandPalette'] },
+  { why: 'The search field of the view has these as buttons.', names: ['extensionsSearchActionsMenu'] },
   { why: 'They belong to the chat.', names: ['ChatAttachmentsContext', 'ChatImageContext', 'ChatInlineResourceAnchorContext', 'ChatInputResourceAttachmentContext', 'InlineChatEditorAffordance'] },
 ];

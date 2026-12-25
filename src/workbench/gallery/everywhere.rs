@@ -4,7 +4,6 @@ use crate::installed::everywhere;
 
 pub(in crate::workbench) const TOGGLE: &str =
     "workbench.extensions.action.toggleApplyToAllProfiles";
-pub(super) const TITLE: &str = "Apply Extension to all Profiles";
 
 impl Workbench {
     pub(in crate::workbench) fn is_everywhere(&self, id: &str) -> bool {

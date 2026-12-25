@@ -16,9 +16,9 @@ Without a search, the Extensions view has these views, one above the other:
 | **Recommended** | [Suggestions of the workspace](../README.md#workspace-recommendations) |
 | **Enabled**, **Disabled** | Extensions that run, and those that you disabled. They are hidden at first |
 
-Click a header to close or open its view. Drag the line above a header to change the heights, and drag a header onto another one to change the order. Right-click a header to hide its view, to show another one, or to move it up or down. The **…** button above the view has the same list under **Views**, and also the actions for all extensions. The hidden views and the order apply to all your windows. The heights, and which views are closed, belong to the folder.
+Click a header to close or open its view. Drag the line above a header to change the heights, and drag a header onto another one to change the order. Right-click a header to hide its view, to show another one, or to move it up or down. The **…** button above the view has the same list under **Views**, and also the actions for all extensions. Right-click the button beside it to hide it. It is in the menu then. The hidden views and the order apply to all your windows. The heights, and which views are closed, belong to the folder.
 
-Rest the pointer on an extension to see its version, how long its start took, errors that it didn't catch, a newer version and why it doesn't run. The button with the gear and a right click have its actions.
+Rest the pointer on an extension to see its version, how long its start took, errors that it didn't catch, a newer version and why it doesn't run. A right click has its actions, and so has the button with the gear of an installed extension.
 
 The number at the icon of the view counts extensions with an update and those that wait for a restart. Rest the pointer on the icon to see how many of each. Extensions that are off do not count.
 
@@ -90,7 +90,7 @@ Extensions can run these commands too. `workbench.extensions.search` takes the t
 
 ## Install, enable and disable
 
-Right-click an extension in the view for its actions: install it, choose another version, enable, disable or uninstall it, or copy its details, its ID or its link on Open VSX.
+Right-click an extension in the view for its actions, or press **Shift+F10**: enable, disable or uninstall it, choose another version, or copy its details, its ID or its link on Open VSX. Extensions can add entries of their own. **Install** is a button in the row of an extension that you don't have.
 
 Packages belong to the folder or workspace that is open. A [profile](profiles.md#extensions-of-a-profile) can have extensions of its own instead, for all folders that use it.
 
@@ -114,9 +114,9 @@ Click an extension to open its page. It has these tabs:
 
 **Features** of an extension that isn't installed come from Open VSX when you open the tab. Some texts may only show their names there, such as `%command.title%`.
 
-If the extension runs and has themes, the page has buttons for them: **Set Color Theme**, **Set File Icon Theme** and **Set Product Icon Theme**. Each opens a list with the themes of this extension only. Move through the list to see them, press **Enter** to keep one or **Escape** to go back. The page of a language pack has **Set Display Language**, or **Clear Display Language** while [its language is in use](display-language.md).
+If the extension runs and has themes, the page has buttons for them: **Set Color Theme**, **Set File Icon Theme** and **Set Product Icon Theme**. Each opens a list with the themes of this extension only. Move through the list to see them, press **Enter** to keep one or **Escape** to go back. The page of a language pack has **Set Display Language**, or **Clear Display Language** while [its language is in use](display-language.md). Tick **Auto Update** to let the extension [update itself](#extensions-that-update-themselves).
 
-The button with the gear has the same menu as a right click in the view. **Settings** and **Keyboard Shortcuts** are there if the extension has some. They open those lists with a filter such as `@ext:publisher.name`, which you can also type yourself. **Show Pre-Release Version** and **Show Release Version** open the page of the other kind of version. They install nothing. The Command Palette has the same commands for the extension whose page is open.
+The button with the gear has the menu of a right click in the view, without what the page has buttons for. **Settings** and **Keyboard Shortcuts** are there if the extension has some. They open those lists with a filter such as `@ext:publisher.name`, which you can also type yourself. **Show Pre-Release Version** and **Show Release Version** open the page of the other kind of version. They install nothing. The Command Palette has the same commands for the extension whose page is open.
 
 ## Search the page of an extension
 
@@ -168,7 +168,7 @@ With **Auto**, the usual choice, Windows decides: turn on **Metered connection**
 
 ### Extensions that update themselves
 
-No extension updates itself until you say so. Right-click an installed extension, or use the gear in its row, and choose **Auto Update**. **Auto Update All (From Publisher)** does the same for all extensions of a publisher, also for those that you install later. To have it for all enabled extensions, run **Extensions: Enable Auto Update for Extensions**. You can then turn it off for single ones.
+No extension updates itself until you say so. Right-click an installed extension, or use the gear in its row, and choose **Auto Update**. Its page has a box for that. **Auto Update All (From Publisher)** does the same for all extensions of a publisher, also for those that you install later. To have it for all enabled extensions, run **Extensions: Enable Auto Update for Extensions**. You can then turn it off for single ones.
 
 These updates follow a check: the one you start, or the one of `extensions.autoCheckUpdates`. Code GPUI downloads them, and a message tells you when they are ready. Nothing changes until you click **Restart Extensions**, because that closes terminals and panels of extensions. If you don't, the packages are deleted when you quit. Search for `@restartRequired` to see what waits.
 
@@ -194,9 +194,9 @@ With `extensions.autoRestart`, no message asks you to restart. The restart waits
 
 ## Choose a version
 
-- **Switch to Pre-Release Version** in the menu of an extension installs the newest pre-release, and later updates include them. The entry is there when a check has found a pre-release. **Switch to Release Version** goes back to the newest release, even if it is older.
+- **Switch to Pre-Release Version** in the menu of an extension and on its page installs the newest pre-release, and later updates include them. The entry is there when a check has found a pre-release. **Switch to Release Version** goes back to the newest release, even if it is older.
 - **Install Specific Version…** lists the versions that fit this editor. An extension stays on the version that you chose here, on a restored one or on a VSIX file: it doesn't update itself until you update it or turn on **Auto Update** again.
-- **Download VSIX…**, **Download Pre-Release VSIX…** and **Download Specific Version VSIX…** save the package into a folder that you choose. It is checked like an installation, and an existing file stays as it is. You get the package for your platform.
+- **Download VSIX**, **Download Pre-Release VSIX** and **Download Specific Version VSIX…** save the package into a folder that you choose. It is checked like an installation, and an existing file stays as it is. You get the package for your platform.
 
 The Command Palette has the same commands for the extension whose page is open.
 

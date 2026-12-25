@@ -17,34 +17,34 @@ pub(in crate::workbench) const LANGUAGE: &str = "workbench.extensions.action.set
 pub(in crate::workbench) const NO_LANGUAGE: &str = "workbench.extensions.action.clearLanguage";
 
 /// They have buttons on the page.
-pub(in crate::workbench) const BUTTONS: [(&str, &str); 5] = [
+pub(in crate::workbench) const BUTTONS: [(&str, &str); 7] = [
     (COLORS, "Set Color Theme"),
     (ICONS, "Set File Icon Theme"),
     (PRODUCT_ICONS, "Set Product Icon Theme"),
     (LANGUAGE, "Set Display Language"),
     (NO_LANGUAGE, "Clear Display Language"),
-];
-
-/// The entries in the menu of an extension.
-pub(in crate::workbench) const MENU: [(&str, &str); 9] = [
-    (PREVIEW, "Show Pre-Release Version"),
-    (RELEASE, "Show Release Version"),
-    BUTTONS[0],
-    BUTTONS[1],
-    BUTTONS[2],
-    BUTTONS[3],
-    BUTTONS[4],
-    (SETTINGS, "Settings"),
-    (KEYS, "Keyboard Shortcuts"),
+    (releases::TO_PREVIEW, "Switch to Pre-Release Version"),
+    (releases::TO_RELEASE, "Switch to Release Version"),
 ];
 
 pub(super) fn handles(id: &str) -> bool {
-    MENU.iter().any(|(own, _)| *own == id)
+    matches!(
+        id,
+        COLORS
+            | ICONS
+            | PRODUCT_ICONS
+            | SETTINGS
+            | KEYS
+            | PREVIEW
+            | RELEASE
+            | LANGUAGE
+            | NO_LANGUAGE
+    )
 }
 
 impl Workbench {
     /// Whether the open page shows a pre-release of this extension.
-    fn page_with_preview(&self, id: &str) -> Option<bool> {
+    pub(super) fn page_with_preview(&self, id: &str) -> Option<bool> {
         let Some(Tab::Extension(page)) = self.tabs.get(self.active) else {
             return None;
         };
@@ -54,20 +54,21 @@ impl Workbench {
             .then(|| page.pre_release())
     }
 
-    fn page_knows_previews(&self) -> bool {
+    pub(super) fn page_knows_previews(&self) -> bool {
         matches!(self.tabs.get(self.active), Some(Tab::Extension(page)) if page.previews())
     }
 
     pub(super) fn page_available(&self, command: &str, id: &str) -> bool {
-        let has = |name: &str| {
-            let info = self.extensions.iter();
-            let info = info.filter(|ext| ext.id.eq_ignore_ascii_case(id));
-            info.flat_map(|ext| &ext.contributes).any(|own| own == name)
-        };
+        // What is off adds nothing to the lists.
+        let runs =
+            self.is_loaded(id) || (self.is_builtin(id) && self.disabled_reason(id).is_none());
+        let info = self.local_info(id).filter(|_| runs);
+        let has =
+            |name: &str| info.is_some_and(|ext| ext.contributes.iter().any(|own| own == name));
         match command {
             COLORS => {
                 let mut themes = self.themes.iter();
-                self.is_loaded(id) && themes.any(|theme| theme.source.eq_ignore_ascii_case(id))
+                runs && themes.any(|theme| theme.source.eq_ignore_ascii_case(id))
             }
             ICONS => has("iconThemes"),
             PRODUCT_ICONS => has("productIconThemes"),

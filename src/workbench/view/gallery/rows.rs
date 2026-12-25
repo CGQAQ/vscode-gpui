@@ -230,7 +230,7 @@ impl Workbench {
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                     cx.stop_propagation();
                     app.gallery.shelves.selected = Some((shelf, menu.clone()));
-                    app.extension_menu(&menu, event.position, w, cx);
+                    app.extension_menu(&menu, false, event.position, w, cx);
                     cx.notify();
                 }),
             )
@@ -261,7 +261,7 @@ impl Workbench {
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                 cx.stop_propagation();
                 app.gallery.shelves.selected = Some((shelf, menu.clone()));
-                app.extension_menu(&menu, event.position(), w, cx);
+                app.extension_menu(&menu, false, event.position(), w, cx);
                 cx.notify();
             }));
         let gear = self.in_row("manage", gear, cx);
@@ -320,7 +320,7 @@ impl Workbench {
                             .gap(px(5.))
                             .child(small().flex_1().min_w_0().truncate().child(item.state))
                             .children(item.action)
-                            .child(gear),
+                            .children(self.has_extension(item.id).then_some(gear)),
                     ),
             )
     }

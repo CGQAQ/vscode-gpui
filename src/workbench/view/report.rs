@@ -27,7 +27,7 @@ fn field(name: &'static str, content: impl IntoElement) -> Div {
 }
 
 /// A box to tick with its text.
-fn choice(text: &'static str, on: bool, colors: theme::Palette) -> Stateful<Div> {
+pub(super) fn choice(text: &'static str, on: bool, colors: theme::Palette) -> Stateful<Div> {
     row()
         .id(text)
         .named(Role::CheckBox, text)

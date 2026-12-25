@@ -5285,23 +5285,19 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
-        gallery::commands::SORT[0].0,
+        gallery::commands::SORT[0],
         "Extensions: Sort by Install Count",
         "",
     ),
+    (gallery::commands::SORT[1], "Extensions: Sort by Rating", ""),
+    (gallery::commands::SORT[2], "Extensions: Sort by Name", ""),
     (
-        gallery::commands::SORT[1].0,
-        "Extensions: Sort by Rating",
-        "",
-    ),
-    (gallery::commands::SORT[2].0, "Extensions: Sort by Name", ""),
-    (
-        gallery::commands::SORT[3].0,
+        gallery::commands::SORT[3],
         "Extensions: Sort by Published Date",
         "",
     ),
     (
-        gallery::commands::SORT[4].0,
+        gallery::commands::SORT[4],
         "Extensions: Sort by Updated Date",
         "",
     ),

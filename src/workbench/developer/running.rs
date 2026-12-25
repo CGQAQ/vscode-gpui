@@ -1,6 +1,7 @@
 //! The extensions that started, what they cost, and what the extension host
 //! does at the moment.
 use super::*;
+use crate::workbench::menus::{items::Row, rows::RowMenu};
 use gpui::Task;
 use host::Running as Extension;
 use std::{
@@ -175,7 +176,6 @@ pub(in crate::workbench) enum Step {
     CopyId,
     Disable,
     Report,
-    Run(&'static str),
 }
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -367,36 +367,38 @@ impl Workbench {
         self.developer.running.host_gone();
     }
 
-    pub(super) fn running_menu(
+    pub(in crate::workbench) fn running_menu(
         &mut self,
         id: &str,
         position: gpui::Point<gpui::Pixels>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let action = |step| Box::new(RunningAction(step, id.to_owned()));
-        let profile = &self.developer.running.profile;
-        let toggle = match profile.since {
-            Some(_) => ("Stop Extension Host Profile", STOP),
-            None => ("Start Extension Host Profile", START),
+        let row = |place, title, step| Row {
+            place,
+            title,
+            action: Box::new(RunningAction(step, id.to_owned())),
+            enabled: true,
+            checked: false,
         };
-        let mut menu = NativeMenu::new()
-            .menu("Show Extension", action(Step::Open))
-            .menu("Copy Extension ID", action(Step::CopyId));
-        if self.is_installed(id) && !self.explicitly_disabled(id) {
-            menu = menu.menu("Disable…", action(Step::Disable));
-        }
-        if !self.is_builtin(id) {
-            menu = menu.menu("Report Issue…", action(Step::Report));
-        }
-        menu.separator()
-            .menu(toggle.0, action(Step::Run(toggle.1)))
-            .menu_with_disabled(
-                "Save Extension Host Profile…",
-                !profile.known,
-                action(Step::Run(SAVE)),
-            )
-            .show(position, w, cx);
+        let turns = self.is_installed(id) && !self.explicitly_disabled(id);
+        let disable = match self.gallery.profile.name() {
+            Some(_) => "Disable",
+            None => "Disable (Workspace)",
+        };
+        let copy = format!("Copy id ({id})").into();
+        let rows = [
+            Some(row(("1_row", 0.), "Show Extension".into(), Step::Open)),
+            Some(row(("1_row", 1.), copy, Step::CopyId)),
+            (!self.is_builtin(id)).then(|| row(("1_row", 2.), "Report Issue".into(), Step::Report)),
+            turns.then(|| row(("2_disable", 0.), disable.into(), Step::Disable)),
+        ];
+        let saved = self.developer.running.profile.file.is_some();
+        let menu = RowMenu::new("ExtensionEditorContextMenu")
+            .off([SHOW].into_iter().filter(|_| !saved))
+            .more(rows.into_iter().flatten());
+        let menu = self.menu_of(menu, None, w, cx);
+        self.open_menu_at("running-extension", menu, position, w, cx);
     }
 
     pub(in crate::workbench) fn running_row_action(
@@ -412,7 +414,6 @@ impl Workbench {
             }
             Step::Disable => self.request_enablement(id, w, cx),
             Step::Report => self.open_report(report::OPEN, &json!(id), w, cx),
-            Step::Run(command) => self.running_command(command, w, cx),
         }
     }
 }

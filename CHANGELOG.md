@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.718.0
+
+**The menu of an extension has the entries, order and names of VS Code.** Entries that other extensions add stand between them. **Enable (Workspace)** and **Disable (Workspace)** say what they count for, and the one that does nothing now is gray.
+
+**The page of an extension has a box for Auto Update and buttons that switch between releases and pre-releases.** The gear on the page has a shorter menu, because the page has buttons for the rest.
+
+- The **…** menu above the extensions is that of VS Code, with **Show Running Extensions** and **Start Extension Bisect**. **Refresh** is a button beside it, and a right click hides it.
+- The filter menu has the categories and orders of VS Code, with **Chat** as a new category.
+- Themes, settings and shortcuts of built-in extensions are in their menus and on their pages.
+- The menu of a running extension can report an issue, and it starts, saves or opens a profile.
+- Conditions in `keybindings.json` and in extensions can negate a bracket, as in `!(a && b)`.
+
 ## 0.717.0
 
 **Tabs work with the keyboard.** Tab and Shift+Tab stop at the active tab of each group. The arrow keys, Home and End go from tab to tab, Enter or Space goes to the editor, and Shift+F10 or the menu key opens the menu of the tab. Another Tab goes on to the button that closes or unpins the tab, and to the buttons at the right end.

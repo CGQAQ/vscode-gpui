@@ -82,6 +82,24 @@ pub(in crate::workbench) fn shown_in(title: &str, w: &Window, cx: &App) -> Optio
     Some(names.collect())
 }
 
+/// The gray lines of the open menu, and those with a check mark.
+#[cfg(feature = "smoke")]
+pub(in crate::workbench) fn marks(w: &Window, cx: &App) -> Option<[Vec<String>; 2]> {
+    let popup = slot(w, cx)?.as_ref()?.read(cx);
+    let mut marks = [vec![], vec![]];
+    for item in &popup.menus[0].items {
+        if let OwnedMenuItem::Action {
+            checked, disabled, ..
+        } = item
+        {
+            let name = || menu_bar::label(item).to_owned();
+            marks[0].extend(disabled.then(name));
+            marks[1].extend(checked.then(name));
+        }
+    }
+    Some(marks)
+}
+
 /// The selected item of the open menu, and where each level is.
 #[cfg(feature = "smoke")]
 pub(in crate::workbench) fn selected(

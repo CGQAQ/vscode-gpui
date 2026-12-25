@@ -1,6 +1,4 @@
-//! Commands that fill in the search field of the Extensions view, and the
-//! menu of its filter button.
-use super::query::{self, CATEGORIES, Filter, Query, Sort, Source};
+//! Commands that fill in the search field of the Extensions view.
 use super::*;
 
 pub(in crate::workbench) const FOCUS: &str = "workbench.extensions.action.focusExtensionsView";
@@ -20,12 +18,12 @@ pub(in crate::workbench) const DISABLED: &str =
     "workbench.extensions.action.showDisabledExtensions";
 pub(in crate::workbench) const UNSUPPORTED: &str =
     "workbench.extensions.action.listWorkspaceUnsupportedExtensions";
-pub(in crate::workbench) const SORT: [(&str, &str); 5] = [
-    ("extensions.sort.installs", "Install Count"),
-    ("extensions.sort.rating", "Rating"),
-    ("extensions.sort.name", "Name"),
-    ("extensions.sort.publishedDate", "Published Date"),
-    ("extensions.sort.updateDate", "Updated Date"),
+pub(in crate::workbench) const SORT: [&str; 5] = [
+    "extensions.sort.installs",
+    "extensions.sort.rating",
+    "extensions.sort.name",
+    "extensions.sort.publishedDate",
+    "extensions.sort.updateDate",
 ];
 
 pub(in crate::workbench) const INSTALL: &str = "workbench.extensions.action.installExtensions";
@@ -39,36 +37,32 @@ pub(in crate::workbench) const SEARCH: &str = "workbench.extensions.search";
 const FOR_LANGUAGE: &str = "workbench.extensions.action.showExtensionsForLanguage";
 const WITH_IDS: &str = "workbench.extensions.action.showExtensionsWithIds";
 
-/// The search that a command fills in, and its name in the menu.
-const SEARCHES: [(&str, &str, &str); 11] = [
-    (POPULAR, "@popular ", "Most Popular"),
-    (RECOMMENDED, "@recommended ", "Recommended"),
-    (PUBLISHED, "@recentlyPublished ", "Recently Published"),
-    (KEYMAPS, "@recommended:keymaps ", "Keymaps"),
-    (LANGUAGES, "@recommended:languages ", "Language Extensions"),
-    (INSTALLED, "@installed ", "Installed"),
-    (UPDATES, "@updates", "Updates"),
-    (BUILTIN, "@builtin ", "Built-in"),
-    (ENABLED, "@enabled ", "Enabled"),
-    (DISABLED, "@disabled ", "Disabled"),
-    (
-        UNSUPPORTED,
-        "@workspaceUnsupported",
-        "Workspace Unsupported",
-    ),
+/// The search that a command fills in.
+const SEARCHES: [(&str, &str); 11] = [
+    (POPULAR, "@popular "),
+    (RECOMMENDED, "@recommended "),
+    (PUBLISHED, "@recentlyPublished "),
+    (KEYMAPS, "@recommended:keymaps "),
+    (LANGUAGES, "@recommended:languages "),
+    (INSTALLED, "@installed "),
+    (UPDATES, "@updates"),
+    (BUILTIN, "@builtin "),
+    (ENABLED, "@enabled "),
+    (DISABLED, "@disabled "),
+    (UNSUPPORTED, "@workspaceUnsupported"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
-pub(in crate::workbench) struct SearchCategory(&'static str);
+pub(in crate::workbench) struct SearchCategory(pub &'static str);
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     matches!(id, FOCUS | CLEAR | REFRESH | INSTALL | updates::CHECK)
         || shelves::keys::command(id).is_some()
         || manage::handles(id)
         || recommend::handles(id)
-        || SEARCHES.iter().any(|(own, _, _)| *own == id)
-        || SORT.iter().any(|(own, _)| *own == id)
+        || SEARCHES.iter().any(|(own, _)| *own == id)
+        || SORT.contains(&id)
 }
 
 pub(in crate::workbench) fn takes_argument(id: &str) -> bool {
@@ -118,7 +112,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some((_, text, _)) = SEARCHES.iter().find(|(own, _, _)| *own == id) {
+        if let Some((_, text)) = SEARCHES.iter().find(|(own, _)| *own == id) {
             return self.search_for_extensions(text, window, cx);
         }
         if let Some(name) = id.strip_prefix("extensions.sort.") {
@@ -177,54 +171,18 @@ impl Workbench {
         let text = format!("@category:\"{}\"", category.0.to_lowercase());
         self.search_for_extensions(&text, window, cx);
     }
-
-    /// Whether the palette and the menu offer an order for this search.
-    pub(in crate::workbench) fn can_sort(&self, id: &str, cx: &gpui::App) -> bool {
-        let query = Query::parse(&self.gallery.term(cx));
-        !query.has(Filter::Builtin)
-            && (id != "extensions.sort.updateDate"
-                || self.gallery.term(cx).is_empty()
-                || query.source() == Source::Local)
-    }
-
-    /// The menu of the filter button.
-    pub(in crate::workbench) fn filter_menu(
-        &mut self,
-        position: gpui::Point<gpui::Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let add = |menu: NativeMenu, (id, _, title): &(&'static str, &str, &'static str)| {
-            menu.menu(*title, Box::new(Cmd(id)))
-        };
-        let categories = CATEGORIES.iter().fold(NativeMenu::new(), |menu, name| {
-            menu.menu(*name, Box::new(SearchCategory(name)))
-        });
-        let current = Query::parse(&self.gallery.term(cx)).sort;
-        let orders = SORT.iter().zip(Sort::ALL);
-        let orders = orders.fold(NativeMenu::new(), |menu, ((id, title), (sort, _))| {
-            if self.can_sort(id, cx) {
-                menu.menu_with_check(*title, current == Some(sort), Box::new(Cmd(id)))
-            } else {
-                menu.menu_with_disabled(*title, true, Box::new(Cmd(id)))
-            }
-        });
-        let menu = SEARCHES[..5].iter().fold(NativeMenu::new(), add);
-        let menu = menu.separator().submenu("Category", categories).separator();
-        let menu = SEARCHES[5..].iter().fold(menu, add);
-        menu.separator()
-            .submenu("Sort By", orders)
-            .show(position, window, cx);
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        super::query::{CATEGORIES, Query, Sort, Source},
+        *,
+    };
 
     #[test]
     fn every_search_of_a_command_is_a_known_filter() {
-        for (id, text, _) in SEARCHES {
+        for (id, text) in SEARCHES {
             assert_ne!(Query::parse(text).source(), Source::Help, "{id}");
             assert!(
                 handles(id) && COMMANDS.iter().any(|entry| entry.0 == id),
@@ -235,7 +193,7 @@ mod tests {
             let text = format!("@category:\"{}\"", name.to_lowercase());
             assert_eq!(Query::parse(&text).source(), Source::Registry);
         }
-        for ((id, _), (sort, name)) in SORT.iter().zip(Sort::ALL) {
+        for (id, (sort, name)) in SORT.iter().zip(Sort::ALL) {
             assert_eq!(id.strip_prefix("extensions.sort."), Some(name));
             assert_eq!(Query::parse(&query::sorted("x", name)).sort, Some(sort));
         }

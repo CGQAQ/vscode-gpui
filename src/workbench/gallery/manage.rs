@@ -1,7 +1,6 @@
-//! Commands that change installed extensions or copy something about them,
-//! and the menu of their rows.
+//! Commands that change installed extensions or copy something about them.
 use super::*;
-use crate::{document::Stamp, workbench::menus::MenuSpot};
+use crate::document::Stamp;
 
 pub(in crate::workbench) const ENABLE_ALL: &str = "workbench.extensions.action.enableAll";
 pub(in crate::workbench) const ENABLE_HERE: &str = "workbench.extensions.action.enableAllWorkspace";
@@ -22,7 +21,6 @@ const LISTED: usize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::workbench) enum Step {
-    Install,
     Toggle,
     Versions,
     Uninstall,
@@ -33,6 +31,8 @@ pub(in crate::workbench) enum Step {
     /// A command about versions and updates.
     Version(&'static str),
     Recommend(&'static str),
+    /// The accounts that it prefers.
+    Accounts,
     /// Any other command about one extension.
     Named(&'static str),
     /// These are about a shelf of the view.
@@ -43,7 +43,7 @@ pub(in crate::workbench) enum Step {
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
-pub(in crate::workbench) struct ExtensionAction(Step, String);
+pub(in crate::workbench) struct ExtensionAction(pub Step, pub String);
 
 impl ExtensionAction {
     pub fn view(step: Step, shelf: shelves::Shelf) -> Self {
@@ -71,7 +71,11 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 }
 
 pub(in crate::workbench) fn takes_argument(id: &str) -> bool {
-    matches!(id, FILES | COPY | COPY_ID | COPY_LINK) || releases::handles(id)
+    id == FILES || copies(id) || releases::handles(id)
+}
+
+pub(super) fn copies(id: &str) -> bool {
+    matches!(id, COPY | COPY_ID | COPY_LINK)
 }
 
 /// IDs below a question, without letting a long list hide its buttons.
@@ -266,15 +270,15 @@ impl Workbench {
     }
 
     /// The page of an extension that Open VSX listed in this window.
-    fn extension_link(&self, id: &str) -> Option<String> {
+    pub(super) fn extension_link(&self, id: &str) -> Option<String> {
         let known = self.listing(id).is_some() || self.newer_version(id).is_some();
         let (publisher, name) = registry::split(id)?;
         known.then(|| format!("https://open-vsx.org/extension/{publisher}/{name}"))
     }
 
-    fn copy_extension(&mut self, what: &str, id: &str, cx: &mut Context<Self>) -> bool {
+    pub(super) fn text_about(&self, what: &str, id: &str) -> Option<String> {
         let link = self.extension_link(id);
-        let text = match what {
+        match what {
             COPY_ID => Some(id.to_owned()),
             COPY_LINK => link,
             _ => {
@@ -296,179 +300,30 @@ impl Workbench {
                     )
                 })
             }
-        };
-        let Some(text) = text else {
+        }
+    }
+
+    fn copy_extension(&mut self, what: &str, id: &str, cx: &mut Context<Self>) -> bool {
+        let Some(text) = self.text_about(what, id) else {
             return false;
         };
         clipboard::put(gpui::ClipboardItem::new_string(text), cx);
         true
     }
 
-    /// The context menu of a row in the Extensions view.
-    pub(in crate::workbench) fn extension_menu(
-        &mut self,
+    /// What conditions of other extensions can ask about this one, and what
+    /// their commands get.
+    pub(super) fn extension_target(
+        &self,
         id: &str,
-        position: gpui::Point<gpui::Pixels>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let action = |step| Box::new(ExtensionAction(step, id.to_owned()));
-        let busy = self.gallery.installing.is_some();
-        let listed = self.listing(id).is_some();
-        let mut menu = NativeMenu::new();
-        if self.is_installed(id) {
-            let toggle = match self.explicitly_disabled(id) {
-                true => "Enable",
-                false => "Disable",
-            };
-            for (command, title, checked, usable) in self.update_choices(id) {
-                let action = action(Step::Version(command));
-                menu = match usable {
-                    true => menu.menu_with_check(title, checked, action),
-                    false => menu.menu_with_disabled(title, true, action),
-                };
-            }
-            menu = menu
-                .separator()
-                .menu_with_disabled(toggle, busy, action(Step::Toggle));
-            for (command, title) in [
-                (releases::TO_PREVIEW, "Switch to Pre-Release Version"),
-                (releases::TO_RELEASE, "Switch to Release Version"),
-            ] {
-                if self.release_available(command, id) {
-                    menu = menu.menu_with_disabled(title, busy, action(Step::Version(command)));
-                }
-            }
-            menu = menu
-                .menu_with_disabled("Install Specific Version…", busy, action(Step::Versions))
-                .menu_with_disabled(
-                    match self.is_everywhere(id) {
-                        true => "Uninstall (All Profiles)",
-                        false => "Uninstall",
-                    },
-                    busy,
-                    action(Step::Uninstall),
-                );
-            if let Some((title, _)) = self.other_side(id) {
-                menu = menu.menu_with_disabled(title, busy, action(Step::OtherSide));
-            }
-            if self.far_version(id).is_some() {
-                let title = format!("Uninstall from {}", self.far_place());
-                menu = menu.menu_with_disabled(title, busy, action(Step::UninstallThere));
-            }
-            menu = menu.separator();
-        } else if self.far_version(id).is_some() {
-            if let Some((title, _)) = self.other_side(id) {
-                menu = menu.menu_with_disabled(title, busy, action(Step::OtherSide));
-            }
-            menu = menu
-                .menu_with_disabled("Install Specific Version…", busy, action(Step::Versions))
-                .menu_with_disabled("Uninstall", busy, action(Step::UninstallThere))
-                .separator();
-        } else if self.is_bundled(id) {
-            let toggle = match self.explicitly_disabled(id) {
-                true => "Enable",
-                false => "Disable",
-            };
-            menu = menu
-                .menu_with_disabled(toggle, busy, action(Step::Toggle))
-                .separator();
-        } else if listed && !self.is_loaded(id) {
-            // As in VS Code, this asks before it downloads.
-            let install = match self.listing(id).is_some_and(|item| item.unsigned) {
-                true => Step::Named(by_id::UNSIGNED),
-                false => Step::Install,
-            };
-            menu = menu
-                .menu_with_disabled("Install", busy, action(install))
-                .menu_with_disabled("Install Specific Version…", busy, action(Step::Versions))
-                .separator();
-        }
-        for (command, title) in [
-            (releases::DOWNLOAD, "Download VSIX…"),
-            (releases::DOWNLOAD_PREVIEW, "Download Pre-Release VSIX…"),
-            (releases::DOWNLOAD_OTHER, "Download Specific Version VSIX…"),
-        ] {
-            if self.release_available(command, id) {
-                menu = menu.menu(title, action(Step::Version(command)));
-            }
-        }
-        if self.release_available(releases::DOWNLOAD, id) {
-            menu = menu.separator();
-        }
-        let own = page::MENU.iter();
-        let own = own.filter(|(command, _)| self.release_available(command, id));
-        let own: Vec<_> = own.copied().collect();
-        for (command, title) in &own {
-            menu = menu.menu(*title, action(Step::Version(command)));
-        }
-        let everywhere = self.can_be_everywhere(id);
-        if everywhere {
-            let act = action(Step::Named(everywhere::TOGGLE));
-            menu = match busy {
-                true => menu.menu_with_disabled(everywhere::TITLE, true, act),
-                false => menu.menu_with_check(everywhere::TITLE, self.is_everywhere(id), act),
-            };
-        }
-        if !own.is_empty() || everywhere {
-            menu = menu.separator();
-        }
-        if listed || self.local_info(id).is_some() {
-            menu = menu.menu("Copy", action(Step::Copy(COPY)));
-        }
-        menu = menu.menu("Copy Extension ID", action(Step::Copy(COPY_ID)));
-        if self.extension_link(id).is_some() {
-            menu = menu.menu("Copy Link", action(Step::Copy(COPY_LINK)));
-        }
-        if self
-            .accounts
-            .now
-            .clients
-            .iter()
-            .any(|client| client.eq_ignore_ascii_case(id))
-        {
-            let step = accounts::Step::Preferences(Some(id.to_owned()));
-            let act = Box::new(accounts::AccountAction(step));
-            menu = menu.separator().menu("Account Preferences", act);
-        }
-        let advice = self.recommend_actions(id);
-        if !advice.is_empty() {
-            menu = menu.separator();
-        }
-        for (command, title) in advice {
-            menu = menu.menu(title, action(Step::Recommend(command)));
-        }
-        let spot = MenuSpot::new("extension/context", Some(0), self.extension_target(id));
-        self.ask_and_show(id, menu, spot, position, w, cx);
-    }
-
-    /// What conditions of other extensions can ask about this one.
-    fn extension_target(&self, id: &str) -> Value {
+        known: serde_json::Map<String, Value>,
+    ) -> Value {
         let (local, listing) = (self.local_info(id), self.listing(id));
-        let installed = self.is_installed(id) || self.is_loaded(id) || self.is_builtin(id);
-        let busy =
-            (self.gallery.installing.as_deref()).is_some_and(|it| it.eq_ignore_ascii_case(id));
-        let status = match installed {
-            true => "installed",
-            false if busy => "installing",
-            false => "uninstalled",
-        };
-        let mut clients = self.accounts.now.clients.iter();
         let version = (local.map(|ext| &ext.version)).or(listing.map(|item| &item.version));
         json!({
             "id":local.map_or(id, |ext| &ext.id), "version":version, "link":self.extension_link(id),
             "contributes":local.map(|ext| &ext.contributes[..]).unwrap_or_default(),
-            "known":{
-                "extensionStatus":status, "isBuiltinExtension":self.is_builtin(id),
-                "isGalleryExtension":self.extension_link(id).is_some(),
-                "isExtensionEnabled":installed && self.disabled_reason(id).is_none(),
-                "isApplicationScopedExtension":self.is_everywhere(id),
-                "isExtensionPinned":self.gallery.channels.pinned(id),
-                "installedExtensionIsOptedToPreRelease":self.gallery.channels.previews(id),
-                "galleryExtensionIsPreReleaseVersion":listing.is_some_and(|item| item.pre_release),
-                "isExtensionRecommended":self.recommended_because(id).is_some(),
-                "extensionHasAccountPreferences":clients.any(|it| it.eq_ignore_ascii_case(id)),
-            }
+            "known":known,
         })
     }
 
@@ -479,11 +334,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match step {
-            Step::Install => {
-                if let Some(item) = self.listing(id).cloned() {
-                    self.install_listing(item, w, cx);
-                }
-            }
             Step::Toggle => self.request_enablement(id, w, cx),
             Step::Versions => self.versions_of(id, w, cx),
             Step::Uninstall => {
@@ -505,6 +355,10 @@ impl Workbench {
             }
             Step::Recommend(command) => {
                 self.recommend_request(command, id, w, cx);
+            }
+            Step::Accounts => {
+                let step = accounts::Step::Preferences(Some(id.clone()));
+                self.account_action(&accounts::AccountAction(step), w, cx);
             }
             Step::Named(command) => {
                 self.named_request(command, id, w, cx);

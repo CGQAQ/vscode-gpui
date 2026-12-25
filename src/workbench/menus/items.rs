@@ -34,6 +34,7 @@ pub(in crate::workbench) fn runs(id: &str) -> bool {
                 | source_control::graph::COPY_ID
                 | source_control::graph::COPY_MESSAGE
         )
+        || gallery::menus::handles(id)
 }
 
 /// The name of the profile, for a title.
@@ -147,6 +148,9 @@ pub(in crate::workbench) struct Facts<'a> {
     /// What extensions add to a menu of the bar, and for which state.
     added: Vec<(&'static str, &'a [MenuEntry])>,
     mask: u32,
+    /// Commands that are on, and those that have to wait. No name tells it.
+    pub on: Vec<&'static str>,
+    pub off: Vec<&'static str>,
 }
 
 /// An entry that no table knows, such as a folder of Open Recent.
@@ -267,8 +271,8 @@ impl Items {
                     };
                     Kind::Action {
                         action,
-                        enabled: entry.is_enabled(facts),
-                        checked: entry.is_checked(facts),
+                        enabled: entry.is_enabled(facts) && !facts.off.contains(&id),
+                        checked: entry.is_checked(facts) || facts.on.contains(&id),
                     }
                 }
                 Runs::Menu(name) => {
@@ -346,6 +350,15 @@ impl Items {
     /// Without the entries of one group.
     pub fn leave_out(&mut self, group: &str) {
         self.0.retain(|item| item.group != group);
+    }
+
+    /// Other names for some groups, and so another order.
+    pub fn regroup(&mut self, moves: &[(&str, &str)]) {
+        for item in &mut self.0 {
+            if let Some((_, to)) = moves.iter().find(|(from, _)| *from == item.group) {
+                item.group = (*to).into();
+            }
+        }
     }
 
     /// Another title for an entry of the table.

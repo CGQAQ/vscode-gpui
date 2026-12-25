@@ -279,6 +279,8 @@ impl Workbench {
             ("hasInstalledExtensions", !self.extensions.is_empty()),
             ("hasGallery", true),
             ("hasLocalServer", true),
+            ("galleryAllPublicRepositorySigned", true),
+            ("galleryAllPrivateRepositorySigned", false),
             ("builtInExtensions", asked.has(Filter::Builtin)),
             ("installedExtensions", asked.has(Filter::Installed)),
             ("recommendedExtensions", source == Source::Recommended),
@@ -296,6 +298,15 @@ impl Workbench {
         facts.extend(FILTERS.map(|(name, filter)| (name, flag(asked.has(filter)))));
         facts.extend([
             ("extensionsGalleryStatus", "available".into()),
+            // Open VSX has no list of featured extensions.
+            (
+                "galleryFilterCapabilities",
+                "_SearchText_Category_Tag_ExtensionId_ExtensionName_Target_".into(),
+            ),
+            (
+                "gallerySortCapabilities",
+                "_InstallCount_WeightedRating_Title_PublishedDate_UpdateDate_".into(),
+            ),
             (
                 "extensionsSortByValue",
                 sort.map_or("", |(_, name)| name).into(),

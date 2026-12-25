@@ -1626,6 +1626,10 @@ pub(crate) fn run(cx: &mut App) {
         answers::install(cx);
         extension_views_probe::launch(&root, &mut launch);
     }
+    if std::env::var_os("CODE_GPUI_EXTENSION_MENUS_PROBE").is_some() {
+        answers::install(cx);
+        extension_menus_probe::launch(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_EXTENSION_UPDATES_PROBE").is_some() {
         answers::install(cx);
         extension_updates_probe::launch(&root, &mut launch);
@@ -2611,6 +2615,8 @@ mod extension_filters_probe;
 mod extension_find_probe;
 #[path = "smoke/extension_lists.rs"]
 mod extension_lists_probe;
+#[path = "smoke/extension_menus.rs"]
+mod extension_menus_probe;
 #[path = "smoke/extension_needs.rs"]
 mod extension_needs_probe;
 #[path = "smoke/extension_page.rs"]
@@ -3575,6 +3581,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_VIEWS_PROBE").is_some() {
         extension_views_probe::exercise(handle, &view, &root, cx, draw, key, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_MENUS_PROBE").is_some() {
+        extension_menus_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_UPDATES_PROBE").is_some() {

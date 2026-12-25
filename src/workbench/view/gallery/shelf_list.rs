@@ -496,18 +496,27 @@ impl Workbench {
         })
     }
 
-    /// The "…" button above the view.
-    pub(in crate::workbench) fn extensions_more(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The buttons above the view.
+    pub(in crate::workbench) fn extensions_tools(
+        &self,
+        bar: &toolbars::Bar,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let refresh = self.product_icons.get("refresh", icons::REFRESH);
+        let refresh = tool(commands::REFRESH, refresh, "Refresh", cx);
+        let refresh = self.on_bar(bar, commands::REFRESH, "Refresh", refresh, cx);
+        let bar = bar.clone();
         let more = tool_button("extensions-more", "Views and More Actions…", cx)
             .child(icon(
                 self.product_icons.get("ellipsis", icons::ELLIPSIS),
                 16.,
                 theme::palette(cx).text,
             ))
-            .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
-                app.extensions_menu(event.position(), w, cx)
+            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                app.extensions_menu(&bar, event.position(), w, cx)
             }));
-        self.in_header(more, cx)
+        let more = self.in_header(more, cx);
+        refresh.into_iter().chain([more]).collect()
     }
 }
 
