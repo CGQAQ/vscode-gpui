@@ -31,6 +31,9 @@ struct Draft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     output_encoding: Option<document::TextEncoding>,
     text: SharedString,
+    /// The file on disk is not a text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    binary: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -45,6 +48,9 @@ struct Entry {
     notebook: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     place: Option<super::notebook::Place>,
+    /// A page tells why the file can't be shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unopened: bool,
     /// Or as sound or a video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     media: Option<media::Kind>,
@@ -621,16 +627,24 @@ impl Entry {
     }
 
     fn contents(&self) -> Result<(document::FileContents, bool)> {
+        let read = |path, encoding, fallback| match &self.draft {
+            Some(draft) if draft.binary => document::read_any(path, encoding, fallback),
+            _ => document::read_as(path, encoding, fallback),
+        };
         let disk = self
             .path
             .as_deref()
-            .map(|path| document::read_as(path, None, self.fallback.unwrap_or_default()))
+            .map(|path| read(path, None, self.fallback.unwrap_or_default()))
             .transpose();
         if let Some(draft) = &self.draft {
             let mut base =
                 document::FileContents::from_disk(draft.original.to_string(), draft.encoding, None);
+            if draft.binary {
+                // Only the file itself has all bytes.
+                base.raw = Some(Default::default());
+            }
             if let Ok(Some(current)) = disk {
-                if current.same_bytes(&base) {
+                if current.matches_original(&draft.original, draft.encoding) {
                     return Ok((current, false));
                 }
                 base.stamp = current.stamp;
@@ -639,8 +653,7 @@ impl Entry {
             // as completed when the serialized draft matches the disk exactly.
             let format = draft.output_encoding.unwrap_or_else(|| base.format());
             if let Some(path) = &self.path
-                && let Ok(current) =
-                    document::read_as(path, Some(format.encoding), Default::default())
+                && let Ok(current) = read(path, Some(format.encoding), Default::default())
                 && current.format() == format
                 && current.original.as_ref()
                     == document::serialized(
@@ -797,6 +810,29 @@ impl Workbench {
             refactor_by_type: self.refactor.by_type,
             wrap: self.wrap,
         }
+    }
+
+    /// Why a file of the last time can't be shown now. A text that is not
+    /// saved comes back without its file.
+    fn cannot_restore(&self, entry: &Entry) -> Option<(PathBuf, unopened::Why)> {
+        let path = entry.path.as_deref().filter(|path| path.is_absolute())?;
+        if crate::remote::is(path) {
+            return None;
+        }
+        let open = self.index(path).or_else(|| self.unopened_index(path));
+        if entry.draft.is_some() || open.is_some() {
+            return None;
+        }
+        let why = match entry.contents() {
+            Ok(_) if entry.unopened => self.read_file(path).err()?,
+            Ok(_) => return None,
+            // The usual encoding may fit, but the file had another one.
+            Err(_) => self
+                .read_file(path)
+                .err()
+                .unwrap_or(unopened::Why::Encoding),
+        };
+        Some((path.to_owned(), why))
     }
 
     fn restore_document(
@@ -1600,6 +1636,10 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
             assert_eq!(app.bottom, Bottom::Terminal);
             assert!(!app.bottom_visible);
         }
+        // A page says that the file is gone.
+        let page = app.unopened_index(&missing).unwrap();
+        assert_eq!(app.active, page);
+        app.remove(page, w, cx);
         assert_eq!(app.active_path(), Some(closed.as_path()));
         assert_eq!(app.groups.recent_groups(), [0, 2, 1]);
         assert_eq!(app.groups.reserved_empty_groups(), [1, 2]);
@@ -1675,8 +1715,9 @@ pub(super) fn exercise_restore(w: &mut Window, cx: &mut gpui::App) {
     let fourth = cx.new(|cx| Workbench::new(launch(), w, cx));
     fourth.update(cx, |app, cx| {
         assert_eq!(app.groups.recent_groups(), [1, 0]);
-        assert_eq!(app.tabs.len(), 5);
+        assert_eq!(app.tabs.len(), 6);
         assert!(app.index(&recent).is_none());
+        app.remove(app.unopened_index(&recent).unwrap(), w, cx);
         let left = app.groups.selected(0).unwrap();
         let right = app.groups.selected(1).unwrap();
         assert_eq!(app.active, right);
@@ -1761,6 +1802,7 @@ mod tests {
             path,
             notebook: false,
             place: None,
+            unopened: false,
             linked: None,
             detached: None,
             part: None,
@@ -1772,6 +1814,7 @@ mod tests {
                 encoding: Default::default(),
                 output_encoding: None,
                 text: "b\n".into(),
+                binary: false,
             }),
             mode: None,
             selection: Default::default(),
@@ -1916,6 +1959,34 @@ mod tests {
         fs::write(&path, "€\nx\n")?;
         let (saved, conflict) = entry.contents()?;
         assert!(!conflict && saved.encoding == Encoding::Utf8);
+        Ok(())
+    }
+
+    #[test]
+    fn a_draft_of_a_file_that_is_no_text_finds_its_bytes_again() -> Result<()> {
+        use document::Encoding;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("a.bin");
+        fs::write(&path, b"\0\xffold")?;
+        let saved = document::read_any(&path, None, Encoding::Utf8)?;
+        let mut entry = draft(Some(path.clone()));
+        let draft = entry.draft.as_mut().unwrap();
+        (draft.original, draft.crlf) = (saved.original.clone(), Some(saved.crlf));
+        draft.text = "\0\u{fffd}new".into();
+        assert!(entry.contents()?.1);
+        entry.draft.as_mut().unwrap().binary = true;
+        let entry: Entry = serde_json::from_value(serde_json::to_value(entry)?)?;
+        let (base, conflict) = entry.contents()?;
+        assert!(!conflict && base.same_bytes(&saved));
+        // Another program changed it.
+        fs::write(&path, b"\0other")?;
+        let (base, conflict) = entry.contents()?;
+        assert!(conflict && document::save(&path, "\0mine", &base, false).is_err());
+        assert_eq!(fs::read(&path)?, b"\0other");
+        // The last save was complete.
+        fs::write(&path, "\0\u{fffd}new")?;
+        let (base, conflict) = entry.contents()?;
+        assert!(!conflict && base.raw.is_some() && base.text.as_ref() == "\0\u{fffd}new");
         Ok(())
     }
 

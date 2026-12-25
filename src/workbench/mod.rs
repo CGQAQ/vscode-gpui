@@ -7065,7 +7065,6 @@ impl Tab {
         match self {
             Self::Linked(view) => Some(&view.editor),
             Self::Virtual(doc) => Some(&doc.editor),
-            Self::Unopened(page) => page.editor.as_ref(),
             _ => self.doc().map(|doc| &doc.editor),
         }
     }

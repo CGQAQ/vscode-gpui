@@ -46,7 +46,10 @@ struct Write {
     version: u64,
     text: SharedString,
     crlf: bool,
-    _timeout: Task<()>,
+    /// Extensions work on the text.
+    slow: Option<saving::slow::Slow>,
+    /// The provider writes.
+    _timeout: Option<Task<()>>,
 }
 
 impl ProviderTab {
@@ -136,6 +139,14 @@ impl ProviderTab {
             }
             _ => false,
         }
+    }
+
+    pub(super) fn slow_save(&self) -> Option<&saving::slow::Slow> {
+        self.pending.as_ref()?.slow.as_ref()
+    }
+
+    pub(super) fn slow_save_mut(&mut self) -> Option<&mut saving::slow::Slow> {
+        self.pending.as_mut()?.slow.as_mut()
     }
 
     pub(super) fn pending_write(&self, session: u64, version: u64) -> bool {
@@ -654,36 +665,99 @@ impl Workbench {
         }
         self.version += 1;
         let session = self.version;
-        let version = doc.version;
-        let timeout = cx.spawn_in(w, async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(25))
-                .await;
-            let _ = this.update_here(cx, |app, w, cx| {
-                if let Some(i) = app.tabs.iter().position(
-                    |tab| matches!(tab, Tab::Virtual(d) if d.pending.as_ref().is_some_and(|job| job.session == session)),
-                ) {
-                    app.virtual_written(
-                        i,
-                        Some("Provider save timed out. Check the file before retrying.".into()),
-                        w,
-                        cx,
-                    );
-                }
-            });
-        });
+        let (version, text, crlf) = (doc.version, doc.text.clone(), doc.crlf);
+        let (title, unsaved) = (doc.title.clone(), doc.dirty());
+        let (slow, timeout) = match reason {
+            Reason::Raw => (None, Some(self.provider_deadline(session, w, cx))),
+            _ => (Some(self.watch_save(title, unsaved, cx)), None),
+        };
+        let Tab::Virtual(doc) = &mut self.tabs[ix] else {
+            return;
+        };
         doc.pending = Some(Write {
             session,
             version,
             reason,
-            text: doc.text.clone(),
-            crlf: doc.crlf,
+            text,
+            crlf,
+            slow,
             _timeout: timeout,
         });
         let wanted = (reason != Reason::Raw).then(|| reason.name());
         let event = json!({"type":"virtualWrite","uri":doc.uri,"model":doc.model,"version":version,"session":session,"reason":wanted});
         self.send(event);
         cx.notify();
+    }
+
+    /// A provider that does not answer must not keep the text locked.
+    fn provider_deadline(&self, session: u64, w: &mut Window, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn_in(w, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_secs(25))
+                .await;
+            let _ = this.update_here(cx, |app, w, cx| {
+                if let Some(ix) = app.provider_write(session) {
+                    let error = "Provider save timed out. Check the file before retrying.";
+                    app.virtual_written(ix, Some(error.into()), w, cx);
+                }
+            });
+        })
+    }
+
+    fn provider_write(&self, session: u64) -> Option<usize> {
+        self.tabs.iter().position(|tab| {
+            let job = match tab {
+                Tab::Virtual(doc) => doc.pending.as_ref(),
+                _ => None,
+            };
+            job.is_some_and(|job| job.session == session)
+        })
+    }
+
+    /// The extensions have changed the text, and its provider writes it.
+    pub(super) fn provider_writes(
+        &mut self,
+        uri: &str,
+        session: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.provider_write(session) else {
+            return;
+        };
+        let timeout = self.provider_deadline(session, w, cx);
+        if let Tab::Virtual(doc) = &mut self.tabs[ix]
+            && doc.uri == uri
+            && let Some(job) = &mut doc.pending
+        {
+            job._timeout = Some(timeout);
+            if let Some(slow) = job.slow.take() {
+                self.forget_slow(slow);
+            }
+        }
+    }
+
+    /// Stop the extensions that prepare a save. The provider writes the text
+    /// as it is, or nothing happens.
+    pub(super) fn end_provider_wait(&mut self, ix: usize, skips: bool) {
+        let Tab::Virtual(doc) = &mut self.tabs[ix] else {
+            return;
+        };
+        let Some(job) = &mut doc.pending else { return };
+        let session = format!("{}#{}", doc.uri, job.session);
+        let event = json!({"type":"cancelSave","path":doc.uri,"session":session,"skip":skips});
+        let slow = job.slow.take();
+        let reason = job.reason;
+        if !skips {
+            doc.pending = None;
+        }
+        self.send(event);
+        if let Some(slow) = slow {
+            self.forget_slow(slow);
+        }
+        if !skips && let saving::Reason::Extension(id) = reason {
+            self.reply(id, false, Value::Null);
+        }
     }
 
     pub(super) fn virtual_written(
@@ -696,15 +770,19 @@ impl Workbench {
         let Tab::Virtual(doc) = &mut self.tabs[ix] else {
             return;
         };
-        let Some(job) = doc.pending.take() else {
+        let Some(mut job) = doc.pending.take() else {
             return;
         };
+        let slow = job.slow.take();
         if error.is_none() {
             doc.save_point(job.text, job.crlf);
         }
         let clean = error.is_none() && !doc.dirty() && doc.editor.read(cx).value() == doc.text;
         if let saving::Reason::Extension(id) = job.reason {
             self.reply(id, clean, Value::Null);
+        }
+        if let Some(slow) = slow {
+            self.forget_slow(slow);
         }
         self.title(w);
         if let Some(error) = error {

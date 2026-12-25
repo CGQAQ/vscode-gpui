@@ -292,7 +292,12 @@ impl Workbench {
                 return true;
             }
         }
-        let saved = match document::read_as(&path, encoding, Encoding::Utf8) {
+        let bytes = existing.and_then(|ix| self.tabs[ix].doc()?.saved.raw.clone());
+        let read = match bytes {
+            Some(_) => document::read_any(&path, encoding, Encoding::Utf8),
+            None => document::read_as(&path, encoding, Encoding::Utf8),
+        };
+        let saved = match read {
             Ok(saved) => saved,
             Err(err) => {
                 self.message("error", format!("{} • {err}", name(&path)), cx);

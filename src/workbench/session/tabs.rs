@@ -134,6 +134,15 @@ impl Workbench {
                     ..Default::default()
                 });
             }
+            Tab::Unopened(page) if page.why == unopened::Why::Opening => return None,
+            Tab::Unopened(page) => {
+                return Some(Entry {
+                    path: Some(page.path.clone()),
+                    unopened: true,
+                    preview: true,
+                    ..Default::default()
+                });
+            }
             Tab::Changes(page) if refactor::is_preview(page) => return None,
             Tab::Changes(page) => {
                 return Some(Entry {
@@ -197,6 +206,7 @@ impl Workbench {
                 encoding: doc.saved.encoding,
                 output_encoding: doc.output_encoding,
                 text: doc.text.clone(),
+                binary: doc.saved.raw.is_some(),
             }),
             preview: true,
             half: self.saved_half(ix),
@@ -334,6 +344,9 @@ impl Workbench {
             );
             (view.selection, view.secondary) = document::selections(view.editor.read(cx));
             (ix, owner)
+        } else if let Some((path, why)) = self.cannot_restore(&entry) {
+            let ix = self.add_unopened(path, why, w, cx);
+            (ix, ix)
         } else {
             let (ix, conflict) = self.restore_document(&entry, w, cx)?;
             recall.recovered += usize::from(entry.is_unsaved());

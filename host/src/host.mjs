@@ -1084,7 +1084,7 @@ const events = {
     if (semantic.cancelProgress(event.id) || embeddings.cancelProgress(event.id)) return;
     if (speech.cancelProgress(event.id) || related.cancelProgress(event.id)) return;
     if (mcp.cancelProgress(event.id) || proxyAuth.cancelProgress(event.id)) return;
-    if (tasks.cancelProgress(event.id)) return;
+    if (tasks.cancelProgress(event.id) || docs.cancelProgress(event.id)) return;
     if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
   },
   async tabs(event) {

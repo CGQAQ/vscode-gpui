@@ -325,6 +325,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = text_drag_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SLOW_SAVES_PROBE").is_some() {
+        let launch = slow_saves_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PARTS_PROBE").is_some() {
         let launch = parts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2774,6 +2778,8 @@ mod shortcuts_page_probe;
 mod signals_probe;
 #[path = "smoke/signed_registry.rs"]
 pub(in crate::workbench) mod signed_registry;
+#[path = "smoke/slow_saves.rs"]
+mod slow_saves_probe;
 #[path = "smoke/snippet_files.rs"]
 mod snippet_files_probe;
 #[path = "smoke/snooze.rs"]
@@ -3467,6 +3473,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TEXT_DRAG_PROBE").is_some() {
         text_drag_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SLOW_SAVES_PROBE").is_some() {
+        slow_saves_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PARTS_PROBE").is_some() {

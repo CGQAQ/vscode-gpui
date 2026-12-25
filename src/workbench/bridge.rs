@@ -623,10 +623,13 @@ impl Workbench {
                 let ok = doc.is_some_and(|doc| doc.prepared(session, version, cx));
                 self.reply(request_id, ok, Value::Null);
             }
-            Event::VirtualWritten {uri, model, version, session, error} => {
+            Event::VirtualWritten {uri, model, version, session, cancelled, error} => {
                 if let Some(ix) = self.tabs.iter().position(|tab| matches!(tab, Tab::Virtual(doc)
                     if doc.uri == uri && doc.model == model && doc.pending_write(session,version))) {
-                    self.virtual_written(ix,error,window,cx);
+                    match cancelled {
+                        true => self.end_provider_wait(ix, false),
+                        false => self.virtual_written(ix,error,window,cx),
+                    }
                 }
             }
             Event::VirtualSelection {uri, version, model, anchor, active_position, secondary} => {
@@ -1232,10 +1235,12 @@ impl Workbench {
             }
             Event::PreparedSave {
                 path,
-                version,
                 session,
+                cancelled,
                 error,
-            } => self.prepared_save(path, session, version, error, window, cx),
+            } => self.prepared_save(&path, session, cancelled, error, window, cx),
+            Event::SaveProgress { path, text } => self.save_told(&path, text, cx),
+            Event::VirtualWriting { uri, session } => self.provider_writes(&uri, session, window, cx),
             Event::TidySave { request_id, path, session } => self.tidy_save(request_id, &path, session, window, cx),
             Event::GitOriginal { request_id, path } => self.git_original(request_id, path, cx),
             Event::Lookup(result) => self.lookup_result(result, window, cx),

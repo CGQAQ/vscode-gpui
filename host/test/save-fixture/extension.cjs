@@ -1,5 +1,5 @@
 const {
-  commands, languages, Range, TextEdit, CodeAction, CodeActionKind, WorkspaceEdit, window, workspace, Uri,
+  commands, languages, Range, TextEdit, CancellationError, CodeAction, CodeActionKind, WorkspaceEdit, window, workspace, Uri,
 } = require('vscode');
 
 const first = new Range(0, 0, 0, 0).start;
@@ -7,7 +7,7 @@ const report = value => window.showInformationMessage(JSON.stringify(value));
 
 exports.activate = context => {
   const calls = [];
-  let resume;
+  let resume, refuses = false;
   const fix = CodeActionKind.SourceFixAll.append('test');
   const organize = CodeActionKind.SourceOrganizeImports;
   context.subscriptions.push(
@@ -38,15 +38,17 @@ exports.activate = context => {
     commands.registerCommand('test.saveCommand', kind => calls.push(['command', kind])),
     commands.registerCommand('test.saveLog', () => report(calls)),
     commands.registerCommand('test.continueSave', () => resume()),
+    commands.registerCommand('test.refuseSave', () => { refuses = true; }),
     languages.registerDocumentFormattingEditProvider('javascript', {
       async provideDocumentFormattingEdits(doc, options) {
         calls.push(['format', options.tabSize, options.insertSpaces, doc.getText()]);
-        if (doc.getText() === 'wait') {
+        if (doc.getText().endsWith('wait')) {
           await new Promise(resolve => {
             resume = resolve;
             report('waiting');
           });
         }
+        if (refuses) throw new CancellationError();
         return [TextEdit.insert(first, 'formatted ')];
       },
     }),

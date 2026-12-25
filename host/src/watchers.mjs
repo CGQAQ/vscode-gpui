@@ -51,26 +51,25 @@ export function fileGroups(operations) {
 
 // Keep the participant asynchronous. A listener may itself request information
 // from the UI, so the main document and result queue must continue to drain.
-export async function fileParticipants(ext, groups, timeout = 5000) {
+export async function fileParticipants(ext, groups, timeout, progress) {
   if (!timeout) return;
-  const source = new CancellationTokenSource();
-  const timer = setTimeout(() => source.cancel(), timeout);
   const names = new Set(), edits = [];
-  try {
-    for (const { kind, pairs } of groups) {
-      const result = await raceCancellation(apart(() => ext.ExtHostFileSystemEventService
-        .$onWillRunFileOperation(kind, pairs, timeout, source.token)), source.token);
+  for (const { kind, pairs } of groups) {
+    const source = new CancellationTokenSource();
+    const timer = setTimeout(() => source.cancel(), timeout);
+    try {
+      const result = await progress.during(kind, timeout, () => source.cancel(), () => raceCancellation(apart(() =>
+        ext.ExtHostFileSystemEventService.$onWillRunFileOperation(kind, pairs, timeout, source.token)), source.token));
       // Late replies cannot add edits to an operation that has already continued.
-      if (source.token.isCancellationRequested) return;
-      if (!result?.edit?.edits?.length) continue;
+      if (source.token.isCancellationRequested || !result?.edit?.edits?.length) continue;
       for (const name of result.extensionNames) names.add(name);
       edits.push(...result.edit.edits);
+    } finally {
+      clearTimeout(timer);
+      source.dispose();
     }
-    if (edits.length) return { edits, names: [...names].join(', ') };
-  } finally {
-    clearTimeout(timer);
-    source.dispose();
   }
+  if (edits.length) return { edits, names: [...names].join(', ') };
 }
 
 // Some sandboxed macOS sessions deny FSEvents. Keep a bounded polling

@@ -32,7 +32,7 @@ exports.activate = context => context.subscriptions.push(
     )
     .unwrap();
     for (name, bytes) in [
-        ("photo.raw", &b"PK\x03\x04\0\0binary\r\nlines"[..]),
+        ("photo.raw", &b"PK\x03\x04\0\0\xffbinary\r\nlines"[..]),
         ("other.raw", b"\0\x01\x02"),
         ("one.blob", b"\0one"),
         ("two.blob", b"\0two"),
@@ -165,27 +165,30 @@ pub(super) async fn exercise(
     run(cx, "close");
     set(cx, LIMIT, Value::Null);
 
-    // Binary files are shown as text that can't change, or in an editor of an
-    // extension.
+    // Binary files open as text or in an editor of an extension.
     let photo = open(cx, "photo.raw");
     wait_for!(|app: &Workbench, _: &App| page(app).is_some_and(|(_, why)| why == Why::Binary));
     assert_eq!(buttons(cx, "unopened-binary"), ["Open Anyway"]);
     press(cx, "Open Anyway");
-    let shown = |app: &Workbench, cx: &App| match app.tabs.get(app.active) {
-        Some(Tab::Unopened(page)) => {
-            let editor = page.editor.as_ref()?;
-            Some((page.title.clone(), editor.read(cx).value().to_string()))
-        }
-        _ => None,
-    };
-    let bytes = "PK\u{3}\u{4}\u{2400}\u{2400}binary\nlines";
+    let bytes = "PK\u{3}\u{4}\0\0\u{fffd}binary\nlines";
     let photo_text = Some(("photo.raw".to_owned(), bytes.to_owned()));
-    wait_for!(|app: &Workbench, cx: &App| shown(app, cx) == photo_text);
+    wait_for!(|app: &Workbench, _: &App| text(app) == photo_text);
     draw(cx, "unopened-text");
-    key(cx, "x");
+    // Nothing is lost before something changes.
+    let saves = |app: &Workbench| app.tabs[app.active].dirty() || app.changing_files();
     key(cx, "cmd-s");
-    view.read_with(cx, |app, cx| assert_eq!(shown(app, cx), photo_text));
-    assert_eq!(fs::read(&photo).unwrap(), b"PK\x03\x04\0\0binary\r\nlines");
+    wait_for!(|app: &Workbench, _: &App| !saves(app));
+    assert_eq!(
+        fs::read(&photo).unwrap(),
+        b"PK\x03\x04\0\0\xffbinary\r\nlines"
+    );
+    key(cx, "x");
+    wait_for!(|app: &Workbench, _: &App| app.tabs[app.active].dirty());
+    key(cx, "cmd-s");
+    wait_for!(|app: &Workbench, _: &App| !saves(app));
+    let changed = format!("x{}", bytes.replace('\n', "\r\n"));
+    assert_eq!(fs::read(&photo).unwrap(), changed.as_bytes());
+    draw(cx, "unopened-changed");
     let custom = |app: &Workbench, name: &str| {
         matches!(app.tabs.get(app.active), Some(Tab::Custom(editor))
             if editor.path == root.join(name))
@@ -204,9 +207,8 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| custom(app, "two.blob"));
     set(cx, BINARY, json!("default"));
     open(cx, "other.raw");
-    wait_for!(
-        |app: &Workbench, cx: &App| shown(app, cx).is_some_and(|(name, _)| name == "other.raw")
-    );
+    let other = Some(("other.raw".to_owned(), "\0\u{1}\u{2}".to_owned()));
+    wait_for!(|app: &Workbench, _: &App| text(app) == other);
     set(cx, BINARY, Value::Null);
 
     // Another encoding opens the file as an ordinary editor.
@@ -240,7 +242,30 @@ pub(super) async fn exercise(
         key(cx, "cmd-z");
         wait_for!(|app: &Workbench, _: &App| text(app) == Some(("notes.txt".into(), after.into())));
     }
+
+    // After a restart the pages are back, also for a file that is gone since.
+    open(cx, "inside");
+    let blob = open(cx, "photo.raw");
+    run(cx, "close");
+    open(cx, "photo.raw");
+    wait_for!(|app: &Workbench, _: &App| page(app).is_some_and(|(_, why)| why == Why::Binary));
+    fs::remove_file(&notes).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.restart_editors(w, cx);
+            let why = |path: &Path| match &app.tabs[app.unopened_index(path).unwrap()] {
+                Tab::Unopened(page) => page.why.clone(),
+                _ => unreachable!(),
+            };
+            assert_eq!(why(&notes), Why::Missing { create: true });
+            assert_eq!(why(&folder), Why::Folder { inside: true });
+            assert_eq!(why(&blob), Why::Binary);
+            assert_eq!(app.tabs[app.active].path(), Some(blob.as_path()));
+            assert!(app.index(&root.join("latin.txt")).is_some());
+        })
+        .unwrap();
+    draw(cx, "unopened-restart");
     println!(
-        "Verified pages for missing, large and binary files, folders and other encodings, their buttons and settings, and undo steps of a file that was closed."
+        "Verified pages for missing, large and binary files, folders and other encodings, their buttons, settings and return after a restart, binary files that are changed as text, and undo steps of a file that was closed."
     );
 }

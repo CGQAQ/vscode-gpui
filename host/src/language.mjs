@@ -72,6 +72,7 @@ export function createLanguage({
   const resolveAction = new Set();
   const actionKinds = new Map();
   const actionOwners = new Map();
+  const actionLabels = new Map();
   const actionPages = new Map();
   const register = name => {
     const registry = registries[name] = new Map();
@@ -112,6 +113,7 @@ export function createLanguage({
       actionKinds.set(handle, metadata?.providedKinds);
       actionPages.set(handle, metadata?.documentation);
       actionOwners.set(handle, extension?.value?.toLowerCase());
+      actionLabels.set(handle, label);
       if (canResolve) resolveAction.add(handle);
     },
   };
@@ -126,6 +128,7 @@ export function createLanguage({
     actionKinds.delete(handle);
     actionPages.delete(handle);
     actionOwners.delete(handle);
+    actionLabels.delete(handle);
   }
 
   // A name with one use leads there from its declaration, instead of asking
@@ -171,7 +174,7 @@ export function createLanguage({
     throw new Error(reason || 'Cannot rename this symbol.');
   }
 
-  const actionProviders = { selectors: registries.codeAction, kinds: actionKinds, owners: actionOwners, resolve: resolveAction };
+  const actionProviders = { selectors: registries.codeAction, kinds: actionKinds, owners: actionOwners, labels: actionLabels, resolve: resolveAction };
   const apiQueries = createProviderCommands({
     features, docs, providers, registries, activate, readDocument, configuration,
     query, renameEdits, prepareRename, actionProviders,

@@ -5,37 +5,6 @@ use crate::workbench::unopened::{Page, Why};
 impl Workbench {
     pub(in crate::workbench) fn unopened_view(&self, page: &Page, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        if let Some(editor) = &page.editor {
-            return col()
-                .size_full()
-                .child(
-                    row()
-                        .h(px(23.))
-                        .flex_shrink_0()
-                        .px(px(14.))
-                        .text_size(px(12.))
-                        .text_color(rgb(colors.dim))
-                        .child(gpui::text!(
-                            "Not a text file. It is shown as text and can't be changed here."
-                        )),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .pl(px(10.))
-                        .overflow_hidden()
-                        .key_context(self.editor_context(editor))
-                        .child(self.source_editor(
-                            editor,
-                            Some(&page.path),
-                            "plaintext",
-                            None,
-                            true,
-                            cx,
-                        )),
-                );
-        }
         let (glyph, name, color) = match page.why {
             Why::Large { .. } => (icons::WARNING, "warning", 0xcca700),
             Why::Notebook(None) => (icons::drawn('\u{ebaf}'), "notebook", colors.dim),

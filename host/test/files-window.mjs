@@ -57,6 +57,13 @@ export async function fixture(t) {
       case 'saveAsRequest':
         saved.push(event.target);
         return reply({ path: event.target.path ?? p.path });
+      case 'edit': {
+        const tab = tabs.get(event.path);
+        if (!tab || tab.version !== event.version) return false;
+        Object.assign(tab, { text: event.text, version: tab.version + 1, dirty: true });
+        h.send({ type: 'virtualChanged', uri: event.path, model: tab.model, version: tab.version, text: tab.text, dirty: true });
+        return reply();
+      }
       case 'workspaceEdit':
         for (const change of event.virtualChanges ?? []) {
           const tab = tabs.get(change.uri);

@@ -219,6 +219,7 @@ impl Workbench {
     ) -> Result<()> {
         if !self.history_enabled(path)
             || new.encoding != document::Encoding::Utf8
+            || new.raw.is_some()
             || !self.history_size_allowed(path, new.original.len())
             || old.is_some_and(|prev| !self.history_size_allowed(path, prev.original.len()))
         {
@@ -230,6 +231,7 @@ impl Workbench {
         let mut versions = vec![];
         if let Some(old) = old
             && old.encoding == document::Encoding::Utf8
+            && old.raw.is_none()
         {
             versions.push((Event::BeforeSave, old.original.as_ref()));
         }

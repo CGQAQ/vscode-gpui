@@ -319,13 +319,14 @@ impl Workbench {
             if progress.place == host::ProgressPlace::View || self.progress_is_seen(id) {
                 continue;
             }
-            let mut label = progress.title.clone();
+            let mut label = notices::text::Text::linked(&progress.title).shown;
             let percent = progress.percent.map(|percent| format!("{percent:.0}%"));
             if !progress.message.is_empty() {
                 label.push_str(" · ");
                 label.push_str(&progress.message);
             }
             let spoken = label.clone();
+            let stop = if progress.skips { "Skip" } else { "Cancel" };
             let item = row()
                 .gap(px(5.))
                 .min_w_0()
@@ -344,10 +345,12 @@ impl Workbench {
                 .children(percent.map(|percent| div().flex_shrink_0().child(percent)))
                 .when(progress.cancellable, |s| {
                     s.child(
-                        tool_button(("cancel-progress", id as usize), "Cancel", cx)
+                        tool_button(("cancel-progress", id as usize), stop, cx)
                             .size(px(16.))
                             .child(glyph("close", icons::CLOSE, 13.))
-                            .on_click(cx.listener(move |app, _, _, _| app.cancel_progress(id))),
+                            .on_click(
+                                cx.listener(move |app, _, w, cx| app.stop_progress(id, w, cx)),
+                            ),
                     )
                 });
             let press = match progress.place {

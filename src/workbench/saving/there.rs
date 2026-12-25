@@ -37,7 +37,7 @@ impl Workbench {
             session,
             version,
             reason,
-            _timeout: Task::ready(()),
+            slow: None,
             _done: done,
             finished,
         };
@@ -110,7 +110,10 @@ async fn write(
     mut contents: FileContents,
     replace: Replace,
 ) -> anyhow::Result<FileContents> {
-    let before = saved.encoding.encode(&saved.original)?;
+    let before = match &saved.raw {
+        Some(bytes) => bytes.as_ref().into(),
+        None => saved.encoding.encode(&saved.original)?,
+    };
     let meta = crate::disk::there::save(path, bytes, saved.stamp, &before, replace).await?;
     contents.stamp = document::Stamp::there(&meta);
     Ok(contents)

@@ -135,7 +135,7 @@ impl Workbench {
                 parts.editor(&view.editor, cx).editors(other, cx)
             }
             Tab::Virtual(doc) => parts.editor(&doc.editor, cx),
-            Tab::Unopened(page) => parts.editors(&page.editor, cx),
+            Tab::Unopened(_) => parts,
             Tab::Notebook(book) | Tab::Twin(book) => {
                 let parts = parts.editors(book.texts().map(|doc| &doc.editor), cx);
                 book.find_fields().fold(parts, |parts, field| {

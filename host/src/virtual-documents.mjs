@@ -5,6 +5,7 @@ import { posix } from 'node:path';
 import { stat } from 'node:fs/promises';
 import { targetColumn } from './tabs.mjs';
 import { decodeText, evenLines, openEncoding } from './text-encoding.mjs';
+import { Cancelled, Changed } from './save.mjs';
 import { providerWatchers } from './watchers.mjs';
 import { providerFiles } from './provider-files.mjs';
 import { detectMode } from './modes.mjs';
@@ -309,12 +310,17 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     try {
       // Nothing changes the text of a file that is saved without formatting.
       if (reason) {
-        const next = await joinSave({ path: uri, version, session: uri + '#' + session, reason });
+        // Who types meanwhile saves that, too.
+        const next = await joinSave({ path: uri, version, session: uri + '#' + session, reason }).catch(error => {
+          if (error instanceof Changed && documents.get(uri) === doc) return doc.version;
+          throw error;
+        });
         if (next !== version) {
           version = next;
           if (!(await request({ type: 'virtualPrepared', uri, session, version })).ok) throw new Error('Document changed during save.');
           result.version = version;
         }
+        send({ type: 'virtualWriting', uri, session });
       }
       validate(doc.text);
       await files.write(doc, current);
@@ -324,6 +330,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
         if (doc.dirty) await ext.ExtHostDocuments.$acceptDirtyStateChanged(doc.uri, true);
       }
     } catch (error) {
+      if (error instanceof Cancelled) result.cancelled = true;
       result.error = String(error?.message ?? error);
     } finally {
       doc.saving = false;

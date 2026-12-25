@@ -872,7 +872,7 @@ export async function setup(workspace, roots, report, mode) {
     'mediaPreview.video.autoPlay': false, 'mediaPreview.video.loop': false,
   };
   Object.assign(defaults, saving);
-  defaults['files.participants.timeout'] = 5000;
+  defaults['files.participants.timeout'] = 60000;
   defaults['files.refactoring.autoSave'] = true;
   defaults['editor.rename.enablePreview'] = true;
   defaults['editor.codeActions.triggerOnFocusChange'] = false;

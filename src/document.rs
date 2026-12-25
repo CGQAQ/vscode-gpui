@@ -395,6 +395,8 @@ pub struct FileContents {
     pub stamp: Option<Stamp>,
     pub bom: bool,
     pub crlf: bool,
+    /// All bytes of a file that isn't text. Its text can't tell them.
+    pub raw: Option<Arc<[u8]>>,
 }
 
 impl FileContents {
@@ -402,12 +404,21 @@ impl FileContents {
         TextEncoding::new(self.encoding, self.bom)
     }
 
+    /// What the file has now. A file that isn't text stays readable.
+    pub fn read_again(&self, path: &Path) -> Result<Self> {
+        let fallback = self.format().fallback();
+        match self.raw {
+            Some(_) => read_any(path, None, fallback),
+            None => read_as(path, None, fallback),
+        }
+    }
+
     pub fn matches_original(&self, raw: &str, encoding: Encoding) -> bool {
         self.encoding == encoding && self.original.as_ref() == raw
     }
 
     pub fn same_bytes(&self, other: &Self) -> bool {
-        self.encoding == other.encoding && self.original == other.original
+        self.encoding == other.encoding && self.original == other.original && self.raw == other.raw
     }
 
     pub(crate) fn from_disk(raw: String, encoding: Encoding, stamp: Option<Stamp>) -> Self {
@@ -428,6 +439,7 @@ impl FileContents {
             stamp,
             bom,
             crlf,
+            raw: None,
         }
     }
 }
@@ -475,6 +487,35 @@ fn read_there(path: &Path, forced: Option<Encoding>, fallback: Encoding) -> Resu
         encoding,
         Stamp::there(&file.meta),
     ))
+}
+
+/// Read a file even if it isn't text. Bytes that are no letters get a sign.
+pub fn read_any(path: &Path, forced: Option<Encoding>, fallback: Encoding) -> Result<FileContents> {
+    if let Ok(text) = read_as(path, forced, fallback) {
+        return Ok(text);
+    }
+    let (bytes, stamp) = if crate::remote::is(path) {
+        let file = disk::fetch(path, MOST as u64)?;
+        ensure!(file.meta.file, "Expected a regular file");
+        let bytes = file.bytes.context("File exceeds the 50 MiB editor limit")?;
+        (bytes, Stamp::there(&file.meta))
+    } else {
+        let mut bytes = Vec::new();
+        let file = fs::File::open(path)?;
+        let meta = file.metadata()?;
+        ensure!(meta.is_file(), "Expected a regular file");
+        file.take(MOST as u64 + 1).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() <= MOST, "File exceeds the 50 MiB editor limit");
+        (bytes, Stamp::new(&meta))
+    };
+    let (raw, encoding) = encoding::decode_any(&bytes, forced, fallback);
+    ensure!(
+        raw.len() <= MOST,
+        "Decoded text exceeds the 50 MiB editor limit"
+    );
+    let mut contents = FileContents::from_disk(raw, encoding, stamp);
+    contents.raw = Some(bytes.into());
+    Ok(contents)
 }
 
 // A file may have been replaced while a launch waited in the routing queue.
@@ -696,15 +737,41 @@ pub fn prepared(
     format: TextEncoding,
 ) -> Result<(Vec<u8>, FileContents)> {
     let raw = serialized(text, saved, crlf, format);
-    let bytes = checked_bytes(&raw, format)?.into_owned();
+    let bytes = output(&raw, text, saved, crlf, format)?.into_owned();
     let mut contents = FileContents::from_disk(raw, format.encoding, None);
     contents.crlf = crlf;
+    contents.raw = keeps_bytes(&contents, saved).then(|| bytes.as_slice().into());
     Ok((bytes, contents))
+}
+
+/// The bytes for a text. What is no text stays as it was until somebody
+/// changes something.
+fn output<'a>(
+    raw: &'a str,
+    text: &str,
+    saved: &'a FileContents,
+    crlf: bool,
+    format: TextEncoding,
+) -> Result<std::borrow::Cow<'a, [u8]>> {
+    let same = || text == saved.text.as_ref() && crlf == saved.crlf && format == saved.format();
+    match &saved.raw {
+        Some(bytes) if same() => Ok(bytes.as_ref().into()),
+        _ => checked_bytes(raw, format),
+    }
+}
+
+/// Whether a file that was saved still can't be read as an ordinary text.
+fn keeps_bytes(new: &FileContents, old: &FileContents) -> bool {
+    old.raw.is_some() && (new.original == old.original || new.original.contains('\0'))
 }
 
 /// Fails when another program has changed the file.
 pub fn unchanged(path: &Path, saved: &FileContents) -> Result<()> {
-    if fs::read(path)?.as_slice() != saved.encoding.encode(&saved.original)?.as_ref() {
+    let known = match &saved.raw {
+        Some(bytes) => bytes.as_ref().into(),
+        None => saved.encoding.encode(&saved.original)?,
+    };
+    if fs::read(path)?.as_slice() != known.as_ref() {
         return Err(Conflict.into());
     }
     Ok(())
@@ -719,13 +786,14 @@ pub fn save_with_format(
     format: TextEncoding,
 ) -> Result<FileContents> {
     let raw = serialized(text, saved, crlf, format);
-    let bytes = checked_bytes(&raw, format)?;
+    let bytes = output(&raw, text, saved, crlf, format)?;
     let folder = path.parent().context("Missing parent directory")?;
     let mut file = match existing {
         Existing::Nothing => unnamed(folder)?,
         _ => tempfile::NamedTempFile::new_in(folder)?,
     };
     file.write_all(&bytes)?;
+    let kept = saved.raw.is_some().then(|| Arc::from(bytes.as_ref()));
     drop(bytes);
     file.as_file().sync_all()?;
     let stamp = Stamp::new(&file.as_file().metadata()?);
@@ -745,6 +813,7 @@ pub fn save_with_format(
     let mut result = FileContents::from_disk(raw, format.encoding, stamp);
     // A file with one line cannot encode which EOL to use for future edits.
     result.crlf = crlf;
+    result.raw = kept.filter(|_| keeps_bytes(&result, saved));
     Ok(result)
 }
 
@@ -962,6 +1031,36 @@ mod tests {
             save(&file, "b\n", &saved, false)?;
             assert_eq!(fs::read_to_string(&file)?, changed, "{disk:?}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_that_is_no_text_keeps_its_bytes_until_it_is_changed() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (file, copy) = (dir.path().join("a.bin"), dir.path().join("b.bin"));
+        let bytes = b"\x7fELF\0\xff\xfe\r\nend\n";
+        fs::write(&file, bytes)?;
+        assert!(read(&file).is_err());
+        let first = read_any(&file, None, Encoding::Utf8)?;
+        assert_eq!(first.text.as_ref(), "\u{7f}ELF\0\u{fffd}\u{fffd}\nend\n");
+        // Nothing has changed, so nothing is lost.
+        let same = save(&file, &first.text, &first, false)?;
+        assert_eq!(fs::read(&file)?, bytes);
+        assert!(same.same_bytes(&first) && same.read_again(&file)?.same_bytes(&first));
+        save_as(&copy, &first.text, &first, first.crlf, first.format())?;
+        assert_eq!(fs::read(&copy)?, bytes);
+        // Then it is written as it is shown.
+        let shown = first.text.replace("end", "END");
+        let changed = save(&file, &shown, &same, false)?;
+        assert_eq!(fs::read(&file)?, shown.as_bytes());
+        assert!(changed.raw.is_some() && changed.read_again(&file)?.same_bytes(&changed));
+        // Another program can change it meanwhile.
+        fs::write(&file, b"\0")?;
+        assert!(save(&file, "mine\0", &changed, false).is_err());
+        assert_eq!(changed.read_again(&file)?.text.as_ref(), "\0");
+        fs::write(&file, shown.as_bytes())?;
+        let text = save(&file, "now a text\n", &changed, false)?;
+        assert!(text.raw.is_none() && read(&file)?.same_bytes(&text));
         Ok(())
     }
 

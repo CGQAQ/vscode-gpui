@@ -711,23 +711,17 @@ impl Workbench {
         let mut event = operation.event();
         event["type"] = json!("prepareFileOperation");
         event["session"] = json!(session);
-        let timeout = cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(15))
-                .await;
-            let _ = this.update(cx, |app, cx| {
-                if app
-                    .explorer
-                    .pending
-                    .as_ref()
-                    .is_some_and(|p| p.session == session)
-                {
-                    app.explorer.cancel_pending();
-                    app.message(
-                        "warn",
-                        "The extension host did not respond. File operation canceled.",
-                        cx,
-                    );
+        // The host keeps the time that the setting gives. This is only for a
+        // host that does not answer at all.
+        let limit = self.settings.get("files.participants.timeout", "");
+        let limit = Duration::from_millis(limit.as_u64().unwrap_or(60_000));
+        let timeout = cx.spawn_in(w, async move |this, cx| {
+            let limit = limit.saturating_add(Duration::from_secs(5));
+            cx.background_executor().timer(limit).await;
+            let _ = this.update_here(cx, |app, w, cx| {
+                let done = app.finish_file_operation(session, Some(Vec::new()), None, w, cx);
+                if let Err(error) = done {
+                    app.message("error", format!("{error:#}"), cx);
                 }
             });
         });

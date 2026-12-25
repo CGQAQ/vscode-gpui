@@ -258,7 +258,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
   }
 
   // Saving a background tab must never prompt or focus a formatter picker.
-  async function onSave(doc, settings, token) {
+  async function onSave(doc, settings, token, tell) {
     const mode = settings.getValue('editor.formatOnSaveMode');
     let targets;
     if (mode === 'modifications' || mode === 'modificationsIfAvailable') {
@@ -271,6 +271,7 @@ export function createFormatting({ ext, docs, active, activate, providers, edit,
     const { index, problem } = defaults.analyze(doc, handles.map(describe), !!targets);
     if (problem) return void send({ type: 'message', level: 'info', text: problem });
     const handle = handles[index];
+    tell(labels.get(handle) || owners.get(handle));
     const edits = targets ? await provideRanges(handle, doc, targets, settings.getValue('editor'), token)
       : await provide(handle, doc, undefined, settings.getValue('editor'), false, token);
     if (!edits?.length || !owners.has(handle)) return;

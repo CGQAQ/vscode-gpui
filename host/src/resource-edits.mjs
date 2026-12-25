@@ -181,7 +181,7 @@ const named = resource => basename(URI.revive(resource).path);
 // What listeners of onWill events want to change along with an operation.
 // They can't change what is deleted anyway.
 async function additions(groups, context) {
-  const data = await fileParticipants(context.ext, groups, context.participantTimeout());
+  const data = await fileParticipants(context.ext, groups, context.participantTimeout(), context.participantProgress);
   if (!data) return;
   const gone = groups.filter(({ kind }) => kind === FileOperation.DELETE).flatMap(({ pairs }) => pairs.map(({ target }) => target));
   data.edits = data.edits.filter(({ textEdit, resource }) =>

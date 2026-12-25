@@ -4,8 +4,6 @@ use super::*;
 
 /// No text editor opens more than this.
 const MOST: u64 = document::MOST as u64;
-/// How much of a binary file is shown as text.
-const SHOWN: u64 = 1024 * 1024;
 const LIMIT: &str = "workbench.editorLargeFileConfirmation";
 const BINARY: &str = "workbench.editor.defaultBinaryEditor";
 
@@ -56,8 +54,6 @@ pub(super) struct Page {
     pub why: Why,
     /// Unsaved changes of a notebook wait for its extension.
     pub draft: bool,
-    /// The file as text, which can't be changed.
-    pub editor: Option<Entity<EditorState>>,
     /// Where the notebook was when the last session ended.
     pub place: Option<notebook::Place>,
     /// Looks whether a missing file is there again.
@@ -208,13 +204,6 @@ impl Why {
     }
 }
 
-/// Bytes that aren't text, as well as they can be shown.
-fn lossy(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
-        .replace("\r\n", "\n")
-        .replace('\0', "\u{2400}")
-}
-
 impl Workbench {
     pub(super) fn unopened_index(&self, path: &Path) -> Option<usize> {
         let shows = |tab: &Tab| matches!(tab, Tab::Unopened(page) if page.path == path);
@@ -263,12 +252,6 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        // Text that was opened anyway stays.
-        if let Some(ix) = self.unopened_index(&path)
-            && matches!(&self.tabs[ix], Tab::Unopened(page) if page.editor.is_some())
-        {
-            return self.place_tab(ix, placement, w, cx);
-        }
         let ask = ask && !crate::remote::is(&path);
         if ask && self.host.is_some() && why.asks_extensions() {
             let error = format!("{} • {}", name(&path), why.text());
@@ -362,7 +345,6 @@ impl Workbench {
                 title: draft.unwrap_or_else(|| name(&path)),
                 path,
                 why,
-                editor: None,
                 place: None,
                 _watch: watch,
             })));
@@ -388,7 +370,6 @@ impl Workbench {
             title: page.title.clone(),
             why: Why::Notebook(None),
             draft: page.draft,
-            editor: None,
             place: None,
             _watch: None,
         };
@@ -422,6 +403,7 @@ impl Workbench {
         }
     }
 
+    /// Open a file in the text editor although it isn't text.
     fn show_as_text(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
         let file = path.to_owned();
         if self.loads_then(path, MOST, w, cx, move |app, w, cx| {
@@ -429,26 +411,19 @@ impl Workbench {
         }) {
             return;
         }
-        let Some(ix) = self.unopened_index(path) else {
+        if self.unopened_index(path).is_none() {
             return;
-        };
-        let bytes = match crate::disk::read(path, SHOWN) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                return self.message("error", format!("{} • {error}", name(path)), cx);
-            }
-        };
-        let editor = cx.new(|cx| {
-            EditorState::new(w, cx)
-                .language("text")
-                .indent_guides(false)
-                .default_value(lossy(&bytes))
-        });
-        bound::born(&editor, w, cx);
-        if let Tab::Unopened(page) = &mut self.tabs[ix] {
-            page.editor = Some(editor);
         }
-        self.activate(ix, w, cx);
+        let fallback = self.settings.default_encoding(Some(path)).encoding;
+        match document::read_any(path, None, fallback) {
+            Ok(contents) => {
+                let ix = self.add_doc(Some(path.to_owned()), contents, w, cx);
+                let ix = self.replace_unopened(path, ix);
+                self.start_script_host(w, cx);
+                self.activate(ix, w, cx);
+            }
+            Err(error) => self.message("error", format!("{} • {error}", name(path)), cx),
+        }
     }
 
     pub(super) fn page_button(
@@ -627,7 +602,6 @@ mod tests {
         };
         assert_eq!(why(b"PK\x03\x00"), Why::Binary);
         assert_eq!(why(b"caf\xe9"), Why::Encoding);
-        assert_eq!(lossy(b"a\0\r\ncaf\xe9"), "a\u{2400}\ncaf\u{fffd}");
     }
 
     #[test]

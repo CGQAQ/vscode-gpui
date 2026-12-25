@@ -35,6 +35,17 @@ Configure `editor.codeActionsOnSave`, for example `{"source.fixAll": "explicit"}
 
 **Save As** formats the new file once it exists, because its name and folder can select another language or other settings. If you choose a file that exists, the dialog asks before it replaces that file. Local History keeps the replaced text.
 
+### When this takes long
+
+A save waits until the extensions are done. If that takes a few seconds, two things appear:
+
+- A message says which extension works, for example **Running 'Prettier' Formatter**. **Skip** saves the file at once, without the rest of the changes. The word **configure** in it leads to the setting that asked for this work.
+- The status bar shows **Saving** and the name of the file. The × beside it cancels the save. Nothing is written then, and your text stays as it is.
+
+You can go on typing while the extensions work. The file is then saved with what you typed, but not formatted. If an extension fails, the save goes on without it.
+
+Files that an extension provides, for example on a server, are saved the same way.
+
 ## Choose a formatter
 
 When several extensions can format a file, **Format Document** offers to choose the default for its language. The choice goes into `editor.defaultFormatter` for this language, for example:
@@ -111,9 +122,8 @@ To save only some, choose them under [Open Editors](explorer.md#open-editors) in
 
 **Compare Active File with Saved** (⌘K D) shows your unsaved changes. **Compare Active File with Clipboard** (⌘K C) compares the file with copied text. **Revert File** goes back to the version on disk. **Revert and Close Editor** closes a text file without asking and without keeping your changes.
 
-## Differences from VS Code
+## Create, rename and delete files
 
-- Extensions get 5 seconds to react before a file is created, renamed or deleted. VS Code allows 60. Change this with `files.participants.timeout`, up to 12 seconds. Use 0 to skip them.
-- If an extension wants to change more files along with such a step, a question lists it. **Always Apply Additional Edits** stops the question in this folder. **File: Reset choice for 'File operation needs preview'** brings it back.
-- Preparing one save can take up to 8 seconds in total before it is cancelled.
-- Provider documents use the whitespace settings, but not code actions or formatters.
+Extensions can change other files along with such a step, for example the imports of a file that you rename. They get 60 seconds for that. Change this with `files.participants.timeout`, in milliseconds. With 0 they are not asked. If they take more than a few seconds, a message says so. **Cancel** goes on without them.
+
+If an extension wants to make changes, a question lists them. **Always Apply Additional Edits** stops the question in all folders. **File: Reset choice for 'File operation needs preview'** brings it back.

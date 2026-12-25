@@ -4,8 +4,12 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
-async function fixture(t) {
+async function fixture(t, settings) {
   const p = project(t);
+  if (settings) {
+    mkdirSync(join(p.root, '.vscode'));
+    writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify(settings));
+  }
   mkdirSync(join(p.root, 'src'));
   const h = await launch(t, p, resolve('test/resource-fixture'));
   h.send({ type: 'document', path: p.path, text: 'unsaved', languageId: 'javascript', version: 7, dirty: true, active: true });
@@ -155,7 +159,7 @@ test('WorkspaceEdit groups file events and commits participant text with the sam
 });
 
 test('unresponsive waitUntil listeners time out and leave other requests usable', async t => {
-  const { h, p } = await fixture(t);
+  const { h, p } = await fixture(t, { 'files.participants.timeout': 500 });
   h.command('test.participants');
   assert.equal(await h.message(), 'listening');
   h.send({ type: 'prepareFileOperation', session: 81, operation: 'create', path: join(p.root, 'timeout') });

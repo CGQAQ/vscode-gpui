@@ -110,10 +110,41 @@ test('source subsets execute once and respect never exclusions', async t => {
   await h.stop();
 });
 
-test('save actions cannot change another file', async t => {
-  const { h, save } = await setup(t, configured, 'other');
+test('save actions cannot change another file, and the save goes on without them', async t => {
+  const { h, save, edit, prepared } = await setup(t, configured, 'other');
   save();
-  assert.match((await h.next('preparedSave')).error, /Cannot apply source.fixAll/);
+  await edit('formatted other');
+  await edit('hook formatted other');
+  await prepared();
+  await h.stop(/Error: Cannot apply source.(fixAll|organizeImports) to the document/g);
+});
+
+test('a slow save tells which extension works, and can be skipped or refused by an extension', async t => {
+  const { h, doc, save, edit, prepared } = await setup(t, configured, 'wait');
+  // The first texts come before anybody has to wait.
+  save();
+  const waiting = async () => {
+    await edit('fix ' + doc.text);
+    await edit('organize ' + doc.text);
+    assert.equal(await h.message(), 'waiting');
+  };
+  await waiting();
+  const setting = encodeURIComponent('["editor.formatOnSave"]');
+  assert.deepEqual(await h.next('saveProgress'), { type: 'saveProgress', path: doc.path, session: 21,
+    text: `Running 'save-test' Formatter ([configure](command:workbench.action.openSettings?${setting})).` });
+  h.send({ type: 'cancelSave', session: 21, path: doc.path });
+  assert.equal((await h.next('preparedSave')).cancelled, true);
+  h.command('test.continueSave');
+
+  h.command('test.refuseSave');
+  h.send(Object.assign(doc, { text: 'again', version: doc.version + 1 }));
+  save('manual', 22);
+  await edit('fix again', 22);
+  await edit('organize fix again', 22);
+  assert.equal((await h.next('preparedSave')).cancelled, true);
+  save('afterDelay', 23);
+  await edit('hook ' + doc.text, 23);
+  await prepared(23);
   await h.stop();
 });
 

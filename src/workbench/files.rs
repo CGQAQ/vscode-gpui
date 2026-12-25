@@ -1155,8 +1155,7 @@ impl Workbench {
                     existing
                 };
                 if renamed || existing == document::Existing::Anything {
-                    let fallback = doc.saved.format().fallback();
-                    replaced = document::read_as(&path, None, fallback).ok();
+                    replaced = doc.saved.read_again(&path).ok();
                 }
                 let (text, crlf, format) = (&doc.text, doc.crlf, doc.format());
                 if renamed {

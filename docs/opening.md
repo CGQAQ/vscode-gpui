@@ -38,7 +38,9 @@ When a file can't be shown as text, its tab says why and offers what helps:
 
 Editors of extensions that open a file by default come first. For other binary files, set `workbench.editor.defaultBinaryEditor` to the ID of an editor, or to `default` for the text editor. Leave it empty to choose each time.
 
-A binary file that you open as text shows its first megabyte. It can't be changed or saved, because that would damage the file.
+You can change and save a binary file that you open as text. A sign stands for each byte that is no letter, and saving writes these signs into the file. This usually breaks pictures and programs. As long as you change nothing, the file keeps its bytes.
+
+Tabs with such a page come back after a restart. So does the tab of a file that is gone by then.
 
 ## Large files
 
@@ -65,6 +67,4 @@ A file that you close and open again keeps its undo steps, as long as it did not
 
 ## Differences from VS Code
 
-- VS Code shows a dialog instead of the page in some cases. Code GPUI always shows the page.
-- Tabs with such a page do not come back after a restart.
-- VS Code lets you change a binary file as text.
+VS Code shows a dialog instead of the page in some cases. Code GPUI always shows the page.

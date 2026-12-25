@@ -175,6 +175,51 @@ test('listeners add changes of every kind to an operation, and hear of it once',
   await h.stop();
 });
 
+test('files of a provider are formatted before they are saved, and slow listeners can be left out', async t => {
+  const { h, p, run } = await fixture(t);
+  const { value } = await run(async () => {
+    const a = v.Uri.parse('mem:/a.txt');
+    memory.entries.set('/a.txt', Buffer.from('a'));
+    const config = v.workspace.getConfiguration();
+    await config.update('editor.formatOnSave', true, true);
+    await config.update('editor.codeActionsOnSave', { 'source.fixAll': 'explicit' }, true);
+    const start = new v.Position(0, 0), all = { scheme: 'mem' };
+    v.languages.registerDocumentFormattingEditProvider(all, {
+      provideDocumentFormattingEdits: () => [v.TextEdit.insert(start, 'formatted ')],
+    });
+    v.languages.registerCodeActionsProvider(all, {
+      provideCodeActions(doc) {
+        const action = new v.CodeAction('Fix', v.CodeActionKind.SourceFixAll);
+        action.edit = new v.WorkspaceEdit();
+        action.edit.insert(doc.uri, start, 'fixed ');
+        return [action];
+      },
+    }, { providedCodeActionKinds: [v.CodeActionKind.SourceFixAll] });
+    const doc = await v.workspace.openTextDocument(a);
+    const editor = await v.window.showTextDocument(doc);
+    await editor.edit(edit => edit.insert(start, 'my '));
+    return [await doc.save(), memory.entries.get('/a.txt').toString()];
+  });
+  assert.deepEqual(value, [true, 'formatted fixed my a']);
+
+  // A listener that never ends holds nothing up for long.
+  await run(async () => {
+    await v.workspace.getConfiguration().update('files.participants.timeout', 300, true);
+    v.workspace.onWillDeleteFiles(e => e.waitUntil(new Promise(() => {})));
+  });
+  h.send({ type: 'prepareFileOperation', session: 5, operation: 'delete', path: p.path });
+  const shown = await h.next('progress');
+  assert.deepEqual([shown.title, shown.cancellable, shown.done], ["Running 'File Delete' participants...", true, false]);
+  assert.deepEqual((await h.next('progress')).done, true);
+  assert.deepEqual((await h.next('fileOperationReady')).changes, []);
+  await run(async () => v.workspace.getConfiguration().update('files.participants.timeout', 8000, true));
+  h.send({ type: 'prepareFileOperation', session: 6, operation: 'delete', path: p.path });
+  h.send({ type: 'cancelProgress', id: (await h.next('progress')).id });
+  assert.equal((await h.next('progress')).done, true);
+  assert.deepEqual((await h.next('fileOperationReady')).changes, []);
+  await h.stop();
+});
+
 test('folders and files outside of the workspace move, copy and go to the Recycle Bin', async t => {
   const { h, p, run, asked } = await fixture(t);
   const outside = join(p.dir, 'outside');

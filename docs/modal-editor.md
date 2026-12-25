@@ -29,6 +29,8 @@ All windows of a [profile](profiles.md) use the same size and place, also after 
 
 The buttons in the header do the same. Right-click the header for a menu with all of them.
 
+Editors in the box don't open again after a restart. Files with unsaved changes come back in a tab.
+
 If a file in the box has unsaved changes, Code GPUI asks before it closes. When you open another file while the box is open, the box closes and the file opens in a tab. With `all`, the file opens in the box, which then has a tab bar.
 
 Escape first does what it does in the editor. It closes the search, the suggestions or additional cursors, or clears the search of the settings.
@@ -49,4 +51,3 @@ The API shows the box as one more tab group after the others. Extensions can add
 - If one of these pages is already open in a tab, that tab is shown.
 - The editor in the box can't be split.
 - There is no side bar in the box. VS Code only has one for agent sessions.
-- Editors in the box don't open again after a restart. Files with unsaved changes come back in a tab.

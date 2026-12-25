@@ -279,7 +279,7 @@ const SETTINGS: &[Setting] = &[
         key: "files.participants.timeout",
         title: "Files · Participants Timeout",
         help: "Milliseconds that extensions get to react before a file is created, renamed or deleted. Use 0 to skip them.",
-        values: &["5000", "0", "2000", "10000"],
+        values: &["60000", "0", "5000", "15000"],
     },
     Setting {
         key: "files.refactoring.autoSave",

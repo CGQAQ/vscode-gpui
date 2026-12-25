@@ -1,11 +1,13 @@
-//! One versioned save per file. Only edits carrying the current save session
-//! can advance its version. Ordinary typing cancels the save instead.
+//! One save per file at a time. Only edits carrying the current save session
+//! can advance its version. Ordinary typing ends the work of the extensions,
+//! and the file is written as it is then.
 use super::*;
 use settings::Settings;
 use std::{collections::BTreeSet, sync::Arc};
 pub(super) mod commands;
 pub(super) mod conflict;
 mod leaving;
+pub(super) mod slow;
 mod there;
 pub(super) mod tidy;
 mod workspace_save;
@@ -42,7 +44,8 @@ struct Pending {
     session: u64,
     version: u64,
     reason: Reason,
-    _timeout: Task<()>,
+    /// What extensions still do. Nothing if the text is on its way already.
+    slow: Option<slow::Slow>,
     /// Closes when the save has finished, whether or not it succeeded.
     _done: async_channel::Sender<()>,
     finished: async_channel::Receiver<()>,
@@ -505,7 +508,14 @@ impl Workbench {
             // Typing starts a new delay. A save that began when the user left
             // the editor still waits for the last error to go.
             let waiting = self.saves.waiting.remove(&path);
-            self.cancel_save(&path);
+            let pending = self.saves.pending.get(&path);
+            if pending.is_some_and(|job| job.slow.is_some() && job.reason != Reason::Delay) {
+                // The user wants this file to be saved.
+                let path = path.clone();
+                cx.defer_here(w, move |app, w, cx| app.skip_save(&path, true, w, cx));
+            } else {
+                self.cancel_save(&path);
+            }
             if let Some(left) = waiting.filter(|left| *left != Reason::Delay) {
                 self.saves.waiting.insert(path.clone(), left);
             }
@@ -574,17 +584,49 @@ impl Workbench {
     pub(super) fn cancel_save(&mut self, path: &Path) {
         self.saves.delays.remove(path);
         self.saves.waiting.remove(path);
-        if let Some(job) = self.saves.pending.remove(path) {
-            self.send(json!({"type":"cancelSave","path":path,"session":job.session}));
-            if let Reason::Extension(id) = job.reason {
-                self.reply(id, false, Value::Null);
+        if let Some(job) = self.stop_extensions(path)
+            && let Reason::Extension(id) = job.reason
+        {
+            self.reply(id, false, Value::Null);
+        }
+    }
+
+    /// Extensions can't change this save any more. Who waits for it goes on
+    /// when the result is gone.
+    fn stop_extensions(&mut self, path: &Path) -> Option<Pending> {
+        let mut job = self.saves.pending.remove(path)?;
+        self.send(json!({"type":"cancelSave","path":path,"session":job.session}));
+        self.forget_slow(job.slow.take());
+        Some(job)
+    }
+
+    /// Write a file without waiting for the extensions any longer. `tidy`
+    /// still looks after its last lines.
+    fn skip_save(&mut self, path: &Path, tidy: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(job) = self.stop_extensions(path) else {
+            return;
+        };
+        let reason = job.reason;
+        match self.index(path).and_then(|ix| self.model_index(ix)) {
+            Some(ix) => {
+                if tidy {
+                    self.tidy(ix, tidy::Step::Ending, reason, w, cx);
+                }
+                self.write_ready(ix, reason, Some(job), w, cx);
+            }
+            None => {
+                if let Reason::Extension(id) = reason {
+                    self.reply(id, false, Value::Null);
+                }
             }
         }
     }
 
     pub(super) fn disconnect_saves(&mut self, cx: &mut Context<Self>) {
         if !self.saves.pending.is_empty() {
-            self.saves.pending.clear();
+            for job in std::mem::take(&mut self.saves.pending).into_values() {
+                self.forget_slow(job.slow);
+            }
             self.message(
                 "warn",
                 "Save interrupted by an extension host restart. Save again to retry.",
@@ -656,33 +698,10 @@ impl Workbench {
             && let Some(Tab::Doc(doc)) = self.tabs.get(ix)
             && let Some(path) = file
         {
-            let version = doc.version;
+            let (version, unsaved) = (doc.version, doc.dirty());
+            let slow = self.watch_save(name(&path), unsaved, cx);
             self.saves.next += 1;
             let session = self.saves.next;
-            let target = path.clone();
-            let timeout = cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_secs(12))
-                    .await;
-                let _ = this.update(cx, |app, cx| {
-                    if app
-                        .saves
-                        .pending
-                        .get(&target)
-                        .is_some_and(|p| p.session == session)
-                    {
-                        app.cancel_save(&target);
-                        app.message(
-                            "error",
-                            format!(
-                                "Save timed out for {}. Your edits are still open.",
-                                name(&target)
-                            ),
-                            cx,
-                        );
-                    }
-                });
-            });
             self.send(json!({"type":"prepareSave","session":session,"path":path,"version":version,"reason":reason.name()}));
             let (done, finished) = async_channel::bounded(1);
             self.saves.pending.insert(
@@ -691,7 +710,7 @@ impl Workbench {
                     session,
                     version,
                     reason,
-                    _timeout: timeout,
+                    slow: Some(slow),
                     _done: done,
                     finished,
                 },
@@ -911,43 +930,44 @@ impl Workbench {
         ok
     }
 
+    /// The extensions have done their work. A mistake there does not keep the
+    /// file from being written.
     pub(super) fn prepared_save(
         &mut self,
-        path: PathBuf,
+        path: &Path,
         session: u64,
-        version: u64,
+        cancelled: bool,
         error: Option<String>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self
-            .saves
-            .pending
-            .get(&path)
-            .is_some_and(|p| p.session == session)
-        {
+        let job = self.saves.pending.get(path);
+        if job.is_none_or(|job| job.session != session) {
             return;
         }
-        let job = self.saves.pending.remove(&path).unwrap();
-        if error.is_none()
-            && version == job.version
-            && let Some(ix) = self.index(&path)
-            && matches!(self.tabs.get(ix),Some(Tab::Doc(doc)) if doc.version==version && doc.editor.read(cx).value()==doc.text)
-        {
-            self.write_ready(ix, job.reason, Some(job), w, cx);
-            return;
+        // Who waits for the save goes on when this is gone.
+        let mut job = self.saves.pending.remove(path).unwrap();
+        let reason = job.reason;
+        self.forget_slow(job.slow.take());
+        if let Some(error) = error {
+            self.log(format!("Preparing the save of {}: {error}", name(path)));
         }
-        if let Reason::Extension(id) = job.reason {
+        let ix = self.index(path).filter(|_| !cancelled);
+        let doc = ix.and_then(|ix| Some((ix, self.tabs[ix].doc()?)));
+        if let Some((ix, doc)) = doc
+            && doc.editor.read(cx).value() == doc.text
+        {
+            return self.write_ready(ix, reason, Some(job), w, cx);
+        }
+        if let Reason::Extension(id) = reason {
             self.reply(id, false, Value::Null);
         }
-        self.message(
-            "error",
-            format!(
-                "Could not save {}. {}",
-                name(&path),
-                error.as_deref().unwrap_or("Document changed during save.")
-            ),
-            cx,
-        );
+        if !cancelled {
+            let text = format!(
+                "Could not save {}. Document changed during save.",
+                name(path)
+            );
+            self.message("error", text, cx);
+        }
     }
 }

@@ -181,18 +181,40 @@ impl Encoding {
     }
 }
 
+/// The first bytes of a file can tell its encoding.
+fn marked(bytes: &[u8], fallback: Encoding) -> Encoding {
+    match bytes {
+        [0xff, 0xfe, ..] => Encoding::Utf16Le,
+        [0xfe, 0xff, ..] => Encoding::Utf16Be,
+        [0xef, 0xbb, 0xbf, ..] => Encoding::Utf8,
+        _ => fallback,
+    }
+}
+
+/// Read what may not be text. A sign stands for each part that is no letter.
+pub(super) fn decode_any(
+    bytes: &[u8],
+    forced: Option<Encoding>,
+    fallback: Encoding,
+) -> (String, Encoding) {
+    let encoding = forced.unwrap_or_else(|| marked(bytes, fallback));
+    let text = match encoding {
+        Encoding::Iso88591 => bytes.iter().map(|&byte| char::from(byte)).collect(),
+        _ => {
+            let (text, _) = encoding.codec().decode_without_bom_handling(bytes);
+            text.into_owned()
+        }
+    };
+    (text, encoding)
+}
+
 /// Keep the original line endings and any BOM for conflict checking.
 pub(crate) fn decode_as(
     bytes: Vec<u8>,
     forced: Option<Encoding>,
     fallback: Encoding,
 ) -> Result<(String, Encoding)> {
-    let encoding = forced.unwrap_or(match bytes.as_slice() {
-        [0xff, 0xfe, ..] => Encoding::Utf16Le,
-        [0xfe, 0xff, ..] => Encoding::Utf16Be,
-        [0xef, 0xbb, 0xbf, ..] => Encoding::Utf8,
-        _ => fallback,
-    });
+    let encoding = forced.unwrap_or_else(|| marked(&bytes, fallback));
     let raw = match encoding {
         Encoding::Utf8 => {
             String::from_utf8(bytes).context("Invalid UTF-8. Try File: Open File with Encoding…")?

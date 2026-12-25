@@ -440,7 +440,7 @@ impl Workbench {
             (Act::Answer(handle), Owner::Question(request)) => {
                 self.reply(request, true, json!(handle));
             }
-            (Act::Stop(progress), _) => self.cancel_progress(progress),
+            (Act::Stop(progress), _) => self.stop_progress(progress, w, cx),
             (Act::Tool(answer), _) => {
                 self.notices.closed = None;
                 self.answer_tool_card(answer, w, cx);
@@ -968,10 +968,11 @@ impl Workbench {
         let mut notice = Notice::new(Level::Info, progress_text(progress));
         if progress.cancellable {
             notice = notice.with_buttons(vec![Button {
-                label: "Cancel".into(),
+                label: if progress.skips { "Skip" } else { "Cancel" }.into(),
                 act: Act::Stop(id),
             }]);
         }
+        notice.urgent = progress.skips;
         notice.source = progress.source.clone().map(Source::from);
         notice.progress = Some(progress.percent);
         notice.owner = Owner::Progress(id);
@@ -1008,6 +1009,16 @@ impl Workbench {
             let _ = this.update(cx, |app, cx| app.drop_owned(owner, cx));
         })
         .detach();
+    }
+
+    /// Nothing tells about this operation any more.
+    pub(super) fn forget_progress(&mut self, id: u64) {
+        self.progress.remove(&id);
+        self.notices.began.remove(&id);
+        let list = &mut self.notices.list;
+        if let Some(own) = list.owned(Owner::Progress(id)) {
+            list.remove(own);
+        }
     }
 
     /// Whether a message tells about this operation, so that the status bar

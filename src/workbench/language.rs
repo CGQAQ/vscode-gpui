@@ -385,8 +385,7 @@ impl Workbench {
         let mut staged = Vec::new();
         let mut paths = HashSet::new();
         for change in changes {
-            if change.text.contains('\0')
-                || change.text.len() > document::MOST
+            if change.text.len() > document::MOST
                 || self.notebook_index(&change.path).is_some()
                 || !paths.insert(change.path.clone())
             {
@@ -415,6 +414,11 @@ impl Workbench {
                 Tab::Notebook(_) => self.text_at(path),
                 tab => tab.text(),
             });
+            // Only a file that is no text has such a sign already.
+            let is_text = open.is_none_or(|doc| !doc.text.contains('\0'));
+            if is_text && change.text.contains('\0') {
+                anyhow::bail!(CHANGED);
+            }
             // A stale view is not an unopened file. Reject the complete batch.
             if change.tab_id.is_some() && index.is_none() {
                 anyhow::bail!(CHANGED);

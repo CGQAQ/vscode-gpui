@@ -80,8 +80,7 @@ impl Workbench {
                             .into_iter()
                             .filter(|p| !(p.warning && p.dirty) && p.changed())
                             .map(|p| {
-                                let result =
-                                    document::read_as(&p.path, None, p.saved.format().fallback());
+                                let result = p.saved.read_again(&p.path);
                                 (p, result)
                             })
                             .collect::<Vec<_>>()
@@ -203,10 +202,9 @@ impl Workbench {
     fn read_again(&self, probes: Vec<Probe>, window: &mut Window, cx: &mut Context<Self>) {
         for probe in probes {
             cx.spawn_in(window, async move |this, cx| {
-                let fallback = probe.saved.format().fallback();
-                let path = probe.path.clone();
+                let (path, saved) = (probe.path.clone(), probe.saved.clone());
                 let result = cx
-                    .background_spawn(async move { document::read_as(&path, None, fallback) })
+                    .background_spawn(async move { saved.read_again(&path) })
                     .await;
                 let _ = this.update_here(cx, |app, w, cx| {
                     app.finish_reload(probe, result, true, w, cx)

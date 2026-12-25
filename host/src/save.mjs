@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { raceTimeout } from 'vs/base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { isCancellationError } from 'vs/base/common/errors.js';
 import { SaveReason } from 'vs/workbench/common/editor.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
@@ -14,15 +16,26 @@ const reasons = new Map([
 // not treated as part of a pending save.
 const scope = new AsyncLocalStorage();
 const running = new Map();
+/** Nothing else can be done for this save. */
+export class Changed extends Error {}
+/** The file must not be written. */
+export class Cancelled extends Error {}
+const changed = () => new Changed('Document changed during save');
 const over = {
   token: CancellationToken.Cancelled, cancel() {},
-  current() { throw new Error('Document changed during save'); },
+  current() { throw changed(); },
 };
 /** Takes the session along to extensions in other processes, and back. */
 export const saveChain = {
   token: () => scope.getStore()?.session,
   run: (session, action) => scope.run(running.get(session) ?? over, action),
 };
+
+// Listeners of onWillSave get so long, in milliseconds.
+const listening = 1750;
+// The texts for a save appear only if it takes longer than this.
+const quiet = 2500;
+const configure = key => `[configure](command:workbench.action.openSettings?${encodeURIComponent(JSON.stringify([key]))})`;
 
 const contains = (parent, kind) => kind === parent || kind?.startsWith(parent + '.');
 
@@ -49,8 +62,9 @@ export function createSavePipeline({
 
   /** Returns whether there was an action. `once` stops after the first one. */
   async function runActions(state, { kinds, excluded }, { extension, once } = {}) {
-    const { selectors, kinds: supported, resolve, owners } = actionProviders;
+    const { selectors, kinds: supported, resolve, owners, labels } = actionProviders;
     const apply = state.apply ?? applyEdits;
+    const asked = state.asked ??= new Set();
     let found = false;
     for (const only of kinds) {
       for (const handle of providers(selectors, state.current())) {
@@ -59,6 +73,12 @@ export function createSavePipeline({
         if (accepts && !accepts.some(kind => contains(kind, only) || contains(only, kind))) continue;
         const doc = state.current();
         const range = new EditPositions(doc.text).textLength.toRange();
+        const label = labels.get(handle);
+        if (label && !asked.has(label)) {
+          asked.add(label);
+          const names = [...asked].map(name => "'" + name + "'").join(', ');
+          state.tell?.(`Getting code actions from ${names} (${configure('editor.codeActionsOnSave')}).`);
+        }
         const list = await features.$provideCodeActions(handle, resourceOf(doc.path), range, { only, trigger: 1 }, state.token);
         if (!list) continue;
         try {
@@ -67,6 +87,7 @@ export function createSavePipeline({
           for (const action of list.actions) {
             if (action.disabled || !contains(only, action.kind) || excluded.some(k => contains(k, action.kind))) continue;
             state.current();
+            state.tell?.(`Applying code action '${action.title}'.`);
             const resolved = !action.edit && action.cacheId && resolve.has(handle)
               ? await features.$resolveCodeAction(handle, action.cacheId, state.token) : {};
             const edit = resolved.edit ?? action.edit;
@@ -97,24 +118,43 @@ export function createSavePipeline({
     const { languageId, path } = state.current();
     await Promise.all([activate('onLanguage:' + languageId), activate('onLanguage')]);
     const settings = documentSettings(configuration, state.current());
+    // What fails must not keep the others from running, or the file from
+    // being written.
+    async function step(action) {
+      if (state.token.isCancellationRequested) return;
+      try {
+        await action(state.current());
+      } catch (error) {
+        if (state.token.isCancellationRequested) return;
+        if (error instanceof Changed) throw error;
+        state.current();
+        // It wants that the file is not written.
+        if (isCancellationError(error)) return state.cancel();
+        console.error(error);
+      }
+    }
     return scope.run(state, async () => {
       // Like Code OSS, skip actions and formatting on timer-driven saves.
       if (reason !== SaveReason.AUTO) {
-        await runActions(state, saveActions(settings.getValue('editor.codeActionsOnSave'), reason === SaveReason.EXPLICIT));
+        const { kinds, excluded } = saveActions(settings.getValue('editor.codeActionsOnSave'), reason === SaveReason.EXPLICIT);
+        if (kinds.length) state.tell('Quick Fixes');
+        for (const kind of kinds) await step(() => runActions(state, { kinds: [kind], excluded }));
         if (settings.getValue('editor.formatOnSave') === true) {
-          await formatting.onSave(state.current(), settings, state.token);
+          await step(doc => formatting.onSave(doc, settings, state.token,
+            name => state.tell(`Running '${name}' Formatter (${configure('editor.formatOnSave')}).`)));
         }
       }
       // The editor knows its cursors and can do this without an extension
       // host. It removed trailing whitespace before asking for this save.
       if (isFile(path) && ['files.insertFinalNewline', 'files.trimFinalNewlines'].some(key => settings.getValue(key) === true)) {
-        state.current();
-        const { ok, value } = await request({ type: 'tidySave', session: state.session, path }, state.token);
-        state.tidied(ok && value);
+        await step(async () => {
+          const { ok, value } = await request({ type: 'tidySave', session: state.session, path }, state.token);
+          state.tidied(ok && value);
+        });
       }
-      state.current();
-      await ext.ExtHostDocumentSaveParticipant.$participateInSave(resourceOf(path), reason);
-      state.current();
+      await step(() => raceTimeout(ext.ExtHostDocumentSaveParticipant.$participateInSave(resourceOf(path), reason), listening,
+        () => console.warn('Aborted onWillSaveTextDocument-event after 1750ms')));
+      if (!state.token.isCancellationRequested) state.current();
     });
   }
 
@@ -122,23 +162,28 @@ export function createSavePipeline({
   async function join({ path, version, session, reason }) {
     pending.get(path)?.cancel();
     const source = new CancellationTokenSource();
-    const { promise, reject } = Promise.withResolvers();
+    const { promise, resolve, reject } = Promise.withResolvers();
     let expected = texts.get(path);
+    const same = doc => doc && doc.version === version && doc.text === expected?.text && doc.languageId === expected.languageId;
+    let text, late = false;
+    const tell = () => { if (late && text) send({ type: 'saveProgress', path, session, text }); };
     const state = {
       session, token: source.token,
+      /** What an extension does right now. */
+      tell(next) {
+        text = next;
+        tell();
+      },
       current() {
         const doc = texts.get(path);
-        if (pending.get(path) !== state || source.token.isCancellationRequested || !doc || doc.version !== version ||
-            doc.text !== expected?.text || doc.languageId !== expected.languageId) {
-          throw new Error('Document changed during save');
-        }
+        if (pending.get(path) !== state || source.token.isCancellationRequested || !same(doc)) throw changed();
         return doc;
       },
       edited(text, crlf) {
         const doc = texts.get(path);
         if (!doc || doc.text !== text || (crlf !== undefined && doc.crlf !== crlf)
           || doc.version <= version || doc.languageId !== expected.languageId) {
-          throw new Error('Document changed during save');
+          throw changed();
         }
         expected = doc;
         version = doc.version;
@@ -146,23 +191,31 @@ export function createSavePipeline({
       tidied(next) {
         const doc = texts.get(path);
         if (!Number.isInteger(next) || next < version || doc?.version !== next || doc.languageId !== expected.languageId) {
-          throw new Error('Document changed during save');
+          throw changed();
         }
         expected = doc;
         version = next;
       },
-      cancel(message = 'Save cancelled') {
+      cancel() {
         source.cancel();
-        reject(new Error(message));
+        reject(new Cancelled('Save cancelled'));
+      },
+      /** The file is written as it is now. */
+      skip() {
+        source.cancel();
+        resolve();
       },
     };
     pending.set(path, state);
     running.set(session, state);
-    const timer = setTimeout(() => state.cancel('Save participants timed out'), 8000);
+    const timer = setTimeout(() => {
+      late = true;
+      tell();
+    }, quiet);
     try {
       if (!reasons.has(reason)) throw new Error('Unknown save reason');
       await Promise.race([participate(state, reasons.get(reason)), promise]);
-      state.current();
+      if (!same(texts.get(path))) throw changed();
       return version;
     } finally {
       clearTimeout(timer);
@@ -178,6 +231,7 @@ export function createSavePipeline({
     try {
       reply.version = await join(event);
     } catch (error) {
+      if (error instanceof Cancelled) reply.cancelled = true;
       reply.error = error?.message || 'Could not prepare save';
     }
     send(reply);
@@ -209,9 +263,9 @@ export function createSavePipeline({
 
   return {
     runActions, prepare, join, focusLost: path => { focusLost(path); }, participant: () => scope.getStore(),
-    cancel({ path, session }) {
+    cancel({ path, session, skip }) {
       const state = pending.get(path);
-      if (state && (session === undefined || state.session === session)) state.cancel();
+      if (state && (session === undefined || state.session === session)) state[skip ? 'skip' : 'cancel']();
     },
     shutdown() {
       for (const state of pending.values()) state.cancel();

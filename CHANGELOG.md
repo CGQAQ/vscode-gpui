@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.663.0
+
+A save that waits for a slow extension says so. A message names the formatter or the code action, and **Skip** saves without it. After a few seconds the status bar shows the save, and × cancels it without writing the file.
+
+You can go on typing while a file is being saved. An extension that fails doesn't keep a file from being saved, and a slow formatter has the time it needs. Files of an extension, for example on a server, go through the same steps.
+
+Extensions get 60 seconds before a file is created, renamed or deleted, as in VS Code. After three seconds, **Cancel** goes on without them. `files.participants.timeout` changes the limit.
+
+A binary file that you open as text can be changed and saved. As long as nothing is changed, the file keeps its bytes.
+
+Tabs with a page about a problem come back after a restart: binary files, large files, folders and files that are gone.
+
 ## 0.662.0
 
 Every kind of editor can go to a window of its own now: comparisons, merges, notebooks, search editors, pages of extensions and web pages. Use **Move into New Window**, drag the tab out of the window, or move its whole group.

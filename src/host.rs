@@ -1104,6 +1104,10 @@ pub struct Progress {
     /// It has gone on for a while.
     #[serde(skip)]
     pub late: bool,
+    /// The button goes on without the rest. The message comes up even if the
+    /// user does not want to be disturbed.
+    #[serde(skip)]
+    pub skips: bool,
     pub source: Option<MessageSource>,
 }
 
@@ -1995,6 +1999,9 @@ pub enum Event {
         model: u64,
         version: u64,
         session: u64,
+        /// An extension does not want the file to be written.
+        #[serde(default)]
+        cancelled: bool,
         error: Option<String>,
     },
     VirtualSelection {
@@ -2416,9 +2423,21 @@ pub enum Event {
     },
     PreparedSave {
         path: PathBuf,
-        version: u64,
         session: u64,
+        /// An extension does not want the file to be written.
+        #[serde(default)]
+        cancelled: bool,
         error: Option<String>,
+    },
+    /// What an extension does for a save right now.
+    SaveProgress {
+        path: PathBuf,
+        text: String,
+    },
+    /// The extensions are ready, and the provider writes the file.
+    VirtualWriting {
+        uri: String,
+        session: u64,
     },
     TidySave {
         request_id: u64,

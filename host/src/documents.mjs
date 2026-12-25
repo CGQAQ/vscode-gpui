@@ -10,6 +10,7 @@ import { contributedMode } from './modes.mjs';
 import { containingFolder } from './workspace.mjs';
 import { readFile, stat } from 'node:fs/promises';
 import { createFormatting } from './formatting.mjs';
+import { participantProgress } from './participant-progress.mjs';
 import { createSavePipeline, saveActions } from './save.mjs';
 import { documentSettings } from './settings.mjs';
 import { createLanguage } from './language.mjs';
@@ -947,7 +948,6 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     }, participant?.token);
     if (participant) {
       if (result.ok) participant.edited(text, crlf);
-      else participant.cancel('Save edit was rejected');
     }
     return result.ok;
   }
@@ -1031,14 +1031,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     const eol = documentSettings(configuration, { path, languageId }).getValue('files.eol');
     return eol === '\r\n' || eol !== '\n' && process.platform === 'win32';
   }
-  // Zero turns the listeners off. The editor cancels an operation that takes
-  // longer than fifteen seconds, so leave time for the edits themselves.
+  // Zero turns the listeners off.
   function participantTimeout() {
     const value = documentSettings(configuration, {}).getValue('files.participants.timeout');
-    return Number.isFinite(value) && value >= 0 ? Math.min(value, 12000) : 5000;
+    return Number.isFinite(value) && value >= 0 ? Math.min(value, 2 ** 31 - 1) : 60000;
   }
+  const participants = participantProgress(send);
   const resourceContext = versions => ({
-    docs, versions, active, folders, request, send, ext, editTransaction, encodingAt, participantTimeout,
+    docs, versions, active, folders, request, send, ext, editTransaction, encodingAt, participantTimeout, participantProgress: participants,
     fileChoice, applyEdits, applyInOrder, trashes,
   });
   const trashes = () => documentSettings(configuration, {}).getValue('files.enableTrash') !== false;
@@ -1225,7 +1225,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     openFiles: () => new Map([...docs].filter(([id]) => isFile(id)).map(([path, doc]) => [path, doc.text])),
     editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id), comparisonOf, diffDocument: diffDocuments.get,
     editorTabId: id => editorTabId(id) ?? (legacyTextTab?.path === id ? legacyTextTab.id : undefined),
-    syncEditors, saves,
+    syncEditors, saves, cancelProgress: participants.cancelProgress,
     async prepareExplorer(event) {
       const state = resourceContext(versionsOfDocuments());
       // An immediate F2 after opening a file can reach the extension host
