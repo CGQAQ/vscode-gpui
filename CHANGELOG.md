@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.745.0
+
+Definitions, references, implementations and type definitions of a name in a cell now open in a view below its line, as in files: with the text around each place, the list, F4 to go on to the next place, and Escape to go back. The cell gets taller for the view, and the page scrolls until you see all of it.
+
+A place can be in the same cell, in another cell of the notebook, or in a file. If the notebook is open twice, the view is only in the editor that you use. It closes when you delete the cell or hide its text.
+
+In the box of an interactive window or a REPL, you still choose from a list.
+
 ## 0.744.0
 
 Code in the cells of notebooks folds like code in a file: with the arrows beside the lines, with keys such as Ctrl+Shift+[ and with all commands that fold. The cell gets as small as what is left of its text, and searches, links and symbols open the lines that they lead to. A notebook remembers what was folded, and a second editor of it has folds of its own.

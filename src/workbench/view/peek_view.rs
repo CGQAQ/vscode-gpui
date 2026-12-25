@@ -27,7 +27,7 @@ impl Heights {
 }
 
 impl Workbench {
-    pub(super) fn peek_layer(
+    pub(in crate::workbench) fn peek_layer(
         &self,
         editor: &Entity<EditorState>,
         cx: &mut Context<Self>,
@@ -45,7 +45,9 @@ impl Workbench {
         }
         let height = f32::from(state.line_height()?);
         let heights = Heights::new(height);
-        let width = f32::from(state.input_bounds().size.width) - 12.;
+        // There is no scroll bar in a cell.
+        let bar = if peek.cell.is_some() { 0. } else { 12. };
+        let width = f32::from(state.input_bounds().size.width) - bar;
         if width <= 0. {
             return None;
         }

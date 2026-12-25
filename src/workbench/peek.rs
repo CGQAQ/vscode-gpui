@@ -40,6 +40,12 @@ pub(super) struct Preview {
 pub(super) struct Peek {
     /// The editor that makes room for the view.
     pub tab: String,
+    /// The cell in it, if it is a notebook, and the rows that this cell had
+    /// before.
+    pub cell: Option<(u64, usize)>,
+    /// Somebody chose another height with the mouse. Then the size of the
+    /// editor doesn't matter.
+    sized: bool,
     path: Option<PathBuf>,
     language: String,
     /// It follows the text above, except at the end of a file, where there is
@@ -210,7 +216,33 @@ impl Workbench {
     pub(super) fn peek_editor(&self) -> Option<&Entity<EditorState>> {
         let peek = self.peek.as_ref()?;
         let tab = self.tabs.iter().find(|tab| tab.tab_id() == peek.tab)?;
-        tab.editor()
+        match peek.cell {
+            Some((cell, _)) => Some(&tab.book()?.text_in_cell(cell)?.editor),
+            None => tab.editor(),
+        }
+    }
+
+    /// The text for a view in the active tab: its own one, or that of the cell
+    /// with the cursor. The box of an interactive window is too small for it.
+    fn peek_home(&self) -> Option<(&Document, Option<u64>)> {
+        let tab = self.tabs.get(self.active)?;
+        let doc = tab.open_text()?;
+        match tab.book() {
+            Some(book) => Some((doc, Some(book.entered_cell()?))),
+            None => tab.editor().map(|_| (doc, None)),
+        }
+    }
+
+    /// How many rows the view takes in its editor.
+    fn peek_height(&self, peek: &Peek, state: &EditorState) -> usize {
+        let line = state.line_height().map_or(20., f32::from).max(1.);
+        let visible = match peek.cell {
+            _ if peek.sized => 0.,
+            // The cell grows with the view.
+            Some((_, rows)) => rows as f32,
+            None => f32::from(state.input_bounds().size.height) / line,
+        };
+        self.peek_layout.rows(visible)
     }
 
     /// Where the view is in the text.
@@ -236,10 +268,8 @@ impl Workbench {
         if self.peek_editor()? != editor {
             return None;
         }
-        let state = editor.read(cx);
-        let line = state.line_height().map_or(20., f32::from).max(1.);
-        let height = f32::from(state.input_bounds().size.height) / line;
-        Some((self.peek_anchor(cx)?.line, self.peek_layout.rows(height)))
+        let rows = self.peek_height(self.peek.as_ref()?, editor.read(cx));
+        Some((self.peek_anchor(cx)?.line, rows))
     }
 
     pub(super) fn peek_part(&self, w: &Window, cx: &App) -> Option<Part> {
@@ -265,19 +295,17 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let ix = self.active;
-        // A cell of a notebook is too small for it.
-        let is_open = |tab: &Tab| tab.open_text().is_some() && tab.editor().is_some();
-        let has_room = self.tabs.get(ix).is_some_and(is_open);
-        if !has_room {
+        let Some((doc, cell)) = self.peek_home() else {
             if !places.list.is_empty() {
                 self.pick_place(title, &places, w, cx);
             }
             return;
-        }
-        let (anchor, cursor) = self.tabs[ix].text().unwrap().current_selection(cx);
+        };
+        let (anchor, cursor) = doc.current_selection(cx);
         let (start, end) = (anchor.min(cursor), anchor.max(cursor));
-        let same = self.peek.as_ref().map(|peek| &peek.tab) == Some(&self.tabs[ix].tab_id())
+        let tab = self.tabs[self.active].tab_id();
+        let is_here = |peek: &Peek| peek.tab == tab && peek.cell.map(|(cell, _)| cell) == cell;
+        let same = self.peek.as_ref().is_some_and(is_here)
             && self
                 .peek_anchor(cx)
                 .is_some_and(|at| start <= at && at <= end);
@@ -299,9 +327,11 @@ impl Workbench {
         // They would open below a line of the same text.
         self.close_quick_diff(w, cx);
         self.close_test_peek_in(self.active, w, cx);
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) else {
+        let Some((doc, cell)) = self.peek_home() else {
             return;
         };
+        let rows = doc.editor.read(cx).display_map().display_row_count();
+        let rows = rows.saturating_sub(self.spacer_rows(&doc.editor));
         let nearest = doc
             .key()
             .and_then(|path| places.nearest(path, at))
@@ -309,6 +339,8 @@ impl Workbench {
         let focus = cx.focus_handle();
         self.peek = Some(Peek {
             tab: self.tabs[self.active].tab_id(),
+            cell: cell.map(|cell| (cell, rows)),
+            sized: false,
             path: doc.key().map(Path::to_owned),
             language: doc.language().to_owned(),
             anchor: follow(&doc.editor, at, cx),
@@ -329,6 +361,7 @@ impl Workbench {
         });
         self.forget_search(list_commands::List::References);
         self.select_reference(nearest, w, cx);
+        self.show_peek_on_page(cx);
         let key = "editor.peekWidgetDefaultFocus";
         let doc = self.tabs[self.active].text().unwrap();
         let in_text = self.settings.at(doc.place(), key, doc.language()) == "editor";
@@ -337,6 +370,22 @@ impl Workbench {
             _ => w.focus(&focus, cx),
         }
         cx.notify();
+    }
+
+    /// The page of a notebook scrolls to the view in one of its cells.
+    fn show_peek_on_page(&mut self, cx: &App) {
+        let Some((cell, _)) = self.peek.as_ref().and_then(|peek| peek.cell) else {
+            return;
+        };
+        let place = self.peek_editor().and_then(|editor| {
+            let (line, rows) = self.peek_rows(editor, cx)?;
+            let at = self.peek_anchor(cx)?.byte(editor.read(cx).text());
+            Some((at, self.rows_below(editor, line, cx) + rows + 1))
+        });
+        let book = self.tabs[self.active].book_mut();
+        if let Some(((at, below), book)) = place.zip(book) {
+            book.show_rows(cell, at, below);
+        }
     }
 
     /// Close the view and go on in the text around it.
@@ -360,7 +409,13 @@ impl Workbench {
         };
         let ix = self.tabs.iter().position(|tab| tab.tab_id() == peek.tab);
         let shown = ix.is_some_and(|ix| {
-            let doc = self.text_of(ix);
+            let doc = match (peek.cell, self.tabs[ix].book()) {
+                (Some((cell, _)), Some(book)) => {
+                    let doc = book.text_in_cell(cell);
+                    doc.filter(|_| book.has_text_of(cell))
+                }
+                _ => self.text_of(ix),
+            };
             doc.is_some_and(|doc| {
                 doc.key() == peek.path.as_deref() && doc.language() == peek.language
             }) && self.groups.visible(ix)
@@ -500,12 +555,11 @@ impl Workbench {
         let (Some(preview), Some(host)) = (&peek.preview, self.peek_editor()) else {
             return;
         };
-        let viewport = host.read(cx);
-        let line = viewport.line_height().map_or(20., f32::from).max(1.);
-        let viewport = f32::from(viewport.input_bounds().size.height) / line;
+        let host = host.read(cx);
+        let line = host.line_height().map_or(20., f32::from).max(1.);
         let own = self.metrics(Some(&place.path), &preview.language);
         // The rows of the view without its title.
-        let height = (self.peek_layout.rows(viewport) as f32 - 2.) * line;
+        let height = (self.peek_height(peek, host) as f32 - 2.) * line;
         preview.editor.update(cx, |state, cx| {
             let start = place.start.byte(state.text());
             let at =
@@ -656,7 +710,7 @@ impl Workbench {
     pub(super) fn peek_is_stable(&self) -> bool {
         let doc = self.tabs.get(self.active).and_then(Tab::text);
         let language = doc.map_or("", |doc| doc.language());
-        let path = self.active_path();
+        let path = doc.and_then(Document::place);
         self.settings.at(path, "editor.stablePeek", language) == true
     }
 

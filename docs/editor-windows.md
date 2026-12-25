@@ -15,7 +15,7 @@ Drag the empty end of the tab bar to do the same with all tabs of a group. You c
 
 **New Empty Editor Window** opens a window with an empty group.
 
-Every view of a file shows the same text, so typing in one changes the others. Code lenses are only in the view that you used last, as in a split editor.
+Every view of a file shows the same text, so typing in one changes the others.
 
 ## Use the other window
 

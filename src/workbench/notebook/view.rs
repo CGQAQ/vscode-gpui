@@ -678,6 +678,7 @@ impl Notebook {
                 .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
                 .children(fold_tips::layer(&cell.editor, look))
                 .children(app.lightbulb_layer(&cell.editor, cx))
+                .children(app.peek_layer(&cell.editor, cx))
                 .children(
                     (app.control_letters.is_shown(cell.editor.entity_id()))
                         .then(|| control_layer::over(&cell.editor, letters.clone())),

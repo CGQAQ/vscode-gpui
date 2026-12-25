@@ -299,7 +299,7 @@ Cells have the features of their language, like files. You see problems, colors,
 
 - **Problems** lists each cell as its own file, such as **plan.ipynb • Cell 3**. Click a problem to go to its cell. F8 goes from one cell to the next too.
 - A definition or a reference can lead to another cell, and a new name can change several cells. Undo takes a new name back in all of them. If other files changed too, it asks whether to take it back there as well.
-- References open in a list instead of a view below the line.
+- References and several definitions open [in a view below the line](definitions.md), as in files. The cell gets taller for it, and the page scrolls until you see all of it. F4 goes on to the next place, also in another cell. In the box of an interactive window or a REPL, you get a list instead.
 - JavaScript, TypeScript, CSS, HTML and JSON work without an extension. Each cell stands alone for them: a name from another cell is unknown, and **Problems** has only mistakes in the syntax of JavaScript and TypeScript. Extensions for a notebook language can connect the cells.
 
 Commands that move, sort, join or comment lines work in the text of a cell, and so does **Ctrl+D** to select the next occurrence.

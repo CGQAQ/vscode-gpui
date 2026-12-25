@@ -196,6 +196,22 @@ struct Wanted {
     at: Option<usize>,
     /// How to show it, with the numbers of `TextEditorRevealType`.
     kind: u8,
+    /// How many rows below it have to be there too.
+    below: usize,
+    /// In how many more frames to look again. The cell can still grow.
+    again: u8,
+}
+
+impl Wanted {
+    fn new(cell: u64, at: Option<usize>, kind: u8) -> Self {
+        Self {
+            cell,
+            at,
+            kind,
+            below: 0,
+            again: 0,
+        }
+    }
 }
 
 /// Places that something wants to see, whichever notebook has the editor.
@@ -227,7 +243,7 @@ pub(super) struct Follow {
     last: Option<(u64, usize, u64)>,
 }
 
-/// How far to move the page so that a row is on it.
+/// How far to move the page so that some rows are on it.
 fn distance(view: (f32, f32), row: (f32, f32), kind: u8) -> f32 {
     let is_above = row.0 < view.0;
     let is_seen = !is_above && row.1 <= view.1;
@@ -236,14 +252,24 @@ fn distance(view: (f32, f32), row: (f32, f32), kind: u8) -> f32 {
         0 | 2 if is_seen => 0.,
         1 | 2 => (view.0 + view.1 - row.0 - row.1) / 2.,
         _ if is_above => view.0 - row.0,
-        _ => view.1 - row.1,
+        // The first of several rows matters most.
+        _ => (view.1 - row.1).max(view.0 - row.0),
     }
 }
 
 impl Notebook {
     /// Show a place in the text of a cell, or its cursor.
     pub(super) fn show_text(&mut self, cell: u64, at: Option<usize>) {
-        self.follow.wanted = Some(Wanted { cell, at, kind: 2 });
+        self.follow.wanted = Some(Wanted::new(cell, at, 2));
+    }
+
+    /// Show a place in the text of a cell, and what is in the rows below it.
+    pub(in crate::workbench) fn show_rows(&mut self, cell: u64, at: usize, below: usize) {
+        self.follow.wanted = Some(Wanted {
+            below,
+            again: FRAMES,
+            ..Wanted::new(cell, Some(at), 0)
+        });
     }
 
     /// Whether the cursor decides what the page shows.
@@ -285,11 +311,7 @@ impl Notebook {
             list.retain(|(id, at, kind)| {
                 let cell = (self.cells.iter()).find(|cell| cell.editor.entity_id() == *id);
                 if let Some(cell) = cell {
-                    self.follow.wanted = Some(Wanted {
-                        cell: cell.handle,
-                        at: Some(*at),
-                        kind: *kind,
-                    });
+                    self.follow.wanted = Some(Wanted::new(cell.handle, Some(*at), *kind));
                 }
                 cell.is_none()
             });
@@ -304,11 +326,7 @@ impl Notebook {
             self.follow.last = now;
             // An editor that comes back has its own place.
             if self.going.is_none() && self.follow.wanted.is_none() {
-                self.follow.wanted = now.map(|(cell, ..)| Wanted {
-                    cell,
-                    at: None,
-                    kind: 0,
-                });
+                self.follow.wanted = now.map(|(cell, ..)| Wanted::new(cell, None, 0));
             }
         }
         let Some(wanted) = self.follow.wanted.take() else {
@@ -344,11 +362,19 @@ impl Notebook {
         let top = f32::from(known.area.top()) + state.scroll_y_f64() as f32;
         let top = top + row as f32 * known.line;
         let view = (f32::from(view.top()), f32::from(view.bottom()));
-        let by = distance(view, (top, top + known.line), wanted.kind);
+        let end = top + (1 + wanted.below) as f32 * known.line;
+        let by = distance(view, (top, end), wanted.kind);
         let now = self.scroll.offset();
         let y = (now.y + px(by)).clamp(-self.scroll.max_offset().y, px(0.));
+        let looks = wanted.again > 0;
+        if looks {
+            self.follow.wanted = Some(Wanted {
+                again: wanted.again - 1,
+                ..wanted
+            });
+        }
         if y == now.y {
-            return false;
+            return looks;
         }
         self.scroll.set_offset(point(now.x, y));
         self.go_on();
@@ -380,6 +406,16 @@ impl Notebook {
             line: known.line,
             drawn: known.drawn,
         }
+    }
+
+    /// Where the page with the cells is in the window.
+    pub(in crate::workbench) fn page_bounds(&self) -> Bounds<Pixels> {
+        self.scroll.bounds()
+    }
+
+    /// The cell that the user is at.
+    pub(in crate::workbench) fn cell_in_use(&self) -> usize {
+        self.selection.focus
     }
 
     /// How far down on the page the row of the cursor starts.
@@ -414,6 +450,9 @@ mod tests {
         assert_eq!(distance(view, (490., 510.), 0), -10.);
         assert_eq!(distance(view, (890., 910.), 2), -600.);
         assert_eq!(distance(view, (-110., -90.), 2), 400.);
+        // Several rows, and more than the page has room for.
+        assert_eq!(distance(view, (300., 560.), 0), -60.);
+        assert_eq!(distance(view, (300., 900.), 0), -200.);
         // Always in the middle, and always at the top.
         assert_eq!(distance(view, (100., 120.), 1), 190.);
         assert_eq!(distance(view, (480., 500.), 3), -380.);

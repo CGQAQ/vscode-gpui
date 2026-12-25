@@ -174,10 +174,12 @@ pub(super) async fn exercise(
     run(cx, "definition");
     wait_for!(|app: &Workbench, cx: &App| is_at(app, cx, 1, (0, 4)));
     run(cx, "editor.action.referenceSearch.trigger");
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
+    // The other places open below the line.
+    let places = |app: &Workbench| app.peek.as_ref().map(|peek| peek.places.list.len());
+    wait_for!(|app: &Workbench, _: &App| places(app) == Some(3));
     draw(cx, "cells-references");
     key(cx, "escape");
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_none());
+    wait_for!(|app: &Workbench, _: &App| app.peek.is_none());
     place(cx, 3, 0, 5);
     run(cx, "renameSymbol");
     wait_for!(|app: &Workbench, _: &App| app.picker.is_some());

@@ -1,6 +1,6 @@
-//! A file in two groups, in two halves of a tab and in another window. Each of
-//! its editors has the colors, hints, links, folds and lenses that extensions
-//! provide.
+//! A file in two groups, beside a comparison, in two halves of a tab and in
+//! another window. Each of its editors has the colors, hints, links, folds and
+//! lenses that extensions provide.
 use super::*;
 use crate::workbench::halves::SPLIT;
 use gpui::{
@@ -288,6 +288,45 @@ pub(super) async fn exercise(
     run(cx, "close");
     wait_for_all!(single, 2, "The one that is left");
 
+    // A comparison beside the file has an editor of its own for its new side.
+    // Nothing folds there, and it has no lenses without a setting.
+    let sides = ["other.txt", "pair.quartz"].map(|name| {
+        let address = url::Url::from_file_path(base.join(name)).unwrap();
+        json!({ "$mid":1, "scheme":"file", "path":address.path() })
+    });
+    let compare = json!({
+        "type":"command", "id":"vscode.diff",
+        "args":[sides[0], sides[1], "Beside", [1, {}]]
+    });
+    view.update(cx, |app, _| app.send(compare));
+    wait_for!(|app: &Workbench, _: &App| app.linked_views().next().is_some());
+    for group in ["group.second", "group.first", "group.second"] {
+        run(cx, group);
+        for turn in 0.. {
+            draw(cx, "");
+            let left = view.read_with(cx, |app, cx| {
+                both(app).map(|editor| {
+                    let mut left = missing(app, &editor, 2, cx);
+                    if app.fit_of(&editor).is_some() {
+                        left.retain(|name| !["folds", "lenses"].contains(name));
+                    }
+                    left
+                })
+            });
+            if left.iter().all(Vec::is_empty) {
+                break;
+            }
+            if turn == 250 {
+                draw(cx, "second-editor-failed");
+                panic!("Beside a comparison, {group}: the editors lack {left:?}");
+            }
+            let pause = Duration::from_millis(40);
+            cx.background_executor().timer(pause).await;
+        }
+    }
+    draw(cx, "second-editor-compared");
+    run(cx, "close");
+
     run(cx, SPLIT);
     wait_for_all!(pair, 2, "Two halves");
     draw(cx, "second-editor-halves");
@@ -312,6 +351,6 @@ pub(super) async fn exercise(
     }
     wait_for!(window);
     println!(
-        "Verified colors, hints, links, color boxes, folds and lenses of extensions in both editors of a file: in two groups, after an edit, with another focus, in halves of a tab and in another window."
+        "Verified colors, hints, links, color boxes, folds and lenses of extensions in both editors of a file: in two groups, after an edit, with another focus, beside a comparison, in halves of a tab and in another window."
     );
 }

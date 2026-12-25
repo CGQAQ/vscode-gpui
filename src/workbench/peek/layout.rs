@@ -72,14 +72,17 @@ impl Layout {
         (width * self.ratio).clamp(LEAST.0.min(most), most)
     }
 
-    fn drag(&mut self, drag: Drag, x: f32, y: f32) {
+    /// Whether the view has another height now.
+    fn drag(&mut self, drag: Drag, x: f32, y: f32) -> bool {
         match drag {
             Drag::Bottom { from, lines, line } => {
                 let by = (y - from) / line;
                 let new = lines + if by < 0. { by.ceil() } else { by.floor() };
-                if new > 5. && new < 35. {
+                let fits = new > 5. && new < 35.;
+                if fits {
                     self.height_in_lines = new;
                 }
+                return fits && by != 0.;
             }
             Drag::Middle { left, width } if width > 0. => {
                 self.ratio = (x - left) / width;
@@ -87,12 +90,16 @@ impl Layout {
             }
             Drag::Middle { .. } => {}
         }
+        false
     }
 }
 
 impl Workbench {
     pub(in crate::workbench) fn drag_peek(&mut self, drag: Drag, to: gpui::Point<Pixels>) {
-        self.peek_layout.drag(drag, to.x.into(), to.y.into());
+        let is_new = self.peek_layout.drag(drag, to.x.into(), to.y.into());
+        if let Some(peek) = &mut self.peek {
+            peek.sized |= is_new;
+        }
     }
 
     pub(in crate::workbench) fn keep_peek_layout(&mut self, cx: &mut Context<Self>) {

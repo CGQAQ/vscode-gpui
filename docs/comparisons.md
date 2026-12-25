@@ -73,7 +73,6 @@ When the modified side is a text file on your computer, you can type there. It i
 - **Alt+F5** and **Shift+Alt+F5** move the cursor to the next or previous change.
 - Drag over the line numbers to select lines.
 - The class or function around the text stays at the top, as in other editors. This does not work while unchanged lines are hidden. Set `editor.stickyScroll.enabled` to `false` to turn it off.
-- While the file is also open beside the comparison, inlay hints and color boxes are only in the editor that you used last.
 - A comparison of files or with Git opens again after a restart, with its unsaved changes.
 
 The modified side can only be read in a notebook. In [a list of several files](#see-the-changes-of-several-files-in-one-tab) you can type, too.

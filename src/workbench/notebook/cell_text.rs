@@ -77,6 +77,24 @@ impl Notebook {
         (self.in_text && shows).then_some(index)
     }
 
+    /// The cell whose text the user works in. The box below them is none.
+    pub(in crate::workbench) fn entered_cell(&self) -> Option<u64> {
+        self.cell_handle(self.current()?)
+    }
+
+    /// The text of a cell, whether or not anybody works in it.
+    pub(in crate::workbench) fn text_in_cell(&self, handle: u64) -> Option<&Document> {
+        let cell = self.cells.iter().find(|cell| cell.handle == handle);
+        cell.map(|cell| &cell.doc)
+    }
+
+    /// Whether the page has the text of this cell. It can be in a folded
+    /// section, or show something else.
+    pub(in crate::workbench) fn has_text_of(&self, handle: u64) -> bool {
+        let index = self.cells.iter().position(|cell| cell.handle == handle);
+        index.is_some_and(|ix| self.cells[ix].shows_text() && !self.hidden().contains(&ix))
+    }
+
     /// The key of the text that the user works in.
     pub(in crate::workbench) fn entered_key(&self) -> Option<&Path> {
         self.face(self.entered()?)?.doc.key()
@@ -272,6 +290,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_on_peek(event.position) {
+            // This is about another text.
+            return self.enter_twin(editor.entity_id(), cx);
+        }
         self.selection_input.mouse(editor.entity_id());
         let enters = matches!(
             event.button,
