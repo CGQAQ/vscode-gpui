@@ -324,6 +324,31 @@ With `top` and `bottom`, the [Accounts](accounts.md) button and the gear move to
 | `workbench.secondarySideBar.defaultVisibility` | How the bar starts in a folder that you open for the first time, if an extension has a view for it: open (`visibleInWorkspace`), large (`maximizedInWorkspace`) or closed (`hidden`). `visible` and `maximized` also count for windows without a folder. |
 | `workbench.secondarySideBar.forceMaximized` | Set to `true` to make the bar large when a window starts and when you close the last editor. |
 
+### Cards
+
+Set `workbench.experimental.modernUI` to `true` for the look that VS Code calls Modern UI. The side bars, the panel and the editors are cards with round corners then, with gaps between them. Drag a gap to change the sizes of the cards beside it. The active tab goes over into its editor.
+
+For less room between the cards, choose **Layout Density → Compact** in the menu of the gear, or in **View: Customize Layout…**.
+
+| Setting | What it does |
+| --- | --- |
+| `window.density.layout` | `compact` leaves only a line between the cards. |
+| `workbench.experimental.modernUIEditorTabStyle` | The tabs of editors: `connected` joins the active one to its editor, and `pill` gives each tab a round background. |
+| `workbench.experimental.modernUIUppercaseViewHeaders` | Set to `true` to write the titles of views and the names of the panel's tabs in capitals, as they are without cards. |
+| `workbench.sizeCustomizations` | Round corners and gaps in pixels. |
+
+```json
+"workbench.sizeCustomizations": {
+  "panels.cornerRadius": 4,
+  "editorArea.cornerRadius": 0,
+  "panels.spacing": 8
+}
+```
+
+`panels.cornerRadius` is for all cards, from `0` to `8`. `primarySideBar.cornerRadius`, `secondarySideBar.cornerRadius`, `activityBar.cornerRadius`, `toolsPanel.cornerRadius` (the panel) and `editorArea.cornerRadius` are for one of them. `panels.spacing` goes from `0` to `16`. The gaps at the edges of the window stay as they are.
+
+Menus and the Command Palette have no frosted glass. Web pages in an editor or a panel have square corners.
+
 ### Edges and tooltips
 
 Three dots mark the edges beside the side bars and the panel. Point at an edge between two parts until it lights up, then drag it. The dots fade away while the mouse rests, and come back when it moves.

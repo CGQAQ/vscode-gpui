@@ -80,7 +80,7 @@ impl Workbench {
         };
         let tabs = self.panel_containers().into_iter().map(|tab| {
             let own = match names {
-                true => wide(self.panel_tab_name(&tab).to_uppercase(), 11.),
+                true => wide(cards::heading(&self.panel_tab_name(&tab)), 11.),
                 false => 24.,
             };
             let badge = self.panel_tab_badge(&tab).map_or(0., |count| {
@@ -90,7 +90,11 @@ impl Workbench {
             (tab, own + badge + gap + if busy { 14. } else { 0. })
         });
         let tabs = tabs.collect();
-        let width = self.panel_layout(w).panel[0];
+        let gaps = self.card(parts::Part::Panel).map_or(0., |card| {
+            let gpui::Edges { left, right, .. } = card.margins;
+            left + right + card.lines.left + card.lines.right
+        });
+        let width = self.panel_layout(w).panel[0] - gaps;
         let strip = &mut self.view_locations.panes.strip;
         (strip.tabs, strip.width) = (tabs, width);
     }

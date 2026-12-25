@@ -160,6 +160,9 @@ enum Action {
     Customize,
     /// The setting for names or icons.
     Labels(&'static str),
+    Density {
+        compact: bool,
+    },
 }
 
 fn action(id: &str) -> Option<Action> {
@@ -177,6 +180,8 @@ fn action(id: &str) -> Option<Action> {
         CUSTOMIZE => Customize,
         TOGGLE_PANEL_LABELS => Labels(PANEL_LABELS),
         TOGGLE_SECONDARY_LABELS => Labels(SECONDARY_LABELS),
+        cards::DEFAULT => Density { compact: false },
+        cards::COMPACT => Density { compact: true },
         id => {
             let place = ActivityBar::MENU.iter().find(|entry| entry.1 == id);
             let alignment = Alignment::MENU.iter().find(|entry| entry.1 == id);
@@ -495,7 +500,8 @@ impl Workbench {
                 Action::Icons { .. }
                 | Action::ToggleActivity
                 | Action::Side { right: Some(_) }
-                | Action::Labels(_),
+                | Action::Labels(_)
+                | Action::Density { .. },
             ) => false,
             Some(Action::Maximize) => self.can_maximize(),
             Some(Action::Align(alignment)) => alignment != self.alignment(),
@@ -513,6 +519,7 @@ impl Workbench {
             Some(Action::Status) => self.status_shown(),
             Some(Action::Maximize) => self.panel_maximized(),
             Some(Action::Align(alignment)) => alignment == self.alignment(),
+            Some(Action::Density { compact }) => compact == self.is_compact(),
             _ => false,
         }
     }
@@ -542,6 +549,10 @@ impl Workbench {
             Action::Labels(key) => {
                 let shown = self.settings.get(key, "") != false;
                 self.set_layout(key, json!(!shown), cx);
+            }
+            Action::Density { compact } => {
+                let density = if compact { "compact" } else { "default" };
+                self.set_layout(cards::DENSITY, json!(density), cx);
             }
         }
         cx.notify();

@@ -444,6 +444,12 @@ export async function setup(workspace, roots, report, mode) {
     terminalEditor: true, 'mainThreadWebview-simpleBrowser.view': true, 'mainThreadWebview-browserPreview': true,
   };
   defaults['window.density.editorTabHeight'] = 'default';
+  // VS Code has cards by default. Here somebody turns them on.
+  defaults['workbench.experimental.modernUI'] = false;
+  defaults['workbench.experimental.modernUIUppercaseViewHeaders'] = false;
+  defaults['workbench.experimental.modernUIEditorTabStyle'] = 'connected';
+  defaults['window.density.layout'] = 'default';
+  defaults['workbench.sizeCustomizations'] = {};
   const mac = process.platform === 'darwin';
   const frame = {
     'title': (mac ? '' : '${dirty}') + '${activeEditorShort}${separator}${rootName}${separator}${profileName}' + (mac ? '' : '${separator}${appName}'),

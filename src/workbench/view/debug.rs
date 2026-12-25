@@ -1035,7 +1035,7 @@ impl Workbench {
     fn debug_header(&self, inner: Inner, closed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let list = inner.list().unwrap_or_default();
         let tools = self.section_toolbar(inner, cx);
-        let title = inner.title().to_uppercase();
+        let title = cards::heading(inner.title());
         let header = section(list, title, closed, self.debug_side(), cx)
             .child(spacer())
             .pr(px(5.))

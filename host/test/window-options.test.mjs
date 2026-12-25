@@ -25,6 +25,27 @@ test('extensions read how a window starts and looks', async t => {
   await h.stop();
 });
 
+test('extensions read which cards a window has, and know the commands for their density', async t => {
+  const p = project(t);
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'cards', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
+    main: 'test.cjs', activationEvents: ['*'],
+  }));
+  writeFileSync(join(p.dir, 'test.cjs'), "const v = require('vscode'); exports.activate = " + (async () => {
+    const settings = v.workspace.getConfiguration();
+    const names = ['workbench.experimental.modernUI', 'workbench.experimental.modernUIUppercaseViewHeaders',
+      'workbench.experimental.modernUIEditorTabStyle', 'window.density.layout', 'workbench.sizeCustomizations'];
+    await v.window.showInformationMessage(JSON.stringify(names.map(name => settings.inspect(name).defaultValue)));
+    const known = await v.commands.getCommands();
+    const ids = ['default', 'compact'].map(name => 'workbench.action.setLayoutDensity.' + name);
+    await v.window.showInformationMessage(JSON.stringify(ids.map(id => known.includes(id))));
+  }).toString());
+  const h = await launch(t, p, p.dir);
+  assert.deepEqual(await h.message(), [false, false, 'connected', 'default', {}]);
+  assert.deepEqual(await h.message(), [true, true]);
+  await h.stop();
+});
+
 test('extensions read what a click does in lists', async t => {
   const p = project(t);
   writeFileSync(join(p.dir, 'package.json'), JSON.stringify({

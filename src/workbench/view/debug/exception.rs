@@ -104,7 +104,7 @@ pub(super) fn section_view(
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let header = section(4, "EXCEPTION", collapsed, side, cx)
+    let header = section(4, cards::heading("Exception"), collapsed, side, cx)
         .child(spacer())
         .pr(px(6.))
         .child(

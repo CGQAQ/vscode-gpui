@@ -143,7 +143,7 @@ impl Workbench {
                     .gap(px(3.))
                     .cursor_pointer()
                     .child(icon(arrow, 16., colors.sidebar_text))
-                    .child(label("TEST COVERAGE"))
+                    .child(label(cards::heading("Test Coverage")))
                     .on_click(cx.listener(|app, _, _, cx| {
                         app.coverage.closed ^= true;
                         cx.notify();

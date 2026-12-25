@@ -33,6 +33,15 @@ pub(super) enum Position {
 }
 
 impl Position {
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Top => Self::Bottom,
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+            Self::Bottom => Self::Top,
+        }
+    }
+
     pub const MENU: [(&'static str, &'static str, Position); 4] = [
         ("Top", TOP, Self::Top),
         ("Left", LEFT, Self::Left),
@@ -164,6 +173,13 @@ impl Layout {
         self
     }
 
+    /// The editors have less room as a card. The size of the panel is with the
+    /// gaps around it.
+    fn carded(mut self, card: cards::Card) -> Self {
+        [self.origin, self.editor] = card.inside(self.origin, self.editor);
+        self
+    }
+
     /// The panel takes all the room. The editors keep their size behind it.
     fn filled(mut self) -> Self {
         let axis = self.position.axis();
@@ -224,6 +240,10 @@ impl Workbench {
             [self.panel_placement.width, self.bottom_height],
         )
         .between(columns.inner());
+        let layout = match self.card(parts::Part::Editor) {
+            Some(card) => layout.carded(card),
+            None => layout,
+        };
         if self.panel_maximized() {
             layout.filled()
         } else {

@@ -20,7 +20,7 @@ pub(in crate::workbench) enum Mark {
     Chosen,
 }
 
-fn rows(mac: bool, right: bool) -> Vec<Row> {
+fn rows(mac: bool, right: bool, cards: bool) -> Vec<Row> {
     let (left_bar, right_bar) = ('\u{ebf3}', '\u{ebf4}');
     let (primary, secondary, rail) = match right {
         true => (right_bar, left_bar, '\u{ebed}'),
@@ -69,6 +69,15 @@ fn rows(mac: bool, right: bool) -> Vec<Row> {
     rows.extend([
         places(quick, QUICK_TOP, "Top", '\u{eaa1}'),
         places(quick, QUICK_CENTER, "Center", '\u{eabc}'),
+    ]);
+    if cards {
+        let density = "Layout Density";
+        rows.extend([
+            places(density, cards::DEFAULT, "Default", '\u{eb73}'),
+            places(density, cards::COMPACT, "Compact", '\u{eaf5}'),
+        ]);
+    }
+    rows.extend([
         places("Modes", frame::FULL_SCREEN, "Full Screen", '\u{eb4c}'),
         places("Modes", zen::TOGGLE, "Zen Mode", '\u{ebf8}'),
         places("Modes", centered::TOGGLE, "Centered Layout", '\u{ebf7}'),
@@ -84,7 +93,11 @@ pub(in crate::workbench) struct Menu {
 
 impl Workbench {
     fn layout_rows(&self) -> Vec<Row> {
-        rows(cfg!(target_os = "macos"), self.side_right())
+        rows(
+            cfg!(target_os = "macos"),
+            self.side_right(),
+            self.is_modern(),
+        )
     }
 
     pub(super) fn customize_layout(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -229,7 +242,7 @@ mod tests {
 
     #[test]
     fn the_list_names_every_choice_and_follows_the_side_bar() {
-        let list = rows(false, false);
+        let list = rows(false, false, false);
         let titles: Vec<_> = list.iter().map(|row| (row.group, row.title)).collect();
         assert_eq!(titles.len(), 17);
         assert_eq!(titles[0], ("Visibility", "Menu Bar"));
@@ -238,9 +251,12 @@ mod tests {
         assert_eq!(titles[11], ("Panel Alignment", "Justify"));
         assert_eq!(titles[16], ("Modes", "Centered Layout"));
         assert_eq!(list.iter().filter(|row| row.toggles).count(), 6);
-        assert_eq!(rows(true, false).len(), 16);
+        assert_eq!(rows(true, false, false).len(), 16);
+        let list = rows(false, false, true);
+        assert_eq!(list.len(), 19);
+        assert_eq!(list[15].group, "Layout Density");
         let icon = |right, id| {
-            let rows = rows(false, right);
+            let rows = rows(false, right, false);
             rows.iter().find(|row| row.id == id).unwrap().icon
         };
         assert_eq!(icon(false, "sidebar"), icon(true, "secondary"));

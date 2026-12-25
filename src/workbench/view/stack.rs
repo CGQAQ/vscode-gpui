@@ -229,7 +229,7 @@ impl Workbench {
                         app.pane_key(&keys, event, w, cx);
                     }))
                     .child(icon(arrow, 16., colors.sidebar_text))
-                    .child(label(title.to_uppercase()).min_w_0().truncate())
+                    .child(label(cards::heading(&title)).min_w_0().truncate())
                     .when_some(count, |s, count| {
                         s.child(count_badge(count, colors).ml(px(4.)))
                     })

@@ -40,6 +40,8 @@ export const probes = [
     'Verified the keyboard focus between the parts of the window, in the activity bar and the status bar, after lists close, by direction and with own keys.'],
   ['layout', 'ARRANGE', 'smoke/arrange.rs',
     'Verified the side bar on both sides, the activity bar at each place, the status bar, panel alignment, a maximized panel and Customize Layout.'],
+  ['layout', 'CARDS', 'smoke/cards.rs',
+    'Verified the bars, the panel and the editors as cards in both densities, with both styles of tabs, own sizes and the bars at the right.'],
   ['layout', 'LISTS', 'smoke/lists.rs',
     'Verified list commands in Explorer, Problems, Search and the tree of an extension, and what one click, two clicks and a modifier do.'],
   ['layout', 'STICKY_TREES', 'smoke/sticky_trees.rs',

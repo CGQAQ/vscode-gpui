@@ -66,7 +66,7 @@ fn holds([x, y, w, h]: Area, [left, top]: [f32; 2]) -> bool {
 impl Workbench {
     pub(super) fn area_of(&self, part: Part, w: &Window) -> Area {
         let size = w.viewport_size();
-        Plan {
+        let area = Plan {
             window: [size.width.into(), size.height.into()],
             top: self.window_top(),
             status: self.status_height(),
@@ -74,7 +74,16 @@ impl Workbench {
             columns: &self.columns(),
             panel: &self.panel_layout(w),
         }
-        .area(part)
+        .area(part);
+        // The one of the editors is without the gaps already.
+        if matches!(part, Part::Editor | Part::Status) {
+            return area;
+        }
+        let [x, y, width, height] = area;
+        self.card(part).map_or(area, |card| {
+            let [[x, y], [width, height]] = card.inside([x, y], [width, height]);
+            [x, y, width, height]
+        })
     }
 
     /// The part of the window at a place. None for the title bar.

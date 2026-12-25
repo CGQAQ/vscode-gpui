@@ -48,7 +48,7 @@ impl Workbench {
                     .gap(px(3.))
                     .cursor_pointer()
                     .child(icon(arrow, 16., colors.sidebar_text))
-                    .child(label(say(section.title()).to_uppercase()).map(|s| {
+                    .child(label(cards::heading(say(section.title()))).map(|s| {
                         if detail.is_some() {
                             s.flex_shrink_0()
                         } else {

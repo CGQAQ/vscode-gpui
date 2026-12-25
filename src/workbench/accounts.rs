@@ -119,7 +119,10 @@ fn accounts_menu(now: &Accounts, runs: bool) -> Vec<Entry> {
 }
 
 /// `profiles` are IDs and names, with a mark at the one of this window.
-fn manage_menu(profiles: Vec<(String, String, bool)>) -> Vec<Entry> {
+fn manage_menu(
+    profiles: Vec<(String, String, bool)>,
+    densities: Vec<(&str, &'static str, bool)>,
+) -> Vec<Entry> {
     let run = |text: &str, id| Entry::item(text, Step::Run(id));
     let current = (profiles.iter()).find(|profile| profile.2);
     let profiles = match current.map(|profile| format!("Profile ({})", profile.1)) {
@@ -140,7 +143,7 @@ fn manage_menu(profiles: Vec<(String, String, bool)>) -> Vec<Entry> {
             "workbench.action.selectProductIconTheme",
         ),
     ];
-    vec![
+    let mut menu = vec![
         run("Command Palette...", "commands"),
         Entry::Line,
         profiles,
@@ -153,7 +156,13 @@ fn manage_menu(profiles: Vec<(String, String, bool)>) -> Vec<Entry> {
         run("Snippets", snippet_files::OPEN),
         run("Tasks", tasks::USER),
         Entry::Group("Themes".into(), themes),
-    ]
+    ];
+    if !densities.is_empty() {
+        let check = |(name, id, on): (&str, _, _)| Entry::Check(name.into(), on, Step::Run(id));
+        let list = densities.into_iter().map(check).collect();
+        menu.push(Entry::Group("Layout Density".into(), list));
+    }
+    menu
 }
 
 impl Workbench {
@@ -208,7 +217,7 @@ impl Workbench {
                 accounts_menu(&self.accounts.now, self.host.is_some())
             }
             _ => {
-                let mut menu = manage_menu(self.profile_names(cx));
+                let mut menu = manage_menu(self.profile_names(cx), self.densities());
                 let updates = updates::menu(cx);
                 menu.extend((!updates.is_empty()).then_some(Entry::Line));
                 menu.extend(updates.into_iter().map(|(text, id, runs)| match runs {
@@ -372,7 +381,7 @@ mod tests {
     #[test]
     fn the_gear_lists_profiles_only_if_there_are_several() {
         let row = |id: &str, name: &str, on| (id.to_owned(), name.to_owned(), on);
-        let menu = manage_menu(vec![row("default", "Default", true)]);
+        let menu = manage_menu(vec![row("default", "Default", true)], vec![]);
         let rows = [
             "Command Palette...",
             "--",
@@ -388,10 +397,12 @@ mod tests {
             "  Product Icon Theme",
         ];
         assert_eq!(text(&menu), rows);
-        let menu = manage_menu(vec![
-            row("default", "Default", false),
-            row("rust", "Rust", true),
-        ]);
+        let several = vec![row("default", "Default", false), row("rust", "Rust", true)];
+        let densities = vec![
+            ("Default", cards::DEFAULT, false),
+            ("Compact", cards::COMPACT, true),
+        ];
+        let menu = manage_menu(several, densities);
         let list = [
             "Profile (Rust):",
             "  - Default",
@@ -400,6 +411,10 @@ mod tests {
             "  Profiles",
         ];
         assert_eq!(text(&menu)[2..7], list);
+        assert_eq!(
+            text(&menu)[16..],
+            ["Layout Density:", "  - Default", "  x Compact"]
+        );
     }
 
     #[test]
@@ -415,6 +430,6 @@ mod tests {
                 }
             }
         }
-        check(manage_menu(vec![]));
+        check(manage_menu(vec![], vec![("Default", cards::DEFAULT, true)]));
     }
 }

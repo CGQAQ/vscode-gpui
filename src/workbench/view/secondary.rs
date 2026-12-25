@@ -119,18 +119,6 @@ impl Workbench {
             .child(header)
             .child(body)
             .children(below);
-        let edge = self
-            .sash("secondary-edge", true, cx)
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .map(|s| if at_left { s.right_0() } else { s.left_0() })
-            .children(webview_cutout(cx))
-            .children(self.grip("secondary-edge", true, cx))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|app, _, _, _| app.resizing = Some(Resize::Secondary)),
-            );
         row()
             .id("secondary-side-bar")
             .named(Role::Region, "Secondary Side Bar")
@@ -150,7 +138,20 @@ impl Workbench {
             .bg(rgb(colors.sidebar))
             .text_color(rgb(colors.sidebar_text))
             .child(content)
-            .when(!full, |s| s.child(edge))
+            .when(!full && !self.is_modern(), |s| {
+                let side = self.inner_side(Side::Secondary);
+                s.child(card_view::at_side(self.secondary_edge(cx), side, 0.))
+            })
+    }
+
+    pub(super) fn secondary_edge(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.sash("secondary-edge", true, cx)
+            .children(webview_cutout(cx))
+            .children(self.grip("secondary-edge", true, cx))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|app, _, _, _| app.resizing = Some(Resize::Secondary)),
+            )
     }
 
     fn secondary_name(
@@ -214,7 +215,7 @@ impl Workbench {
                     .min_w_0()
                     .max_w(px(240.))
                     .truncate()
-                    .child(label.to_uppercase()),
+                    .child(cards::heading(&label)),
             )
             .when_some(badge, |s, count| s.child(bar_badge(count, colors)))
             .when_some(description, |s, text| {

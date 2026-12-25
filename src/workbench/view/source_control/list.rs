@@ -190,7 +190,7 @@ impl Workbench {
         line.says(roles::words([&*title, &roles::counted(count, "change")]))
             .pl(px(4. + self.indent_of(row.depth)))
             .child(self.fold_mark((List::Changes, ix), self.chevron(row.open, cx), cx))
-            .child(label(title.to_uppercase()))
+            .child(label(cards::heading(&title)))
             .child(spacer())
             .map(|s| match target {
                 Some(target) => self.scm_row_actions(s, target, shown, cx),

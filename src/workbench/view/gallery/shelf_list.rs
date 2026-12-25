@@ -14,7 +14,7 @@ struct ShelfDrag(Shelf);
 impl Render for ShelfDrag {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
-        label(self.0.title().to_uppercase())
+        label(cards::heading(self.0.title()))
             .px(px(10.))
             .py(px(5.))
             .shadow_md()
@@ -211,7 +211,7 @@ impl Workbench {
                         app.shelf_head_key(shelf, event, w, cx);
                     }))
                     .child(icon(arrow, 16., colors.sidebar_text))
-                    .child(label(shelf.title().to_uppercase()).min_w_0().truncate())
+                    .child(label(cards::heading(shelf.title())).min_w_0().truncate())
                     .children(detail.map(|detail| {
                         div()
                             .ml(px(4.))

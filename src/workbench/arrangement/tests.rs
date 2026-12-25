@@ -27,9 +27,13 @@ fn bars_follow_the_side_and_the_panel_takes_room_from_them() {
 #[test]
 fn every_command_is_listed_and_knows_what_it_does() {
     let listed = COMMANDS.iter().filter(|entry| handles(entry.0));
-    assert_eq!(listed.count(), 16);
-    // Only the menu of the activity bar has these.
+    assert_eq!(listed.count(), 18);
+    // Only menus have these.
     assert_eq!(action(ICONS_COMPACT), Some(Action::Icons { compact: true }));
+    assert_eq!(
+        action(cards::COMPACT),
+        Some(Action::Density { compact: true })
+    );
     let place = |name: &str| action(&format!("workbench.action.activityBarLocation.{name}"));
     assert_eq!(place("hide"), Some(Action::Activity(ActivityBar::Hidden)));
     assert_eq!(place("default"), Some(Action::Activity(ActivityBar::Side)));

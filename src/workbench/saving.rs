@@ -284,6 +284,7 @@ impl Workbench {
         self.navigation.read(&self.settings);
         self.tab_focus.read(&self.settings);
         self.read_hint_delay();
+        self.read_headings();
         crate::unc::configure(&self.settings.user);
         self.tell_trust_off(cx);
         self.tell_title_style(cx);

@@ -339,6 +339,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = arrange_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CARDS_PROBE").is_some() {
+        let launch = cards_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTIFICATIONS_PROBE").is_some() {
         let launch = notifications_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2369,6 +2373,8 @@ mod browser_tab_probe;
 mod builtin_views_probe;
 #[path = "smoke/bulk.rs"]
 mod bulk_probe;
+#[path = "smoke/cards.rs"]
+mod cards_probe;
 #[path = "smoke/carousel.rs"]
 mod carousel_probe;
 #[path = "smoke/cell_texts.rs"]
@@ -3542,6 +3548,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_ARRANGE_PROBE").is_some() {
         arrange_probe::exercise(&view, cx, draw, key, click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CARDS_PROBE").is_some() {
+        cards_probe::exercise(&view, cx, draw, key, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTIFICATIONS_PROBE").is_some() {

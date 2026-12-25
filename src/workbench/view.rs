@@ -3,6 +3,7 @@ mod action_list_view;
 mod activity_bar;
 mod app_icon;
 mod bars;
+mod card_view;
 mod carry;
 mod change_marks;
 mod color_picker;
@@ -100,6 +101,7 @@ pub(super) mod strip;
 pub(crate) mod suggestions;
 pub(super) mod tab_drag;
 mod tab_notes;
+mod tab_shape;
 pub(super) mod tab_strip;
 mod tab_style;
 mod terminal_drag;
@@ -587,7 +589,7 @@ impl Workbench {
             // `stack_body` draws them for every place.
             Sidebar::Views => ("", div()),
             Sidebar::Empty => (
-                "PRIMARY SIDE BAR",
+                "Primary Side Bar",
                 self.empty_part(Side::Primary, cx)
                     .items_start()
                     .gap(px(8.))
@@ -596,13 +598,13 @@ impl Workbench {
                         self.reachable("reset-views", button, cx)
                     }),
             ),
-            Sidebar::Explorer => ("EXPLORER", self.tree(cx)),
+            Sidebar::Explorer => ("Explorer", self.tree(cx)),
             Sidebar::Hierarchy => self.hierarchy_view(cx),
-            Sidebar::Search => ("SEARCH", self.search_view(cx)),
-            Sidebar::Git => ("SOURCE CONTROL", self.changes(cx)),
-            Sidebar::Debug => ("RUN AND DEBUG", self.debug_view(cx)),
-            Sidebar::Testing => ("TESTING", self.testing_view(cx)),
-            Sidebar::Extensions => ("EXTENSIONS", self.extensions_view(cx)),
+            Sidebar::Search => ("Search", self.search_view(cx)),
+            Sidebar::Git => ("Source Control", self.changes(cx)),
+            Sidebar::Debug => ("Run and Debug", self.debug_view(cx)),
+            Sidebar::Testing => ("Testing", self.testing_view(cx)),
+            Sidebar::Extensions => ("Extensions", self.extensions_view(cx)),
         }
     }
 
@@ -807,7 +809,7 @@ impl Workbench {
                 let actions = self.tool_row("side-bar", &about, cx, |cx| {
                     self.stack_actions(stack, Side::Primary, cx)
                 });
-                let title = self.stack_heading(stack).to_uppercase();
+                let title = cards::heading(&self.stack_heading(stack));
                 (
                     title,
                     description,
@@ -822,8 +824,8 @@ impl Workbench {
                 });
                 let (title, body) = self.side_body(self.sidebar, cx);
                 let title = match self.sidebar.builtin() {
-                    Some(kind) if locale::foreign() => kind.title().to_uppercase(),
-                    _ => title.to_owned(),
+                    Some(kind) => cards::heading(kind.title()),
+                    None => cards::heading(title),
                 };
                 (title, None, actions, body)
             }
@@ -893,18 +895,19 @@ impl Workbench {
             )
             .child(body)
             .children(below)
-            .child(
-                self.sash("sidebar-edge", true, cx)
-                    .absolute()
-                    .map(|s| if right { s.left_0() } else { s.right_0() })
-                    .top_0()
-                    .bottom_0()
-                    .children(webview_cutout(cx))
-                    .children(self.grip("sidebar-edge", true, cx))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, _| this.resizing = Some(Resize::Primary)),
-                    ),
+            .when(!self.is_modern(), |s| {
+                let side = self.inner_side(Side::Primary);
+                s.child(card_view::at_side(self.primary_edge(cx), side, 0.))
+            })
+    }
+
+    fn primary_edge(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.sash("sidebar-edge", true, cx)
+            .children(webview_cutout(cx))
+            .children(self.grip("sidebar-edge", true, cx))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.resizing = Some(Resize::Primary)),
             )
     }
 
@@ -1102,7 +1105,7 @@ impl Workbench {
                         self.file_icons
                             .folder(&self.workspace.root, true, self.expanded, cx),
                     )
-                    .child(label(self.workspace.project.name().to_uppercase()))
+                    .child(label(cards::heading(&self.workspace.project.name())))
                     .when(!self.workspace.project.multi(), |s| {
                         let root = &self.workspace.root;
                         let tip = self.path_tip(root);
@@ -2990,11 +2993,18 @@ impl Workbench {
             .children(self.window_banner(window, cx))
             .child({
                 let columns = self.columns();
-                let mut rail = (activity_width > 0.).then(|| self.activities(window, cx));
+                let rail = (activity_width > 0.).then(|| self.activities(window, cx));
                 let icons = (self.sidebar_visible).then(|| self.activity_row(window, cx));
                 let primary = icons.map(|icons| self.sidebar(icons, cx));
                 let secondary =
                     (self.secondary.visible).then(|| self.secondary_sidebar(window, cx));
+                let mut rail =
+                    rail.map(|rail| self.bar_card(parts::Part::Activity, rail, window, cx));
+                let primary =
+                    primary.map(|bar| self.bar_card(parts::Part::Primary, bar, window, cx));
+                let secondary =
+                    secondary.map(|bar| self.bar_card(parts::Part::Secondary, bar, window, cx));
+                let editors = editors.map(|editors| self.editor_card(editors, window, cx));
                 let full = self.secondary_maximized();
                 let mut bars = match self.side_right() {
                     true => [secondary, primary],
@@ -3008,6 +3018,7 @@ impl Workbench {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
+                    .when(self.is_modern(), |s| s.bg(rgb(self.shell(window, cx))))
                     .when(columns.rail[0] > 0., |s| s.children(rail.take()))
                     .children(left)
                     .children((!full).then(|| {
@@ -3032,7 +3043,8 @@ impl Workbench {
                                 },
                             ))
                             .when(self.bottom_visible, |s| {
-                                s.child(self.bottom_view(panel, window, cx))
+                                let bottom = self.bottom_view(panel, window, cx);
+                                s.child(self.panel_card(panel, bottom, window, cx))
                             })
                     }))
                     .children(right)

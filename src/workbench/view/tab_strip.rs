@@ -179,12 +179,13 @@ impl Workbench {
                         s.children(bars.bar(Row::Tabs, group, self.groups.scroll(group), cx))
                     })
             });
+        let shape = self.editor_tabs();
         let back = match single {
             true => "editorGroupHeader.noTabsBackground",
-            false => "editorGroupHeader.tabsBackground",
+            false => tab_shape::strip(shape),
         };
         let back = theme::color(cx, back, colors.editor, colors.editor);
-        let below = theme::line(cx, "editorGroupHeader.tabsBorder");
+        let below = tab_shape::line(shape, cx);
         let mut bar = row()
             .flex_shrink_0()
             .items_end()
@@ -343,6 +344,17 @@ impl Workbench {
             && slot + 1 == self.groups.pinned_count(group)
             && slot + 1 < self.groups.indices(group).len();
         let marked = style.highlight && dirty;
+        let plain = self.editor_tabs() == cards::Tabs::Plain;
+        let before = slot
+            .checked_sub(1)
+            .map(|slot| self.groups.indices(group)[slot]);
+        let shape = tab_shape::Shape {
+            tabs: self.editor_tabs(),
+            active,
+            first: slot == 0,
+            after_active: before.is_some() && before == self.groups.selected(group),
+            wraps: style.wrap,
+        };
         let look = theme::Tab::new(
             cx,
             theme::TabState {
@@ -360,7 +372,7 @@ impl Workbench {
             .relative()
             .h(px(style.height))
             .when(single, |s| s.flex_1().min_w_0().overflow_hidden())
-            .when(!single, |s| s.border_r_1().border_color(look.side))
+            .when(!single && plain, |s| s.border_r_1().border_color(look.side))
             .map(|s| match size {
                 Sizing::Fit => s.when(!single, |s| s.flex_shrink_0()),
                 Sizing::Shrink => s.min_w(px(80.)),
@@ -381,7 +393,10 @@ impl Workbench {
             .cursor_pointer()
             .text_size(px(13.))
             .text_color(rgb(look.text))
-            .when(!single, |s| {
+            .when(!single && !plain, |s| {
+                tab_shape::draw(s, shape, &look, marked, cx)
+            })
+            .when(!single && plain, |s| {
                 s.bg(rgb(look.back))
                     .hover(|s| s.bg(rgb(look.hover_back)).text_color(rgb(look.hover_text)))
                     .child(

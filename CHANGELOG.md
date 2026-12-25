@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.688.0
+
+**The side bars, the panel and the editors can be cards** with round corners and gaps between them, as in the new look of VS Code. Set `workbench.experimental.modernUI` to `true`. Drag a gap to change the sizes beside it.
+
+- **Layout Density** in the menu of the gear and in Customize Layout chooses the room between the cards. **Compact** leaves only lines.
+- `workbench.experimental.modernUIEditorTabStyle` joins the active tab with its editor, or draws tabs as pills.
+- `workbench.sizeCustomizations` sets corners and gaps.
+
+VS Code starts with this look. Code GPUI keeps the usual one until you turn the setting on.
+
 ## 0.687.0
 
 **Editors of extensions compare files.** If an extension has an editor for comparisons, both versions open in it side by side: changes in Git, versions in the Timeline, two files, and comparisons of extensions. A file that is no text opens in such an editor whenever there is one. `workbench.diffEditorAssociations` chooses another editor or the text. Ctrl+S on either side saves the file.

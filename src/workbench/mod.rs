@@ -12,6 +12,7 @@ mod brackets;
 mod bridge;
 mod browsers;
 mod bundled;
+mod cards;
 mod centered;
 mod chosen_editors;
 pub(crate) mod clipboard;
@@ -2718,6 +2719,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "View: Toggle Activity Bar Visibility",
         "",
     ),
+    (cards::DEFAULT, "Default", ""),
+    (cards::COMPACT, "Compact", ""),
     (
         "workbench.action.activityBarLocation.default",
         "View: Move Activity Bar to Side",

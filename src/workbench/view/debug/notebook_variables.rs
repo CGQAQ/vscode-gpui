@@ -16,19 +16,24 @@ impl Workbench {
             return None;
         }
         let title = if state.is_repl {
-            "REPL VARIABLES"
+            "REPL Variables"
         } else {
-            "NOTEBOOK VARIABLES"
+            "Notebook Variables"
         };
-        let header = heading(title, state.is_closed, self.debug_side(), cx)
-            .id("notebook-variables")
-            .named(Role::Button, title)
-            .aria_expanded(!state.is_closed)
-            .cursor_pointer()
-            .on_click(cx.listener(|app, _, _, cx| {
-                app.variables.is_closed = !app.variables.is_closed;
-                cx.notify();
-            }));
+        let header = heading(
+            cards::heading(title),
+            state.is_closed,
+            self.debug_side(),
+            cx,
+        )
+        .id("notebook-variables")
+        .named(Role::Button, title)
+        .aria_expanded(!state.is_closed)
+        .cursor_pointer()
+        .on_click(cx.listener(|app, _, _, cx| {
+            app.variables.is_closed = !app.variables.is_closed;
+            cx.notify();
+        }));
         let view = col().w_full().flex_shrink_0().child(header);
         if state.is_closed {
             return Some(view);

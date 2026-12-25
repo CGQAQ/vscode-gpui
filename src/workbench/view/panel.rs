@@ -243,7 +243,7 @@ impl Workbench {
         if compact && !self.panel_containers().is_empty() {
             let look = self.panel_tab_look(&shown, cx);
             let mut title = if names {
-                self.panel_tab_name(&shown).to_uppercase()
+                cards::heading(&self.panel_tab_name(&shown))
             } else {
                 String::new()
             };
@@ -328,7 +328,7 @@ impl Workbench {
                     let busy = tab == PanelTab::Own(Bottom::Tasks) && self.tasks.busy();
                     if names {
                         let mark = if busy { " ●" } else { "" };
-                        return s.child(name.to_uppercase() + mark);
+                        return s.child(cards::heading(&name) + mark);
                     }
                     let tint = if selected { bright } else { dim };
                     s.px(px(4.))
@@ -439,31 +439,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let vertical = layout.position.vertical();
-        let edge = self
-            .sash("panel-edge", vertical, cx)
-            .absolute()
-            .map(|s| match vertical {
-                true => s.top_0().bottom_0(),
-                false => s.left_0().right_0(),
-            })
-            .map(|s| match layout.position {
-                Position::Left => s.right_0(),
-                Position::Right => s.left_0(),
-                Position::Top => s.bottom_0(),
-                Position::Bottom => s.top_0(),
-            })
-            .occlude()
-            .children(webview_cutout(cx))
-            .children(self.grip("panel-edge", vertical, cx))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |app, e: &gpui::MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    let pointer = [f32::from(e.position.x), f32::from(e.position.y)];
-                    app.resizing = Some(Resize::Panel(layout.drag(pointer)));
-                }),
-            );
         let name = self.panel_words(&self.shown_panel_tab());
         col()
             .id("panel-region")
@@ -498,6 +473,25 @@ impl Workbench {
                     .child(body)
                     .children(self.tab_targets(cx)),
             )
-            .when(!layout.maximized, |s| s.child(edge))
+            .when(!layout.maximized && !self.is_modern(), |s| {
+                let side = layout.position.opposite();
+                s.child(card_view::at_side(self.panel_edge(layout, cx), side, 0.))
+            })
+    }
+
+    pub(super) fn panel_edge(&self, layout: Layout, cx: &mut Context<Self>) -> Stateful<Div> {
+        let vertical = layout.position.vertical();
+        self.sash("panel-edge", vertical, cx)
+            .occlude()
+            .children(webview_cutout(cx))
+            .children(self.grip("panel-edge", vertical, cx))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |app, e: &gpui::MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    let pointer = [f32::from(e.position.x), f32::from(e.position.y)];
+                    app.resizing = Some(Resize::Panel(layout.drag(pointer)));
+                }),
+            )
     }
 }

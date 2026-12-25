@@ -80,9 +80,9 @@ impl Workbench {
         {
             0.
         } else if self.compact_icons() {
-            36.
+            36. + self.rail_room()
         } else {
-            48.
+            48. + self.rail_room()
         }
     }
 

@@ -48,9 +48,9 @@ impl host::Hierarchy {
 
     pub(super) fn title(&self) -> &'static str {
         if self.calls {
-            "CALL HIERARCHY"
+            "Call Hierarchy"
         } else {
-            "TYPE HIERARCHY"
+            "Type Hierarchy"
         }
     }
 
