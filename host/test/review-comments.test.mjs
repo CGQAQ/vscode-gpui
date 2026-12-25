@@ -111,7 +111,9 @@ test('only currently enabled actions run and replies retain the extension thread
 test('edit and reaction callbacks receive the original comment with Markdown and reactor metadata', async t => {
   const { h, thread, act, configure, inspect, find, invoke } = await setup(t);
   const [note] = thread.comments;
-  assert.deepEqual(note.reactions, [{ label: 'Agree', count: 1, active: false, enabled: true }]);
+  const [{ picture, ...agree }] = note.reactions;
+  assert.deepEqual([agree, note.reactions.length], [{ label: 'Agree', count: 1, active: false, enabled: true, reactors: ['Lin'] }, 1]);
+  assert.match(picture.path, /reaction\.svg$/);
   const comment = note.id;
   invoke(thread, 'save', 'edit', { comment, text: 'not editing' });
   invoke(thread, 'edit', 'title', { comment });

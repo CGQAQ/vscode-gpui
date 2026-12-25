@@ -1,0 +1,15 @@
+{
+  "name": "faces-fixture",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "activationEvents": ["*"],
+  "main": "index.js",
+  "contributes": {
+    "commands": [{ "command": "faces.reply", "title": "Reply" }],
+    "menus": {
+      "comments/commentThread/context": [{ "command": "faces.reply", "when": "commentController == gpui.faces", "enablement": "!commentIsEmpty" }],
+      "commandPalette": [{ "command": "faces.reply", "when": "false" }]
+    }
+  }
+}

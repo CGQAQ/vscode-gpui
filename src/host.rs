@@ -1868,6 +1868,11 @@ pub enum Event {
     ReviewSubmitted {
         token: u64,
     },
+    /// A picture of an author or a reaction, with its content.
+    ReviewPicture {
+        id: u64,
+        data: String,
+    },
     CommentCommand {
         id: String,
         #[serde(default)]

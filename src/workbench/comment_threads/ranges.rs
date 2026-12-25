@@ -60,7 +60,7 @@ impl Workbench {
         let back = matches!(id, PREVIOUS_RANGE | PREVIOUS_COMMENTED);
         let at = |line, character| Pos { line, character };
         if matches!(id, NEXT_RANGE | PREVIOUS_RANGE) {
-            let controllers = self.comments.data.controllers.iter();
+            let controllers = self.commenting_here().iter();
             let ranges = joined(controllers.flat_map(|c| c.ranges.iter().copied()));
             let Some(range) = beside(&ranges, selection[2], back) else {
                 return;

@@ -4,6 +4,7 @@ import { MarshalledId } from 'vs/base/common/marshallingIds.js';
 import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { EditPositions } from './text-edits.mjs';
+import { picture } from './pictures.mjs';
 import { submitsReview } from './review-menus.mjs';
 import { resourceOf } from './texts.mjs';
 
@@ -58,7 +59,27 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
   const templates = new Map();
   const get = (controller, handle) => controllers.get(controller)?.threads.get(handle);
   let revision = 0, generation = 0, last, scheduled, stopped = false;
-  let model, active;
+  /** The texts in sight by their address, and what controllers allow there. */
+  let places = new Map(), front;
+  let active;
+  const pictures = new Map();
+
+  /** A picture on this computer by its path. Others get a number until they are here. */
+  function pictureOf(value) {
+    const uri = value && URI.revive(value);
+    if (!uri?.scheme) return;
+    if (uri.scheme === 'file') return { path: uri.fsPath };
+    if (uri.scheme !== 'https' && uri.scheme !== 'data') return;
+    const address = uri.toString(true);
+    let id = pictures.get(address);
+    if (id === undefined) {
+      pictures.set(address, id = pictures.size);
+      picture(uri.scheme === 'data' ? address : uri.toString()).then(data => {
+        if (data && !stopped) send({ type: 'reviewPicture', id, data: 'data:;base64,' + data });
+      }, () => {});
+    }
+    return { loaded: id };
+  }
 
   function actions(thread, comment) {
     return menus.reviewActions(thread.owner.id, thread.uri, thread, comment);
@@ -66,10 +87,13 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
 
   function row(thread) {
     const { owner, uri } = thread;
+    // Nothing is loaded for a discussion that nobody can see.
+    const face = thread.collapseState === 1 && places.has(uri.toString()) ? pictureOf : () => {};
     return {
       ...key(thread), revision: thread.revision, owner: owner.label, uri: uri.toString(), path: localPath(uri),
       range: tuple(thread.range), label: text(thread.label), resolved: thread.state === 1, unresolved: thread.state === 0, outdated: thread.applicability === 1,
       expanded: thread.collapseState === 1, draft: thread.draft, canReply: thread.canReply !== false,
+      face: face(thread.canReply?.iconPath),
       placeholder: text(owner.options?.placeHolder ?? owner.options?.prompt), ...actions(thread),
       comments: thread.comments.map(comment => {
         const markdown = typeof comment.body !== 'string';
@@ -78,11 +102,12 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
         // A truncated body must never seed a destructive edit.
         if (body?.length > textLimit) menu.editActions = [];
         return {
-          id: comment.uniqueIdInThread, author: text(comment.userName) ?? '', body: text(body, textLimit) ?? '',
+          id: comment.uniqueIdInThread, author: text(comment.userName) ?? '', face: face(comment.userIconPath), body: text(body, textLimit) ?? '',
           markdown, label: text(comment.label), timestamp: text(comment.timestamp), editing: comment.mode === 0,
           reactions: (comment.commentReactions ?? []).map(reaction => ({
             label: text(reaction.label) ?? '', count: Number.isSafeInteger(reaction.count) && reaction.count > 0 ? reaction.count : 0,
-            active: !!reaction.hasReacted, enabled: !!owner.reactionHandler,
+            active: !!reaction.hasReacted, enabled: !!owner.reactionHandler, picture: face(reaction.iconPath),
+            reactors: reaction.reactors?.slice(0, 10).map(name => text(name) ?? ''),
           })),
           ...menu,
         };
@@ -92,10 +117,14 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
 
   function publish(extra) {
     if (stopped || (!controllers.size && !last)) return;
+    const allowed = place => [...controllers.values()].map(owner => {
+      const { ranges = [], fileComments = false } = place?.permits.get(owner) ?? {};
+      return { handle: owner.handle, label: owner.label, ranges: ranges.map(tuple), fileComments };
+    });
+    const about = place => ({ resource: place?.uri.toString(), path: place?.path, controllers: allowed(place) });
     const snapshot = {
-      type: 'reviewComments', resource: model?.uri.toString(), path: model?.path,
-      controllers: [...controllers.values()].map(({ handle, label, ranges, fileComments }) =>
-        ({ handle, label, ranges: ranges.map(tuple), fileComments })),
+      type: 'reviewComments', ...about(places.get(front)),
+      others: [...places].filter(([address]) => address !== front).map(([, place]) => about(place)),
       threads: [...controllers.values()].flatMap(owner => [...owner.threads.values()].map(row)),
     };
     const serialized = JSON.stringify(snapshot);
@@ -111,24 +140,22 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
     });
   }
 
-  function current(snapshot) {
-    const doc = docs.activeDocument();
-    if (!doc || !snapshot) return !doc && !snapshot;
-    return doc.path === snapshot.path && doc.model === snapshot.model && doc.version === snapshot.version &&
-      doc.languageId === snapshot.language && doc.text === snapshot.text;
-  }
+  const address = doc => (doc.uri ?? resourceOf(doc.path)).toString();
+  const same = (place, doc) => doc.path === place.path && doc.model === place.model && doc.version === place.version &&
+    doc.languageId === place.language && doc.text === place.text;
+  const current = place => docs.shownDocuments().some(doc => same(place, doc));
 
-  function assignRanges(owner, ranges, fileComments) {
-    if (owner.fileComments === fileComments && owner.ranges.length === ranges.length &&
-      ranges.every((range, index) => range.equalsRange(owner.ranges[index]))) return;
-    owner.ranges = ranges;
-    owner.fileComments = fileComments;
+  function assignRanges(permit, ranges, fileComments) {
+    if (permit.fileComments === fileComments && permit.ranges.length === ranges.length &&
+      ranges.every((range, index) => range.equalsRange(permit.ranges[index]))) return;
+    permit.ranges = ranges;
+    permit.fileComments = fileComments;
     refresh();
   }
 
-  async function query(owner, source, target, debounce) {
+  async function query(owner, permit, source, target, debounce) {
     const timer = setTimeout(() => source.cancel(), 10000);
-    const live = () => owner.source === source && current(target);
+    const live = () => permit.source === source && current(target);
     try {
       if (debounce) await timeout(100, source.token);
       const result = await raceCancellation(api.$provideCommentingRanges(owner.handle, target.uri, source.token), source.token);
@@ -138,41 +165,57 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
         const value = inside(target.positions ??= new EditPositions(target.text), tuple(range));
         if (value) ranges.push(value);
       }
-      assignRanges(owner, ranges, !!result?.fileComments);
+      assignRanges(permit, ranges, !!result?.fileComments);
     } catch (error) {
-      if (live()) assignRanges(owner, [], false);
+      if (live()) assignRanges(permit, [], false);
       if (!source.token.isCancellationRequested) log('Commenting ranges for ' + owner.id + ': ' + error.message);
     } finally {
       clearTimeout(timer);
-      if (owner.source === source) {
-        owner.source = undefined;
-        owner.pending = undefined;
-      }
+      if (permit.source === source) permit.source = permit.pending = undefined;
       source.dispose();
     }
   }
 
-  function ranges(owner, sameResource = false) {
-    owner.source?.dispose(true);
-    owner.source = owner.pending = undefined;
-    if (!model || !owner.hasProvider || (owner.schemes && !owner.schemes.includes(model.uri.scheme))) {
-      return assignRanges(owner, [], false);
+  function forget(permit) {
+    permit?.source?.dispose(true);
+    if (permit) permit.source = permit.pending = undefined;
+  }
+
+  function ranges(owner, place, typing = false) {
+    let permit = place.permits.get(owner);
+    if (!permit) place.permits.set(owner, permit = { ranges: [], fileComments: false });
+    forget(permit);
+    if (!owner.hasProvider || (owner.schemes && !owner.schemes.includes(place.uri.scheme))) {
+      return assignRanges(permit, [], false);
     }
     // Keep the previous ranges on screen while typing. Creation and movement
     // wait for the new version, and identical results need no fresh snapshot.
-    if (!sameResource) assignRanges(owner, [], false);
-    owner.source = new CancellationTokenSource();
-    owner.pending = query(owner, owner.source, model, sameResource);
+    if (!typing) assignRanges(permit, [], false);
+    permit.source = new CancellationTokenSource();
+    permit.pending = query(owner, permit, permit.source, place, typing);
   }
 
   function observe() {
-    if (stopped || !controllers.size || current(model)) return;
-    const doc = docs.activeDocument();
-    const uri = doc && (doc.uri ?? resourceOf(doc.path));
-    const sameResource = uri && model?.uri.toString() === uri.toString();
-    model = doc && { text: doc.text, path: doc.path, uri, language: doc.languageId, version: doc.version, model: doc.model };
-    if (!sameResource) refresh();
-    for (const owner of controllers.values()) ranges(owner, !!sameResource);
+    if (stopped || !controllers.size) return;
+    const doc = docs.activeDocument(), next = new Map(), changed = [];
+    const last = front;
+    front = doc && address(doc);
+    for (const doc of docs.shownDocuments()) {
+      const uri = doc.uri ?? resourceOf(doc.path), name = uri.toString(), old = places.get(name);
+      if (old && same(old, doc)) {
+        next.set(name, old);
+        continue;
+      }
+      const place = { text: doc.text, path: doc.path, uri, language: doc.languageId, version: doc.version, model: doc.model,
+        permits: old?.permits ?? new Map() };
+      next.set(name, place);
+      changed.push([place, !!old]);
+    }
+    const gone = [...places].filter(([name]) => !next.has(name));
+    for (const [, place] of gone) for (const permit of place.permits.values()) forget(permit);
+    if (front !== last || gone.length || changed.some(([, typing]) => !typing)) refresh();
+    places = next;
+    for (const [place, typing] of changed) for (const owner of controllers.values()) ranges(owner, place, typing);
   }
   const unsubscribe = docs.virtual.onChange(observe);
 
@@ -217,17 +260,18 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
   }
 
   function targetRange(owner, event) {
-    if (owner.pending || !model || !current(model) || event.uri !== model.uri.toString()) return;
-    if (event.range == null) return owner.fileComments ? { uri: model.uri } : undefined;
-    const range = checked(model.positions ??= new EditPositions(model.text), event.range);
-    if (range && owner.ranges.some(allowed => allowed.containsRange(range))) return { uri: model.uri, range };
+    const place = places.get(event.uri), permit = place?.permits.get(owner);
+    if (!permit || permit.pending || !current(place)) return;
+    if (event.range == null) return permit.fileComments ? { place, uri: place.uri } : undefined;
+    const range = checked(place.positions ??= new EditPositions(place.text), event.range);
+    if (range && permit.ranges.some(allowed => allowed.containsRange(range))) return { place, uri: place.uri, range };
   }
 
   async function create(owner, event) {
     const target = targetRange(owner, event);
     if (!target) return;
     const id = 'review:' + ++generation;
-    templates.set(id, { model, owner, event });
+    templates.set(id, { place: target.place, owner, event });
     try {
       await api.$createCommentThreadTemplate(owner.handle, target.uri, target.range, id);
     } finally { templates.delete(id); }
@@ -295,10 +339,11 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
     if (op === 'active' && controller == null && handle == null) return select();
     const owner = controllers.get(controller);
     if (!owner) return;
-    if (owner.pending && (op === 'create' || op === 'move')) {
-      const previous = model;
-      await owner.pending;
-      if (model !== previous || controllers.get(controller) !== owner) return;
+    const place = op === 'create' || op === 'move' ? places.get(event.uri) : undefined;
+    const pending = place?.permits.get(owner)?.pending;
+    if (pending) {
+      await pending;
+      if (places.get(event.uri) !== place || controllers.get(controller) !== owner) return;
     }
     if (op === 'create') return create(owner, event);
     const thread = owner.threads.get(handle);
@@ -352,21 +397,27 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
       stopped = true;
       clearImmediate(scheduled);
       unsubscribe();
-      for (const owner of controllers.values()) owner.source?.dispose(true);
+      for (const place of places.values()) for (const permit of place.permits.values()) forget(permit);
       controllers.clear();
     },
     service: {
       $registerCommentController(handle, id, label, extensionId) {
-        controllers.set(handle, { handle, id, label: text(label) || id, extensionId, threads: new Map(), ranges: [], fileComments: false });
+        controllers.set(handle, { handle, id, label: text(label) || id, extensionId, threads: new Map() });
         observe();
         refresh();
       },
       $unregisterCommentController(handle) {
         const owner = controllers.get(handle);
         if (!owner) return;
-        owner.source?.dispose(true);
+        for (const place of places.values()) {
+          forget(place.permits.get(owner));
+          place.permits.delete(owner);
+        }
         controllers.delete(handle);
-        if (!controllers.size) model = undefined;
+        if (!controllers.size) {
+          places = new Map();
+          front = undefined;
+        }
         refresh();
         if (active?.owner === owner) return select();
       },
@@ -382,7 +433,7 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
         if (!owner) return;
         owner.hasProvider = true;
         owner.schemes = Array.isArray(hints?.schemes) ? hints.schemes : undefined;
-        ranges(owner);
+        for (const place of places.values()) ranges(owner, place);
       },
       $createCommentThread(controller, handle, id, resource, range, comments, extension, isTemplate, editorId) {
         const owner = controllers.get(controller);
@@ -390,7 +441,7 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
         const uri = URI.revive(resource);
         if (isTemplate) {
           const pending = templates.get(editorId);
-          if (pending?.owner !== owner || pending.model !== model || !targetRange(owner, pending.event)) {
+          if (pending?.owner !== owner || targetRange(owner, pending.event)?.place !== pending.place) {
             return api.$deleteCommentThread(controller, handle);
           }
         }

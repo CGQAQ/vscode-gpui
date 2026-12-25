@@ -74,7 +74,7 @@ impl Workbench {
     /// The expanded threads about the lines that the editor shows.
     fn threads_in_view(&self, cx: &App) -> Vec<Key> {
         let editor = self.tabs.get(self.active).and_then(Tab::editor);
-        let Some(editor) = editor.filter(|editor| self.showing_reviews(editor)) else {
+        let Some(editor) = editor.filter(|editor| self.text_with_reviews(editor).is_some()) else {
             return vec![];
         };
         let Some(lines) = editor.read(cx).visible_row_range() else {
@@ -104,9 +104,7 @@ impl Workbench {
     /// Whether comments can be added to the open file.
     fn has_comment_ranges(&self) -> bool {
         self.commenting()
-            && self.comment_resource().is_some()
-            && (self.comments.data.controllers.iter())
-                .any(|c| c.file_comments || !c.ranges.is_empty())
+            && (self.commenting_here().iter()).any(|c| c.file_comments || !c.ranges.is_empty())
     }
 
     pub(in crate::workbench) fn comment_context(

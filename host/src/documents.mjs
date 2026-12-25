@@ -292,6 +292,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   // is also the key of the document.
   const editorKey = id => id?.startsWith('virtual:') ? id.slice(8) : id;
   const virtualEditor = id => id ? virtual.get(editorKey(id)) : undefined;
+  const activeDocument = () => isCell(active) ? undefined : docs.get(active) ?? virtualEditor(active);
   const texts = createTexts(docs, virtual, diffDocuments.side);
   const diffId = (tabId, modified) => 'diff:' + JSON.stringify([tabId, modified]);
   const cells = createCellTexts({ docs, added: known, changed(last, next) {
@@ -443,6 +444,17 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     // A local comparison can display a file that already has a live model.
     // Reuse its URI without giving the read-only editor a writable file ID.
     return docs.get(diff.uri.fsPath) ?? (diff.snapshot && diffDocuments.get(diff.uri.fsPath));
+  }
+
+  /** The texts that tabs show in editors of their own, the active one first. */
+  function shownDocuments() {
+    const active = activeDocument();
+    const shown = new Set(active ? [active] : []);
+    for (const id of visible.keys()) {
+      const doc = id.startsWith('diff:') || more.has(id) ? undefined : editorDocument(id);
+      if (doc && !isCell(doc.path)) shown.add(doc);
+    }
+    return [...shown];
   }
 
   // Native layout and document snapshots can arrive in either order. Keep
@@ -1199,7 +1211,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     prepareCopy: transfers.prepareCopy, clearCopy: transfers.clearCopy,
     paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste, changeTransfer: transfers.changeTransfer,
     /** The commands of the editor itself treat the cells of notebooks alone. */
-    activeDocument: () => isCell(active) ? undefined : docs.get(active) ?? virtualEditor(active), speechTarget,
+    activeDocument, shownDocuments, speechTarget,
     putCell: (book, cell) => { cells.put(book, cell); invalidateQueries(); },
     /** The cells of this notebook have changed, or others are on the screen. */
     async syncCells(book) {

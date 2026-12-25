@@ -572,6 +572,10 @@ impl Workbench {
             Event::ReviewComments(data) => self.receive_comments(*data, window, cx),
             Event::EditorInset(request) => self.handle_inset(*request, window, cx)?,
             Event::ReviewSubmitted {token} => self.review_submitted(token, window, cx),
+            Event::ReviewPicture {id, data} => {
+                self.comments.pictures.insert(id, data.into());
+                cx.notify();
+            }
             Event::FocusComments => self.show_bottom(Bottom::Comments, window, cx),
             Event::CommentCommand {id,file} => self.comment_command(&id,file,window,cx),
             Event::Diff(request) => self.open_diff(*request, window, cx),

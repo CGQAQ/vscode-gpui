@@ -100,6 +100,13 @@ impl Workbench {
         self.halves.iter().find(|half| half.tab == id)
     }
 
+    /// The `view_id` of the tab that has this editor beside its own.
+    pub(super) fn tab_beside(&self, editor: gpui::EntityId) -> Option<u64> {
+        let mut halves = self.halves.iter();
+        let half = halves.find(|half| half.other.editor().entity_id() == editor)?;
+        Some(half.tab)
+    }
+
     /// The same text in the half without the keyboard.
     pub(super) fn mirrored(&self, ix: usize) -> Option<&linked::View> {
         match &self.half(ix)?.other {

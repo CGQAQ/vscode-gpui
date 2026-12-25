@@ -32,6 +32,7 @@ impl Workbench {
         if rows.0.is_empty() && rows.1.is_empty() {
             return None;
         }
+        let opens = !self.has_reviews(state);
         static COMMENT: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea6b}').unwrap());
         let comment = self.product_icons.get("comment", &COMMENT).to_owned();
         let add = self.product_icons.get("add", icons::ADD).to_owned();
@@ -107,14 +108,7 @@ impl Workbench {
                                     window.prevent_default();
                                     cx.stop_propagation();
                                     let _ = owner.update(cx, |app, cx| {
-                                        if app
-                                            .tabs
-                                            .get(app.active)
-                                            .and_then(Tab::editor)
-                                            .is_some_and(|e| e.entity_id() == target)
-                                        {
-                                            app.open_gutter_review(line, window, cx);
-                                        }
+                                        app.open_gutter_review((target, opens), line, window, cx)
                                     });
                                 }),
                         );

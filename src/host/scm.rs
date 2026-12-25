@@ -64,4 +64,7 @@ pub struct Resource {
     pub tooltip: String,
     pub strike: bool,
     pub faded: bool,
+    /// For light and dark themes.
+    #[serde(default)]
+    pub icons: Option<[Option<super::TreeIcon>; 2]>,
 }

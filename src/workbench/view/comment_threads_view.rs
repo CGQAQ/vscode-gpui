@@ -8,10 +8,10 @@ use gpui_kit::component::input::{EditorMode, InputModeKind};
 use host::review_comments::{Command, Comment, Key, Thread};
 
 #[derive(Clone, Copy)]
-struct Target {
-    key: Key,
+pub(super) struct Target {
+    pub key: Key,
     revision: u64,
-    comment: Option<u64>,
+    pub comment: Option<u64>,
 }
 
 /// "Comment by Ada, Pending, 2 hours ago, Is this right?"
@@ -46,6 +46,23 @@ impl Target {
         }
     }
     fn button(
+        self,
+        label: &str,
+        action: Action,
+        enabled: bool,
+        primary: bool,
+        cx: &mut Context<Workbench>,
+    ) -> Stateful<Div> {
+        let title = SharedString::from(label.to_owned());
+        let text = div().truncate().child(title.clone());
+        self.plain_button(label, action, enabled, primary, cx)
+            .child(text)
+            .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
+    }
+
+    /// A button without anything in it.
+    pub(super) fn plain_button(
         self,
         label: &str,
         action: Action,
@@ -93,9 +110,6 @@ impl Target {
                         );
                     }))
             })
-            .child(div().truncate().child(title.clone()))
-            .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-            .tooltip_show_delay(tip_delay::delay())
     }
 
     fn titles(self, actions: &[Command], cx: &mut Context<Workbench>) -> Vec<Stateful<Div>> {
@@ -181,7 +195,7 @@ impl Workbench {
     pub(super) fn comment_widget(
         &self,
         t: &Thread,
-        floats: bool,
+        (editor, floats): (gpui::EntityId, bool),
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = theme::palette(cx);
@@ -237,7 +251,28 @@ impl Workbench {
                 comment: Some(c.id),
                 ..target
             };
-            let mut entry = col()
+            let mut entry = col().flex_1().min_w_0().child(
+                row()
+                    .gap(px(5.))
+                    .h(px(22.))
+                    .text_color(rgb(colors.dim))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_color(rgb(colors.bright))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(c.author.clone()),
+                    )
+                    .children(c.label.clone().map(|s| div().truncate().child(s)))
+                    .children(
+                        time.clone()
+                            .map(|date| div().truncate().text_size(px(11.)).child(date)),
+                    )
+                    .child(spacer())
+                    .children(note.titles(&c.actions, cx)),
+            );
+            let frame = row()
+                .items_start()
                 .id(SharedString::from(format!("comment-{}", c.id)))
                 .named(Role::ListItem, comment_words(c, time.as_deref()))
                 .aria_position_in_set(ix)
@@ -247,23 +282,7 @@ impl Workbench {
                 .border_color(rgb(colors.border))
                 .py(px(4.))
                 .when(selected, |s| s.chosen(colors))
-                .child(
-                    row()
-                        .gap(px(5.))
-                        .h(px(22.))
-                        .text_color(rgb(colors.dim))
-                        .child(
-                            div()
-                                .truncate()
-                                .text_color(rgb(colors.bright))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(c.author.clone()),
-                        )
-                        .children(c.label.clone().map(|s| div().truncate().child(s)))
-                        .children(time.map(|date| div().truncate().text_size(px(11.)).child(date)))
-                        .child(spacer())
-                        .children(note.titles(&c.actions, cx)),
-                )
+                .children(self.comment_face(c.face.as_ref(), floats, cx))
                 .on_click(cx.listener(move |app, _, w, cx| {
                     app.review_action(note.key, note.revision, note.comment, Action::Active, w, cx)
                 }));
@@ -277,16 +296,7 @@ impl Workbench {
                 };
                 entry = entry.child(div().line_height(px(19.)).child(body));
             }
-            if !c.reactions.is_empty() {
-                entry = entry.child(row().flex_wrap().gap(px(3.)).pt(px(2.)).children(
-                    c.reactions.iter().enumerate().map(|(i, r)| {
-                        let label = format!("{} {}", r.label, r.count);
-                        note.button(&label, Action::Reaction(i), r.enabled, r.active, cx)
-                            .aria_toggled(r.active.into())
-                    }),
-                ));
-            }
-            list = list.child(entry);
+            list = list.child(frame.child(entry.children(self.comment_reactions(note, c, cx))));
         }
         col()
             .id(SharedString::from(format!(
@@ -295,6 +305,9 @@ impl Workbench {
             )))
             .named(Role::Group, thread_words(t))
             .occlude()
+            .capture_any_mouse_down(cx.listener(move |_, _, w, cx| {
+                cx.defer_here(w, move |app, w, cx| app.write_in(editor, w, cx));
+            }))
             .size_full()
             .overflow_hidden()
             .px(px(10.))
@@ -306,7 +319,15 @@ impl Workbench {
             .border_color(rgb(if active { colors.accent } else { colors.border }))
             .child(header)
             .child(list)
-            .children(self.comment_form(target, &t.reply_actions, cx))
+            .children(self.comment_form(target, &t.reply_actions, cx).map(|form| {
+                let face = t.face.as_ref().filter(|_| !floats);
+                let face = face.and_then(|face| self.comment_face(Some(face), false, cx));
+                row()
+                    .items_start()
+                    .flex_shrink_0()
+                    .children(face)
+                    .child(form.flex_1().min_w_0())
+            }))
             .into_any_element()
     }
 
@@ -343,7 +364,10 @@ impl Workbench {
         };
         let widgets: Vec<_> = rows
             .into_iter()
-            .map(|(line, rows, t)| (line, rows, measured(t), self.comment_widget(t, false, cx)))
+            .map(|(line, rows, t)| {
+                let widget = self.comment_widget(t, (editor.entity_id(), false), cx);
+                (line, rows, measured(t), widget)
+            })
             .collect();
         let owner = cx.weak_entity();
         Some(

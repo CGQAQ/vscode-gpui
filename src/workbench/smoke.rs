@@ -678,6 +678,9 @@ pub(crate) fn run(cx: &mut App) {
         let launch = extension_limits_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_FACES_PROBE").is_some() {
+        return open_probe(project, root.clone(), file, faces::launch(&root), cx);
+    }
     if std::env::var_os("CODE_GPUI_FILE_EDITS_PROBE").is_some() {
         let launch = file_edits::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2442,6 +2445,8 @@ mod extension_trees_probe;
 mod extension_updates_probe;
 #[path = "smoke/extension_views.rs"]
 mod extension_views_probe;
+#[path = "smoke/faces.rs"]
+mod faces;
 #[path = "smoke/far_tabs.rs"]
 mod far_tabs_probe;
 #[path = "smoke/file_dialogs.rs"]
@@ -3812,6 +3817,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_LIMITS_PROBE").is_some() {
         extension_limits_probe::exercise(&view, cx, &root, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_FACES_PROBE").is_some() {
+        faces::exercise(&view, cx, draw, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_FILE_EDITS_PROBE").is_some() {

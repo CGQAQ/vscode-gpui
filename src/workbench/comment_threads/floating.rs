@@ -169,6 +169,7 @@ impl Store {
 
     pub fn keep(&mut self, exists: impl Fn(&Key) -> bool) {
         self.chosen.retain(|key, _| exists(key));
+        self.drawn.get_mut().retain(|key, _| exists(key));
         self.front = self.front.filter(&exists);
         self.drag = self.drag.filter(|drag| exists(&drag.key));
     }

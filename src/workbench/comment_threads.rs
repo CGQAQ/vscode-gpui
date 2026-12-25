@@ -3,11 +3,12 @@
 mod commands;
 pub(super) mod floating;
 pub(super) mod list;
+mod places;
 mod ranges;
 use super::*;
-use gpui::{App, Keystroke, ScrollHandle};
+use gpui::{App, EntityId, Keystroke, ScrollHandle};
 use gpui_kit::component::input::{RopeExt, TextareaState};
-use host::review_comments::{Command, Key, Range, Snapshot, Thread};
+use host::review_comments::{Command, Controller, Key, Range, Snapshot, Thread};
 
 pub(super) use commands::*;
 pub(super) use list::{Memory, Pick, Row, file_name};
@@ -33,6 +34,10 @@ pub(super) struct State {
     /// How high the comments of a thread are, as last drawn.
     heights: BTreeMap<Key, f32>,
     pub floating: floating::Store,
+    /// Pictures of authors and reactions that were loaded.
+    pub pictures: BTreeMap<u64, SharedString>,
+    /// The comment that shows all reactions to choose from.
+    pub picking: Option<(Key, u64)>,
     pub memory: Memory,
     pub list: list::List,
     pub query: Entity<InputState>,
@@ -45,6 +50,8 @@ pub(super) enum Action {
     Title(String),
     Submit(String),
     Reaction(usize),
+    /// Show all reactions, or only those that somebody chose.
+    Reactions,
     /// Collapse, but ask before text is lost.
     Hide,
     Collapse(bool),
@@ -80,6 +87,8 @@ impl State {
             in_zen: false,
             heights: Default::default(),
             floating: Default::default(),
+            pictures: Default::default(),
+            picking: None,
             memory: Default::default(),
             list: Default::default(),
             query,
@@ -140,23 +149,20 @@ fn form_actions(thread: &Thread, comment: Option<u64>) -> &[Command] {
 }
 
 impl Workbench {
-    fn review_resource(&self, path: Option<&Path>, uri: &str) -> bool {
-        match self.tabs.get(self.active) {
-            Some(Tab::Doc(doc)) => doc.key() == Some(path.unwrap_or(Path::new(uri))),
-            Some(Tab::Virtual(doc)) => doc.uri == uri,
-            _ => false,
-        }
-    }
-
     pub(super) fn current_thread(&self, t: &Thread) -> bool {
-        self.review_resource(t.path.as_deref(), &t.uri)
+        self.reviewed(self.active) == Some(t.text())
     }
 
     fn comment_resource(&self) -> Option<&str> {
-        let snapshot = &self.comments.data;
-        let uri = snapshot.resource.as_deref()?;
-        self.review_resource(snapshot.path.as_deref(), uri)
-            .then_some(uri)
+        let place = self.comments.data.place(self.reviewed(self.active)?);
+        place.map(|(uri, _)| uri)
+    }
+
+    /// The controllers with what they allow in the active editor.
+    fn commenting_here(&self) -> &[Controller] {
+        let text = self.reviewed(self.active);
+        let place = text.and_then(|text| self.comments.data.place(text));
+        place.map_or(&[], |(_, controllers)| controllers)
     }
 
     fn comment_selection(&self, cx: &App) -> Option<Range> {
@@ -167,11 +173,11 @@ impl Workbench {
     }
 
     pub(super) fn can_comment(&self, file: bool, cx: &App) -> bool {
-        if !self.commenting() || self.comment_resource().is_none() {
+        if !self.commenting() {
             return false;
         }
         let selection = self.comment_selection(cx);
-        self.comments.data.controllers.iter().any(|c| {
+        self.commenting_here().iter().any(|c| {
             if file {
                 c.file_comments
             } else {
@@ -180,38 +186,19 @@ impl Workbench {
         })
     }
 
-    fn showing_reviews(&self, editor: &Entity<EditorState>) -> bool {
-        (!self.comments.data.controllers.is_empty()
-            && self.tabs.get(self.active).and_then(Tab::editor) == Some(editor))
-            && self.commenting()
-    }
-
     pub(super) fn review_gutter_rows(
         &self,
         editor: &Entity<EditorState>,
         _: &App,
     ) -> Option<view::comment_gutter::GutterRows> {
-        if !self.showing_reviews(editor) {
-            return None;
-        }
-        let rows: Vec<_> = self
-            .comments
-            .data
-            .threads
-            .iter()
-            .filter(|t| self.current_thread(t))
-            .map(Thread::line)
-            .collect();
-        let ranges: Vec<_> = if self.comment_resource().is_some() {
-            self.comments
-                .data
-                .controllers
-                .iter()
-                .flat_map(|p| p.ranges.iter().map(|r| r[0]..=r[2]))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let text = self.text_with_reviews(editor)?;
+        let data = &self.comments.data;
+        let threads = data.threads.iter().filter(|t| t.text() == text);
+        let rows: Vec<_> = threads.map(Thread::line).collect();
+        let place = data.place(text);
+        let controllers = place.map_or(&[][..], |(_, controllers)| controllers);
+        let ranges = controllers.iter().flat_map(|p| p.ranges.iter());
+        let ranges: Vec<_> = ranges.map(|r| r[0]..=r[2]).collect();
         (!rows.is_empty() || !ranges.is_empty()).then_some((ranges, rows))
     }
 
@@ -248,18 +235,21 @@ impl Workbench {
         editor: &Entity<EditorState>,
         cx: &App,
     ) -> Vec<(usize, f32, &Thread)> {
-        if !self.showing_reviews(editor) {
+        let Some(text) = self.text_with_reviews(editor) else {
+            return vec![];
+        };
+        let threads = &self.comments.data.threads;
+        let threads = threads.iter().filter(|t| t.expanded && t.text() == text);
+        let threads: Vec<_> = threads.collect();
+        if threads.is_empty() || !self.holds_reviews(editor, text) {
             return vec![];
         }
         let state = editor.read(cx);
         // Long discussions scroll inside their own widget.
         let scrolls = self.settings.get("comments.maxHeight", "") != false;
         let mut rows = Vec::new();
-        for thread in &self.comments.data.threads {
-            if thread.expanded
-                && self.current_thread(thread)
-                && thread.line() < state.text().lines_len()
-            {
+        for thread in threads {
+            if thread.line() < state.text().lines_len() {
                 let reply = !thread.reply_actions.is_empty();
                 let editing = thread.comments.iter().any(|c| c.editing);
                 let guess = 74 * thread.comments.len() + 58 * usize::from(editing);
@@ -517,12 +507,18 @@ impl Workbench {
 }
 
 impl Workbench {
+    /// A click beside the text of an editor. `opens` is whether the
+    /// discussions of its text are in another editor.
     pub(super) fn open_gutter_review(
         &mut self,
+        (editor, opens): (EntityId, bool),
         line: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.enter_reviewed(editor, window, cx) {
+            return;
+        }
         if let Some(t) = self
             .comments
             .data
@@ -535,7 +531,7 @@ impl Workbench {
                 t.key(),
                 t.revision,
                 None,
-                if t.expanded {
+                if t.expanded && !opens {
                     Action::Hide
                 } else {
                     Action::Collapse(true)
@@ -570,7 +566,7 @@ impl Workbench {
         let (Some(uri), Some(host)) = (self.comment_resource(), &self.host) else {
             return;
         };
-        let mut choices:Vec<_>=self.comments.data.controllers.iter().filter_map(|c|{
+        let mut choices:Vec<_>=self.commenting_here().iter().filter_map(|c|{
             let range=match selection {
                 Some(s)=>Some(allowed(&c.ranges,s,line)?),
                 None if c.file_comments=>None,
@@ -667,7 +663,14 @@ impl Workbench {
             }
             Action::Reaction(i) => {
                 event["index"] = i.into();
+                self.comments.picking = None;
                 "reaction"
+            }
+            Action::Reactions => {
+                let this = comment.map(|id| (key, id));
+                let is_open = self.comments.picking == this;
+                self.comments.picking = this.filter(|_| !is_open);
+                return cx.notify();
             }
             Action::Move => {
                 if !t.draft || self.comment_resource() != Some(&t.uri) {
@@ -677,9 +680,7 @@ impl Workbench {
                     return;
                 };
                 let Some(allowed) = self
-                    .comments
-                    .data
-                    .controllers
+                    .commenting_here()
                     .iter()
                     .find(|c| c.handle == key.0)
                     .and_then(|c| allowed(&c.ranges, range, range[0]))

@@ -6,6 +6,7 @@ mod bars;
 mod carry;
 mod change_marks;
 mod color_picker;
+mod comment_faces;
 pub(super) mod comment_gutter;
 mod comment_list;
 mod comment_threads_view;

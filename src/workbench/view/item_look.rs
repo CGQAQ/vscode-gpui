@@ -91,11 +91,8 @@ impl Workbench {
                 folder.into_any_element()
             }
             TreeIcon::Picture([light, dark]) => {
-                let light_theme = matches!(
-                    cx.global::<theme::Active>().kind.as_str(),
-                    "light" | "hcLight"
-                );
-                gpui::img(if light_theme { light } else { dark }.clone())
+                let is_light = cx.global::<theme::Active>().is_light();
+                gpui::img(if is_light { light } else { dark }.clone())
                     .size(px(16.))
                     .flex_shrink_0()
                     .into_any_element()

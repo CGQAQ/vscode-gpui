@@ -20,6 +20,12 @@ Click a discussion to open it in its file. Click a file to close or open its gro
 
 Type in the filter to find text, authors or file names. `*` stands for any text, and `!` in front hides what matches. The button beside it hides resolved or unresolved discussions and sorts by position or by the time of the last comment. The filter and the order stay with the window.
 
+## Write and answer in the editor
+
+Every file that you see has its discussions, also when several editors are open beside each other. A **+** beside a line starts a new one there, and the icon beside a discussion opens or closes it. A file that is open in two editors shows a discussion in the one you used last. Its icon in the other editor brings it there.
+
+Comments have the picture of their author if the extension gives one. Reactions show their picture or name and how many people chose them. Hold the mouse over a reaction to see who. Click it to add yours or take it back. **Pick Reactions…** also shows those that nobody has chosen.
+
 ## Show and hide comments
 
 | Command | Effect |

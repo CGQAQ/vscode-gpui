@@ -227,6 +227,15 @@ impl Workbench {
     ) -> Stateful<Div> {
         let path = &resource.path;
         let tip = resource.tooltip.clone();
+        let colors = theme::palette(cx);
+        let is_light = cx.global::<theme::Active>().is_light();
+        let look = (resource.icons.as_ref()).and_then(|[light, dark]| match is_light {
+            true => light.as_ref(),
+            false => dark.as_ref(),
+        });
+        let look = look.and_then(|look| {
+            self.item_picture(look, false, colors.sidebar_text, colors.sidebar, cx)
+        });
         let tree = self.changes.is_tree();
         let line = line.says(roles::words([&*resource.name, &resource.folder, &tip]));
         self.tip(line, (List::Changes, ix), tip, cx)
@@ -245,9 +254,10 @@ impl Workbench {
                     .min_w_0()
                     .truncate()
                     .text_size(px(11.))
-                    .text_color(rgb(theme::palette(cx).dim))
+                    .text_color(rgb(colors.dim))
                     .when(!tree, |s| s.child(resource.folder.clone())),
             )
             .map(|s| self.scm_row_actions(s, target, self.shows_actions(Some(key)), cx))
+            .children(look)
     }
 }

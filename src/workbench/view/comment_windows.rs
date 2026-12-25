@@ -93,7 +93,7 @@ impl Workbench {
         let places = floating.arrange(&wishes, room);
         let drawn = wishes.iter().map(|wish| wish.key).zip(places);
         let drawn: std::collections::BTreeMap<Key, Place> = drawn.collect();
-        floating.drawn.replace(drawn.clone());
+        floating.drawn.borrow_mut().extend(&drawn);
         floating.order(&mut wishes);
         let colors = theme::palette(cx);
         let cards: Vec<_> = (wishes.into_iter())
@@ -113,7 +113,7 @@ impl Workbench {
                             cx.notify();
                         }
                     }))
-                    .child(self.comment_widget(thread, true, cx))
+                    .child(self.comment_widget(thread, (editor.entity_id(), true), cx))
                     .children(edges);
                 let color = match self.comments.focused == Some(key) {
                     true => colors.accent,

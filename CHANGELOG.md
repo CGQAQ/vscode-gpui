@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.651.0
+
+Discussions of extensions are in every editor that you see. All editors beside each other have the button for a new comment and the icons of open discussions. The icon in another editor of the same file brings the discussion there.
+
+Comments show the picture that an extension gives for their author, and reactions show theirs. A picture that is missing gets a sign, or the name of the reaction.
+
+The icon that an extension gives a row in Source Control shows at its end, one for light and one for dark themes.
+
 ## 0.650.0
 
 A window of its own can have several text files in tabs and groups, beside terminals, pictures and settings. Tabs, splits, sizes and the list of `Ctrl+Tab` work as in the main window.

@@ -3,21 +3,23 @@
 import { createScmHistory } from './scm-history.mjs';
 import { createScmValidation } from './scm-validation.mjs';
 import { createScmDiff } from './scm-diff.mjs';
-import { statusLabel } from './item-icons.mjs';
+import { iconPicture, statusLabel } from './item-icons.mjs';
 import { createScmMenus, scmArguments } from './scm-menus.mjs';
 import { createScmLists, isCompared } from './scm-lists.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { basename, dirname, relative } from 'node:path';
 
-function resource(root, [handle, source, , tooltip, strike, faded, contextValue, command, original, modified]) {
+function resource(root, [handle, source, icons, tooltip, strike, faded, contextValue, command, original, modified]) {
   const uri = URI.revive(source);
   const path = uri.scheme === 'file' ? uri.fsPath : uri.path;
   const folder = root && root.scheme === uri.scheme && root.authority === uri.authority
     ? relative(root.fsPath, dirname(path)) : dirname(path);
   const sides = [original, modified].map(side => URI.revive(side)?.toString());
+  // The first one is for light themes, the second one for dark themes.
+  const looks = icons?.some(Boolean) ? icons.map(icon => iconPicture(icon) ?? null) : undefined;
   return { uri, command, contextValue, sides, row: { handle, path, name: basename(path) || uri.toString(), folder,
     tooltip: [uri.scheme === 'file' ? path : uri.toString(), tooltip].filter(Boolean).join('\n'),
-    strike: !!strike, faded: !!faded } };
+    strike: !!strike, faded: !!faded, icons: looks } };
 }
 
 // What opens a file or a comparison can leave the focus in the list. Options
