@@ -8,7 +8,7 @@ import { InternalTestItem, TestControllerCapability as Can, TestItemExpandState 
 const peek = 'editor.contrib.testingOutputPeek';
 const groups = new Map([['run', Group.Run], ['debug', Group.Debug], ['coverage', Group.Coverage]]);
 
-export function testMenus({ places, controllers, tree, watch }) {
+export function testMenus({ places, controllers, nodes, tree, watch }) {
   const results = new Map();
 
   function itemKeys(id, item) {
@@ -32,11 +32,11 @@ export function testMenus({ places, controllers, tree, watch }) {
   }
 
   /** A test with the groups around it. A controller is not a test. */
-  function chain(id) {
+  function chain(id, nodes = tree().nodes) {
     if (TestId.isRoot(id)) return { controller: id };
     const tests = [];
     for (const step of TestId.fromString(id).idsFromRoot()) {
-      const node = !step.isRoot && tree().nodes.get(step.toString());
+      const node = !step.isRoot && nodes.get(step.toString());
       if (node) tests.push({ expand: node.expand ?? Expand.NotExpandable, item: node.item });
     }
     return { $mid: MarshalledId.TestItemContext, tests };
@@ -46,6 +46,10 @@ export function testMenus({ places, controllers, tree, watch }) {
     const { nodes, states } = tree();
     const node = nodes.get(id);
     return node && { values: rowKeys(id, node.item, names[states.get(id) ?? 0]), args: [chain(id)] };
+  });
+  const gutter = places.add('testing/item/gutter', ({ id }) => {
+    const node = nodes.get(id);
+    return node && { values: itemKeys(id, node.item), args: [chain(id, nodes)] };
   });
   const profiles = places.add('testing/profiles/context', ({ group }) =>
     groups.has(group) ? { values: { 'testing.profile.context.group': group }, args: [] } : undefined);
@@ -82,6 +86,8 @@ export function testMenus({ places, controllers, tree, watch }) {
     begin: items.begin,
     item: (id, item, state) => items.number(items.used ? rowKeys(id, item, state) : {}),
     flush() { for (const place of [items, profiles, rows, messages, contents]) place.flush(); },
+    /** The same for the icons of tests beside the line numbers. */
+    gutter: { begin: gutter.begin, flush: gutter.flush, number: (id, item) => gutter.number(gutter.used ? itemKeys(id, item) : {}) },
     keepsMessages: messages.used || contents.used,
     /** Give the rows of a run their menus. */
     run(id, result, patch) {

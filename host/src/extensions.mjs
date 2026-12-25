@@ -934,6 +934,8 @@ export async function setup(workspace, roots, report, mode) {
   defaults['testing.automaticallyOpenPeekView'] = 'never';
   defaults['testing.automaticallyOpenPeekViewDuringAutoRun'] = false;
   defaults['testing.resultsView.layout'] = 'treeRight';
+  defaults['testing.gutterEnabled'] = true;
+  defaults['testing.defaultGutterClickAction'] = 'run';
   const comments = {
     openPanel: 'openOnSessionStartWithComments', openView: 'firstFile', useRelativeTime: true, visible: true,
     maxHeight: true, collapseOnResolve: true, 'thread.confirmOnCollapse': 'whenHasUnsubmittedComments',

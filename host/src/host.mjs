@@ -380,7 +380,7 @@ const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve,
 
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
 const scm = createScm({ ext, activate, execute, send, dispatch, menus, places: rowPlaces, docs, diff, multiDiff, request, watchEditors });
-const testing = createTesting({ ext, activate, send, dispatch, request, menus, places: rowPlaces, storage, execute, choose: ui.choose });
+const testing = createTesting({ ext, activate, send, dispatch, request, menus, places: rowPlaces, storage, execute, choose: ui.choose, openTexts: docs.openTexts });
 const debug = createDebug({
   ext, init: { ...init, extensions: { ...init.extensions, allExtensions: starters } }, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus, places: rowPlaces,
   resolveInputs: inputs.resolve, resolveVariables: tasks.resolveVariables, runDebugTask: tasks.runDebugTask,
@@ -1263,7 +1263,10 @@ for await (const line of input) {
     if (!Object.hasOwn(events, event.type)) throw new Error('Unknown workbench event ' + event.type);
     if (gate.drops(event.type)) continue;
     await events[event.type](event);
-    if (['document', 'tabs', 'close', 'virtualChanged'].includes(event.type)) editorInsets.sync();
+    if (['document', 'tabs', 'close', 'virtualChanged'].includes(event.type)) {
+      editorInsets.sync();
+      testing.opened();
+    }
     if (['document', 'tabs', 'close', 'blur', 'save', 'panelFocus'].includes(event.type)) custom.invalidate();
     if (['document', 'tabs', 'close', 'blur', 'save'].includes(event.type)) scm.quick.info.schedule();
     if (event.type === 'save' && !gate.restricted) debug.saved(event.path);

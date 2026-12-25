@@ -84,7 +84,7 @@ const answered = ({ initial, ...profile }) => ({ ...profile, wasInitiallyDefault
 
 // Tests that an extension just made wait a moment for others. `$syncTests`
 // brings them, so that every command knows all of them.
-export function testCommands({ api, nodes, profiles, execute, request, send, choose, runTests, unfold, discover, publish }) {
+export function testCommands({ api, nodes, profiles, execute, request, send, choose, profilesOf, runTargets, unfold, discover, publish }) {
   /** Open groups until the test is there. */
   async function find(id) {
     const path = [...TestId.fromString(id).idsFromRoot()].map(String);
@@ -132,7 +132,17 @@ export function testCommands({ api, nodes, profiles, execute, request, send, cho
     return answer?.chosen?.map(({ profile }) => answered(profile));
   }
 
-  return new Map([
+  const runTests = (tests, group) => runTargets(targetsOf(tests, group, profilesOf), group);
+
+  /** Asks for a profile, and runs a test with it. */
+  async function runUsing(id) {
+    const item = nodes.get(id)?.item, controllerId = TestId.root(id);
+    if (!item) return;
+    const [profile] = await pick({ onlyForTest: { controllerId, item } }, false) ?? [];
+    if (profile) await runTargets([{ controllerId, profileId: profile.profileId, testIds: [id] }], profile.group);
+  }
+
+  const commands = new Map([
     ['vscode.runTestsById', async (group, ...ids) => {
       await api.$syncTests();
       const found = await Promise.all(ids.map(find));
@@ -169,4 +179,5 @@ export function testCommands({ api, nodes, profiles, execute, request, send, cho
     ['vscode.pickMultipleTestProfiles', options => pick(options, true)],
     ['vscode.pickTestProfile', async options => (await pick(options, false))?.[0]],
   ]);
+  return { commands, runTests, runUsing };
 }

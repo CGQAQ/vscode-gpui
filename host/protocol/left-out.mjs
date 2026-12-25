@@ -28,7 +28,7 @@ export const leftOut = [
     editor.experimental.asyncTokenization* editor.experimental.editorView* editor.experimental.preferTreeSitter.*
     editor.experimentalGpuAcceleration editor.experimentalWhitespaceRendering editor.minimalEdits.useDiffPackage
     editor.textMateWebAssembly http.electronFetch issueReporter.wizard.enabled
-    terminal.integrated.fontLigatures.fallbackLigatures terminal.integrated.gpuAcceleration
+    terminal.integrated.gpuAcceleration
     workbench.action.terminal.restartPtyHost workbench.enableExperiments`],
   ['VS Code in a browser', 'They only do something when a browser shows VS Code as a page.', `
     explorer.download explorer.upload issueReporter.experimental.webReporter keyboard.layout
@@ -56,7 +56,9 @@ export const leftOut = [
     update.channel update.enableEarlyStaging update.restartWhenIdle update.showReleaseHighlightsVideo`],
   ['Help of an AI', 'They need the chat of VS Code, its agents or its extension for speech.', `
     accessibility.signals.confetti accessibility.signals.dictationDisconnected accessibility.signals.editsKept accessibility.signals.editsUndone
-    accessibility.signals.voice* editor.action.inlineSuggest.renameSymbol notebook.experimental.generate scm.editor.triggerSetup search.action.searchWithAI
+    accessibility.signals.voice* accessibility.verbosity.browserElementCommenting accessibility.verbosity.customizationDiscovery
+    accessibility.verbosity.customizationMigrations accessibility.verbosity.mcpServerConfiguration
+    accessibility.verbosity.sandboxProfiles accessibility.voice.autoSynthesize editor.action.inlineSuggest.renameSymbol notebook.experimental.generate scm.editor.triggerSetup search.action.searchWithAI
     search.searchView.keywordSuggestions search.searchView.semanticSearchBehavior settings.action.toggleAiSearch
     terminal.integrated.initialHint
     workbench.action.askVScode workbench.action.editorDictation.* workbench.action.returnToPrimaryFolderLocation
@@ -64,10 +66,12 @@ export const leftOut = [
     workbench.action.toggleModalEditorSidebar workbench.commandPalette.experimental.enableNaturalLanguageSearch
     workbench.hover.reducedDelay
     workbench.settings.enableNaturalLanguageSearch workbench.settings.showAISearchToggle
-    workbench.views.mcp.installed.focus workbench.views.mcp.marketplace.focus`],
+    workbench.mcp.* workbench.views.mcp.installed.focus workbench.views.mcp.marketplace.focus`],
   ['Tours of VS Code', 'They show what is new in VS Code, nearly always Chat and agents, or start an example from its own release notes. The welcome page and its guides are there without them.', `
     onboarding.enabled onboarding.spotlight.* workbench.action.onboarding.tryFeature workbench.welcomePage.experimentalOnboarding`],
-  ['The window of agent sessions', 'They move the parts of the grid that this window shows. The other windows of VS Code leave them out of the list of commands, and a shortcut for them only tells a screen reader that nothing can move there.', `
+  ['The window of agent sessions', 'They give hints about the parts of the window that only shows sessions of agents, or move the parts of its grid. The other windows of VS Code leave them out of the list of commands, and a shortcut for them only tells a screen reader that nothing can move there.', `
+    accessibility.verbosity.automations accessibility.verbosity.connectionDiagnostics accessibility.verbosity.emptyFileEditorSearch
+    accessibility.verbosity.newSessionWelcome accessibility.verbosity.remotes accessibility.verbosity.session*
     workbench.action.moveEditorIntoNewPart* workbench.action.moveEditorToPart workbench.action.movePart*`],
   ['Always so in this app', 'They ask for something that this app does anyway: a program that you debug gets a new terminal, no part of a window looks like frosted glass, nothing on the welcome page moves by itself, the system looks for ligatures in the font, and on Wayland the keys come from the compositor.', `
     debug.terminal.clearBeforeReusing keyboard.waylandKeymap terminal.integrated.fontLigatures.fallbackLigatures
@@ -84,17 +88,17 @@ export const reasons = [
   ['Extensions fill the menu of this button (`scm/inputBox`) with a proposal of the API, and mostly for Git. The view for Git has no menus of extensions yet.', 'scm.showInputActionButton'],
   ['The app draws the title bar of its windows itself, and the library below it then hides the tabs of macOS.', 'window.nativeTabs workbench.action.mergeAllWindowTabs workbench.action.moveWindowTabToNewWindow workbench.action.newWindowTab workbench.action.showNextWindowTab workbench.action.showPreviousWindowTab workbench.action.toggleWindowTabsBar'],
   ['Search reads a closed notebook as a text file, and has no results for its cells.', 'search.experimental.closedNotebookRichContentResults'],
-  ['The text editor draws hints between the letters in the font and size of the text.', 'editor.inlayHints.fontFamily editor.inlayHints.fontSize'],
   ['The text editor always leaves the same small space after the longest line.', 'editor.scrollBeyondLastColumn'],
   ['The window draws all its text in one way, which the system chooses.', 'terminal.integrated.fontRendering'],
   ['How wide a character of a terminal is comes from the tables of the library that reads its output.', 'terminal.integrated.unicodeVersion'],
   ['Terminals use the console that is a part of Windows. The app brings no other one.', 'terminal.integrated.windowsUseConptyDll terminal.integrated.windowsReparentConsoleWindow'],
   ['The library that reads the output of terminals does not tell which text shall blink.', 'terminal.integrated.textBlinking'],
   ['The symbols that changed in a file come from an extension that uses an unfinished part of the API (`structuralDiff`). VS Code brings none along, and shows nothing without one.', 'scm.structuralDiff.enabled workbench.scm.action.toggleShowStructuralDiff'],
-  ['The limits for large files are fixed: colors end at 2 MB or 50,000 lines, pairs of brackets at 5 MB, and files open up to 16 MB.', 'editor.largeFileOptimizations'],
   ['VS Code always uses `accessibility.verbosity.inlineCompletions` in its place, which this app has too.', 'editor.inlineCompletionsAccessibilityVerbose'],
   ['It only adds something to the numbers that VS Code sends to Microsoft.', 'editor.inlineSuggest.experimental.emptyResponseInformation'],
   ['A sign at the edge of the text says where a suggested change outside of the screen is. There is no preview of its lines.', 'editor.inlineSuggest.edits.longDistanceHintContextLineCount editor.inlineSuggest.edits.showLongDistanceHint'],
+  ['The report of an issue takes a picture of the whole window at once. There is no tool to choose a part, so there is no help for one.', 'accessibility.verbosity.screenshotTool'],
+  ['Sharing is a command here. The title bar has no button for it that could be hidden.', 'toggle.workbench.experimental.share.enabled'],
   ['The library that draws the windows cannot put anything on the Touch Bar of a Mac.', 'keyboard.touchbar.enabled keyboard.touchbar.ignored'],
   ['On macOS the window gets a swipe as the back and forward buttons of a mouse, so it cannot tell them apart. `workbench.editor.mouseBackForwardToNavigate` decides about both.', 'workbench.editor.swipeToNavigate'],
 ].map(([why, names]) => ({ why, names: names.split(' ') }));

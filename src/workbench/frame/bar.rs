@@ -113,21 +113,38 @@ fn next(id: &str, now: Visibility, full_screen: bool) -> Option<&'static str> {
     })
 }
 
-/// The switches in the menu of the title bar, with their settings.
-pub(in crate::workbench) const PARTS: [(&str, &str); 3] = [
-    ("toggle.window.commandCenter", "window.commandCenter"),
+/// The switches in the menu of the title bar, with their settings and names.
+const PARTS: [(&str, &str, &str); 5] = [
+    (
+        "toggle.window.commandCenter",
+        "window.commandCenter",
+        "Command Center",
+    ),
     (
         "toggle.workbench.navigationControl.enabled",
         "workbench.navigationControl.enabled",
+        "Navigation Controls",
     ),
     (
         "toggle.workbench.layoutControl.enabled",
         "workbench.layoutControl.enabled",
+        "Layout Controls",
+    ),
+    (
+        BELL,
+        "workbench.notifications.showInTitleBar",
+        "Notifications",
+    ),
+    (
+        "toggle.workbench.browser.showInTitleBar",
+        "workbench.browser.showInTitleBar",
+        "Integrated Browser",
     ),
 ];
+const BELL: &str = "toggle.workbench.notifications.showInTitleBar";
 
 fn part(id: &str) -> Option<&'static str> {
-    let part = PARTS.iter().find(|(command, _)| *command == id)?;
+    let part = PARTS.iter().find(|(command, ..)| *command == id)?;
     Some(part.1)
 }
 
@@ -211,15 +228,14 @@ impl Workbench {
     /// What a right click on the title bar offers. Windows shows the menu of
     /// the window instead while the title bar belongs to the app.
     pub(in crate::workbench) fn title_bar_menu(&self, w: &mut Window, cx: &mut Context<Self>) {
-        let names = ["Command Center", "Navigation Controls", "Layout Controls"];
-        let mut menu =
-            PARTS
-                .iter()
-                .zip(names)
-                .fold(NativeMenu::new(), |menu, ((id, key), name)| {
-                    let on = self.settings.get(key, "") != false;
-                    menu.menu_with_check(name, on, Box::new(Cmd(id)))
-                });
+        // Notifications have a button up there only next to them.
+        let position = self.settings.get("workbench.notifications.position", "");
+        let parts = PARTS.iter();
+        let parts = parts.filter(|(id, ..)| *id != BELL || position == "top-right");
+        let mut menu = parts.fold(NativeMenu::new(), |menu, (id, key, name)| {
+            let on = self.settings.get(key, "") == true;
+            menu.menu_with_check(*name, on, Box::new(Cmd(id)))
+        });
         if self.frame.native || screen::full(w) {
             menu = menu.separator();
         }

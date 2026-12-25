@@ -352,6 +352,8 @@ export const probes = [
     'Verified folders, files and functions of test coverage, their order, one test, line and text colors, the toolbar, Explorer and closing coverage.'],
   ['debug', 'TEST_COMMANDS', 'smoke/test_commands.rs',
     'Verified tests that extensions run by ID, show in a file, peek and select in the tree, and the list of profiles.'],
+  ['debug', 'TEST_MARKS', 'smoke/test_marks.rs',
+    'Verified tests beside line numbers: states, clicks, menus, edits, a breakpoint, settings, a second editor and a comparison.'],
   ['debug', 'TEST_RESULTS', 'smoke/test_results.rs',
     'Verified test output, messages, comparisons, call stacks, older runs, the peek, its settings and the filter for tests.'],
   // settings

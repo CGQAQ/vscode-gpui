@@ -98,6 +98,7 @@ pub(super) mod tab_strip;
 mod tab_style;
 mod terminal_drag;
 mod terminal_title;
+pub(super) mod test_marks;
 mod test_results;
 mod testing;
 mod text_area;
@@ -2857,6 +2858,7 @@ impl Workbench {
             .on_action(cx.listener(Self::run_editor_title))
             .on_action(cx.listener(Self::run_group_command))
             .on_action(cx.listener(Self::run_line_command))
+            .on_action(cx.listener(Self::run_marked))
             .on_action(cx.listener(Self::run_place_command))
             .on_action(cx.listener(Self::run_bar_command))
             .on_action(cx.listener(Self::run_notebook_toolbar))

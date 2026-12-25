@@ -518,7 +518,7 @@ Hide that second bar with **Hide Custom Title Bar**, and bring it back with **Sh
 
 In a menu of the app, the arrow keys, Home and End move the selection, Enter runs it, and a letter goes to the next item that starts with it. Escape or a click beside the menu closes it. A menu of the app stays inside of the window and scrolls if it is too long. Dialogs for opening and saving files are always those of the system.
 
-Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabled` to remove those buttons from the title bar. With a native title bar, or in full screen, a right click on the bar of the app does it too.
+Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabled` to remove those buttons from the title bar. With a native title bar, or in full screen, a right click on the bar of the app does it too. Its menu also has the button for browser tabs, and the bell while messages appear at the top right.
 
 ## Not available yet
 

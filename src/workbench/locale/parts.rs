@@ -106,6 +106,25 @@ impl NativeMenu {
         self
     }
 
+    /// The same for a menu with such a name.
+    pub fn names(mut self, label: impl Into<SharedString>, menu: NativeMenu) -> Self {
+        let named = self.0.len();
+        self = self.submenu("", menu);
+        if let Some(OwnedMenuItem::Submenu(menu)) = self.0.get_mut(named) {
+            menu.name = label.into();
+        }
+        self
+    }
+
+    /// Another menu below this one.
+    pub fn then(mut self, more: NativeMenu) -> Self {
+        if !more.is_empty() {
+            self = self.separator();
+            self.0.extend(more.0);
+        }
+        self
+    }
+
     /// What every text offers, like `input::default_context_menu`.
     pub fn text(mut self, text: InputContextMenuCapabilities) -> Self {
         let enabled = !text.is_disabled();

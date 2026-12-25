@@ -13,9 +13,27 @@ test('tells commands from buttons, views, editors and settings', t => {
   };
   put('workbench/contrib/files/browser/names.ts', `
 export const VIEW_ID = 'workbench.explorer.sampleView';
-export const enum SampleId {
+export enum SampleId {
   Show = 'workbench.action.sample.show',
   Never = 'workbench.action.sample.never',
+}
+export const enum InlinedId {
+  Hide = 'workbench.action.sample.hide',
+  Limit = 'files.sampleInlined',
+}
+export const enum SortKey {
+  Found = 'foundTime',
+}
+abstract class Sort extends Action2 {
+  constructor(private sortKey: SortKey, title: string) {
+    super({
+      id: \`workbench.action.sample.sort.\${sortKey}\`,
+      title,
+    });
+  }
+}
+class SortByTime extends Sort {
+  constructor() { super(SortKey.Found, localize('sort', "Sort by Time")); }
 }
 class Base extends Action2 { }
 class Shown extends Base {
@@ -27,6 +45,7 @@ class Retry extends Action {
 }
 registerAction2(Shown);
 CommandsRegistry.registerCommand(SampleId.Show, () => { });
+CommandsRegistry.registerCommand(InlinedId.Hide, () => { });
 const input = { id: 'workbench.editors.sampleInput' };
 registerViews([{
   id: VIEW_ID,
@@ -41,6 +60,9 @@ configurationRegistry.registerConfiguration({
     [sample]: {
       type: 'number',
     },
+    [InlinedId.Limit]: {
+      type: 'boolean',
+    },
     'files.sampleGroup': {
       // How it works.
       markdownDescription: 'Text',
@@ -53,8 +75,9 @@ configurationRegistry.registerConfiguration({
 `);
   const { commands, settings, others } = declared(root, /chat/);
   assert.deepEqual([...commands.keys()].sort(),
-    ['workbench.action.sample.base', 'workbench.action.sample.show', 'workbench.explorer.sampleView.focus']);
-  assert.deepEqual([...settings.keys()].sort(), ['files.sampleGroup', 'files.sampleLimit']);
+    ['workbench.action.sample.base', 'workbench.action.sample.hide', 'workbench.action.sample.show',
+      'workbench.action.sample.sort.foundTime', 'workbench.explorer.sampleView.focus']);
+  assert.deepEqual([...settings.keys()].sort(), ['files.sampleGroup', 'files.sampleInlined', 'files.sampleLimit']);
   assert.deepEqual(Object.fromEntries([...others].map(([id, { kind }]) => [id, kind])), {
     'workbench.action.sample.never': 'unread', 'workbench.files.action.sampleRetry': 'button',
     'workbench.editors.sampleInput': 'editor', 'workbench.explorer.sampleView': 'view',

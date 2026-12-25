@@ -37,6 +37,7 @@ pub(super) use select::COPY;
 pub(super) mod sides;
 mod sticky;
 mod strips;
+mod tests_beside;
 mod toolbar;
 pub(super) mod viewer;
 pub(super) use advanced::{Hunk, Mark, Spot};
@@ -521,6 +522,9 @@ impl DiffEditor {
         let sticky =
             (place.as_ref()).and_then(|place| self.sticky_numbers(place.workbench, style, cx));
         let controls = right.map(|_| hiding::layer(state, &rows, style, &family, cx));
+        let tests = (right.zip(place.as_ref())).and_then(|(right, place)| {
+            tests_beside::layer(place.workbench, state, &rows, right, style, cx)
+        });
         let (count, lines) = (rows.len(), rows.end());
         let moved = moves::layer(state, &model, &rows, style, true);
         let widths = style.text_widths(state.width.get());
@@ -595,6 +599,7 @@ impl DiffEditor {
             .children(text)
             .children(sticky)
             .children(controls)
+            .children(tests)
             .children(moved)
             .children(overlay)
             .children(place.as_ref().and_then(|place| {

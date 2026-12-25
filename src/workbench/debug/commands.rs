@@ -478,7 +478,7 @@ impl Workbench {
 
     /// The menu beside a line that can't have breakpoints.
     fn plain_line_menu(&mut self, line: usize, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let has = self.has_line_menu();
+        let has = self.has_line_menu() || !self.tests_menu_here(line).is_empty();
         if has {
             self.show_line_menu(NativeMenu::new(), line, w, cx);
         }
@@ -486,7 +486,7 @@ impl Workbench {
     }
 
     /// A click in the column for icons. False leaves it to the editor.
-    pub(super) fn gutter_point(
+    pub(in crate::workbench) fn gutter_point(
         &mut self,
         line: usize,
         event: &MouseDownEvent,

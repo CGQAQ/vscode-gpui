@@ -263,6 +263,7 @@ impl Workbench {
         }
         self.debug.places.shown.retain(|id, _| open.contains(id));
         self.debug.places.rulers.retain(|id, _| open.contains(id));
+        self.sync_test_rulers(cx);
         for (path, lines) in asks {
             self.send(
                 json!({"type":"debug","action":"locations","path":path,"lines":lines,

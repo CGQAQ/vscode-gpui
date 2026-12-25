@@ -829,10 +829,19 @@ impl Workbench {
             && (column == GutterColumn::Icons || is_number && event.button == MouseButton::Right)
             && let Some(row) = hit.row
         {
+            let tests = match event.button {
+                MouseButton::Right => None,
+                _ => self.tests_take(editor, row, cx),
+            };
             if is_number {
                 self.select_for_menu(row, cx);
             }
-            if !self.gutter_point(row + 1, event, window, cx) {
+            // They take the click themselves if they are here.
+            let done = match tests {
+                Some(here) => !here || event.button == MouseButton::Middle,
+                None => self.gutter_point(row + 1, event, window, cx),
+            };
+            if !done {
                 return;
             }
             window.prevent_default();

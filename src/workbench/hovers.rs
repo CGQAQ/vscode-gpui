@@ -837,6 +837,17 @@ impl Workbench {
                 says: texts_of(says, cx),
             });
         }
+        let tests = self.test_words(editor.entity_id(), &text, &anchor);
+        if let Some(text) = tests.filter(|_| !is_hint) {
+            let says = Hover {
+                contents: vec![text],
+                ..Default::default()
+            };
+            parts.push(Part {
+                range: anchor.clone(),
+                says: texts_of(says, cx),
+            });
+        }
         let notes = self.letter_notes(editor.entity_id(), &anchor, cx);
         for note in notes.into_iter().filter(|_| !is_hint) {
             let text = HoverText {

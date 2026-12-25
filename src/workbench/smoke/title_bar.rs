@@ -203,6 +203,7 @@ pub(super) async fn exercise(
         "Command Center",
         "Navigation Controls",
         "Layout Controls",
+        "Integrated Browser",
         "-",
         "Hide Custom Title Bar",
     ];

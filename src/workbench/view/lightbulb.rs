@@ -9,11 +9,12 @@ const PREFERRED: char = '\u{eb13}';
 const WIDTH: f32 = 16.;
 
 impl Workbench {
-    /// Whether a breakpoint, the program or an extension has a picture beside
-    /// this row.
+    /// Whether a breakpoint, the program, a test or an extension has a picture
+    /// beside this row.
     fn has_picture(&self, editor: &Entity<EditorState>, path: &Path, row: usize, cx: &App) -> bool {
         let drawn = self.decorations.drawn(editor.entity_id(), cx);
         self.debug.marked_rows(path).contains(&row)
+            || self.test_rows(editor.entity_id()).contains(&row)
             || drawn.is_some_and(|drawn| drawn.needs_lane(editor.read(cx).text(), &[row]))
     }
 

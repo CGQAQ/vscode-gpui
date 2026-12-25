@@ -218,6 +218,7 @@ mod tabs;
 mod tasks;
 mod terminals;
 mod test_filter;
+mod test_marks;
 mod test_results;
 mod test_tree;
 pub(crate) mod tests_here;
@@ -6818,6 +6819,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Layout Controls",
         "",
     ),
+    (
+        "toggle.workbench.notifications.showInTitleBar",
+        "Notifications",
+        "",
+    ),
+    (
+        "toggle.workbench.browser.showInTitleBar",
+        "Integrated Browser",
+        "",
+    ),
     (frame::ZOOM_IN, "View: Zoom In", "cmd-="),
     (frame::ZOOM_OUT, "View: Zoom Out", "cmd--"),
     (frame::ZOOM_RESET, "View: Reset Zoom", ""),
@@ -7316,6 +7327,7 @@ pub struct Workbench {
     results: test_results::Results,
     test_filter: test_filter::Filter,
     test_tree: test_tree::Tree,
+    test_marks: test_marks::Marks,
     status: Vec<StatusItem>,
     language_status: view::language_status::LanguageStatus,
     output: VecDeque<String>,
@@ -7626,6 +7638,7 @@ impl Workbench {
             results: test_results::Results::new(cx),
             test_filter: test_filter::Filter::new(window, cx),
             test_tree: test_tree::Tree::new(cx),
+            test_marks: Default::default(),
             status: Default::default(),
             language_status: view::language_status::LanguageStatus::load(),
             output: Default::default(),

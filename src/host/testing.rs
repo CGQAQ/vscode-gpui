@@ -12,6 +12,37 @@ pub struct Snapshot {
     pub historical: Option<HistoricalRun>,
 }
 
+/// The tests of an open file that start on one line.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Mark {
+    pub line: usize,
+    pub column: usize,
+    pub tests: Vec<Marked>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Marked {
+    pub id: String,
+    pub label: String,
+    /// The label, or more if another test of the line has the same one.
+    pub name: String,
+    /// Its place in the menu of the line.
+    pub rank: usize,
+    /// Whether it has tests of its own.
+    pub group: bool,
+    pub run: bool,
+    pub debug: bool,
+    pub coverage: bool,
+    /// Whether there is a choice of profiles.
+    pub other: bool,
+    /// The number of its menu in `testing/item/gutter`.
+    pub menu: Option<usize>,
+    pub state: State,
+    pub retired: bool,
+    /// Whether its last run left a message.
+    pub says: bool,
+}
+
 /// What a run wrote and found since the last message about it.
 #[derive(Debug, Default, Deserialize)]
 pub struct RunPatch {

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.646.0
+
+Tests are beside the line numbers of their file. The button of a line shows how its tests ended, runs them with a click and debugs them with Alt+click. A right click opens a menu: run, debug, run with coverage or another profile, look at the error of a failed test, and find the test in **Testing**. For a line with several tests, the menu can run all of them or one of them, and extensions can add entries.
+
+The buttons are also in the second editor of a file and beside the changed file in a comparison. They move with the text and make room if the line has a breakpoint.
+
+A failed test has a mark beside the scroll bar, and the text at the start of a test says how it ended, with a link to its message. `testing.gutterEnabled` turns the buttons off, and `testing.defaultGutterClickAction` chooses what a click does.
+
+The menu of the title bar can hide the bell and the button of the browser.
+
 ## 0.645.0
 
 `diffEditor.diffAlgorithm: "legacy"` finds the same changes as VS Code's older comparison, also inside of lines, and follows the time limit and the setting for whitespace at the ends of lines.

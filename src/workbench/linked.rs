@@ -244,6 +244,7 @@ impl Workbench {
         let view = self.linked_view(source, w, cx);
         self.tabs.push(Tab::Linked(Box::new(view)));
         self.sync_diagnostics(cx);
+        self.sync_test_rulers(cx);
         ix
     }
 

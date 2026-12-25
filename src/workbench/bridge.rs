@@ -470,6 +470,7 @@ impl Workbench {
         self.end_edits();
         self.tasks.disconnected();
         self.drop_extension_terminals(window, cx);
+        self.test_marks.forget();
         self.debug.reset();
         self.debug.languages = None;
         self.repl.reset(window, cx);
@@ -771,6 +772,7 @@ impl Workbench {
                 }
             }
             Event::Testing { snapshot } => self.testing = snapshot,
+            Event::TestMarks { file, version, marks } => self.mark_tests(file, version, marks, cx),
             Event::TestResults { runs, removed } => self.update_results(runs, removed, window, cx),
             Event::TestCoverage { files, tests } => self.coverage_files(files, tests, cx),
             Event::TestCoverageFilter { in_editor } => self.pick_coverage_test(in_editor, window, cx),

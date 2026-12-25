@@ -103,6 +103,7 @@ test('extensions read the settings of the results, and values of the project cha
   mkdirSync(join(p.root, '.vscode'));
   writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
     'testing.automaticallyOpenPeekView': 'failureAnywhere', 'testing.resultsView.layout': 'treeLeft',
+    'testing.defaultGutterClickAction': 'contextMenu',
   }));
   writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
     name: 'reader', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
@@ -113,11 +114,12 @@ test('extensions read the settings of the results, and values of the project cha
     exports.activate = () => {
       const settings = workspace.getConfiguration('testing');
       const names = ['automaticallyOpenTestResults', 'automaticallyOpenPeekView',
-        'automaticallyOpenPeekViewDuringAutoRun', 'resultsView.layout'];
+        'automaticallyOpenPeekViewDuringAutoRun', 'resultsView.layout', 'gutterEnabled', 'defaultGutterClickAction'];
       return window.showInformationMessage(JSON.stringify(names.map(name => [settings.inspect(name).defaultValue, settings.get(name)])));
     };`);
   const h = await launch(t, p, p.dir);
   assert.deepEqual(await h.message(), [
-    ['openOnTestStart', 'openOnTestStart'], ['never', 'failureAnywhere'], [false, false], ['treeRight', 'treeLeft']]);
+    ['openOnTestStart', 'openOnTestStart'], ['never', 'failureAnywhere'], [false, false], ['treeRight', 'treeLeft'],
+    [true, true], ['run', 'contextMenu']]);
   await h.stop();
 });

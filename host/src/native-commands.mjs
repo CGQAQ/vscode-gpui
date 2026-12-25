@@ -208,6 +208,7 @@ export const nativeCommands = new Set([
   'showCustomTitleBar', 'hideCustomTitleBar', 'hideCustomTitleBarInFullScreen', 'toggle.toggleCustomTitleBar',
   'toggle.window.customTitleBarVisibility', 'toggle.window.customTitleBarVisibility.windowed',
   'toggle.window.commandCenter', 'toggle.workbench.navigationControl.enabled', 'toggle.workbench.layoutControl.enabled',
+  'toggle.workbench.notifications.showInTitleBar', 'toggle.workbench.browser.showInTitleBar',
   'workbench.action.toggleFullScreen', 'workbench.action.toggleMenuBar', 'workbench.action.zoomIn',
   'workbench.action.toggleWindowAlwaysOnTop', 'workbench.action.enableWindowAlwaysOnTop',
   'workbench.action.disableWindowAlwaysOnTop', 'workbench.action.revealUserDataFolder',

@@ -28,9 +28,9 @@ impl Workbench {
                         .map(|drawn| decoration_layer::under(editor, letters.clone(), drawn)),
                 )
                 .child(text)
-                .children(
-                    drawn.map(|drawn| decoration_layer::over(editor, letters, lines, icons, drawn)),
-                )
+                .children(drawn.map(|drawn| {
+                    decoration_layer::over(editor, letters, lines, icons, vec![], drawn)
+                }))
         });
         col()
             .id("output-body")

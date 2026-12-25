@@ -1,0 +1,20 @@
+{
+  "name": "test-marks-fixture",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./index.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "commands": [
+      { "command": "marks.path", "title": "Show Path of Test" },
+      { "command": "marks.move", "title": "Move Tests" },
+      { "command": "marks.retire", "title": "Retire Tests" }
+    ],
+    "menus": {
+      "testing/item/gutter": [
+        { "command": "marks.path", "when": "controllerId == marks && testId == adds", "group": "extension" }
+      ]
+    }
+  }
+}

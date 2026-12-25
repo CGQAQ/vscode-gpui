@@ -44,7 +44,7 @@ function constants(sources) {
   const put = (key, value, path) => { if (!all.has(key)) all.set(key, []); all.get(key).push([value, path]); };
   for (const [path, text] of sources) {
     for (const [, key, value] of text.matchAll(/(?:const|let)\s+(\w+)(?::\s*\w+)?\s*=\s*['"`]([\w./-]+)['"`]/g)) put(key, value, path);
-    for (const match of text.matchAll(/(?:class|enum|const|namespace)\s+(\w+)[^{;=]*(?:=\s*(?:Object\.freeze\()?)?\{/g)) {
+    for (const match of text.matchAll(/(?:class|(?:const\s+)?enum|const|namespace)\s+(\w+)[^{;=]*(?:=\s*(?:Object\.freeze\()?)?\{/g)) {
       const inner = body(text, match.index + match[0].length);
       for (const [, key, value] of inner.matchAll(/(?:^|[\s,])(\w+)(?::\s*\w+)?\s*[=:]\s*['"`]([\w./-]+)['"`]/g)) put(match[1] + '.' + key, value, path);
     }
@@ -73,6 +73,21 @@ function classes(sources) {
       base = (found?.find(entry => entry[1] === path) ?? found?.[0])?.[0];
     }
   };
+}
+
+/** Classes that put the first thing they are made with into the name of their
+ * command. */
+function patterns(sources) {
+  const all = new Map(), exported = new Map();
+  for (const [path, text] of sources) {
+    const start = /class\s+(\w+)[^{]*\{\s*constructor\(\s*(?:(?:private|protected|public|readonly)\s+)*(\w+)[^{]*\{\s*super\(\{\s*id:\s*`([\w.]*)\$\{(\w+)\}([\w.]*)`/g;
+    for (const [, own, first, before, used, after] of text.matchAll(start)) {
+      if (first !== used) continue;
+      all.set(path + ' ' + own, [before, after]);
+      if (text.includes('export class ' + own + ' ')) exported.set(own, [before, after]);
+    }
+  }
+  return (base, path) => all.get(path + ' ' + base) ?? exported.get(base);
 }
 
 /** Names that one constant has, which nothing reads. */
@@ -121,7 +136,7 @@ export function areaOf(path) {
 export function declared(upstream, scope) {
   const sources = [...files(upstream, /\.ts$/)]
     .map(path => [relative(upstream, path).replaceAll('\\', '/'), readFileSync(path, 'utf8')]);
-  const value = constants(sources), command = classes(sources);
+  const value = constants(sources), command = classes(sources), pattern = patterns(sources);
   const commands = new Map(), settings = new Map(), looks = new Map(), buttons = new Map(), views = new Map();
   for (const [path, text] of sources) {
     if (scope.test(path)) continue;
@@ -141,7 +156,9 @@ export function declared(upstream, scope) {
       const before = text.slice(0, match.index);
       const base = before.slice(before.lastIndexOf('class ')).match(/^class\b[^{]*?\bextends\s+(\w+)/)?.[1];
       const kind = base && command(base, path);
-      if (kind !== undefined) add(kind ? commands : buttons, match[1], match[2]);
+      const around = base && pattern(base, path);
+      if (around) add(commands, around.join(match[1] ?? value(match[2], path) ?? ''));
+      else if (kind !== undefined) add(kind ? commands : buttons, match[1], match[2]);
     }
     for (const match of text.matchAll(new RegExp(`new\\s+(\\w+)(?:<[^(]*>)?\\(\\{\\s*id:\\s*${name}\\s*,`, 'g'))) {
       if (command(match[1], path)) add(commands, match[2], match[3]);

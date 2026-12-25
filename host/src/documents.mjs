@@ -1242,7 +1242,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       workspaceSymbols.cancel();
       hierarchies.dismiss();
     },
-    opens, placeTexts, owns: uri => !!ownKey(uri), has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
+    opens, placeTexts, owns: uri => !!ownKey(uri), has: path => docs.has(path), openTexts: () => texts.values().map(doc => doc.path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => isFile(active) ? docs.get(active)?.path : undefined,
     events: {
       document, diffDocument: diffDocuments.stage, moreEditors: more.accept, selection: acceptSelection, visibleRanges: acceptVisibleRanges,

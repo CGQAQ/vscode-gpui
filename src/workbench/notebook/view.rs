@@ -582,7 +582,14 @@ impl Notebook {
                     area.child(lines::over(&cell.editor, look, letters.clone()))
                 })
                 .children(drawn.map(|drawn| {
-                    decoration_layer::over(&cell.editor, letters.clone(), look, icons, drawn)
+                    decoration_layer::over(
+                        &cell.editor,
+                        letters.clone(),
+                        look,
+                        icons,
+                        vec![],
+                        drawn,
+                    )
                 }))
                 .child(decorations::hints::clicks(target, cx.weak_entity()))
                 .child(typing::layer(&cell.editor, cx.weak_entity()))

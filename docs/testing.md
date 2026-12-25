@@ -40,6 +40,16 @@ Click a test in the tree, or go to it with the arrow keys:
 
 The menu, also with a right click, can run and debug a test, run it with coverage, turn continuous runs on or off, and go to its source.
 
+## Tests beside the line numbers
+
+A file with tests has a button beside the line of each test. It shows how the test ended last: passed, failed, skipped, waiting or running. A test that has not run yet has a triangle, and a paler button means that the result is out of date. A line with several tests has one button for all of them.
+
+Click the button to run the test. Hold **Alt** and click to debug it. Right-click it to run it with coverage, choose another profile, see its error or find it in Testing. For a line with several tests, the menu can run all of them, and it has a menu for each one.
+
+The buttons move with their lines while you type. They share their space with breakpoints: if a line has both, the button of the test goes to the left of it. To set a breakpoint on a line with a test, press **F9** or use the menu of the right click. Comparisons have the buttons too, beside the numbers of the changed file.
+
+Move the mouse over the start of a test to read its state and to open its last message.
+
 ## Read the results
 
 A run opens **Test Results** in the panel. One side shows the output with its colours. The other side lists the tests, and those that failed come first.
@@ -125,6 +135,8 @@ Other extensions can work with the tests, for example to offer a button that run
 | `testing.automaticallyOpenPeekView` | Show a message in the code as soon as a test fails: `failureInVisibleDocument` only in files you see, `failureAnywhere` in any file. The default is `never` |
 | `testing.automaticallyOpenPeekViewDuringAutoRun` | Do this during a continuous run too |
 | `testing.resultsView.layout` | Put the list on the right with `treeRight` or on the left with `treeLeft` |
+| `testing.gutterEnabled` | Show tests beside the line numbers. On by default |
+| `testing.defaultGutterClickAction` | What a click on such a test does: `run`, which is the default, `debug`, `runWithCoverage` or `contextMenu`. With **Alt**, a click debugs the test, or runs it if the setting is `debug` |
 | `testing.showCoverageInExplorer` | Show coverage in Explorer. On by default |
 | `testing.displayedCoveragePercent` | What the percentage counts: `totalCoverage` for statements, functions and branches together, `statement` for statements only, or `minimum` for the lowest of the three |
 | `testing.coverageBarThresholds` | From how many percent on a bar is `red`, `yellow` or `green`. The defaults are 0, 60 and 90 |

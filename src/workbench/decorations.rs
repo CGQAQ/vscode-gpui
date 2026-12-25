@@ -748,10 +748,12 @@ impl Workbench {
     }
 
     /// How much is left free beside an editor, and where the pictures of
-    /// extensions go. A line with a breakpoint has no more room for one.
+    /// extensions and of tests go. A line with a breakpoint has no more room
+    /// for one.
     pub(super) fn decoration_lane(
         &self,
-        drawn: &Drawn,
+        drawn: Option<&Drawn>,
+        tests: &[usize],
         text: &Rope,
         path: Option<&Path>,
         language: &str,
@@ -760,7 +762,9 @@ impl Workbench {
             return Icons::Hidden;
         }
         let marked = path.map(|path| self.debug.marked_rows(path));
-        match drawn.needs_lane(text, &marked.unwrap_or_default()) {
+        let marked = marked.unwrap_or_default();
+        let has_test = marked.iter().any(|row| tests.contains(row));
+        match has_test || drawn.is_some_and(|drawn| drawn.needs_lane(text, &marked)) {
             true => Icons::Beside,
             false => Icons::Column,
         }

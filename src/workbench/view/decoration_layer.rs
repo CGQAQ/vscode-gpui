@@ -335,6 +335,7 @@ pub(in crate::workbench) fn over(
     letters: Letters,
     lines: Lines,
     icons: Icons,
+    tests: Vec<usize>,
     drawn: Drawn,
 ) -> impl IntoElement + use<> {
     let state = state.clone();
@@ -368,8 +369,10 @@ pub(in crate::workbench) fn over(
                 }
                 Icons::Beside => Some(area.left()),
             };
+            // A test in the same line goes before them.
             let icons = badges(&drawn.kinds, editor.text(), visible)
                 .into_iter()
+                .filter(|(row, _)| !tests.contains(row))
                 .filter_map(|(row, badge)| {
                     let top = editor.row_bounds(row)?.top();
                     let place = Bounds::new(point(column?, top), size(wide, layout.height));

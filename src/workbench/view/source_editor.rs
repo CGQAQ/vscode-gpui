@@ -106,9 +106,18 @@ impl Workbench {
         let has_controls = self.control_letters.is_shown(target);
         let review = self.comment_gutter(state, cx);
         let drawn = self.decorations.drawn(target, cx);
-        let icons = drawn.as_ref().map_or(decorations::Icons::Hidden, |drawn| {
-            self.decoration_lane(drawn, state.read(cx).text(), path, language)
-        });
+        // A comparison draws them beside its own numbers.
+        let tests = match fit {
+            Some(_) => vec![],
+            None => self.test_rows(target),
+        };
+        let icons = match drawn.is_some() || !tests.is_empty() {
+            true => {
+                let text = state.read(cx).text();
+                self.decoration_lane(drawn.as_ref(), &tests, text, path, language)
+            }
+            false => decorations::Icons::Hidden,
+        };
         let mut beside = px(0.);
         if review.is_some() {
             beside += px(comment_gutter::WIDTH);
@@ -163,8 +172,12 @@ impl Workbench {
         };
         let below =
             (drawn.clone()).map(|drawn| decoration_layer::under(state, letters.clone(), drawn));
-        let above =
-            drawn.map(|drawn| decoration_layer::over(state, letters.clone(), lines, icons, drawn));
+        let above = drawn.map(|drawn| {
+            decoration_layer::over(state, letters.clone(), lines, icons, tests, drawn)
+        });
+        let marks = (fit.is_none())
+            .then(|| self.test_marks_layer(state, &letters, lines, icons, cx))
+            .flatten();
         let content = pointer::keys(&self.pointer, state, div());
         let content = self
             .keys_of(state, cx)
@@ -254,6 +267,7 @@ impl Workbench {
             )
             .children(self.change_marks(state, cx))
             .children(review)
+            .children(marks)
             .children(self.lightbulb_layer(state, cx))
             .children(self.choices_layer(state, cx))
             .children(self.comment_layer(state, cx))

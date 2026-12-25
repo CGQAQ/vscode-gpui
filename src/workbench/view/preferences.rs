@@ -3426,6 +3426,18 @@ const SETTINGS: &[Setting] = &[
         values: &["treeRight", "treeLeft"],
     },
     Setting {
+        key: "testing.gutterEnabled",
+        title: "Testing · Gutter Enabled",
+        help: "Show tests beside the line numbers of their file.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "testing.defaultGutterClickAction",
+        title: "Testing · Default Gutter Click Action",
+        help: "What a click on a test beside the line numbers does: run it, debug it, run it with coverage or open its menu.",
+        values: &["run", "debug", "runWithCoverage", "contextMenu"],
+    },
+    Setting {
         key: "testing.showCoverageInExplorer",
         title: "Testing · Show Coverage in Explorer",
         help: "Show how much of each file and folder the tests ran in Explorer.",

@@ -2081,6 +2081,12 @@ pub enum Event {
     Testing {
         snapshot: testing::Snapshot,
     },
+    TestMarks {
+        file: PathBuf,
+        /// The text in which an extension has looked for its tests.
+        version: Option<u64>,
+        marks: Vec<testing::Mark>,
+    },
     TestResults {
         runs: Vec<testing::RunPatch>,
         removed: Vec<String>,

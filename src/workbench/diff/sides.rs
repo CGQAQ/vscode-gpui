@@ -234,7 +234,10 @@ impl DiffEditor {
         let marks = Side::BOTH.map(|side| app.side_marks(self, side, cx));
         let drawn = marks.iter().filter_map(|marks| marks.drawn.as_ref());
         let mut kinds = drawn.flat_map(|drawn| drawn.kinds.iter());
-        (self.state.icons).set(kinds.any(|kind| kind.look.gutter.is_some()));
+        let right = self.right.as_ref().map(|right| right.editor.entity_id());
+        let has_tests = right.is_some_and(|editor| app.tests_beside(editor).is_some());
+        let has_pictures = kinds.any(|kind| kind.look.gutter.is_some());
+        self.state.icons.set(has_tests || has_pictures);
         Paint {
             state: self.state.clone(),
             marks,

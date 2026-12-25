@@ -1,5 +1,5 @@
-//! The menu beside a line: breakpoints, and below them what extensions add for
-//! that line.
+//! The menu beside a line: its tests and breakpoints, and below them what
+//! extensions add for that line.
 use super::*;
 use gpui_kit::component::input::RopeExt;
 
@@ -34,6 +34,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let menu = self.tests_menu_here(line).then(menu);
         let position = w.mouse_position();
         let tab = self.has_line_menu();
         let Some(tab) = tab.then(|| self.tab_context(self.active, cx)).flatten() else {
