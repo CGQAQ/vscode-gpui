@@ -47,8 +47,6 @@ pub(super) struct Grids {
     front: usize,
     /// A window is being drawn, so nothing may change.
     looking: bool,
-    /// The one that is drawn has not the focus.
-    aside: bool,
 }
 
 /// What `look_back` returns to.
@@ -56,7 +54,7 @@ pub(super) struct Grids {
 pub(in crate::workbench) struct Sight {
     focused: usize,
     changed: bool,
-    before: [bool; 2],
+    before: bool,
 }
 
 impl Sight {
@@ -86,7 +84,6 @@ impl Default for Grids {
             all: vec![Grid::new(MAIN)],
             front: 0,
             looking: false,
-            aside: false,
         }
     }
 }
@@ -283,30 +280,21 @@ impl Groups {
             false => self.chosen_in(window),
         };
         self.face_group(group);
-        let aside = self.grids.aside || group != self.focused;
         Sight {
             changed: group != self.focused,
             focused: replace(&mut self.focused, group),
-            before: [
-                replace(&mut self.grids.looking, true),
-                replace(&mut self.grids.aside, aside),
-            ],
+            before: replace(&mut self.grids.looking, true),
         }
     }
 
     pub(in crate::workbench) fn look_back(&mut self, sight: Sight) {
-        [self.grids.looking, self.grids.aside] = sight.before;
+        self.grids.looking = sight.before;
         self.return_to(sight.focused);
     }
 
     /// Whether a window is being drawn.
     pub(in crate::workbench) fn looking(&self) -> bool {
         self.grids.looking
-    }
-
-    /// Whether the window that is drawn is another one than that with the focus.
-    pub(in crate::workbench) fn aside(&self) -> bool {
-        self.grids.aside
     }
 
     /// Everything that moves tabs, groups or the focus starts with this.

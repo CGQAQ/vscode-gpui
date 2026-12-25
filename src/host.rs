@@ -2447,6 +2447,8 @@ pub enum Event {
         text: String,
     },
     LanguageStatus {
+        /// The window with the focus, if there is no number.
+        window: Option<u64>,
         revision: u64,
         items: Vec<LanguageStatusItem>,
     },

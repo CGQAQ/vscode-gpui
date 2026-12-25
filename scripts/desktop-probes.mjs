@@ -459,7 +459,7 @@ export const probes = [
   ['languages', 'JSON', 'smoke.rs',
     'Verified bundled JSON schema completion, formatting and symbol navigation without installed extensions.', 'stderr'],
   ['languages', 'LANGUAGE_STATUS', 'smoke.rs',
-    'Verified language status indicator, Escape, pinning, command payload and disposal.'],
+    'Verified language status indicator, Escape, pinning, command payload, disposal and an own status for each window.'],
   ['languages', 'MARKDOWN', 'smoke.rs',
     'Verified Markdown activation, heading completion and outline navigation in an unsaved document.'],
   ['languages', 'MARKDOWN_EDITING', 'smoke/markdown_editing.rs',

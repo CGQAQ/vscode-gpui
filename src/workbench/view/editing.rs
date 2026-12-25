@@ -55,6 +55,7 @@ impl Workbench {
         self.sync_group_titles(cx);
         self.follow_scrolling(cx);
         self.sync_detection(cx);
+        self.sync_language_windows();
         self.sync_over_editors(leads, w, cx);
     }
 

@@ -6073,10 +6073,10 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_LANGUAGE_STATUS_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.language-status-test"));
         view.read_with(cx, |app, _| app.execute("languageState.start"));
-        wait_for!(|app: &Workbench, _: &App| app.language_status.items.len() == 2);
+        wait_for!(|app: &Workbench, _: &App| app.language_told().items.len() == 2);
         draw(cx, "");
         let open = |cx: &mut gpui::AsyncApp| {
-            let p = view.read_with(cx, |app, _| app.language_status.indicator.unwrap());
+            let p = view.read_with(cx, |app, _| app.language_told().indicator.unwrap());
             click(cx, p.x.into(), p.y.into());
             draw(cx, "");
             view.read_with(cx, |app, _| assert!(app.language_status.anchor.is_some()));
@@ -6093,7 +6093,7 @@ async fn exercise(
             assert!(
                 app.language_status
                     .pinned
-                    .contains(&app.language_status.items[0].id)
+                    .contains(&app.language_told().items[0].id)
             )
         });
         draw(cx, "language-status-pinned");
@@ -6104,10 +6104,77 @@ async fn exercise(
             .iter()
             .any(|line| line.contains(r#"["rebuild",true]"#)));
         view.read_with(cx, |app, _| assert!(app.language_status.anchor.is_none()));
+
+        // Every window tells about its own editor.
+        let command = |cx: &mut gpui::AsyncApp, id: &'static str| {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+                .unwrap();
+            draw(cx, "");
+        };
+        let counts = |cx: &mut gpui::AsyncApp| -> Vec<usize> {
+            view.update(cx, |app, _| {
+                let windows: Vec<_> = app.groups.windows().collect();
+                let count = |app: &mut Workbench| app.language_told().items.len();
+                let counts = windows.into_iter().map(|id| app.seen_from(id, count));
+                counts.collect()
+            })
+        };
+        command(cx, "new");
+        wait_for!(|app: &Workbench, _: &App| app.language_told().items.len() == 1);
+        command(cx, "previous");
+        wait_for!(|app: &Workbench, _: &App| app.language_told().items.len() == 2);
+        command(cx, auxiliary::MOVE);
+        wait_for!(|app: &Workbench, _: &App| app
+            .auxiliary_windows()
+            .first()
+            .is_some_and(|other| other.window.is_some()));
+        let other = view.read_with(cx, |app, _| app.auxiliary_windows()[0].window.unwrap());
+        for _ in 0..200 {
+            editor_windows_probe::picture(cx, other, "");
+            draw(cx, "");
+            if counts(cx) == [1, 2] {
+                break;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(20))
+                .await;
+        }
+        assert_eq!(counts(cx), [1, 2]);
+        draw(cx, "language-status-main");
+        editor_windows_probe::picture(cx, other, "");
+        let runs = |app: &Workbench| {
+            let line = |line: &&String| line.contains(r#"["rebuild",true]"#);
+            app.output.iter().filter(line).count()
+        };
+        let before = view.read_with(cx, |app, _| runs(app));
+        let title = frame::bar::HEIGHT;
+        let at = view.read_with(cx, |app, _| app.language_told().indicator.unwrap());
+        editor_windows_probe::press(cx, other, at.x.into(), f32::from(at.y) - title);
+        editor_windows_probe::picture(cx, other, "language-status-window");
+        let rows = view.read_with(cx, |app, _| {
+            let main = app.groups.windows().next();
+            let shown_in = app.language_status.anchor.map(|(window, _)| window);
+            assert!(shown_in.is_some() && shown_in != main, "{shown_in:?}");
+            app.language_status.first_row.clone()
+        });
+        let action = rows.last().unwrap();
+        let (x, y) = (f32::from(action.left()) + 10., f32::from(action.center().y));
+        editor_windows_probe::press(cx, other, x, y - title);
+        wait_for!(|app: &Workbench, _: &App| runs(app) > before);
+
         view.read_with(cx, |app, _| app.execute("languageState.remove"));
-        wait_for!(|app: &Workbench, _: &App| app.language_status.items.len() == 1);
+        for _ in 0..200 {
+            if counts(cx) == [1, 1] {
+                break;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(20))
+                .await;
+        }
+        assert_eq!(counts(cx), [1, 1]);
         println!(
-            "Verified language status indicator, Escape, pinning, command payload and disposal."
+            "Verified language status indicator, Escape, pinning, command payload, disposal and an own status for each window."
         );
         return;
     }

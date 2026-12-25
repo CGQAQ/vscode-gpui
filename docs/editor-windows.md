@@ -60,7 +60,3 @@ Comparisons, merges, notebooks, search editors, pictures, media, PDF files, web 
 They take along what is in them: the form that you filled in on a page, the place where you read, a song that plays, the outputs of a notebook.
 
 Text files, notebooks, pictures, media files and most custom editors of extensions can be copied. Everything else exists only once, so copying moves it. The button for the full screen in the player of a video lets it fill the window, until you use it again or press <kbd>Escape</kbd>.
-
-## Differences from VS Code
-
-- What a language extension tells in the status bar, for example that it still starts, is only in the window you use.

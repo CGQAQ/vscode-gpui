@@ -49,7 +49,7 @@ pub(super) fn launch(root: &Path) -> Launch {
 /// The command and the details of an entry in the status bar.
 fn status<'a>(app: &'a Workbench, wanted: &str) -> Option<(&'a host::LanguageStatusItem, u64)> {
     let has = |part: &StatusPart| matches!(part, StatusPart::Text { text } if text == wanted);
-    let state = &app.language_status;
+    let state = app.language_told();
     let mut items = state.items.iter();
     let item = items.find(|item| item.parts.iter().any(has))?;
     Some((item, state.revision))
@@ -89,12 +89,12 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| told(app, "Incorrect type"));
     wait_for!(|app: &Workbench, _: &App| status(app, "Schema validated").is_some());
     draw(cx, "");
-    let at = view.read_with(cx, |app, _| app.language_status.indicator.unwrap());
+    let at = view.read_with(cx, |app, _| app.language_told().indicator.unwrap());
     click(cx, at.x.into(), at.y.into());
     draw(cx, "json-schemas-status");
     key(cx, "escape");
     // The server can say it once more, and then its old command is gone.
-    let revision = |app: &Workbench| app.language_status.revision;
+    let revision = |app: &Workbench| app.language_told().revision;
     let mut last = None;
     while last != Some(view.read_with(cx, |app, _| revision(app))) {
         last = Some(view.read_with(cx, |app, _| revision(app)));

@@ -40,6 +40,22 @@ test('language status follows selectors, identity, editor and mode changes', asy
   h.send(document);
   const fourth = await next();
   assert.equal(fourth.items.length, 2);
+  // Another window tells about its own editor. This one goes on as before.
+  h.send({ type: 'languageStatusWindows', front: 1, others: [{ window: 2, path: resolve(p.root, 'notes.txt'), language: 'plaintext' }] });
+  const both = [await next(), await next()], [own, other] = both;
+  assert.deepEqual(both.map(status => [status.window, status.items.length]), [[1, 2], [2, 2]]);
+  click(other);
+  assert.deepEqual(await h.message(), ['rebuild', false]);
+  // The focus goes there, and what is shown stays valid.
+  h.send({ type: 'languageStatusWindows', front: 2, others: [{ window: 1, path: p.path, language: 'javascript' }] });
+  h.send({ ...document, path: resolve(p.root, 'notes.txt'), languageId: 'plaintext' });
+  click(other);
+  assert.deepEqual(await h.message(), ['rebuild', false]);
+  click(own);
+  assert.deepEqual(await h.message(), ['rebuild', false]);
+  click(fourth);
+  // It is alone again.
+  h.send({ type: 'languageStatusWindows', front: 2, others: [] });
   h.command('languageState.remove');
   assert.equal((await next()).items.length, 1);
   click(fourth);

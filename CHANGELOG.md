@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.734.0
+
+Each window shows what language extensions say about its own editor, such as a language server that still starts. The entries, their commands and the pinned ones work in every window, whether you use it or not.
+
 ## 0.733.0
 
 New browser tabs can open in a window of their own. Set `workbench.browser.newTabPlacement` to `window`. The first page makes the window, and the next ones join it. The window is locked, so files stay in the window where you work.

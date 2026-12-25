@@ -541,7 +541,7 @@ impl Workbench {
         self.trees.clear();
         self.tree_messages.clear();
         self.status.clear();
-        self.language_status.replace(0, vec![]);
+        self.language_status.clear();
         self.channels.host_stopped();
         self.frame.variables.clear();
         self.reset_multi_diffs();
@@ -1204,7 +1204,14 @@ impl Workbench {
             Event::Message { request_id, level, text, source, .. } => {
                 self.extension_message(request_id, &level, text, source.map(Into::into), cx)
             }
-            Event::LanguageStatus { revision, items } => self.language_status.replace(revision, items),
+            Event::LanguageStatus {
+                window,
+                revision,
+                items,
+            } => {
+                let window = window.unwrap_or(self.groups.front_window());
+                self.language_status.replace(window, revision, items);
+            }
             Event::Status(entry) => self.update_status(*entry),
             Event::Tip { request, text } => self.show_tip(request, text, cx),
             Event::Diagnostics { items } => {

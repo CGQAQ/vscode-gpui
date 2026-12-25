@@ -1167,6 +1167,7 @@ const events = {
     if (event.focused === false) docs.focusLost();
   },
   languageStatusAction: languageStatus.click,
+  languageStatusWindows: languageStatus.follow,
   accountAction(event) { dispatch(accounts.act(event)); },
   gitThere: gitThere.pass,
   gitUpdated(event) { dispatch(gitApi.updated(event)); },

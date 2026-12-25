@@ -100,7 +100,7 @@ pub(super) async fn exercise(
 
     // The project is known as soon as its server has read it.
     wait_for!(|app: &Workbench, _: &App| {
-        let items = app.language_status.items.iter();
+        let items = app.language_told().items.iter();
         items
             .flat_map(|item| &item.parts)
             .any(|part| matches!(part, StatusPart::Text { text } if text == "tsconfig.json"))

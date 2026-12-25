@@ -34,18 +34,27 @@ fn set_pin(dir: &Path, id: &str, pinned: bool) -> anyhow::Result<Pins> {
     Ok(pins)
 }
 
+/// What is said about the active editor of a window.
 #[derive(Default)]
-pub(in crate::workbench) struct LanguageStatus {
+pub(in crate::workbench) struct Told {
     pub(in crate::workbench) revision: u64,
     pub(in crate::workbench) items: Vec<LanguageStatusItem>,
     glyphs: BTreeMap<char, Vec<u8>>,
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) indicator: Option<gpui::Point<Pixels>>,
+}
+
+#[derive(Default)]
+pub(in crate::workbench) struct LanguageStatus {
+    windows: BTreeMap<u64, Told>,
+    /// What the host knows about the windows.
+    known: Option<Value>,
     pub(in crate::workbench) pinned: Pins,
-    pub(in crate::workbench) anchor: Option<Pixels>,
+    /// The window with the list, and the place of the list there.
+    pub(in crate::workbench) anchor: Option<(u64, Pixels)>,
     timer: Option<Task<()>>,
     #[cfg(feature = "smoke")]
     pub(in crate::workbench) first_row: Vec<gpui::Bounds<Pixels>>,
-    #[cfg(feature = "smoke")]
-    pub(in crate::workbench) indicator: Option<gpui::Point<Pixels>>,
 }
 
 impl LanguageStatus {
@@ -58,13 +67,26 @@ impl LanguageStatus {
         }
     }
 
-    pub(in crate::workbench) fn replace(&mut self, revision: u64, items: Vec<LanguageStatusItem>) {
-        if items.is_empty() {
+    pub(in crate::workbench) fn replace(
+        &mut self,
+        window: u64,
+        revision: u64,
+        items: Vec<LanguageStatusItem>,
+    ) {
+        if items.is_empty() && self.anchor.is_some_and(|(shown_in, _)| shown_in == window) {
             self.dismiss();
         }
-        self.glyphs = status::glyphs(items.iter().flat_map(|s| s.parts.iter().chain(&s.short)));
-        self.revision = revision;
-        self.items = items;
+        let told = self.windows.entry(window).or_default();
+        told.glyphs = status::glyphs(items.iter().flat_map(|s| s.parts.iter().chain(&s.short)));
+        told.revision = revision;
+        told.items = items;
+    }
+
+    /// There is no host any more.
+    pub(in crate::workbench) fn clear(&mut self) {
+        self.dismiss();
+        self.windows.clear();
+        self.known = None;
     }
 
     pub(in crate::workbench) fn dismiss(&mut self) {
@@ -82,9 +104,56 @@ pub(in crate::workbench) fn turning(picture: gpui::Svg) -> gpui::Svg {
 }
 
 impl Workbench {
-    fn language_hover(&mut self, over: bool, window: &Window, cx: &mut Context<Self>) {
+    /// What is said about the editor of the window that has the focus or is
+    /// being drawn.
+    pub(in crate::workbench) fn language_told(&self) -> &Told {
+        static NOTHING: LazyLock<Told> = LazyLock::new(Told::default);
+        let window = self.groups.front_window();
+        self.language_status
+            .windows
+            .get(&window)
+            .unwrap_or(&NOTHING)
+    }
+
+    /// The host follows the editor with the focus by itself. Tell it what the
+    /// other windows show.
+    pub(super) fn sync_language_windows(&mut self) {
+        let front = self.groups.front_window();
+        let windows: Vec<_> = self.groups.windows().collect();
+        if self.host.is_none() || windows.len() == 1 && self.language_status.known.is_none() {
+            return;
+        }
+        let others = windows.iter().filter(|&&window| window != front);
+        let others: Vec<_> = others
+            .map(|&window| {
+                self.seen_from(window, |app| {
+                    let doc = app.text_of(app.active);
+                    json!({
+                        "window": window, "path": doc.and_then(Document::key),
+                        "language": doc.map(Document::language),
+                    })
+                })
+            })
+            .collect();
+        let told = json!({"type":"languageStatusWindows", "front":front, "others":others});
+        let state = &mut self.language_status;
+        if state.known.as_ref() != Some(&told) {
+            state.windows.retain(|window, _| windows.contains(window));
+            state.known = Some(told.clone());
+            self.send(told);
+        }
+    }
+
+    fn language_hover(
+        &mut self,
+        shown_in: u64,
+        over: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         self.language_status.timer = None;
-        if self.language_status.anchor.is_some() == over {
+        let anchor = self.language_status.anchor;
+        if anchor.is_some_and(|(window, _)| window == shown_in) == over {
             return;
         }
         let x = window.mouse_position().x;
@@ -93,7 +162,7 @@ impl Workbench {
                 .timer(Duration::from_millis(if over { 280 } else { 220 }))
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.language_status.anchor = over.then_some(x);
+                this.language_status.anchor = over.then_some((shown_in, x));
                 cx.notify();
             });
         }));
@@ -116,9 +185,9 @@ impl Workbench {
         items: &Items,
         cx: &mut Context<Self>,
     ) {
-        let state = &self.language_status;
-        // They are about the active editor of all windows.
-        let Some(first) = state.items.first().filter(|_| !self.groups.aside()) else {
+        let window = self.groups.front_window();
+        let (state, told) = (&self.language_status, self.language_told());
+        let Some(first) = told.items.first() else {
             return;
         };
         static SYMBOLS: LazyLock<[Vec<u8>; 3]> = LazyLock::new(|| {
@@ -134,15 +203,17 @@ impl Workbench {
             &SYMBOLS[index],
         );
         let tint = self.status_palette(cx).status_text;
-        let busy = state
+        let busy = told
             .items
             .iter()
             .any(|item| item.busy && !state.pinned.contains(&item.id));
         let button = row();
         #[cfg(feature = "smoke")]
         let button = button.on_children_prepainted(cx.processor(
-            |this, bounds: Vec<gpui::Bounds<Pixels>>, _, _| {
-                this.language_status.indicator = bounds.first().map(|b| b.center());
+            move |this, bounds: Vec<gpui::Bounds<Pixels>>, _, _| {
+                if let Some(told) = this.language_status.windows.get_mut(&window) {
+                    told.indicator = bounds.first().map(|b| b.center());
+                }
             },
         ));
         let button = button
@@ -151,23 +222,26 @@ impl Workbench {
             .gap(px(3.))
             .child(icon(symbol, 16., tint))
             .when(busy, |s| s.child(self.status_spinner(tint)));
-        let press = run(|app, w, cx| {
+        let press = run(move |app, w, cx| {
             // A key opens it at the end of the bar, where the item is.
             let mouse = w.mouse_position();
             let size = w.viewport_size();
             let clicked = mouse.y >= size.height - px(app.status_height());
             app.language_status.timer = None;
-            app.language_status.anchor = Some(if clicked { mouse.x } else { size.width });
+            let x = if clicked { mouse.x } else { size.width };
+            app.language_status.anchor = Some((window, x));
             cx.notify();
         });
         let button = items
             .add_at(100.15, "language-status", button, press, cx)
             .says("Language Status")
-            .on_hover(cx.listener(|this, over: &bool, w, cx| this.language_hover(*over, w, cx)));
+            .on_hover(cx.listener(move |this, over: &bool, w, cx| {
+                this.language_hover(window, *over, w, cx)
+            }));
         right.push((100.15, button.into_any_element()));
 
-        let revision = state.revision;
-        for item in &state.items {
+        let revision = told.revision;
+        for item in &told.items {
             if !state.pinned.contains(&item.id) {
                 continue;
             }
@@ -203,7 +277,7 @@ impl Workbench {
                 .tooltip_show_delay(tip_delay::delay());
             right.push((
                 100.05,
-                self.status_label(label, parts, &state.glyphs, tint)
+                self.status_label(label, parts, &told.glyphs, tint)
                     .into_any_element(),
             ));
         }
@@ -215,13 +289,13 @@ impl Workbench {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let x = (self.language_status.anchor)
-            .filter(|_| self.groups.front_window() == shown_in && !self.groups.aside())?;
-        Some(self.language_status_list(x, window, cx))
+        let (_, x) = (self.language_status.anchor).filter(|(window, _)| *window == shown_in)?;
+        Some(self.language_status_list(shown_in, x, window, cx))
     }
 
     fn language_status_list(
         &self,
+        shown_in: u64,
         x: Pixels,
         window: &Window,
         cx: &mut Context<Self>,
@@ -249,13 +323,15 @@ impl Workbench {
             .border_color(rgb(colors.input_border))
             .text_color(rgb(colors.text))
             .text_size(px(13.))
-            .on_hover(cx.listener(|this, over: &bool, w, cx| this.language_hover(*over, w, cx)))
+            .on_hover(cx.listener(move |this, over: &bool, w, cx| {
+                this.language_hover(shown_in, *over, w, cx)
+            }))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.language_status.dismiss();
                 cx.notify();
             }))
             .children(
-                self.language_status
+                self.language_told()
                     .items
                     .iter()
                     .enumerate()
@@ -270,8 +346,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = theme::palette(cx);
-        let state = &self.language_status;
-        let revision = state.revision;
+        let (state, told) = (&self.language_status, self.language_told());
+        let revision = told.revision;
         let pinned = state.pinned.contains(&item.id);
         let (name, glyph, tint) = match item.severity {
             3 => (
@@ -294,7 +370,7 @@ impl Workbench {
                 .font_weight(FontWeight::SEMIBOLD)
                 .when(item.parts.is_empty(), |s| s.child(item.name.clone())),
             &item.parts,
-            &state.glyphs,
+            &told.glyphs,
             colors.text,
         );
         static PIN: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb2b}').unwrap());

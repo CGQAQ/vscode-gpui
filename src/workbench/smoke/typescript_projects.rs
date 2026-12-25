@@ -59,7 +59,7 @@ pub(super) fn launch(root: &Path) -> Launch {
 
 fn status(app: &Workbench, wanted: &str) -> bool {
     let mut parts = app
-        .language_status
+        .language_told()
         .items
         .iter()
         .flat_map(|item| &item.parts);
@@ -116,7 +116,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| status(app, "tsconfig.json") && status(app, "5.9.3"));
     wait_for!(|app: &Workbench, _: &App| wrong(app) == ["view.ts"]);
     draw(cx, "");
-    let at = view.read_with(cx, |app, _| app.language_status.indicator.unwrap());
+    let at = view.read_with(cx, |app, _| app.language_told().indicator.unwrap());
     click(cx, at.x.into(), at.y.into());
     draw(cx, "typescript-status");
     key(cx, "escape");
