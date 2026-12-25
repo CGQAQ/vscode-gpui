@@ -343,7 +343,7 @@ pub(in crate::workbench) async fn exercise(
     types(cx, 1, &read_me).await;
     assert_eq!(editors(cx), "1* notes.txt | 3");
     outside(cx, place, false);
-    assert_eq!(editors(cx), "1 read me.txt notes.txt* | 3");
+    assert_eq!(editors(cx), "1 read me.txt* notes.txt | 3");
 
     run(cx, "workbench.action.closeAllEditors");
     run(cx, "workbench.action.terminal.killAll");

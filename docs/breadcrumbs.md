@@ -9,6 +9,8 @@ Click a part to open a list below it. Click it again, or press Escape, to close 
 - Folders and files list what is beside them. Click a folder in the list to open it in place. Click a file to open it. In a workspace with several folders, the first part lists them.
 - Symbols list all symbols of the file. While you move through the list with the keyboard, the editor shows the selected symbol. Escape brings back the lines you were at. Click a symbol or press Enter to go to it.
 
+Drag a part to use it somewhere else: the file or a symbol to another editor or between tabs, or a folder to a terminal, which gets its path.
+
 ## Use the keyboard
 
 On macOS, use Cmd where this table says Ctrl, unless it says something else.

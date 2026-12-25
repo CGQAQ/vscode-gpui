@@ -62,6 +62,20 @@ test('only new and changed rows are asked for', async t => {
   await h.stop();
 });
 
+test('a row opens for a drag that waits above it, and nothing gets selected', async t => {
+  const { h, until, act, run } = await open(t);
+  act('pine', 'unfold');
+  await until(rows => rows.length === 9);
+  assert.deepEqual(await run('seen'), ['open pine']);
+  // An open row stays open, and one without others below it is left alone.
+  act('pine', 'unfold');
+  act('note', 'unfold');
+  act('note', 'open');
+  await h.next('tree');
+  assert.deepEqual(await run('seen'), ['select note']);
+  await h.stop();
+});
+
 test('an error of a provider is a message, and the view is empty', async t => {
   const { h, until, run } = await open(t);
   h.command('grove.fail');

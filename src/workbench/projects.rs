@@ -1,6 +1,7 @@
 //! Project files and window-level folder changes.
 mod changes;
 pub(super) mod commands;
+mod dropped;
 pub(super) mod from_editor;
 pub(super) mod untitled;
 use super::*;

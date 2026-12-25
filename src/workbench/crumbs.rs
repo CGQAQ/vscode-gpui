@@ -215,6 +215,10 @@ impl Pane {
         self.options
     }
 
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn shown(&self) -> bool {
         self.options.is_some_and(|options| options.enabled)
     }

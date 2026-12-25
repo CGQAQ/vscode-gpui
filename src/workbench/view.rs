@@ -21,21 +21,26 @@ mod debug;
 pub(super) mod decoration_layer;
 pub(super) mod dialog;
 mod distant_view;
+mod drag_scroll;
+mod dragged_rows;
 pub(super) mod drop_area;
 mod editing;
 mod editor_buttons;
 mod empty_hint_layer;
 mod empty_view;
+mod explorer_roots;
 mod explorer_row;
 mod extension;
 pub(super) mod far_tabs;
-mod file_drop;
+pub(super) mod file_drop;
 mod file_marks;
 mod find_row;
 pub(super) mod find_widget;
 mod fold_tips;
+mod free_space;
 mod gallery;
 pub(super) mod grips;
+pub(super) mod group_drag;
 mod guests;
 pub(super) mod guide_layer;
 mod halves_view;
@@ -85,6 +90,7 @@ pub(super) mod release_notes;
 mod repl;
 mod replace_review;
 mod report;
+pub(super) mod rest;
 mod restricted_view;
 mod result_marks;
 pub(super) mod rich_tip;
@@ -109,6 +115,7 @@ mod tab_notes;
 mod tab_shape;
 pub(super) mod tab_strip;
 mod tab_style;
+mod tab_targets;
 mod terminal_drag;
 mod terminal_title;
 mod test_buttons;
@@ -1497,11 +1504,9 @@ impl Workbench {
         let shown = (self.groups.selected(group)).filter(|ix| !self.passing(*ix));
         let Some(tab) = shown.and_then(|ix| self.tabs.get(ix)) else {
             if !self.groups.split() && self.groups.front_window() == groups::MAIN {
-                return self.takes_terminal_tabs(
-                    area.child(self.welcome(false, width, cx)),
-                    group,
-                    cx,
-                );
+                return (area.relative())
+                    .child(self.welcome(false, width, cx))
+                    .children(self.drop_area(group, cx));
             }
             // A sparse extension placement reserves real, empty editor
             // groups. Give each one its own drop target and controls.
@@ -1519,18 +1524,19 @@ impl Workbench {
                     )
                     .bg(theme::line(cx, "editorGroup.emptyBackground"))
                     .when(self.groups.focused() == group, |s| s.lined(edge))
-                    .map(|s| self.takes_terminal_tabs(s, group, cx))
-                    .on_drop(cx.listener(move |app, drag: &tab_drag::TabDrag, w, cx| {
-                        app.drop_tab(drag, group, 0, w, cx);
-                    }))
+                    .relative()
                     .when(tabs != "none", |s| {
                         s.child(
                             self.tool_row(format!("editor-{group}"), "Editor", cx, |cx| {
+                                let space = div().id(("empty-space", group)).flex_1().h_full();
                                 let bar = row()
                                     .h(px(self.tab_style().height))
                                     .bg(theme::line(cx, "editorGroupHeader.tabsBackground"))
                                     .px(px(5.))
-                                    .child(spacer())
+                                    .map(|s| {
+                                        let space = self.new_on_space(space, group, cx);
+                                        s.child(self.drag_group(space, group, cx))
+                                    })
                                     .when(self.groups.maximized(), |s| {
                                         s.child(self.restore_group_button(cx))
                                     });
@@ -1558,7 +1564,9 @@ impl Workbench {
                                     .children(self.window_tools(group, cx))
                             }),
                         )
-                    }),
+                    })
+                    .child(self.empty_space(group, cx))
+                    .children(self.drop_area(group, cx)),
             );
         };
         if tabs != "none" {
@@ -1893,6 +1901,34 @@ impl Workbench {
             .id("welcome")
             .size_full()
             .when(shown.page, |s| s.bg(back));
+        let content = col()
+            .w_full()
+            .max_w(px(if shown.page { 660. } else { 330. }))
+            .pb(px(68.))
+            .when(shown.page, |s| {
+                s.child(
+                    roles::title("Code GPUI")
+                        .text_size(px(36.))
+                        .line_height(px(49.))
+                        .font_weight(FontWeight::LIGHT),
+                )
+                .child(
+                    div()
+                        .id("start-project")
+                        .named(Role::Paragraph, self.workspace.project.name())
+                        .text_size(px(22.))
+                        .line_height(px(32.))
+                        .text_color(rgb(colors.dim))
+                        .mb(px(36.))
+                        .child(self.workspace.project.name()),
+                )
+            })
+            .child(columns)
+            .when(shown.page, |s| s.child(self.startup_box(cx)));
+        let (page, content) = match tab {
+            true => (page, content),
+            false => self.around_start(page, content, cx),
+        };
         page.overflow_y_scroll().child(
             col()
                 .w_full()
@@ -1902,32 +1938,7 @@ impl Workbench {
                 .justify_center()
                 .px(px(24.))
                 .when(tab, |s| s.pt(px(24.)))
-                .child(
-                    col()
-                        .w_full()
-                        .max_w(px(if shown.page { 660. } else { 330. }))
-                        .pb(px(68.))
-                        .when(shown.page, |s| {
-                            s.child(
-                                roles::title("Code GPUI")
-                                    .text_size(px(36.))
-                                    .line_height(px(49.))
-                                    .font_weight(FontWeight::LIGHT),
-                            )
-                            .child(
-                                div()
-                                    .id("start-project")
-                                    .named(Role::Paragraph, self.workspace.project.name())
-                                    .text_size(px(22.))
-                                    .line_height(px(32.))
-                                    .text_color(rgb(colors.dim))
-                                    .mb(px(36.))
-                                    .child(self.workspace.project.name()),
-                            )
-                        })
-                        .child(columns)
-                        .when(shown.page, |s| s.child(self.startup_box(cx))),
-                ),
+                .child(content),
         )
     }
 
@@ -2184,6 +2195,7 @@ impl Workbench {
         col()
             .flex_1()
             .min_h_0()
+            .map(|s| self.takes_folders(s, cx))
             .children(self.empty_view(view, &own, cx))
     }
 
@@ -2681,6 +2693,7 @@ impl Workbench {
                 context
             })
             .map(|s| self.watch_dragged_tab(s, cx))
+            .map(|s| self.watch_dragged_others(s, cx))
             .text_size(px(13.))
             .text_color(rgb(theme::palette(cx).text))
             .line_height(px(19.))

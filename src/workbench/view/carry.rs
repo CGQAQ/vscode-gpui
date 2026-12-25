@@ -10,18 +10,36 @@ pub(super) struct Carry {
     subject: Subject,
 }
 
-/// The name below the pointer, where it doesn't cover what it points at.
-struct Ghost {
-    name: gpui::Entity<Preview>,
+/// What is dragged, below the pointer, where it doesn't cover what that points
+/// at.
+pub(super) struct Ghost {
+    name: gpui::AnyView,
     offset: gpui::Point<gpui::Pixels>,
+    window: gpui::WindowId,
+}
+
+impl Ghost {
+    pub fn new(
+        name: impl Into<gpui::AnyView>,
+        offset: gpui::Point<gpui::Pixels>,
+        w: &Window,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            offset,
+            window: w.window_handle().window_id(),
+        }
+    }
 }
 
 impl Render for Ghost {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // Other windows don't know where the pointer is.
+        let here = w.window_handle().window_id() == self.window;
         div()
             .pl(self.offset.x + px(10.))
             .pt(self.offset.y + px(10.))
-            .child(self.name.clone())
+            .children(here.then(|| self.name.clone()))
     }
 }
 
@@ -33,7 +51,7 @@ pub(super) fn source(
 ) -> Stateful<Div> {
     let app = cx.weak_entity();
     let owner = cx.entity_id();
-    item.on_drag(Carry { owner, subject }, move |carry, offset, _, cx| {
+    item.on_drag(Carry { owner, subject }, move |carry, offset, w, cx| {
         let subject = Some(carry.subject.clone());
         let _ = app.update(cx, |app, cx| {
             app.view_locations.panes.carried = subject;
@@ -50,10 +68,7 @@ pub(super) fn source(
                 });
             })
             .detach();
-            Ghost {
-                name: cx.new(|_| Preview(title.clone())),
-                offset,
-            }
+            Ghost::new(cx.new(|_| Preview(title.clone())), offset, w)
         })
     })
 }
@@ -147,17 +162,11 @@ impl Workbench {
         side: Side,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let hover = id.to_owned();
         let item = item
             .relative()
             .children(self.item_targets(id, side, cx))
             .children(self.noted(format!("bar-{id}")))
-            .on_drag_move(
-                cx.listener(move |app, event: &gpui::DragMoveEvent<Carry>, w, cx| {
-                    let inside = event.bounds.contains(&event.event.position);
-                    app.hover_container(&hover, inside, w, cx);
-                }),
-            );
+            .map(|s| self.container_rests(s, id, cx));
         self.carried_title(item, id, cx)
     }
 

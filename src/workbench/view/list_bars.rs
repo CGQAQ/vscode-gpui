@@ -62,6 +62,7 @@ pub(in crate::workbench) struct Bars<H: ScrollbarHandle + Clone> {
 impl<H: ScrollbarHandle + Clone> RenderOnce for Bars<H> {
     fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self { handle, by_page } = self;
+        drag_scroll::pull(&handle, false, w, cx);
         let over = handle.viewport_bounds().contains(&w.mouse_position());
         let bar = Scrollbar::new(&handle).id("list-bars").mode(match over {
             true => ScrollbarMode::Always,

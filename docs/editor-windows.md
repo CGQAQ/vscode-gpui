@@ -11,7 +11,7 @@ Right-click a tab and choose one of these:
 
 Or drag a tab out of the window. A new window opens where you drop it, and a window that is there already takes the tab: into its tab bar, into a group, or at an edge as a group of its own. Hold Ctrl, or Option on macOS, to leave a copy behind.
 
-Right-click the empty part of the tab bar, or use **Move Editor Group into New Window** and **Copy Editor Group into New Window**, to do the same with all tabs of a group.
+Drag the empty end of the tab bar to do the same with all tabs of a group. You can also right-click it, or use **Move Editor Group into New Window** and **Copy Editor Group into New Window**.
 
 **New Empty Editor Window** opens a window with an empty group.
 

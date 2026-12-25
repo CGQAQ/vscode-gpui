@@ -236,6 +236,13 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     const item = tree.items.get(handle);
     const row = tree.rows.find(row => row.handle === handle);
     if (!item || !row) return;
+    if (action === 'unfold') {
+      // Something is dragged and waits above the row. That selects nothing.
+      if (!row.branch || row.expanded) return;
+      tree.expanded.set(handle, true);
+      await api.$setExpanded(id, handle, true);
+      return rebuild(tree);
+    }
     if (action === 'check' && item.checkbox) {
       item.checkbox.isChecked = !item.checkbox.isChecked;
       const changed = tree.all.follow([item]);

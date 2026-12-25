@@ -147,7 +147,7 @@ Copies start right away and get a free name, such as `notes copy.txt`. Set `expl
 
 Pasting cut files moves them. You review the names only if one is taken. Moving files by dragging asks first unless you choose **Move and Don’t Ask Again** or set `explorer.confirmDragAndDrop` to `false`. Turn dragging off with `explorer.enableDragAndDrop`.
 
-You can paste files copied in another program, or drop them on a folder. Drop a folder on a workspace root to copy it or add it to the workspace. Existing files are replaced only after a review. A single dropped file opens unless `explorer.autoOpenDroppedFile` is `false`. `explorer.confirmPasteNative` controls the question before a paste.
+You can paste files copied in another program, or drop them on a folder. A closed folder opens if you wait above it, and the list [scrolls near its ends](lists.md#drag-rows). Drop a folder on a workspace root to copy it or add it to the workspace. Existing files are replaced only after a review. A single dropped file opens unless `explorer.autoOpenDroppedFile` is `false`. `explorer.confirmPasteNative` controls the question before a paste.
 
 ## Changes by other programs
 

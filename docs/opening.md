@@ -6,6 +6,12 @@ Images open in an [image preview](images.md), sound and videos in a [player](sou
 
 **File > New File…** lists what you can create: a text file, and the kinds that extensions add. Type a name such as `notes.md` to create a file with that name. A dialog then asks for the folder.
 
+Or double-click where there are no editors: beside the texts of the start page, in an empty group, or behind the last tab. A middle click in an empty group closes it.
+
+## Drop files and folders
+
+Drop files from another program on an editor to open them there. Drop a folder or a `.code-workspace` file to open that instead. Several folders become one workspace. An Explorer without a folder takes them as well.
+
 ## Where dialogs start
 
 Dialogs for files start in the folder of the last file that you used, then in the workspace. When nothing is open, they start in the folder of `files.dialog.defaultPath`, or in your home folder. This setting works only in user settings.

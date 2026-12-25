@@ -54,6 +54,12 @@ Every key above belongs to a command whose name starts with `list.`, such as `li
 
 Extensions can run these commands too. They apply to the list that has the keyboard.
 
+## Drag rows
+
+Rows of Explorer, Search, Problems and Source Control stand for files. Drag one to an editor, to an edge of one or between tabs to open it there. A match or a problem is selected in its file then. On a terminal, you get the path of the file. If you chose several rows in Explorer, Search or Problems, all of them go along.
+
+A list scrolls while you hold something near its upper or lower end. To look into a closed folder in Explorer, or into a closed row of an extension's tree that takes what you drag, wait above it for half a second. Icons of views open in the same way, after a little longer.
+
 ## Find a name in a tree
 
 Press **F3** or **Ctrl+Alt+F** (⌥⌘F on macOS) in a tree and type a part of a name. The keyboard goes to the first match, and the letters that match are colored. The field looks through the rows that the tree has, and Explorer also through [folders that are closed](explorer.md#search-for-a-name).

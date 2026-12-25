@@ -113,7 +113,7 @@ impl Workbench {
                 }
             },
         };
-        let line = bar.close(line, cx);
+        let line = self.drag_change(bar.close(line, cx), &key, cx);
         Some(
             line.on_click(cx.listener(move |app, event, w, cx| {
                 if !app.takes_pinned(List::Changes, ix, event, w, cx) {

@@ -252,6 +252,7 @@ impl Workbench {
             // click on it.
             .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
             .on_click(cx.listener(move |app, _, w, cx| app.click_crumb(group, ix, w, cx)))
+            .map(|s| self.drag_crumb(s, pane, part, cx))
             .when_some(list, |s, list| s.child(self.crumb_list(list, cx)))
     }
 

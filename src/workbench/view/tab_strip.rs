@@ -100,6 +100,7 @@ impl Workbench {
                 .on_drop(cx.listener(move |app, drag: &TerminalDrag, w, cx| {
                     app.terminals_on_group(drag, group, None, Some(end), w, cx);
                 }))
+                .map(|s| self.takes_at(s, group, end, cx))
                 .on_scroll(cx.listener(move |app, event, w, cx| {
                     app.wheel_tabs(group, event, w, cx);
                 }))
@@ -173,8 +174,10 @@ impl Workbench {
                                 if event.click_count() == 2 {
                                     app.new_in_group(group, w, cx);
                                 }
-                            })),
+                            }))
+                            .map(|s| self.tabs_end(s, group, cx)),
                     )
+                    .child(drag_scroll::Pull(self.groups.scroll(group).clone()))
                     .when(!style.wrap, |s| {
                         s.children(bars.bar(Row::Tabs, group, self.groups.scroll(group), cx))
                     })
@@ -517,7 +520,12 @@ impl Workbench {
                 }),
             )
             .on_click(cx.listener(move |app, event, w, cx| app.click_tab(ix, event, w, cx)))
-            .map(|s| self.draggable_tab(s, ix, group, slot, cx))
+            .map(|s| match single {
+                // The only title stands for its group.
+                true => self.drag_group(s, group, cx),
+                false => self.draggable_tab(s, ix, group, slot, cx),
+            })
+            .when(!single, |s| self.tab_takes(s, ix, group, slot, cx))
     }
 
     /// Close or unpin a tab. Without the button, an unsaved file still shows

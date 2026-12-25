@@ -249,20 +249,6 @@ impl Workbench {
         }
     }
 
-    /// A group without editors takes terminals of the panel anywhere.
-    pub(super) fn takes_terminal_tabs(
-        &self,
-        area: Stateful<Div>,
-        group: usize,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let back = theme::line(cx, "editorGroup.dropBackground");
-        area.drag_over::<TerminalDrag>(move |s, _, _, _| s.bg(back))
-            .on_drop(cx.listener(move |app, drag: &TerminalDrag, w, cx| {
-                app.terminals_on_group(drag, group, None, None, w, cx);
-            }))
-    }
-
     /// Shift types the path of a file in the terminal of an editor. False if
     /// the group shows something else.
     pub(super) fn path_on_editor(

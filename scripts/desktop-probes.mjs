@@ -70,6 +70,8 @@ export const probes = [
     'Verified tabs of the panel beside each other and in the side bars, Explorer in the panel, whole parts that move and return, the keys of moved views and their places in the profile.'],
   ['layout', 'DRAG_CONTAINERS', 'smoke/drag_containers.rs',
     'Verified icons, names and headers of views that go to other bars, views and an empty panel with the mouse, a container that opens under them, their order with the keys, and containers without an icon or a number.'],
+  ['layout', 'DRAGGING', 'smoke/dragging.rs',
+    'Verified whole groups, files and rows of lists that go to editors, tabs and other windows with the mouse, what opens or scrolls while a drag waits, folders in another order, and clicks beside editors.'],
   ['layout', 'VIEW_KEYS', 'smoke/view_keys.rs',
     'Verified the names of the panel and of the secondary side bar, headers, buttons and links of empty views with the keyboard.'],
   ['layout', 'HIDDEN_BUTTONS', 'smoke/hidden_buttons.rs',

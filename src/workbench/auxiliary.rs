@@ -10,6 +10,7 @@ use placement::Placement;
 mod bars;
 mod commands;
 mod dragging;
+mod drops;
 mod events;
 mod pages;
 mod routes;

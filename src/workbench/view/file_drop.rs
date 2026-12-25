@@ -3,26 +3,104 @@
 use super::*;
 use gpui_kit::component::input::InputHitArea;
 
-pub(super) struct FileDrag {
+pub(in crate::workbench) struct FileDrag {
     pub owner: gpui::EntityId,
-    paths: std::cell::OnceCell<Vec<PathBuf>>,
-    /// The symbol of the file that comes from Outline.
-    pub part: Option<Part>,
+    pub origin: Origin,
+    held: std::cell::OnceCell<Files>,
 }
 
-/// Where a symbol starts and ends.
-pub(super) type Part = (Pos, Pos);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::workbench) enum Origin {
+    /// Explorer moves its files.
+    Explorer,
+    /// Folders of the workspace change only their order.
+    Roots,
+    /// Other lists only show where a file is.
+    Elsewhere,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::workbench) struct Files {
+    pub paths: Vec<PathBuf>,
+    /// The place in the only file that gets selected.
+    pub part: Option<Part>,
+    /// They come from another program.
+    outside: bool,
+}
+
+/// Where a symbol or a match starts and ends.
+pub(in crate::workbench) type Part = (Pos, Pos);
+
+/// What a row of a list stands for.
+pub(super) type Place = (PathBuf, Option<Part>);
+
+/// Where dropped files go.
+#[derive(Clone, Copy)]
+pub(super) enum Spot {
+    /// Into a group, or into a new one at this side of it.
+    Beside(usize, Option<editor_layout::Direction>),
+    /// Between the tabs of a group.
+    Tabs(usize, usize),
+}
+
+impl Files {
+    /// Several rows can be about the same file, which opens once then.
+    fn of(places: Vec<Place>) -> Self {
+        let part = match &places[..] {
+            [(_, part)] => *part,
+            _ => None,
+        };
+        let mut paths: Vec<PathBuf> = vec![];
+        for (path, _) in places {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+        Self {
+            paths,
+            part,
+            outside: false,
+        }
+    }
+
+    /// Files from another program.
+    pub fn from_outside(paths: &[PathBuf]) -> Self {
+        Self {
+            paths: paths.to_vec(),
+            part: None,
+            outside: true,
+        }
+    }
+
+    fn title(&self) -> String {
+        match &self.paths[..] {
+            [path] => name(path),
+            paths => format!("{} items", paths.len()),
+        }
+    }
+}
 
 impl FileDrag {
+    fn new(origin: Origin, cx: &Context<Workbench>) -> Self {
+        Self {
+            owner: cx.entity_id(),
+            origin,
+            held: Default::default(),
+        }
+    }
+
+    pub fn files(&self) -> Files {
+        self.held.get().cloned().unwrap_or_default()
+    }
+
     pub fn paths(&self) -> &[PathBuf] {
-        self.paths.get().map_or(&[], Vec::as_slice)
+        self.held.get().map_or(&[], |files| &files.paths)
     }
 }
 
 struct Preview {
     label: String,
     copies: bool,
-    inserts: bool,
 }
 
 const ENABLED: &str = "editor.dropIntoEditor.enabled";
@@ -30,36 +108,56 @@ const PREFERENCES: &str = "editor.dropIntoEditor.preferences";
 
 // Resolve the selected paths once, at drag start. Rendering a scrolled tree
 // must not walk all rows or clone thousands of selected paths every frame.
-pub(super) fn source(row: Stateful<Div>, path: PathBuf, cx: &Context<Workbench>) -> Stateful<Div> {
-    let entity = cx.weak_entity();
-    let drag = FileDrag {
-        owner: cx.entity_id(),
-        paths: Default::default(),
-        part: None,
+pub(super) fn source(
+    row: Stateful<Div>,
+    path: PathBuf,
+    is_root: bool,
+    cx: &Context<Workbench>,
+) -> Stateful<Div> {
+    let origin = match is_root {
+        true => Origin::Roots,
+        false => Origin::Explorer,
     };
-    row.on_drag(drag, move |item, _, _, cx| {
-        let paths = item.paths.get_or_init(|| {
-            if let Some(view) = entity.upgrade() {
-                let app = view.read(cx);
-                if app.explorer.selection.contains(&path) {
-                    return app.explorer.selection.targets(&app.workspace, true);
-                }
-            }
-            vec![path.clone()]
+    drag(row, origin, cx, move |app| {
+        let selection = &app.explorer.selection;
+        if !selection.contains(&path) {
+            return vec![(path.clone(), None)];
+        }
+        let project = &app.workspace.project;
+        let mut paths = selection.targets(&app.workspace, true);
+        // The folders of a workspace never go with their files.
+        paths.retain(|path| project.is_root(path) == is_root);
+        paths.into_iter().map(|path| (path, None)).collect()
+    })
+}
+
+/// A row of a list that isn't about moving files. `places` has what goes with
+/// it, and is asked when the drag begins.
+pub(super) fn listed(
+    row: Stateful<Div>,
+    cx: &Context<Workbench>,
+    places: impl Fn(&Workbench) -> Vec<Place> + 'static,
+) -> Stateful<Div> {
+    drag(row, Origin::Elsewhere, cx, places)
+}
+
+fn drag(
+    row: Stateful<Div>,
+    origin: Origin,
+    cx: &Context<Workbench>,
+    places: impl Fn(&Workbench) -> Vec<Place> + 'static,
+) -> Stateful<Div> {
+    let entity = cx.weak_entity();
+    row.on_drag(FileDrag::new(origin, cx), move |item, offset, w, cx| {
+        let files = item.held.get_or_init(|| {
+            let app = entity.upgrade();
+            let places = app.map(|app| places(app.read(cx)));
+            Files::of(places.unwrap_or_default())
         });
-        let label = if paths.len() == 1 {
-            name(&paths[0])
-        } else {
-            format!("{} items", paths.len())
-        };
-        let inserts = entity
-            .upgrade()
-            .is_none_or(|view| view.read(cx).drops_into_text());
-        cx.new(|_| Preview {
-            label,
-            copies: true,
-            inserts,
-        })
+        let label = files.title();
+        let copies = origin == Origin::Explorer;
+        let name = cx.new(|_| Preview { label, copies });
+        cx.new(|_| carry::Ghost::new(name, offset, w))
     })
 }
 
@@ -71,33 +169,28 @@ pub(super) fn symbol(
     part: Part,
     cx: &Context<Workbench>,
 ) -> Stateful<Div> {
-    let entity = cx.weak_entity();
-    let drag = FileDrag {
-        owner: cx.entity_id(),
-        paths: vec![path.to_owned()].into(),
+    let drag = FileDrag::new(Origin::Elsewhere, cx);
+    let _ = drag.held.set(Files {
+        paths: vec![path.to_owned()],
         part: Some(part),
-    };
+        outside: false,
+    });
     let label = title.to_owned();
-    row.on_drag(drag, move |_, _, _, cx| {
-        let app = entity.upgrade();
-        let inserts = app.is_none_or(|app| app.read(cx).drops_into_text());
-        cx.new(|_| Preview {
-            label: label.clone(),
-            copies: false,
-            inserts,
-        })
+    row.on_drag(drag, move |_, offset, w, cx| {
+        let label = label.clone();
+        let copies = false;
+        let name = cx.new(|_| Preview { label, copies });
+        cx.new(|_| carry::Ghost::new(name, offset, w))
     })
 }
 
 impl Render for Preview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
-        let copies = self.copies.then_some(match cfg!(target_os = "macos") {
+        let hint = self.copies.then_some(match cfg!(target_os = "macos") {
             true => "Option to copy",
             false => "Ctrl to copy",
         });
-        let inserts = self.inserts.then_some("Shift to insert");
-        let hints: Vec<_> = copies.into_iter().chain(inserts).collect();
         div()
             .max_w(px(300.))
             .px(px(10.))
@@ -110,9 +203,7 @@ impl Render for Preview {
             .border_color(theme::line(cx, "editorGroup.dropIntoPromptBorder"))
             .text_size(px(12.))
             .child(div().truncate().child(self.label.clone()))
-            .when(!hints.is_empty(), |s| {
-                s.child(label(hints.join(" · ")).text_color(rgb(colors.dim)))
-            })
+            .children(hint.map(|hint| label(hint).text_color(rgb(colors.dim))))
     }
 }
 
@@ -124,17 +215,14 @@ pub(super) fn folder_target(
     let back = theme::line(cx, "list.dropBackground");
     let edge = theme::line(cx, "contrastActiveBorder");
     let mark = move |s: gpui::StyleRefinement| s.bg(back).border_1().border_color(edge);
-    let owner = cx.entity_id();
     let target = folder.clone();
-    row.drag_over::<FileDrag>(move |s, drag, _, _| match drag.part {
-        Some(_) => s,
-        None => mark(s),
+    row.drag_over::<FileDrag>(move |s, drag, _, _| match drag.origin {
+        Origin::Explorer => mark(s),
+        _ => s,
     })
     .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| mark(s))
     .on_drop(cx.listener(move |app, drag: &FileDrag, window, cx| {
-        if drag.owner == owner && drag.part.is_none() {
-            app.drop_into(drag.paths(), &folder, window, cx);
-        }
+        app.move_dropped(drag, &folder, window, cx);
     }))
     .on_drop(
         cx.listener(move |app, drag: &gpui::ExternalPaths, window, cx| {
@@ -142,6 +230,8 @@ pub(super) fn folder_target(
         }),
     )
 }
+
+const TOO_MANY: &str = "Drop up to 64 files with valid local paths.";
 
 // Only native, JSON-representable paths may cross the extension host pipe.
 pub(super) fn valid_paths(paths: &[PathBuf]) -> bool {
@@ -162,20 +252,46 @@ pub(super) fn external_move(
     if window.last_input_was_keyboard() && event.bounds.contains(&event.event.position) {
         window.defer(cx, |window, cx| {
             if cx.has_active_drag() && window.last_input_was_keyboard() {
-                window.dispatch_event(
-                    gpui::PlatformInput::MouseMove(MouseMoveEvent {
-                        position: window.mouse_position(),
-                        modifiers: window.modifiers(),
-                        pressed_button: Some(MouseButton::Left),
-                    }),
-                    cx,
-                );
+                repeat_move(window, cx);
             }
         });
     }
 }
 
+/// Tell everything again where the mouse is.
+pub(super) fn repeat_move(window: &mut Window, cx: &mut gpui::App) {
+    let moved = MouseMoveEvent {
+        position: window.mouse_position(),
+        modifiers: window.modifiers(),
+        pressed_button: Some(MouseButton::Left),
+    };
+    window.dispatch_event(gpui::PlatformInput::MouseMove(moved), cx);
+}
+
 impl Workbench {
+    /// Files of the Explorer go into a folder.
+    pub(super) fn move_dropped(
+        &mut self,
+        drag: &FileDrag,
+        folder: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if drag.owner == cx.entity_id() && drag.origin == Origin::Explorer {
+            self.drop_into(drag.paths(), folder, w, cx);
+        }
+    }
+
+    /// Whether these can't be opened.
+    pub(super) fn cannot_take(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) -> bool {
+        let refused = !valid_paths(paths);
+        // Some rows of lists have no file.
+        if refused && !paths.is_empty() {
+            self.message("warn", TOO_MANY, cx);
+        }
+        refused
+    }
+
     /// Whether Shift inserts dropped files into the text of some editor.
     pub(super) fn drops_into_text(&self) -> bool {
         self.settings.get(ENABLED, "") != false
@@ -184,16 +300,17 @@ impl Workbench {
     pub(super) fn file_drop(
         &mut self,
         target: gpui::EntityId,
-        paths: &[PathBuf],
-        part: Option<Part>,
+        files: &Files,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // The pointer may have been at an edge before Shift was down. The mark
         // of a split there would catch the next drop.
         self.drop_target = None;
-        if !valid_paths(paths) {
-            self.message("warn", "Drop up to 64 files with valid local paths.", cx);
+        let Files {
+            ref paths, part, ..
+        } = *files;
+        if self.cannot_take(paths, cx) {
             return;
         }
         // The same file can be open in several groups.
@@ -214,13 +331,8 @@ impl Workbench {
             if ix != self.active {
                 self.activate(ix, window, cx);
             }
-            self.let_in(paths.to_vec(), window, cx, move |app, paths, window, cx| {
-                for path in paths {
-                    app.open_file(&path, part.map(|part| part.0), window, cx);
-                    app.select_part(&path, part, cx);
-                }
-            });
-            return;
+            let group = self.groups.focused();
+            return self.open_files(files.clone(), Spot::Beside(group, None), window, cx);
         }
         let (Some(path), Some(editor)) =
             (doc.key().map(Path::to_owned), self.tabs[ix].text_editor())
@@ -256,6 +368,90 @@ impl Workbench {
             self.send(json!({"type":"dropFiles", "path":path, "version":version,
                 "position":position, "paths":paths, "part":part, "chooses":chooses,
                 "preferences":preferences}));
+        }
+    }
+
+    /// An Explorer without a folder takes folders and files.
+    pub(super) fn takes_folders(&self, view: Div, cx: &mut Context<Self>) -> Div {
+        let back = theme::line(cx, "list.dropBackground");
+        view.on_drag_move(external_move)
+            .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| s.bg(back))
+            .on_drop(cx.listener(|app, drag: &gpui::ExternalPaths, w, cx| {
+                let files = Files::from_outside(drag.paths());
+                if !app.cannot_take(&files.paths, cx) {
+                    let group = app.open_group();
+                    app.open_files(files, Spot::Beside(group, None), w, cx);
+                }
+            }))
+    }
+
+    /// Open what was dropped, and show the first file. Folders from another
+    /// program open as well, but not between tabs.
+    pub(super) fn open_files(
+        &mut self,
+        files: Files,
+        spot: Spot,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Files {
+            paths,
+            part,
+            outside,
+        } = files;
+        if outside && matches!(spot, Spot::Beside(..)) && self.open_dropped(&paths, w, cx) {
+            return;
+        }
+        let paths: Vec<_> = paths.into_iter().filter(|path| path.is_file()).collect();
+        if paths.is_empty() {
+            return;
+        }
+        self.let_in(paths, w, cx, move |app, paths, w, cx| {
+            let (group, behind) = match spot {
+                Spot::Beside(group, side) => (app.group_beside(group, side).0, None),
+                Spot::Tabs(group, slot) => {
+                    let tabs = app.groups.indices(group).iter().skip(slot);
+                    let behind = tabs.map(|&ix| app.tabs[ix].tab_id());
+                    (group, Some(behind.collect::<Vec<_>>()))
+                }
+            };
+            let mut opened = vec![];
+            for path in &paths {
+                let placement = host::Placement {
+                    column: Some(group as i32),
+                    preview: Some(false),
+                    ..Default::default()
+                };
+                let place = part.map(|part| part.0);
+                let ix = app.open_file_as(path, place, true, placement, w, cx);
+                app.select_part(path, part, cx);
+                let ix = ix.filter(|&ix| app.groups.group_of(ix) == Some(group));
+                opened.extend(ix.map(|ix| app.tabs[ix].tab_id()));
+            }
+            if let Some(behind) = behind {
+                app.put_before(&opened, &behind, group);
+            }
+            let first = opened.first();
+            let first = first.and_then(|id| app.tabs.iter().position(|tab| tab.tab_id() == *id));
+            if let Some(ix) = first {
+                app.activate(ix, w, cx);
+            }
+        });
+    }
+
+    /// Put tabs before the first of `behind` that isn't one of them.
+    fn put_before(&mut self, opened: &[String], behind: &[String], group: usize) {
+        let next = behind.iter().find(|id| !opened.contains(id));
+        let place = |app: &Self, id: &String| {
+            let mut tabs = app.groups.indices(group).iter();
+            tabs.position(|&ix| app.tabs[ix].tab_id() == *id)
+        };
+        for id in opened {
+            let slots = self.groups.indices(group);
+            let slot = next.and_then(|id| place(self, id)).unwrap_or(slots.len());
+            if let Some(from) = place(self, id) {
+                self.groups.insert_at(slots[from], group, slot);
+            }
         }
     }
 

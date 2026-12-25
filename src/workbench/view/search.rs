@@ -607,8 +607,9 @@ impl Workbench {
             Item::Folder { path, .. } => self.path_tip(path),
             Item::File => self.path_tip(&hit.path),
         };
+        let line = self.drag_found(line.children(aside), ix, cx);
         Some(
-            self.tip(line.children(aside), (List::Search, ix), tip, cx)
+            self.tip(line, (List::Search, ix), tip, cx)
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {

@@ -75,37 +75,70 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let end = self.groups.indices(target).len();
+        self.join_groups(source, (target, end), false, w, cx);
+    }
+
+    /// Put all editors of a group between the tabs of another one, or copies
+    /// of them. What exists only once moves in any case.
+    pub(super) fn join_groups(
+        &mut self,
+        source: usize,
+        (target, mut slot): (usize, usize),
+        copies: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if source == target || source.max(target) >= self.groups.len() {
+            return;
+        }
+        // Groups that lose their last tab change the numbers.
+        let [from, to] = [source, target].map(|group| self.groups.id(group));
         let selected = self.groups.selected(source);
         let selected = selected.map(|ix| self.tabs[ix].tab_id());
-        let count = self.groups.len();
-        let ids = self
-            .groups
-            .indices(source)
-            .iter()
-            .map(|&ix| self.tabs[ix].tab_id())
-            .collect::<Vec<_>>();
-        // The target holds the same file already when a moved tab is gone.
-        let twin = selected.as_ref().and_then(|id| {
-            let ix = self.tabs.iter().position(|tab| tab.tab_id() == *id)?;
-            let model = self.own_index(ix)?;
-            let twin = self.groups.indices(target).iter().copied();
-            twin.into_iter()
-                .find(|&other| self.own_index(other) == Some(model))
-                .map(|other| self.tabs[other].tab_id())
-        });
+        let tabs = self.groups.indices(source).iter();
+        let ids: Vec<_> = tabs.map(|&ix| self.tabs[ix].tab_id()).collect();
+        let mut shown = None;
         for id in ids {
-            self.move_tab(&id, i64::MAX, target as i32, true, w, cx);
+            let (Some(ix), Some(target)) = (self.with_tab_id(&id), self.groups.with_id(to)) else {
+                continue;
+            };
+            // The target can have a view of the same file already.
+            let mut tabs = self.groups.indices(target).iter();
+            let twin = tabs.find(|&&other| self.shows_same(other, ix));
+            let twin = twin.map(|&other| self.tabs[other].tab_id());
+            let placed = if copies && self.can_duplicate(ix) {
+                self.put_tabs(&[ix], true, target, Some(slot), w, cx);
+                twin.or_else(|| Some(self.tabs.get(self.active)?.tab_id()))
+            } else {
+                self.move_tab(&id, slot as i64, target as i32, true, w, cx);
+                Some(match self.with_tab_id(&id) {
+                    Some(_) => id.clone(),
+                    None => twin.unwrap_or_default(),
+                })
+            };
+            if selected.as_ref() == Some(&id) {
+                shown = placed.clone();
+            }
+            let at = placed.and_then(|id| {
+                let mut tabs = self.groups.indices(self.groups.with_id(to)?).iter();
+                tabs.position(|&ix| self.tabs[ix].tab_id() == id)
+            });
+            slot = at.map_or(slot, |at| at + 1);
         }
-        if self.groups.len() == count {
-            self.close_empty_group(source, w, cx);
+        let rest = self.groups.with_id(from);
+        if let Some(rest) = rest.filter(|&group| self.groups.indices(group).is_empty()) {
+            self.close_empty_group(rest, w, cx);
         }
-        let shown = [selected, twin]
-            .into_iter()
-            .flatten()
-            .find_map(|id| self.tabs.iter().position(|tab| tab.tab_id() == id));
-        if let Some(ix) = shown {
+        if let Some(ix) = shown.and_then(|id| self.with_tab_id(&id)) {
             self.activate(ix, w, cx);
+        } else if let Some(target) = self.groups.with_id(to) {
+            self.focus_group_at(target, w, cx);
         }
+    }
+
+    fn with_tab_id(&self, id: &str) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.tab_id() == id)
     }
 
     /// Lock a group when an editor of a listed kind is the first to open in

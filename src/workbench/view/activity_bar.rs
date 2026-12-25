@@ -300,14 +300,6 @@ impl Workbench {
             colors.activity_dim
         };
         let id = self.container_id(&container);
-        let views = match &container {
-            // Only a container with views of extensions takes their drags.
-            Container::Side(side) => (side.builtin())
-                .map(|kind| self.view_locations.guests(kind))
-                .filter(|stack| !stack.views.is_empty())
-                .map(|stack| stack.id),
-            Container::Views(id) => Some(id.clone()),
-        };
         let place = bars::container_id(&container);
         let closes = active && self.icon_closes();
         let press = run(move |app, w, cx| {
@@ -355,8 +347,7 @@ impl Workbench {
             .tab(spoken, active)
             .hover(|s| s.text_color(rgb(colors.activity_text)))
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-            .tooltip_show_delay(tip_delay::delay())
-            .when_some(views, |s, id| tree_drag::rail(s, id, cx));
+            .tooltip_show_delay(tip_delay::delay());
         match place {
             Some(id) => self.bar_item(item, id, Side::Primary, cx),
             None => item,

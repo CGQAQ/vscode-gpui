@@ -322,7 +322,7 @@ impl Workbench {
                     (line, tooltip)
                 }
             };
-        let line = bar.close(line, cx);
+        let line = self.drag_problem(bar.close(line, cx), i, cx);
         self.tip(line, (List::Problems, i), tooltip, cx)
             .on_mouse_down(
                 MouseButton::Right,

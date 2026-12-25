@@ -33,7 +33,7 @@ pub(in crate::workbench) fn copies_tab(
     copy && can_copy && source != target
 }
 
-fn is_inside(at: gpui::Point<gpui::Pixels>, w: &Window) -> bool {
+pub(super) fn is_inside(at: gpui::Point<gpui::Pixels>, w: &Window) -> bool {
     gpui::Bounds::new(Default::default(), w.viewport_size()).contains(&at)
 }
 

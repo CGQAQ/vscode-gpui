@@ -1,8 +1,10 @@
 //! Keep provider objects and DataTransfer payloads in the extension host.
+use super::rest::Held;
 use super::*;
+use gpui::DragMoveEvent;
 use std::cell::Cell;
 
-struct TreeDrag {
+pub(super) struct TreeDrag {
     owner: gpui::EntityId,
     operation: Cell<u64>,
     types: Vec<String>,
@@ -105,7 +107,7 @@ pub(super) fn source(
     let id = tree.id.clone();
     let version = tree.version;
     let handle = item.handle.clone();
-    row.on_drag(drag, move |drag, _, _, cx| {
+    row.on_drag(drag, move |drag, offset, w, cx| {
         let app = app.clone();
         cx.new(|cx| {
             let operation = cx.entity_id().as_u64();
@@ -127,7 +129,7 @@ pub(super) fn source(
                 }
             })
             .detach();
-            Preview(label.clone())
+            carry::Ghost::new(cx.new(|_| Preview(label.clone())), offset, w)
         })
     })
 }
@@ -149,10 +151,10 @@ pub(super) fn target<T: InteractiveElement>(
     let file_id = id.clone();
     let file_handle = handle.clone();
     let background = theme::line(cx, "list.dropBackground");
-    let element = if item.is_none() {
-        element.on_drag_move(file_drop::external_move)
-    } else {
-        element
+    let element = match item {
+        None => element.on_drag_move(file_drop::external_move),
+        Some(row) if row.branch && !row.expanded => opens_late(element, tree, row, cx),
+        Some(_) => element,
     };
     element
         .can_drop(move |drag, _, _| {
@@ -189,47 +191,27 @@ pub(super) fn target<T: InteractiveElement>(
         }))
 }
 
-impl Workbench {
-    /// Whether a view behind an icon of the activity bar takes a drag.
-    fn takes(&self, stack: &str, accepts: impl Fn(&[String]) -> bool) -> bool {
-        let shown = match Builtin::named(stack) {
-            Some(kind) => self.side_visible(kind.sidebar()),
-            None => {
-                let side = self.view_locations.container_side(stack);
-                self.side_open(side) && self.shown_place(side).as_deref() == Some(stack)
-            }
-        };
-        if shown {
-            return false;
-        }
-        (self.trees.iter().map(|(tree, _)| tree))
-            .filter(|tree| self.view_locations.place(&tree.id) == stack)
-            .any(|tree| accepts(&tree.drop_types))
-    }
-}
-
-// Trees of other containers are not visible. Hover the Activity Bar icon
-// during a compatible drag to reveal them without ending the drag.
-pub(super) fn rail(icon: Stateful<Div>, id: String, cx: &Context<Workbench>) -> Stateful<Div> {
-    let other = id.clone();
-    icon.on_drag_move::<gpui::ExternalPaths>(cx.listener(
-        move |app, event: &gpui::DragMoveEvent<gpui::ExternalPaths>, window, cx| {
-            if event.bounds.contains(&event.event.position)
-                && app.takes(&other, |types| accepts_files(types, event.drag(cx).paths()))
-            {
-                file_drop::external_move(event, window, cx);
-                app.show_stack(&other, window, cx);
-            }
-        },
-    ))
-    .on_drag_move::<TreeDrag>(cx.listener(
-        move |app, event: &gpui::DragMoveEvent<TreeDrag>, window, cx| {
-            let owner = cx.entity_id();
-            if event.bounds.contains(&event.event.position)
-                && app.takes(&id, |types| event.drag(cx).accepted(owner, types))
-            {
-                app.show_stack(&id, window, cx);
-            }
+/// A closed row opens for what the tree takes, if that waits there.
+fn opens_late<T: InteractiveElement>(
+    row: T,
+    tree: &host::Tree,
+    item: &host::TreeRow,
+    cx: &Context<Workbench>,
+) -> T {
+    let [own, other] = [(); 2].map(|_| Held::Row(tree.id.clone(), item.handle.clone()));
+    let [types, kinds] = [(); 2].map(|_| tree.drop_types.clone());
+    row.on_drag_move(
+        cx.listener(move |app, event: &DragMoveEvent<TreeDrag>, w, cx| {
+            let here = event.bounds.contains(&event.event.position)
+                && event.drag(cx).accepted(cx.entity_id(), &types);
+            app.rest_on(&own, here, w, cx);
+        }),
+    )
+    .on_drag_move(cx.listener(
+        move |app, event: &DragMoveEvent<gpui::ExternalPaths>, w, cx| {
+            let here = event.bounds.contains(&event.event.position)
+                && accepts_files(&kinds, event.drag(cx).paths());
+            app.rest_on(&other, here, w, cx);
         },
     ))
 }

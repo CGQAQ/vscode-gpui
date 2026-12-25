@@ -1,22 +1,25 @@
 //! Tabs that are dragged from one window to another. The pointer belongs to
 //! the window where the drag began, so the others only hear of it from here.
 use super::*;
-use crate::workbench::view::{drop_area::Target, tab_drag::copies_tab};
+use crate::workbench::view::{
+    drop_area::{Dragged, Target},
+    tab_drag::copies_tab,
+};
 use gpui::{Modifiers, Pixels, Point};
 
-const DRAG_OPENS: &str = "workbench.editor.dragToOpenWindow";
+pub(super) const DRAG_OPENS: &str = "workbench.editor.dragToOpenWindow";
 
 /// Alt, or Option, turns the setting around while it is held.
-fn opens_window(setting: &Value, modifiers: Modifiers) -> bool {
+pub(super) fn opens_window(setting: &Value, modifiers: Modifiers) -> bool {
     (setting != false) != modifiers.alt
 }
 
 /// The top left corner of a new window, so that the pointer is on its title.
-const GRIP: [f32; 2] = [120., 17.];
+pub(super) const GRIP: [f32; 2] = [120., 17.];
 
 /// Where the contents of a window begin on the screen, and how much larger
 /// than usual they are drawn.
-fn corner(w: &Window) -> (Point<Pixels>, f32) {
+pub(super) fn corner(w: &Window) -> (Point<Pixels>, f32) {
     let bounds = w.bounds();
     let title = bounds.size.height - w.viewport_size().height;
     let origin = bounds.origin + gpui::point(px(0.), title.max(px(0.)));
@@ -30,7 +33,12 @@ fn corner(w: &Window) -> (Point<Pixels>, f32) {
 impl Workbench {
     /// The window at a point of the screen, and where that is inside of it. The
     /// one that was used last counts if some overlap.
-    fn window_at(&self, at: Point<Pixels>, w: &Window, cx: &mut Context<Self>) -> Option<u64> {
+    pub(super) fn window_at(
+        &self,
+        at: Point<Pixels>,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<u64> {
         let others = self.auxiliary.windows.iter().rev().map(|peer| peer.id);
         let own = cx.entity_id();
         others.chain([MAIN]).find(|&id| {
@@ -54,6 +62,18 @@ impl Workbench {
         w: &Window,
         cx: &mut Context<Self>,
     ) {
+        self.drag_over_others(at, modifiers, Dragged::Tab, w, cx);
+    }
+
+    /// The same for anything that can go into an editor.
+    pub(in crate::workbench) fn drag_over_others(
+        &mut self,
+        at: Point<Pixels>,
+        modifiers: Modifiers,
+        what: Dragged,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let (origin, zoom) = corner(w);
         let at = origin + at * zoom;
         let target = self.window_at(at, w, cx).and_then(|id| {
@@ -62,7 +82,7 @@ impl Workbench {
             let target = handle.update(cx, |_, w, _| {
                 let (origin, zoom) = corner(w);
                 let at = (at - origin) / zoom;
-                app.seen_from(id, |app| app.drop_target_at(at, modifiers, w))
+                app.seen_from(id, |app| app.drop_target_at(at, modifiers, what, w))
             });
             target.ok().flatten()
         });

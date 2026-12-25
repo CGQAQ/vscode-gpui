@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.710.0
+
+**Drag whole groups.** Take the empty end of a tab bar to move all of its tabs: into another group, between its tabs, to a side of it, or out of the window, where the group gets a window of its own. Hold **Ctrl** (**Option** on macOS) to leave the group where it is and put copies there.
+
+**Drop files anywhere**: between tabs, on empty groups, on the start page and in other editor windows. A folder or a workspace file from another program opens as a project. A hint above a text says that **Shift** puts dropped files into it. If you drop several files, the first one shows.
+
+**Drag matches of Search, problems, changed files and parts of the breadcrumbs** to editors, tabs and terminals. A match or a problem is selected in its file then.
+
+- What is closed opens if you wait above it with something: the editor of a tab, a folder in Explorer, a row in the tree of an extension, and the views behind an icon. Lists and tab bars scroll near their ends.
+- The folders of a workspace change places when you drag them in Explorer.
+- Double-click beside the texts of the start page or in an empty group to create a file. A middle click closes an empty group.
+
 ## 0.709.0
 
 **Run and Debug works in a folder on another computer.** The debugger, your program and the tasks before and after it run there, with the `launch.json` and the variables of that computer. Breakpoints, the call stack, loaded scripts, instructions and links in the Debug Console open the files over there.

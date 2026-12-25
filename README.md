@@ -135,7 +135,7 @@ Select an ID to look it up on Open VSX. Opening the list sends no IDs and instal
 
 Use **File → Open Workspace from File…** to open a local `.code-workspace` file. To group folders without a file, select several in **Open Folder…** or pass them together on the command line. For example, run `code-gpui ./api ./web`.
 
-Use **File → Add Folder to Workspace…** or right-click a workspace root in Explorer to move it up, move it down or remove it. Review the proposed paths before applying. Open editors and running terminals stay in this window. Removing a root leaves its files intact. A saved workspace can end up without folders. Otherwise, keep at least one. If you opened a `.code-workspace` file, the change updates its folder list in place. Use **Save Workspace As…** to make a separate copy.
+Use **File → Add Folder to Workspace…** or right-click a workspace root in Explorer to move it up, move it down or remove it. You can also drag a root above or below another one. Review the proposed paths before applying. Open editors and running terminals stay in this window. Removing a root leaves its files intact. A saved workspace can end up without folders. Otherwise, keep at least one. If you opened a `.code-workspace` file, the change updates its folder list in place. Use **Save Workspace As…** to make a separate copy.
 
 In a trusted window, approval covers the new folder set for this session. In Restricted Mode, folder changes keep the window restricted. Loaded extensions continue running with their existing workspace storage until reload. The new workspace profile controls installed packages and enablement on the next host launch. If the destination already has a live or unsaved recovery session, open it separately to resolve that session first.
 
@@ -721,7 +721,7 @@ Use **Control+Space** for path and heading suggestions, **F12** to follow a link
 
 ## Drop files into an editor
 
-Drag files from Explorer or the system file manager into a text editor to open them, or to its edge to open them in a split. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. A matching extension decides what to insert. Otherwise, the paths appear at the pointer. Workspace files also offer a relative path.
+Drag files from Explorer or the system file manager into a text editor to open them, or to its edge to open them in a split. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. A hint above the text reminds you of the key. A matching extension decides what to insert. Otherwise, the paths appear at the pointer. Workspace files also offer a relative path.
 
 The first matching way is used, and a button below the text offers the others. Press **Ctrl+.** (⌘. on macOS) to open the list. `editor.dropIntoEditor.preferences` lists kinds to prefer, such as `uri.path.relative`. Set `editor.dropIntoEditor.showDropSelector` to `never` to hide the button. Set `editor.dropIntoEditor.enabled` to `false` to open dropped files even if you hold Shift. You can choose all of these for one language.
 

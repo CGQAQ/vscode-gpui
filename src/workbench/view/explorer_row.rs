@@ -168,9 +168,13 @@ impl Workbench {
                 |s| s.border_1().border_color(gpui::rgba(colors.row_line)),
             )
             .map(|s| file_drop::folder_target(s, folder, cx))
-            .when(!root && self.drags_files(), |s| {
-                file_drop::source(s, path.clone(), cx)
+            .when(self.drags_files(), |s| {
+                file_drop::source(s, path.clone(), root, cx)
             })
+            .when(entry.is_dir && !entry.expanded, |s| {
+                self.folder_rests(s, &path, cx)
+            })
+            .when(root, |s| self.root_row(s, &path, cx))
             .pl(px(10. + self.indent_of(entry.depth)))
             .text_color(rgb(colors.row_text(selected, colors.sidebar_text)))
             .children(chevron)
@@ -239,7 +243,7 @@ impl Workbench {
                 .child(marked(&name(part), &self.found_letters(part), found))
                 .map(|s| file_drop::folder_target(s, path.clone(), cx))
                 .when(self.drags_files(), |s| {
-                    file_drop::source(s, path.clone(), cx)
+                    file_drop::source(s, path.clone(), false, cx)
                 })
                 .on_mouse_down(
                     MouseButton::Right,
@@ -325,6 +329,7 @@ impl Workbench {
                 file_drop::external_move(event, w, cx)
             });
         if self.workspace.project.multi() {
+            let space = self.takes_roots(space, cx);
             return space.on_click(cx.listener(|app, _, w, cx| {
                 app.explorer.selection.single(None);
                 w.focus(&app.explorer.focus, cx);

@@ -126,6 +126,22 @@ impl Workbench {
         self.review_folders(FolderChange::plan(current, first, 2, folders), None, w, cx);
     }
 
+    /// The same folders in another order.
+    pub(in crate::workbench) fn order_folders(
+        &mut self,
+        order: &[usize],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = &self.workspace.project;
+        let folders = order.iter().filter_map(|&ix| current.folders.get(ix));
+        let folders = folders
+            .map(|f| (f.path.clone(), Some(f.name.clone())))
+            .collect();
+        let plan = FolderChange::plan(current, 0, current.folders.len(), folders);
+        self.review_folders(plan, None, w, cx);
+    }
+
     pub(in crate::workbench) fn edit_folders(
         &mut self,
         edit: host::FolderEdit,

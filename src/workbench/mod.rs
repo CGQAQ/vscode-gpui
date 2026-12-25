@@ -7196,6 +7196,9 @@ pub struct Workbench {
     drop_target: Option<view::drop_area::Target>,
     /// A tab that is dragged and not above this window right now.
     tab_outside: Option<view::tab_drag::TabDrag>,
+    drag_outside: Option<view::group_drag::Outside>,
+    /// What opens if a drag stays there.
+    rest: view::rest::Rest,
     /// What the host knows about the editors of other groups.
     group_titles: Option<Value>,
     /// Whether comparisons wrap. Files have a choice of their own.
@@ -7523,6 +7526,8 @@ impl Workbench {
             tab_wheel: None,
             drop_target: None,
             tab_outside: None,
+            drag_outside: None,
+            rest: Default::default(),
             group_titles: None,
             scroll_lock: Default::default(),
             detection: Default::default(),

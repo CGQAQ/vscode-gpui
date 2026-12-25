@@ -84,11 +84,23 @@ Turn on `workbench.editor.limit.enabled` to close the tabs you used longest ago.
 
 Drag a tab or a file to an edge of an editor to split it. Drop it in the middle to use that group. Hold Alt, or Shift on macOS, to switch between splitting and not splitting while you drag. `workbench.editor.splitOnDragAndDrop` sets the default. Hold Shift while dropping a file to [insert it into the text](../README.md#drop-files-into-an-editor) instead.
 
+Files can also go between tabs, or behind the last one. If you drop several, the first one shows. To look at another tab before you drop something, wait above it for a moment.
+
+### Move a whole group
+
+Drag the empty end of a tab bar to move all of its tabs. If the bar shows one title only, drag that.
+
+- In the middle of another group, the tabs join it. Between its tabs, they go there.
+- At an edge of a group, your group goes to that side. The edges are wider than for a tab.
+- Outside of the window, the group [gets a window of its own](editor-windows.md#move-or-copy-an-editor).
+
+Hold Ctrl, or Option on macOS, to leave the group where it is and put copies there. With this key, you can also drop a group at an edge of itself.
+
 **Split Editor into Left Group** and similar commands open the file in an existing group and create one if there is none. **Join Editor Group with Next Group** moves the tabs into the neighbor. **Remove Editor Group and Keep Its Editors** moves them to the group you used before.
 
 Splitting three equal groups makes four equal ones, and closing one makes the others equal again. If you changed a width, only the group beside it changes. `workbench.editor.splitSizing` can always make all groups of a row equal with `distribute`, or always divide only one with `split`.
 
-An editor or a whole group can also open [in another window](editor-windows.md). To choose the place, drag a tab out of the window. If you drop it on another window, it opens there. Hold Alt, or Option on macOS, while you drop to do nothing. With `workbench.editor.dragToOpenWindow` off it is the other way around.
+An editor or a whole group can also open [in another window](editor-windows.md). To choose the place, drag it out of the window. If you drop it on another window, it opens there. Hold Alt, or Option on macOS, while you drop to do nothing. With `workbench.editor.dragToOpenWindow` off it is the other way around.
 
 ## Open a file where you left it
 

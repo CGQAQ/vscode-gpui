@@ -236,7 +236,7 @@ In your own shortcuts, `view.` followed by the ID of a view and `.visible` tells
 
 Each part of the window can show almost every view. For example, put the terminal in a side bar, Explorer in the panel, or Problems beside the terminal.
 
-Drag an icon, a tab or the title of a side bar to another bar. A line shows where it goes. Drag it along its own bar to change the order. You can also drag the header of a view: onto a bar to give it a place of its own, or onto another view to put it before or after that one. An icon or a tab dropped on a view brings all its views along. Wait above an icon for a moment to open it while you drag.
+Drag an icon, a tab or the title of a side bar to another bar. A line shows where it goes. Drag it along its own bar to change the order. You can also drag the header of a view: onto a bar to give it a place of its own, or onto another view to put it before or after that one. An icon or a tab dropped on a view brings all its views along. Wait above an icon for a moment to open it while you drag. This also works with files, tabs and terminals.
 
 Without the mouse, right-click an icon or a tab and choose **Move To**, then **Primary Side Bar**, **Secondary Side Bar** or **Panel**. The arrow at the top of a side bar moves what is open to the other side bar.
 

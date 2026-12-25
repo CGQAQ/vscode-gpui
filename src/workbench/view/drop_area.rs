@@ -1,6 +1,7 @@
-//! Drop a tab or files on an editor. The middle uses that group, and an edge
-//! splits it.
-use super::file_drop::{FileDrag, Part};
+//! Drop a tab, a group or files on an editor. The middle uses that group, and
+//! an edge splits it.
+use super::file_drop::{FileDrag, Files, Spot};
+use super::group_drag::GroupDrag;
 use super::tab_drag::TabDrag;
 use super::terminal_drag::TerminalDrag;
 use super::*;
@@ -8,12 +9,42 @@ use editor_layout::Direction::{self, Down, Left, Right, Up};
 use gpui::{DragMoveEvent, ExternalPaths};
 use std::any::TypeId;
 
+/// What a drop at an edge does depends on this.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::workbench) enum Dragged {
+    Tab,
+    Group,
+    Files,
+}
+
+impl Dragged {
+    fn of<T: 'static>() -> Self {
+        let this = TypeId::of::<T>();
+        if this == TypeId::of::<GroupDrag>() {
+            Self::Group
+        } else if [TypeId::of::<FileDrag>(), TypeId::of::<ExternalPaths>()].contains(&this) {
+            Self::Files
+        } else {
+            Self::Tab
+        }
+    }
+
+    /// How much of the width and of the height belongs to each edge.
+    fn edges(self, beside: bool) -> [f32; 2] {
+        match (self, beside) {
+            (Self::Group, true) => [0.3, 0.1],
+            (Self::Group, false) => [0.1, 0.3],
+            _ => [0.1, 0.1],
+        }
+    }
+}
+
 /// The side that a drop at this point splits off. Sideways splits get the
 /// larger area where the user prefers them.
-fn side(at: [f32; 2], size: [f32; 2], beside: bool) -> Option<Direction> {
+fn side(at: [f32; 2], size: [f32; 2], beside: bool, edges: [f32; 2]) -> Option<Direction> {
     let [x, y] = [at[0] / size[0].max(1.), at[1] / size[1].max(1.)];
-    let middle = |part: f32| part > 0.1 && part < 0.9;
-    if middle(x) && middle(y) {
+    let middle = |part: f32, edge: f32| part > edge && part < 1. - edge;
+    if middle(x, edges[0]) && middle(y, edges[1]) {
         return None;
     }
     let sideways = if x < 1. / 3. {
@@ -42,6 +73,8 @@ fn side(at: [f32; 2], size: [f32; 2], beside: bool) -> Option<Direction> {
 pub(in crate::workbench) struct Target {
     group: usize,
     side: Option<Direction>,
+    /// Shift would put files into the text instead.
+    inserts: bool,
 }
 
 impl Target {
@@ -104,13 +137,14 @@ impl Workbench {
                     Some(Up) => s.left_0().right_0().top_0().h(relative(0.5)),
                     Some(Down) => s.left_0().right_0().bottom_0().h(relative(0.5)),
                 })
+                .when(target.inserts, |s| s.child(insert_hint(cx)))
                 .when(files, |s| {
                     s.on_drop(cx.listener(move |app, drag: &FileDrag, w, cx| {
-                        app.drop_files(drag.paths(), drag.part, w, cx);
+                        app.drop_files(drag.files(), w, cx);
                     }))
                     .on_drop(cx.listener(
                         move |app, paths: &ExternalPaths, w, cx| {
-                            app.drop_files(paths.paths(), None, w, cx);
+                            app.drop_files(Files::from_outside(paths.paths()), w, cx);
                         },
                     ))
                 })
@@ -130,6 +164,21 @@ impl Workbench {
                 }),
             )
             .on_drag_move(
+                cx.listener(move |app, event: &DragMoveEvent<GroupDrag>, _, cx| {
+                    let drag = event.drag(cx);
+                    let copies = drag.copies(app, event.event.modifiers);
+                    let source = drag.index(app, cx.entity_id());
+                    if source.is_some() {
+                        app.track_drop(group, event, source.filter(|_| !copies), cx);
+                    }
+                }),
+            )
+            .on_drop(cx.listener(move |app, drag: &GroupDrag, w, cx| {
+                if let Some(Target { group, side, .. }) = app.drop_target.take() {
+                    app.drop_group(drag, group, side, w, cx);
+                }
+            }))
+            .on_drag_move(
                 cx.listener(move |app, event: &DragMoveEvent<FileDrag>, _, cx| {
                     app.track_drop(group, event, None, cx);
                 }),
@@ -148,7 +197,7 @@ impl Workbench {
                 app.drop_on_editor(drag, w, cx);
             }))
             .on_drop(cx.listener(move |app, drag: &TerminalDrag, w, cx| {
-                if let Some(Target { group, side }) = app.drop_target.take() {
+                if let Some(Target { group, side, .. }) = app.drop_target.take() {
                     app.resizing = None;
                     app.terminals_on_group(drag, group, side, None, w, cx);
                 }
@@ -157,7 +206,7 @@ impl Workbench {
         Some(area)
     }
 
-    /// `empty` is the group that has only the dragged tabs.
+    /// `empty` is the group that would lose all of its tabs, or that moves itself.
     fn track_drop<T: 'static>(
         &mut self,
         group: usize,
@@ -166,25 +215,28 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let point = event.event.position;
-        let files = [TypeId::of::<TabDrag>(), TypeId::of::<TerminalDrag>()];
-        let files = !files.contains(&TypeId::of::<T>());
+        let what = Dragged::of::<T>();
         let modifiers = event.event.modifiers;
-        // So far files only open in the main window.
-        let takes = !files || self.groups.window_of(group) == groups::MAIN;
-        let next = (takes && event.bounds.contains(&point)).then(|| {
+        let next = event.bounds.contains(&point).then(|| {
             let offset = point - event.bounds.origin;
             let size = event.bounds.size;
             let side = self.drop_side(
                 [offset.x.into(), offset.y.into()],
                 [size.width.into(), size.height.into()],
                 modifiers,
-                files,
+                what,
             );
-            Target { group, side }
+            let inserts = what == Dragged::Files && side.is_none() && self.can_insert(group);
+            Target {
+                group,
+                side,
+                inserts,
+            }
         });
         // All editors of a group have nowhere to go inside it.
-        let next = next.filter(|target| {
-            !(files && target.side.is_none() && self.shows_text(group)) && empty != Some(group)
+        let next = next.filter(|target| match what {
+            Dragged::Files => !(target.inserts && modifiers.shift && self.shows_text(group)),
+            Dragged::Tab | Dragged::Group => empty != Some(group),
         });
         // Another group may have claimed the pointer already.
         let mine = (self.drop_target.as_ref()).is_some_and(|known| known.group == group);
@@ -206,7 +258,7 @@ impl Workbench {
         at: [f32; 2],
         size: [f32; 2],
         modifiers: gpui::Modifiers,
-        files: bool,
+        what: Dragged,
     ) -> Option<Direction> {
         let flip = if cfg!(target_os = "macos") {
             modifiers.shift
@@ -219,9 +271,16 @@ impl Workbench {
             .get("workbench.editor.openSideBySideDirection", "")
             != "down";
         // Shift inserts dropped files into the text instead.
-        let inserts = files && modifiers.shift && self.drops_into_text();
+        let inserts = what == Dragged::Files && modifiers.shift && self.drops_into_text();
         let splits = splits != flip && !inserts;
-        side(at, size, beside).filter(|_| splits)
+        side(at, size, beside, what.edges(beside)).filter(|_| splits)
+    }
+
+    /// Whether Shift puts files into what this group shows.
+    fn can_insert(&self, group: usize) -> bool {
+        let shown = self.groups.selected(group);
+        let is_terminal = shown.is_some_and(|ix| self.tab_terminal(ix).is_some());
+        self.drops_into_text() && (is_terminal || self.shows_text(group))
     }
 
     /// Where a tab goes at a point of the window that is looked at. That one
@@ -230,6 +289,7 @@ impl Workbench {
         &self,
         at: gpui::Point<gpui::Pixels>,
         modifiers: gpui::Modifiers,
+        what: Dragged,
         w: &Window,
     ) -> Option<Target> {
         let area = (self.other_layout()).unwrap_or_else(|| self.panel_layout(w));
@@ -257,11 +317,15 @@ impl Workbench {
                     [at[0], at[1] - tabs],
                     [size[0], size[1] - tabs],
                     modifiers,
-                    false,
+                    what,
                 )
             })
             .flatten();
-        Some(Target { group, side })
+        Some(Target {
+            group,
+            side,
+            inserts: false,
+        })
     }
 
     /// A text editor takes files itself, so that Shift can insert them.
@@ -292,52 +356,40 @@ impl Workbench {
         self.drop_tab(drag, group, slot, w, cx);
     }
 
-    fn drop_files(
+    pub(in crate::workbench) fn drop_files(
         &mut self,
-        paths: &[PathBuf],
-        part: Option<Part>,
+        files: Files,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let files = paths.to_vec();
-        if self.in_main(true, w, cx, move |app, w, cx| {
-            app.drop_files(&files, part, w, cx)
-        }) {
-            return;
-        }
-        let Some(Target { mut group, side }) = self.drop_target.take() else {
+        let Some(Target { group, side, .. }) = self.drop_target.take() else {
             return;
         };
-        if !file_drop::valid_paths(paths) {
-            self.message("warn", "Drop up to 64 files with valid local paths.", cx);
-            return;
+        if !self.cannot_take(&files.paths, cx) && !self.path_on_editor(group, &files.paths, w, cx) {
+            self.open_files(files, Spot::Beside(group, side), w, cx);
         }
-        if self.path_on_editor(group, paths, w, cx) {
-            return;
-        }
-        let files = paths.iter().filter(|path| path.is_file());
-        let files = files.cloned().collect::<Vec<_>>();
-        if files.is_empty() {
-            return;
-        }
-        self.let_in(files, w, cx, move |app, files, w, cx| {
-            if let Some(side) = side
-                && app.groups.add_empty(group, side)
-            {
-                group += usize::from(side.positive());
-            }
-            let column = group as i32;
-            for path in files {
-                let placement = host::Placement {
-                    column: Some(column),
-                    preview: Some(false),
-                    ..Default::default()
-                };
-                app.open_file_as(&path, part.map(|part| part.0), true, placement, w, cx);
-                app.select_part(&path, part, cx);
-            }
-        });
     }
+}
+
+/// Stands over an editor that can take files.
+fn insert_hint(cx: &gpui::App) -> Div {
+    let key = if cfg!(target_os = "macos") {
+        "⇧"
+    } else {
+        "Shift"
+    };
+    let text = format!("Hold __{key}__ to drop into editor");
+    let hint = div()
+        .px(px(8.))
+        .py(px(6.))
+        .rounded(px(3.))
+        .bg(theme::line(cx, "editorGroup.dropIntoPromptBackground"))
+        .text_color(theme::line(cx, "editorGroup.dropIntoPromptForeground"))
+        .border_1()
+        .border_color(theme::line(cx, "editorGroup.dropIntoPromptBorder"))
+        .text_size(px(13.))
+        .child(phrase(&text).replace("__", ""));
+    row().size_full().justify_center().child(hint)
 }
 
 #[cfg(test)]
@@ -357,7 +409,7 @@ mod tests {
 
     #[test]
     fn only_the_edges_split_and_the_preferred_direction_gets_more_room() {
-        let at = |x, y, beside| side([x, y], [900., 600.], beside);
+        let at = |x, y, beside| side([x, y], [900., 600.], beside, Dragged::Tab.edges(beside));
         assert_eq!(at(450., 300., true), None);
         assert_eq!(at(100., 300., true), None);
         assert_eq!(at(80., 300., true), Some(Left));
@@ -370,6 +422,18 @@ mod tests {
         assert_eq!(at(200., 20., false), Some(Up));
         assert_eq!(at(20., 300., false), Some(Left));
         assert_eq!(at(20., 500., false), Some(Down));
-        assert_eq!(side([0., 0.], [0., 0.], true), Some(Left));
+        assert_eq!(side([0., 0.], [0., 0.], true, [0.1; 2]), Some(Left));
+    }
+
+    #[test]
+    fn a_group_splits_from_further_inside() {
+        let at = |x, y, beside| side([x, y], [900., 600.], beside, Dragged::Group.edges(beside));
+        assert_eq!(at(260., 300., true), Some(Left));
+        assert_eq!(at(450., 70., true), None);
+        assert_eq!(at(450., 170., false), Some(Up));
+        assert_eq!(at(100., 300., false), None);
+        assert_eq!(Dragged::of::<GroupDrag>(), Dragged::Group);
+        assert_eq!(Dragged::of::<ExternalPaths>(), Dragged::Files);
+        assert_eq!(Dragged::of::<TerminalDrag>(), Dragged::Tab);
     }
 }

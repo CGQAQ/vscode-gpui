@@ -43,13 +43,14 @@ impl Workbench {
                         && file_drop::valid_paths(drag.paths())
                         && drag.paths().iter().all(|path| !path.is_dir())
                     {
-                        app.file_drop(target, drag.paths(), drag.part, window, cx);
+                        app.file_drop(target, &drag.files(), window, cx);
                     }
                 }),
             )
             .on_drop(
                 cx.listener(move |app, drag: &gpui::ExternalPaths, window, cx| {
-                    app.file_drop(target, drag.paths(), None, window, cx);
+                    let files = file_drop::Files::from_outside(drag.paths());
+                    app.file_drop(target, &files, window, cx);
                 }),
             )
             .map(|el| match linked {
