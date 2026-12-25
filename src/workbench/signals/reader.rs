@@ -98,7 +98,10 @@ impl Workbench {
         self.drop_owned(Owner::Reader, cx);
         let is_new = !self.signals.reader.prompted;
         let asks = is_new && matches!(&mode, Some((true, setting)) if setting == "auto");
-        self.signals.reader.mode = mode;
+        let last = std::mem::replace(&mut self.signals.reader.mode, mode);
+        if last.map(|(optimized, _)| optimized) != Some(optimized) {
+            self.send(json!({"type":"windowState","reader":optimized}));
+        }
         if asks {
             self.signals.reader.prompted = true;
             cx.spawn(async move |this, cx| {

@@ -418,6 +418,16 @@ impl Cells {
     }
 }
 
+#[cfg(feature = "smoke")]
+impl DiffEditor {
+    /// Whether the cells of both notebooks are on the page.
+    pub(in crate::workbench) fn has_cells(&self) -> bool {
+        self.cells
+            .as_ref()
+            .is_some_and(|cells| cells.shown.is_some())
+    }
+}
+
 impl Workbench {
     /// What kind of notebook a file with this name is.
     pub(in crate::workbench) fn notebook_type(&self, path: &Path) -> Option<String> {

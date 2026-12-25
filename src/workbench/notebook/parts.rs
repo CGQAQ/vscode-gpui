@@ -2,19 +2,62 @@
 //! Markdown, and lines in place of parts that are collapsed or folded.
 use super::*;
 use crate::workbench::locale::{NativeMenu, Tooltip};
+use crate::workbench::view::roles::{self, Spoken as _};
 use crate::workbench::{browsers::web_link, view::tool_button};
-use gpui::{ClickEvent, Div, ElementId, MouseButton, Pixels, Point, Stateful, div, point, px, rgb};
+use gpui::{
+    ClickEvent, Div, ElementId, MouseButton, Pixels, Point, Role, Stateful, div, point, px, rgb,
+};
 use gpui_kit::component::text::TextView;
 use options::Options;
+use std::fmt::Display;
 
 /// The space between cells. Buttons that insert a cell appear in it.
 const GAP: f32 = 14.;
+/// Between the edge of the notebook and what has the keyboard.
+const ROOM: Pixels = px(48.);
+
+const CODE_BELOW: &str = "notebook.cell.insertCodeCellBelow";
+const MARKDOWN_BELOW: &str = "notebook.cell.insertMarkdownCellBelow";
+const CODE_ON_TOP: &str = "notebook.cell.insertCodeCellAtTop";
+const MARKDOWN_ON_TOP: &str = "notebook.cell.insertMarkdownCellAtTop";
 
 const EDIT: char = '\u{ea73}';
 const DONE: char = '\u{eab2}';
 const SPLIT: char = '\u{eb57}';
 const ABOVE: char = '\u{ebbd}';
 const BELOW: char = '\u{ebbe}';
+
+/// Lets the keyboard reach what is in the chosen cell. The others get this
+/// when they are chosen.
+#[derive(Clone, Copy)]
+pub(super) struct Keys<'a> {
+    pub app: &'a Workbench,
+    pub view: &'a str,
+}
+
+impl Keys<'_> {
+    fn id(&self, id: impl Display) -> SharedString {
+        format!("in-cell-{}-{id}", self.view).into()
+    }
+
+    /// Whether this has the keyboard.
+    pub fn at(&self, id: impl Display) -> bool {
+        self.app.reached(&self.id(id))
+    }
+}
+
+/// A button or a link that Tab reaches in the chosen cell.
+pub(super) fn by_key(
+    keys: Option<Keys>,
+    id: impl Display,
+    button: Stateful<Div>,
+    cx: &App,
+) -> Stateful<Div> {
+    match keys {
+        Some(keys) => keys.app.in_header_as(keys.id(id), button, cx),
+        None => button,
+    }
+}
 
 pub(super) fn row() -> Div {
     div().flex().items_center()
@@ -68,6 +111,7 @@ fn tool(
 
 /// The buttons for a cell that VS Code has in its toolbar.
 pub(super) fn tools(
+    app: &Workbench,
     cell: &Cell,
     options: &Options,
     runnable: bool,
@@ -88,7 +132,10 @@ pub(super) fn tools(
     }
     let tools = found.into_iter();
     tools
-        .map(|(command, glyph)| tool(command, cell.handle, icons::drawn(glyph), cx))
+        .map(|(command, glyph)| {
+            let button = tool(command, cell.handle, icons::drawn(glyph), cx);
+            app.beside_text(command, button, cx)
+        })
         .collect()
 }
 
@@ -279,18 +326,41 @@ impl Notebook {
     }
 }
 
+#[cfg(feature = "smoke")]
+impl Notebook {
+    /// The chosen cell, how many are selected, how many there are, and what
+    /// has the keyboard.
+    pub fn glance(&self, w: &Window, cx: &App) -> (usize, usize, usize, &'static str) {
+        let place = match () {
+            _ if self.has_list_keys(w) => "list",
+            _ if self.in_outputs(w, cx) => "output",
+            _ if self.in_text => "text",
+            _ => "",
+        };
+        let selection = &self.selection;
+        (
+            selection.focus,
+            selection.indices().len(),
+            self.cells.len(),
+            place,
+        )
+    }
+
+    pub fn name_of_view(&self) -> String {
+        self.view.clone()
+    }
+
+    pub fn area(&self) -> gpui::Bounds<Pixels> {
+        self.scroll.bounds()
+    }
+}
+
 /// Buttons that insert a cell, which appear under the mouse.
-fn insert(handle: Option<u64>, left: bool, cx: &mut Context<Workbench>) -> Div {
+fn insert(handle: Option<u64>, left: bool, keys: Option<Keys>, cx: &mut Context<Workbench>) -> Div {
     let colors = crate::theme::palette(cx);
     let (code, markdown) = match handle {
-        Some(_) => (
-            "notebook.cell.insertCodeCellBelow",
-            "notebook.cell.insertMarkdownCellBelow",
-        ),
-        None => (
-            "notebook.cell.insertCodeCellAtTop",
-            "notebook.cell.insertMarkdownCellAtTop",
-        ),
+        Some(_) => (CODE_BELOW, MARKDOWN_BELOW),
+        None => (CODE_ON_TOP, MARKDOWN_ON_TOP),
     };
     let mut button = |command: &'static str, label: &'static str| {
         let button = row()
@@ -305,8 +375,9 @@ fn insert(handle: Option<u64>, left: bool, cx: &mut Context<Workbench>) -> Div {
             .hover(|s| s.hovered(colors).text_color(rgb(colors.bright)))
             .tooltip(move |w, cx| Tooltip::new(title(command)).build(w, cx))
             .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
+            .named(Role::Button, title(command))
             .child(label);
-        runs(button, command, handle, cx)
+        by_key(keys, command, runs(button, command, handle, cx), cx)
     };
     let row = row().size_full();
     if left {
@@ -319,14 +390,33 @@ fn insert(handle: Option<u64>, left: bool, cx: &mut Context<Workbench>) -> Div {
 }
 
 /// The space below a cell, or above the first one.
-pub(super) fn gap(handle: Option<u64>, options: &Options, cx: &mut Context<Workbench>) -> Div {
+pub(super) fn gap(
+    handle: Option<u64>,
+    options: &Options,
+    keys: Option<Keys>,
+    cx: &mut Context<Workbench>,
+) -> Div {
     let id = SharedString::from(format!("insert-{handle:?}"));
     let gap = div().h(px(GAP)).w_full().group(id.clone());
     if !options.between {
         return gap;
     }
-    let buttons = insert(handle, options.insert_left, cx).invisible();
-    gap.child(buttons.group_hover(id, |s| s.visible()))
+    let Some(keys) = keys else {
+        let buttons = insert(handle, options.insert_left, None, cx).invisible();
+        return gap.child(buttons.group_hover(id, |s| s.visible()));
+    };
+    // What isn't drawn gets no keyboard. So these are there without a color.
+    let place = if handle.is_some() { "below" } else { "above" };
+    let name = format!("cell-insert-{place}-{}", keys.view);
+    let buttons = (keys.app).tool_row(name, "Insert Cell", cx, |cx| {
+        insert(handle, options.insert_left, Some(keys), cx)
+    });
+    let commands = [CODE_BELOW, MARKDOWN_BELOW, CODE_ON_TOP, MARKDOWN_ON_TOP];
+    let (below, on_top) = commands.split_at(2);
+    let own = if handle.is_some() { below } else { on_top };
+    let shows = own.iter().any(|command| keys.at(command));
+    let buttons = buttons.opacity(if shows { 1. } else { 0. });
+    gap.child(buttons.group_hover(id, |s| s.opacity(1.)))
 }
 
 /// Markdown as formatted text. It cannot run commands or load anything from
@@ -384,11 +474,13 @@ fn placeholder(
     text: SharedString,
     command: &'static str,
     handle: u64,
+    keys: Option<Keys>,
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
     let colors = crate::theme::palette(cx);
     let line = row()
         .id(id)
+        .named(Role::Button, roles::words([&*text, title(command)]))
         .h(px(24.))
         .px(px(11.))
         .gap(px(8.))
@@ -401,30 +493,45 @@ fn placeholder(
         .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
         .child(div().min_w_0().truncate().child(text))
         .child("…");
-    runs(line, command, Some(handle), cx)
+    by_key(keys, command, runs(line, command, Some(handle), cx), cx)
 }
 
 /// The first line in place of a collapsed text.
-pub(super) fn collapsed_text(cell: &Cell, cx: &mut Context<Workbench>) -> Stateful<Div> {
+pub(super) fn collapsed_text(
+    cell: &Cell,
+    keys: Option<Keys>,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
     let first = cell.sent.lines().next().unwrap_or("").trim_end();
     let first = SharedString::from(first.to_owned());
     let command = "notebook.cell.expandCellInput";
-    placeholder(("collapsed", cell.handle), first, command, cell.handle, cx)
+    let id = ("collapsed", cell.handle);
+    placeholder(id, first, command, cell.handle, keys, cx)
 }
 
-pub(super) fn collapsed_output(handle: u64, cx: &mut Context<Workbench>) -> Stateful<Div> {
+pub(super) fn collapsed_output(
+    handle: u64,
+    keys: Option<Keys>,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
     let command = "notebook.cell.expandCellOutput";
     let text = "Outputs are collapsed".into();
-    placeholder(("no-output", handle), text, command, handle, cx)
+    placeholder(("no-output", handle), text, command, handle, keys, cx)
 }
 
-pub(super) fn folded(handle: u64, count: usize, cx: &mut Context<Workbench>) -> Stateful<Div> {
+pub(super) fn folded(
+    handle: u64,
+    count: usize,
+    keys: Option<Keys>,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
     let text = if count == 1 {
         "1 cell hidden".into()
     } else {
         format!("{count} cells hidden").into()
     };
-    placeholder(("folded", handle), text, "notebook.unfold", handle, cx)
+    let command = "notebook.unfold";
+    placeholder(("folded", handle), text, command, handle, keys, cx)
 }
 
 impl Workbench {
@@ -471,6 +578,50 @@ impl Workbench {
             w.prevent_default();
             cx.notify();
         }
+    }
+
+    /// A key presses a button in the notebook of another group. The commands of
+    /// its buttons are for the notebook in front.
+    pub(super) fn lead_with(&mut self, view: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let ix = self.notebook_view(view).filter(|ix| *ix != self.active);
+        if let Some(ix) = ix.filter(|_| self.parts.links.focused(w).is_some()) {
+            let at = w.focused(cx);
+            self.activate(ix, w, cx);
+            if let Some(at) = at {
+                w.focus(&at, cx);
+            }
+        }
+    }
+
+    /// Whether a button in the heading of the chosen cell has the keyboard.
+    pub(super) fn on_cell_button(&self, book: &Notebook, w: &Window) -> bool {
+        let start = format!("notebook-cell-{}-", book.view);
+        let id = self.parts.links.focused(w);
+        id.is_some_and(|id| id.starts_with(&start))
+    }
+
+    /// Tab can go to something in the chosen cell that is out of sight.
+    pub(super) fn show_reached(&mut self, view: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let links = &self.parts.links;
+        let starts = [format!("in-cell-{view}-"), format!("notebook-cell-{view}-")];
+        let Some(at) = starts.iter().find_map(|start| links.came_to(start)) else {
+            return;
+        };
+        let Some(ix) = self.notebook_view(view) else {
+            return;
+        };
+        let Some(book) = self.tabs[ix].book() else {
+            return;
+        };
+        let (area, offset) = (book.scroll.bounds(), book.scroll.offset());
+        let by = match () {
+            _ if at.y < area.top() + ROOM => area.top() + ROOM - at.y,
+            _ if at.y > area.bottom() - ROOM / 2. => area.bottom() - ROOM / 2. - at.y,
+            _ => return,
+        };
+        let y = (offset.y + by).clamp(-book.scroll.max_offset().y, px(0.));
+        book.scroll.set_offset(point(offset.x, y));
+        cx.defer_here(w, |_, _, cx| cx.notify());
     }
 
     /// Settings that the editors of cells can only take with the window.

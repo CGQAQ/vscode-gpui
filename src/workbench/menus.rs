@@ -390,6 +390,7 @@ impl Contributions {
                     || wb.terminal_key(&event.keystroke, window, cx)
                     || wb.terminal_shortcut(&event.keystroke, window, cx)
                     || wb.empty_hint_key(&event.keystroke, window, cx)
+                    || wb.cell_tab(&event.keystroke, window, cx)
                 {
                     wb.zen.escape = None;
                     window.prevent_default();

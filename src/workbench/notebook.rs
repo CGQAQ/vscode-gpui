@@ -925,7 +925,7 @@ impl Workbench {
                 budget: home.budget,
                 next_handle,
                 selection,
-                list: Some(cx.focus_handle()),
+                list: Some(cx.focus_handle().tab_stop(true)),
                 outputs: Some(cx.focus_handle()),
                 folded: BTreeSet::new(),
                 history: Default::default(),

@@ -37,7 +37,7 @@ pub(super) fn launch(root: &Path) -> Launch {
 }
 
 /// Press a key in a window and let it go again, as a button needs it.
-fn strike(cx: &mut AsyncApp, window: AnyWindowHandle, name: &'static str) {
+pub(super) fn strike(cx: &mut AsyncApp, window: AnyWindowHandle, name: &'static str) {
     picture(cx, window, "");
     window
         .update(cx, |_, w, cx| {

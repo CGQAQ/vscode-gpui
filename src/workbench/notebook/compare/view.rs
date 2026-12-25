@@ -241,6 +241,17 @@ impl Workbench {
             )
     }
 
+    /// Lets Tab reach what is in this row.
+    fn in_compared(
+        &self,
+        (version, at): (u64, &Row),
+        id: impl std::fmt::Display,
+        button: Stateful<Div>,
+        cx: &gpui::App,
+    ) -> Stateful<Div> {
+        self.in_header_as(format!("{}-{id}", at.keys(version)), button, cx)
+    }
+
     fn compared_row(
         &self,
         version: u64,
@@ -252,6 +263,14 @@ impl Workbench {
         let cells = diff.cells.as_ref()?;
         let shown = cells.shown.as_ref()?;
         let at = cells.list.rows.borrow().get(index)?.clone();
+        if self.parts.links.enters(&at.keys(version)) {
+            // Tab goes on to rows that weren't in sight.
+            let (state, app) = (cells.list.state.clone(), cx.entity());
+            cx.defer(move |cx| {
+                state.scroll_to_reveal_item(index);
+                app.update(cx, |_, cx| cx.notify());
+            });
+        }
         let colors = theme::palette(cx);
         let frame = Frame {
             version,
@@ -289,7 +308,7 @@ impl Workbench {
                 let open = head.is_open;
                 let revert = (texts.changed && frame.writes)
                     .then(|| button(ids::REVERT_ALL, REVERT, (version, Some(at)), false, cx));
-                body.child(head.draw(&frame, revert, cx))
+                body.child(head.draw(self, &frame, revert, cx))
                     .when(open, |body| {
                         body.child(self.compared_section(diff, "json", texts, &frame, cx))
                     })
@@ -359,19 +378,16 @@ impl Workbench {
                             show(app, cx);
                         }
                     }))
-                    .child(
-                        named(
-                            "show-cells",
-                            "Show Unchanged Cells",
-                            &Row::Hidden(run.clone()),
-                            cx,
-                        )
-                        .child(glyph(UNFOLD, colors.dim))
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            cx.stop_propagation();
-                            show(app, cx);
-                        })),
-                    )
+                    .child({
+                        let at = Row::Hidden(run.clone());
+                        let button = named("show-cells", "Show Unchanged Cells", &at, cx)
+                            .child(glyph(UNFOLD, colors.dim))
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                cx.stop_propagation();
+                                show(app, cx);
+                            }));
+                        self.in_compared((version, &at), "show", button, cx)
+                    })
                     .child(format!("{} hidden {unit}", run.len())),
             )
             .into_any_element()
@@ -436,7 +452,7 @@ impl Workbench {
             tools.push(hide);
         }
         let is_open = input.is_open;
-        let mut body = body.child(half(div()).child(input.draw(frame, tools, cx)));
+        let mut body = body.child(half(div()).child(input.draw(self, frame, tools, cx)));
         if is_open {
             let texts = &pair.input;
             body = body.child(self.compared_section(diff, &pair.language, texts, frame, cx));
@@ -447,7 +463,7 @@ impl Workbench {
             let revert = (head.changed && writes)
                 .then(|| button(ids::REVERT_METADATA, REVERT, place.clone(), false, cx));
             let is_open = head.is_open;
-            body = body.child(half(div()).child(head.draw(frame, revert, cx)));
+            body = body.child(half(div()).child(head.draw(self, frame, revert, cx)));
             if is_open {
                 body = body.child(self.compared_section(diff, "json", &pair.metadata, frame, cx));
             }
@@ -468,7 +484,7 @@ impl Workbench {
                 tools.push(button(ids::REVERT_OUTPUTS, REVERT, place, false, cx));
             }
             let is_open = head.is_open;
-            body = body.child(half(div()).child(head.draw(frame, tools, cx)));
+            body = body.child(half(div()).child(head.draw(self, frame, tools, cx)));
             if is_open && as_text {
                 body = body.child(self.compared_section(diff, "json", details, frame, cx));
             } else if is_open {
@@ -534,6 +550,7 @@ impl Workbench {
             markup: &markup,
             find: None,
             all: None,
+            keys: None,
             width: width - 24.,
         };
         let colors = frame.colors;
@@ -576,6 +593,7 @@ impl Workbench {
 impl Head {
     fn draw(
         self,
+        app: &Workbench,
         frame: &Frame,
         tools: impl IntoIterator<Item = Stateful<Div>>,
         cx: &mut Context<Workbench>,
@@ -595,7 +613,18 @@ impl Head {
         #[cfg(feature = "smoke")]
         let head = head.relative().child(probe::mark(name, Some(&at)));
         let spoken = roles::words([self.title, self.note.unwrap_or_default()]);
-        head.id(name)
+        let bar = format!("{}-{name}", at.keys(version));
+        let tools = app.tool_row(bar, self.title, cx, |cx| {
+            let tools = tools.into_iter().map(|mut tool| {
+                let id = tool.interactivity().element_id.as_ref();
+                let id = id.map(ToString::to_string).unwrap_or_default();
+                app.in_compared((version, &at), format!("{name}-{id}"), tool, cx)
+            });
+            row().children(tools)
+        });
+        let id = format!("{}-{name}", at.keys(version)).into();
+        let head = head
+            .id(name)
             .named(Role::Button, spoken)
             .aria_expanded(is_open)
             .h(px(HEADER))
@@ -628,7 +657,7 @@ impl Head {
                     .map(|note| div().italic().text_color(rgb(colors.dim)).child(note)),
             )
             .child(div().flex_1())
-            .children(tools)
+            .child(tools)
             .on_click(cx.listener(move |app, _, _, cx| {
                 let Some(cells) = app.cells_mut(version) else {
                     return;
@@ -643,6 +672,7 @@ impl Head {
                     _ => shown.metadata_open = Some(!is_open),
                 }
                 cx.notify();
-            }))
+            }));
+        app.whole_line(id, head, cx)
     }
 }

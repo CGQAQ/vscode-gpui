@@ -178,6 +178,7 @@ impl Workbench {
                 "CODE_GPUI_NOTEBOOK_WINDOWS_PROBE",
                 "CODE_GPUI_NOTEBOOK_OUTLINE_PROBE",
                 "CODE_GPUI_REACH_BARS_PROBE",
+                "CODE_GPUI_REACH_NOTEBOOK_PROBE",
             ]
             .iter()
             .any(|probe| enabled("codeGPUI.notebooks.enabled", probe)),
@@ -332,6 +333,7 @@ impl Workbench {
                 theme: self.chosen_theme(cx),
                 plain: self.developer.is_plain(),
                 metered,
+                reader: self.reader_optimized(),
                 policies,
                 restricted: self.restricted_mode(&paths, first_far),
                 window: self.app_links.own(),

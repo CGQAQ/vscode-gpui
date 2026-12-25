@@ -11,6 +11,8 @@ const file = (cells, minor = 5) => ({ cells, metadata: python, nbformat: 4, nbfo
 const code = (source, outputs = [], more) =>
   ({ cell_type: 'code', execution_count: null, id: 'code', metadata: {}, outputs, source, ...more });
 
+const data = (value, metadata = {}) => ({ data: value, metadata, output_type: 'display_data' });
+
 async function start(t, name, text, ...extensions) {
   const p = project(t);
   p.env = { CODE_GPUI_BUILTIN_NOTEBOOKS: '1' };
@@ -81,7 +83,6 @@ test('new cells get ids, other languages are noted, and old files stay without i
 });
 
 test('outputs show their best form, and the text of printed pieces is one', async t => {
-  const data = (value, metadata = {}) => ({ data: value, metadata, output_type: 'display_data' });
   const stack = [`${esc}[0;31mValueError${esc}[0m`, `${esc}[1;32m----> 1${esc}[0;31m ${esc}[38;5;28mraise${esc}[0m${esc}[43mx${esc}[49m`, 'ValueError: no'];
   const outputs = [
     { name: 'stdout', output_type: 'stream', text: [`${esc}[32mgreen${esc}[0m\n`] },
@@ -130,6 +131,23 @@ test('outputs show their best form, and the text of printed pieces is one', asyn
   const settings = join(p.root, '.vscode', 'settings.json');
   await h.next('refreshDocumentLinks');
   assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8'))['notebook.displayOrder'], ['text/plain']);
+  await h.stop();
+});
+
+test('a screen reader gets formatted text before a web page', async t => {
+  const outputs = [
+    data({ 'text/html': ['<b>frame</b>'], 'text/markdown': ['**frame**'], 'text/plain': ['frame'] }),
+    data({ 'text/html': ['<i>only</i>'], 'text/plain': ['only'] }),
+  ];
+  const text = JSON.stringify(file([code('1', outputs)]), null, 1);
+  const { h, book, until } = await start(t, 'reader.ipynb', text);
+  const mimes = parts => parts.map(part => part.mime);
+  assert.deepEqual(mimes(book.cells[0].previews), ['text/html', 'text/html']);
+  h.send({ type: 'windowState', reader: true });
+  assert.deepEqual(mimes((await until('output')).previews), ['text/markdown', 'text/html']);
+  h.send({ type: 'windowState', reader: true });
+  h.send({ type: 'windowState', reader: false });
+  assert.deepEqual(mimes((await until('output')).previews), ['text/html', 'text/html']);
   await h.stop();
 });
 

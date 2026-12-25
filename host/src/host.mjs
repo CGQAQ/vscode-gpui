@@ -1162,6 +1162,7 @@ const events = {
   ...docs.events, ...ui.events, ...dataChannels.events, ...search.there?.events,
   windowState(event) {
     ui.events.windowState(event);
+    if (typeof event.reader === 'boolean') notebooks.readerChanged(event.reader);
     if (event.focused === false) docs.focusLost();
   },
   languageStatusAction: languageStatus.click,

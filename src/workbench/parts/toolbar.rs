@@ -300,7 +300,7 @@ impl Workbench {
         button: Stateful<Div>,
         cx: &App,
     ) -> Stateful<Div> {
-        let Some((bar, list)) = self.parts.links.bars.row() else {
+        let Some((_, list)) = self.parts.links.bars.row() else {
             return button;
         };
         // A click leaves the keyboard in the list.
@@ -308,6 +308,29 @@ impl Workbench {
             w.prevent_default();
             w.focus(&list, cx);
         });
+        self.in_this_row(id, button, cx)
+    }
+
+    /// The same for a row with a text. A click leaves the keyboard there.
+    pub(in crate::workbench) fn beside_text(
+        &self,
+        id: impl std::fmt::Display,
+        button: Stateful<Div>,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let button = button.capture_any_mouse_down(|_, w, _| w.prevent_default());
+        self.in_this_row(id, button, cx)
+    }
+
+    fn in_this_row(
+        &self,
+        id: impl std::fmt::Display,
+        button: Stateful<Div>,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let Some((bar, _)) = self.parts.links.bars.row() else {
+            return button;
+        };
         let id = SharedString::from(format!("{bar}-{id}"));
         if self.parts.links.bars.moves(&id) {
             // The list chose another row by itself. Without its button the

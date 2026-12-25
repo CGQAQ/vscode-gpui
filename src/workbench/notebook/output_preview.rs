@@ -143,6 +143,7 @@ impl Workbench {
             markup: &self.settings.markup_font(editor, cx),
             find: None,
             all: None,
+            keys: None,
             width: width - 24.,
         };
         let output = outputs::still(part, ALONE, &face, cx);

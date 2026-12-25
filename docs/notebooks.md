@@ -68,7 +68,7 @@ A cell shows up to 500 outputs, one below the other.
 - HTML, SVG and JavaScript run in a page of their own, like the outputs of [extension renderers](#extension-renderers). They need a trusted workspace. Up to eight pages are open at a time, those nearest to what you see. Others show their text.
 - There is no LaTeX.
 
-Move the mouse over an output and click **…**, or right-click it, for its actions:
+Move the mouse over an output and click **…**, or right-click it, for its actions. With the keyboard, go into the outputs and press **Tab** until **…** has a frame, then **Enter**:
 
 | Action | What it does |
 | --- | --- |
@@ -80,6 +80,8 @@ Move the mouse over an output and click **…**, or right-click it, for its acti
 | **Show Empty Outputs** | Outputs with nothing to see take no place, except for the first one of a cell. This shows them. |
 
 The first four are in the command palette as well. There they work on the output you clicked last in the selected cell, or on its first one. **Notebook: Save Mimetype Display Order** writes the forms you chose to `notebook.displayOrder`.
+
+An output can have several forms. The app shows the first one of `notebook.displayOrder` and then of its own order. While the window serves a [screen reader](accessibility.md#screen-readers), its own order begins with forms that can be read: Markdown and formatted JSON come before web pages, and plain text before pictures.
 
 Go into the outputs of a cell with the keyboard and press **Ctrl+A** (⌘A) to select all of them. **Ctrl+C** (⌘C) then copies their texts together. A single image is copied as an image. In a text field of a web page, **Ctrl+A** selects the text of the field.
 
@@ -201,6 +203,18 @@ With **Shift+Enter** on the last cell, a new one of the same kind appears. On Wi
 
 When outputs have the keyboard, the arrow keys, **Page Up**, **Page Down**, **Home** and **End** scroll them. **Escape** goes back to the list, **Ctrl+Shift+Up** (⌃⌘↑) to the text of the cell, and **Ctrl+Down** (⌃⌘↓) to the next cell. On Windows, **Ctrl+Down** goes into outputs too. A web page in an output has all other keys for itself.
 
+### Use the buttons without a mouse
+
+The toolbar of a notebook is [one stop for **Tab**](window.md), and the arrow keys go from button to button. The next **Tab** goes to the list of cells. From there **Tab** goes to what belongs to the chosen cell, one after the other:
+
+1. The buttons above the cell, such as **Run**, **Split Cell** and **Delete**. They are one stop as well. **Enter** presses a button and stays there, so that you can press it again. **Escape** goes back to the list, and so does any other key, which then works there.
+2. The text of the cell, or the line that stands for a collapsed text. In a text, **Tab** types a tab. Press **Escape** to leave it.
+3. The labels below the text that do something.
+4. The buttons and links of its outputs, and the line that stands for hidden outputs or cells.
+5. **+ Code** and **+ Markdown** below the cell. You see them while one has the keyboard.
+
+**Tab** passes the other cells. Choose one in the list to get to its buttons. What gets the keyboard scrolls into sight.
+
 The other commands are in the command palette under **Notebook**. Among them are running the cells above or below, joining cells, going to the cell that runs or that failed last, and collapsing all texts or outputs. **Change Cell Language** also has the key **Ctrl+K M**. Right-click a cell heading for a menu.
 
 Joining and splitting are one step to undo, from the list or from the text. Undo in the list does not take back typing or a change of the language.
@@ -289,6 +303,7 @@ A comparison of two versions of a notebook shows their cells side by side, for e
 - **Go To Cell** at the heading of a cell opens the notebook with this cell selected.
 - The button at the heading of a changed section brings back that part from the left side. The notebook is not saved by it. **Undo** in the notebook takes that back.
 - **Alt+F3** and **Shift+Alt+F3** go to the next and the previous change. The arrows in the toolbar do the same.
+- **Tab** goes from the toolbar through the headings of the cells and sections and the lines for hidden cells. **Enter** opens or closes one. The arrow keys go from the heading of a section to its buttons.
 - **More Actions…** in the toolbar hides changes of metadata or outputs. **Open Text Diff Editor** compares the text of the files, and **Show Cells** goes back.
 
 Outputs that are web pages are shown as text in a comparison, so nothing in them runs.

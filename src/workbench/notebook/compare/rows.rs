@@ -12,6 +12,17 @@ pub(super) enum Row {
     Cell(usize),
 }
 
+impl Row {
+    /// What the names of its buttons begin with, for the keyboard.
+    pub fn keys(&self, version: u64) -> String {
+        match self {
+            Self::Metadata => format!("compared-{version}-metadata"),
+            Self::Hidden(run) => format!("compared-{version}-hidden-{}", run.start),
+            Self::Cell(index) => format!("compared-{version}-{index}"),
+        }
+    }
+}
+
 /// The first cells of the neighbors that did not change.
 pub(super) fn runs(kinds: &[Kind]) -> Vec<Range<usize>> {
     let mut found = vec![];

@@ -402,7 +402,7 @@ impl Workbench {
             turn: None,
             budget: Default::default(),
             next_handle: own.next_handle,
-            list: Some(cx.focus_handle()),
+            list: Some(cx.focus_handle().tab_stop(true)),
             in_text: shown.in_text,
             outputs: Some(cx.focus_handle()),
             folded: shown.folded.clone(),

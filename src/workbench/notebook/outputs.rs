@@ -43,6 +43,7 @@ pub(super) struct Face<'a> {
     pub all: Option<gpui::Hsla>,
     /// The space that a cell has.
     pub width: f32,
+    pub keys: Option<parts::Keys<'a>>,
 }
 
 /// The text that an output shows.
@@ -311,6 +312,7 @@ fn printed(
         let has_more = shown.late || part.cut;
         let more = has_more.then(|| {
             let line = opens(link(place.id("late"), "...", cx), place, cx);
+            let line = parts::by_key(face.keys, place.id("late"), line, cx);
             line.tooltip(|w, cx| Tooltip::new("Open full output in text editor").build(w, cx))
                 .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
         });
@@ -338,6 +340,8 @@ fn printed(
         cx.stop_propagation();
         app.show_settings(Some("notebook.output"), w, cx);
     }));
+    let whole = opens(link(place.id("whole"), "text editor", cx), place, cx);
+    let by_key = |name, link, cx: &App| parts::by_key(face.keys, place.id(name), link, cx);
     column.child(
         row()
             .flex_wrap()
@@ -346,11 +350,11 @@ fn printed(
             .text_size(px(12.))
             .text_color(rgb(dim))
             .child("Output is truncated. View as a")
-            .child(scroll)
+            .child(by_key("scroll", scroll, cx))
             .child("or open in a")
-            .child(opens(link(place.id("whole"), "text editor", cx), place, cx))
+            .child(by_key("whole", whole, cx))
             .child("· Adjust cell output")
-            .child(adjust),
+            .child(by_key("adjust", adjust, cx)),
     )
 }
 
@@ -363,10 +367,12 @@ fn short_error(
     cx: &mut Context<Workbench>,
 ) -> Div {
     let origin = stack.origin().map(|(label, target)| {
-        link(place.id("origin"), label, cx).on_click(cx.listener(move |app, _, w, cx| {
+        let link = link(place.id("origin"), label, cx);
+        let link = link.on_click(cx.listener(move |app, _, w, cx| {
             cx.stop_propagation();
             app.open_target(&target, w, cx);
-        }))
+        }));
+        parts::by_key(face.keys, place.id("origin"), link, cx)
     });
     let label = if part.open {
         "Hide Details"
@@ -382,6 +388,7 @@ fn short_error(
                 cx.notify();
             }
         }));
+    let details = parts::by_key(face.keys, place.id("details"), details, cx);
     let font = face.printed.clone();
     let head = font.style(row()).flex_wrap().gap_x(px(12.));
     div()
@@ -519,13 +526,16 @@ pub(super) fn area(cell: &Cell, face: &Face, cx: &mut Context<Workbench>) -> Div
                     cx.stop_propagation();
                     app.cell_output_menu(handle, index, w, cx);
                 }));
-            div()
-                .absolute()
-                .left_0()
-                .top_0()
-                .invisible()
-                .group_hover(group.clone(), |s| s.visible())
-                .child(button)
+            let id = place.id("output-menu");
+            let button = parts::by_key(face.keys, &id, button, cx);
+            let corner = div().absolute().left_0().top_0();
+            // What isn't drawn gets no keyboard.
+            match face.keys {
+                Some(keys) => (corner.opacity(if keys.at(&id) { 1. } else { 0. }))
+                    .group_hover(group.clone(), |s| s.opacity(1.)),
+                None => (corner.invisible()).group_hover(group.clone(), |s| s.visible()),
+            }
+            .child(button)
         });
         div()
             .id(group.clone())
@@ -593,7 +603,7 @@ impl Workbench {
         };
         let cell = book.cells.iter().find(|cell| cell.handle == handle);
         if let Some(commands) = cell.and_then(|cell| self.output_commands(cell, index)) {
-            parts::menu(&commands).show(w.mouse_position(), w, cx);
+            self.open_menu("cell-output", parts::menu(&commands), w, cx);
         }
     }
 

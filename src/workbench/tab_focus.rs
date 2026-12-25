@@ -32,27 +32,53 @@ fn pressed(key: &Keystroke) -> Option<bool> {
     (key.key == "tab" && !other).then_some(held.shift)
 }
 
-fn leave(back: bool, w: &mut Window, cx: &mut App) {
-    let trap = active_focus_trap(w, cx);
-    let mut seen = vec![];
-    loop {
-        if back {
-            w.focus_prev(cx);
-        } else {
-            w.focus_next(cx);
-        }
-        let Some(trap) = trap.as_ref().filter(|trap| !trap.contains_focused(w, cx)) else {
-            return;
-        };
-        let at = w.focused(cx);
-        if seen.contains(&at) {
-            return trap.focus(w, cx);
-        }
-        seen.push(at);
-    }
-}
-
 impl Workbench {
+    fn next_stop(&self, back: bool, w: &mut Window, cx: &mut App) {
+        let trap = active_focus_trap(w, cx);
+        let mut seen = vec![];
+        loop {
+            if back {
+                w.focus_prev(cx);
+            } else {
+                w.focus_next(cx);
+            }
+            let trap = (trap.as_ref()).filter(|trap| !trap.contains_focused(w, cx));
+            if trap.is_none() && !self.in_other_cell(w, cx) {
+                return;
+            }
+            let at = w.focused(cx);
+            if seen.contains(&at) {
+                if let Some(trap) = trap {
+                    trap.focus(w, cx);
+                }
+                return;
+            }
+            seen.push(at);
+        }
+    }
+
+    /// Whether the text of a cell that isn't chosen has the keyboard.
+    fn in_other_cell(&self, w: &Window, cx: &App) -> bool {
+        let mut books = self.tabs.iter().filter_map(Tab::book);
+        books.any(|book| book.in_other_text(w, cx))
+    }
+
+    /// Tab passes the texts of the cells that aren't chosen, or the first one
+    /// would keep the keyboard on its way from the toolbar to the list.
+    pub(super) fn cell_tab(&self, key: &Keystroke, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let mut books = self.tabs.iter().filter_map(Tab::book).peekable();
+        if books.peek().is_none() {
+            return false;
+        }
+        let from_button = self.parts.links.focused(w).is_some();
+        let passes = from_button || books.any(|book| book.has_cell_keys(w, cx));
+        let Some(back) = pressed(key).filter(|_| passes) else {
+            return false;
+        };
+        self.next_stop(back, w, cx);
+        true
+    }
+
     pub(super) fn toggle_tab_focus(&mut self, cx: &mut Context<Self>) {
         self.tab_focus.on = !self.tab_focus.on;
         let text = match self.tab_focus.on {
@@ -83,7 +109,7 @@ impl Workbench {
         {
             return false;
         }
-        leave(back, w, cx);
+        self.next_stop(back, w, cx);
         true
     }
 
@@ -103,7 +129,7 @@ impl Workbench {
             return false;
         };
         if self.tab_focus.on {
-            leave(back, w, cx);
+            self.next_stop(back, w, cx);
         } else if let Some(term) = self.focused_terminal(w, cx) {
             term.update(cx, |term, cx| term.type_key(key, cx));
         }
@@ -121,7 +147,7 @@ impl Workbench {
         let state = editor.read(cx);
         let leaves = !state.is_composing() && (self.tab_focus.on || !state.is_editable());
         if leaves {
-            leave(back, w, cx);
+            self.next_stop(back, w, cx);
         }
         leaves
     }

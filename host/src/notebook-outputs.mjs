@@ -2,7 +2,7 @@
 // editor. The model keeps every item of an output. The workbench gets one of
 // them, and its text for when it can't be drawn.
 import { isTextStreamMime } from 'vs/base/common/mime.js';
-import { MimeTypeDisplayOrder } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
+import { ACCESSIBLE_NOTEBOOK_DISPLAY_ORDER, MimeTypeDisplayOrder, NOTEBOOK_DISPLAY_ORDER } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 
 const errorMime = 'application/vnd.code.notebook.error';
 const maxText = 256 * 1024;
@@ -87,8 +87,11 @@ function putFirst(ways, wanted) {
   return index > 0 ? [ways[index], ...ways.toSpliced(index, 1)] : ways;
 }
 
-export function createOutputs({ renderers, displayOrder }) {
-  let order = new MimeTypeDisplayOrder(displayOrder());
+export function createOutputs({ renderers, reader, displayOrder }) {
+  // A screen reader gets formatted text before a web page.
+  const orderFor = reads =>
+    new MimeTypeDisplayOrder(displayOrder(), reads ? ACCESSIBLE_NOTEBOOK_DISPLAY_ORDER : NOTEBOOK_DISPLAY_ORDER);
+  let order = orderFor(reader);
   // How editors show the outputs of a cell since it was drawn: all of them,
   // and those where the user has chosen another way.
   const looks = new WeakMap();
@@ -211,11 +214,12 @@ export function createOutputs({ renderers, displayOrder }) {
 
   return {
     preview, find,
-    /** The setting changed. Outputs only have to be drawn again if so. */
-    reorder() {
-      const next = new MimeTypeDisplayOrder(displayOrder());
-      if (next.toArray().join('\n') === order.toArray().join('\n')) return false;
-      order = next;
+    /** The setting changed, or whether a screen reader is served. Outputs
+        only have to be drawn again if so. */
+    reorder(reads = reader) {
+      const next = orderFor(reads);
+      if (reads === reader && next.toArray().join('\n') === order.toArray().join('\n')) return false;
+      [order, reader] = [next, reads];
       return true;
     },
     order: () => order.toArray(),

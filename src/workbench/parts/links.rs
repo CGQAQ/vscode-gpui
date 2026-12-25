@@ -137,6 +137,15 @@ impl Links {
         rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
     }
 
+    /// Where the keyboard has just come to, if the name of that begins so.
+    pub fn came_to(&self, start: &str) -> Option<Point<Pixels>> {
+        let came = self
+            .reached
+            .as_ref()
+            .is_some_and(|id| id.starts_with(start));
+        came.then(|| self.corner.get())
+    }
+
     /// Put this in what has the keyboard.
     pub fn mark(&self) -> gpui::AnyElement {
         let corner = self.corner.clone();

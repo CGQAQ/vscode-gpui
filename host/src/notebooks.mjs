@@ -133,10 +133,12 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   const controllers = ext.ExtHostNotebookKernels;
   const notify = (book, op, fields = {}) => send({ type: 'notebook', event: { id: book.id, op, ...fields } });
   const renderers = createRenderers({ extensions, ext, books, notify, activate, kernels });
-  const outputs = createOutputs({ renderers, displayOrder() {
+  const outputs = createOutputs({ renderers, reader: process.env.CODE_GPUI_SCREEN_READER === '1', displayOrder() {
     const order = documentSettings(configuration, {}).getValue('notebook.displayOrder');
     return Array.isArray(order) ? order.filter(mime => typeof mime === 'string') : [];
   } });
+  delete process.env.CODE_GPUI_SCREEN_READER;
+  const drawAgain = () => { for (const book of books.values()) if (book.attached) refreshPreloads(book); };
   const runtime = createNotebookKernels({ books, kernels, controllers, request, execute, send, report,
     active: () => editors.active(), menusChanged, refreshPreloads, sourceMenu, memory: createKernelMemory(kernelFile, report), variablesChanged: book => variables.kernelChanged(book),
     kernelChanged(book) {
@@ -998,11 +1000,12 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     isOpen: path => !!byPath(path)?.attached,
     openFile: (path, options) => openAt(URI.file(path), undefined, options), openAt,
     settingsChanged() {
-      if (outputs.reorder()) for (const book of books.values()) if (book.attached) refreshPreloads(book);
+      if (outputs.reorder()) drawAgain();
       variables.settingsChanged();
       failures.settingsChanged();
       if (setting('notebook.inlineValues') === 'off') for (const book of books.values()) values.clear(book);
     },
+    readerChanged(on) { if (outputs.reorder(on)) drawAgain(); },
     syncEditors, saveTarget: path => saveTarget(byPath(path)), activeContext,
     commands: new Map([...runtime.commands, ['_interactive.open', interactive.reveal],
       ['_executeDataToNotebook', async (type, bytes) => api.$dataToNotebook((await serializerFor(type)).handle, bytes, token)],

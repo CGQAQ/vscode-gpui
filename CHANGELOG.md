@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.724.0
+
+**You can use notebooks without a mouse.** The toolbar of a notebook is one stop for Tab, and the arrow keys go from button to button. The next Tab goes to the list of cells, and from there to what belongs to the chosen cell: its buttons, its text, the labels below it, the buttons and links of its outputs, and **+ Code** and **+ Markdown** below it. What gets the keyboard scrolls into sight.
+
+- In a comparison of notebooks, Tab goes through the headings of the cells and sections and the lines for hidden cells. Enter opens or closes one.
+- While the window serves a screen reader, outputs are shown in a form that can be read if they have one. Markdown and formatted JSON come before web pages, and plain text before pictures.
+
 ## 0.723.0
 
 **Pictures and editors of extensions follow their file.** When you rename or move a file or its folder, the tabs of pictures, sounds, PDF files and editors of extensions go along, with what is not saved in them. If the new name belongs to another editor, that one opens in the tab. For example, `plan.svg` becomes a text when you name it `plan.txt`.

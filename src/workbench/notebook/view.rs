@@ -3,7 +3,7 @@ use crate::workbench::view::{
     control_layer, cursor_layer, decoration_layer, guide_layer, hover_card, lines, notebook_button,
     pointer, roles::Spoken, selection_layer,
 };
-use gpui::{Div, Stateful, div, px, rgb};
+use gpui::{Div, Role, Stateful, div, px, rgb};
 use gpui_kit::component::{
     Sizable,
     input::{self, Editor, RopeExt},
@@ -22,15 +22,19 @@ fn action(
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
     let colors = crate::theme::palette(cx);
+    let label = label.into();
+    // Without the picture before the name.
+    let name = label.trim_start_matches(|c: char| !c.is_alphanumeric());
     let button = row()
         .id((command, handle.unwrap_or(u64::MAX)))
+        .named(Role::Button, name.to_owned())
         .h(px(24.))
         .px(px(7.))
         .flex_shrink_0()
         .rounded(px(4.))
         .cursor_pointer()
         .hover(|s| s.hovered(colors).text_color(rgb(colors.bright)))
-        .child(label.into());
+        .child(div().min_w_0().truncate().child(label));
     parts::runs(button, command, handle, cx)
 }
 
@@ -82,62 +86,79 @@ impl Notebook {
         let (own, taken) = self.own_buttons(&options, width, room);
         let (primary, trailing) = app.notebook_buttons(&self.id, available - taken);
         let offset = primary.len();
-        let toolbar = row()
-            .flex_shrink_0()
-            .h(px(36.))
-            .px(px(12.))
-            .gap(px(4.))
-            .border_b_1()
-            .border_color(rgb(colors.border))
-            .children(own.into_iter().map(|own| layout::button(own, cx)))
-            .children(
-                primary
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, button)| notebook_button(i, button, cx)),
-            )
-            .child(div().flex_1())
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(rgb(colors.dim))
-                    .child(status),
-            )
-            .when(show_save, |row| {
-                row.child(action("saveNotebookAs", None, "Save As…", cx))
-            })
-            .when(show_stop, |row| {
-                row.child(
-                    action("notebook.interruptExecution", None, "■  Stop", cx)
-                        .text_color(rgb(stop_color(cx))),
-                )
-            })
-            .when(show_variables, |row| {
-                row.child(action("notebook.openVariablesView", None, "Variables", cx))
-            })
-            .when(show_selector, |row| {
-                let label = if kernel.started {
-                    "Running…"
-                } else if kernel.busy {
-                    "Pending…"
-                } else if kernel.detecting {
-                    "Detecting Kernels…"
-                } else {
-                    kernel.label.as_deref().unwrap_or("Select Kernel")
-                };
-                row.child(
-                    action("notebook.selectKernel", None, label.to_owned(), cx)
-                        .max_w(px(152.))
-                        .truncate(),
-                )
-            })
-            .children(
-                trailing
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, button)| notebook_button(offset + i, button, cx)),
-            );
+        let by_key = |id: &str, button, cx: &App| {
+            app.in_header_as(format!("notebook-{}-{id}", self.view), button, cx)
+        };
+        let extra = |i: usize, button: menus::NotebookButton, cx: &mut Context<Workbench>| {
+            let id = format!("notebook-{}-{}", self.view, button.label);
+            match button.enabled {
+                true => app.in_header_as(id, notebook_button(i, button, cx), cx),
+                false => app.resting(id, notebook_button(i, button, cx), cx),
+            }
+        };
+        let own_action = |command: &'static str, label: &str, cx: &mut Context<Workbench>| {
+            by_key(command, action(command, None, label.to_owned(), cx), cx)
+        };
+        let toolbar = app.tool_row(
+            format!("notebook-tools-{}", self.view),
+            "Notebook",
+            cx,
+            |cx| {
+                row()
+                    .flex_shrink_0()
+                    .h(px(36.))
+                    .px(px(12.))
+                    .gap(px(4.))
+                    .border_b_1()
+                    .border_color(rgb(colors.border))
+                    .children(
+                        own.into_iter()
+                            .map(|own| by_key(own.command, layout::button(own, cx), cx)),
+                    )
+                    .children(
+                        primary
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, button)| extra(i, button, cx)),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(rgb(colors.dim))
+                            .child(status),
+                    )
+                    .when(show_save, |row| {
+                        row.child(own_action("saveNotebookAs", "Save As…", cx))
+                    })
+                    .when(show_stop, |row| {
+                        let stop = own_action("notebook.interruptExecution", "■  Stop", cx);
+                        row.child(stop.text_color(rgb(stop_color(cx))))
+                    })
+                    .when(show_variables, |row| {
+                        row.child(own_action("notebook.openVariablesView", "Variables", cx))
+                    })
+                    .when(show_selector, |row| {
+                        let label = if kernel.started {
+                            "Running…"
+                        } else if kernel.busy {
+                            "Pending…"
+                        } else if kernel.detecting {
+                            "Detecting Kernels…"
+                        } else {
+                            kernel.label.as_deref().unwrap_or("Select Kernel")
+                        };
+                        row.child(own_action("notebook.selectKernel", label, cx).max_w(px(152.)))
+                    })
+                    .children(
+                        trailing
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, button)| extra(offset + i, button, cx)),
+                    )
+            },
+        );
         let cell_buttons = app.notebook_cell_buttons(&self.id, width);
         let visibility = app
             .settings
@@ -160,6 +181,10 @@ impl Notebook {
             0xfdff0033,
         );
         let headings = self.headings_view(options.indents_headings, cx);
+        let all_keys = parts::Keys {
+            app,
+            view: &self.view,
+        };
         let list = div()
             .id(SharedString::from(self.view.clone()))
             .track_scroll(&self.scroll)
@@ -179,7 +204,7 @@ impl Notebook {
                         .text_color(rgb(colors.dim))
                         .child("Add a code or Markdown cell to start this notebook."),
                 )
-                .child(parts::gap(None, &options, cx))
+                .child(parts::gap(None, &options, Some(all_keys), cx))
             })
             .children(self.cells.iter().enumerate().map(|(ix, cell)| {
                 // Positions in the list are those of the cells.
@@ -206,6 +231,10 @@ impl Notebook {
                 };
                 let section = sections.remove(&ix);
                 let focused = ix == self.selection.focus;
+                let keys = focused.then_some(all_keys);
+                let list_focus = self.list.as_ref().filter(|_| focused);
+                let bar =
+                    app.row_buttons(format!("notebook-cell-{}", self.view), list_focus, &handle);
                 let group = SharedString::from(format!("cell-{handle}"));
                 let mut heading = row()
                     .id(("cell-heading", handle))
@@ -216,10 +245,43 @@ impl Notebook {
                 }
                 let shown = options.cell_tools != Side::Hidden
                     && (focused || options.tools != Shows::Never);
+                // In the order that they have in the row.
+                let arrow = section.as_ref().map(|(_, folded)| *folded);
+                let arrow = arrow.filter(|_| options.arrows != Shows::Never);
+                let arrow = arrow.map(|folded| {
+                    let hides = options.arrows == Shows::Hover && !folded && !focused;
+                    let arrow = app.beside_text("fold", parts::arrow(handle, folded, cx), cx);
+                    arrow.when(hides, |arrow| {
+                        let group = group.clone();
+                        arrow.invisible().group_hover(group, |s| s.visible())
+                    })
+                });
+                let adds_runs = !cell.markup
+                    && (app.cell_run_menu(&self.id, (ix, handle), NativeMenu::new())).is_some();
+                let runs = !cell.markup && !kernel.busy && !interactive;
+                let run = runs.then(|| {
+                    let label = match (multiple, stop) {
+                        (true, true) => "■  Stop Selected",
+                        (true, false) => "▶  Run Selected",
+                        (false, true) => "■  Stop",
+                        (false, false) => "▶  Run",
+                    };
+                    let button = action("runCell", Some(handle), label, cx);
+                    let button = button.text_color(rgb(match stop {
+                        true => stop_color(cx),
+                        false => theme::named(cx, "debugIcon.startForeground", colors.editor),
+                    }));
+                    app.beside_text("run", button, cx)
+                });
+                let run_more = (runs && (options.run_menu || adds_runs)).then(|| {
+                    let cell = (ix, handle);
+                    let button = parts::run_arrow(&self.id, cell, options.run_menu, cx);
+                    app.beside_text("run-more", button, cx)
+                });
                 let own_tools = if !shown || width < 500. || interactive {
                     vec![]
                 } else {
-                    parts::tools(cell, &options, !kernel.busy, cx)
+                    parts::tools(app, cell, &options, !kernel.busy, cx)
                 };
                 let mut buttons =
                     row()
@@ -227,23 +289,24 @@ impl Notebook {
                         .flex_shrink_0()
                         .children(own_tools)
                         .when(shown, |row| {
-                            row.children(
-                                cell_buttons
-                                    .row(ix, handle)
-                                    .into_iter()
-                                    .enumerate()
-                                    .map(|(i, button)| notebook_button(i, button, cx)),
-                            )
-                            .child(action(
-                                "deleteCell",
-                                Some(handle),
-                                if multiple {
-                                    "Delete Selected"
-                                } else {
-                                    "Delete"
+                            row.children(cell_buttons.row(ix, handle).into_iter().enumerate().map(
+                                |(i, button)| {
+                                    let (id, enabled) = (button.label.clone(), button.enabled);
+                                    let button = notebook_button(i, button, cx);
+                                    match enabled {
+                                        true => app.beside_text(id, button, cx),
+                                        false => button,
+                                    }
                                 },
-                                cx,
                             ))
+                            .child({
+                                let label = match multiple {
+                                    true => "Delete Selected",
+                                    false => "Delete",
+                                };
+                                let button = action("deleteCell", Some(handle), label, cx);
+                                app.beside_text("delete", button, cx)
+                            })
                         });
                 if !focused {
                     let buttons_there = buttons.invisible();
@@ -253,66 +316,37 @@ impl Notebook {
                 if options.cell_tools == Side::Left {
                     left = Some(std::mem::replace(&mut buttons, row()));
                 }
-                let adds_runs = !cell.markup
-                    && (app.cell_run_menu(&self.id, (ix, handle), NativeMenu::new())).is_some();
-                let arrow = section.as_ref().map(|(_, folded)| *folded);
-                let arrow = arrow.filter(|_| options.arrows != Shows::Never);
                 let tools = parts::selects(heading, handle, cx)
                     .text_size(px(12.))
                     .h(px(31.))
                     .gap(px(6.))
                     .text_color(rgb(colors.dim))
-                    .when_some(arrow, |row, folded| {
-                        let hides = options.arrows == Shows::Hover && !folded && !focused;
-                        let arrow = parts::arrow(handle, folded, cx);
-                        row.child(arrow.when(hides, |arrow| {
-                            let group = group.clone();
-                            arrow.invisible().group_hover(group, |s| s.visible())
-                        }))
-                    })
+                    .children(arrow)
                     .children(cell.count(kernel).map(|count| {
                         div()
                             .when(focused, |d| d.text_color(rgb(colors.bright)))
                             .child(count)
                     }))
-                    .when(!cell.markup && !kernel.busy && !interactive, |row| {
-                        row.child(
-                            action(
-                                "runCell",
-                                Some(handle),
-                                match (multiple, stop) {
-                                    (true, true) => "■  Stop Selected",
-                                    (true, false) => "▶  Run Selected",
-                                    (false, true) => "■  Stop",
-                                    (false, false) => "▶  Run",
-                                },
-                                cx,
-                            )
-                            .text_color(rgb(match stop {
-                                true => stop_color(cx),
-                                false => {
-                                    let name = "debugIcon.startForeground";
-                                    theme::named(cx, name, colors.editor)
-                                }
-                            })),
-                        )
-                        .when(options.run_menu || adds_runs, |row| {
-                            let cell = (ix, handle);
-                            row.child(parts::run_arrow(&self.id, cell, options.run_menu, cx))
-                        })
-                    })
+                    .children(run)
+                    .children(run_more)
                     .children(timing::view(cell, &options, cx))
                     .children(left)
                     .child(div().flex_1())
                     .child(div().min_w_0().truncate().child(caption.to_owned()))
                     .child(buttons);
+                // A button gives the other keys back to the list.
+                let tools = div()
+                    .key_context("NotebookList")
+                    .child(bar.close(tools, cx));
                 let shows_text = cell.shows_text();
                 let typing = self.in_text && !self.asks() && ix == self.selection.focus;
                 let border = if typing { colors.accent } else { colors.border };
                 let text_box = shows_text.then(|| self.text_box(app, cell, &options, border, cx));
                 let text_box = match text_box {
                     Some(text) => text.into_any_element(),
-                    None if cell.look.input => parts::collapsed_text(cell, cx).into_any_element(),
+                    None if cell.look.input => {
+                        parts::collapsed_text(cell, keys, cx).into_any_element()
+                    }
                     None => {
                         let view = markup.clone().style(parts::markdown(cell, find, cx));
                         parts::selects(div().id(("formatted", handle)), handle, cx)
@@ -331,7 +365,7 @@ impl Notebook {
                 };
                 let output = cell.has_output().then(|| {
                     if cell.look.output {
-                        return parts::collapsed_output(handle, cx).into_any_element();
+                        return parts::collapsed_output(handle, keys, cx).into_any_element();
                     }
                     let face = outputs::Face {
                         options: &options,
@@ -342,6 +376,7 @@ impl Notebook {
                             .then(|| rgb(colors.selection).into()),
                         // Without the space around the list and the frames.
                         width: width - 56. - margin,
+                        keys,
                     };
                     let area = outputs::area(cell, &face, cx);
                     let area = area.border_1().border_color(gpui::transparent_black());
@@ -381,7 +416,7 @@ impl Notebook {
                         cell.status
                             .as_deref()
                             .filter(|bar| shows_text && bar.visible(visibility, ix, cell)),
-                        |row, bar| row.child(bar.render(app, width, cx)),
+                        |row, bar| row.child(bar.render(app, width, keys, cx)),
                     )
                     .children(output)
                     .children(app.cell_comments(&cell.doc, cx));
@@ -389,15 +424,16 @@ impl Notebook {
                     .id(("cell", handle))
                     .group(group)
                     .relative()
-                    .when(ix == 0, |cell| {
-                        let top = parts::gap(None, &options, cx);
-                        cell.child(top.absolute().top(px(-13.)))
-                    })
                     .child(frame)
                     .when_some(count, |cell, count| {
-                        cell.child(parts::folded(handle, count, cx))
+                        cell.child(parts::folded(handle, count, keys, cx))
                     })
-                    .child(parts::gap(Some(handle), &options, cx))
+                    // Tab goes to the buttons of the cell first.
+                    .when(ix == 0, |cell| {
+                        let top = parts::gap(None, &options, keys, cx);
+                        cell.child(top.absolute().top(px(-13.)))
+                    })
+                    .child(parts::gap(Some(handle), &options, keys, cx))
                     .children(self.drop_areas(ix, &options, cx))
             }));
         let cell = self.cells.get(self.selection.focus);
@@ -409,6 +445,15 @@ impl Notebook {
             .min_h_0()
             .text_size(px(13.))
             .key_context("Notebook")
+            .capture_key_down(cx.listener({
+                let view = self.view.clone();
+                move |app, event: &gpui::KeyDownEvent, w, cx| {
+                    if matches!(&*event.keystroke.key, "enter" | "space") {
+                        app.lead_with(&view, w, cx);
+                    }
+                }
+            }))
+            .when(options.toolbar, |page| page.child(toolbar))
             .on_action(cx.listener(Workbench::notebook_key))
             .on_action(cx.listener(Workbench::filter_find))
             .children(self.list.as_ref().map(|list| {
@@ -441,7 +486,6 @@ impl Notebook {
                     page.child(place.track_focus(outputs))
                 },
             )
-            .when(options.toolbar, |page| page.child(toolbar))
             .child(
                 div()
                     .relative()
@@ -463,6 +507,7 @@ impl Notebook {
                     app.sync_headings(&view, w, cx);
                     app.sync_run_times(&view, cx);
                     app.follow_cells(&view, cx);
+                    app.show_reached(&view, w, cx);
                 },
             ))
     }

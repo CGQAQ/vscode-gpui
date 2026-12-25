@@ -687,9 +687,11 @@ impl Workbench {
         for event in events {
             self.send(event);
         }
-        // A list of languages has the keyboard now.
+        // A list of languages has the keyboard now, or a button of the cell,
+        // which can be pressed again.
         if self.picker.is_none()
             && let Some(Tab::Notebook(book)) = self.tabs.get(self.active)
+            && (book.in_text || !self.on_cell_button(book, window))
         {
             book.focus(&self.focus, window, cx);
         }

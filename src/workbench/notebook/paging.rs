@@ -1,6 +1,6 @@
 //! Page keys, and the keyboard in the outputs of a cell.
 use super::*;
-use gpui::{KeyDownEvent, Pixels, point, px};
+use gpui::{Focusable as _, KeyDownEvent, Pixels, point, px};
 use preview::Output;
 use renderer::Live;
 
@@ -104,6 +104,18 @@ impl Notebook {
     pub(super) fn in_outputs(&self, w: &Window, cx: &App) -> bool {
         let outputs = self.outputs.as_ref();
         outputs.is_some_and(|focus| focus.contains_focused(w, cx))
+    }
+
+    /// Whether the list of cells or an output has the keyboard.
+    pub(in crate::workbench) fn has_cell_keys(&self, w: &Window, cx: &App) -> bool {
+        self.has_list_keys(w) || self.in_outputs(w, cx)
+    }
+
+    pub(in crate::workbench) fn in_other_text(&self, w: &Window, cx: &App) -> bool {
+        let mut cells = self.cells.iter().enumerate();
+        cells.any(|(ix, cell)| {
+            ix != self.selection.focus && cell.editor.focus_handle(cx).is_focused(w)
+        })
     }
 }
 

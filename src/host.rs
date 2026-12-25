@@ -892,6 +892,8 @@ pub struct Conditions {
     pub plain: bool,
     /// The connection costs by volume.
     pub metered: bool,
+    /// The window serves a screen reader.
+    pub reader: bool,
     /// Settings that an administrator fixes, as JSON.
     pub policies: String,
     /// How extensions run in a folder that nobody trusts. None trusts it.
@@ -3428,6 +3430,7 @@ impl Host {
             ("CODE_GPUI_WINDOW_ACTIVE", conditions.active),
             ("CODE_GPUI_PLAIN_SETTINGS", conditions.plain),
             ("CODE_GPUI_METERED", conditions.metered),
+            ("CODE_GPUI_SCREEN_READER", conditions.reader),
         ] {
             command.env(name, if on { "1" } else { "0" });
         }

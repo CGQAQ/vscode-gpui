@@ -78,7 +78,13 @@ impl Bar {
             && show_status(mode, cell.running, cell.success)
     }
 
-    pub(super) fn render(&self, app: &Workbench, width: f32, cx: &mut Context<Workbench>) -> Div {
+    pub(super) fn render(
+        &self,
+        app: &Workbench,
+        width: f32,
+        keys: Option<parts::Keys>,
+        cx: &mut Context<Workbench>,
+    ) -> Div {
         let colors = crate::theme::palette(cx);
         let item = |index: usize, entry: &StatusItem| -> Stateful<Div> {
             let label = div()
@@ -103,7 +109,8 @@ impl Bar {
                 Some(_) => label.named(Role::Button, words),
                 None => label.role(Role::Label).aria_value(words),
             };
-            app.status_label(label, &entry.parts, &self.glyphs, colors.dim)
+            let label = app
+                .status_label(label, &entry.parts, &self.glyphs, colors.dim)
                 .when_some(entry.tooltip.clone(), |s, tooltip| {
                     s.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
                         .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
@@ -116,7 +123,11 @@ impl Bar {
                             cx.stop_propagation();
                             app.click_cell_status(&target, action, window, cx);
                         }))
-                })
+                });
+            match entry.action {
+                Some(_) => parts::by_key(keys, format!("status-{index}"), label, cx),
+                None => label,
+            }
         };
         let bar = div()
             .flex()

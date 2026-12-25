@@ -686,6 +686,8 @@ export const probes = [
     'Verified the headers of views with keys, and without a mouse the buttons of a refactoring, a call hierarchy, commits, test coverage and extensions.'],
   ['editor', 'REACH_BARS', 'smoke/reach_bars.rs',
     'Verified without a mouse the title bars of two windows, notifications with links, the toolbars of comparisons and of a merge, the find boxes and the bar about unusual characters.'],
+  ['editor', 'REACH_NOTEBOOK', 'smoke/reach_notebook.rs',
+    'Verified a notebook without a mouse: the toolbar, buttons of the chosen cell, outputs, collapsed parts, a second group and a comparison of notebooks.'],
   ['editor', 'LINE_READING', 'smoke/line_reading.rs',
     'Verified a line read with its inlay hints, the signal for a line without them, the list of commands above a line and the question about a screen reader.'],
   ['languages', 'COLOR_PICKER', 'smoke/colors.rs',

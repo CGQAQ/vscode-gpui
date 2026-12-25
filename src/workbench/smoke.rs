@@ -1232,6 +1232,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = reach_bars_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REACH_NOTEBOOK_PROBE").is_some() {
+        let launch = reach_notebook_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
         let launch = peek_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2942,6 +2946,8 @@ mod quick_access_probe;
 mod quick_diff_probe;
 #[path = "smoke/reach_bars.rs"]
 mod reach_bars_probe;
+#[path = "smoke/reach_notebook.rs"]
+mod reach_notebook_probe;
 #[path = "smoke/reach.rs"]
 mod reach_probe;
 #[cfg(windows)]
@@ -3593,6 +3599,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REACH_BARS_PROBE").is_some() {
         reach_bars_probe::exercise(handle, &view, &root, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REACH_NOTEBOOK_PROBE").is_some() {
+        reach_notebook_probe::exercise(handle, &view, &root, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_RECOMMENDATIONS_PROBE").is_some() {
