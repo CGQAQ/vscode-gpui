@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.675.0
+
+Test results are kept when you close the window. The next time, each test shows how it ended last, in paler colors because the code can be different by now. A test keeps its last result while it waits to run again.
+
+A group shows the worst state and the time of its tests. If only one extension has tests, they are at the top of the tree, without a row for the extension.
+
+Type a letter in the tree of tests to start a filter. **Run Tests** for a file or folder waits for extensions that are still looking for its tests, and names of tests can have icons.
+
 ## 0.674.0
 
 Extensions can open links of other programs. `env.openExternal` takes every scheme that the system knows, such as `slack:`. Code GPUI first asks, with the name of the program on Windows and with the scheme on macOS and Linux. Mail addresses open at once, as before.

@@ -333,7 +333,7 @@ pub(super) async fn exercise(
     view.downgrade()
         .update_in(cx, |app, w, cx| app.show_side(Sidebar::Testing, w, cx))
         .unwrap();
-    show(cx, "").find("TreeItem", "Library tests, not yet run");
+    show(cx, "").find("TreeItem", "divides numbers (Not yet run)");
     command(cx, "testing.coverageAll");
     wait_for!(|app: &Workbench, _: &App| app.coverage.is_open() && !app.testing.running);
     command(cx, crate::workbench::coverage::VIEW);

@@ -75,11 +75,11 @@ test('the filter finds tests by name, tag, state and file', async t => {
   const { p, h, send, until, labels, id } = await setup(t);
   send('toggle', id('Math'));
   send('toggle', id('Text'));
-  await until(s => s.items.length === 7);
+  await until(s => s.items.length === 6);
   let expected;
   async function filter(text, names, options) {
     send('filter', undefined, [{ text, ...options }]);
-    expected = ['Results', ...names];
+    expected = names;
     await until(s => labels(s).join() === expected.join());
   }
   const [math, text] = [['Math', 'adds numbers', 'divides numbers'], ['Text', 'joins lines', 'trims lines']];
@@ -98,7 +98,7 @@ test('the filter finds tests by name, tag, state and file', async t => {
   assert.deepEqual(run.tests.filter(test => test.states[0] !== 'unset').map(test => test.label), ['divides numbers']);
   await filter('@failed', ['Math', 'divides numbers']);
   send('filter', undefined, [{ text: '' }]);
-  await until(s => s.items.length === 7);
+  await until(s => s.items.length === 6);
   await h.stop();
 });
 

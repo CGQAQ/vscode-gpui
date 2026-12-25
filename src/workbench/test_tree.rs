@@ -1,7 +1,7 @@
 //! The selected test in the Testing view, the keys of the tree, and the menu
 //! of a test.
 use super::*;
-use crate::workbench::locale::NativeMenu;
+use crate::workbench::locale::{NativeMenu, phrase, say};
 use gpui::{App, ClickEvent, FocusHandle, KeyDownEvent, Pixels, Point};
 use host::testing::{Item, Watch};
 
@@ -25,6 +25,36 @@ pub(super) const GO_TO: &str = "testing.editFocusedTest";
 /// What extensions add to a test.
 pub(super) fn spot_of(item: &Item) -> menus::MenuSpot {
     menus::MenuSpot::new("testing/item/context", item.menu, json!({"id":item.id}))
+}
+
+/// A time in the words of VS Code.
+pub(super) fn time(ms: f64) -> String {
+    match ms {
+        ..10. => format!("{:.1}ms", (ms * 10.).round() / 10.),
+        ..1000. => format!("{}ms", ms.round()),
+        _ => format!("{:.1}s", (ms / 100.).round() / 10.),
+    }
+}
+
+/// A test with its state, its time, and whether they still count.
+pub(super) fn told(test: &Item) -> String {
+    let state = match test.state.as_str() {
+        "errored" => "Errored",
+        "failed" => "Failed",
+        "passed" => "Passed",
+        "queued" => "Queued",
+        "running" => "Running",
+        "skipped" => "Skipped",
+        _ => "Not yet run",
+    };
+    let mut text = format!("{} ({})", test.label.trim(), say(state));
+    if let Some(ms) = test.duration {
+        text = phrase(&format!("{text}, in {}", time(ms))).into_owned();
+    }
+    if test.outdated {
+        text = phrase(&format!("{text}, outdated result")).into_owned();
+    }
+    text
 }
 
 /// What the menu of a test has, with a line between the two groups.
@@ -178,7 +208,7 @@ impl Workbench {
             return at.is_some();
         }
         if mods.modified() {
-            return false;
+            return mods == gpui::Modifiers::shift() && self.type_test_filter(event, w, cx);
         }
         let items = &self.testing.items;
         let chosen = at.map(|at| &items[at]);
@@ -212,7 +242,7 @@ impl Workbench {
             ("up" | "down" | "pageup" | "pagedown" | "home" | "end", _) => {
                 tree_find::step(vec![], items.len(), at, key)
             }
-            _ => return false,
+            _ => return self.type_test_filter(event, w, cx),
         };
         if let Some(next) = next.filter(|next| *next < items.len()) {
             self.select_test(next);
@@ -220,6 +250,28 @@ impl Workbench {
             scroll.scroll_to_item(next, ScrollStrategy::Nearest);
             cx.notify();
         }
+        true
+    }
+
+    /// A letter begins a new filter.
+    fn type_test_filter(
+        &mut self,
+        event: &KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let letters = event.keystroke.key_char.as_deref().unwrap_or_default();
+        if letters.trim().is_empty() || letters.contains(char::is_control) {
+            return false;
+        }
+        w.prevent_default();
+        self.set_test_filter(letters, w, cx);
+        self.focus_test_filter(w, cx);
+        let query = self.test_filter.query.clone();
+        query.update(cx, |query, cx| {
+            let end = query.text().len();
+            query.set_selected_range(end..end, cx);
+        });
         true
     }
 
@@ -275,6 +327,21 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_tells_how_it_ended() {
+        let times = [0.04, 1., 9.96, 12.5, 999.4, 1234., 90_000.].map(time);
+        let short = ["0.0ms", "1.0ms", "10.0ms", "13ms", "999ms", "1.2s", "90.0s"];
+        assert_eq!(times, short);
+        let mut test: Item = serde_json::from_value(json!({
+            "id":"a", "label":"adds", "depth":0, "expandable":false, "expanded":false,
+            "runnable":true, "error":"", "line":3, "column":0, "state":"unset",
+        }))
+        .unwrap();
+        assert_eq!(told(&test), "adds (Not yet run)");
+        (test.state, test.duration, test.outdated) = ("failed".into(), Some(3.), true);
+        assert_eq!(told(&test), "adds (Failed), in 3.0ms, outdated result");
+    }
 
     #[test]
     fn the_menu_has_what_a_test_can_do() {

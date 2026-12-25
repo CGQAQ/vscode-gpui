@@ -28,6 +28,11 @@ export function targetsOf(tests, group, profilesOf) {
   return targets.map(({ profile, testIds }) => ({ controllerId: profile.controllerId, profileId: profile.profileId, testIds }));
 }
 
+/** Some extensions answer at once and look for tests while the group is busy. */
+async function settled(id, nodes) {
+  while (nodes.get(id)?.item.busy) await new Promise(done => setTimeout(done, 50));
+}
+
 /**
  * The tests of a file, or with `under` the topmost ones of a file or a folder.
  * Opens the groups that can have some.
@@ -52,6 +57,7 @@ export async function testsIn(uri, api, nodes, under = false) {
       await api.$expandTest(id, 0);
       await api.$syncTests();
     }
+    await settled(id, nodes);
     queue.push(...children(id));
   }
   return found;

@@ -17,6 +17,38 @@ async function setup(t, p = project(t)) {
   return { h, send, until };
 }
 
+test('results stay for the next time, and are out of date then', async t => {
+  const p = project(t);
+  const first = await setup(t, p);
+  first.send('run');
+  const done = await first.until(s => !s.running && s.historySize === 1);
+  assert.deepEqual([find(done, 'Failing').state, find(done, 'Failing').outdated], ['failed', false]);
+  await first.h.stop();
+
+  const { h, until, send } = await setup(t, p);
+  h.command('fixture.results');
+  assert.deepEqual((await h.message()).items.find(i => i.label === 'Failing').states.map(({ state }) => state), [4]);
+  send('live');
+  const old = await until(s => s.historySize === 1);
+  assert.deepEqual(['Suite', 'Passing', 'Failing'].map(name => [find(old, name).state, find(old, name).outdated]),
+    [['failed', true], ['passed', true], ['failed', true]]);
+  assert.deepEqual(old.counts, done.counts);
+  assert.equal(old.run.quiet, true);
+  assert.deepEqual(old.run.tests.map(test => [test.label, test.states]).sort(),
+    done.run.tests.map(test => [test.label, test.states]).sort());
+  send('rerun');
+  const again = await until(s => !s.running && s.historySize === 2);
+  assert.deepEqual([find(again, 'Failing').state, find(again, 'Failing').outdated], ['failed', false]);
+  h.command('testing.clearTestResults');
+  await until(s => !s.historySize && s.items.every(i => i.state === 'unset'));
+  await h.stop();
+
+  const empty = await setup(t, p);
+  empty.send('live');
+  await empty.until(s => !s.historySize && s.items.every(i => i.state === 'unset'));
+  await empty.h.stop();
+});
+
 test('observer sees existing items, edits, removals, fresh state after resubscription and controller disposal', async t => {
   const { h, send, until } = await setup(t);
   h.command('fixture.observeTests');
@@ -52,19 +84,20 @@ test('extension-run tests flush discovery before resolving exclusions and retire
   assert.equal(find(completed, 'Failing').state, 'failed');
   assert.equal(find(completed, 'Just Added').state, 'unset');
   h.command('fixture.retire');
-  const partial = await until(s => find(s, 'Failing')?.state === 'unset');
-  assert.equal(find(partial, 'Passing').state, 'passed');
-  assert.equal(find(partial, 'Suite').state, 'passed');
+  const partial = await until(s => find(s, 'Failing')?.outdated);
+  assert.deepEqual(['Failing', 'Passing', 'Suite'].map(name => [find(partial, name).state, find(partial, name).outdated]),
+    [['failed', true], ['passed', false], ['failed', false]]);
   h.send({ type: 'command', id: 'fixture.retire', args: [true] });
-  const cleared = await until(s => s.items.every(i => i.state === 'unset'));
-  assert.equal(cleared.historySize, 1);
+  const old = await until(s => find(s, 'Suite').outdated && find(s, 'Passing').outdated);
+  assert.equal(old.historySize, 1);
+  assert.equal(find(old, 'Passing').state, 'passed');
   h.command('fixture.results');
   const observed = await h.message();
   assert.deepEqual(observed.items.find(i => i.label === 'Failing').states,
     [{ state: 4, duration: 5, messages: ['API failure'] }]);
   h.command('fixture.retireDuringRun');
   const retired = await until(s => !s.running && s.historySize === 2);
-  assert.equal(find(retired, 'Passing').state, 'unset');
+  assert.deepEqual([find(retired, 'Passing').state, find(retired, 'Passing').outdated], ['passed', true]);
   await h.stop();
 });
 

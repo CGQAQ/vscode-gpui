@@ -23,12 +23,12 @@ export function testMenus({ places, controllers, nodes, tree, watch, hides }) {
     };
   }
 
-  function rowKeys(id, item, state) {
+  function rowKeys(id, item, state, outdated) {
     const mode = watch(id);
     return { ...itemKeys(id, item), view: 'workbench.view.testing', 'testing.testItemIsHidden': hides(id),
       'testing.canRefresh': TestId.isRoot(id) && !!(controllers.get(id)?.capabilities & Can.Refresh),
       'testing.isContinuousModeOn': mode === 'active', 'testing.isParentRunningContinuously': mode === 'inherited',
-      'testing.supportsContinuousRun': !!mode, testResultOutdated: false, testResultState: state };
+      'testing.supportsContinuousRun': !!mode, testResultOutdated: outdated, testResultState: state };
   }
 
   /** A test with the groups around it. A controller is not a test. */
@@ -43,9 +43,9 @@ export function testMenus({ places, controllers, nodes, tree, watch, hides }) {
   }
 
   const items = places.add('testing/item/context', ({ id }) => {
-    const { nodes, states } = tree();
+    const { nodes, states, results } = tree();
     const node = nodes.get(id);
-    return node && { values: rowKeys(id, node.item, names[states.get(id) ?? 0]), args: [chain(id)] };
+    return node && { values: rowKeys(id, node.item, names[states.get(id) ?? 0], !!results.get(id)?.retired), args: [chain(id)] };
   });
   const gutter = places.add('testing/item/gutter', ({ id }) => {
     const node = nodes.get(id);
@@ -58,7 +58,7 @@ export function testMenus({ places, controllers, nodes, tree, watch, hides }) {
   // A finished run leaves nothing behind but this.
   const taskArgument = (run, { name, ctrlId, id }) => ({ testRunName: name, controllerId: ctrlId, resultId: run, taskId: id });
   const resultKeys = type => ({ peek, peekItemType: type });
-  const testKeys = (type, { keys, state }) => ({ ...resultKeys(type), ...keys, testResultOutdated: false, testResultState: state });
+  const testKeys = (type, { keys, state, outdated }) => ({ ...resultKeys(type), ...keys, testResultOutdated: outdated, testResultState: state });
   const messageKeys = (test, { contextValue }) => ({ ...testKeys('message', test), testMessage: contextValue });
   const contentKeys = ({ contextValue }) => ({ testResultOutdated: false, testMessage: contextValue || '' });
   const rows = places.add('testing/item/result', ({ run: id, task, test }) => {
@@ -84,7 +84,7 @@ export function testMenus({ places, controllers, nodes, tree, watch, hides }) {
 
   return {
     begin: items.begin,
-    item: (id, item, state) => items.number(items.used ? rowKeys(id, item, state) : {}),
+    item: (id, item, state, outdated) => items.number(items.used ? rowKeys(id, item, state, outdated) : {}),
     flush() { for (const place of [items, profiles, rows, messages, contents]) place.flush(); },
     /** The same for the icons of tests beside the line numbers. */
     gutter: { begin: gutter.begin, flush: gutter.flush, number: (id, item) => gutter.number(gutter.used ? itemKeys(id, item) : {}) },
@@ -99,7 +99,7 @@ export function testMenus({ places, controllers, nodes, tree, watch, hides }) {
       for (const task of patch.tasks) task.menu = rows.number(resultKeys('task'));
       for (const row of patch.tests) {
         const entry = result.getStateById(row.id);
-        const test = { keys: itemKeys(row.id, entry.item), state: names[entry.ownComputedState], test: InternalTestItem.serialize(entry) };
+        const test = { keys: itemKeys(row.id, entry.item), state: names[entry.ownComputedState], outdated: !!entry.retired, test: InternalTestItem.serialize(entry) };
         run.tests.set(row.id, test);
         row.menu = rows.number(testKeys('test', test));
         for (const sent of row.messages) {

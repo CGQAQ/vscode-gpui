@@ -1,9 +1,10 @@
 // What the Test Results view shows: each run with its tasks, tests, messages
 // and output. The editor keeps all of it, so only changes are sent.
 import { Buffer } from 'node:buffer';
+import { stripIcons } from 'vs/base/common/iconLabels.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
-import { testResultStateToContextValues as names } from 'vs/workbench/contrib/testing/common/testTypes.js';
+import { TestResultState as State, testResultStateToContextValues as names } from 'vs/workbench/contrib/testing/common/testTypes.js';
 
 const KEEP = 32;
 
@@ -80,9 +81,9 @@ export function resultFeed({ send, runnable, menus }) {
         for (let key = TestId.parentId(testId); key && !TestId.isRoot(key); key = TestId.parentId(key)) {
           const label = result.getStateById(key)?.item.label;
           if (!label) break;
-          parents.push(label);
+          parents.push(stripIcons(label).trim());
         }
-        return { id: testId, label: entry.item.label, parents, at: place(entry.item), ...runnable(testId),
+        return { id: testId, label: stripIcons(entry.item.label).trim(), parents, at: place(entry.item), ...runnable(testId),
           states: entry.tasks.map(({ state }) => names[state]),
           messages: messages.map(m => ({ ...m, task: index(m.task) })).filter(m => m.task >= 0) };
       }),
@@ -104,18 +105,27 @@ export function resultFeed({ send, runnable, menus }) {
     removed = [];
   }
 
+  function finish(id) {
+    if (!runs.has(id)) return;
+    runs.get(id).changed = true;
+    finished.unshift(id);
+    removed.push(...finished.splice(KEEP));
+  }
+
   return {
-    begin, message, output, flush,
+    begin, message, output, flush, finish,
+    /** Results of an earlier window, the latest one first. They open nothing. */
+    restore(results) {
+      for (const result of [...results].reverse()) {
+        begin(result.id, result, { ...result.request, preserveFocus: true });
+        for (const { item, computedState } of result.tests) if (computedState !== State.Unset) test(result.id, item.extId);
+        finish(result.id);
+      }
+    },
     touch(id, testId) { if (testId) test(id, testId); else if (runs.has(id)) runs.get(id).changed = true; },
     covered(id, task) {
       const run = runs.get(id);
       if (run && !run.covered.has(task)) { run.covered.add(task); run.changed = true; }
-    },
-    finish(id) {
-      if (!runs.has(id)) return;
-      runs.get(id).changed = true;
-      finished.unshift(id);
-      removed.push(...finished.splice(KEEP));
     },
     clear() { removed.push(...finished.splice(0)); },
   };

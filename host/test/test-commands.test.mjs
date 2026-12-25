@@ -43,6 +43,28 @@ async function setup(t) {
         context.subscriptions.push(controller);
         say('added');
       });
+      add('later', () => {
+        const controller = tests.createTestController('later', 'Later tests');
+        const group = controller.createTestItem('group', '\$(folder) Group', Uri.file(${JSON.stringify(p.root)}));
+        group.canResolveChildren = true;
+        controller.items.add(group);
+        // It says that it is done, but the group is still busy.
+        controller.resolveHandler = item => {
+          if (!item) return;
+          item.busy = true;
+          setTimeout(() => {
+            item.children.add(controller.createTestItem('found', '\$(beaker) found later', Uri.file(${JSON.stringify(p.path)})));
+            item.busy = false;
+          }, 300);
+        };
+        controller.createRunProfile('Later', TestRunProfileKind.Run, request => {
+          const run = controller.createTestRun(request, 'Later');
+          for (const test of request.include) run.passed(test);
+          run.end();
+        }, true);
+        context.subscriptions.push(controller);
+        say('added');
+      });
       say('ready');
     };`);
   const h = await launch(t, p, 'test/test-results-fixture', caller);
@@ -99,6 +121,20 @@ test('the tests of a file or a folder run, and the chosen profiles are known', a
   await h.stop();
 });
 
+test('a group that is busy is asked for its tests when it is done', async t => {
+  const { p, h, call, until } = await setup(t);
+  h.command('later');
+  assert.equal(await h.message(), 'added');
+  call('testing.run.uri', p.path);
+  const { run, items } = await until(s => !s.running && s.historySize === 1);
+  assert.deepEqual(run.tests.filter(test => test.states[0] === 'passed').map(test => test.label), ['found later']);
+  // The names have icons.
+  const { icons } = items.find(item => item.label === 'Group');
+  assert.deepEqual(icons.map(({ at, iconId, gap }) => [at, iconId, gap]), [[0, 'folder', true]]);
+  assert.equal(await h.message(), null);
+  await h.stop();
+});
+
 test('extensions find tests by controller and file, and see the commands', async t => {
   const { p, h, call } = await setup(t);
   call('vscode.testing.getControllersWithTests');
@@ -119,12 +155,12 @@ test('extensions find tests by controller and file, and see the commands', async
 test('a test is shown in its file and selected in the tree', async t => {
   const { p, h, call, until } = await setup(t);
   h.send({ type: 'testing', op: 'open' });
-  await until(s => s.items.length === 3);
+  await until(s => s.items.length === 2);
   const divides = id('results', 'math', 'divides');
   call('vscode.revealTest', divides, { openToSide: true, preserveFocus: true });
   assert.deepEqual(await h.next('revealTest'), { type: 'revealTest', id: divides, open: false, focus: false });
-  const open = await until(s => s.items.length === 5);
-  assert.equal(open.items[3].id, divides);
+  const open = await until(s => s.items.length === 4);
+  assert.equal(open.items[2].id, divides);
   const close = await h.next('nativeCommand');
   assert.equal(close.id, 'editor.closeTestPeek');
   h.result(close, null, false);

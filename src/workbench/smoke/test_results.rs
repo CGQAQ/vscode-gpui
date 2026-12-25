@@ -330,10 +330,7 @@ pub(super) async fn exercise(
     for letter in ["d", "i", "v", "i", "d", "e"] {
         key(cx, letter);
     }
-    wait_for!(
-        |app: &Workbench, _: &App| labels(app) == ["Math", "divides numbers"]
-            || labels(app) == ["Results", "Math", "divides numbers"]
-    );
+    wait_for!(|app: &Workbench, _: &App| labels(app) == ["Math", "divides numbers"]);
     draw(cx, "test-filter");
     command(cx, "testing.runSelected");
     wait_for!(|app: &Workbench, _: &App| done(app, 4));
@@ -349,7 +346,7 @@ pub(super) async fn exercise(
     });
     // A click on a test that failed shows why.
     draw(cx, "");
-    click(cx, 157., 166.);
+    click(cx, 157., 142.);
     view.read_with(cx, |app, _| {
         assert_eq!(peeked(app), some("divides numbers", Some(0)))
     });

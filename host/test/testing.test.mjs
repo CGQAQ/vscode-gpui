@@ -12,15 +12,15 @@ test('Testing discovers lazily, runs selected and all tests, receives updates an
   const find = (s, label) => s.items.find(item => item.label === label);
   send('open');
   const tree = await until(s => find(s, 'Suite'));
-  assert.equal(tree.items.length, 2);
-  assert.equal(tree.items[0].label, 'Fixture tests');
-  assert.equal(tree.items[1].expandable, true);
-  const suite = tree.items[1].id;
+  // The only controller has no row.
+  assert.equal(tree.items.length, 1);
+  assert.equal(tree.items[0].expandable, true);
+  const suite = tree.items[0].id;
   send('toggle', suite);
   const children = await until(s => find(s, 'Passing'));
   const ok = find(children, 'Passing');
   assert.equal(ok.runnable, true);
-  assert.deepEqual([ok.path, ok.line, ok.column, ok.depth], [p.path, 2, 3, 2]);
+  assert.deepEqual([ok.path, ok.line, ok.column, ok.depth], [p.path, 2, 3, 1]);
   send('run', ok.id);
   const selected = await until(s => !s.running && find(s, 'Passing')?.state === 'passed');
   assert.equal(find(selected, 'Passing').duration, 7);
@@ -43,7 +43,7 @@ test('Testing discovers lazily, runs selected and all tests, receives updates an
   const refreshed = await until(s => find(s, 'Refreshed'));
   assert.equal(find(refreshed, 'Cancellable'), undefined);
   send('toggle', suite);
-  await until(s => s.items.length === 2);
+  await until(s => s.items.length === 1);
   await h.stop();
 });
 
@@ -54,7 +54,7 @@ test('cold-start commands wait for discovery and use matching profiles', async t
   const until = testStates(h);
   const debug = await until(s => !s.running && s.historySize === 1);
   assert.match(debug.log, /Debug task/);
-  assert.equal(debug.items[1].state, 'passed');
+  assert.equal(debug.items[0].state, 'passed');
   h.command('testing.coverageAll');
   const covered = await until(s => !s.running && s.historySize === 2);
   assert.deepEqual(covered.run.tasks.map(task => task.coverage), [true]);
@@ -69,7 +69,7 @@ test('the tests of a file and those at the cursor run without an open tree', asy
   // The test begins in the line above.
   run('run', { line: 4, column: 1 });
   const at = await until(s => !s.running && s.historySize === 1);
-  assert.equal(at.items[1].state, 'passed');
+  assert.equal(at.items[0].state, 'passed');
   assert.match(at.log, /All good/);
   assert.doesNotMatch(at.log, /wrong result/);
   run('run', { line: 1, column: 1 });

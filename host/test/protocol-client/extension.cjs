@@ -39,6 +39,9 @@ exports.activate = function (context) {
       const testId = controllerId + '\0sample';
       const item = (extId, label) => ({ extId, label, tags: [], busy: false, range: null });
       await testing.$registerTestController(controllerId, 'Suite', 0);
+      // The first number says that a test is new, the second that it has no more tests to look for.
+      await testing.$publishDiff(controllerId, [item(controllerId, 'Suite'), item(testId, 'Sample')]
+        .map(item => ({ op: 0, item: { controllerId, expand: 0, item } })));
       await testing.$startedExtensionTestRun({ controllerId, id, include: [controllerId],
         exclude: [], continuous: false, persist: true });
       await testing.$startedTestRunTask(id, { id: task, name: 'Task', running: true, ctrlId: controllerId });

@@ -45,7 +45,7 @@ test('completed test snapshots retain tree, output, task messages and exact reru
   assert.equal(find(past, 'Passing').runnable, false);
   assert.match(past.log, /Expected: 1\nActual: 2/);
   send('toggle', find(past, 'Suite').id);
-  await until(s => s.historical && s.items.length === 2);
+  await until(s => s.historical && s.items.length === 1);
   h.command('fixture.detachedTests');
   const still = await until(s => s.historySize === 4);
   assert.equal(still.historical.id, past.historical.id);

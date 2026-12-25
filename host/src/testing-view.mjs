@@ -1,14 +1,40 @@
 // How the Testing view shows tests: as a tree or a list, by place, state or
 // duration, and without those that somebody has hidden. The rules are those of
 // TreeSorter, ListProjection and TestExclusions.
+import { stripIcons } from 'vs/base/common/iconLabels.js';
 import { compareFileNames } from 'vs/base/common/comparers.js';
 import { URI } from 'vs/base/common/uri.js';
-import { cmpPriority } from 'vs/workbench/contrib/testing/common/testingStates.js';
+import { cmpPriority, maxPriority } from 'vs/workbench/contrib/testing/common/testingStates.js';
 import { TestResultState as State } from 'vs/workbench/contrib/testing/common/testTypes.js';
 
 const MODE = 'workbench/testing.viewMode', SORTING = 'workbench/testing.viewSorting', HIDDEN = 'workbench/excludedTestItems';
 const modes = ['tree', 'list'], sortings = ['location', 'status', 'duration'];
 const uriOf = item => String(URI.revive(item.uri));
+
+/** The states and times of groups, which have those of their tests. */
+export function groupResults(children, results) {
+  const states = new Map(), times = new Map();
+  function visit({ extId }) {
+    const own = results.get(extId);
+    let state = own?.state ?? State.Unset, sum;
+    for (const child of children.get(extId) ?? []) {
+      visit(child);
+      state = maxPriority(state, states.get(child.extId));
+      const time = times.get(child.extId);
+      if (time !== undefined) sum = (sum ?? 0) + time;
+    }
+    states.set(extId, state);
+    times.set(extId, own?.duration ?? sum);
+  }
+  children.get(undefined)?.forEach(visit);
+  return { states, times };
+}
+
+/** The rows at the top. A controller without tests has none, and the only one with tests says nothing. */
+export function topOf(children) {
+  const full = (children.get(undefined) ?? []).filter(({ extId }) => children.has(extId));
+  return full.length === 1 ? { only: full[0].extId, rows: children.get(full[0].extId) } : { rows: full };
+}
 
 export function testView({ storage, changed }) {
   function read(key, fits, fallback) {
@@ -51,9 +77,9 @@ export function testView({ storage, changed }) {
     unhide(ids) { if (ids.some(id => hidden.has(id))) hide(new Set([...hidden].filter(id => !ids.includes(id)))); },
     unhideAll() { if (hidden.size) hide(new Set()); },
     /** The order below one group. */
-    compare({ states, results }) {
+    compare({ states, times }) {
       const state = ({ extId }) => states.get(extId) ?? State.Unset;
-      const time = ({ extId }) => results.get(extId)?.duration || 0;
+      const time = ({ extId }) => times.get(extId) || 0;
       return (a, b) => {
         const own = sorting === 'duration' ? time(b) - time(a) : sorting === 'status' ? cmpPriority(state(a), state(b)) : 0;
         if (own) return own;
@@ -73,7 +99,7 @@ export function testView({ storage, changed }) {
         const found = [], queue = children.get(root).map(item => [item, []]);
         for (const [item, names] of queue) {
           const below = children.get(item.extId);
-          if (below) queue.push(...below.map(child => [child, [...names, item.label]]));
+          if (below) queue.push(...below.map(child => [child, [...names, stripIcons(item.label).trim()]]));
           else {
             found.push(item);
             groups.set(item.extId, names.join(' › '));

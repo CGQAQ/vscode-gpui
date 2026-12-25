@@ -28,6 +28,8 @@ The test at the cursor is the smallest one around it. Without one, it is the nex
 
 In Explorer, right-click a file or a folder and select **Run Tests**, **Debug Tests** or **Run Tests with Coverage**. For a folder, this runs the tests of all files in it.
 
+If one extension has tests, its tests are at the top of the tree. With several, each extension has a row of its own. A test that ran shows how long it took, and a group shows the time of its tests together.
+
 Click a test in the tree, or go to it with the arrow keys:
 
 | Key | Action |
@@ -37,6 +39,7 @@ Click a test in the tree, or go to it with the arrow keys:
 | Alt+Enter | Go to the test in its file |
 | → and ← | Open and close a group |
 | Menu key or Shift+F10 | Open the menu of the test |
+| A letter | Start a new filter with it |
 
 The menu, also with a right click, can run and debug a test, run it with coverage or another profile, turn continuous runs on or off, hide it, and go to its source.
 
@@ -81,7 +84,9 @@ Select a test to see its message or, if it has none, its output. A test with sev
 
 Below a message is its call stack, with the code around each place. Click a line to open the file there. Click the name of a place to hide its code. The buttons above the message run or debug the test again.
 
-Use the arrow keys, **Home**, **End** and **Enter** in the list. The buttons of a row are also in its context menu. Earlier runs are at the end of the list, up to 32 of them. They are gone when you close the window.
+Use the arrow keys, **Home**, **End** and **Enter** in the list. The buttons of a row are also in its context menu. Earlier runs are at the end of the list, up to 32 of them.
+
+Results are kept with the project. When you open it again, each test shows how it ended last. The icons are paler, because the code can be different by now. The runs are still in the list, but without their messages and output.
 
 Drag the line between the two sides to move it. **Test: Toggle Tree Position** puts the list on the other side. **Test: Open in Editor** opens the message or the output in a tab. **Test: Clear All Results** removes everything.
 

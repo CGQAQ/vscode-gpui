@@ -38,8 +38,9 @@ test('unbatched RPC updates produce a complete test tree, failure, message and o
   invoke('run');
   assert.equal(await h.message(), 'finished');
   const { items, log } = await testStates(h)(s => !s.running && s.items.length);
-  assert.deepEqual(items.map(i => [i.label, i.depth, i.state]), [['Suite', 0, 'failed'], ['Sample', 1, 'failed']]);
-  assert.equal(items[1].duration, 42);
+  // The only controller has no row of its own.
+  assert.deepEqual(items.map(i => [i.label, i.depth, i.state]), [['Sample', 0, 'failed']]);
+  assert.equal(items[0].duration, 42);
   assert.match(log, /Output from test/);
   assert.match(log, /Sample: Mismatch\nExpected: abc\nActual: def/);
   await h.stop();

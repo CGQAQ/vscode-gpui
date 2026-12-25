@@ -169,8 +169,8 @@ pub(super) async fn exercise(
         let items = app.testing.items.iter();
         items.map(|item| item.label.clone()).collect::<Vec<_>>()
     };
-    let closed = ["Results", "Math", "Text"];
-    let open = ["Results", "Math", "adds numbers", "divides numbers", "Text"];
+    let closed = ["Math", "Text"];
+    let open = ["Math", "adds numbers", "divides numbers", "Text"];
     wait_for!(|app: &Workbench, _: &App| listed(app) == closed);
     let chosen = |cx: &mut AsyncApp| {
         view.read_with(cx, |app, _| {
@@ -180,8 +180,7 @@ pub(super) async fn exercise(
         })
     };
     press(cx, "down");
-    assert_eq!(chosen(cx), "Results");
-    press(cx, "down");
+    assert_eq!(chosen(cx), "Math");
     press(cx, "right");
     wait_for!(|app: &Workbench, _: &App| listed(app) == open);
     press(cx, "left");
@@ -196,7 +195,7 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         let list = app.test_tree.scroll.0.borrow().base_handle.bounds();
         inside(list, at);
-        assert!(at.y > list.top() + px(70.) && at.y < list.top() + px(100.));
+        assert!(at.y > list.top() + px(46.) && at.y < list.top() + px(76.));
     });
     draw(cx, "key-menus-tests");
     // The source, first without leaving the tree.
@@ -215,7 +214,7 @@ pub(super) async fn exercise(
     // The panel opened without taking the keyboard.
     update(cx, &|app, w, _| assert!(app.test_tree.focus.is_focused(w)));
     press(cx, "home");
-    assert_eq!(chosen(cx), "Results");
+    assert_eq!(chosen(cx), "Math");
 
     // The results of the run.
     update(cx, &|app, w, cx| {

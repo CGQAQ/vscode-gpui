@@ -2,13 +2,15 @@ import { editorCoverage } from './testing-coverage.mjs';
 import { testHistory, deserializeTest, deserializeMessage } from './testing-history.mjs';
 import { resultFeed } from './testing-results.mjs';
 import { testFilter } from './testing-filter.mjs';
-import { testView } from './testing-view.mjs';
+import { groupResults, testView, topOf } from './testing-view.mjs';
 import { testMenus } from './testing-menus.mjs';
 import { continuousTesting } from './continuous-testing.mjs';
 import { testingProfiles, byDefault } from './testing-profiles.mjs';
 import { testCommands, targetsOf, testsIn } from './test-commands.mjs';
 import { outermost, testsAt } from './tests-here.mjs';
 import { testMarks } from './test-marks.mjs';
+import { keptResults } from './testing-kept.mjs';
+import { iconText } from './item-icons.mjs';
 import { resourceOf } from './texts.mjs';
 import { randomUUID } from 'node:crypto';
 import { VSBuffer } from 'vs/base/common/buffer.js';
@@ -19,7 +21,7 @@ import { Range } from 'vs/editor/common/core/range.js';
 import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
 import { collectTestStateCounts } from 'vs/workbench/contrib/testing/common/testingProgressMessages.js';
 import { TestResultItemChangeReason as Reason } from 'vs/workbench/contrib/testing/common/testResult.js';
-import { isStateWithResult, maxPriority } from 'vs/workbench/contrib/testing/common/testingStates.js';
+import { isStateWithResult } from 'vs/workbench/contrib/testing/common/testingStates.js';
 import { TestResultState as State, TestDiffOpType as Op, TestItemExpandState as Expand, TestRunProfileBitset as Group,
   TestControllerCapability as Can,
   testResultStateToContextValues } from 'vs/workbench/contrib/testing/common/testTypes.js';
@@ -59,9 +61,10 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
   const filter = testFilter();
   let shownStates = new Map();
   const rowMenus = testMenus({ places, controllers, nodes, watch: id => history.selected ? undefined : continuous.state(id), hides: id => view.hidden.has(id),
-    tree: () => ({ nodes: history.selected?.nodes ?? nodes, states: shownStates }) });
+    tree: () => ({ nodes: history.selected?.nodes ?? nodes, states: shownStates, results: history.selected?.states ?? results }) });
   const marks = testMarks({ api, nodes, controllers, menu: rowMenus.gutter, open: openTexts, send, dispatch, choose, execute, action });
   const feed = resultFeed({ send, menus: rowMenus, runnable: id => ({ run: !!defaultProfiles(id).length, debug: !!defaultProfiles(id, Group.Debug).length }) });
+  const kept = keptResults({ storage, results: marks.all });
   const runProfiles = testingProfiles({ api, controllers, storage, dispatch, request, menus,
     changed() { continuous.reconcile(); editor.reconcile(); changed(); } });
   const profilesOf = id => [...controllers.get(id)?.profiles.values() ?? []].sort(byDefault);
@@ -116,25 +119,20 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       if (!children.has(parent)) children.set(parent, []);
       children.get(parent).push(item);
     }
-    // Reflect descendant failures and active runs even when a suite is folded.
-    const states = new Map();
-    for (const [id, result] of visible) {
-      for (let key = id; key !== undefined; key = TestId.parentId(key)) {
-        states.set(key, maxPriority(states.get(key) ?? State.Unset, result.state));
-      }
-    }
     const { children: listed, groups: names } = view.arrange(children);
+    const { states, times } = groupResults(listed, visible);
     const away = past ? new Set() : view.hidden;
     const shown = filter.active || away.size ? filter.visible({ nodes: tree, children: listed, states, hidden: away }) : undefined;
     hidden = shown && [...listed].filter(([parent]) => parent === undefined || shown.has(parent))
       .flatMap(([, items]) => items.map(({ extId }) => extId).filter(id => !shown.has(id)));
+    const top = topOf(listed);
+    if (top.only !== undefined) open.add(top.only);
     if (!past) follow(open, shown);
-    const order = view.compare({ states, results: visible });
+    const order = view.compare({ states, times });
     shownStates = states;
     rowMenus.begin();
     const items = [];
-    function visit(parent, depth) {
-      const group = listed.get(parent);
+    function visit(group, depth) {
       if (!group) return;
       group.sort(order);
       for (const item of group) {
@@ -142,17 +140,19 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
         if (shown && !shown.has(id)) continue;
         const uri = URI.revive(item.uri);
         const expandable = listed.has(id) || (!past && !names.has(id) && nodes.get(id).expand !== Expand.NotExpandable);
-        const result = visible.get(id), state = testResultStateToContextValues[states.get(id) ?? State.Unset];
-        items.push({ id, menu: rowMenus.item(id, item, state), watch: past ? undefined : continuous.state(id), label: item.label, description: view.isList ? names.get(id) : item.description, depth, expandable, hidden: view.hidden.has(id), other: !past && marks.abilities(item).other,
+        const outdated = !!visible.get(id)?.retired, state = testResultStateToContextValues[states.get(id)];
+        const busy = !past && (item.busy || nodes.get(id).expand === Expand.BusyExpanding);
+        const { text: label, icons } = iconText(item.label);
+        items.push({ id, menu: rowMenus.item(id, item, state, outdated), outdated, busy, watch: past ? undefined : continuous.state(id), label, icons, description: view.isList ? names.get(id) : item.description, depth, expandable, hidden: view.hidden.has(id), other: !past && marks.abilities(item).other,
           expanded: open.has(id), runnable: !past && defaultProfiles(id).length > 0,
           debugs: !past && defaultProfiles(id, Group.Debug).length > 0, covers: !past && defaultProfiles(id, Group.Coverage).length > 0, error: text(item.error),
           path: uri?.scheme === 'file' ? uri.fsPath : undefined,
           line: (item.range?.startLineNumber ?? 1) - 1, column: (item.range?.startColumn ?? 1) - 1,
-          state, duration: result?.duration });
-        if (open.has(id)) visit(id, depth + 1);
+          state, duration: times.get(id) });
+        if (open.has(id)) visit(listed.get(id), depth + 1);
       }
     }
-    visit(undefined, 0);
+    visit(top.rows, 0);
     const watching = continuous.active;
     const canWatch = continuous.available;
     if (watching !== lastContinuous) menus.setContext('testing.isContinuousModeOn', watching);
@@ -185,18 +185,33 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     if (nodes.has(target) && shown?.has(target) !== false) queueMicrotask(() => send({ type: 'revealTest', id: target, open: false, focus: false }));
   }
 
-  function clear(root, removing = false) {
-    for (const id of results.keys()) if (under(root, id)) results.delete(id);
-    if (removing) {
-      for (const id of nodes.keys()) if (under(root, id)) {
-        nodes.delete(id);
-        expanded.delete(id);
-      }
+  function remove(root) {
+    for (const id of nodes.keys()) if (under(root, id)) {
+      nodes.delete(id);
+      expanded.delete(id);
+      results.delete(id);
     }
   }
 
+  /** Without a controller, nobody needs the results of the last time. */
+  let restored = false;
+  function restore() {
+    if (restored) return;
+    restored = true;
+    const list = kept.read();
+    marks.restore(list);
+    history.restore(list);
+    feed.restore(list);
+  }
+
+  /** What the latest run says about a test. Until a new one says something, the old result stays. */
+  function update(id, news, time) {
+    const found = news ?? marks.latest(id);
+    if (found && nodes.has(id)) results.set(id, { state: found.ownComputedState, duration: found.ownDuration ?? time, retired: !!found.retired });
+    else results.delete(id);
+  }
+
   function start(id, options, source) {
-    for (const target of options.targets) for (const root of target.testIds) clear(root);
     editor.begin(id, options);
     const running = history.begin(id, options, source);
     feed.begin(id, running.result, options);
@@ -209,8 +224,10 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
         following = { id: item.item.extId, always: setting('testing.alwaysRevealTestOnStateChange') === true };
       }
       feed.touch(id, item.item.extId);
-      if (item.retired || !controllers.has(TestId.root(item.item.extId))) return;
-      results.set(item.item.extId, { run: id, state: item.ownComputedState, duration: item.ownDuration });
+      if (reason !== Reason.NewMessage) {
+        const { extId } = item.item, says = item.ownComputedState !== State.Unset && marks.isNewest(running.result);
+        update(extId, says ? item : undefined, results.get(extId)?.duration);
+      }
     });
     runs.set(id, running);
     changed();
@@ -224,6 +241,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     history.finish(entry);
     feed.finish(id);
     marks.finished();
+    kept.changed();
     editor.finish(id, entry.source?.token.isCancellationRequested);
     changed();
   }
@@ -305,7 +323,8 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       history.clear();
       feed.clear();
       marks.clear();
-      for (const [key, result] of results) if (!runs.has(result.run)) results.delete(key);
+      for (const id of [...results.keys()]) update(id);
+      kept.changed();
       return;
     }
     if (op === 'toggle' && history.selected) {
@@ -321,10 +340,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       return;
     }
     if (op === 'collapseAll') {
-      const open = history.selected?.expanded ?? expanded, [root, second] = controllers.keys();
-      open.clear();
-      // Without other groups beside it, the only one says nothing.
-      if (root !== undefined && second === undefined) open.add(root);
+      (history.selected?.expanded ?? expanded).clear();
       return changed();
     }
     if (op === 'hide') return view.hide([id]);
@@ -428,6 +444,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
   const service = {
     ...runProfiles.service,
     $registerTestController(id, label, capabilities) {
+      restore();
       controllers.set(id, { label, capabilities, profiles: new Map() });
       tell();
       expanded.add(id);
@@ -443,7 +460,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       continuous.stop(id);
       controllers.delete(id);
       tell();
-      clear(id, true);
+      remove(id);
       if (observing) dispatch(api.$acceptDiff([{ op: Op.Remove, itemId: id }]));
       runProfiles.invalidate();
     },
@@ -456,7 +473,10 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       if (!controllers.has(id)) return;
       for (const { op, item, itemId, uri, docv } of diff) {
         if (op === Op.DocumentSynced) marks.synced(uri, docv);
-        if (op === Op.Add) nodes.set(item.item.extId, item);
+        if (op === Op.Add) {
+          nodes.set(item.item.extId, item);
+          update(item.item.extId);
+        }
         if (op === Op.Update) {
           const node = nodes.get(item.extId);
           if (!node) continue;
@@ -464,7 +484,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
           Object.assign(node.item, item.item);
         }
         if (op === Op.Remove) continuous.stop(itemId);
-        if (op === Op.Remove) clear(itemId, true);
+        if (op === Op.Remove) remove(itemId);
         if (op === Op.Retire) service.$markTestRetired([itemId]);
       }
       if (observing) dispatch(api.$acceptDiff(diff));
@@ -475,8 +495,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       const retired = ids && new WellDefinedPrefixTree();
       if (ids) for (const id of ids) retired.insert(TestId.fromString(id).path, undefined);
       marks.retire(retired);
-      if (ids) for (const id of ids) clear(id);
-      else results.clear();
+      for (const id of [...results.keys()]) update(id);
       changed();
     },
     async $runTests(req, token) {
@@ -516,11 +535,8 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     $addTestsToRun(controller, id, tests) {
       const live = runs.get(id)?.result;
       if (!live || !tests.length) return;
+      // The view gets a new test with the changes of its controller, if it is really there.
       live.addTestChainToRun(controller, tests.map(deserializeTest));
-      if (!controllers.has(controller)) return;
-      for (const item of tests) {
-        if (!nodes.has(item.extId)) nodes.set(item.extId, { item, expand: Expand.NotExpandable });
-      }
       changed();
     },
     $updateTestStateInRun(id, task, testId, state, duration) {
@@ -561,5 +577,5 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     },
     $getCoverageDetails: history.details,
   };
-  return { service, action, commands, opened: marks.sync, shutdown() { marks.stop(); editor.clear(); continuous.stop(); } };
+  return { service, action, commands, opened: marks.sync, shutdown() { marks.stop(); kept.stop(); editor.clear(); continuous.stop(); } };
 }

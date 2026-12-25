@@ -26,7 +26,6 @@ test('continuous profiles create successive detached runs on edits and stop sepa
   const { h, send, edit, find, until } = await fixture(t);
   h.command('testing.startContinuousRun');
   const first = await until(s => s.watching && !s.running && s.log.includes('Continuous Suite #1'));
-  assert.equal(first.items[0].watch, 'active');
   assert.equal(find(first, 'Suite').watch, 'inherited');
   assert.equal(find(first, 'Suite').state, 'passed');
   edit('fail');

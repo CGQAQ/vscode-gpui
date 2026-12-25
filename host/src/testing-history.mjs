@@ -1,5 +1,6 @@
 // Use Code - OSS's per-task aggregation and serialization for both snapshots
 // and the testObserver API. Keep the same 32-run window as ExtHostTesting.
+import { stripIcons } from 'vs/base/common/iconLabels.js';
 import { URI } from 'vs/base/common/uri.js';
 import { NullTelemetryService } from 'vs/platform/telemetry/common/telemetryUtils.js';
 import { collectTestStateCounts } from 'vs/workbench/contrib/testing/common/testingProgressMessages.js';
@@ -26,6 +27,34 @@ export function testHistory({ api, dispatch, request, changed }) {
     if (!entry.request.continuous) dispatch(api.$disposeRun(entry.id));
   }
 
+  function remember(result, { tasks, request }, coverage) {
+    const nodes = new Map();
+    const states = new Map();
+    const expanded = new Set();
+    for (const { item, ownComputedState, ownDuration } of result.tests) {
+      nodes.set(item.extId, { item });
+      states.set(item.extId, { state: ownComputedState, duration: ownDuration });
+      const parent = TestId.parentId(item.extId);
+      if (parent) expanded.add(parent);
+    }
+    const counts = result.counts;
+    const summary = [counts[State.Passed] + ' passed',
+      (counts[State.Failed] + counts[State.Errored]) + ' failed', counts[State.Skipped] + ' skipped'].join(', ');
+    const title = tasks.map(t => t.name).filter(Boolean).join(', ')
+      || request.targets.flatMap(t => t.testIds).map(id => nodes.get(id)?.item.label).filter(Boolean).map(label => stripIcons(label).trim()).join(', ')
+      || 'Test Run';
+    recent.unshift({ id: result.id, title, summary, counts: collectTestStateCounts(false, [result]), time: new Date(result.completedAt).toLocaleString(),
+      nodes, states, expanded, request: result.request, coverage: tasks.map(t => coverage.get(t.id)) });
+    if (recent.length > 32) drop(recent.pop());
+  }
+
+  /** Results of an earlier window, the latest one first. */
+  function restore(results) {
+    if (!results.length) return;
+    dispatch(api.$publishTestResults(results.map(result => result.toJSONWithMessages())));
+    for (const result of [...results].reverse()) remember(result, result.toJSON(), new Map());
+  }
+
   function finish({ result, coverage }) {
     result.markComplete();
     const serialized = result.toJSONWithMessages();
@@ -33,25 +62,7 @@ export function testHistory({ api, dispatch, request, changed }) {
       if (!serialized) return;
       for (const task of serialized.tasks) task.hasCoverage = coverage.has(task.id);
       dispatch(api.$publishTestResults([serialized]));
-      const nodes = new Map();
-      const states = new Map();
-      const expanded = new Set();
-      for (const { item, ownComputedState, ownDuration } of result.tests) {
-        nodes.set(item.extId, { item });
-        states.set(item.extId, { state: ownComputedState, duration: ownDuration });
-        const parent = TestId.parentId(item.extId);
-        if (parent) expanded.add(parent);
-      }
-      const counts = result.counts;
-      const summary = [counts[State.Passed] + ' passed',
-        (counts[State.Failed] + counts[State.Errored]) + ' failed', counts[State.Skipped] + ' skipped'].join(', ');
-      const title = serialized.tasks.map(t => t.name).filter(Boolean).join(', ')
-        || serialized.request.targets.flatMap(t => t.testIds).map(id => nodes.get(id)?.item.label).filter(Boolean).join(', ')
-        || 'Test Run';
-      recent.unshift({ id: result.id, title, summary, counts: collectTestStateCounts(false, [result]), time: new Date(result.completedAt).toLocaleString(),
-        nodes, states, expanded, request: result.request,
-        coverage: serialized.tasks.map(t => coverage.get(t.id)) });
-      if (recent.length > 32) drop(recent.pop());
+      remember(result, serialized, coverage);
     } finally {
       result.dispose();
       // A continuous provider may reuse its request object on the next edit.
@@ -83,7 +94,7 @@ export function testHistory({ api, dispatch, request, changed }) {
   }
 
   return {
-    begin, finish, pick, clear, details,
+    begin, finish, restore, pick, clear, details,
     get size() { return recent.length; },
     get selected() { return selected; },
     get latest() { return recent[0]; },

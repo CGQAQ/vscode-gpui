@@ -107,10 +107,10 @@ test('extensions have menus for tests, their results and their messages', async 
   const testing = (op, id) => h.send({ type: 'testing', op, id });
   const tree = fits => until('testing', ({ snapshot }) => fits(snapshot.items));
   testing('open');
-  await tree(items => items.length > 1);
+  await tree(items => items.length > 0);
   testing('toggle', 'rows\0maths');
   const { snapshot: { items } } = await tree(items => items.some(item => item.label === 'adds'));
-  const [root, maths, adds] = items;
+  const [maths, adds] = items;
   const place = 'testing/item/context';
   assert.deepEqual([menu(place, maths.menu), menu(place, adds.menu)], [[], [['Tell', 'inline', 1]]]);
   assert.deepEqual(menu('testing/profiles/context', 0), []);
@@ -119,8 +119,7 @@ test('extensions have menus for tests, their results and their messages', async 
   assert.deepEqual(await h.message(), [{ test: 'adds', parent: 'maths' }]);
   run('testing/profiles/context', { group: 'debug' });
   assert.deepEqual(await h.message(), []);
-  assert.equal(root.label, 'Rows');
-  run(place, { id: root.id }, 'rows.other');
+  run(place, { id: 'rows' }, 'rows.other');
   run(place, { id: maths.id });
   run(place, { id: adds.id });
   assert.deepEqual(await h.message(), [{ test: 'adds', parent: 'maths' }]);

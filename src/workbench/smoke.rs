@@ -7799,7 +7799,7 @@ async fn exercise(
             && a.testing
                 .items
                 .iter()
-                .any(|i| i.watch == Some(host::testing::Watch::Active)));
+                .any(|i| i.watch == Some(host::testing::Watch::Inherited)));
         let change = |cx: &mut gpui::AsyncApp, value: &'static str| {
             view.downgrade()
                 .update_in(cx, |app, w, cx| {

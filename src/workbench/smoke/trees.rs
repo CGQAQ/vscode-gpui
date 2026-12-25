@@ -171,7 +171,7 @@ pub(super) async fn exercise(
     run(cx, "workbench.view.testing");
     let tests = |app: &Workbench| app.testing.items.len();
     wait_for!(|app: &Workbench, _: &App| !app.testing.items.is_empty());
-    for (row, count) in [(0, 2), (1, 4), (2, 64)] {
+    for (row, count) in [(0, 3), (1, 63)] {
         if view.read_with(cx, |app, _| tests(app) < count) {
             view.update(cx, |app, cx| {
                 let id = app.testing.items[row].id.clone();
@@ -193,7 +193,7 @@ pub(super) async fn exercise(
     };
     draw(cx, "trees-tests");
     scroll(cx, 20.);
-    assert_eq!(pins(cx), [0, 1, 2]);
+    assert_eq!(pins(cx), [0, 1]);
     draw(cx, "trees-tests-pinned");
     // A click goes to the suite, and its arrow closes it.
     click_row(cx, List::Tests, 1., 24., 90.);
@@ -202,12 +202,12 @@ pub(super) async fn exercise(
             app.test_tree.selected,
             Some(app.testing.items[1].id.clone())
         );
-        assert_eq!(tests(app), 64);
+        assert_eq!(tests(app), 63);
     });
     assert!(pins(cx).is_empty() || pins(cx) == [0]);
     scroll(cx, 20.);
-    click_row(cx, List::Tests, 2., 24., 4. + 2. * 16. + 7.);
-    wait_for!(|app: &Workbench, _: &App| tests(app) == 4);
+    click_row(cx, List::Tests, 1., 24., 4. + 16. + 7.);
+    wait_for!(|app: &Workbench, _: &App| tests(app) == 3);
 
     // Problems, and the columns of their table.
     set(cx, INDENT, json!(24));

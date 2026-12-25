@@ -233,7 +233,7 @@ pub(super) async fn exercise(
 
     // Tests and what they say.
     press(cx, (22., 298.), MouseButton::Left);
-    wait_for!(|app: &Workbench, _: &App| app.testing.items.len() > 1);
+    wait_for!(|app: &Workbench, _: &App| !app.testing.items.is_empty());
     view.downgrade()
         .update_in(cx, |app, w, cx| app.command(&Cmd("testing.runAll"), w, cx))
         .unwrap();
@@ -242,11 +242,11 @@ pub(super) async fn exercise(
         runs.any(|run| !run.running && run.failed())
     });
     settle!();
-    press(cx, (67., 142.), MouseButton::Left);
+    press(cx, (67., 118.), MouseButton::Left);
     let adds = json!({"test":"adds", "parent":"maths"});
-    assert_eq!(button!(260., 166.), json!([adds]));
+    assert_eq!(button!(260., 142.), json!([adds]));
     draw(cx, "menu-places-tests");
-    assert_eq!(chosen!("test", 130., 166.), json!([adds]));
+    assert_eq!(chosen!("test", 130., 142.), json!([adds]));
     settle!();
     press(cx, (830., 583.), MouseButton::Left);
     let said = button!(689., 707.);

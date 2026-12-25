@@ -86,10 +86,11 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         assert!(app.sidebar == Sidebar::Testing && app.sidebar_visible);
     });
-    wait_for!(|app: &Workbench, _: &App| labels(app) == ["Results", "Math", "Text"]);
+    // The only controller has no row.
+    wait_for!(|app: &Workbench, _: &App| labels(app) == ["Math", "Text"]);
     turn(cx, "Math");
     turn(cx, "Text");
-    wait_for!(|app: &Workbench, _: &App| app.testing.items.len() == 7);
+    wait_for!(|app: &Workbench, _: &App| app.testing.items.len() == 6);
     view.read_with(cx, |app, _| assert_eq!(app.test_sign(), Sign::None));
     command(cx, "testing.runSelected");
     wait_for!(|app: &Workbench, _: &App| done(app, 1));
@@ -115,12 +116,11 @@ pub(super) async fn exercise(
     key(cx, "escape");
     draw(cx, "");
     command(cx, "testing.sortByStatus");
-    wait_for!(|app: &Workbench, _: &App| labels(app)[2] == "divides numbers");
+    wait_for!(|app: &Workbench, _: &App| labels(app)[1] == "divides numbers");
     command(cx, "testing.sortByLocation");
-    wait_for!(|app: &Workbench, _: &App| labels(app)[2] == "adds numbers");
+    wait_for!(|app: &Workbench, _: &App| labels(app)[1] == "adds numbers");
     command(cx, "testing.viewAsList");
     let list = [
-        "Results",
         "adds numbers",
         "divides numbers",
         "joins lines",
@@ -129,7 +129,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| labels(app) == list);
     draw(cx, "test-view-list");
     command(cx, "testing.sortByDuration");
-    wait_for!(|app: &Workbench, _: &App| labels(app)[1] == "divides numbers");
+    wait_for!(|app: &Workbench, _: &App| labels(app)[0] == "divides numbers");
     command(cx, "testing.sortByLocation");
 
     // The number at the icon.
@@ -153,22 +153,36 @@ pub(super) async fn exercise(
     // A hidden test is not shown, and nothing runs it with the others.
     select(cx, "divides numbers");
     command(cx, "testing.hideTest");
-    wait_for!(|app: &Workbench, _: &App| app.testing.hides && app.testing.items.len() == 4);
+    wait_for!(|app: &Workbench, _: &App| app.testing.hides && app.testing.items.len() == 3);
     command(cx, "testing.runAll");
     wait_for!(|app: &Workbench, _: &App| done(app, 2));
     view.read_with(cx, |app, _| {
         assert_eq!(ran(app), ["adds numbers", "joins lines", "trims lines"]);
     });
     with!(cx, |app, w, c| app.toggle_test_filter("@hidden", w, c));
-    wait_for!(|app: &Workbench, _: &App| app.testing.items.len() == 5);
+    wait_for!(|app: &Workbench, _: &App| app.testing.items.len() == 4);
     command(cx, "testing.viewAsTree");
-    wait_for!(|app: &Workbench, _: &App| app.testing.items.len() == 7);
+    wait_for!(|app: &Workbench, _: &App| app.testing.items.len() == 6);
     draw(cx, "test-view-hidden");
+    // Pale icons for results that are out of date, and a test that is busy.
+    view.update(cx, |app, _| {
+        app.testing.items[1].outdated = true;
+        app.testing.items[2].outdated = true;
+        app.testing.items[4].busy = true;
+    });
+    draw(cx, "test-view-outdated");
     command(cx, "testing.unhideAllTests");
     wait_for!(|app: &Workbench, _: &App| !app.testing.hides);
     with!(cx, |app, w, c| app.set_test_filter("", w, c));
     command(cx, "testing.collapseAll");
-    wait_for!(|app: &Workbench, _: &App| labels(app) == ["Results", "Math", "Text"]);
+    wait_for!(|app: &Workbench, _: &App| labels(app) == ["Math", "Text"]);
+
+    // A letter in the tree begins a filter.
+    with!(cx, |app, w, c| w.focus(&app.test_tree.focus, c));
+    key(cx, "d");
+    key(cx, "i");
+    view.read_with(cx, |app, _| assert_eq!(app.results.memory.filter, "di"));
+    with!(cx, |app, w, c| app.set_test_filter("", w, c));
 
     // The view follows a run, and files are saved before it.
     with!(cx, |app, w, c| {

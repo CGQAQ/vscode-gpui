@@ -224,6 +224,8 @@ pub struct Item {
     pub watch: Option<Watch>,
     pub id: String,
     pub label: String,
+    #[serde(default)]
+    pub icons: Vec<super::TextIcon>,
     pub description: Option<String>,
     pub depth: usize,
     pub expandable: bool,
@@ -244,6 +246,12 @@ pub struct Item {
     pub column: usize,
     pub state: String,
     pub duration: Option<f64>,
+    /// The code or the test has changed since the test ran.
+    #[serde(default)]
+    pub outdated: bool,
+    /// The extension looks for its tests.
+    #[serde(default)]
+    pub busy: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]

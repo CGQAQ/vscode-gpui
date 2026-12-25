@@ -25,15 +25,15 @@ test('tests have an order, and can be a list', async t => {
   const { send, until, labels, tree, id, h } = await setup(t);
   assert.deepEqual([tree.list, tree.sorting, tree.hides], [false, 'location', false]);
   assert.deepEqual([tree.canRun, tree.canDebug, tree.canCover], [true, true, false]);
-  assert.deepEqual(tree.items.map(({ hidden, other }) => [hidden, other]), Array(3).fill([false, false]));
+  assert.deepEqual(tree.items.map(({ hidden, other }) => [hidden, other]), Array(2).fill([false, false]));
   send('toggle', id('math'));
   send('toggle', id('text'));
-  await until(s => s.items.length === 7);
+  await until(s => s.items.length === 6);
   send('run');
   const { counts } = await until(s => !s.running && s.historySize === 1);
   assert.deepEqual(counts, { passed: 1, failed: 2, skipped: 1 });
 
-  async function shows(names) { await until(s => labels(s).join() === ['Results', ...names].join()); }
+  async function shows(names) { await until(s => labels(s).join() === names.join()); }
   send('sort', undefined, ['status']);
   await shows(['Math', 'divides numbers', 'adds numbers', 'Text', 'joins lines', 'trims lines']);
   send('sort', undefined, ['location']);
@@ -41,15 +41,15 @@ test('tests have an order, and can be a list', async t => {
   send('show', undefined, ['list']);
   await shows(['adds numbers', 'divides numbers', 'joins lines', 'trims lines']);
   send('sort', undefined, ['duration']);
-  const list = await until(s => labels(s)[1] === 'divides numbers');
-  assert.deepEqual(list.items.slice(1).map(({ label, description, depth, expandable }) => [label, description, depth, expandable]), [
-    ['divides numbers', 'Math', 1, false], ['adds numbers', 'Math', 1, false],
-    ['joins lines', 'Text', 1, false], ['trims lines', 'Text', 1, false]]);
+  const list = await until(s => labels(s)[0] === 'divides numbers');
+  assert.deepEqual(list.items.map(({ label, description, depth, expandable }) => [label, description, depth, expandable]), [
+    ['divides numbers', 'Math', 0, false], ['adds numbers', 'Math', 0, false],
+    ['joins lines', 'Text', 0, false], ['trims lines', 'Text', 0, false]]);
   assert.deepEqual([list.list, list.sorting], [true, 'duration']);
 
-  // Closing all leaves the only controller open, which would hide everything.
+  // The only controller has no row, so closing all leaves its groups.
   send('show', undefined, ['tree']);
-  await until(s => s.items.length === 7);
+  await until(s => s.items.length === 6);
   send('collapseAll');
   await shows(['Math', 'Text']);
   await h.stop();

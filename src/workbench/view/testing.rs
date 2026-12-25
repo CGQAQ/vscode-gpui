@@ -1,6 +1,7 @@
 use super::*;
-use crate::workbench::{list_commands::List, menus::MenuSpot, test_tree::spot_of};
+use crate::workbench::{list_commands::List, menus::MenuSpot, test_tree};
 use host::testing::Watch;
+use test_tree::spot_of;
 
 pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M8 2h8m-6 0v7l-7 11q-1 2 2 2h14q3 0 2-2L14 9V2M7 14h10"/></svg>"#;
 pub(super) const RUN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3 2v12l10-6z"/></svg>"#;
@@ -279,8 +280,10 @@ impl Workbench {
     pub(super) fn test_row(&self, ix: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let item = &self.testing.items[ix];
-        let status = |kind| theme::named(cx, &format!("testing.icon{kind}"), colors.sidebar);
-        let (mark, tint) = match item.state.as_str() {
+        let old = if item.outdated { ".retired" } else { "" };
+        let status = |kind| theme::named(cx, &format!("testing.icon{kind}{old}"), colors.sidebar);
+        let state = if item.busy { "running" } else { &item.state };
+        let (mark, tint) = match state {
             "passed" => ("✓", status("Passed")),
             "failed" => ("✕", status("Failed")),
             "errored" => ("✕", status("Errored")),
@@ -294,18 +297,16 @@ impl Workbench {
         let toggle = item.expandable;
         let selected = self.test_tree.selected.as_ref() == Some(&item.id);
         let title = if item.error.is_empty() {
-            format!("{} — {}", item.label, item.state)
+            test_tree::told(item)
         } else {
             item.error.clone()
         };
         let note = item.description.as_deref().unwrap_or_default();
-        let state = Some(&*item.state).filter(|&state| state != "unset");
-        let spoken = roles::words([
-            &*item.label,
-            note,
-            state.unwrap_or("not yet run"),
-            &item.error,
-        ]);
+        let spoken = roles::words([&*test_tree::told(item), note, &item.error]);
+        let inks = item_look::Colors {
+            text: colors.sidebar_text,
+            marked: colors.link,
+        };
         let bar = self.row_buttons("test", selected.then_some(&self.test_tree.focus), &id);
         let line = row()
             .id(("test", ix))
@@ -357,7 +358,7 @@ impl Workbench {
                     }),
             )
             .child(div().text_color(rgb(tint)).child(mark))
-            .child(div().truncate().child(item.label.clone()))
+            .child(self.icon_text(&item.label, &Default::default(), &item.icons, inks, 14.))
             .when_some(item.description.clone(), |s, text| {
                 s.child(tree_row::beside(text, cx))
             })
@@ -368,7 +369,7 @@ impl Workbench {
                         .flex_shrink_0()
                         .text_size(px(11.))
                         .text_color(rgb(colors.dim))
-                        .child(format!("{duration} ms")),
+                        .child(test_tree::time(duration)),
                 )
             })
             .when(item.hidden, |s| {

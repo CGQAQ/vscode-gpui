@@ -111,10 +111,13 @@ export function testMarks({ api, nodes, controllers, menu, open, send, dispatch,
 
   function changed() { timer ??= setTimeout(publish, 100); }
 
-  const newestFirst = () => results.sort((a, b) => (b.completedAt ?? Infinity) - (a.completedAt ?? Infinity) || 0);
+  // Those that still run come first, and then those that began last.
+  const newestFirst = () => results.sort((a, b) =>
+    Number(b.completedAt === undefined) - Number(a.completedAt === undefined) || (b.insertOrder ?? -1) - (a.insertOrder ?? -1));
 
   return {
-    changed, abilities,
+    changed, abilities, latest,
+    isNewest: result => results[0] === result,
     /** Other files are open, or fewer. */
     sync() {
       const now = new Set(open()), added = [...now].filter(key => !files.has(key));
@@ -139,6 +142,9 @@ export function testMarks({ api, nodes, controllers, menu, open, send, dispatch,
       results.length = Math.min(results.length, mostResults);
     },
     finished: newestFirst,
+    all: () => results,
+    /** Results of an earlier window, the latest one first. */
+    restore(list) { results.push(...list); },
     retire(ids) { for (const result of results) result.markRetired(ids); },
     clear() { results = results.filter(({ completedAt }) => completedAt === undefined); },
     /** The tests that a click runs: a group in place of all that it has. */

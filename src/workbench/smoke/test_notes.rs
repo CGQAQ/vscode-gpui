@@ -128,7 +128,7 @@ pub(super) async fn exercise(
         app.results.runs.len() == runs && !app.results.runs[0].running
     };
 
-    wait_for!(|app: &Workbench, _: &App| app.testing.items.len() == 3);
+    wait_for!(|app: &Workbench, _: &App| app.testing.items.len() == 2);
     set(
         cx,
         "testing.automaticallyOpenTestResults",
