@@ -65,8 +65,17 @@ impl Workbench {
         facts.extend([
             ("scmActiveRepositoryName", active.unwrap_or_default().into()),
             ("scm.historyProviderCount", git.all.len().to_string().into()),
-            ("testing.explorerViewMode", "true".into()),
-            ("testing.explorerViewSorting", "location".into()),
+            (
+                "testing.explorerViewMode",
+                if self.testing.list { "list" } else { "true" }.into(),
+            ),
+            (
+                "testing.explorerViewSorting",
+                match &*self.testing.sorting {
+                    "" => "location".into(),
+                    order => order.to_owned().into(),
+                },
+            ),
         ]);
         facts
     }

@@ -936,6 +936,10 @@ export async function setup(workspace, roots, report, mode) {
   defaults['testing.resultsView.layout'] = 'treeRight';
   defaults['testing.gutterEnabled'] = true;
   defaults['testing.defaultGutterClickAction'] = 'run';
+  defaults['testing.countBadge'] = 'failed';
+  defaults['testing.followRunningTest'] = false;
+  defaults['testing.alwaysRevealTestOnStateChange'] = false;
+  defaults['testing.saveBeforeTest'] = true;
   const comments = {
     openPanel: 'openOnSessionStartWithComments', openView: 'firstFile', useRelativeTime: true, visible: true,
     maxHeight: true, collapseOnResolve: true, 'thread.confirmOnCollapse': 'whenHasUnsubmittedComments',

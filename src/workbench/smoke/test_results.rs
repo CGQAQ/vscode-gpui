@@ -317,7 +317,7 @@ pub(super) async fn exercise(
     command(cx, "editor.closeTestPeek");
     configure(cx, "testing.automaticallyOpenPeekView", json!("never"));
 
-    // The filter finds tests, and running all of them runs what it shows.
+    // The filter finds tests, and the buttons above the tests run what it shows.
     view.downgrade()
         .update_in(cx, |app, _, cx| {
             let math = app.testing.items.iter().find(|item| item.label == "Math");
@@ -335,7 +335,7 @@ pub(super) async fn exercise(
             || labels(app) == ["Results", "Math", "divides numbers"]
     );
     draw(cx, "test-filter");
-    command(cx, "testing.runAll");
+    command(cx, "testing.runSelected");
     wait_for!(|app: &Workbench, _: &App| done(app, 4));
     view.read_with(cx, |app, _| {
         let ran = app.results.runs[0]

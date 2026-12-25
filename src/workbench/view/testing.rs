@@ -61,6 +61,46 @@ impl Workbench {
         run_spots().fold(menu, |menu, spot| self.spot_menu(menu, &spot))
     }
 
+    /// Views and orders, below what no longer has a button of its own.
+    pub(super) fn tests_more(&self, bar: &Bar, cx: &mut Context<Self>) -> Stateful<Div> {
+        let glyph = self.product_icons.get("ellipsis", icons::ELLIPSIS);
+        let bar = bar.clone();
+        let button = tool_button("tests-more", "Views and More Actions…", cx)
+            .child(icon(glyph, 16., theme::palette(cx).icon))
+            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                cx.stop_propagation();
+                let stack = app.view_locations.guests(Builtin::Testing);
+                let menu = app.tests_menu_above(bar.above());
+                let menu = app.stack_menu_after(menu, &stack, None);
+                app.open_menu_at("tests-more", menu, event.position(), w, cx);
+            }));
+        self.in_header(button, cx)
+    }
+
+    /// The buttons that run what the view shows: the command, its title and its icon.
+    pub(super) fn shown_runs(&self) -> Vec<(&'static str, &'static str, &'static str, char)> {
+        let tests = &self.testing;
+        let mut runs = vec![(
+            "testing.runSelected",
+            "Run Tests",
+            "testing-run-all-icon",
+            '\u{eb9e}',
+        )];
+        runs.extend(tests.can_debug.then_some((
+            "testing.debugSelected",
+            "Debug Tests",
+            "testing-debug-all-icon",
+            '\u{eba8}',
+        )));
+        runs.extend(tests.can_cover.then_some((
+            "testing.coverageSelected",
+            "Run Tests with Coverage",
+            "testing-coverage-all-icon",
+            '\u{ec2d}',
+        )));
+        runs
+    }
+
     pub(super) fn continuous_control(
         &self,
         bar: &Bar,
@@ -171,7 +211,7 @@ impl Workbench {
     }
 
     fn test_filter_bar(&self, cx: &mut Context<Self>) -> Div {
-        use crate::workbench::test_filter::{FUZZY, TERMS, Toggle};
+        use crate::workbench::test_filter::{FUZZY, HIDDEN, TERMS, Toggle};
         let colors = theme::palette(cx);
         row()
             .flex_shrink_0()
@@ -187,7 +227,9 @@ impl Workbench {
                 ),
             )
             .child({
+                let hides = self.testing.hides;
                 let filters = tool_button("test-filters", "More Filters...", cx)
+                    .when(hides, |s| s.chosen(colors))
                     .child(icon(FILTER, 16., colors.text))
                     .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                         let mut menu = NativeMenu::new();
@@ -195,12 +237,18 @@ impl Workbench {
                             let on = app.has_filter_term(term);
                             menu = menu.menu_with_check(label, on, Box::new(Toggle(term)));
                         }
-                        menu.separator()
-                            .menu_with_check(
-                                FUZZY,
-                                app.has_filter_term(FUZZY),
-                                Box::new(Toggle(FUZZY)),
-                            )
+                        let (fuzzy, shown) = (Box::new(Toggle(FUZZY)), Box::new(Toggle(HIDDEN)));
+                        let menu = menu
+                            .separator()
+                            .menu_with_check(FUZZY, app.has_filter_term(FUZZY), fuzzy)
+                            .separator();
+                        let title = "Show Hidden Tests";
+                        let menu = match app.testing.hides {
+                            true => menu.menu_with_check(title, app.has_filter_term(HIDDEN), shown),
+                            false => menu.menu_with_disabled(title, true, shown),
+                        };
+                        let all = Box::new(Cmd(test_view::UNHIDE_ALL));
+                        menu.menu_with_disabled("Unhide All Tests", !app.testing.hides, all)
                             .show(event.position(), w, cx);
                     }));
                 self.in_header(filters, cx)
@@ -272,6 +320,7 @@ impl Workbench {
             .gap(px(4.))
             .when(selected, |s| s.chosen(colors))
             .when(!selected, |s| s.hover(|s| s.hovered(colors)))
+            .when(item.hidden, |s| s.opacity(0.8))
             .cursor_pointer();
         let line = self
             .tip(line, (List::Tests, ix), title, cx)
@@ -309,13 +358,8 @@ impl Workbench {
             )
             .child(div().text_color(rgb(tint)).child(mark))
             .child(div().truncate().child(item.label.clone()))
-            .when_some(item.description.clone(), |s, description| {
-                s.child(
-                    div()
-                        .truncate()
-                        .text_color(rgb(colors.dim))
-                        .child(description),
-                )
+            .when_some(item.description.clone(), |s, text| {
+                s.child(tree_row::beside(text, cx))
             })
             .child(spacer())
             .when_some(item.duration, |s, duration| {
@@ -325,6 +369,17 @@ impl Workbench {
                         .text_size(px(11.))
                         .text_color(rgb(colors.dim))
                         .child(format!("{duration} ms")),
+                )
+            })
+            .when(item.hidden, |s| {
+                let eye = self
+                    .product_icons
+                    .get("testing-hidden", icons::drawn('\u{eae7}'));
+                s.child(
+                    div()
+                        .flex_shrink_0()
+                        .group_hover("test-row", |s| s.invisible())
+                        .child(icon(eye, 15., colors.dim)),
                 )
             })
             .when_some(item.watch, |s, watch| {

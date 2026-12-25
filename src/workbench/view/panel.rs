@@ -342,7 +342,7 @@ impl Workbench {
                 })
                 .children(badge.map(|badge| match badge {
                     Badge::Count(count) => panel_badge(count, cx),
-                    Badge::Clock => self.drawn_badge(badge, colors),
+                    badge => self.drawn_badge(badge, colors),
                 }))
                 .on_click(cx.listener(move |app, _, w, cx| app.show_panel_tab(&tab, w, cx)));
             let item = items.known(place.clone(), item, show);

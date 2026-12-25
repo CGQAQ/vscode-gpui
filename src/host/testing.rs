@@ -10,6 +10,33 @@ pub struct Snapshot {
     pub watching: bool,
     pub history_size: usize,
     pub historical: Option<HistoricalRun>,
+    #[serde(default)]
+    pub refreshing: bool,
+    /// Whether tests are a list and not a tree.
+    #[serde(default)]
+    pub list: bool,
+    /// `location`, `status` or `duration`.
+    #[serde(default)]
+    pub sorting: String,
+    /// Whether somebody has hidden a test.
+    #[serde(default)]
+    pub hides: bool,
+    #[serde(default)]
+    pub can_run: bool,
+    #[serde(default)]
+    pub can_debug: bool,
+    #[serde(default)]
+    pub can_cover: bool,
+    #[serde(default)]
+    pub counts: Counts,
+}
+
+/// How the tests ended that run now, or else those of the last run.
+#[derive(Debug, Default, Deserialize)]
+pub struct Counts {
+    pub passed: u64,
+    pub failed: u64,
+    pub skipped: u64,
 }
 
 /// The tests of an open file that start on one line.
@@ -181,6 +208,11 @@ pub struct Item {
     pub debugs: bool,
     #[serde(default)]
     pub covers: bool,
+    /// Whether there is a choice of profiles.
+    #[serde(default)]
+    pub other: bool,
+    #[serde(default)]
+    pub hidden: bool,
     pub error: String,
     pub path: Option<PathBuf>,
     pub line: usize,

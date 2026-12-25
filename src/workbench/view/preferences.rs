@@ -3438,6 +3438,30 @@ const SETTINGS: &[Setting] = &[
         values: &["run", "debug", "runWithCoverage", "contextMenu"],
     },
     Setting {
+        key: "testing.countBadge",
+        title: "Testing · Count Badge",
+        help: "Which tests of the last run the number at the Testing icon counts.",
+        values: &["failed", "off", "passed", "skipped"],
+    },
+    Setting {
+        key: "testing.followRunningTest",
+        title: "Testing · Follow Running Test",
+        help: "Select the test that runs in Testing, or the closed group around it.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "testing.alwaysRevealTestOnStateChange",
+        title: "Testing · Always Reveal Test on State Change",
+        help: "Open the groups around the test that runs, if Testing follows it.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "testing.saveBeforeTest",
+        title: "Testing · Save Before Test",
+        help: "Save all files with changes before tests run.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "testing.showCoverageInExplorer",
         title: "Testing · Show Coverage in Explorer",
         help: "Show how much of each file and folder the tests ran in Explorer.",

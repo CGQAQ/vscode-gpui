@@ -38,7 +38,30 @@ Click a test in the tree, or go to it with the arrow keys:
 | → and ← | Open and close a group |
 | Menu key or Shift+F10 | Open the menu of the test |
 
-The menu, also with a right click, can run and debug a test, run it with coverage, turn continuous runs on or off, and go to its source.
+The menu, also with a right click, can run and debug a test, run it with coverage or another profile, turn continuous runs on or off, hide it, and go to its source.
+
+The buttons above the tests run, debug or cover all tests that you see, so a filter also limits what they run. **Refresh Tests** looks for tests again, and the same button stops the search.
+
+Files with changes are saved before tests run. Turn off `testing.saveBeforeTest` to prevent this.
+
+## Sort, list and hide tests
+
+The menu **…** at the top of Testing has these choices. They are kept with the project.
+
+| Choice | Effect |
+| --- | --- |
+| Sort by Location | Tests are in the order of their file. This is the default |
+| Sort by Status | Tests that failed come first |
+| Sort by Duration | Slow tests come first |
+| View as List | Show tests without their groups. The names of the groups are beside each test |
+| View as Tree | Show tests in their groups |
+| Collapse All Tests | Close all groups |
+
+**Hide Test** in the menu of a test removes it from the view. **Run All Tests** leaves it out too, as long as you don't run it by itself. The button next to the filter has **Show Hidden Tests**, which shows them with a crossed eye, and **Unhide All Tests**.
+
+## The number at the icon
+
+The Testing icon in the Activity Bar shows how many tests of the last run failed. While tests run, it has a circle instead, and an eye during a continuous run in which none failed. Set `testing.countBadge` to count the tests that passed or were skipped, or to `off`.
 
 ## Tests beside the line numbers
 
@@ -92,7 +115,7 @@ Type in the field above the tests, or run **Test: Filter Tests**. The rules are:
 
 The button next to the field adds and removes the words with `@`. It also has **Fuzzy Match**, which finds `parse number` when you type `pnum`.
 
-While the filter has text, **Run All Tests** and its relatives run only the tests that it finds. A group that is closed stays closed, so open it to see its tests. The filter is kept with the window.
+The buttons above the tests run only those that the filter finds. **Test: Run All Tests** and its relatives run the others too. A group that is closed stays closed, so open it to see its tests. The filter is kept with the window.
 
 ## See what the tests ran
 
@@ -137,6 +160,10 @@ Other extensions can work with the tests, for example to offer a button that run
 | `testing.resultsView.layout` | Put the list on the right with `treeRight` or on the left with `treeLeft` |
 | `testing.gutterEnabled` | Show tests beside the line numbers. On by default |
 | `testing.defaultGutterClickAction` | What a click on such a test does: `run`, which is the default, `debug`, `runWithCoverage` or `contextMenu`. With **Alt**, a click debugs the test, or runs it if the setting is `debug` |
+| `testing.countBadge` | Which tests the number at the Testing icon counts: `failed`, which is the default, `passed` or `skipped`. `off` shows none |
+| `testing.followRunningTest` | Select the test that runs in Testing. If its group is closed, the group is selected. Off by default |
+| `testing.alwaysRevealTestOnStateChange` | Open the groups around it too. Off by default |
+| `testing.saveBeforeTest` | Save all files with changes before tests run. On by default |
 | `testing.showCoverageInExplorer` | Show coverage in Explorer. On by default |
 | `testing.displayedCoveragePercent` | What the percentage counts: `totalCoverage` for statements, functions and branches together, `statement` for statements only, or `minimum` for the lowest of the three |
 | `testing.coverageBarThresholds` | From how many percent on a bar is `red`, `yellow` or `green`. The defaults are 0, 60 and 90 |

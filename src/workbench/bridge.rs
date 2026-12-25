@@ -789,7 +789,17 @@ impl Workbench {
                 let found = self.peek_first_error(&test, window, cx);
                 self.reply(request_id, true, json!(found));
             }
-            Event::RevealTest { id, open, focus } => self.reveal_test(id, open, focus, window, cx),
+            Event::RevealTest {
+                id,
+                open,
+                focus,
+                hidden,
+            } => {
+                if hidden && !self.has_filter_term(test_filter::HIDDEN) {
+                    self.toggle_test_filter(test_filter::HIDDEN, window, cx);
+                }
+                self.reveal_test(id, open, focus, window, cx)
+            }
             Event::Debug { update } => self.handle_debug(update, window, cx),
             Event::Tree { mut tree, show, preserve, reveal } => {
                 let id = tree.id.clone();

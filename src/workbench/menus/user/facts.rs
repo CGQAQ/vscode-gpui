@@ -155,18 +155,9 @@ impl Workbench {
             ("jumpToCursorSupported", self.debug.supports_jump),
             ("breakWhenValueChangesSupported", self.debug.supports_data),
             ("testing.isRunning", self.testing.running),
-            (
-                "testing.hasRunnableTests",
-                tests.iter().any(|test| test.runnable),
-            ),
-            (
-                "testing.hasDebuggableTests",
-                tests.iter().any(|test| test.debugs),
-            ),
-            (
-                "testing.hasCoverableTests",
-                tests.iter().any(|test| test.covers),
-            ),
+            ("testing.hasRunnableTests", self.testing.can_run),
+            ("testing.hasDebuggableTests", self.testing.can_debug),
+            ("testing.hasCoverableTests", self.testing.can_cover),
             (
                 "testing.activeEditorHasTests",
                 path.is_some() && tests.iter().any(|test| test.path.as_deref() == path),

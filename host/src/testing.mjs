@@ -2,6 +2,7 @@ import { editorCoverage } from './testing-coverage.mjs';
 import { testHistory, deserializeTest, deserializeMessage } from './testing-history.mjs';
 import { resultFeed } from './testing-results.mjs';
 import { testFilter } from './testing-filter.mjs';
+import { testView } from './testing-view.mjs';
 import { testMenus } from './testing-menus.mjs';
 import { continuousTesting } from './continuous-testing.mjs';
 import { testingProfiles, byDefault } from './testing-profiles.mjs';
@@ -11,12 +12,14 @@ import { testMarks } from './test-marks.mjs';
 import { resourceOf } from './texts.mjs';
 import { randomUUID } from 'node:crypto';
 import { VSBuffer } from 'vs/base/common/buffer.js';
-import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { WellDefinedPrefixTree } from 'vs/base/common/prefixTree.js';
 import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
-import { maxPriority } from 'vs/workbench/contrib/testing/common/testingStates.js';
+import { collectTestStateCounts } from 'vs/workbench/contrib/testing/common/testingProgressMessages.js';
+import { TestResultItemChangeReason as Reason } from 'vs/workbench/contrib/testing/common/testResult.js';
+import { isStateWithResult, maxPriority } from 'vs/workbench/contrib/testing/common/testingStates.js';
 import { TestResultState as State, TestDiffOpType as Op, TestItemExpandState as Expand, TestRunProfileBitset as Group,
   TestControllerCapability as Can,
   testResultStateToContextValues } from 'vs/workbench/contrib/testing/common/testTypes.js';
@@ -24,7 +27,7 @@ import { TestResultState as State, TestDiffOpType as Op, TestItemExpandState as 
 const text = value => typeof value === 'string' ? value : value?.value ?? '';
 const under = (root, id) => root === id || TestId.isChild(root, id);
 
-export function createTesting({ ext, activate, send, dispatch, request, menus, places, storage, execute, choose, openTexts }) {
+export function createTesting({ ext, activate, send, dispatch, request, menus, places, storage, execute, choose, openTexts, setting, saveAll }) {
   const api = ext.ExtHostTesting;
   const controllers = new Map();
   const nodes = new Map();
@@ -38,20 +41,24 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
   let lastContinuous;
   let lastAvailable;
   let hidden;
-  let refreshing = false;
+  // The last test to follow, and searches for tests that go on.
+  let following;
+  const refreshing = new Set();
+  const view = testView({ storage, changed() { tell(); changed(); } });
   // What conditions ask about the extensions with tests.
   function tell() {
+    for (const [key, value] of Object.entries(view.contexts)) menus.setContext(key, value);
     menus.setContext('testing.providerCount', controllers.size);
     menus.setContext('testing.canRefresh', [...controllers.values()].some(({ capabilities }) => capabilities & Can.Refresh));
-    menus.setContext('testing.isRefreshing', refreshing);
+    menus.setContext('testing.isRefreshing', refreshing.size > 0);
   }
   const history = testHistory({ api, dispatch, request, changed });
   const editor = editorCoverage({ api, send, controllers, history });
   const continuous = continuousTesting({ api, controllers, nodes, request, changed, dispatch,
-    tell(text) { report(text, 'error'); } });
+    tell(text) { report(text, 'error'); }, hidden: () => view.hidden });
   const filter = testFilter();
   let shownStates = new Map();
-  const rowMenus = testMenus({ places, controllers, nodes, watch: id => history.selected ? undefined : continuous.state(id),
+  const rowMenus = testMenus({ places, controllers, nodes, watch: id => history.selected ? undefined : continuous.state(id), hides: id => view.hidden.has(id),
     tree: () => ({ nodes: history.selected?.nodes ?? nodes, states: shownStates }) });
   const marks = testMarks({ api, nodes, controllers, menu: rowMenus.gutter, open: openTexts, send, dispatch, choose, execute, action });
   const feed = resultFeed({ send, menus: rowMenus, runnable: id => ({ run: !!defaultProfiles(id).length, debug: !!defaultProfiles(id, Group.Debug).length }) });
@@ -65,7 +72,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       if (targets.length) await run({ targets, group });
       else report('No matching test profile found.');
     },
-    profilesOf,
+    profilesOf, selected: runProfiles.selected, hides: id => view.hidden.has(id), report,
     async unfold(id) {
       if (!nodes.has(id) || expanded.has(id)) return;
       expanded.add(id);
@@ -116,22 +123,27 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
         states.set(key, maxPriority(states.get(key) ?? State.Unset, result.state));
       }
     }
-    const shown = filter.active ? filter.visible({ nodes: tree, children, states }) : undefined;
-    hidden = shown && [...tree.keys()].filter(id => !shown.has(id) && shown.has(TestId.parentId(id)));
+    const { children: listed, groups: names } = view.arrange(children);
+    const away = past ? new Set() : view.hidden;
+    const shown = filter.active || away.size ? filter.visible({ nodes: tree, children: listed, states, hidden: away }) : undefined;
+    hidden = shown && [...listed].filter(([parent]) => parent === undefined || shown.has(parent))
+      .flatMap(([, items]) => items.map(({ extId }) => extId).filter(id => !shown.has(id)));
+    if (!past) follow(open, shown);
+    const order = view.compare({ states, results: visible });
     shownStates = states;
     rowMenus.begin();
     const items = [];
     function visit(parent, depth) {
-      const group = children.get(parent);
+      const group = listed.get(parent);
       if (!group) return;
-      group.sort((a, b) => (a.sortText ?? a.label).localeCompare(b.sortText ?? b.label));
+      group.sort(order);
       for (const item of group) {
         const id = item.extId;
         if (shown && !shown.has(id)) continue;
         const uri = URI.revive(item.uri);
-        const expandable = children.has(id) || (!past && nodes.get(id).expand !== Expand.NotExpandable);
+        const expandable = listed.has(id) || (!past && !names.has(id) && nodes.get(id).expand !== Expand.NotExpandable);
         const result = visible.get(id), state = testResultStateToContextValues[states.get(id) ?? State.Unset];
-        items.push({ id, menu: rowMenus.item(id, item, state), watch: past ? undefined : continuous.state(id), label: item.label, description: item.description, depth, expandable,
+        items.push({ id, menu: rowMenus.item(id, item, state), watch: past ? undefined : continuous.state(id), label: item.label, description: view.isList ? names.get(id) : item.description, depth, expandable, hidden: view.hidden.has(id), other: !past && marks.abilities(item).other,
           expanded: open.has(id), runnable: !past && defaultProfiles(id).length > 0,
           debugs: !past && defaultProfiles(id, Group.Debug).length > 0, covers: !past && defaultProfiles(id, Group.Coverage).length > 0, error: text(item.error),
           path: uri?.scheme === 'file' ? uri.fsPath : undefined,
@@ -148,8 +160,29 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     lastContinuous = watching;
     lastAvailable = canWatch;
     rowMenus.flush();
-    send({ type: 'testing', snapshot: { items, running: runs.size > 0, watching, canWatch,
+    send({ type: 'testing', snapshot: { items, running: runs.size > 0, watching, canWatch, refreshing: refreshing.size > 0,
+      list: view.isList, sorting: view.sorting, hides: view.hidden.size > 0, counts: counts(),
+      canRun: runProfiles.selected(Group.Run).length > 0, canDebug: runProfiles.selected(Group.Debug).length > 0,
+      canCover: runProfiles.selected(Group.Coverage).length > 0,
       historySize: history.size, historical: past && { id: past.id, title: past.title, time: past.time, summary: past.summary } } });
+  }
+
+  /** What the number at the icon of the view can be. */
+  function counts() {
+    const live = [...runs.values()].map(({ result }) => result);
+    const { passed = 0, failed = 0, skipped = 0 } = live.length ? collectTestStateCounts(true, live) : history.latest?.counts ?? {};
+    return { passed, failed, skipped };
+  }
+
+  /** Select the test that runs, or the closest group around it that is open. */
+  function follow(open, shown) {
+    if (!following) return;
+    const { id, always } = following, path = [...TestId.fromString(id).idsFromRoot()].map(String);
+    following = undefined;
+    const parents = view.isList ? path.slice(0, 1) : path.slice(0, -1);
+    if (always) for (const parent of parents) open.add(parent);
+    const target = parents.find(parent => !open.has(parent)) ?? id;
+    if (nodes.has(target) && shown?.has(target) !== false) queueMicrotask(() => send({ type: 'revealTest', id: target, open: false, focus: false }));
   }
 
   function clear(root, removing = false) {
@@ -168,7 +201,13 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     const running = history.begin(id, options, source);
     feed.begin(id, running.result, options);
     marks.began(running.result);
-    running.result.onChange(({ item }) => {
+    running.result.onChange(({ item, reason, previousState }) => {
+      const state = item.ownComputedState;
+      // A fast test ends before anybody has seen it run.
+      if (reason === Reason.OwnStateChange && setting('testing.followRunningTest') === true
+        && (state === State.Running || (previousState === State.Queued && isStateWithResult(state)))) {
+        following = { id: item.item.extId, always: setting('testing.alwaysRevealTestOnStateChange') === true };
+      }
       feed.touch(id, item.item.extId);
       if (item.retired || !controllers.has(TestId.root(item.item.extId))) return;
       results.set(item.item.extId, { run: id, state: item.ownComputedState, duration: item.ownDuration });
@@ -189,15 +228,16 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     changed();
   }
 
-  async function run({ targets, exclude = [], group = Group.Run }, token) {
+  async function run({ targets, exclude = [...view.hidden], group = Group.Run, preserveFocus }, token) {
     const id = randomUUID();
     const source = new CancellationTokenSource(token);
     start(id, { targets, exclude, group }, source);
     try {
       const requests = targets.map(target => ({
-        ...target, runId: id, excludeExtIds: exclude.length ? [...nodes.keys()].filter(key =>
-          TestId.root(key) === target.controllerId && (exclude.includes(key) || exclude.includes(TestId.localId(key)))) : [],
+        ...target, runId: id, excludeExtIds: exclude.length ? [...nodes.keys()].filter(key => !target.testIds.includes(key)
+          && TestId.root(key) === target.controllerId && (exclude.includes(key) || exclude.includes(TestId.localId(key)))) : [],
       }));
+      if (preserveFocus !== true && setting('testing.saveBeforeTest') !== false) await saveAll();
       const replies = await api.$runControllerTests(requests, source.token);
       for (const reply of replies) {
         if (reply.error) report('An error occurred attempting to run tests: ' + reply.error, 'error');
@@ -209,10 +249,13 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     }
   }
 
+  // A list has all tests, so it opens all groups. A tree opens those that somebody opens.
+  const unfoldRoot = root => api.$expandTest(root, view.isList ? -1 : 0);
+
   async function discover() {
     await activate('onView:workbench.view.testing');
     opened = true;
-    await Promise.all([...controllers.keys()].map(root => api.$expandTest(root, 0)));
+    await Promise.all([...controllers.keys()].map(unfoldRoot));
   }
 
   // A palette command can arrive during initial view activation. Share the
@@ -234,14 +277,15 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     ['testing.clearTestResults', 'clear'], ['testing.reRunLastRun', 'rerun'], ['testing.debugLastRun', 'debugAgain'],
     ['testing.coverageLastRun', 'coverageAgain'],
     ['testing.reRunFailedFromLastRun', 'failed'], ['testing.debugFailedFromLastRun', 'debugFailed'],
-    ['testing.cancelRun', 'cancel'], ['testing.refreshTests', 'refresh'],
+    ['testing.cancelRun', 'cancel'], ['testing.refreshTests', 'refresh'], ['testing.cancelTestRefresh', 'cancelRefresh'],
+    ['testing.collapseAll', 'collapseAll'], ['testing.unhideAllTests', 'unhideAll'],
     ['testing.configureProfile', 'configureProfile'], ['testing.selectDefaultTestProfiles', 'defaultProfiles'],
     ...[...own.commands.keys()].map(id => [id, id]),
   ]);
   const groups = new Map([['run', Group.Run], ['debug', Group.Debug], ['coverage', Group.Coverage]]);
 
-  async function action({ op, id, args, request: sequence, test, view }) {
-    if (op === 'coverageDetails') return editor.load(id, sequence, test, view === true);
+  async function action({ op, id, args, request: sequence, test, view: opens }) {
+    if (op === 'coverageDetails') return editor.load(id, sequence, test, opens === true);
     if (op === 'filterCoverage' || op === 'filterCoverageEditor') {
       return send({ type: 'testCoverageFilter', inEditor: op === 'filterCoverageEditor' });
     }
@@ -269,6 +313,28 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       if (!open.delete(id)) open.add(id);
       changed();
       return;
+    }
+    if (op === 'sort') return view.sortBy(args[0]);
+    if (op === 'show') {
+      view.showAs(args[0]);
+      if (opened) await Promise.all([...controllers.keys()].map(unfoldRoot));
+      return;
+    }
+    if (op === 'collapseAll') {
+      const open = history.selected?.expanded ?? expanded, [root, second] = controllers.keys();
+      open.clear();
+      // Without other groups beside it, the only one says nothing.
+      if (root !== undefined && second === undefined) open.add(root);
+      return changed();
+    }
+    if (op === 'hide') return view.hide([id]);
+    if (op === 'unhide') return view.unhide([id]);
+    if (op === 'unhideAll') return view.unhideAll();
+    if (op === 'cancelRefresh') {
+      for (const source of refreshing) source.cancel();
+      refreshing.clear();
+      tell();
+      return changed();
     }
     if (op === 'filter') {
       filter.set(args[0]);
@@ -323,11 +389,14 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
         await api.$expandTest(id, 0);
       }
     } else if (op === 'refresh') {
-      refreshing = true;
+      const source = new CancellationTokenSource();
+      refreshing.add(source);
       tell();
-      try { await Promise.all([...controllers.keys()].map(root => api.$refreshTests(root, CancellationToken.None))); }
+      changed();
+      try { await Promise.all((id ? [id] : [...controllers.keys()]).map(root => api.$refreshTests(root, source.token))); }
       finally {
-        refreshing = false;
+        refreshing.delete(source);
+        source.dispose();
         tell();
       }
     } else if (groups.has(op) && args?.[0]?.file) {
@@ -342,13 +411,14 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     } else if (groups.has(op) && !runs.size) {
       history.live();
       const targets = [];
+      const { visible } = args?.[0] ?? {};
       for (const key of id ? [id] : controllers.keys()) {
-        if (!nodes.has(key)) continue;
+        if (!nodes.has(key) || (visible && hidden?.includes(key))) continue;
         for (const { controllerId, profileId } of defaultProfiles(key, groups.get(op))) {
           targets.push({ controllerId, profileId, testIds: [key] });
         }
       }
-      const exclude = args?.[0]?.visible ? hidden : undefined;
+      const exclude = visible ? hidden ?? [] : undefined;
       if (targets.length) await run({ targets, exclude, group: groups.get(op) });
       else report('No matching test profile found.');
     }
@@ -361,7 +431,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       controllers.set(id, { label, capabilities, profiles: new Map() });
       tell();
       expanded.add(id);
-      if (opened) dispatch(api.$expandTest(id, 0));
+      if (opened) dispatch(unfoldRoot(id));
     },
     $updateController(id, patch) {
       if (controllers.has(id)) Object.assign(controllers.get(id), patch);

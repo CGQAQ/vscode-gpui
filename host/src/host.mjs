@@ -383,7 +383,8 @@ const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve,
 
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
 const scm = createScm({ ext, activate, execute, send, dispatch, menus, places: rowPlaces, docs, diff, multiDiff, request, watchEditors });
-const testing = createTesting({ ext, activate, send, dispatch, request, menus, places: rowPlaces, storage, execute, choose: ui.choose, openTexts: docs.openTexts });
+const testing = createTesting({ ext, activate, send, dispatch, request, menus, places: rowPlaces, storage, execute, choose: ui.choose, openTexts: docs.openTexts,
+  setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key), saveAll: () => saves.$saveAll(false) });
 const debug = createDebug({
   ext, init: { ...init, extensions: { ...init.extensions, allExtensions: starters } }, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus, places: rowPlaces,
   resolveInputs: inputs.resolve, resolveVariables: tasks.resolveVariables, runDebugTask: tasks.runDebugTask,

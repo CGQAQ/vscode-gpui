@@ -5,8 +5,9 @@ import { stat } from 'node:fs/promises';
 import { extUriBiasedIgnorePathCase as extUri } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
-import { TestItemExpandState as Expand } from 'vs/workbench/contrib/testing/common/testTypes.js';
+import { ExtTestRunProfileKind as Kind, TestItemExpandState as Expand, TestRunProfileBitset as Group } from 'vs/workbench/contrib/testing/common/testTypes.js';
 import { groupNames } from './testing-profiles.mjs';
+import { resourceOf } from './texts.mjs';
 
 const fits = (profile, { extId, tags }) =>
   !profile.tag || TestId.isRoot(extId) || !!tags?.includes(profile.tag);
@@ -46,10 +47,10 @@ export async function testsIn(uri, api, nodes, under = false) {
       }
       if (extUri.isEqual(uri, place)) found.push(node.item);
       if (!extUri.isEqualOrParent(uri, place)) continue;
-      if (node.expand === Expand.Expandable) {
-        await api.$expandTest(id, 0);
-        await api.$syncTests();
-      }
+    }
+    if ((place || under) && node.expand === Expand.Expandable) {
+      await api.$expandTest(id, 0);
+      await api.$syncTests();
     }
     queue.push(...children(id));
   }
@@ -84,7 +85,7 @@ const answered = ({ initial, ...profile }) => ({ ...profile, wasInitiallyDefault
 
 // Tests that an extension just made wait a moment for others. `$syncTests`
 // brings them, so that every command knows all of them.
-export function testCommands({ api, nodes, profiles, execute, request, send, choose, profilesOf, runTargets, unfold, discover, publish }) {
+export function testCommands({ api, nodes, profiles, execute, request, send, choose, profilesOf, selected, hides, runTargets, unfold, discover, publish, report }) {
   /** Open groups until the test is there. */
   async function find(id) {
     const path = [...TestId.fromString(id).idsFromRoot()].map(String);
@@ -105,7 +106,7 @@ export function testCommands({ api, nodes, profiles, execute, request, send, cho
     const path = [...TestId.fromString(id).idsFromRoot()].map(String);
     for (const parent of path.slice(0, -1)) await unfold(parent);
     publish();
-    send({ type: 'revealTest', id, ...options });
+    send({ type: 'revealTest', id, ...options, hidden: path.some(hides) || undefined });
   }
 
   async function reveal(id, options) {
@@ -142,7 +143,21 @@ export function testCommands({ api, nodes, profiles, execute, request, send, cho
     if (profile) await runTargets([{ controllerId, profileId: profile.profileId, testIds: [id] }], profile.group);
   }
 
+  const runBelow = group => async place => {
+    if (!place) return;
+    await discover();
+    await api.$syncTests();
+    const tests = await testsIn(typeof place === 'string' ? resourceOf(place) : URI.revive(place), api, nodes, true);
+    if (!tests.length) return report('No tests found in the selected file or folder');
+    await runTests(tests, group);
+  };
+
   const commands = new Map([
+    ['testing.run.uri', runBelow(Group.Run)],
+    ['testing.debug.uri', runBelow(Group.Debug)],
+    ['testing.coverage.uri', runBelow(Group.Coverage)],
+    ['testing.getSelectedProfiles', () => [[Group.Run, Kind.Run], [Group.Debug, Kind.Debug], [Group.Coverage, Kind.Coverage]]
+      .flatMap(([group, kind]) => selected(group).map(({ controllerId, label }) => ({ controllerId, label, kind })))],
     ['vscode.runTestsById', async (group, ...ids) => {
       await api.$syncTests();
       const found = await Promise.all(ids.map(find));

@@ -15,6 +15,8 @@ pub(super) const TERMS: [(&str, &str); 4] = [
     ("@openedFiles", "Show in Opened Files Only"),
 ];
 pub(super) const FUZZY: &str = "Fuzzy Match";
+/// Show the tests too that somebody has hidden.
+pub(super) const HIDDEN: &str = "@hidden";
 
 /// Add or remove a term, or change how text is compared.
 #[derive(Clone, Debug, PartialEq, gpui::Action)]

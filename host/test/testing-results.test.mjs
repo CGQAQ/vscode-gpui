@@ -103,7 +103,8 @@ test('extensions read the settings of the results, and values of the project cha
   mkdirSync(join(p.root, '.vscode'));
   writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({
     'testing.automaticallyOpenPeekView': 'failureAnywhere', 'testing.resultsView.layout': 'treeLeft',
-    'testing.defaultGutterClickAction': 'contextMenu',
+    'testing.defaultGutterClickAction': 'contextMenu', 'testing.countBadge': 'passed', 'testing.saveBeforeTest': false,
+    'testing.followRunningTest': true,
   }));
   writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
     name: 'reader', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
@@ -114,12 +115,13 @@ test('extensions read the settings of the results, and values of the project cha
     exports.activate = () => {
       const settings = workspace.getConfiguration('testing');
       const names = ['automaticallyOpenTestResults', 'automaticallyOpenPeekView',
-        'automaticallyOpenPeekViewDuringAutoRun', 'resultsView.layout', 'gutterEnabled', 'defaultGutterClickAction'];
+        'automaticallyOpenPeekViewDuringAutoRun', 'resultsView.layout', 'gutterEnabled', 'defaultGutterClickAction',
+        'countBadge', 'saveBeforeTest', 'followRunningTest', 'alwaysRevealTestOnStateChange'];
       return window.showInformationMessage(JSON.stringify(names.map(name => [settings.inspect(name).defaultValue, settings.get(name)])));
     };`);
   const h = await launch(t, p, p.dir);
   assert.deepEqual(await h.message(), [
     ['openOnTestStart', 'openOnTestStart'], ['never', 'failureAnywhere'], [false, false], ['treeRight', 'treeLeft'],
-    [true, true], ['run', 'contextMenu']]);
+    [true, true], ['run', 'contextMenu'], ['failed', 'passed'], [true, false], [false, true], [false, false]]);
   await h.stop();
 });

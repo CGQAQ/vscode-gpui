@@ -39,11 +39,19 @@ fn choices(test: &Item, running: bool) -> Vec<(&'static str, &'static str)> {
             "coverage",
             test.covers && !running,
         ),
+        ("Go to Test", GO, test.path.is_some()),
         ("Turn on Continuous Run", "watch", can_watch),
         ("Turn off Continuous Run", "unwatch", watched),
-        ("Go to Test", GO, test.path.is_some()),
-        ("", "", can_watch),
+        ("", "", true),
+        ("Hide Test", "hide", !test.hidden),
         ("Start Continuous Run Using...", "watchUsing", can_watch),
+        (
+            "Execute Using Profile...",
+            "runUsing",
+            test.other && !running,
+        ),
+        ("", "", test.hidden),
+        ("Unhide Test", "unhide", test.hidden),
     ];
     let shown = list.into_iter().filter(|(_, _, shown)| *shown);
     shown.map(|(title, act, _)| (title, act)).collect()
@@ -284,17 +292,20 @@ mod tests {
         };
         assert_eq!(
             acts(&test, false),
-            ["run", "debug", "watch", GO, "", "watchUsing"]
+            ["run", "debug", GO, "watch", "", "hide", "watchUsing"]
         );
-        assert_eq!(acts(&test, true), ["watch", GO, "", "watchUsing"]);
+        assert_eq!(acts(&test, true), [GO, "watch", "", "hide", "watchUsing"]);
         test.watch = Some(Watch::Active);
-        test.covers = true;
+        (test.covers, test.other) = (true, true);
         assert_eq!(
             acts(&test, false),
-            ["run", "debug", "coverage", "unwatch", GO]
+            [
+                "run", "debug", "coverage", GO, "unwatch", "", "hide", "runUsing"
+            ]
         );
         (test.watch, test.path, test.runnable) = (None, None, false);
-        (test.debugs, test.covers) = (false, false);
-        assert!(choices(&test, false).is_empty());
+        (test.debugs, test.covers, test.other) = (false, false, false);
+        test.hidden = true;
+        assert_eq!(acts(&test, false), ["", "", "unhide"]);
     }
 }

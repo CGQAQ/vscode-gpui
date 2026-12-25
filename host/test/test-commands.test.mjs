@@ -78,6 +78,27 @@ test('tests run by their IDs, with one profile for each', async t => {
   await h.stop();
 });
 
+test('the tests of a file or a folder run, and the chosen profiles are known', async t => {
+  const { p, h, call, until } = await setup(t);
+  const ran = run => run.tests.filter(test => test.states[0] !== 'unset').map(test => test.label).sort();
+  call('testing.run.uri', p.texts);
+  const file = await until(s => !s.running && s.historySize === 1);
+  assert.deepEqual(ran(file.run), ['joins lines', 'trims lines']);
+  assert.equal(await h.message(), null);
+  h.send({ type: 'command', id: 'callForFile', args: ['testing.debug.uri', fileUri(p.root)] });
+  const folder = await until(s => !s.running && s.historySize === 2);
+  assert.equal(ran(folder.run).length, 4);
+  assert.deepEqual(folder.run.tasks.map(task => task.name), ['Debugged tests']);
+  assert.equal(await h.message(), null);
+  call('testing.run.uri', p.path);
+  assert.equal((await h.next('message')).text, 'No tests found in the selected file or folder');
+  assert.equal(await h.message(), null);
+  call('testing.getSelectedProfiles');
+  assert.deepEqual(await h.message(), [
+    { controllerId: 'results', label: 'Run', kind: 1 }, { controllerId: 'results', label: 'Debug', kind: 2 }]);
+  await h.stop();
+});
+
 test('extensions find tests by controller and file, and see the commands', async t => {
   const { p, h, call } = await setup(t);
   call('vscode.testing.getControllersWithTests');

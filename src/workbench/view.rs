@@ -729,14 +729,36 @@ impl Workbench {
                         cx,
                     ))
                 } else {
-                    s.children(tool(
-                        "testing.refreshTests",
-                        self.product_icons.get("refresh", icons::REFRESH),
-                        "Refresh Tests",
-                        cx,
-                    ))
-                    .children(tool("testing.runAll", testing::RUN, "Run All Tests", cx))
-                    .children(self.run_choices(cx))
+                    let refresh = match self.testing.refreshing {
+                        true => tool(
+                            test_view::CANCEL_REFRESH,
+                            self.product_icons.get(
+                                "testing-cancel-refresh-tests",
+                                self.product_icons.get("stop", icons::drawn('\u{ea87}')),
+                            ),
+                            "Cancel Test Refresh",
+                            cx,
+                        ),
+                        false => tool(
+                            "testing.refreshTests",
+                            self.product_icons.get("refresh", icons::REFRESH),
+                            "Refresh Tests",
+                            cx,
+                        ),
+                    };
+                    let runs = self.shown_runs().into_iter();
+                    let runs = runs.filter_map(|(id, title, name, glyph)| {
+                        tool(
+                            id,
+                            self.product_icons.get(name, icons::drawn(glyph)),
+                            title,
+                            cx,
+                        )
+                    });
+                    let runs: Vec<_> = runs.collect();
+                    s.children(refresh)
+                        .children(runs)
+                        .children(self.run_choices(cx))
                 }
             })
             .when(side == Sidebar::Explorer && has_folder, |s| {
@@ -807,13 +829,13 @@ impl Workbench {
                     }));
                 s.child(self.in_header(more, cx))
             })
-            .when(
-                matches!(side, Sidebar::Debug | Sidebar::Testing | Sidebar::Search),
-                |s| {
-                    let kind = side.builtin();
-                    s.children(kind.and_then(|kind| self.guests_button(kind, &bar, cx)))
-                },
-            )
+            .when(matches!(side, Sidebar::Debug | Sidebar::Search), |s| {
+                let kind = side.builtin();
+                s.children(kind.and_then(|kind| self.guests_button(kind, &bar, cx)))
+            })
+            .when(side == Sidebar::Testing, |s| {
+                s.child(self.tests_more(&bar, cx))
+            })
             .when(
                 side == Sidebar::Extensions && !self.disable_extensions,
                 |s| s.child(self.extensions_more(cx)),

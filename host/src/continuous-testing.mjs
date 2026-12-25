@@ -6,7 +6,7 @@ import { TestRunProfileBitset as Group } from 'vs/workbench/contrib/testing/comm
 
 const under = (root, id) => root === id || TestId.isChild(root, id);
 
-export function continuousTesting({ api, controllers, nodes, request, changed, tell, dispatch }) {
+export function continuousTesting({ api, controllers, nodes, request, changed, tell, dispatch, hidden }) {
   const subscriptions = new Set();
   const pending = new Set();
   const activeRuns = new Map();
@@ -73,7 +73,7 @@ export function continuousTesting({ api, controllers, nodes, request, changed, t
     // Intentionally omit runId. Code - OSS then lets the extension create
     // successive detached runs and keeps this token alive until we cancel.
     const target = { controllerId: profile.controllerId, profileId: profile.profileId,
-      testIds: [id], excludeExtIds: [] };
+      testIds: [id], excludeExtIds: [...hidden()].filter(test => test !== id && TestId.root(test) === profile.controllerId) };
     dispatch(api.$startContinuousRun([target], source.token).then(([reply]) => {
       if (reply?.error && !source.token.isCancellationRequested) tell(profile.label + ': ' + reply.error);
     }).finally(() => {

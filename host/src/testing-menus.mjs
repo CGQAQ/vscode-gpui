@@ -8,7 +8,7 @@ import { InternalTestItem, TestControllerCapability as Can, TestItemExpandState 
 const peek = 'editor.contrib.testingOutputPeek';
 const groups = new Map([['run', Group.Run], ['debug', Group.Debug], ['coverage', Group.Coverage]]);
 
-export function testMenus({ places, controllers, nodes, tree, watch }) {
+export function testMenus({ places, controllers, nodes, tree, watch, hides }) {
   const results = new Map();
 
   function itemKeys(id, item) {
@@ -25,7 +25,7 @@ export function testMenus({ places, controllers, nodes, tree, watch }) {
 
   function rowKeys(id, item, state) {
     const mode = watch(id);
-    return { ...itemKeys(id, item), view: 'workbench.view.testing', 'testing.testItemIsHidden': false,
+    return { ...itemKeys(id, item), view: 'workbench.view.testing', 'testing.testItemIsHidden': hides(id),
       'testing.canRefresh': TestId.isRoot(id) && !!(controllers.get(id)?.capabilities & Can.Refresh),
       'testing.isContinuousModeOn': mode === 'active', 'testing.isParentRunningContinuously': mode === 'inherited',
       'testing.supportsContinuousRun': !!mode, testResultOutdated: false, testResultState: state };

@@ -2138,6 +2138,9 @@ pub enum Event {
         /// Open the Testing view for it.
         open: bool,
         focus: bool,
+        /// Whether somebody has hidden it.
+        #[serde(default)]
+        hidden: bool,
     },
     Debug {
         update: debug::Update,

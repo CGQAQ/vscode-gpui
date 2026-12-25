@@ -2,6 +2,7 @@
 // and the testObserver API. Keep the same 32-run window as ExtHostTesting.
 import { URI } from 'vs/base/common/uri.js';
 import { NullTelemetryService } from 'vs/platform/telemetry/common/telemetryUtils.js';
+import { collectTestStateCounts } from 'vs/workbench/contrib/testing/common/testingProgressMessages.js';
 import { LiveTestResult } from 'vs/workbench/contrib/testing/common/testResult.js';
 import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
 import { ITestItem, ITestMessage, TestResultState as State } from 'vs/workbench/contrib/testing/common/testTypes.js';
@@ -47,7 +48,7 @@ export function testHistory({ api, dispatch, request, changed }) {
       const title = serialized.tasks.map(t => t.name).filter(Boolean).join(', ')
         || serialized.request.targets.flatMap(t => t.testIds).map(id => nodes.get(id)?.item.label).filter(Boolean).join(', ')
         || 'Test Run';
-      recent.unshift({ id: result.id, title, summary, time: new Date(result.completedAt).toLocaleString(),
+      recent.unshift({ id: result.id, title, summary, counts: collectTestStateCounts(false, [result]), time: new Date(result.completedAt).toLocaleString(),
         nodes, states, expanded, request: result.request,
         coverage: serialized.tasks.map(t => coverage.get(t.id)) });
       if (recent.length > 32) drop(recent.pop());

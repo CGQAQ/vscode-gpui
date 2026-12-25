@@ -114,6 +114,8 @@ export function testingProfiles({ api, controllers, storage, dispatch, request, 
 
   return {
     invalidate, publish, pick,
+    /** The profiles that a run of this kind uses, unless a test needs another one. */
+    selected: group => defaults(all().filter(profile => profile.group === group)),
     service: {
       $publishTestRunProfile(profile) {
         profile.initial = profile.isDefault;

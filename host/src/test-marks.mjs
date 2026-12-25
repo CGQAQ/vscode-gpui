@@ -56,7 +56,7 @@ export function testMarks({ api, nodes, controllers, menu, open, send, dispatch,
     const can = [];
     let other = false;
     for (const { group, tag } of controllers.get(TestId.root(extId))?.profiles.values() ?? []) {
-      if (tag && !tags?.includes(tag)) continue;
+      if (tag && !TestId.isRoot(extId) && !tags?.includes(tag)) continue;
       other ||= can.includes(group);
       can.push(group);
     }
@@ -114,7 +114,7 @@ export function testMarks({ api, nodes, controllers, menu, open, send, dispatch,
   const newestFirst = () => results.sort((a, b) => (b.completedAt ?? Infinity) - (a.completedAt ?? Infinity) || 0);
 
   return {
-    changed,
+    changed, abilities,
     /** Other files are open, or fewer. */
     sync() {
       const now = new Set(open()), added = [...now].filter(key => !files.has(key));

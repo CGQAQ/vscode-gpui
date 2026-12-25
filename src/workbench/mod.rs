@@ -222,6 +222,7 @@ mod test_filter;
 mod test_marks;
 mod test_results;
 mod test_tree;
+mod test_view;
 pub(crate) mod tests_here;
 mod text_history;
 mod text_keys;
@@ -6394,6 +6395,40 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "shift-alt-f9",
     ),
     ("testing.refreshTests", "Test: Refresh Tests", "cmd-; cmd-r"),
+    (test_view::CANCEL_REFRESH, "Test: Cancel Test Refresh", ""),
+    (test_view::FOCUS, "Testing: Focus on Test Explorer View", ""),
+    ("testing.runSelected", "Test: Run Tests", ""),
+    ("testing.debugSelected", "Test: Debug Tests", ""),
+    (
+        "testing.coverageSelected",
+        "Test: Run Tests with Coverage",
+        "",
+    ),
+    ("testing.runUsing", "Execute Using Profile...", ""),
+    (
+        "testing.toggleContinuousRunForTest",
+        "Turn on Continuous Run",
+        "",
+    ),
+    (
+        "testing.continuousRunUsingForTest",
+        "Start Continuous Run Using...",
+        "",
+    ),
+    ("testing.hideTest", "Hide Test", ""),
+    ("testing.unhideTest", "Unhide Test", ""),
+    (test_view::UNHIDE_ALL, "Unhide All Tests", ""),
+    ("testing.collapseAll", "Collapse All Tests", ""),
+    ("testing.sortByDuration", "Sort by Duration", ""),
+    ("testing.sortByLocation", "Sort by Location", ""),
+    ("testing.sortByStatus", "Sort by Status", ""),
+    ("testing.viewAsList", "View as List", ""),
+    ("testing.viewAsTree", "View as Tree", ""),
+    (
+        "testing.searchForTestExtension",
+        "Search for Test Extension",
+        "",
+    ),
     ("testing.runAtCursor", "Test: Run Test at Cursor", "cmd-; c"),
     (
         "testing.debugAtCursor",
@@ -7757,9 +7792,15 @@ impl Workbench {
     }
 
     fn test_action(&mut self, op: &str, id: Option<&str>, cx: &mut Context<Self>) {
-        // The buttons for all tests mean those that the filter shows.
-        let visible =
-            matches!(op, "run" | "debug" | "coverage") && id.is_none() && self.filters_tests();
+        // The rows and the buttons above them mean the tests that are shown.
+        let args = match op {
+            "run" | "debug" | "coverage" => json!([{"visible":true}]),
+            _ => json!([]),
+        };
+        self.tell_tests(op, id, args, cx);
+    }
+
+    fn tell_tests(&mut self, op: &str, id: Option<&str>, args: Value, cx: &mut Context<Self>) {
         if self.host.is_some() && self.require_trust(cx) {
             if matches!(
                 op,
@@ -7776,7 +7817,7 @@ impl Workbench {
             ) {
                 self.coverage.clear(cx);
             }
-            self.send(json!({"type":"testing","op":op,"id":id,"args":if visible { json!([{"visible":true}]) } else { json!([]) }}));
+            self.send(json!({"type":"testing","op":op,"id":id,"args":args}));
         }
     }
 
@@ -8168,10 +8209,11 @@ impl Workbench {
                     "testing.coverageLastRun" => "coverageAgain",
                     _ => "refresh",
                 };
-                self.test_action(op, None, cx);
+                self.tell_tests(op, None, json!([]), cx);
             }
             id if coverage::handles(id) => self.coverage_command(id, window, cx),
             id if test_results::handles(id) => self.result_command(id, window, cx),
+            id if test_view::handles(id) => self.test_view_command(id, window, cx),
             test_filter::FOCUS => self.focus_test_filter(window, cx),
             "testing.clearTestResults" => self.test_action("clear", None, cx),
             "testing.cancelRun" => self.test_action("cancel", None, cx),

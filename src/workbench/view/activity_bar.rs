@@ -3,6 +3,7 @@ use super::*;
 use arrangement::{ActivityBar, ICONS_COMPACT, ICONS_DEFAULT};
 use gpui::App;
 use parts::{Container, Items, run};
+use test_view::Sign;
 use view_locations::{Builtin, Side, Stack};
 
 pub(super) struct Look<'a> {
@@ -17,13 +18,17 @@ pub(super) enum Badge {
     Count(u64),
     /// Its extension works.
     Clock,
+    /// Tests run.
+    Runs,
+    /// Tests run again after each change.
+    Watches,
 }
 
 impl Badge {
     pub fn count(self) -> Option<u64> {
         match self {
             Self::Count(count) => Some(count),
-            Self::Clock => None,
+            Self::Clock | Self::Runs | Self::Watches => None,
         }
     }
 }
@@ -198,6 +203,12 @@ impl Workbench {
                 let guests = (side.builtin()).map(|kind| self.view_locations.guests(kind).views);
                 let guests = guests.iter().flatten().map(String::as_str);
                 let badge = self.badge_or_clock(self.side_badge(*side), guests.chain(views));
+                let badge = badge.or_else(|| match self.test_sign() {
+                    _ if *side != Sidebar::Testing => None,
+                    Sign::Runs => Some(Badge::Runs),
+                    Sign::Watches => Some(Badge::Watches),
+                    _ => None,
+                });
                 (self.side_title(title, *side), badge)
             }
             Container::Views(_) => (title, None),
@@ -220,14 +231,14 @@ impl Workbench {
 
     /// The badge at an icon.
     pub(super) fn drawn_badge(&self, badge: Badge, colors: theme::Palette) -> Div {
-        match badge {
-            Badge::Count(count) => bar_badge(count, colors),
-            Badge::Clock => {
-                let clock = icons::drawn('\u{ea82}');
-                let clock = self.product_icons.get("clock", clock);
-                bar_clock(icon(clock, 10., colors.badge_text), colors)
-            }
-        }
+        let (name, glyph) = match badge {
+            Badge::Count(count) => return bar_badge(count, colors),
+            Badge::Clock => ("clock", '\u{ea82}'),
+            Badge::Runs => ("loading", '\u{eb19}'),
+            Badge::Watches => ("testing-continuous-is-on", '\u{ea70}'),
+        };
+        let glyph = self.product_icons.get(name, icons::drawn(glyph));
+        bar_clock(icon(glyph, 10., colors.badge_text), colors)
     }
 
     fn side_title(&self, title: String, side: Sidebar) -> String {
@@ -235,6 +246,14 @@ impl Workbench {
             Sidebar::Extensions => match self.extension_badge().1 {
                 text if text.is_empty() => title,
                 text => format!("{title} - {text}"),
+            },
+            Sidebar::Testing => match self.test_sign() {
+                Sign::None => title,
+                Sign::Runs => format!("{title} - {}", say("Tests are running")),
+                Sign::Count(_, text) => format!("{title} - {}", phrase(&text)),
+                Sign::Watches => {
+                    format!("{title} - {}", say("Tests are being watched for changes"))
+                }
             },
             _ => title,
         };
@@ -253,6 +272,10 @@ impl Workbench {
         let own = match side {
             Sidebar::Git => self.scm_count(),
             Sidebar::Extensions => self.extension_badge().0,
+            Sidebar::Testing => match self.test_sign() {
+                Sign::Count(count, _) => count,
+                _ => 0,
+            },
             _ => 0,
         };
         let guests = side.builtin().map(|kind| self.view_locations.guests(kind));

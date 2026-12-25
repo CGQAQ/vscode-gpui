@@ -48,7 +48,8 @@ export function testFilter() {
   }
 
   // `children` maps a test to its items, `undefined` to the controllers.
-  function visible({ nodes, children, states }) {
+  function visible({ nodes, children, states, hidden = new Set() }) {
+    const hides = hidden.size > 0 && !state.isFilteringFor(Term.Hidden);
     const shown = new Set();
     const nearby = new Map();
     function near(item) {
@@ -63,6 +64,7 @@ export function testFilter() {
       return found;
     }
     function visit(item, parents) {
+      if (hides && hidden.has(item.extId)) return false;
       const names = [item.label.toLowerCase(), ...parents];
       const found = Math.min(byText(names), files.length && !near(item) ? Inherit : Include,
         byState(states.get(item.extId) ?? State.Unset), byTags(item.tags));

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.660.0
+
+Testing can sort tests by location, status or duration, and show them as a list instead of a tree. Tests can be hidden: they don't run with the others, and the filter menu shows them again.
+
+The icon of Testing has a number for the failed tests of the last run, a circle while tests run, and an eye during a continuous run. `testing.countBadge` chooses what is counted.
+
+Menus and commands run, debug and cover the selected tests, run them with another profile, start a continuous run for one test, stop looking for tests, and search the Marketplace for test extensions.
+
+These settings are new: `testing.countBadge`, `testing.followRunningTest`, `testing.alwaysRevealTestOnStateChange` and `testing.saveBeforeTest`. Files with changes are saved before a run.
+
 ## 0.659.0
 
 Both sides of a comparison have the font, the letter size, the line height, the tab size and the colors of brackets that the settings of the language ask for, in tabs, in lists of several files and in notebooks.
