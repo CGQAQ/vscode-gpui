@@ -253,7 +253,26 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> usize {
         let ask = ask && !crate::remote::is(&path);
-        if ask && self.host.is_some() && why.asks_extensions() {
+        if ask && self.guess_first(&path, &why, &placement) {
+            return NO_EDITOR;
+        }
+        if ask {
+            return self.ask_which_editor(path, why, placement, w, cx);
+        }
+        self.show_unopened(path, why, placement, w, cx)
+    }
+
+    /// Extensions may have an editor for the file. Otherwise a page tells `why`
+    /// it isn't shown.
+    pub(super) fn ask_which_editor(
+        &mut self,
+        path: PathBuf,
+        why: Why,
+        placement: host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        if self.host.is_some() && why.asks_extensions() {
             let error = format!("{} • {}", name(&path), why.text());
             let wanted = self.associated_editor(&path);
             self.send(

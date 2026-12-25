@@ -428,7 +428,7 @@ A window opens the editors you had last time. `workbench.startupEditor` decides 
 | `terminal` | A terminal in the editor area. |
 | `none` | Nothing. |
 
-While no editor is open, the editor area also lists some keyboard shortcuts. Set `workbench.tips.enabled` to `false` to hide them. **Help: Welcome** shows the start page at any time.
+While no editor is open, the editor area also lists some commands with their current keys. Without a folder, these are the ways to open one. Set `workbench.tips.enabled` to `false` to hide them. **Help: Welcome** shows the start page at any time.
 
 ## Get help
 

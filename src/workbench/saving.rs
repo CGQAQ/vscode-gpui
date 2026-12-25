@@ -4,6 +4,11 @@
 use super::*;
 use settings::Settings;
 use std::{collections::BTreeSet, sync::Arc};
+
+const AUTO_SAVE: &str = "files.autoSave";
+const OWN_FILES: &str = "files.autoSaveWorkspaceFilesOnly";
+const NO_ERRORS: &str = "files.autoSaveWhenNoErrors";
+
 pub(super) mod commands;
 pub(super) mod conflict;
 mod leaving;
@@ -34,7 +39,8 @@ pub(super) struct Saves {
     passing: BTreeSet<PathBuf>,
     /// The save in progress writes replaced matches.
     pub(super) replaced: bool,
-    auto_override: Option<bool>,
+    /// The settings of Auto Save that were applied last.
+    modes: Option<[Value; 4]>,
     /// Editors with a message about a save, and whether their text was unsaved
     /// at that time.
     failed: BTreeMap<u64, bool>,
@@ -314,6 +320,7 @@ impl Workbench {
                 .as_str()
                 .unwrap_or("right"),
         );
+        self.follow_limit(cx);
         self.refresh_color_themes(None, cx);
         self.refresh_file_icons(cx);
         self.configure_terminals(cx);
@@ -331,8 +338,7 @@ impl Workbench {
         self.refresh_all_readonly(cx);
         self.refresh_merges(cx);
         self.sync_tabs();
-        self.saves.auto_override = None;
-        self.saves.delays.clear();
+        self.follow_auto_save(cx);
         for tab in &mut self.tabs {
             match tab {
                 Tab::Doc(doc) => doc.configure_editor(&self.settings, self.host.as_ref(), cx),
@@ -353,15 +359,33 @@ impl Workbench {
     }
 
     pub(super) fn auto_mode(&self, path: Option<&Path>, language: &str) -> &str {
-        match self.saves.auto_override {
-            Some(true) => "afterDelay",
-            Some(false) => "off",
-            None => self
-                .settings
-                .at(path, "files.autoSave", language)
-                .as_str()
-                .unwrap_or("off"),
+        let mode = self.settings.at(path, AUTO_SAVE, language);
+        mode.as_str().unwrap_or("off")
+    }
+
+    /// Files that already have changes follow new settings at once.
+    fn follow_auto_save(&mut self, cx: &mut Context<Self>) {
+        let keys = [AUTO_SAVE, "files.autoSaveDelay", OWN_FILES, NO_ERRORS];
+        let modes = keys.map(|key| self.settings.get(key, "").clone());
+        let old = self.saves.modes.replace(modes);
+        if old.is_none() || old == self.saves.modes {
+            return;
         }
+        self.saves.delays.clear();
+        let reason = match self.auto_mode(None, "") {
+            "afterDelay" => Reason::Delay,
+            "onFocusChange" => Reason::Blur,
+            "onWindowChange" => Reason::Window,
+            _ => return,
+        };
+        cx.spawn(async move |this, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
+                for ix in 0..app.tabs.len() {
+                    app.auto_save(ix, reason, w, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// The Auto Save mode of one file, which can depend on where the file is.
@@ -379,16 +403,19 @@ impl Workbench {
     }
 
     pub(super) fn auto_save_skips_other_files(&self, path: Option<&Path>, language: &str) -> bool {
+        self.settings.at(path, OWN_FILES, language) == true
+    }
+
+    fn waits_for_errors(&self, doc: &Document) -> bool {
         self.settings
-            .at(path, "files.autoSaveWorkspaceFilesOnly", language)
+            .at(doc.path.as_deref(), NO_ERRORS, doc.language())
             == true
     }
 
     /// Auto Save can wait until a file has no errors.
     fn auto_save_waits(&self, doc: &Document) -> bool {
         let path = doc.path.as_deref();
-        let key = "files.autoSaveWhenNoErrors";
-        self.settings.at(path, key, doc.language()) == true
+        self.waits_for_errors(doc)
             && self
                 .problems
                 .iter()
@@ -420,9 +447,12 @@ impl Workbench {
             .min(i32::MAX as u64)
     }
 
-    /// Auto Save writes this file so soon that nobody has to.
+    /// Auto Save writes this file so soon that nobody has to. An error could
+    /// still come and stop it.
     pub(super) fn has_short_delay(&self, doc: &Document) -> bool {
-        self.auto_mode_of(doc) == "afterDelay" && self.auto_save_delay(doc) <= 1000
+        self.auto_mode_of(doc) == "afterDelay"
+            && self.auto_save_delay(doc) <= 1000
+            && !self.waits_for_errors(doc)
     }
 
     /// Auto Save writes this file as soon as the user leaves it. A question
@@ -439,8 +469,7 @@ impl Workbench {
             && match self.auto_mode_of(doc) {
                 "onFocusChange" => true,
                 "onWindowChange" => cfg!(not(target_os = "macos")),
-                "afterDelay" => self.auto_save_delay(doc) <= 1000,
-                _ => false,
+                _ => self.has_short_delay(doc),
             }
     }
 
@@ -469,24 +498,13 @@ impl Workbench {
         self.settings.at(doc.path.as_deref(), key, doc.language()) == "overwriteFileOnDisk"
     }
 
-    pub(super) fn toggle_auto_save(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let on = self.auto_mode(self.active_path(), "") == "off";
-        self.saves.auto_override = Some(on);
-        self.saves.delays.clear();
-        if on {
-            for ix in 0..self.tabs.len() {
-                self.auto_save(ix, Reason::Delay, w, cx);
-            }
-        }
-        self.message(
-            "info",
-            if on {
-                "Auto Save enabled for this window."
-            } else {
-                "Auto Save disabled for this window."
-            },
-            cx,
-        );
+    pub(super) fn toggle_auto_save(&mut self, cx: &mut Context<Self>) {
+        let mode = match self.auto_mode(None, "") {
+            "off" => "afterDelay",
+            _ => "off",
+        };
+        let workspace = self.settings.workspace.get(AUTO_SAVE).is_some();
+        self.set_preference(workspace, AUTO_SAVE, json!(mode), cx);
     }
 
     pub(super) fn auto_save(

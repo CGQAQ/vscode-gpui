@@ -244,7 +244,7 @@ fn files() -> Vec<Preference> {
     let mut guess = switch(
         "files.autoGuessEncoding",
         "Files · Auto Guess Encoding",
-        "Guess the encoding of a file that an extension reads without naming one. The editor itself uses `files.encoding`.",
+        "Guess the encoding of a file when it opens. Texts of one page or less are often guessed wrong.",
         false,
     );
     let mut candidates = table(

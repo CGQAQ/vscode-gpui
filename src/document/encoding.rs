@@ -1,8 +1,20 @@
 //! The saved encoding belongs to the original disk snapshot. Keep it
 //! independent of the requested output until an atomic save succeeds.
 use anyhow::{Context as _, Result, ensure};
+use encoding_rs as rs;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+
+mod pages;
+pub(crate) use pages::Page;
+
+/// Where the letters of an encoding without Unicode are.
+#[derive(Clone, Copy)]
+enum Codec {
+    Known(&'static rs::Encoding),
+    Listed(Page),
+}
+use Codec::{Known, Listed};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextEncoding {
@@ -13,19 +25,19 @@ pub struct TextEncoding {
 // Use the same identifiers for settings, session recovery, the picker and
 // extension snapshots. ISO-8859-1 is distinct from the web's Windows-1252.
 macro_rules! codecs {
-    ($($variant:ident, $id:literal, $label:literal, $codec:ident;)*) => {
+    ($($variant:ident, $id:literal, $label:literal, $codec:expr;)*) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
         #[serde(rename_all = "lowercase")]
         pub enum Encoding {
             #[default]
-            Utf8, Utf16Le, Utf16Be, Iso88591,
+            Utf8, Utf16Le, Utf16Be,
             $(#[serde(rename = $id)] $variant,)*
         }
 
         impl Encoding {
-            fn legacy(self) -> Option<&'static encoding_rs::Encoding> {
+            fn legacy(self) -> Option<Codec> {
                 match self {
-                    $(Self::$variant => Some(encoding_rs::$codec),)*
+                    $(Self::$variant => Some($codec),)*
                     _ => None,
                 }
             }
@@ -36,7 +48,6 @@ macro_rules! codecs {
                     Self::Utf8 => "utf8",
                     Self::Utf16Le => "utf16le",
                     Self::Utf16Be => "utf16be",
-                    Self::Iso88591 => "iso88591",
                     $(Self::$variant => $id,)*
                 }
             }
@@ -47,7 +58,6 @@ macro_rules! codecs {
                     Self::Utf8 => "UTF-8",
                     Self::Utf16Le => "UTF-16 LE",
                     Self::Utf16Be => "UTF-16 BE",
-                    Self::Iso88591 => "Western (ISO 8859-1)",
                     $(Self::$variant => $label,)*
                 }
             }
@@ -57,49 +67,63 @@ macro_rules! codecs {
             pub const ALL: &'static [Self] = &[
                 Self::new(Encoding::Utf8, false), Self::new(Encoding::Utf8, true),
                 Self::new(Encoding::Utf16Le, true), Self::new(Encoding::Utf16Be, true),
-                Self::new(Encoding::Iso88591, false),
                 $(Self::new(Encoding::$variant, false),)*
             ];
             pub const IDS: &'static [&'static str] = &[
-                "utf8", "utf8bom", "utf16le", "utf16be", "iso88591", $($id,)*
+                "utf8", "utf8bom", "utf16le", "utf16be", $($id,)*
             ];
         }
     }
 }
 
+// The order of VS Code's list. Its GB 2312 and Big5 have fewer letters than the
+// ones here, which other programs read, too.
 codecs! {
-    Windows1252, "windows1252", "Western (Windows 1252)", WINDOWS_1252;
-    Iso88593, "iso88593", "Western (ISO 8859-3)", ISO_8859_3;
-    Iso885915, "iso885915", "Western (ISO 8859-15)", ISO_8859_15;
-    MacRoman, "macroman", "Western (Mac Roman)", MACINTOSH;
-    Windows1256, "windows1256", "Arabic (Windows 1256)", WINDOWS_1256;
-    Iso88596, "iso88596", "Arabic (ISO 8859-6)", ISO_8859_6;
-    Windows1257, "windows1257", "Baltic (Windows 1257)", WINDOWS_1257;
-    Iso88594, "iso88594", "Baltic (ISO 8859-4)", ISO_8859_4;
-    Iso885914, "iso885914", "Celtic (ISO 8859-14)", ISO_8859_14;
-    Windows1250, "windows1250", "Central European (Windows 1250)", WINDOWS_1250;
-    Iso88592, "iso88592", "Central European (ISO 8859-2)", ISO_8859_2;
-    Windows1251, "windows1251", "Cyrillic (Windows 1251)", WINDOWS_1251;
-    Cp866, "cp866", "Cyrillic (CP 866)", IBM866;
-    Iso88595, "iso88595", "Cyrillic (ISO 8859-5)", ISO_8859_5;
-    Koi8R, "koi8r", "Cyrillic (KOI8-R)", KOI8_R;
-    Koi8U, "koi8u", "Cyrillic (KOI8-U)", KOI8_U;
-    Iso885913, "iso885913", "Estonian (ISO 8859-13)", ISO_8859_13;
-    Windows1253, "windows1253", "Greek (Windows 1253)", WINDOWS_1253;
-    Iso88597, "iso88597", "Greek (ISO 8859-7)", ISO_8859_7;
-    Windows1255, "windows1255", "Hebrew (Windows 1255)", WINDOWS_1255;
-    Iso88598, "iso88598", "Hebrew (ISO 8859-8)", ISO_8859_8;
-    Iso885910, "iso885910", "Nordic (ISO 8859-10)", ISO_8859_10;
-    Iso885916, "iso885916", "Romanian (ISO 8859-16)", ISO_8859_16;
-    Windows1254, "windows1254", "Turkish (Windows 1254)", WINDOWS_1254;
-    Windows1258, "windows1258", "Vietnamese (Windows 1258)", WINDOWS_1258;
-    Gbk, "gbk", "Simplified Chinese (GBK)", GBK;
-    Gb18030, "gb18030", "Simplified Chinese (GB18030)", GB18030;
-    Big5Hkscs, "big5hkscs", "Traditional Chinese (Big5-HKSCS)", BIG5;
-    ShiftJis, "shiftjis", "Japanese (Shift JIS)", SHIFT_JIS;
-    EucJp, "eucjp", "Japanese (EUC-JP)", EUC_JP;
-    EucKr, "euckr", "Korean (EUC-KR)", EUC_KR;
-    Windows874, "windows874", "Thai (Windows 874)", WINDOWS_874;
+    Windows1252, "windows1252", "Western (Windows 1252)", Known(rs::WINDOWS_1252);
+    Iso88591, "iso88591", "Western (ISO 8859-1)", Listed(pages::LATIN_1);
+    Iso88593, "iso88593", "Western (ISO 8859-3)", Known(rs::ISO_8859_3);
+    Iso885915, "iso885915", "Western (ISO 8859-15)", Known(rs::ISO_8859_15);
+    MacRoman, "macroman", "Western (Mac Roman)", Known(rs::MACINTOSH);
+    Cp437, "cp437", "DOS (CP 437)", Listed(pages::CP437);
+    Windows1256, "windows1256", "Arabic (Windows 1256)", Known(rs::WINDOWS_1256);
+    Iso88596, "iso88596", "Arabic (ISO 8859-6)", Known(rs::ISO_8859_6);
+    Windows1257, "windows1257", "Baltic (Windows 1257)", Known(rs::WINDOWS_1257);
+    Iso88594, "iso88594", "Baltic (ISO 8859-4)", Known(rs::ISO_8859_4);
+    Iso885914, "iso885914", "Celtic (ISO 8859-14)", Known(rs::ISO_8859_14);
+    Windows1250, "windows1250", "Central European (Windows 1250)", Known(rs::WINDOWS_1250);
+    Iso88592, "iso88592", "Central European (ISO 8859-2)", Known(rs::ISO_8859_2);
+    Cp852, "cp852", "Central European (CP 852)", Listed(pages::CP852);
+    Windows1251, "windows1251", "Cyrillic (Windows 1251)", Known(rs::WINDOWS_1251);
+    Cp866, "cp866", "Cyrillic (CP 866)", Known(rs::IBM866);
+    Cp1125, "cp1125", "Cyrillic (CP 1125)", Listed(pages::CP1125);
+    Iso88595, "iso88595", "Cyrillic (ISO 8859-5)", Known(rs::ISO_8859_5);
+    Koi8R, "koi8r", "Cyrillic (KOI8-R)", Known(rs::KOI8_R);
+    Koi8U, "koi8u", "Cyrillic (KOI8-U)", Known(rs::KOI8_U);
+    Iso885913, "iso885913", "Estonian (ISO 8859-13)", Known(rs::ISO_8859_13);
+    Windows1253, "windows1253", "Greek (Windows 1253)", Known(rs::WINDOWS_1253);
+    Iso88597, "iso88597", "Greek (ISO 8859-7)", Known(rs::ISO_8859_7);
+    Windows1255, "windows1255", "Hebrew (Windows 1255)", Known(rs::WINDOWS_1255);
+    Iso88598, "iso88598", "Hebrew (ISO 8859-8)", Known(rs::ISO_8859_8);
+    Iso885910, "iso885910", "Nordic (ISO 8859-10)", Known(rs::ISO_8859_10);
+    Iso885916, "iso885916", "Romanian (ISO 8859-16)", Known(rs::ISO_8859_16);
+    Windows1254, "windows1254", "Turkish (Windows 1254)", Known(rs::WINDOWS_1254);
+    Iso88599, "iso88599", "Turkish (ISO 8859-9)", Listed(pages::ISO_8859_9);
+    Cp857, "cp857", "Turkish (CP 857)", Listed(pages::CP857);
+    Windows1258, "windows1258", "Vietnamese (Windows 1258)", Known(rs::WINDOWS_1258);
+    Gbk, "gbk", "Simplified Chinese (GBK)", Known(rs::GBK);
+    Gb18030, "gb18030", "Simplified Chinese (GB18030)", Known(rs::GB18030);
+    Cp950, "cp950", "Traditional Chinese (Big5)", Known(rs::BIG5);
+    Big5Hkscs, "big5hkscs", "Traditional Chinese (Big5-HKSCS)", Known(rs::BIG5);
+    ShiftJis, "shiftjis", "Japanese (Shift JIS)", Known(rs::SHIFT_JIS);
+    EucJp, "eucjp", "Japanese (EUC-JP)", Known(rs::EUC_JP);
+    EucKr, "euckr", "Korean (EUC-KR)", Known(rs::EUC_KR);
+    Windows874, "windows874", "Thai (Windows 874)", Known(rs::WINDOWS_874);
+    Iso885911, "iso885911", "Latin/Thai (ISO 8859-11)", Listed(pages::ISO_8859_11);
+    Koi8Ru, "koi8ru", "Cyrillic (KOI8-RU)", Listed(pages::KOI8_RU);
+    Koi8T, "koi8t", "Tajik (KOI8-T)", Listed(pages::KOI8_T);
+    Gb2312, "gb2312", "Simplified Chinese (GB 2312)", Known(rs::GBK);
+    Cp865, "cp865", "Nordic DOS (CP 865)", Listed(pages::CP865);
+    Cp850, "cp850", "Western European DOS (CP 850)", Listed(pages::CP850);
 }
 
 impl TextEncoding {
@@ -119,6 +143,15 @@ impl TextEncoding {
         self.encoding.label(self.bom)
     }
 
+    /// The name in the status bar, without the languages.
+    pub fn short(self) -> &'static str {
+        let label = self.label();
+        match label.split_once('(') {
+            Some((_, name)) => name.trim_end_matches(')'),
+            None => label,
+        }
+    }
+
     // Explicit choices without a signature must survive reloads and restarts.
     pub fn fallback(self) -> Encoding {
         if self.bom {
@@ -131,13 +164,20 @@ impl TextEncoding {
 
 impl Encoding {
     /// Reads a text of any length. Letters that it can't read get a sign.
-    pub(crate) fn codec(self) -> &'static encoding_rs::Encoding {
-        match self {
-            Self::Utf16Le => encoding_rs::UTF_16LE,
-            Self::Utf16Be => encoding_rs::UTF_16BE,
-            // They only differ in letters that nobody can see.
-            Self::Iso88591 => encoding_rs::WINDOWS_1252,
-            _ => self.legacy().unwrap_or(encoding_rs::UTF_8),
+    /// The text that a `page` makes of the bytes is UTF-8.
+    pub(crate) fn codec(self) -> &'static rs::Encoding {
+        match (self, self.legacy()) {
+            (Self::Utf16Le, _) => rs::UTF_16LE,
+            (Self::Utf16Be, _) => rs::UTF_16BE,
+            (_, Some(Known(codec))) => codec,
+            _ => rs::UTF_8,
+        }
+    }
+
+    pub(crate) fn page(self) -> Option<Page> {
+        match self.legacy() {
+            Some(Listed(page)) => Some(page),
+            _ => None,
         }
     }
 
@@ -152,18 +192,16 @@ impl Encoding {
                 self.label(false)
             )
         };
-        Ok(match self {
-            Self::Utf8 => Cow::Borrowed(raw.as_bytes()),
-            Self::Utf16Le => Cow::Owned(raw.encode_utf16().flat_map(u16::to_le_bytes).collect()),
-            Self::Utf16Be => Cow::Owned(raw.encode_utf16().flat_map(u16::to_be_bytes).collect()),
-            Self::Iso88591 => Cow::Owned(
-                raw.chars()
-                    .map(|c| u8::try_from(c as u32))
-                    .collect::<Result<Vec<_>, _>>()
-                    .with_context(loss)?,
-            ),
-            _ => {
-                let codec = self.legacy().unwrap();
+        Ok(match (self, self.legacy()) {
+            (Self::Utf16Le, _) => {
+                Cow::Owned(raw.encode_utf16().flat_map(u16::to_le_bytes).collect())
+            }
+            (Self::Utf16Be, _) => {
+                Cow::Owned(raw.encode_utf16().flat_map(u16::to_be_bytes).collect())
+            }
+            (_, None) => Cow::Borrowed(raw.as_bytes()),
+            (_, Some(Listed(page))) => Cow::Owned(page.bytes(raw).with_context(loss)?),
+            (_, Some(Known(codec))) => {
                 let (bytes, _, errors) = codec.encode(raw);
                 // Some legacy encoders accept compatibility characters that
                 // decode to different text, e.g. the Shift JIS yen/backslash.
@@ -187,7 +225,7 @@ fn marked(bytes: &[u8], fallback: Encoding) -> Encoding {
         [0xff, 0xfe, ..] => Encoding::Utf16Le,
         [0xfe, 0xff, ..] => Encoding::Utf16Be,
         [0xef, 0xbb, 0xbf, ..] => Encoding::Utf8,
-        _ => fallback,
+        _ => unsigned(bytes).unwrap_or(fallback),
     }
 }
 
@@ -198,14 +236,31 @@ pub(super) fn decode_any(
     fallback: Encoding,
 ) -> (String, Encoding) {
     let encoding = forced.unwrap_or_else(|| marked(bytes, fallback));
-    let text = match encoding {
-        Encoding::Iso88591 => bytes.iter().map(|&byte| char::from(byte)).collect(),
-        _ => {
+    let text = match encoding.page() {
+        Some(page) => page.text(bytes),
+        None => {
             let (text, _) = encoding.codec().decode_without_bom_handling(bytes);
             text.into_owned()
         }
     };
     (text, encoding)
+}
+
+/// UTF-16 without a signature, as VS Code recognizes it: every other byte at
+/// the start is zero.
+fn unsigned(bytes: &[u8]) -> Option<Encoding> {
+    let start = &bytes[..bytes.len().min(512)];
+    let zeros = |odd: usize| {
+        let mut bytes = start.iter().enumerate();
+        bytes.all(|(ix, byte)| (*byte == 0) == (ix % 2 == odd))
+    };
+    if !start.contains(&0) || !bytes.len().is_multiple_of(2) {
+        return None;
+    }
+    let found = [(1, Encoding::Utf16Le), (0, Encoding::Utf16Be)];
+    found
+        .into_iter()
+        .find_map(|(odd, codec)| zeros(odd).then_some(codec))
 }
 
 /// Keep the original line endings and any BOM for conflict checking.
@@ -215,11 +270,9 @@ pub(crate) fn decode_as(
     fallback: Encoding,
 ) -> Result<(String, Encoding)> {
     let encoding = forced.unwrap_or_else(|| marked(&bytes, fallback));
-    let raw = match encoding {
-        Encoding::Utf8 => {
-            String::from_utf8(bytes).context("Invalid UTF-8. Try File: Open File with Encoding…")?
-        }
-        Encoding::Utf16Le | Encoding::Utf16Be => {
+    let invalid = || format!("Invalid {} text", encoding.label(false));
+    let raw = match (encoding, encoding.legacy()) {
+        (Encoding::Utf16Le | Encoding::Utf16Be, _) => {
             let (pairs, rest) = bytes.as_chunks::<2>();
             ensure!(rest.is_empty(), "Truncated UTF-16 text");
             let units = pairs.iter().map(|&pair| {
@@ -233,13 +286,14 @@ pub(crate) fn decode_as(
                 .collect::<Result<String, _>>()
                 .context("Invalid UTF-16 text")?
         }
-        Encoding::Iso88591 => bytes.into_iter().map(char::from).collect(),
-        _ => {
-            let raw = encoding
-                .legacy()
-                .unwrap()
+        (_, None) => {
+            String::from_utf8(bytes).context("Invalid UTF-8. Try File: Open File with Encoding…")?
+        }
+        (_, Some(Listed(page))) => page.read(&bytes).with_context(invalid)?,
+        (_, Some(Known(codec))) => {
+            let raw = codec
                 .decode_without_bom_handling_and_without_replacement(&bytes)
-                .with_context(|| format!("Invalid {} text", encoding.label(false)))?;
+                .with_context(invalid)?;
             ensure!(
                 encoding.encode(&raw)?.as_ref() == bytes,
                 "These bytes cannot be round-tripped as {}",
@@ -291,12 +345,13 @@ mod tests {
 
     #[test]
     fn picker_entries_and_ids_match_and_ascii_round_trips() -> Result<()> {
-        assert_eq!(TextEncoding::ALL.len(), 37);
+        assert_eq!(TextEncoding::ALL.len(), 49);
         let mut seen = std::collections::HashSet::new();
         for (i, &e) in TextEncoding::ALL.iter().enumerate() {
             assert!(seen.insert(e.id()));
             assert_eq!(TextEncoding::IDS[i], e.id());
             assert_eq!(TextEncoding::parse(e.id()), Some(e));
+            assert!(!e.short().contains(['(', ')']), "{}", e.short());
             let raw = if e.bom { "\u{feff}ASCII" } else { "ASCII" };
             let bytes = e.encoding.encode(raw)?;
             let (text, codec) = decode_as(bytes.to_vec(), None, e.fallback())?;
@@ -320,10 +375,15 @@ mod tests {
             (Iso88591, "olé"),
             (Utf16Le, "hi🌍"),
             (Utf16Be, "hi🌍"),
+            (Cp437, "été ß"),
+            (Iso88599, "Işık"),
+            (Cp950, "中文"),
         ] {
             let bytes = codec.encode(text)?.into_owned();
             assert_eq!(decode_as(bytes, Some(codec), Utf8)?.0, text);
         }
+        assert!(Cp437.encode("猫").is_err());
+        assert!(decode_as(vec![0xd5], Some(Cp857), Utf8).is_err());
         assert_eq!(decode_as(vec![0x80], Some(Windows1252), Utf8)?.0, "€");
         assert_eq!(decode_as(vec![0x80], Some(Iso88591), Utf8)?.0, "\u{80}");
         assert_eq!(
@@ -336,6 +396,23 @@ mod tests {
         );
         assert!(decode_as(vec![0x82], Some(ShiftJis), Utf8).is_err());
         assert!(ShiftJis.encode("¥").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_zeros_of_utf16_tell_it_from_other_files() -> Result<()> {
+        use Encoding::*;
+        for codec in [Utf16Le, Utf16Be] {
+            // Letters outside of the first part of Unicode may follow.
+            let long = "body { }\n".repeat(60) + "猫";
+            for text in ["ASCII", &long] {
+                let bytes = codec.encode(text)?.into_owned();
+                let read = decode_as(bytes, None, Windows1252)?;
+                assert_eq!(read, (text.to_owned(), codec));
+            }
+        }
+        // VS Code can't tell these apart either.
+        assert!(decode_as(Utf16Le.encode("a猫")?.into_owned(), None, Utf8).is_err());
         Ok(())
     }
 
@@ -393,7 +470,8 @@ mod tests {
             vec![0xfe, 0xff, 0xd8, 0],
             vec![0xff, 0xfe, 0, 0],
             vec![0x80],
-            vec![0, 65],
+            vec![0, 65, 0],
+            vec![65, 0, 0, 65],
         ] {
             assert!(decode_as(bad, None, Encoding::Utf8).is_err());
         }

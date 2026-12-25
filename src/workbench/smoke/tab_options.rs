@@ -277,14 +277,14 @@ pub(super) async fn exercise(
     let (window, _) = view.read_with(cx, |app, _| app.text_window().unwrap());
     window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
     draw(cx, "");
-    // The next one goes into that window.
+    // The next one goes to the tabs of that window, below its title.
     let tab = view.read_with(cx, |app, _| {
         let at = |ix: &usize| app.tabs[*ix].path().unwrap().ends_with("two.txt");
         let slot = app.groups.indices(0).iter().position(at).unwrap();
         app.groups.scroll(0).bounds_for_item(slot).unwrap()
     });
     let x = f32::from(tab.left()) + 30.;
-    drag(cx, x, y, left + 80., -60., plain);
+    drag(cx, x, y, left + 80., -30., plain);
     wait_for!(|app: &Workbench, _: &App| {
         let windows = app.auxiliary_windows();
         windows.len() == 1 && windows[0].groups == [["one.txt", "two.txt"]]

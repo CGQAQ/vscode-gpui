@@ -28,6 +28,12 @@ impl Slot {
         })
     }
 
+    /// The group that it goes to, if the groups are the same.
+    fn group_now(&self, groups: &groups::Groups) -> usize {
+        let last = groups.groups_in(groups::MAIN).end - 1;
+        self.group.min(last)
+    }
+
     fn restore(self, groups: &mut groups::Groups, ix: usize) {
         // It opened in the window in front, and its group is of another one.
         let elsewhere = groups
@@ -242,7 +248,22 @@ impl Workbench {
         let Some(slot) = Slot::capture(&self.groups, ix) else {
             return;
         };
+        // The same text can be in other groups, and only texts come back beside
+        // their other views.
+        if self.sibling_view(ix).is_some() && self.tabs[ix].text().is_none() {
+            return;
+        }
         let editor = match &self.tabs[ix] {
+            Tab::Linked(view) => {
+                let model = self.model_index(ix).and_then(|ix| self.tabs[ix].doc());
+                let path = view.path.clone().filter(|_| model.is_some());
+                let Some(path) = path else { return };
+                Editor::Text {
+                    path,
+                    selection: view.selection,
+                    mode: None,
+                }
+            }
             Tab::Doc(doc) if !doc.preloaded => {
                 let Some(path) = doc.path.clone() else { return };
                 Editor::Text {
@@ -327,13 +348,27 @@ impl Workbench {
         self.message("info", "No closed editors to reopen.", cx);
     }
 
+    /// Whether the group of a closed editor has its file in a tab, or another
+    /// one if it's no text.
+    fn is_open_there(&self, entry: &Entry) -> bool {
+        let Some(ix) = entry.editor.path().and_then(|path| self.index(path)) else {
+            return false;
+        };
+        let group = entry.slot.group_now(&self.groups);
+        let mut tabs = self.groups.indices(group).iter();
+        !matches!(entry.editor, Editor::Text { .. })
+            || entry.slot.layout.is_some()
+            || self.tabs[ix].doc().is_none()
+            || tabs.any(|&tab| self.model_index(tab) == Some(ix))
+    }
+
     fn reopen_entry(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if let Some(path) = entry.editor.path()
             && document::scheme(path).is_none()
             && (!path.is_absolute()
                 || !path.is_file()
                 || workspace::canonicalize(path).as_deref().ok() != Some(path)
-                || self.index(path).is_some()
+                || self.is_open_there(&entry)
                 || self.notebook_index(path).is_some()
                 || self.image_index(path).is_some()
                 || self.search_file_index(path).is_some())
@@ -349,7 +384,18 @@ impl Workbench {
                 // Its group may still know more than the selection.
                 let known = self.knows_view(&path, self.groups.focused());
                 let position = (!known).then_some(caret);
-                if !self.open_file(&path, position, w, cx) || self.active_path() != Some(&path) {
+                // Another view of it must stay where it is.
+                let beside = self
+                    .index(&path)
+                    .map(|_| entry.slot.group_now(&self.groups));
+                let placement = host::Placement {
+                    preview: Some(false),
+                    column: beside.map(|group| group as i32),
+                    ..Default::default()
+                };
+                let auto = position.is_none();
+                self.open_file_as(&path, position, auto, placement, w, cx);
+                if self.tabs.get(self.active).and_then(Tab::path) != Some(&path) {
                     return false;
                 }
                 if let Some(mode) = mode {

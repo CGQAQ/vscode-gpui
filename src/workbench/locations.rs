@@ -220,6 +220,18 @@ impl Locations {
         }
     }
 
+    /// Places go with the tab that they are in, and are gone with its group.
+    pub(super) fn regroup(&mut self, open: &[(String, u64)], groups: &[u64]) {
+        self.each(|place| {
+            if let Some((_, group)) = open.iter().find(|(tab, _)| *tab == place.tab) {
+                place.group = *group;
+            }
+        });
+        for stack in self.stacks() {
+            stack.retain(|place| groups.contains(&place.group));
+        }
+    }
+
     /// A file that opens again gets a new tab.
     pub(super) fn reopened(&mut self, old: &str, tab: &str) {
         self.each(|place| {
@@ -368,6 +380,23 @@ mod tests {
         assert_eq!(lines(&list, List::All), expect(&[("c", 0)]));
         list.forget_file(Path::new("/c"));
         assert!(!list.can(List::All, Step::Last));
+    }
+
+    #[test]
+    fn places_go_with_their_group() {
+        let mut list = Locations::default();
+        for (tab, group) in [("a", 1), ("b", 2), ("a", 1), ("c", 2)] {
+            let place = Place {
+                group,
+                ..at(tab, 0)
+            };
+            list.note(place, Cause::Move);
+        }
+        // One tab moved to the first group before the second one closed.
+        list.regroup(&[("a".into(), 1), ("c".into(), 1)], &[1]);
+        assert_eq!(lines(&list, List::All), expect(&[("a", 0), ("c", 0)]));
+        assert!(list.all.places.iter().all(|place| place.group == 1));
+        assert!(!list.can(List::All, Step::Forward));
     }
 
     #[test]

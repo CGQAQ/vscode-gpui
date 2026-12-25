@@ -2601,6 +2601,11 @@ pub enum Event {
         path: PathBuf,
         revision: u64,
     },
+    /// What the encoding of a file might be, if its bytes tell one.
+    GuessedEncoding {
+        path: PathBuf,
+        encoding: Option<String>,
+    },
     /// Extensions have no editor for a file that isn't text. `text` tells
     /// that the user chose the text editor.
     NoEditor {

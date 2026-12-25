@@ -2,6 +2,8 @@
 use super::*;
 use document::{Encoding, TextEncoding};
 
+pub(super) mod guess;
+
 pub(super) const COMMAND: &str = "workbench.action.editor.changeEncoding";
 
 impl settings::Settings {
@@ -29,7 +31,6 @@ enum Target {
         id: gpui::EntityId,
         version: u64,
         step: Step,
-        can_reopen: bool,
     },
     Open(PathBuf),
     Setting(bool),
@@ -37,15 +38,22 @@ enum Target {
 
 pub(super) struct Menu {
     target: Target,
+    path: Option<PathBuf>,
     current: Option<TextEncoding>,
+    /// What the settings say, and what the bytes look like. These come first.
+    configured: Option<TextEncoding>,
+    guessed: Option<TextEncoding>,
     request: Option<u64>,
 }
 
 impl Menu {
     pub fn open(path: PathBuf) -> Self {
         Self {
+            path: Some(path.clone()),
             target: Target::Open(path),
             current: None,
+            configured: None,
+            guessed: None,
             request: None,
         }
     }
@@ -53,7 +61,10 @@ impl Menu {
     pub fn setting(workspace: bool, id: &str) -> Self {
         Self {
             target: Target::Setting(workspace),
+            path: None,
             current: TextEncoding::parse(id),
+            configured: None,
+            guessed: None,
             request: None,
         }
     }
@@ -66,6 +77,9 @@ impl Menu {
             Target::Editor {
                 step: Step::Save, ..
             } => "Select File Encoding to Save with",
+            Target::Editor {
+                step: Step::Reopen, ..
+            } => "Select File Encoding to Reopen File",
             Target::Setting(_) => "Select Default File Encoding",
             _ => "Select File Encoding to Open with",
         }
@@ -101,18 +115,36 @@ impl Menu {
             .position(|e| e.id() == current.id())
     }
 
+    /// The place of a guess that the settings don't have anyway.
+    fn guess(&self) -> Option<usize> {
+        let id = self.guessed?.id();
+        let other = self.configured.is_none_or(|known| known.id() != id);
+        let mut all = TextEncoding::ALL.iter();
+        all.position(|e| e.id() == id).filter(|_| other)
+    }
+
+    /// The other ones, with that of the settings first.
+    fn order(&self) -> impl Iterator<Item = usize> {
+        let all = 0..TextEncoding::ALL.len();
+        let configured = self.configured.map(TextEncoding::id);
+        let first = move |i: &usize| Some(TextEncoding::ALL[*i].id()) == configured;
+        let guess = self.guess();
+        (all.clone().filter(first))
+            .chain(all.filter(move |i| !first(i)))
+            .filter(move |i| Some(*i) != guess)
+    }
+
     pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
         if let Target::Editor {
-            step: Step::Action,
-            can_reopen,
-            ..
+            step: Step::Action, ..
         } = self.target
         {
-            if can_reopen {
-                add(0, "Reopen with Encoding", "");
-            }
+            add(0, "Reopen with Encoding", "");
             add(1, "Save with Encoding", "");
             return;
+        }
+        if let Some(i) = self.guess() {
+            add(i, TextEncoding::ALL[i].label(), "Guessed from content");
         }
         if self.decoding() {
             add(
@@ -122,7 +154,8 @@ impl Menu {
             );
         }
         let current = self.current();
-        for (i, e) in TextEncoding::ALL.iter().enumerate() {
+        for i in self.order() {
+            let e = TextEncoding::ALL[i];
             if self.decoding() && e.id() == "utf8bom" {
                 continue;
             }
@@ -175,10 +208,14 @@ impl Menu {
                 match *step {
                     Step::Action => {
                         *step = if i == 0 { Step::Reopen } else { Step::Save };
-                        app.pick(Picker::Encoding(self), w, cx);
+                        app.pick_encoding(self, w, cx);
                         return;
                     }
                     Step::Save => choice.is_some_and(|format| app.save_encoded(format, w, cx)),
+                    Step::Reopen if doc.dirty() => {
+                        app.reopen_without_changes(choice, self.request, w, cx);
+                        return;
+                    }
                     Step::Reopen => {
                         let path = doc.path.clone();
                         path.is_some_and(|path| {
@@ -200,7 +237,9 @@ impl Menu {
 
 fn ready(doc: &Document, cx: &gpui::App) -> bool {
     let state = doc.editor.read(cx);
-    state.is_editable() && !state.is_composing() && state.value() == doc.text
+    (state.is_editable() || doc.readonly.is_some())
+        && !state.is_composing()
+        && state.value() == doc.text
 }
 
 impl Workbench {
@@ -220,16 +259,84 @@ impl Workbench {
                 target: Target::Editor {
                     id: doc.editor.entity_id(),
                     version: doc.version,
-                    step: Step::Action,
-                    can_reopen: doc.path.is_some(),
+                    // Nothing to choose from.
+                    step: match () {
+                        () if doc.path.is_none() => Step::Save,
+                        () if doc.readonly.is_some() => Step::Reopen,
+                        () => Step::Action,
+                    },
                 },
+                path: doc.path.clone(),
                 current: Some(doc.format()),
+                configured: Some(self.settings.default_encoding(doc.path.as_deref())),
+                guessed: None,
                 request,
             };
-            self.pick(Picker::Encoding(menu), w, cx);
+            self.pick_encoding(menu, w, cx);
         } else if let Some(id) = request {
             self.reply(id, false, Value::Null);
         }
+    }
+
+    fn pick_encoding(&mut self, menu: Menu, w: &mut Window, cx: &mut Context<Self>) {
+        let acts = matches!(
+            &menu.target,
+            Target::Editor {
+                step: Step::Action,
+                ..
+            }
+        );
+        if let Some(path) = menu.path.as_deref().filter(|_| !acts) {
+            self.ask_for_guess(path);
+        }
+        self.pick(Picker::Encoding(menu), w, cx);
+    }
+
+    /// Read the file in front again, if the user can do without the changes.
+    fn reopen_without_changes(
+        &mut self,
+        choice: Option<TextEncoding>,
+        request: Option<u64>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let doc = self.tabs[self.active].doc();
+        let Some((path, version)) = doc.and_then(|doc| Some((doc.path.clone()?, doc.version)))
+        else {
+            return;
+        };
+        let answer = w.ask(
+            PromptLevel::Warning,
+            "Do you want to revert the active text editor and reopen with a different encoding?",
+            Some("This will discard any unsaved changes."),
+            &["Discard Changes and Reopen", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(w, async move |this, cx| {
+            let agreed = matches!(answer.await, Ok(0));
+            let _ = this.update_here(cx, |app, w, cx| {
+                let doc = app.index(&path).and_then(|ix| app.tabs[ix].doc());
+                let same = doc.is_some_and(|doc| doc.version == version);
+                let ok = agreed
+                    && same
+                    && match document::read_as(&path, choice.map(|e| e.encoding), Encoding::Utf8) {
+                        Ok(saved) => {
+                            let ix = app.index(&path).unwrap();
+                            app.cancel_save(&path);
+                            app.reload_encoded(ix, saved, w, cx);
+                            true
+                        }
+                        Err(err) => {
+                            app.message("error", format!("{} • {err}", name(&path)), cx);
+                            false
+                        }
+                    };
+                if let Some(id) = request {
+                    app.reply(id, ok, Value::Null);
+                }
+            });
+        })
+        .detach();
     }
 
     fn save_encoded(
@@ -356,6 +463,37 @@ mod tests {
                 .id(),
             "utf8"
         );
+    }
+
+    #[test]
+    fn a_guess_and_the_setting_come_first() {
+        let parse = TextEncoding::parse;
+        let mut menu = Menu::open(PathBuf::from("document"));
+        let list = |menu: &Menu| {
+            let mut rows = vec![];
+            menu.choices(|i, _, detail| rows.push((i, detail.to_owned())));
+            rows
+        };
+        let count = list(&menu).len();
+        menu.configured = parse("shiftjis");
+        menu.guessed = parse("shiftjis");
+        let id = |row: &(usize, String)| TextEncoding::ALL.get(row.0).map(|e| e.id());
+        let rows = list(&menu);
+        assert_eq!(
+            [id(&rows[0]), id(&rows[1]), id(&rows[2])],
+            [None, Some("shiftjis"), Some("utf8")]
+        );
+        menu.guessed = parse("cp852");
+        let rows = list(&menu);
+        assert_eq!(
+            (id(&rows[0]), rows[0].1.as_str()),
+            (Some("cp852"), "Guessed from content")
+        );
+        assert_eq!(
+            rows.iter().filter(|row| id(row) == Some("cp852")).count(),
+            1
+        );
+        assert_eq!(rows.len(), count);
     }
 
     #[test]

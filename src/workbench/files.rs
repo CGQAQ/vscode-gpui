@@ -398,7 +398,9 @@ impl Workbench {
                 }
             };
             let ix = self.add_doc(Some(path.clone()), contents, window, cx);
-            self.replace_unopened(&path, ix)
+            let ix = self.replace_unopened(&path, ix);
+            self.guess_encoding(ix);
+            ix
         };
         let mut view = ix;
         let mut added = false;
@@ -1500,9 +1502,7 @@ impl Workbench {
 
     pub(super) fn remove(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let ix = self.groups.outer(ix);
-        if self.sibling_view(ix).is_none() {
-            self.remember_closed(ix, cx);
-        }
+        self.remember_closed(ix, cx);
         let above = self.groups.group_of(ix) == self.groups.above();
         let next = self.discard_tab(ix, window, cx);
         self.activate_next(next, window, cx);

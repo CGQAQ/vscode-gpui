@@ -151,6 +151,10 @@ impl Document {
     }
 
     pub fn dirty(&self) -> bool {
+        // A new text that is empty has nothing to save.
+        if self.path.is_none() && !self.unwritten && self.text.is_empty() {
+            return false;
+        }
         self.unwritten
             || self.text != self.saved.text
             || self.crlf != self.saved.crlf

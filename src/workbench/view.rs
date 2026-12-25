@@ -42,6 +42,7 @@ mod inline_edit;
 mod inline_toolbar;
 mod inner;
 mod item_look;
+mod key_hints;
 pub(super) mod language_status;
 mod layout_controls;
 pub(super) mod letter_banner;
@@ -1910,46 +1911,7 @@ impl Workbench {
                 start = start.child(self.reachable(format!("start-recent-{i}"), line, cx));
             }
         }
-        let mut shortcuts = col()
-            .gap(px(13.))
-            .flex_1()
-            .child(roles::title("Keyboard Shortcuts").text_size(px(18.)));
-        for (id, text, mac, windows) in [
-            ("commands", "Show All Commands", "⇧ ⌘ P", "Ctrl Shift P"),
-            ("quick", "Go to File", "⌘ P", "Ctrl P"),
-            ("search", "Find in Files", "⇧ ⌘ F", "Ctrl Shift F"),
-            ("terminal", "Toggle Terminal", "⌃ \u{60}", "Ctrl \u{60}"),
-        ] {
-            let keys = if cfg!(target_os = "macos") {
-                mac
-            } else {
-                windows
-            };
-            let line = row()
-                .id(SharedString::from(format!("welcome-{id}")))
-                .named(Role::Button, roles::words([say(text), keys]))
-                .gap(px(16.))
-                .cursor_pointer()
-                .hover(|s| s.text_color(rgb(colors.bright)))
-                .child(div().truncate().child(say(text)))
-                .child(spacer())
-                .child(
-                    row()
-                        .gap(px(3.))
-                        .children(keys.split_whitespace().map(|key| {
-                            row()
-                                .h(px(21.))
-                                .min_w(px(21.))
-                                .px(px(3.))
-                                .justify_center()
-                                .rounded(px(3.))
-                                .key_cap(cx)
-                                .child(key)
-                        })),
-                )
-                .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)));
-            shortcuts = shortcuts.child(self.reachable(format!("start-key-{id}"), line, cx));
-        }
+        let shortcuts = self.key_hints(cx);
         let guides = shown.page.then(|| self.guide_list(cx)).flatten();
         let others = col()
             .min_w_0()

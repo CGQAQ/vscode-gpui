@@ -1754,6 +1754,9 @@ impl Workbench {
                 self.show_as_media(&path, kind, window, cx);
             }
             Event::NoEditor { path, text, .. } => self.no_editor(&path, text, window, cx),
+            Event::GuessedEncoding { path, encoding } => {
+                self.encoding_guessed(path, encoding.as_deref(), window, cx);
+            }
             Event::ReopenAs { path, notebook } => self.switch_notebook(&path, notebook, window, cx),
             Event::CustomBackup { request_id, id, revision, draft } => {
                 let result = self.checkpoint_custom(&id, revision, *draft);

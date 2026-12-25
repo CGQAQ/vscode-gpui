@@ -224,6 +224,14 @@ pub(super) async fn run(
     key(cx, "cmd-s");
     saved!(&a, "mine again\n");
 
+    // A file with changes follows a new setting without another key.
+    edit(cx, &editor, "waited\n");
+    configure(
+        root,
+        r#", "files.autoSave": "afterDelay", "files.autoSaveDelay": 100"#,
+    );
+    saved!(&a, "waited\n");
+
     // Auto Save waits for the last error to go.
     configure(
         root,

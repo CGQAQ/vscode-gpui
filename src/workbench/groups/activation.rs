@@ -63,6 +63,14 @@ impl Groups {
         );
     }
 
+    /// After a restart the editors of the group that was used last come first.
+    pub(in crate::workbench) fn restore_visits(&mut self) {
+        let groups = self.recent_groups().into_iter();
+        self.recent = groups
+            .flat_map(|group| self.panes[group].mru.clone())
+            .collect();
+    }
+
     pub(in crate::workbench) fn restore_recent_groups(&mut self, order: &[usize]) {
         let sorted = restore(Some(self.focused), order, &self.recent_groups());
         for (rank, group) in sorted.into_iter().rev().enumerate() {

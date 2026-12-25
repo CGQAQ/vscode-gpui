@@ -272,6 +272,19 @@ pub(super) async fn run(
     wait!("a b*");
     command(cx, closing::ALL_GROUPS);
 
+    // A new limit also closes tabs that are open already.
+    for name in ["a", "b", "c", "d"] {
+        open(cx, &file(name));
+    }
+    wait!("a b c d*");
+    set(
+        cx,
+        "\"workbench.editor.limit.enabled\": true, \"workbench.editor.limit.value\": 2",
+    );
+    wait!("c d*");
+    set(cx, "");
+    command(cx, closing::ALL_GROUPS);
+
     // Names come from the first line, a rule or the folder.
     set(
         cx,
@@ -331,6 +344,7 @@ pub(super) async fn run(
     view.read_with(cx, |app, _| assert_eq!(app.tab_mode(), "multiple"));
     command(cx, closing::ALL_GROUPS);
     wait!("");
+    draw(cx, "tabs-empty");
     println!(
         "Verified closing several tabs, pinned and recent tabs, locked and joined groups, dropping tabs on editors, the editor limit, deleted files, tab names and the look of the tab bar."
     );

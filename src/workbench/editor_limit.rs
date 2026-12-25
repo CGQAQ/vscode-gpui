@@ -20,7 +20,38 @@ fn surplus(open: &[Open], limit: usize, skip_dirty: bool) -> Vec<usize> {
         .collect()
 }
 
+/// The settings of the limit, to see when they change.
+#[derive(Default)]
+pub(super) struct Limit(Option<[Value; 4]>);
+
+impl Limit {
+    fn read(settings: &settings::Settings) -> Self {
+        let names = ["enabled", "value", "excludeDirty", "perEditorGroup"];
+        Self(Some(names.map(|name| {
+            let name = format!("workbench.editor.limit.{name}");
+            settings.get(&name, "").clone()
+        })))
+    }
+}
+
 impl Workbench {
+    /// A new limit also closes editors that are open already. At the start
+    /// all of the last time stay.
+    pub(super) fn follow_limit(&mut self, cx: &mut Context<Self>) {
+        let limit = Limit::read(&self.settings);
+        let old = std::mem::replace(&mut self.limit, limit).0;
+        if old.is_none() || old == self.limit.0 {
+            return;
+        }
+        let app = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = app.update_here(cx, |app, w, cx| {
+                let shown = app.front_tab().map(Tab::tab_id).unwrap_or_default();
+                app.close_surplus(&shown, w, cx);
+            });
+        });
+    }
+
     /// Lock the group of a new editor and apply the limit. The caller still
     /// uses tab indices, so this waits until it is done.
     pub(super) fn after_open(&self, opened: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -35,18 +66,17 @@ impl Workbench {
     }
 
     fn close_surplus(&mut self, opened: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if self.settings.get("workbench.editor.limit.enabled", "") != true {
+        let Some([enabled, value, skips_dirty, per_group]) = Limit::read(&self.settings).0 else {
+            return;
+        };
+        if enabled != true {
             return;
         }
-        let get = |key: &str| {
-            self.settings
-                .get(&format!("workbench.editor.limit.{key}"), "")
-        };
-        let limit = get("value").as_u64().unwrap_or(10);
+        let limit = value.as_u64().unwrap_or(10);
         let Some(limit) = usize::try_from(limit).ok().filter(|&limit| limit > 0) else {
             return;
         };
-        let skip_dirty = get("excludeDirty") == true;
+        let skip_dirty = skips_dirty == true;
         let order = self.groups.editor_order(editor_switch::Order::Recent);
         let open = |keep: &dyn Fn(usize) -> bool| {
             let tabs = order.iter().copied().filter(|&ix| keep(ix));
@@ -63,7 +93,7 @@ impl Workbench {
                 })
                 .collect::<Vec<_>>()
         };
-        let close = if get("perEditorGroup") == true {
+        let close = if per_group == true {
             (0..self.groups.len())
                 .flat_map(|group| {
                     let own = open(&|ix| self.groups.group_of(ix) == Some(group));

@@ -484,7 +484,7 @@ Entries stay on your computer as plain text. Up to 50 for each file and 2,000 fo
 
 ## Save automatically
 
-**File → Auto Save** switches delayed saves on or off for this window. For a persistent choice, set `files.autoSave` to `afterDelay`, `onFocusChange`, `onWindowChange` or `off` in user or workspace settings. `files.autoSaveDelay` defaults to 1,000 ms. Automatic saves apply to existing text files and respect conflict checks. They can [skip files outside the workspace or wait until errors are fixed](docs/saving.md#save-automatically).
+**File → Auto Save** switches delayed saves on or off in your settings. To save at another time, set `files.autoSave` to `afterDelay`, `onFocusChange`, `onWindowChange` or `off` in user or workspace settings. `files.autoSaveDelay` defaults to 1,000 ms. Automatic saves apply to existing text files and respect conflict checks. They can [skip files outside the workspace or wait until errors are fixed](docs/saving.md#save-automatically).
 
 With matching extensions, set `"editor.formatOnSave": true` and configure `editor.codeActionsOnSave` (for example `{"source.fixAll":"explicit"}`). Manual saves run enabled actions, formatting and extension save listeners. Focus and window saves run actions marked `always`. Delayed saves run listeners only. Custom editors and notebooks keep their own save paths.
 

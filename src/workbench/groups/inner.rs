@@ -134,13 +134,13 @@ mod tests {
         groups.sync(5, 4);
         groups.removed(0);
         assert_eq!((groups.outer(2), groups.inner(0)), (0, Some(2)));
-        assert_eq!(groups.indices(0), [0, 1, 3]);
+        assert_eq!(groups.indices(0), [0, 3, 1]);
         // The editor goes before the tab around it.
         assert_eq!(groups.removed(2), 2);
         assert_eq!(groups.inner(0), None);
-        assert_eq!(groups.indices(0), [0, 1, 2]);
+        assert_eq!(groups.indices(0), [0, 2, 1]);
         groups.sync(3, 0);
-        assert_eq!(groups.indices(0), [0, 1, 2]);
+        assert_eq!(groups.indices(0), [0, 2, 1]);
     }
 
     #[test]

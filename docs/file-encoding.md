@@ -2,11 +2,17 @@
 
 Click the encoding in the status bar or run **Change File Encoding** in the Command Palette.
 
-- **Reopen with Encoding** reads the file again using the selected decoder. Use this if text looks garbled. Save your edits first. If the file cannot be decoded, the editor keeps the previous buffer.
-- **Save with Encoding** converts the current text through the normal save process, including extension save hooks. An untitled editor prompts for a destination. Choosing UTF-8 with BOM adds a byte order mark. Choosing UTF-8 removes it.
+- **Reopen with Encoding** reads the file again using the selected decoder. Use this if text looks garbled. If the file has unsaved changes, a dialog asks before they are dropped. If the file cannot be decoded, the editor keeps the previous buffer.
+- **Save with Encoding** converts the current text through the normal save process, including extension save hooks. An untitled editor shows the encodings at once and prompts for a destination. Choosing UTF-8 with BOM adds a byte order mark. Choosing UTF-8 removes it.
 - **File: Open File with Encoding…** lets you choose a decoder before opening a file. This works even when a regular open fails.
 
-The picker searches both display names and identifiers such as `windows1252` and `shiftjis`. **Auto Detect** checks for a Unicode byte order mark and otherwise tries UTF-8. It does not guess a legacy character set.
+The picker searches both display names and identifiers such as `windows1252` and `shiftjis`. The encoding of the settings comes first. If the bytes of the file look like another one, that is above it with **Guessed from content**. **Auto Detect** checks for a Unicode byte order mark and otherwise tries UTF-8. It does not guess a legacy character set.
+
+UTF-16 without a byte order mark is recognized if every other byte at the start of the file is zero, as in English text.
+
+## Guessing
+
+Turn on **Files · Auto Guess Encoding** to have every file guessed when it opens. The guess comes from the extension host, so the text can change a moment after it appears. **Files · Candidate Guess Encodings** limits what can be guessed. Short texts are often guessed wrong. Files on other computers are never guessed.
 
 ## Defaults and persistence
 
@@ -26,7 +32,7 @@ A save checks that the new bytes represent the text exactly and that the origina
 
 Local `workspace.openTextDocument(uri, { encoding: 'windows1252' })` calls can load a new document in the background or reopen a clean one. The host updates `TextDocument.encoding` and change listeners. Unknown identifiers fall back to normal opening. Without an encoding, a file that isn't open is read without a tab. Extensions can invoke `workbench.action.editor.changeEncoding` to show the picker.
 
-The [codec list](../src/document/encoding.rs) covers 37 choices. Legacy conversions must round-trip exactly. A noncanonical byte sequence can be rejected even if another decoder would show text for it. Local files are limited to 50 MB on disk and after decoding to UTF-8. Virtual provider documents retain their Unicode handling.
+The [codec list](../src/document/encoding.rs) covers the 49 choices of VS Code. GB 2312 and Big5 also read the letters of GBK and Big5-HKSCS. Legacy conversions must round-trip exactly. A noncanonical byte sequence can be rejected even if another decoder would show text for it. Local files are limited to 50 MB on disk and after decoding to UTF-8. Virtual provider documents retain their Unicode handling.
 
 ## Search, edits and comparisons
 

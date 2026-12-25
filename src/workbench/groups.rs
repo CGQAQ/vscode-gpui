@@ -2,6 +2,8 @@
 //! Append with sync(), and call removed() once after every Vec::remove.
 mod above;
 mod activation;
+#[cfg(test)]
+mod cases;
 mod inner;
 mod movement;
 mod sizing;
@@ -398,19 +400,20 @@ impl Groups {
         }
     }
 
-    // Put the new preview in the previous one's slot. The workbench decides
-    // whether the old document is still safe to discard.
+    // The new preview stays where new tabs go. The workbench decides whether
+    // the old document is still safe to discard.
     pub(super) fn preview_tab(&mut self, ix: usize) -> Option<usize> {
         let (group, pos) = self.locate(ix)?;
         if pos < self.panes[group].pinned {
             return None;
         }
-        let old = self.preview(group).filter(|&old| old != ix);
-        if let Some((_, slot)) = old.and_then(|old| self.locate(old)) {
-            self.insert_at(ix, group, slot);
+        let pane = &mut self.panes[group];
+        let old = pane.preview.replace(ix).filter(|&old| old != ix)?;
+        // It also takes the front, so that no neighbor gets there meanwhile.
+        if pane.indices[pane.selected] == old {
+            pane.activate(pos);
         }
-        self.panes[group].preview = Some(ix);
-        old
+        Some(old)
     }
 
     /// A single group is never locked, or nothing could open.
@@ -565,13 +568,7 @@ impl Groups {
             return;
         }
         let group = self.focused;
-        let slot = self.open_slot(group);
-        let pane = &mut self.panes[group];
-        let inserted = pane.insert(ix, slot, false);
-        pane.add_inactive(ix);
-        if pane.indices.len() > 1 && inserted <= pane.selected {
-            pane.selected += 1;
-        }
+        self.insert_new(ix, group, self.open_slot(group));
     }
 
     fn append_missing(&mut self, len: usize, background: bool) {
@@ -604,16 +601,23 @@ impl Groups {
         } else {
             self.focused
         };
-        let pane = &mut self.panes[target];
-        pane.indices.extend(known..len);
-        // Unseen background opens follow the active editor, newest first.
-        let first = if pane.mru.is_empty() {
-            pane.mru.push(known);
-            known + 1
-        } else {
-            known
-        };
-        pane.mru.splice(1..1, (first..len).rev());
+        // Several that open at once stay in their order.
+        let mut slot = self.open_slot(target);
+        for ix in known..len {
+            slot = self.insert_new(ix, target, slot) + 1;
+        }
+    }
+
+    /// A new tab that nobody has seen yet. It returns its place.
+    fn insert_new(&mut self, ix: usize, group: usize, slot: usize) -> usize {
+        let pane = &mut self.panes[group];
+        let slot = pane.insert(ix, slot, false);
+        pane.add_inactive(ix);
+        if pane.indices.len() > 1 && slot <= pane.selected {
+            pane.selected += 1;
+        }
+        self.recent.insert(1.min(self.recent.len()), ix);
+        slot
     }
 
     pub(super) fn sync_background(&mut self, len: usize) {
@@ -746,15 +750,14 @@ impl Groups {
 
     pub(super) fn editor_order(&self, order: super::editor_switch::Order) -> Vec<usize> {
         use super::editor_switch::Order;
-        let mut visible = if order == Order::Group {
-            self.indices(self.focused).to_vec()
-        } else {
-            self.panes
-                .iter()
-                .flat_map(|pane| pane.indices.iter().copied())
-                .collect()
-        };
-        if order != Order::Appearance {
+        if order == Order::Group {
+            return self.recent_editors(self.focused).to_vec();
+        }
+        let panes = self.panes.iter();
+        let mut visible: Vec<_> = panes
+            .flat_map(|pane| pane.indices.iter().copied())
+            .collect();
+        if order == Order::Recent {
             let mut rank = vec![usize::MAX; self.known()];
             for (position, ix) in self.recent.iter().enumerate() {
                 rank[*ix] = position;
@@ -1199,9 +1202,15 @@ mod tests {
         assert_eq!(g.editor_order(Group), [0]);
         g.sync(4, 1);
         g.visited(1);
-        // The fourth tab was appended in the other group before focus changed.
+        // The fourth tab opened in the other group, behind the one that was in front.
         assert_eq!(g.editor_order(Group), [1, 2]);
-        assert_eq!(g.editor_order(Recent), [1, 0, 2, 3]);
+        assert_eq!(g.editor_order(Recent), [1, 0, 3, 2]);
+        g.restore_visits();
+        assert_eq!(g.editor_order(Recent), [1, 2, 0, 3]);
+        // Several that open behind the active one stay in their order.
+        g.sync(6, 1);
+        assert_eq!(g.editor_order(Appearance), [1, 4, 5, 2, 0, 3]);
+        assert_eq!(g.editor_order(Recent), [1, 5, 4, 2, 0, 3]);
     }
 
     #[test]
@@ -1280,7 +1289,7 @@ mod tests {
     }
 
     #[test]
-    fn previews_keep_their_slot_and_stay_local_to_each_group() {
+    fn previews_open_like_other_tabs_and_stay_local_to_each_group() {
         let mut groups = Groups::default();
         groups.sync(5, 0);
         groups.split_tab(4, false);
@@ -1288,7 +1297,7 @@ mod tests {
         assert_eq!(groups.preview_tab(1), None);
         assert_eq!(groups.preview_tab(3), Some(1));
         groups.removed(1);
-        assert_eq!(groups.indices(0), [0, 2, 1]);
+        assert_eq!(groups.indices(0), [0, 1, 2]);
         assert_eq!(groups.snapshot()[0]["preview"], 2);
         assert_eq!(groups.preview(1), Some(3));
         groups.set_pinned(2, true);

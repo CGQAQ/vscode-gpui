@@ -1064,6 +1064,7 @@ impl Workbench {
         self.groups
             .set_maximized(state.maximized && self.groups.grid_len() == count);
         self.restore_windows(state.windows, &mut recall, w, cx);
+        self.groups.restore_visits();
         self.await_pages(&recall);
         self.tell_recovered(&recall, cx);
     }

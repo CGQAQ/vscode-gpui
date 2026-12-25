@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.681.0
+
+**New tabs open where VS Code opens them**: to the right of the active one, also a preview that replaces another one and several files that open at once in the background. **Close Editors to the Right**, the lists of editors and the editor limit follow the same order. A lower `workbench.editor.limit.value` closes tabs at once. This was compared with VS Code's own code in 3,000 random runs without a difference, and 80 cases stay in the tests.
+
+**All 49 encodings of VS Code**, with its names in the status bar. `files.autoGuessEncoding` and `files.candidateGuessEncodings` guess the encoding of a file, and the picker shows the guess first with **Guessed from content**.
+
+**File → Auto Save** changes the setting `files.autoSave`, so your choice stays. Files that already have changes follow a new setting at once.
+
+**Reopen Closed Editor** also brings back the second view of a file that is still open in another group. **Go Back** and **Go Forward** know when a tab has moved to another group, and they skip groups that are closed.
+
+New files get their name from the first line by the rules of VS Code: whole words, up to 40 letters, and no name from a line of only punctuation. A new file that is empty again is no longer unsaved.
+
+The hints in an empty editor area show your own keys, and the ways to open a folder while there is none.
+
 ## 0.680.0
 
 **Choose how many commands the terminal remembers** with `terminal.integrated.shellIntegration.history`. It counts for the folders of **Go to Recent Directory…** as well. The usual number is 100, and `0` keeps none.

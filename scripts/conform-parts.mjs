@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '..'), host = join(root, 'host');
 /** The files that the unit tests of the app read. */
 const parts = {
+  groups: 'src/workbench/groups/cases.json',
   console: 'src/workbench/repl/cases.json',
   comments: 'src/workbench/comment_threads/cases.json',
   problems: 'src/workbench/problems/cases.json',

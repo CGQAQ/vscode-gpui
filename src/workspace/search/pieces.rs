@@ -27,6 +27,7 @@ fn each_piece(
 ) -> Result<()> {
     let mut file = fs::File::open(path)?;
     let mut decoder = fallback.codec().new_decoder();
+    let mut page = fallback.page();
     let mut text = String::new();
     let mut size = FIRST;
     loop {
@@ -36,6 +37,12 @@ fn each_piece(
         let mut bytes = Vec::with_capacity(size);
         (&mut file).take(size as u64).read_to_end(&mut bytes)?;
         let last = bytes.len() < size;
+        if size == FIRST && encoding_rs::Encoding::for_bom(&bytes).is_some() {
+            page = None;
+        }
+        if let Some(page) = page {
+            bytes = page.text(&bytes).into_bytes();
+        }
         size = PIECE;
         let held = text.ends_with('\r');
         let old = text.len() - usize::from(held);

@@ -64,7 +64,7 @@ While several extensions fit and none is the default, or the default one is not 
 
 ## Save automatically
 
-Set `files.autoSave` to `afterDelay`, `onFocusChange` or `onWindowChange`. `files.autoSaveDelay` is the delay in milliseconds, 1,000 by default. **Toggle Auto Save** switches delayed saves on or off for this window only. When a window closes or loads again, files with unsaved changes are saved first in each of these modes, without waiting for the delay.
+Set `files.autoSave` to `afterDelay`, `onFocusChange` or `onWindowChange`. `files.autoSaveDelay` is the delay in milliseconds, 1,000 by default. **File → Auto Save** changes this setting: from `off` to `afterDelay`, and from every other value to `off`. If the workspace has the setting, it changes there, otherwise in your user settings. When a window closes or loads again, files with unsaved changes are saved first in each of these modes, without waiting for the delay.
 
 - `files.autoSaveWorkspaceFilesOnly` skips files outside the open folders.
 - `files.autoSaveWhenNoErrors` waits while the file has an error in Problems and saves once the last one is gone.

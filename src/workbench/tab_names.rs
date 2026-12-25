@@ -2,7 +2,9 @@
 //! line of an untitled document, or the name of the file.
 use super::*;
 use crate::glob::Glob;
+use cursor_motion::words::DEFAULT_SEPARATORS;
 use settings::Settings;
+use unicode_segmentation::UnicodeSegmentation as _;
 
 struct Rule {
     glob: Glob,
@@ -146,19 +148,28 @@ fn nth(parts: &[&str], number: i32) -> Option<String> {
     parts.get(number).map(|part| part.to_string())
 }
 
-/// Untitled documents are named after their first line.
+/// Untitled documents are named after their first line, if it has more than
+/// spaces and signs that separate words.
 fn first_line(text: &str) -> Option<String> {
     let line = text
         .chars()
         .take(400)
         .take_while(|c| !matches!(c, '\r' | '\n'))
-        .filter(|&c| c != '\u{202e}')
         .collect::<String>();
     let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    let name = words.chars().take(40).collect::<String>();
+    let words = words.replace('\u{202e}', "");
+    let mut room = 40;
+    let mut name = String::new();
+    for letter in words.graphemes(true) {
+        let Some(left) = usize::checked_sub(room, letter.encode_utf16().count()) else {
+            break;
+        };
+        room = left;
+        name.push_str(letter);
+    }
+    let separates = |c: char| c.is_whitespace() || DEFAULT_SEPARATORS.contains(c);
     let name = name.trim_end();
-    name.contains(char::is_alphanumeric)
-        .then(|| name.to_owned())
+    (!name.chars().all(separates)).then(|| name.to_owned())
 }
 
 /// A name to offer for a new file. None if the platform would reject it.
@@ -234,6 +245,9 @@ mod tests {
         assert_eq!(first_line("\nsecond line"), None);
         assert_eq!(first_line("--- ***"), None);
         assert_eq!(first_line(""), None);
+        assert_eq!(first_line("$_😀").unwrap(), "$_😀");
+        let long = "123456789012345678901234567890123456789";
+        assert_eq!(first_line(&format!("{long}A\u{30c}")).unwrap(), long);
         assert_eq!(first_line("日本語のメモ").unwrap(), "日本語のメモ");
         let long = first_line(&"word ".repeat(30)).unwrap();
         assert!(long.chars().count() <= 40 && long.ends_with("word"));

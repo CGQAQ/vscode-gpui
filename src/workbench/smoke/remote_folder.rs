@@ -26,7 +26,7 @@ pub(super) fn launch(root: &Path, cx: &mut App) -> Launch {
         ("notes.txt", &b"over there\n"[..]),
         ("lib/deep/one.txt", b"one\n"),
         ("photo.png", b"\x89PNG\0"),
-        ("raw.bin", b"\0\x01"),
+        ("raw.bin", b"\0\x01\x02"),
     ] {
         fs::write(there.join(name), bytes).unwrap();
     }

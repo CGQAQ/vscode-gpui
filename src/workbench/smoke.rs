@@ -5174,6 +5174,30 @@ async fn exercise(
             let background = app.tabs[app.index(&legacy).unwrap()].doc().unwrap();
             assert!(background.text.as_ref() == "€" && background.format().id() == "windows1252");
         });
+        // The host guesses the encoding of a file that opens.
+        let russian = "Это простой текст на русском языке. Он достаточно длинный. ".repeat(4);
+        let bytes = russian.chars().map(|ch| match u32::from(ch) {
+            code @ ..0x80 => code as u8,
+            code => (code - 0x410 + 0xc0) as u8,
+        });
+        let path = root.join("russian.txt");
+        fs::write(&path, bytes.collect::<Vec<_>>()).unwrap();
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.write_preference(false, "files.autoGuessEncoding", json!(true), cx)
+                    .unwrap();
+                app.open_file(&path, None, w, cx);
+            })
+            .unwrap();
+        wait_for!(
+            |app: &Workbench, _: &App| app.tabs[app.active].doc().is_some_and(|doc| {
+                doc.path.as_ref() == Some(&path)
+                    && doc.text.as_ref() == russian
+                    && doc.format().short() == "Windows 1251"
+                    && !doc.dirty()
+            })
+        );
+        draw(cx, "editor-encoding-guessed");
         println!(
             "Verified encoding picker, legacy and BOM saves, clean reopen, dirty protection and real extension background decoding."
         );
@@ -14830,7 +14854,8 @@ async fn exercise_saving(
     let draft = root.join("workspace-untitled.txt");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.toggle_auto_save(w, cx);
+            app.toggle_auto_save(cx);
+            assert_eq!(app.settings.workspace["files.autoSave"], "off");
             app.new_file(w, cx);
             let doc = app.tabs[app.active].doc().unwrap();
             doc.editor.update(cx, |s, cx| s.replace_all("draft", w, cx));

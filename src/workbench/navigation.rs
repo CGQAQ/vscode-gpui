@@ -85,6 +85,8 @@ enum Scope {
 pub(super) struct Navigation {
     scope: Scope,
     histories: BTreeMap<String, Locations>,
+    /// The groups that were there last time.
+    groups: Vec<u64>,
 }
 
 impl Navigation {
@@ -163,11 +165,30 @@ impl Workbench {
         }
     }
 
+    /// Groups open and close. What was in a closed one is no longer a place.
+    fn regroup_places(&mut self) {
+        let groups: Vec<_> = (0..self.groups.len())
+            .map(|at| self.groups.id(at))
+            .collect();
+        if groups == self.navigation.groups {
+            return;
+        }
+        let tabs = self.tabs.iter().enumerate();
+        let open: Vec<_> = tabs
+            .filter_map(|(ix, tab)| Some((tab.tab_id(), groups[self.groups.group_of(ix)?])))
+            .collect();
+        for list in self.navigation.all() {
+            list.regroup(&open, &groups);
+        }
+        self.navigation.groups = groups;
+    }
+
     /// Remember where the user is now.
     pub(super) fn note_place(&mut self, cause: Cause, cx: &App) {
         if self.quick.preview.active() {
             return;
         }
+        self.regroup_places();
         if let Some(place) = self.place(self.active, cx) {
             let scope = self.history_scope();
             self.navigation
@@ -222,6 +243,7 @@ impl Workbench {
         let Some(&(_, list, step, _)) = COMMANDS.iter().find(|command| command.0 == id) else {
             return;
         };
+        self.regroup_places();
         let scope = self.history_scope();
         let now = self.place(self.active, cx);
         // Skip places that cannot be opened any more. Each try removes one.

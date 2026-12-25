@@ -46,11 +46,12 @@ pub(super) fn increment(name: &str, folder: bool, naming: Naming) -> String {
         _ => (name, String::new()),
     };
     if let Some(found) = pattern!(r"^(.+ copy)(?: (\d+))?$").captures(stem) {
-        let number = found.get(2).map_or("1", |n| n.as_str());
-        return match next(number) {
-            Some(_) if number == "0" => format!("{}{suffix}", &found[1]),
-            Some(number) => format!("{} {number}{suffix}", &found[1]),
-            None => format!("{stem} copy{suffix}"),
+        // The zeros before a number go.
+        let number = found.get(2).map_or(Ok(1), |n| n.as_str().parse::<u32>());
+        return match number {
+            Ok(0) => format!("{}{suffix}", &found[1]),
+            Ok(number) if number < MAX => format!("{} {}{suffix}", &found[1], number + 1),
+            _ => format!("{stem} copy{suffix}"),
         };
     }
     format!("{stem} copy{suffix}")
@@ -108,7 +109,9 @@ mod tests {
             ("test.js", false, "test copy.js"),
             ("test copy.js", false, "test copy 2.js"),
             ("test copy 2.js", false, "test copy 3.js"),
+            ("test copy 005.js", false, "test copy 6.js"),
             ("test copy 0.js", false, "test copy.js"),
+            ("test copy 00", true, "test copy"),
             (
                 "test copy 1073741824.js",
                 false,

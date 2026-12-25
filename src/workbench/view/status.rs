@@ -653,8 +653,8 @@ impl Workbench {
                 push(
                     100.3,
                     "editor-encoding",
-                    encoding.child(doc.format().label()),
-                    doc.format().label(),
+                    encoding.child(doc.format().short()),
+                    doc.format().short(),
                     "Change File Encoding",
                     encoding::COMMAND,
                     cx,

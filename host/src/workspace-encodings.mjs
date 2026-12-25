@@ -1,8 +1,13 @@
+import { open } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
+import { VSBuffer } from 'vs/base/common/buffer.js';
 import { URI } from 'vs/base/common/uri.js';
-import { encodingExists, UTF8, UTF8_with_bom, UTF16le, UTF16be } from 'vs/workbench/services/textfile/common/encoding.js';
+import { detectEncodingFromBuffer, encodingExists, UTF8, UTF8_with_bom, UTF16le, UTF16be } from 'vs/workbench/services/textfile/common/encoding.js';
 import { fileLanguage } from './modes.mjs';
 import { containingFolder, isWithin } from './workspace.mjs';
+
+// As much as VS Code looks at.
+const SAMPLE = 512 * 128;
 
 // The upstream extension host owns the byte streams, detection and codecs.
 // Resolve the resource policy for each call so open models and changes to
@@ -68,5 +73,18 @@ export function workspaceEncodings({ init, docs, configuration }) {
       return policy(resource).read(options?.encoding, detected);
     },
   };
-  return { service, read: (resource, explicit, detected) => policy(resource).read(explicit, detected) };
+  /** What the encoding of a file might be, by its first bytes. */
+  async function guess(path) {
+    const uri = URI.file(path);
+    const candidates = (await service.$resolveDecoding(uri)).candidateGuessEncodings;
+    const file = await open(path);
+    try {
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(SAMPLE), 0, SAMPLE, 0);
+      const { encoding } = await detectEncodingFromBuffer({ buffer: VSBuffer.wrap(buffer), bytesRead }, true, candidates);
+      return encoding && await encodingExists(encoding) ? encoding : undefined;
+    } finally {
+      await file.close();
+    }
+  }
+  return { service, guess, read: (resource, explicit, detected) => policy(resource).read(explicit, detected) };
 }

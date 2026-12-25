@@ -261,3 +261,28 @@ test('concurrent openTextDocument calls coalesce matching encodings and serializ
   assert.equal(result.active, undefined);
   await h.stop();
 });
+
+test('a guess tells what the bytes of a file look like', async t => {
+  const p = project(t);
+  const h = await launch(t, p);
+  const guess = async (name, bytes) => {
+    const path = join(p.dir, name);
+    writeFileSync(path, bytes);
+    h.send({ type: 'guessEncoding', path });
+    const answer = await h.next('guessedEncoding');
+    assert.equal(answer.path, path);
+    return answer.encoding;
+  };
+  const russian = 'Это простой текст на русском языке. Он достаточно длинный, чтобы его узнать. ';
+  const bytes = Buffer.from([...russian.repeat(4)].map(c => {
+    const code = c.codePointAt(0);
+    return code < 0x80 ? code : code - 0x0410 + 0xc0;
+  }));
+  assert.equal(await guess('russian.txt', bytes), 'windows1251');
+  assert.equal(await guess('unicode.txt', Buffer.from(russian)), 'utf8');
+  assert.equal(await guess('wide.txt', Buffer.from('plain', 'utf16le')), 'utf16le');
+  assert.equal(await guess('plain.txt', Buffer.from('plain')), undefined);
+  h.send({ type: 'guessEncoding', path: join(p.dir, 'missing.txt') });
+  assert.equal((await h.next('guessedEncoding')).encoding, undefined);
+  await h.stop();
+});

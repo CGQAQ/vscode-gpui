@@ -1158,6 +1158,9 @@ const events = {
   },
   customRecovery(event) { dispatch(custom.restore(event)); },
   openEditor(event) { dispatch(custom.open(event)); },
+  async guessEncoding({ path }) {
+    send({ type: 'guessedEncoding', path, encoding: await encodings.guess(path).catch(() => undefined) });
+  },
   // A place that a language found in a text of an extension.
   openText({ uri, line, character, column, preview }) {
     const at = { startLineNumber: line + 1, startColumn: character + 1, endLineNumber: line + 1, endColumn: character + 1 };

@@ -7209,6 +7209,8 @@ pub struct Workbench {
     updates: updates::Shown,
     editor_types: Vec<host::EditorType>,
     navigation: navigation::Navigation,
+    limit: editor_limit::Limit,
+    guesses: encoding::guess::Guesses,
     tab_focus: tab_focus::TabFocus,
     searches: page_searches::Searches,
     runs: run_commands::Runs,
@@ -7534,6 +7536,8 @@ impl Workbench {
             updates: Default::default(),
             editor_types: vec![],
             navigation: Default::default(),
+            limit: Default::default(),
+            guesses: Default::default(),
             tab_focus: Default::default(),
             searches: Default::default(),
             runs: Default::default(),
@@ -8119,7 +8123,7 @@ impl Workbench {
             }
             "revert" => self.revert(window, cx),
             REVERT_CLOSE => self.revert_and_close(window, cx),
-            "autoSave" => self.toggle_auto_save(window, cx),
+            "autoSave" => self.toggle_auto_save(cx),
             "saveAll" | saving::commands::FILES | saving::commands::GROUP => {
                 self.save_all(cmd.0, window, cx)
             }

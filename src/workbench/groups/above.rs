@@ -123,7 +123,7 @@ mod tests {
         assert_eq!(g.selected(1), Some(2));
         // The next column is a new one, although the group above has its number.
         g.sync_background(4);
-        assert_eq!(g.indices(0), [0, 1, 3]);
+        assert_eq!(g.indices(0), [0, 3, 1]);
         assert_eq!(g.tab_destination(-2, false), Some(1));
         assert_eq!((g.len(), g.focused(), g.selected(2)), (3, 2, Some(2)));
         assert!(g.move_to(3, 1));
