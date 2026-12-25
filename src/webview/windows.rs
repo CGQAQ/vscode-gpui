@@ -5,11 +5,12 @@ use ::windows::{
     Win32::{
         Foundation::{E_POINTER, HWND},
         Graphics::Gdi::{CombineRgn, CreateRectRgn, RGN_DIFF, RGN_ERROR, SetWindowRgn},
-        UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*},
+        UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::GetParent},
     },
     core::{Interface, Owned},
 };
-use gpui::{Bounds, FocusHandle, Keystroke, Modifiers, Pixels, canvas, div, prelude::*};
+use anyhow::Context as _;
+use gpui::{Bounds, FocusHandle, Keystroke, Modifiers, Pixels, WindowId, canvas, div, prelude::*};
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
@@ -177,7 +178,11 @@ pub fn cleanup_profiles() {
 
 pub(super) struct Child {
     surface: Rc<Surface>,
+    home: WindowId,
+    /// That the page has the keyboard, and keys that it leaves to the window.
+    news: async_channel::Receiver<Option<Keystroke>>,
     _blur: gpui::Subscription,
+    _keys: gpui::Task<()>,
 }
 
 impl Drop for Child {
@@ -228,8 +233,39 @@ impl Surface {
         if self.focused.replace(false)
             && let Some(browser) = self.browser.upgrade()
         {
-            let _ = browser.focus_parent();
+            let _ = focus_window(&browser);
         }
+    }
+
+    /// Follow the keyboard of a window, and hand it the keys of the page.
+    fn listen(
+        self: &Rc<Self>,
+        news: async_channel::Receiver<Option<Keystroke>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (gpui::Subscription, gpui::Task<()>) {
+        let surface = self.clone();
+        let blur = window.on_focus_out(&self.focus, cx, move |_, _, _| surface.blur());
+        let target = Rc::downgrade(self);
+        let keys = window.spawn(cx, async move |cx| {
+            while let Ok(event) = news.recv().await {
+                let Some(surface) = target.upgrade() else {
+                    break;
+                };
+                let heard = cx.update(|window, cx| {
+                    if surface.focused.get() && surface.mounted.borrow().strong_count() > 0 {
+                        window.focus(&surface.focus, cx);
+                        if let Some(key) = event {
+                            window.dispatch_keystroke(key, cx);
+                        }
+                    }
+                });
+                if heard.is_err() {
+                    break;
+                }
+            }
+        });
+        (blur, keys)
     }
 
     fn paint(
@@ -338,6 +374,17 @@ impl Surface {
     }
 }
 
+/// Give the keyboard to the window with the page. Wry only knows the first one.
+fn focus_window(browser: &WebView) -> Result<()> {
+    // SAFETY: This runs on the thread of the window and the live browser.
+    unsafe {
+        let mut own = HWND::default();
+        browser.controller().ParentWindow(&mut own)?;
+        SetFocus(Some(GetParent(own)?))?;
+    }
+    Ok(())
+}
+
 // Child windows are always above the GPUI swap chain. Cut out the portions
 // occupied by workbench overlays so they receive both paint and mouse input.
 fn clip_overlays(browser: &WebView, width: i32, height: i32, holes: &[[i32; 4]]) -> Result<()> {
@@ -384,10 +431,6 @@ impl Child {
             zoom: Cell::new(None),
             overlays: RefCell::default(),
             mounted: RefCell::default(),
-        });
-        let blur = window.on_focus_out(&surface.focus, cx, {
-            let surface = surface.clone();
-            move |_, _, _| surface.blur()
         });
 
         // COM callbacks can run while GPUI is already updating the window.
@@ -467,34 +510,38 @@ impl Child {
                 &mut token,
             )?;
         }
-        let target = Rc::downgrade(&surface);
-        window
-            .spawn(cx, async move |cx| {
-                while let Ok(event) = rx.recv().await {
-                    let Some(surface) = target.upgrade() else {
-                        break;
-                    };
-                    if cx
-                        .update(|window, cx| {
-                            if surface.focused.get() && surface.mounted.borrow().strong_count() > 0
-                            {
-                                window.focus(&surface.focus, cx);
-                                if let Some(key) = event {
-                                    window.dispatch_keystroke(key, cx);
-                                }
-                            }
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            })
-            .detach();
+        let (blur, keys) = surface.listen(rx.clone(), window, cx);
         Ok(Self {
             surface,
+            home: Window::window_handle(window).window_id(),
+            news: rx,
             _blur: blur,
+            _keys: keys,
         })
+    }
+
+    /// Show the page in a window. It tells whether that is another one.
+    pub fn enter(
+        &mut self,
+        browser: &Rc<WebView>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<bool> {
+        let home = Window::window_handle(window).window_id();
+        if self.home == home {
+            return Ok(false);
+        }
+        self.home = home;
+        let native = handle(window).context("The page can't go to this window")?;
+        // It appears when the window knows its place.
+        browser.set_visible(false)?;
+        browser.reparent(native.0 as isize)?;
+        self.surface.blur();
+        if let Some(mounted) = self.surface.mounted.borrow().upgrade() {
+            mounted.bounds.set(None);
+        }
+        (self._blur, self._keys) = self.surface.listen(self.news.clone(), window, cx);
+        Ok(true)
     }
 
     pub fn focus_handle(&self, _: &App) -> FocusHandle {

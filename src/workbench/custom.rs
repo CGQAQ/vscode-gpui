@@ -24,9 +24,9 @@ pub(super) struct CustomEditor {
 pub(super) fn configure(pane: &WebPane) {
     #[cfg(target_os = "macos")]
     {
-        pane.panel.native().reserve_action::<Cmd>();
-        pane.panel.native().reserve_action::<Undo>();
-        pane.panel.native().reserve_action::<Redo>();
+        pane.panel.reserve::<Cmd>();
+        pane.panel.reserve::<Undo>();
+        pane.panel.reserve::<Redo>();
     }
     #[cfg(windows)]
     pane.panel.reserve_history();

@@ -59,6 +59,7 @@ impl Panel {
         #[cfg(target_os = "macos")]
         {
             use objc2::{msg_send, runtime::AnyObject};
+            use wry::WebViewExtMacOS;
             let view = self.browser.webview();
             let sender: Option<&AnyObject> = None;
             // SAFETY: WKWebView has the edit actions of a responder. They

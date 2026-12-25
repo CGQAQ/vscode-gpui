@@ -84,10 +84,10 @@ impl Workbench {
             cx.listener(|app, event: &gpui::DragMoveEvent<TabDrag>, w, cx| {
                 let inside = is_inside(event.event.position, w);
                 app.tab_outside = (!inside).then(|| event.drag(cx).clone());
-                let ix = event.drag(cx).index(app, cx.entity_id());
-                if let Some(ix) = ix.filter(|_| !inside) {
+                let ours = event.drag(cx).index(app, cx.entity_id()).is_some();
+                if ours && !inside {
                     let mouse = &event.event;
-                    app.drag_over_windows(ix, mouse.position, mouse.modifiers, w, cx);
+                    app.drag_over_windows(mouse.position, mouse.modifiers, w, cx);
                 } else if app.marks_elsewhere(w) {
                     app.mark_drop(None, cx);
                 }
@@ -227,13 +227,6 @@ impl Workbench {
         let Some(source) = self.groups.group_of(ix) else {
             return;
         };
-        if !self.may_go(ix, group) {
-            return self.message(
-                "info",
-                "Text files and pages of extensions can't go to this window yet.",
-                cx,
-            );
-        }
         // Read the modifier on release so it can change during the drag.
         let can_copy = self.can_duplicate(ix);
         if copies_tab(w.modifiers(), source, group, can_copy) {

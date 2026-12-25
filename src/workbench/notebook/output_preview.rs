@@ -22,6 +22,11 @@ impl Workbench {
         self.settings.get(OFFERED, "") == true
     }
 
+    pub(in crate::workbench) fn output_tab(&self) -> Option<usize> {
+        let is_it = |tab: &Tab| matches!(tab, Tab::Tool(page) if page.kind == tool::Kind::Output);
+        self.tabs.iter().position(is_it)
+    }
+
     /// The host sent an output for the tab.
     pub(super) fn preview_output(
         &mut self,

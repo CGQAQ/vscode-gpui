@@ -5,7 +5,7 @@
 use super::*;
 use crate::host::notebook::Renderer;
 use base64::prelude::*;
-use gpui::{Bounds, Pixels, point, px};
+use gpui::{Bounds, Pixels, WeakEntity, point, px};
 use sha2::{Digest, Sha256};
 use std::{cell::Cell as Slot, rc::Rc};
 
@@ -128,6 +128,8 @@ pub(super) struct Browser {
     pub panel: Panel,
     /// The settings and fonts that the page knows.
     look: Value,
+    /// The editor that shows it.
+    view: String,
     _receive: Task<()>,
     _focus: Subscription,
 }
@@ -143,6 +145,34 @@ impl Browser {
             self.look = look.clone();
         }
     }
+
+    /// Show the page in a window, with what is in it.
+    #[cfg(any(target_os = "macos", windows))]
+    fn enter(
+        &mut self,
+        app: &WeakEntity<Workbench>,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> anyhow::Result<()> {
+        if self.panel.enter(w, cx)? {
+            self._focus = used(app.clone(), &self.panel, self.view.clone(), w, cx);
+        }
+        Ok(())
+    }
+}
+
+/// A click in a page passes by the list of cells.
+fn used(
+    app: WeakEntity<Workbench>,
+    panel: &Panel,
+    view: String,
+    w: &mut Window,
+    cx: &mut App,
+) -> Subscription {
+    let focus = panel.focus_handle(cx);
+    auxiliary::webs::used(app, focus, w, cx, move |app, focus, w, cx| {
+        app.enter_page(&view, focus, w, cx);
+    })
 }
 
 impl Drop for Browser {
@@ -181,7 +211,7 @@ impl Browser {
         })?;
         Workbench::watch_panel_activity(&panel, cx);
         #[cfg(target_os = "macos")]
-        panel.native().reserve_action::<Cmd>();
+        panel.reserve::<Cmd>();
         #[cfg(windows)]
         panel.reserve_history();
         let preloads: Vec<_> = info
@@ -200,15 +230,13 @@ impl Browser {
             "mime":page.mime,"data":&*page.data,"metadata":info.metadata,
             "modules":modules,"preloads":preloads,"look":look,
         }))?;
-        // A click in a page passes by the list of cells.
-        let (focus, home) = (panel.focus_handle(cx), view.clone());
-        let focus = cx.on_focus(&focus.clone(), window, move |app, w, cx| {
-            app.enter_page(&home, &focus, w, cx);
-        });
+        let home = view.clone();
+        let focus = used(cx.weak_entity(), &panel, home.clone(), window, cx);
         let receive = cx.spawn_in(window, async move |this, cx| {
             let mut messaging = std::collections::HashSet::new();
             while let Ok(data) = events.recv().await {
-                let next = this.update_here(cx, |app, w, cx| {
+                let ix = |app: &Workbench| app.page_tab(&view);
+                let next = Workbench::beside_tab(&this, cx, ix, |app, w, cx| {
                     app.page_message(&view, &info, &data, &mut messaging, w, cx)
                 });
                 match next {
@@ -221,6 +249,7 @@ impl Browser {
         Ok(Self {
             panel,
             look,
+            view: home,
             _receive: receive,
             _focus: focus,
         })
@@ -238,6 +267,14 @@ impl Workbench {
         match view.strip_prefix("preview:") {
             Some(id) => self.notebook_by_id(id),
             None => self.notebook_view(view),
+        }
+    }
+
+    /// The tab that shows a page of an editor.
+    fn page_tab(&self, view: &str) -> Option<usize> {
+        match view.starts_with("preview:") {
+            true => self.output_tab(),
+            false => self.notebook_view(view),
         }
     }
 
@@ -458,7 +495,8 @@ impl Workbench {
         // task do they leave the workbench alone.
         cx.spawn_in(w, async move |this, cx| {
             for (token, opens) in changes {
-                let changed = this.update_here(cx, |app, w, cx| {
+                let ix = |app: &Self| app.page_tab(&view);
+                let changed = Self::beside_tab(&this, cx, ix, |app, w, cx| {
                     app.change_page(&view, &token, opens, &look, w, cx);
                     cx.notify();
                 });
@@ -612,6 +650,27 @@ impl Notebook {
         });
         let mut pages = pages.chain(alone.map(|page| (None, page)));
         pages.find(|(_, page)| page.info.token == token)
+    }
+
+    /// Show the pages with outputs in a window. The one with a tab of its own
+    /// goes `alone`.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(in crate::workbench) fn enter(
+        &mut self,
+        alone: bool,
+        app: &WeakEntity<Workbench>,
+        w: &mut Window,
+        cx: &mut App,
+    ) -> anyhow::Result<()> {
+        let own = self.preview.iter_mut().filter(|_| alone);
+        let cells = self.cells.iter_mut().filter(|_| !alone);
+        let pages = cells.flat_map(Cell::pages_mut);
+        for page in pages.chain(own.filter_map(|part| part.page_mut())) {
+            if let Live::Shown(browser) = &mut page.live {
+                browser.enter(app, w, cx)?;
+            }
+        }
+        Ok(())
     }
 
     /// Start all pages again, also those that failed.

@@ -19,7 +19,7 @@ fn cutout(cx: &Context<Workbench>) -> Option<gpui::AnyElement> {
                         return;
                     };
                     let app = workbench.read(cx);
-                    app.insets.exclude_overlay(bounds);
+                    app.cover_insets(bounds, w);
                     let shown = app.modal_tab();
                     for (ix, tab) in app.tabs_near(w) {
                         if Some(ix) == shown {

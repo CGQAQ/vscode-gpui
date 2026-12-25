@@ -176,11 +176,27 @@ pub(super) async fn exercise(
         }};
     }
     wait_page!(first);
+    // It plays on in the next window. Without a sound, so that it may start.
+    let play = "(() => { const song = document.querySelector('audio');
+        song.muted = true; song.currentTime = 12; song.play(); return true; })()";
+    let plays = "(() => { const song = document.querySelector('audio');
+        return !song.paused && song.currentTime > 12; })()";
+    assert_eq!(players_probe::ask(view, cx, play).await, true);
     dispatch(cx, first, auxiliary::MOVE);
     wait_for!(count(2));
     let third = windows(cx).remove(1).window.unwrap();
     assert_eq!(tabs(&windows(cx)[0]), [1]);
     wait_page!(third);
+    let mut found = Value::Null;
+    for _ in 0..100 {
+        found = players_probe::ask(view, cx, plays).await;
+        if found == true {
+            break;
+        }
+        let pause = Duration::from_millis(40);
+        cx.background_executor().timer(pause).await;
+    }
+    assert_eq!(found, true, "The song doesn't play on");
     view.read_with(cx, |app, cx| {
         let player = app.tabs[app.active].player(cx).unwrap();
         assert_eq!(player.read(cx).window(), Some(third.window_id()));

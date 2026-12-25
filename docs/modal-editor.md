@@ -48,6 +48,5 @@ The API shows the box as one more tab group after the others. Extensions can add
 - The title bar stays usable while the box is open.
 - If one of these pages is already open in a tab, that tab is shown.
 - The editor in the box can't be split.
-- Notebooks, comparisons of texts and pages of extensions can't move into another window.
 - There is no side bar in the box. VS Code only has one for agent sessions.
 - Editors in the box don't open again after a restart. Files with unsaved changes come back in a tab.

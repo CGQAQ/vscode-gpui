@@ -971,7 +971,8 @@ impl Workbench {
                 }
             }
             let first = tabs.iter().copied().flatten().next();
-            if first.is_none() && !state.empty_groups.contains(&group) {
+            let empty = first.is_none() && !self.awaits_page(group);
+            if empty && !state.empty_groups.contains(&group) {
                 continue;
             }
             let order = state
@@ -988,6 +989,11 @@ impl Workbench {
             if id.is_none() {
                 self.groups.close_empty(group);
             }
+        }
+        for (group, id) in group_ids.iter().enumerate() {
+            recall
+                .groups
+                .extend(id.map(|id| (group, self.groups.id(id))));
         }
         for ix in panes.iter().filter_map(|(selected, _)| *selected) {
             self.groups.sync(self.tabs.len(), ix);
@@ -1022,6 +1028,7 @@ impl Workbench {
         self.groups
             .set_maximized(state.maximized && self.groups.grid_len() == count);
         self.restore_windows(state.windows, &mut recall, w, cx);
+        self.await_pages(&recall);
         self.tell_recovered(&recall, cx);
     }
 

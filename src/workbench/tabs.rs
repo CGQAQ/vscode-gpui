@@ -280,24 +280,6 @@ impl Workbench {
 
     pub(super) fn place_tab(
         &mut self,
-        ix: usize,
-        placement: host::Placement,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> usize {
-        let quiet = placement.background || placement.preserve_focus;
-        let away = self.turn_to_main(ix);
-        let before = self.groups.let_roam(self.roams(ix));
-        let ix = self.place_tab_in_front(ix, placement, w, cx);
-        self.groups.let_roam(before);
-        if let Some(tab) = away.filter(|_| quiet) {
-            self.turn_back(&tab);
-        }
-        ix
-    }
-
-    fn place_tab_in_front(
-        &mut self,
         mut ix: usize,
         mut placement: host::Placement,
         w: &mut Window,
@@ -338,11 +320,7 @@ impl Workbench {
                 .settings
                 .at(None, "workbench.editor.openSideBySideDirection", "")
                 == "down";
-            if self.roams(ix) {
-                self.groups.place_column(ix, column, down);
-            } else {
-                (self.groups).in_main(|groups| groups.place_column(ix, column, down));
-            }
+            self.groups.place_column(ix, column, down);
         }
         if placement.preview == Some(false) {
             self.groups.keep(ix);

@@ -221,12 +221,13 @@ impl Workbench {
         if !std::mem::take(&mut page.to_results) || page.rows.is_empty() {
             return;
         }
-        let window = page.window;
         let app = cx.weak_entity();
         cx.defer(move |cx| {
-            let _ = window.update(cx, |_, w, cx| {
-                app.update(cx, |app, cx| app.focus_found(id, w, cx))
-            });
+            let ix = |app: &Self| {
+                let mut tabs = app.tabs.iter();
+                tabs.position(|tab| matches!(tab, Tab::Search(page) if page.id() == id))
+            };
+            let _ = Self::beside_tab(&app, cx, ix, |app, w, cx| app.focus_found(id, w, cx));
         });
     }
 

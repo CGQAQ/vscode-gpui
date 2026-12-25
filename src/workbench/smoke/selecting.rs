@@ -596,10 +596,13 @@ pub(super) async fn exercise(
 
     let path = base.join("book.cells");
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.open_notebook(&path, w, cx))
+        .update_in(cx, |app, w, cx| {
+            app.turn_home(w, cx);
+            app.open_notebook(&path, w, cx)
+        })
         .unwrap();
-    let cell = |app: &Workbench| match &app.tabs[app.active] {
-        Tab::Notebook(book) => book.code().next().map(|(editor, _)| editor.clone()),
+    let cell = |app: &Workbench| match app.tabs.get(app.active) {
+        Some(Tab::Notebook(book)) => book.code().next().map(|(editor, _)| editor.clone()),
         _ => None,
     };
     wait_for!(|app: &Workbench, _: &App| cell(app).is_some());

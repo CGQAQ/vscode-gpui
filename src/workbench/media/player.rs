@@ -251,17 +251,27 @@ impl Player {
         cx.notify();
     }
 
-    /// The tab is in this window now. The system can't move a page, so it is
-    /// read again.
-    pub fn enter(&mut self, window: WindowId, cx: &mut Context<Self>) {
-        if self.window.is_none_or(|shown| shown == window) {
+    /// The tab is in this window now. The page goes on there.
+    pub fn enter(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let here = w.window_handle().window_id();
+        if self.window.is_none_or(|shown| shown == here) {
             return;
         }
-        self.close();
-        (self.window, self.asked) = (None, false);
-        (self.load, self.watch) = (None, None);
-        self._follow.clear();
+        let entered = self.panel.as_mut().map(|panel| panel.enter(w, cx));
+        self.window = Some(here);
+        if let Some(Err(error)) = entered {
+            self.trouble = Some(error.to_string().into());
+            self.close();
+        }
+        self.follow(w, cx);
         cx.notify();
+    }
+
+    /// Hear when the page gets the keyboard. A click in it does not reach the
+    /// window.
+    fn follow(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.focus_handle(cx);
+        self._follow = vec![cx.on_focus(&focus, w, |_, _, cx| cx.emit(Event::Used))];
     }
 
     pub fn found(&self) -> Option<(i32, i32)> {
@@ -454,11 +464,9 @@ impl Player {
         let waits = self.focus.is_focused(w);
         self.panel = Some(panel);
         self.window = Some(w.window_handle().window_id());
-        let focus = self.focus_handle(cx);
-        // A click in the page does not reach the window.
-        self._follow = vec![cx.on_focus(&focus, w, |_, _, cx| cx.emit(Event::Used))];
+        self.follow(w, cx);
         if waits {
-            w.focus(&focus, cx);
+            w.focus(&self.focus_handle(cx), cx);
         }
         Ok(())
     }

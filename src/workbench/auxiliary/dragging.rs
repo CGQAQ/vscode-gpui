@@ -49,7 +49,6 @@ impl Workbench {
     /// Mark where a tab would go in another window. `at` is outside of `w`.
     pub(in crate::workbench) fn drag_over_windows(
         &mut self,
-        ix: usize,
         at: Point<Pixels>,
         modifiers: Modifiers,
         w: &Window,
@@ -63,7 +62,7 @@ impl Workbench {
             let target = handle.update(cx, |_, w, _| {
                 let (origin, zoom) = corner(w);
                 let at = (at - origin) / zoom;
-                app.seen_from(id, |app| app.drop_target_at(ix, at, modifiers, w))
+                app.seen_from(id, |app| app.drop_target_at(at, modifiers, w))
             });
             target.ok().flatten()
         });
@@ -91,7 +90,7 @@ impl Workbench {
         let marked = self.marks_elsewhere(w);
         let target = self.drop_target.take().filter(|_| marked);
         cx.notify();
-        let copies = self.roams(ix) && copies_tab(w.modifiers(), 0, 1, self.can_duplicate(ix));
+        let copies = copies_tab(w.modifiers(), 0, 1, self.can_duplicate(ix));
         if let Some(target) = target {
             let (group, slot) = self.group_beside(target.group(), target.side());
             let ix = self.copies_of(vec![ix], copies, w, cx)[0];
@@ -105,9 +104,6 @@ impl Workbench {
             || !opens_window(self.settings.get(DRAG_OPENS, ""), w.modifiers())
         {
             return;
-        }
-        if !self.roams(ix) {
-            return self.message("info", STAYS, cx);
         }
         let look = Look {
             placement: Placement::under(at, GRIP, SIZE, cx),

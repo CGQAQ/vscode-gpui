@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.662.0
+
+Every kind of editor can go to a window of its own now: comparisons, merges, notebooks, search editors, pages of extensions and web pages. Use **Move into New Window**, drag the tab out of the window, or move its whole group.
+
+They keep what is in them, such as a form that you filled in, the outputs of a notebook or a song that plays. Web pages aren't loaded again.
+
+A command of an extension opens its page in the window you use. Windows with pages of extensions come back after a restart. A notebook can be open in two windows, with an editor in each.
+
 ## 0.661.0
 
 Two versions of a sound or a video are compared side by side, each with a player of its own: changes in Git, commits, versions in the Timeline, two files, and comparisons of extensions. The player on the right follows the file.

@@ -1,9 +1,6 @@
 //! Other windows with editor groups of this workbench. The main window keeps
 //! the side bars, the panel and what asks questions. A tab that moves takes
 //! all of its state along, since it is still the same tab.
-//!
-//! Comparisons, merges, notebooks, search editors and web pages can't go there
-//! so far.
 use super::*;
 use crate::terminal::Wish;
 use gpui::{AnyWindowHandle, App, EntityId, Subscription, WeakEntity, WindowId, px, size};
@@ -15,6 +12,7 @@ mod dragging;
 mod events;
 mod pages;
 mod routes;
+pub(super) mod webs;
 mod window;
 pub(super) use commands::*;
 pub(super) use window::{Seen, owner};
@@ -100,9 +98,12 @@ impl State {
         };
         let gone = self.windows.remove(at);
         if let Some(handle) = gone.handle.filter(|_| close) {
-            // It may be the one that is busy with a command right now.
+            // It may be the one that is busy with a command right now. Pages of
+            // the web leave it as soon as the workbench tells of its change.
             cx.defer(move |cx| {
-                let _ = handle.update(cx, |_, w, _| w.remove_window());
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, w, _| w.remove_window());
+                });
             });
         }
     }
@@ -150,39 +151,6 @@ impl Workbench {
         self.send(json!({"type":"windowState","focused":focused}));
     }
 
-    /// The active group is one of the main window when a file opens. Returns the
-    /// tab that was active in another window.
-    pub(super) fn turn_to_main(&mut self, ix: usize) -> Option<String> {
-        if self.roams(ix) || self.groups.front_window() == MAIN {
-            return None;
-        }
-        let before = self.tabs.get(self.active).map(Tab::tab_id);
-        let group = self.groups.chosen_in(MAIN);
-        self.groups.select_group(group);
-        self.active = self.groups.selected(group).unwrap_or(NO_EDITOR);
-        before
-    }
-
-    pub(super) fn turn_back(&mut self, tab: &str) {
-        let ix = self.tabs.iter().position(|other| other.tab_id() == tab);
-        if let Some(ix) = ix
-            && let Some(group) = self.groups.group_of(ix)
-        {
-            self.groups.select_group(group);
-            self.active = ix;
-            self.sync_panels();
-        }
-    }
-
-    /// Whether a tab can be in any window.
-    pub(super) fn roams(&self, ix: usize) -> bool {
-        match self.tabs.get(self.groups.outer(ix)) {
-            Some(Tab::Terminal(_)) => true,
-            Some(Tab::Doc(doc)) => self.merge_for(doc).is_none(),
-            tab => tab.is_some_and(pages::roams),
-        }
-    }
-
     /// Whether a window shows an editor, and with it what belongs to the text.
     pub(super) fn draws(&self, editor: &Entity<EditorState>, w: &Window) -> bool {
         match bound::home(editor.entity_id()) {
@@ -205,16 +173,10 @@ impl Workbench {
     }
 
     /// Make a tab the shown one of its group. A new one gets its place in the
-    /// window in front, if it can be there.
+    /// window in front.
     pub(super) fn show_tab(&mut self, ix: usize) {
-        let before = self.groups.let_roam(self.roams(ix));
         self.groups.position_new(ix, self.tabs.len());
         self.groups.sync(self.tabs.len(), ix);
-        self.groups.let_roam(before);
-    }
-
-    pub(super) fn may_go(&self, ix: usize, group: usize) -> bool {
-        self.roams(ix) || self.groups.window_of(group) == MAIN
     }
 
     /// The number of another window than the main one.
@@ -223,7 +185,7 @@ impl Workbench {
     }
 
     /// None while the system still opens it.
-    fn handle_of(&self, window: u64, own: EntityId) -> Option<AnyWindowHandle> {
+    pub(super) fn handle_of(&self, window: u64, own: EntityId) -> Option<AnyWindowHandle> {
         match window {
             MAIN => bound::main_window(own),
             _ => self.auxiliary.peer(window)?.handle,
@@ -309,11 +271,7 @@ impl Workbench {
             // The box over the editors is in the main window.
             self.choose_part(ix, &mut None, w, cx);
         }
-        let group = match self.groups.group_of(ix) {
-            Some(group) => group,
-            None if ix == NO_EDITOR || self.roams(ix) => self.groups.focused(),
-            None => self.groups.chosen_in(MAIN),
-        };
+        let group = self.groups.group_of(ix).unwrap_or(self.groups.focused());
         let window = self.groups.window_of(group);
         if !self.is_elsewhere(window, w, cx) {
             return false;
@@ -322,6 +280,8 @@ impl Workbench {
         self.active = ix;
         self.show_tab(ix);
         self.title(w);
+        // Whoever opened it may ask the extensions about it right away.
+        self.tell_active();
         cx.notify();
         let tab = self.tabs.get(ix).map(Tab::tab_id);
         let raise = cx.active_window().is_some();

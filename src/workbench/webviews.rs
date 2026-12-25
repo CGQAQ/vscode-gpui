@@ -88,6 +88,40 @@ impl Files {
 }
 
 impl WebPane {
+    /// Know in this window when someone uses the page.
+    pub(super) fn follow(
+        &mut self,
+        app: gpui::WeakEntity<Workbench>,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        let id = self.id.clone();
+        let closes_lists = cfg!(windows) || self.view_id.is_none();
+        let focus = self.panel.focus_handle(cx);
+        let used = auxiliary::webs::used(app, focus, w, cx, move |app, page, w, cx| {
+            if !page.is_focused(w) {
+                return;
+            }
+            if closes_lists && app.picker.is_some() {
+                app.dismiss(w, cx);
+                w.focus(page, cx);
+            }
+            if let Some(view) = app.views.iter().find(|view| view.id == id) {
+                let view = view.view_id.as_deref().unwrap_or_default();
+                app.note_view_focus(app.view_locations.side(view));
+            }
+            let shown = |ix: &usize| {
+                let group = app.groups.group_of(*ix);
+                group.is_some_and(|group| app.groups.selected(group) == Some(*ix))
+            };
+            let ix = app.panel_index(&id).filter(shown);
+            if let Some(ix) = ix.filter(|ix| *ix != app.active) {
+                app.activate(ix, w, cx);
+            }
+        });
+        self._focus_subscription = Some(used);
+    }
+
     pub(super) fn shown_find(&self) -> Option<&Find> {
         self.find.as_ref().filter(|find| find.visible)
     }
@@ -116,7 +150,7 @@ impl WebPane {
         }
         #[cfg(target_os = "macos")]
         if self.searchable {
-            self.panel.native().reserve_action::<Cmd>();
+            self.panel.reserve::<Cmd>();
         }
     }
 }
@@ -127,7 +161,8 @@ impl Workbench {
         panel.set_event_sender(tx);
         cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = rx.recv().await {
-                let done = this.update_here(cx, |app, window, cx| {
+                let ix = |app: &Self| app.panel_index(&id);
+                let done = Self::beside_tab(&this, cx, ix, |app, window, cx| {
                     app.page_event(&id, event, window, cx);
                 });
                 if done.is_err() {

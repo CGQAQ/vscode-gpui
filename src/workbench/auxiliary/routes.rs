@@ -106,11 +106,11 @@ fn place_of(category: Option<&str>) -> Place {
         // What they show finds the main window by itself.
         Some("Debug" | "Test" | "Test Coverage") => Place::Quiet,
         Some(
-            "Banner" | "Breakpoints" | "Browser" | "Call Stack" | "Code GPUI" | "Debug Console"
-            | "Developer" | "Explorer" | "Extensions" | "Help" | "Issue Reporter"
-            | "Loaded Scripts" | "Notifications" | "Outline" | "Output" | "Ports" | "Problems"
-            | "Refactor Preview" | "Run and Debug" | "Search" | "Source Control" | "Status Bar"
-            | "Tasks" | "Test Results" | "Timeline" | "Variables" | "View" | "Watch" | "Welcome"
+            "Banner" | "Breakpoints" | "Call Stack" | "Code GPUI" | "Debug Console" | "Developer"
+            | "Explorer" | "Extensions" | "Help" | "Issue Reporter" | "Loaded Scripts"
+            | "Notifications" | "Outline" | "Output" | "Ports" | "Problems" | "Refactor Preview"
+            | "Run and Debug" | "Search" | "Source Control" | "Status Bar" | "Tasks"
+            | "Test Results" | "Timeline" | "Variables" | "View" | "Watch" | "Welcome"
             | "Workspaces",
         ) => Place::Main,
         _ => Place::Front,

@@ -564,7 +564,7 @@ impl Groups {
         if len.checked_sub(1) != Some(ix) || self.known() != ix {
             return;
         }
-        let group = self.landing();
+        let group = self.focused;
         let slot = self.open_slot(group);
         let pane = &mut self.panes[group];
         let inserted = pane.insert(ix, slot, false);
@@ -593,8 +593,6 @@ impl Groups {
         }
         let target = if self.above_focused() {
             self.main()
-        } else if self.landing() != self.focused {
-            self.landing()
         } else if background && self.selected(self.focused).is_none() {
             let recent = self.recent_groups();
             recent

@@ -173,9 +173,7 @@ pub(super) fn cutout(_workbench: gpui::WeakEntity<Workbench>) -> Option<gpui::An
                     if let Some(workbench) = _workbench.upgrade() {
                         let app = workbench.read(cx);
                         let main = app.number_of(w).is_none();
-                        if main {
-                            app.insets.exclude_overlay(bounds);
-                        }
+                        app.cover_insets(bounds, w);
                         for (_, tab) in app.tabs_near(w) {
                             if let Some(book) = tab.book() {
                                 book.exclude_overlay(bounds);
@@ -2691,7 +2689,6 @@ impl Render for Workbench {
         self.smooth_letters(window, cx);
         self.sync_zoom(window, cx);
         self.sync_page_zoom(window);
-        self.wake_browsers(window, cx);
         self.sync_title(window, cx);
         self.read_kept_merges(window, cx);
         self.sync_editors(window, cx);

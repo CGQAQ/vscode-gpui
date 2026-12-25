@@ -364,12 +364,15 @@ fn plain(text: &str) -> String {
 #[cfg(any(target_os = "macos", windows))]
 mod native {
     use super::*;
+    #[cfg(windows)]
+    use crate::webview::windows::Child;
     use gpui::{Styled as _, prelude::*};
+    #[cfg(target_os = "macos")]
+    use mac::Child;
     use std::rc::Rc;
     use wry::{NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
     #[cfg(target_os = "macos")]
     use {
-        gpui::{Focusable, IntoElement},
         objc2::{MainThreadMarker, runtime::AnyObject},
         objc2_foundation::{NSError, NSString, ns_string},
         objc2_web_kit::WKContentWorld,
@@ -382,7 +385,7 @@ mod native {
     };
 
     pub struct Browser {
-        surface: panel::Surface,
+        surface: Child,
         view: Rc<WebView>,
         files: Option<Files>,
         finder: panel::Finder,
@@ -483,7 +486,9 @@ mod native {
                     })
                     .build_as_child(window)?,
             );
-            let surface = panel::mount(&view, window, cx)?;
+            // Only the place is shared with pages of extensions. A tab never
+            // gets their scripts, files or rights.
+            let surface = Child::new(&view, window, cx)?;
             #[cfg(windows)]
             {
                 surface.reserve_browser_navigation();
@@ -510,6 +515,11 @@ mod native {
                 browser.view.load_url(&url)?;
             }
             Ok(browser)
+        }
+        /// Show the page in a window, with what is in it. It tells whether
+        /// that is another one.
+        pub fn enter(&mut self, window: &mut Window, cx: &mut App) -> Result<bool> {
+            self.surface.enter(&self.view, window, cx)
         }
         /// The name that sites get from the next page on. `None` is the usual one.
         pub fn set_agent(&self, agent: Option<&str>) {
@@ -556,9 +566,6 @@ mod native {
             self.screen.take();
         }
         pub fn element(&self) -> AnyElement {
-            #[cfg(target_os = "macos")]
-            let page = self.surface.clone().into_any_element();
-            #[cfg(windows)]
             let page = self.surface.element(false);
             let origin = self.origin.clone();
             let place = gpui::canvas(

@@ -307,9 +307,6 @@ impl Workbench {
                     return;
                 };
                 let tabs = self.groups.indices(group).to_vec();
-                if !tabs.iter().all(|&ix| self.roams(ix)) {
-                    return self.message("info", auxiliary::STAYS, cx);
-                }
                 self.modal.previous = None;
                 let look = self.look_near(w, false, cx);
                 return self.tabs_to_new_window(tabs, look, w, cx);

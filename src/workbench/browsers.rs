@@ -220,6 +220,24 @@ impl Page {
         json!({"id":self.id, "url":self.url,"title":self.title,"loads":self.loads})
     }
 
+    /// Know in this window when someone uses the page.
+    pub(super) fn follow(
+        &mut self,
+        app: gpui::WeakEntity<Workbench>,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        let id = self.id.clone();
+        let focus = self.browser.focus_handle(cx);
+        let used = auxiliary::webs::used(app, focus, w, cx, move |app, _, w, cx| {
+            let ix = app.browser_index(&id).filter(|ix| *ix != app.active);
+            if let Some(ix) = ix.filter(|ix| app.groups.visible(*ix)) {
+                app.activate(ix, w, cx);
+            }
+        });
+        self.browser.hear(used);
+    }
+
     fn set_address(&self, w: &mut Window, cx: &mut App) {
         let value = self.loading.as_ref().unwrap_or(&self.url);
         let value = if value == BLANK { "" } else { value };
@@ -472,7 +490,7 @@ impl Workbench {
             }
         });
         let title = host_label(&url);
-        let page = Box::new(Page {
+        let mut page = Box::new(Page {
             id,
             label: shortened(&title),
             title,
@@ -502,6 +520,7 @@ impl Workbench {
             loads: 0,
             _input,
         });
+        page.follow(cx.weak_entity(), w, cx);
         page.set_address(w, cx);
         page
     }

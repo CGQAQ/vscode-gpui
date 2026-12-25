@@ -82,8 +82,29 @@ impl Workbench {
                 },
             })
         });
-        let has_tabs = |saved: &Saved| saved.editors.panes.iter().any(|pane| !pane.is_empty());
+        let pages = self.webview_drafts();
+        let has_tabs = |saved: &Saved| {
+            let groups = saved.first..saved.first + saved.editors.panes.len();
+            saved.editors.panes.iter().any(|pane| !pane.is_empty())
+                || pages.iter().any(|page| groups.contains(&page.column))
+        };
         windows.filter(has_tabs).collect()
+    }
+
+    /// Whether an extension will bring a page back into a group, which has its
+    /// number from when it was saved.
+    pub(super) fn awaits_page(&self, group: usize) -> bool {
+        let mut pages = self.pending_webviews.iter();
+        !self.disable_extensions && pages.any(|page| page.column == group)
+    }
+
+    pub(super) fn await_pages(&mut self, recall: &Recall) {
+        for page in &mut self.pending_webviews {
+            let group = recall.groups.get(&page.column);
+            if let Some(group) = group.and_then(|id| self.groups.with_id(*id)) {
+                page.column = group;
+            }
+        }
     }
 
     /// None if the file is gone, or is another one now.
@@ -184,10 +205,15 @@ impl Workbench {
         }
         self.groups.recall_order(first, &state.recent_groups);
         self.groups.maximize_in(first, state.maximized);
+        for at in 0..panes.len() {
+            (recall.groups).insert(saved.first + at, self.groups.id(first + at));
+        }
         // Files and shells that are gone leave no empty groups behind.
-        let any = panes.iter().flatten().flatten().next().is_some();
+        let awaited = |at: usize| self.awaits_page(saved.first + at);
+        let awaited: Vec<_> = (0..panes.len()).map(awaited).collect();
+        let any = panes.iter().flatten().flatten().next().is_some() || awaited.contains(&true);
         for at in (0..panes.len()).rev() {
-            let empty = panes[at].iter().flatten().next().is_none();
+            let empty = panes[at].iter().flatten().next().is_none() && !awaited[at];
             if empty && !(any && state.empty_groups.contains(&at)) {
                 self.groups.close_empty(first + at);
             }

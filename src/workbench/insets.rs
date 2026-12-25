@@ -19,7 +19,6 @@ struct Inset {
     view: View,
     editor: Target,
     panel: Panel,
-    #[cfg(any(target_os = "macos", windows))]
     _focus: gpui::Subscription,
 }
 
@@ -100,16 +99,81 @@ impl Insets {
     pub(super) fn pages(&mut self) -> impl Iterator<Item = &mut Panel> {
         self.items.values_mut().map(|inset| &mut inset.panel)
     }
+}
 
-    #[cfg(windows)]
-    pub(super) fn exclude_overlay(&self, bounds: Bounds<gpui::Pixels>) {
-        for inset in self.items.values() {
-            inset.panel.exclude_overlay(bounds);
+/// Mouse input can go straight to the native browser, bypassing the editor's
+/// own listeners. Focus the correct split without moving it.
+fn follow(
+    app: gpui::WeakEntity<Workbench>,
+    (handle, generation): (u64, u64),
+    panel: &Panel,
+    w: &mut Window,
+    cx: &mut App,
+) -> gpui::Subscription {
+    let focus = panel.focus_handle(cx);
+    auxiliary::webs::used(app, focus, w, cx, move |app, page, w, cx| {
+        let Some(item) = app.insets.items.get(&handle) else {
+            return;
+        };
+        if item.view.generation != generation
+            || app.inset_editor(&item.view, cx) != Some(item.editor)
+        {
+            return;
         }
-    }
+        let index = app.inset_tab(item);
+        if app.picker.is_some() {
+            app.dismiss(w, cx);
+            w.focus(page, cx);
+        }
+        if let Some(index) = index
+            && index != app.active
+            && app.groups.visible(index)
+        {
+            app.activate(index, w, cx);
+            w.focus(page, cx);
+        }
+    })
 }
 
 impl Workbench {
+    fn inset_tab(&self, inset: &Inset) -> Option<usize> {
+        let id = &inset.view.tab_id;
+        self.tabs.iter().position(|tab| tab.tab_id() == *id)
+    }
+
+    /// Lists and hovers in a window leave out what is below them.
+    #[cfg(windows)]
+    pub(super) fn cover_insets(&self, bounds: Bounds<gpui::Pixels>, w: &Window) {
+        let here = self.number_of(w).unwrap_or(groups::MAIN);
+        for inset in self.insets.items.values() {
+            let ix = self.inset_tab(inset);
+            if ix.is_some_and(|ix| self.window_of_tab(ix) == here) {
+                inset.panel.exclude_overlay(bounds);
+            }
+        }
+    }
+
+    /// Bring the insets into the windows that show their editors.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(super) fn settle_insets(&mut self, cx: &mut Context<Self>) {
+        let app = cx.weak_entity();
+        let handles: Vec<_> = self.insets.items.keys().copied().collect();
+        for handle in handles {
+            let ix = self.inset_tab(&self.insets.items[&handle]);
+            let window = ix.map(|ix| self.window_of_tab(ix));
+            let window = window.and_then(|window| self.handle_of(window, cx.entity_id()));
+            let (Some(window), Some(inset)) = (window, self.insets.items.get_mut(&handle)) else {
+                continue;
+            };
+            let _ = window.update(cx, |_, w, cx| {
+                if matches!(inset.panel.enter(w, cx), Ok(true)) {
+                    let id = (handle, inset.view.generation);
+                    inset._focus = follow(app.clone(), id, &inset.panel, w, cx);
+                }
+            });
+        }
+    }
+
     fn inset_editor(&self, view: &View, cx: &App) -> Option<Target> {
         let (ix, tab) = self
             .tabs
@@ -215,45 +279,15 @@ impl Workbench {
             },
         )?;
         Self::watch_panel_activity(&panel, cx);
-        // Mouse input can go straight to the native browser, bypassing the
-        // editor's own listeners. Focus the correct split without moving it.
-        #[cfg(any(target_os = "macos", windows))]
-        let focus_subscription = {
-            let focus = panel.focus_handle(cx);
-            cx.on_focus(&panel.focus_handle(cx), window, move |app, window, cx| {
-                let Some(item) = app.insets.items.get(&handle) else {
-                    return;
-                };
-                if item.view.generation != generation
-                    || app.inset_editor(&item.view, cx) != Some(editor)
-                {
-                    return;
-                }
-                let index = app
-                    .tabs
-                    .iter()
-                    .position(|tab| tab.tab_id() == item.view.tab_id);
-                if app.picker.is_some() {
-                    app.dismiss(window, cx);
-                    window.focus(&focus, cx);
-                }
-                if let Some(index) = index
-                    && index != app.active
-                    && app.groups.visible(index)
-                {
-                    app.activate(index, window, cx);
-                    window.focus(&focus, cx);
-                }
-            })
-        };
+        let app = cx.weak_entity();
+        let _focus = follow(app, (handle, generation), &panel, window, cx);
         self.insets.items.insert(
             handle,
             Inset {
                 view,
                 editor,
                 panel,
-                #[cfg(any(target_os = "macos", windows))]
-                _focus: focus_subscription,
+                _focus,
             },
         );
         Ok(())

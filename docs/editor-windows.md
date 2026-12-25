@@ -46,14 +46,15 @@ On Windows, click the pin at the right end of the tabs to keep the window above 
 
 The windows come back with their groups, tabs, unsaved changes, size and position, and stay on top if they did before. If their display is missing, they move to a visible one. An empty window doesn't come back.
 
-## Pictures, media, settings and terminals
+## Everything but text files
 
-Pictures, sounds, videos, PDF files, comparisons of pictures, the settings, keyboard shortcuts, profiles, pages about extensions, tools for developers and [terminals](terminal.md#give-a-terminal-its-own-window) can be in any window, too.
+Comparisons, merges, notebooks, search editors, pictures, media, PDF files, web pages, the settings and the other pages of Code GPUI, pages of extensions and [terminals](terminal.md#give-a-terminal-its-own-window) can be in any window, too.
 
-Pictures and media files can also be copied, with their zoom. There is only one page of each other kind, so copying moves it. Sounds, videos and PDF files are read again in the new window and begin at the start. The button that shows a video large only works in the main window.
+They take along what is in them: the form that you filled in on a page, the place where you read, a song that plays, the outputs of a notebook.
+
+Text files, notebooks, pictures, media files and most custom editors of extensions can be copied. Everything else exists only once, so copying moves it. The button that shows a video large only works in the main window.
 
 ## Differences from VS Code
 
-- Notebooks, comparisons of texts, merges and editors of extensions stay in the main window.
 - Compact mode hides the tabs, but not the title bar of the system.
 - Windows have no status bar of their own.

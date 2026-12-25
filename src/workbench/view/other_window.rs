@@ -80,6 +80,7 @@ impl Workbench {
                     |app, _: Vec<gpui::Bounds<gpui::Pixels>>, w, cx| {
                         app.observe_sticky(w, cx);
                         app.sync_editor_viewports(cx);
+                        app.sync_more_editors(w, cx);
                     },
                 ));
             (app.root(cx))

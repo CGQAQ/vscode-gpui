@@ -131,7 +131,9 @@ impl Page {
     pub fn device(&self) -> Option<Place> {
         self.emulated.as_ref().map(|emulated| emulated.place())
     }
+}
 
+impl Page {
     /// The fields for the width, the height and the ratio.
     pub fn device_fields(&self) -> Option<[Entity<InputState>; 3]> {
         let emulated = self.emulated.as_ref()?;

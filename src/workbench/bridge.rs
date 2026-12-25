@@ -1913,40 +1913,10 @@ impl Workbench {
                     Self::watch_page_files(&panel, id.clone(), cx);
                     #[cfg(target_os = "macos")]
                     if secondary || view_id.is_some() {
-                        panel.native().reserve_action::<Cmd>();
+                        panel.reserve::<Cmd>();
                     }
-                    // A click in the browser can bypass GPUI's mouse listeners.
-                    #[cfg(any(target_os = "macos", windows))]
-                    let focus_subscription = Some({
-                        let panel_id = id.clone();
-                        let close_picker = cfg!(windows) || view_id.is_none();
-                        let focus = panel.focus_handle(cx);
-                        cx.on_focus(&panel.focus_handle(cx), window, move |app, w, cx| {
-                            if !focus.is_focused(w) {
-                                return;
-                            }
-                            if close_picker && app.picker.is_some() {
-                                app.dismiss(w, cx);
-                                w.focus(&focus, cx);
-                            }
-                            if let Some(view) = app.views.iter().find(|v| v.id == panel_id) {
-                                let id = view.view_id.as_deref().unwrap_or_default();
-                                app.note_view_focus(app.view_locations.side(id));
-                            }
-                            if let Some(ix) = app.panel_index(&panel_id)
-                                && app.active != ix
-                                && app
-                                    .groups
-                                    .group_of(ix)
-                                    .is_some_and(|g| app.groups.selected(g) == Some(ix))
-                            {
-                                app.activate(ix, w, cx);
-                            }
-                        })
-                    });
-                    let pane = WebPane {
-                        #[cfg(any(target_os = "macos", windows))]
-                        _focus_subscription: focus_subscription,
+                    let mut pane = WebPane {
+                        _focus_subscription: None,
                         view_id: view_id.clone(),
                         serializer,
                         restoring: restored_from.is_some(),
@@ -1964,6 +1934,7 @@ impl Workbench {
                         searchable: find,
                         find: None,
                     };
+                    pane.follow(cx.weak_entity(), window, cx);
                     pane.offer_find();
                     if let Some(ix) = side {
                         self.views[ix] = pane;

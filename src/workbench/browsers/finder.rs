@@ -54,6 +54,11 @@ impl Finder {
 }
 
 impl Page {
+    /// The text field for the search, also while it is hidden.
+    pub fn finder_field(&self) -> Option<&Entity<InputState>> {
+        self.finder.as_ref().map(|finder| &finder.query)
+    }
+
     pub(super) fn shown_finder(&self) -> Option<&Finder> {
         self.finder.as_ref().filter(|finder| finder.visible)
     }

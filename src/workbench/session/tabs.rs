@@ -21,6 +21,8 @@ pub(super) struct Recall {
     pub earlier: Vec<(String, placement::Placement, others::Part)>,
     conflicts: usize,
     recovered: usize,
+    /// The groups by the numbers that they had when they were saved.
+    pub groups: BTreeMap<usize, u64>,
 }
 
 /// A tab in its group again.

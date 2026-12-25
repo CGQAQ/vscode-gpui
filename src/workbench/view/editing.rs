@@ -9,6 +9,7 @@ impl Workbench {
     /// Let everything around the texts follow them.
     pub(super) fn sync_editors(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let leads = self.leads(w, cx);
+        self.wake_browsers(w, cx);
         self.sync_linked(w, cx);
         self.tell_chosen_cell();
         self.sync_right_sides(w, cx);

@@ -16,7 +16,7 @@ struct Awake {
     _events: Task<()>,
     _file: Option<Task<()>>,
     _location: Option<Task<()>>,
-    _focus: gpui::Subscription,
+    _focus: Option<gpui::Subscription>,
 }
 
 pub(in crate::workbench) struct Sleeper {
@@ -45,6 +45,23 @@ impl Sleeper {
 
     pub fn sleeps(&self) -> bool {
         self.awake.is_none()
+    }
+
+    /// Know when somebody uses the page, as long as it is awake.
+    pub(super) fn hear(&mut self, used: gpui::Subscription) {
+        if let Some(awake) = &mut self.awake {
+            awake._focus = Some(used);
+        }
+    }
+
+    /// Show the page in a window. It tells whether that is another one. A page
+    /// that sleeps wakes up in the window that shows it.
+    #[cfg(any(target_os = "macos", windows))]
+    pub fn enter(&mut self, w: &mut Window, cx: &mut App) -> Result<bool> {
+        match &mut self.awake {
+            Some(awake) => awake.browser.enter(w, cx),
+            None => Ok(false),
+        }
     }
 
     pub fn element(&self) -> gpui::AnyElement {
@@ -282,23 +299,13 @@ impl Page {
             })
         });
         let focus = browser.focus_handle(cx);
-        let _focus = cx.on_focus(&focus, w, {
-            let id = self.id.clone();
-            move |app, w, cx| {
-                if let Some(ix) = app.browser_index(&id)
-                    && app.groups.visible(ix)
-                    && ix != app.active
-                {
-                    app.activate(ix, w, cx);
-                }
-            }
-        });
         let _events = cx.spawn_in(w, {
             let id = self.id.clone();
             async move |this, cx| {
                 while woken.recv().await.is_ok() {
                     let (news, asks) = reporter.take();
-                    let heard = this.update_here(cx, |app, w, cx| {
+                    let ix = |app: &Workbench| app.browser_index(&id);
+                    let heard = Workbench::beside_tab(&this, cx, ix, |app, w, cx| {
                         app.hear_browser(&id, news, w, cx);
                         for ask in asks {
                             app.answer_page(&id, ask, w, cx);
@@ -318,8 +325,9 @@ impl Page {
             _events,
             _file,
             _location,
-            _focus,
+            _focus: None,
         });
+        self.follow(cx.weak_entity(), w, cx);
         self.loading = (url != BLANK).then(|| url.clone());
         self.url = url;
         self.set_address(w, cx);
@@ -351,11 +359,14 @@ impl Workbench {
         Some(self.tabs.len() - 1)
     }
 
-    /// Start the pages that somebody can see now. Called for each frame.
+    /// Start the pages that somebody can see now in a window. Called for each
+    /// of its frames.
     pub(in crate::workbench) fn wake_browsers(&self, w: &Window, cx: &mut Context<Self>) {
+        let here = self.number_of(w).unwrap_or(groups::MAIN);
         for (ix, tab) in self.tabs.iter().enumerate() {
             let Tab::Browser(page) = tab else { continue };
-            if page.browser.sleeps() && page.failure.is_none() && self.groups.visible(ix) {
+            let sleeps = page.browser.sleeps() && page.failure.is_none();
+            if sleeps && self.groups.visible(ix) && here == self.window_of_tab(ix) {
                 let id = page.id.clone();
                 cx.defer_here(w, move |app, w, cx| app.wake_browser(&id, w, cx));
             }

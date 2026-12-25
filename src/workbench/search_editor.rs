@@ -169,7 +169,6 @@ pub(super) struct Editor {
     trimmed: bool,
     /// The current search ends in the results.
     to_results: bool,
-    window: gpui::AnyWindowHandle,
     #[cfg(feature = "smoke")]
     pub bounds: Vec<gpui::Bounds<gpui::Pixels>>,
 }
@@ -201,7 +200,6 @@ impl Editor {
             prior_context: 1,
             trimmed: false,
             to_results: false,
-            window: w.window_handle(),
             overflow: false,
             #[cfg(feature = "smoke")]
             bounds: vec![],

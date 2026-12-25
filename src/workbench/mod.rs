@@ -7016,7 +7016,6 @@ enum Resize {
 }
 
 struct WebPane {
-    #[cfg(any(target_os = "macos", windows))]
     _focus_subscription: Option<gpui::Subscription>,
     view_id: Option<String>,
     serializer: Option<String>,

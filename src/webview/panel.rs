@@ -1,6 +1,8 @@
+#[cfg(windows)]
+use super::windows::Child;
 use super::*;
 #[cfg(target_os = "macos")]
-use gpui::{Focusable, IntoElement, NativeView, rgb};
+use mac::Child;
 use percent_encoding::percent_decode_str;
 use std::{
     cell::{Cell, OnceCell, RefCell},
@@ -15,15 +17,10 @@ use wry::{
     NewWindowResponse, WebView, WebViewBuilder,
     http::{Method, Response, Uri},
 };
-#[cfg(target_os = "macos")]
-use {std::ptr::NonNull, wry::WebViewExtMacOS};
 
 #[allow(dead_code)] // The standalone example has no find widget.
 #[path = "find.rs"]
 mod find;
-#[cfg(target_os = "macos")]
-#[path = "guard.rs"]
-mod guard;
 pub(in crate::webview) use find::Finder;
 pub use find::Search;
 #[allow(dead_code)] // The standalone example has no menus.
@@ -75,7 +72,7 @@ fn valid_buffers(buffers: &[String]) -> bool {
 }
 
 pub struct Panel {
-    native: Surface,
+    native: Child,
     browser: Rc<WebView>,
     #[cfg(windows)]
     _profile: async_channel::Sender<()>,
@@ -84,29 +81,6 @@ pub struct Panel {
     finder: find::Finder,
     origin: Rc<Cell<gpui::Point<gpui::Pixels>>>,
     _theme: gpui::Subscription,
-}
-
-#[cfg(target_os = "macos")]
-pub(super) type Surface = NativeView;
-#[cfg(windows)]
-pub(super) type Surface = windows::Child;
-
-// Only placement is shared with ordinary browser tabs. They never inherit
-// the extension builder's script bridge, resource scheme or permissions.
-pub(super) fn mount(browser: &Rc<WebView>, window: &mut Window, cx: &mut App) -> Result<Surface> {
-    #[cfg(target_os = "macos")]
-    {
-        let view = browser.webview();
-        guard::guard(&view)?;
-        view.removeFromSuperview();
-        // SAFETY: Wry retains this WKWebView. It has just been detached from
-        // the initial parent on the UI thread. GPUI now owns its placement.
-        let native = unsafe { NativeView::new(NonNull::from(&*view).cast(), window, cx)? };
-        native.set_background(rgb(crate::theme::palette(cx).editor), cx);
-        Ok(native)
-    }
-    #[cfg(windows)]
-    windows::Child::new(browser, window, cx)
 }
 
 #[derive(Default)]
@@ -488,7 +462,7 @@ impl Panel {
         #[cfg(not(windows))]
         let _ = ports;
         weak_browser.set(Rc::downgrade(&browser)).unwrap();
-        let native = mount(&browser, window, cx)?;
+        let native = Child::new(&browser, window, cx)?;
         // Update already open pages without navigation, including their JS
         // state. Reapply the newest colors after a subsequent HTML replacement.
         let theme_subscription = cx.observe_global::<WebTheme>({
@@ -522,9 +496,18 @@ impl Panel {
         Ok(panel)
     }
 
+    /// Show the page in a window, with what is in it. It tells whether that is
+    /// another one.
+    #[allow(dead_code)] // The standalone example has one window.
+    pub fn enter(&mut self, window: &mut Window, cx: &mut App) -> Result<bool> {
+        self.native.enter(&self.browser, window, cx)
+    }
+
+    /// The keys of a command don't reach the page.
     #[cfg(target_os = "macos")]
-    pub fn native(&self) -> &NativeView {
-        &self.native
+    #[allow(dead_code)]
+    pub fn reserve<A: gpui::Action>(&self) {
+        self.native.reserve::<A>();
     }
 
     #[allow(dead_code)] // The standalone example does not request focus.
@@ -533,11 +516,7 @@ impl Panel {
     }
 
     pub fn element(&self) -> AnyElement {
-        #[cfg(target_os = "macos")]
-        let native = self.native().clone().into_any_element();
-        #[cfg(windows)]
-        let native = self.native.element(false);
-        self.placed(native)
+        self.placed(self.native.element(false))
     }
 
     #[cfg(windows)]

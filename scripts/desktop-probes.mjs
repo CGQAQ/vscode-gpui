@@ -456,6 +456,8 @@ export const probes = [
     'Verified the simple file dialog with its questions, messages and dot files, New File entries of an extension and typed names, and a comparison of two new documents that follows the typing.'],
   ['editor', 'PAGE_WINDOWS', 'smoke/page_windows.rs',
     'Verified pictures, sound, settings and shortcuts in windows of their own, copies, Quick Open and recorded keys there, and their return at the next start.'],
+  ['editor', 'EVERY_WINDOW', 'smoke/every_window.rs',
+    'Verified comparisons, merges, searches, notebooks, pages of extensions and browser tabs in windows of their own: what they keep on the way, typing, commands and saving there, and their return after a restart.'],
   ['editor', 'EDITOR_WINDOWS', 'smoke/editor_windows.rs',
     'Verified files in several windows: groups, copies, typing, saving and drafts there, splits, compact and empty windows, closing with unsaved changes, and their return after a restart.'],
   ['editor', 'TAB_FOCUS', 'smoke/tab_focus.rs',

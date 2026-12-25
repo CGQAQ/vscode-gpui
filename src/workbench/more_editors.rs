@@ -186,6 +186,10 @@ impl Workbench {
             self.more = Default::default();
             return;
         }
+        // The window with the keyboard knows which one of them is active.
+        if !self.leads(w, cx) {
+            return;
+        }
         self.sync_found(w, cx);
         self.read_marked_sides(w, cx);
         if !self.more.waiting.is_empty() {
@@ -262,8 +266,7 @@ impl Workbench {
         list.extend(self.shown_output(cx));
         list.extend(self.shown_preview(cx));
         for group in 0..self.groups.len() {
-            // Separate windows have none of these yet.
-            if self.groups.window_of(group) != groups::MAIN || self.groups.hides(group) {
+            if self.groups.hides(group) {
                 continue;
             }
             let Some(tab) = (self.groups.selected(group)).and_then(|ix| self.tabs.get(ix)) else {

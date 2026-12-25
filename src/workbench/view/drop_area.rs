@@ -127,7 +127,7 @@ impl Workbench {
                     let copies = drag.copies(app, event.event.modifiers);
                     let own = drag.source(app, cx.entity_id()).filter(|_| !copies);
                     let ix = drag.index(app, cx.entity_id());
-                    if ix.is_some_and(|ix| app.may_go(ix, group)) {
+                    if ix.is_some() {
                         app.track_drop(group, event, own, cx);
                     }
                 }),
@@ -232,7 +232,6 @@ impl Workbench {
     /// gets no events while the pointer belongs to another window.
     pub(in crate::workbench) fn drop_target_at(
         &self,
-        ix: usize,
         at: gpui::Point<gpui::Pixels>,
         modifiers: gpui::Modifiers,
         w: &Window,
@@ -255,9 +254,6 @@ impl Workbench {
             let (group, at, size) = group_at(&self.groups.layout, at, area.editor);
             (self.groups.grid().start + group, at, size)
         };
-        if !self.may_go(ix, group) {
-            return None;
-        }
         let tabs = match self.tab_mode() {
             "none" => 0.,
             _ => self.tab_style().height,

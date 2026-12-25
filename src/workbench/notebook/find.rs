@@ -142,6 +142,15 @@ pub(super) struct Find {
     _events: [Subscription; 2],
 }
 
+impl Notebook {
+    /// The text fields of the search in this notebook.
+    pub(in crate::workbench) fn find_fields(&self) -> impl Iterator<Item = &Entity<InputState>> {
+        let find = self.find.as_ref();
+        find.into_iter()
+            .flat_map(|find| [&find.query, &find.replacement])
+    }
+}
+
 impl Find {
     fn current(&self) -> Option<&Hit> {
         self.hits.get(self.current?)

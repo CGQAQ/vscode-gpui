@@ -16,9 +16,6 @@ pub(in crate::workbench) const RETURN: &str = "codeGPUI.action.returnEditorToMai
 pub(in crate::workbench) const MOVE_TERMINAL: &str = "workbench.action.terminal.moveIntoNewWindow";
 pub(in crate::workbench) const NEW_TERMINAL: &str = "workbench.action.terminal.newInNewWindow";
 
-pub(in crate::workbench) const STAYS: &str =
-    "Comparisons, merges, notebooks, search editors and web pages stay in the main window.";
-
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     matches!(id, MOVE | COPY | MOVE_GROUP | COPY_GROUP | EMPTY) || needs_window(id)
 }
@@ -146,12 +143,7 @@ impl Workbench {
     ) {
         let front = self.groups.front_window();
         match id {
-            MOVE | COPY if !self.roams(ix) => {
-                if ix != NO_EDITOR {
-                    self.message("info", STAYS, cx);
-                }
-            }
-            MOVE | COPY => {
+            MOVE | COPY if self.tabs.get(ix).is_some() => {
                 let copies = id == COPY && self.can_duplicate(ix);
                 if copies || !self.has_own_window(ix) {
                     let look = self.look_near(w, false, cx);
@@ -160,11 +152,7 @@ impl Workbench {
                 }
             }
             MOVE_GROUP | COPY_GROUP => {
-                let all = self.groups.indices(self.groups.focused());
-                let tabs: Vec<_> = all.iter().copied().filter(|&ix| self.roams(ix)).collect();
-                if tabs.len() < all.len() {
-                    self.message("info", STAYS, cx);
-                }
+                let tabs = self.groups.indices(self.groups.focused()).to_vec();
                 let copies = id == COPY_GROUP && tabs.iter().any(|&ix| self.can_duplicate(ix));
                 let alone = front != MAIN && self.groups.groups_in(front).len() == 1;
                 if !tabs.is_empty() && (copies || !alone) {

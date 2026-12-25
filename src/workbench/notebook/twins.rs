@@ -289,13 +289,17 @@ impl Workbench {
             start.clone().restore(&mut state, cx);
             state
         });
+        bound::born(&editor, w, cx);
         self.attach_layers(&editor, cx);
         let lines = editor.update(cx, |state, cx| {
             state.create_line_decorations_collection(points, cx)
         });
         let target = editor.entity_id();
-        let focus = cx.on_focus(&editor.focus_handle(cx), w, move |app, _, cx| {
-            app.enter_twin(target, cx);
+        // The tab can be in another window later.
+        let focus = cx.subscribe(&editor, move |app, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Focus) {
+                app.enter_twin(target, cx);
+            }
         });
         let mut cell = Cell {
             handle: own.handle,

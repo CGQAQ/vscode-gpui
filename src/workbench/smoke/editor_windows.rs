@@ -238,7 +238,7 @@ pub(super) async fn exercise(
     let dirty =
         |app: &Workbench, name: &str| app.tabs[app.index(&root.join(name)).unwrap()].dirty();
 
-    // A group goes into one window. The editor of an extension stays.
+    // A group goes into one window, also with the editor of an extension.
     for ix in (0..tabs(cx)).rev() {
         view.downgrade()
             .update_in(cx, |app, w, cx| app.close(ix, w, cx))
@@ -254,15 +254,17 @@ pub(super) async fn exercise(
     assert_eq!(active(cx), "two.txt");
     run(cx, auxiliary::MOVE_GROUP);
     wait_for!(count(1));
-    assert_eq!(names(cx), [["one.rs two.txt three.md"]]);
+    assert_eq!(names(cx), [["four.card one.rs two.txt three.md"]]);
     assert_eq!(active(cx), "two.txt");
     view.read_with(cx, |app, _| {
-        let home = app.groups.indices(app.groups.home());
-        assert_eq!(home.len(), 1);
-        assert!(matches!(app.tabs[home[0]], Tab::Custom(_)));
-        let told = |line: &String| line.contains(auxiliary::STAYS);
-        assert!(app.output.iter().any(told));
+        assert!(app.groups.indices(app.groups.home()).is_empty());
     });
+    let card = view.read_with(cx, |app, _| app.index(&root.join("four.card")).unwrap());
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.close(card, w, cx))
+        .unwrap();
+    go_home(cx);
+    open(cx, "four.card");
     draw(cx, "editor-windows-main");
     let group = windows(cx).remove(0).window.unwrap();
     picture(cx, group, "editor-windows-group");

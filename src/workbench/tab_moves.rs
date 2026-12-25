@@ -100,11 +100,7 @@ impl Workbench {
             .settings
             .get("workbench.editor.openSideBySideDirection", "")
             == "down";
-        let target = match self.roams(ix) {
-            true => self.groups.tab_destination(column, down),
-            false => (self.groups).in_main(|groups| groups.tab_destination(column, down)),
-        };
-        let Some(target) = target else {
+        let Some(target) = self.groups.tab_destination(column, down) else {
             return false;
         };
         let slot = usize::try_from(index).unwrap_or(usize::MAX);

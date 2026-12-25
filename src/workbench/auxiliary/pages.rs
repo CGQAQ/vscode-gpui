@@ -119,25 +119,6 @@ impl Parts {
 /// Where the fields are, and what tells when they get the keyboard there.
 pub(super) type Fields = HashMap<EntityId, (u64, Subscription)>;
 
-/// Whether a page can be in any window.
-pub(super) fn roams(tab: &Tab) -> bool {
-    matches!(
-        tab,
-        Tab::Doc(_)
-            | Tab::Linked(_)
-            | Tab::Virtual(_)
-            | Tab::Unopened(_)
-            | Tab::Image(_)
-            | Tab::Images(_)
-            | Tab::Carousel(_)
-            | Tab::Settings(_)
-            | Tab::Shortcuts(_)
-            | Tab::Profiles(_)
-            | Tab::Extension(_)
-            | Tab::Tool(_)
-    )
-}
-
 impl Workbench {
     fn parts(&self, ix: usize, app: WeakEntity<Self>, cx: &App) -> Parts {
         let parts = Parts::default();
@@ -155,7 +136,12 @@ impl Workbench {
             }
             Tab::Virtual(doc) => parts.editor(&doc.editor, cx),
             Tab::Unopened(page) => parts.editors(&page.editor, cx),
-            Tab::Notebook(book) => parts.editors(book.texts().map(|doc| &doc.editor), cx),
+            Tab::Notebook(book) | Tab::Twin(book) => {
+                let parts = parts.editors(book.texts().map(|doc| &doc.editor), cx);
+                book.find_fields().fold(parts, |parts, field| {
+                    parts.field(field, InputState::focus, cx)
+                })
+            }
             Tab::Image(page) => match &page.shown {
                 Shown::Picture(viewer, _) => parts.with(viewer),
                 Shown::Player(player) => parts.player(player),
@@ -198,7 +184,38 @@ impl Workbench {
                     None => parts,
                 }
             }
-            _ => parts,
+            Tab::Browser(page) => {
+                let fields = page.device_fields().into_iter().flatten();
+                let fields = fields.chain(page.finder_field().cloned());
+                fields
+                    .chain([page.address.clone()])
+                    .fold(parts, |parts, field| {
+                        parts.field(&field, InputState::focus, cx)
+                    })
+            }
+            Tab::Web(_) | Tab::Custom(_) => {
+                let find = self.tabs[ix].pane().and_then(|pane| pane.find.as_ref());
+                match find {
+                    Some(find) => parts.field(&find.query, InputState::focus, cx),
+                    None => parts,
+                }
+            }
+            Tab::Search(page) => {
+                let search = &page.search;
+                [
+                    &search.query,
+                    &search.replacement,
+                    &search.include,
+                    &search.exclude,
+                ]
+                .into_iter()
+                .fold(parts, |parts, field| {
+                    parts.field(field, InputState::focus, cx)
+                })
+            }
+            // The editor of a comparison is a tab of its own.
+            Tab::Terminal(_) | Tab::Diff(..) | Tab::Changes(_) => parts,
+            Tab::Tool(_) => parts,
         }
     }
 
@@ -263,6 +280,7 @@ impl Workbench {
 
     /// Bring what belongs to the pages into the windows that show them now.
     pub(super) fn settle_pages(&mut self, cx: &mut Context<Self>) {
+        self.settle_webs(cx);
         // The field of a list or question is in the window that shows it.
         let query = Parts::default().field(&self.query, InputState::focus, cx);
         let mut places = vec![(self.auxiliary.asked, query)];
@@ -280,7 +298,9 @@ impl Workbench {
             };
             homes.extend(parts.all.into_iter().map(|part| (part, window)));
             for player in parts.players {
-                player.update(cx, |player, cx| player.enter(window.window_id(), cx));
+                let _ = window.update(cx, |_, w, cx| {
+                    player.update(cx, |player, cx| player.enter(w, cx));
+                });
             }
             for (id, bind) in parts.bound {
                 let known = self.auxiliary.fields.remove(&id);

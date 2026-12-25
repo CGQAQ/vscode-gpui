@@ -180,14 +180,8 @@ impl Workbench {
             "group.keep" => TabAction::Keep(name),
             "group.pin" => TabAction::Pin(name, true),
             "group.unpin" => TabAction::Pin(name, false),
-            auxiliary::MOVE | auxiliary::COPY => {
-                let roams =
-                    self.roams(ix) && (command == auxiliary::MOVE || self.can_duplicate(ix));
-                if !roams {
-                    return None;
-                }
-                TabAction::Window(name, command)
-            }
+            auxiliary::COPY if !self.can_duplicate(ix) => return None,
+            auxiliary::MOVE | auxiliary::COPY => TabAction::Window(name, command),
             "split"
             | "split.down"
             | "workbench.action.splitEditorUp"

@@ -599,20 +599,10 @@ mod tests {
 
         let other = groups.add_window(7);
         assert!(groups.insert_at(1, other, 0));
-        groups.let_roam(true);
         groups.sync(3, 2);
         slot.restore(&mut groups, 2);
         assert_eq!(groups.window_of(groups.group_of(2).unwrap()), 7);
         assert_eq!((groups.indices(0), groups.len()), (&[0][..], 2));
-        // One that has to be in the main window goes back to its place.
-        groups.let_roam(false);
-        groups.sync(4, 3);
-        slot_of_main().restore(&mut groups, 3);
-        assert_eq!(groups.indices(0), [0, 3]);
-    }
-
-    fn slot_of_main() -> Slot {
-        Slot { group: 5, ..slot() }
     }
 
     #[test]

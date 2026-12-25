@@ -382,8 +382,11 @@ impl Workbench {
         let size = doc.indent.editor();
         editor.update(cx, |state, cx| state.set_tab_size(size, cx));
         let notebook = home.id.clone();
-        let focus = cx.on_focus(&editor.focus_handle(cx), window, move |this, _, cx| {
-            this.enter_cell(&notebook, handle, cx);
+        // The notebook can be in another window later.
+        let focus = cx.subscribe(&editor, move |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Focus) {
+                this.enter_cell(&notebook, handle, cx);
+            }
         });
         arrange::Face {
             sent,

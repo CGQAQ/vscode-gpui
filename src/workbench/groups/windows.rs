@@ -47,8 +47,6 @@ pub(super) struct Grids {
     front: usize,
     /// A window is being drawn, so nothing may change.
     looking: bool,
-    /// The tab that is new right now can be in any window.
-    roams: bool,
 }
 
 /// What `look_back` returns to.
@@ -86,7 +84,6 @@ impl Default for Grids {
             all: vec![Grid::new(MAIN)],
             front: 0,
             looking: false,
-            roams: false,
         }
     }
 }
@@ -150,22 +147,6 @@ impl Groups {
         }
     }
 
-    /// The group for a tab that does not say where it goes. Some editors can
-    /// only be in the main window.
-    pub(super) fn landing(&self) -> usize {
-        match self.front_window() {
-            MAIN => self.focused,
-            _ if self.grids.roams => self.focused,
-            _ => self.chosen_in(MAIN),
-        }
-    }
-
-    /// Whether the next new tab may be in another window than the main one.
-    /// Returns what was set before.
-    pub(in crate::workbench) fn let_roam(&mut self, roams: bool) -> bool {
-        replace(&mut self.grids.roams, roams)
-    }
-
     /// Move a border between two groups.
     pub(in crate::workbench) fn resize_at(&mut self, gap: usize, value: f32) {
         let at = self.grid_of(gap);
@@ -175,15 +156,6 @@ impl Groups {
             false => &mut self.grids.all[at].layout,
         };
         layout.resize(gap - first, value);
-    }
-
-    /// Run something on the groups of the main window as if there were no
-    /// others.
-    pub(in crate::workbench) fn in_main<R>(&mut self, run: impl FnOnce(&mut Self) -> R) -> R {
-        match self.shares() {
-            true => self.alone(self.chosen_in(MAIN), true, |groups, _| run(groups)),
-            false => run(self),
-        }
     }
 
     /// The next group in a direction as the window in front shows them.
@@ -666,23 +638,12 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_without_a_group_lands_in_the_main_window() {
+    fn a_tab_without_a_group_lands_where_the_focus_is() {
         let mut g = three_windows();
         g.position_new(4, 5);
-        assert_eq!((tabs(&g, 0), g.focused()), (vec![vec![0], vec![1, 4]], 3));
-        g.sync(6, 3);
-        assert_eq!(
-            (tabs(&g, 0), g.focused()),
-            (vec![vec![0], vec![1, 4, 5]], 3)
-        );
-        // One that can be in any window stays where the focus is.
-        assert!(!g.let_roam(true));
-        g.position_new(6, 7);
-        g.sync(7, 6);
-        assert_eq!((g.group_of(6), g.focused()), (Some(3), 3));
-        assert!(g.let_roam(false));
-        g.sync(8, 6);
-        assert_eq!(g.group_of(7), Some(1));
+        g.sync(6, 4);
+        assert_eq!((g.group_of(4), g.group_of(5)), (Some(3), Some(3)));
+        assert_eq!((tabs(&g, 0), g.focused()), (vec![vec![0], vec![1]], 3));
     }
 
     #[test]

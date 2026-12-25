@@ -112,6 +112,12 @@ pub struct Hits {
     pub count: usize,
 }
 
+#[cfg(target_os = "macos")]
+#[path = "webview/guard.rs"]
+mod guard;
+#[cfg(target_os = "macos")]
+#[path = "webview/mac.rs"]
+mod mac;
 #[cfg(any(target_os = "macos", windows))]
 #[path = "webview/panel.rs"]
 mod panel;
@@ -194,6 +200,10 @@ impl Panel {
     }
 
     pub fn visible(&self) -> bool {
+        match *self {}
+    }
+
+    pub fn enter(&mut self, _: &mut Window, _: &mut App) -> Result<bool> {
         match *self {}
     }
 
