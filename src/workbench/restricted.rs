@@ -2,9 +2,12 @@
 //! run, and starts nothing for them. This window doesn't rely on it for
 //! everything that a folder could start.
 use super::*;
-use crate::host::{
-    Event,
-    restricted::{KINDS, Limits, Mode},
+use crate::{
+    host::{
+        Event,
+        restricted::{KINDS, Limits, Mode, Place, VIRTUAL},
+    },
+    remote,
 };
 
 /// What only a trusted folder may bring about, and the request that waits for
@@ -36,23 +39,23 @@ fn closed(event: &Event) -> Option<Option<u64>> {
 impl Workbench {
     /// Whether an event has to wait for trust in the folder.
     pub(super) fn refuses(&self, event: &Event) -> bool {
-        // The user trusts the other computer, and these programs run there.
-        let there = matches!(
-            event,
+        let there = match event {
+            // The user trusts the other computer, and these programs run there.
             Event::Terminal { .. }
-                | Event::TerminalEnvironment { .. }
-                | Event::Task { .. }
-                | Event::TaskConfirm { .. }
-                | Event::Debug { .. }
-                | Event::DebugTerminalReview { .. }
-                | Event::StartDebugTerminal { .. }
-                | Event::Testing { .. }
-                | Event::TestResults { .. }
-                | Event::TestCoverage { .. }
-                | Event::TestCoverageDetails(_)
-        );
-        let there = there && self.authority().is_some() && self.is_trusted();
-        if self.trust.trusted || there {
+            | Event::TerminalEnvironment { .. }
+            | Event::Task { .. }
+            | Event::TaskConfirm { .. }
+            | Event::Debug { .. }
+            | Event::DebugTerminalReview { .. }
+            | Event::StartDebugTerminal { .. }
+            | Event::Testing { .. }
+            | Event::TestResults { .. }
+            | Event::TestCoverage { .. }
+            | Event::TestCoverageDetails(_) => self.authority().is_some(),
+            Event::WorkspaceFolders(_) => self.is_virtual(),
+            _ => false,
+        };
+        if self.trust.trusted || (there && self.is_trusted()) {
             return false;
         }
         let Some(request) = closed(event) else {
@@ -79,6 +82,18 @@ impl Workbench {
             mode.kinds = self.settings.get(KINDS, "").clone();
             mode.far = self.far_side(first_far);
             mode.folder = self.far_folder();
+        } else if remote::is(&self.workspace.root) {
+            let folders = self.workspace.project.folders.iter();
+            let folders = folders.filter_map(|folder| {
+                Some(Place {
+                    uri: remote::uri(&folder.path)?,
+                    name: folder.name.clone(),
+                })
+            });
+            mode.granted = self.distant.trusted;
+            mode.folders = Some(folders.collect());
+            let wishes = &self.settings.user[VIRTUAL];
+            mode.wishes = Some(wishes).filter(|it| it.is_object()).cloned().into();
         }
         Some(mode)
     }

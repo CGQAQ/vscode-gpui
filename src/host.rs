@@ -20,6 +20,7 @@ pub mod terminals;
 pub mod testing;
 
 use crate::document::{Pos, Span, snippets::Tabstop};
+use crate::remote::link::{self, Link};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
@@ -3311,7 +3312,34 @@ pub struct Host {
     pub sender: queue::Sender,
     launch_roots: Vec<PathBuf>,
     pub extension_roots: Vec<PathBuf>,
+    /// Extensions provide files over these.
+    ears: Ears,
     _archives: Vec<tempfile::TempDir>,
+}
+
+/// Nothing hears any more once the extension host has ended.
+type Ears = Arc<Mutex<Option<Vec<link::Ear>>>>;
+
+/// A line of the extension host. Answers about the files of an extension go
+/// to whoever has asked for them.
+fn heard(line: &str, ears: &Ears) -> serde_json::Result<Option<Event>> {
+    let mut value: Value = serde_json::from_str(line)?;
+    if value["type"] != "provided" {
+        return crate::remote::from_host(value).map(Some);
+    }
+    use base64::prelude::*;
+    let content = value["content"].as_str().unwrap_or_default();
+    let content = BASE64_STANDARD
+        .decode(content)
+        .map_err(serde::de::Error::custom)?;
+    let line = value["line"].take();
+    let ears = ears.lock().unwrap();
+    for ear in ears.iter().flatten() {
+        if value["scheme"] == ear.scheme() {
+            ear.hear(&line, &content);
+        }
+    }
+    Ok(None)
 }
 
 /// The script of the extension host, with other data beside it.
@@ -3456,8 +3484,10 @@ impl Host {
         if let Some(locale) = crate::workbench::locale::for_host() {
             command.env("CODE_GPUI_LOCALE", locale);
         }
-        // Extensions of this computer see no folder there.
-        let elsewhere = workspace.project.authority().and(env::home_dir());
+        // Extensions of this computer see no folder there. Those that
+        // provide the folders learn of them in another way.
+        let is_elsewhere = crate::remote::is(&workspace.root);
+        let elsewhere = is_elsewhere.then(env::home_dir).flatten();
         let root = elsewhere.as_ref().unwrap_or(&workspace.root);
         if let Ok(data) = crate::installed::data_for(&workspace.root) {
             command.env("NODE_COMPILE_CACHE", code_cache::folder(&data));
@@ -3467,6 +3497,9 @@ impl Host {
             .env_remove("CODE_GPUI_WORKSPACE_FILE");
         if elsewhere.is_some() {
             command.env("CODE_GPUI_WORKSPACE_FOLDERS", "[]");
+            if let Some(file) = &workspace.project.file {
+                command.env("CODE_GPUI_WORKSPACE_FILE", file);
+            }
         } else if workspace.project.multi() || workspace.project.is_empty() {
             command.env(
                 "CODE_GPUI_WORKSPACE_FOLDERS",
@@ -3590,21 +3623,28 @@ impl Host {
                 }
             }
         });
-        let is_remote = elsewhere.is_some();
+        let schemes = workspace.schemes.clone();
+        let ears = Ears::new(Mutex::new(Some(vec![])));
+        let hears = ears.clone();
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let event = if is_remote {
-                    serde_json::from_str(&line).and_then(crate::remote::from_host)
+                let event = if is_elsewhere || !schemes.is_empty() {
+                    schemes.during(|| heard(&line, &hears))
                 } else {
-                    serde_json::from_str(&line)
+                    serde_json::from_str(&line).map(Some)
                 };
-                let event = event.unwrap_or_else(|err| Event::Output {
-                    text: format!("Host protocol error: {err}"),
+                let event = event.unwrap_or_else(|err| {
+                    Some(Event::Output {
+                        text: format!("Host protocol error: {err}"),
+                    })
                 });
-                if tx.send_blocking(event).is_err() {
-                    return;
+                if let Some(event) = event
+                    && tx.send_blocking(event).is_err()
+                {
+                    break;
                 }
             }
+            hears.lock().unwrap().take();
             let _ = tx.send_blocking(Event::Stopped);
         });
         Ok((
@@ -3614,11 +3654,22 @@ impl Host {
                 sender,
                 launch_roots: extension_roots,
                 extension_roots: vec![],
+                ears,
                 _archives: archives,
             },
             events,
         ))
     }
+    /// The way to the files of an extension.
+    pub fn provide(&self, key: &str) -> (Arc<Link>, async_channel::Receiver<link::Event>) {
+        let (link, ear, events) = Link::provide(key, self.sender.clone());
+        if let Some(ears) = self.ears.lock().unwrap().as_mut() {
+            ears.retain(|other| other.key() != key);
+            ears.push(ear);
+        }
+        (link, events)
+    }
+
     // Only registered extensions can contribute native themes. The host
     // indexes icon resources by this same compacted list, not launch order.
     pub fn publish_roots(&mut self, loaded: &[Extension]) {

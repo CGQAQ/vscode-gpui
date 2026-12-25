@@ -156,7 +156,7 @@ impl Workbench {
     /// Ask for paths. Nothing means that the user changed their mind.
     pub(super) fn ask_paths(&self, mut ask: Ask, w: &mut Window, cx: &mut Context<Self>) -> Paths {
         let there = crate::remote::is(&ask.folder);
-        if there && !ask.there {
+        if there && !(ask.there && self.authority().is_some()) {
             ask.folder = self.home_here();
             if ask.kind == Kind::Save {
                 return self.ask_to_save_here(ask, w, cx);

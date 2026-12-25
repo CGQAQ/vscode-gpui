@@ -1,8 +1,9 @@
 //! A folder edit may span a trust prompt. Guard both the roots being removed
 //! and the incoming paths, including the link spellings supplied by the caller.
-use super::{Folder, Project, basename};
+use super::{Folder, Project, basename, one_kind};
 use crate::{
     jsonc::{end, member, skip},
+    remote::{self, provided},
     workspace::canonicalize,
 };
 use anyhow::{Context, Result, ensure};
@@ -57,11 +58,19 @@ impl Identity {
 struct Root {
     requested: PathBuf,
     canonical: PathBuf,
-    identity: Identity,
+    /// Nobody knows it for the folder of an extension.
+    identity: Option<Identity>,
 }
 
 impl Root {
     fn read(path: &Path) -> Result<Self> {
+        if remote::is(path) {
+            return Ok(Self {
+                requested: path.to_owned(),
+                canonical: path.to_owned(),
+                identity: None,
+            });
+        }
         ensure!(path.is_absolute(), "Expected an absolute folder path");
         let canonical =
             canonicalize(path).with_context(|| format!("Cannot open folder {}", path.display()))?;
@@ -73,7 +82,7 @@ impl Root {
         );
         Ok(Self {
             requested: path.to_owned(),
-            identity: Identity::read(&canonical, &metadata)?,
+            identity: Some(Identity::read(&canonical, &metadata)?),
             canonical,
         })
     }
@@ -103,7 +112,9 @@ impl FolderChange {
         }
         let mut inserted = Vec::new();
         for (path, name) in additions {
-            let root = Root::read(&path)?;
+            // An extension can name a scheme that is new here.
+            let provided = path.to_str().and_then(provided::folder);
+            let root = Root::read(&provided.unwrap_or(path))?;
             let name = match name {
                 Some(name) => {
                     let trimmed = name.trim();
@@ -143,10 +154,11 @@ impl FolderChange {
             project != *current,
             "The workspace folder list is unchanged"
         );
+        one_kind(&project.folders)?;
         let mut unique = HashSet::new();
         for folder in &project.folders {
             ensure!(
-                unique.insert(&folder.path),
+                unique.insert(provided::plain(&folder.path)),
                 "Duplicate workspace folder: {}",
                 folder.path.display()
             );
@@ -184,7 +196,7 @@ impl FolderChange {
             // A relative folder or file URI may now resolve through a different
             // symlink even though the workspace file's bytes haven't changed.
             ensure!(
-                Project::open(vec![file.clone()])? == *current,
+                Project::open(vec![file.clone()])? == plain(current),
                 "The configured workspace folders changed"
             );
             let (identity, text) = read_config(file)?;
@@ -212,6 +224,35 @@ impl FolderChange {
         crate::long_path::persist(temp, file)?;
         Ok(())
     }
+}
+
+/// The project as its file has it.
+fn plain(project: &Project) -> Project {
+    let mut project = project.clone();
+    for folder in &mut project.folders {
+        folder.path = provided::plain(&folder.path);
+    }
+    project
+}
+
+/// The entry in a workspace file in `dir`. As in VS Code, what isn't a file
+/// has its address there.
+pub fn entry(folder: &Folder, dir: &Path) -> Result<Value> {
+    let mut value = if let Some(uri) = remote::uri(&folder.path) {
+        json!({"uri": uri})
+    } else {
+        let path = folder.path.strip_prefix(dir).unwrap_or(&folder.path);
+        let path = if path.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            path
+        };
+        json!({"path": path.to_str().context("Workspace paths must be Unicode")?})
+    };
+    if folder.name != basename(&folder.path) {
+        value["name"] = json!(folder.name);
+    }
+    Ok(value)
 }
 
 #[derive(Debug)]
@@ -308,16 +349,7 @@ impl Config {
                 values.push(value);
             } else {
                 let dir = path.parent().context("Missing workspace directory")?;
-                let relative = folder.path.strip_prefix(dir).unwrap_or(&folder.path);
-                let relative = if relative.as_os_str().is_empty() {
-                    Path::new(".")
-                } else {
-                    relative
-                };
-                let mut value = json!({"path":relative});
-                if folder.name != basename(&folder.path) {
-                    value["name"] = json!(folder.name);
-                }
+                let value = entry(folder, dir)?;
                 updated.push_str(separator);
                 updated.push_str(&value.to_string());
                 values.push(value);
@@ -413,6 +445,22 @@ mod tests {
         );
         assert!(saved.ends_with("  \"launch\": {\"configurations\":[]},\r\n}\r\n"));
         assert!(!saved.replace("\r\n", "").contains('\n'));
+        Ok(())
+    }
+
+    #[test]
+    fn a_folder_of_an_extension_is_saved_as_its_address() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let file = canonicalize(tmp.path())?.join("demo.code-workspace");
+        fs::write(&file, r#"{"folders":[{"uri":"memfs:/a"}]}"#)?;
+        let first = Project::open(vec![file.clone()])?;
+        let change = FolderChange::plan(&first, 1, 0, vec![("memfs:/b%20c".into(), None)])?;
+        change.persist(&first)?;
+        assert_eq!(Project::open(vec![file.clone()])?, change.project);
+        assert!(fs::read_to_string(&file)?.contains(r#"{"uri":"memfs:/b%20c"}"#));
+        for again in ["memfs:/a", "/"] {
+            assert!(FolderChange::plan(&first, 1, 0, vec![(again.into(), None)]).is_err());
+        }
         Ok(())
     }
 

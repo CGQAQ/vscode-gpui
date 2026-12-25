@@ -198,7 +198,7 @@ fn name_addresses(args: &mut Args) -> Result<()> {
     for name in ["folder-uri", "file-uri"] {
         for address in args.all(name) {
             let text = address.to_string_lossy();
-            if url::Url::parse(&text).is_ok_and(|url| url.scheme() == remote::SCHEME) {
+            if remote::provided::folder(&text).is_some() {
                 there.address(&text, name == "folder-uri", goto)?;
                 continue;
             }
@@ -217,7 +217,7 @@ fn of_address(text: &str) -> Result<PathBuf> {
             let path = url.to_file_path();
             path.map_err(|()| anyhow::anyhow!("Invalid address {text}"))
         }
-        _ => bail!("Only addresses with file: or vscode-remote: can be opened here: {text}"),
+        _ => bail!("Invalid address {text}"),
     }
 }
 
@@ -262,7 +262,7 @@ mod tests {
             args.paths,
             [dir.path().as_os_str(), OsStr::new(&line), OsStr::new("x")]
         );
-        for wrong in ["a.txt", "https://a.b/c"] {
+        for wrong in ["a.txt", "untitled:a"] {
             assert!(of_address(wrong).is_err(), "{wrong}");
         }
         let raw = [

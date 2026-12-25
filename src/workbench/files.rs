@@ -1387,10 +1387,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A window for another computer asks about each extension instead.
+        // Where the folder is elsewhere, trust counts for each extension.
         let needs_trust = match kind {
             "load" => true,
-            "vsix" | "install" => self.authority().is_none(),
+            "vsix" | "install" => !self.is_off_disk(),
             _ => false,
         };
         if needs_trust && !self.require_trust(cx) {

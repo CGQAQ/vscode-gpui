@@ -1,8 +1,9 @@
 //! An ordered snapshot of the local folders approved for one window.
 //! Live edits are planned against one snapshot and checked again before writing.
 mod change;
-pub use change::FolderChange;
+pub use change::{FolderChange, entry as folder_entry};
 
+use crate::remote::provided;
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -51,6 +52,16 @@ fn shown(folder: &Folder) -> String {
         Some(place) => format!("{} [{place}]", folder.name),
         None => folder.name.clone(),
     }
+}
+
+/// Much still looks at the first folder alone.
+fn one_kind(folders: &[Folder]) -> Result<()> {
+    let provided = |folder: &Folder| crate::remote::is(&folder.path);
+    ensure!(
+        folders.iter().all(provided) || !folders.iter().any(provided),
+        "Virtual folders can't be in a workspace with folders of this computer yet."
+    );
+    Ok(())
 }
 
 fn basename(path: &Path) -> String {
@@ -106,7 +117,8 @@ impl Project {
         paths: Vec<PathBuf>,
         resolve: impl Fn(&Path) -> Result<PathBuf>,
     ) -> Result<Self> {
-        if let Some(path) = paths.iter().find(|path| crate::remote::is(path)) {
+        let there = |path: &&PathBuf| crate::remote::authority(path).is_some();
+        if let Some(path) = paths.iter().find(there) {
             ensure!(
                 paths.len() == 1,
                 "A workspace with several folders can't be on another computer yet."
@@ -128,9 +140,16 @@ impl Project {
             if from_file && let Some(host) = crate::unc::refused(&path) {
                 anyhow::bail!(crate::unc::problem(&host));
             }
-            let path =
-                resolve(&path).with_context(|| format!("Cannot open folder {}", path.display()))?;
-            ensure!(path.is_dir(), "Expected a folder at {}", path.display());
+            // An extension says later whether its folder exists.
+            let path = match crate::remote::is(&path) {
+                true => path,
+                false => {
+                    let path = resolve(&path)
+                        .with_context(|| format!("Cannot open folder {}", path.display()))?;
+                    ensure!(path.is_dir(), "Expected a folder at {}", path.display());
+                    path
+                }
+            };
             if seen.insert(path.clone()) {
                 let name = alias
                     .map(str::trim)
@@ -159,14 +178,16 @@ impl Project {
                     ensure!(!path.is_empty(), "Empty workspace folder path");
                     file.parent().unwrap().join(path)
                 } else {
-                    let uri = url::Url::parse(
-                        entry["uri"]
-                            .as_str()
-                            .context("Expected a folder path or file URI")?,
-                    )?;
-                    let path = (uri.scheme() == "file").then(|| uri.to_file_path().ok());
-                    path.flatten()
-                        .context("Only folders of this computer can be in a workspace file yet")?
+                    let text = entry["uri"]
+                        .as_str()
+                        .context("Expected a folder path or file URI")?;
+                    let uri = url::Url::parse(text)?;
+                    let path = match uri.scheme() {
+                        "file" => uri.to_file_path().ok(),
+                        crate::remote::SCHEME => None,
+                        _ => provided::folder(text),
+                    };
+                    path.context("Folders of another computer can't be in a workspace file yet")?
                 };
                 add(path, entry["name"].as_str())?;
             }
@@ -181,6 +202,7 @@ impl Project {
             !folders.is_empty() || file.is_some(),
             "Choose at least one workspace folder"
         );
+        one_kind(&folders)?;
         Ok(Self {
             folders,
             file,
@@ -236,7 +258,7 @@ impl Project {
         self.file
             .iter()
             .chain(self.folders.iter().map(|f| &f.path))
-            .map(|p| crate::remote::label(p))
+            .map(|p| provided::label(p).unwrap_or_else(|| crate::remote::label(p)))
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -517,6 +539,29 @@ mod tests {
             .unwrap_err();
             assert!(format!("{err:#}").contains("folder operation denied"));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_workspace_can_have_folders_of_extensions() -> Result<()> {
+        let at = |uri| provided::folder(uri).unwrap();
+        let single = Project::open(vec![at("memfs:/")])?;
+        assert_eq!((single.name(), single.authority()), ("/".into(), None));
+        assert_eq!(single.description(), "memfs:/");
+        assert!(!single.multi() && single.root() == at("memfs:/"));
+        let tmp = tempfile::tempdir()?;
+        let file = tmp.path().join("test.code-workspace");
+        fs::write(
+            &file,
+            r#"{"folders":[{"uri":"memfs:/a%20b"},{"uri":"zip://x/y","name":"Z"}]}"#,
+        )?;
+        let several = Project::open(vec![file.clone()])?;
+        let names: Vec<_> = several.folders.iter().map(|f| f.name.clone()).collect();
+        assert_eq!(names, ["a b", "Z"]);
+        assert_eq!(several.folders[1].path, at("zip://x/y"));
+        fs::write(&file, r#"{"folders":[{"uri":"memfs:/a"},{"path":"."}]}"#)?;
+        assert!(Project::open(vec![file]).is_err());
+        assert!(Project::open(vec![at("memfs:/a"), tmp.path().to_owned()]).is_err());
         Ok(())
     }
 

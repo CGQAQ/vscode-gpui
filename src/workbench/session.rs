@@ -2,6 +2,7 @@
 //! together with the exact original bytes used by the normal save conflict check.
 use super::windows::Next;
 use super::*;
+use crate::remote::provided;
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -431,7 +432,8 @@ impl Store {
         let previous = if path.try_exists()? {
             let file = File::open(&path)?;
             ensure!(file.metadata()?.len() <= LIMIT, "Session exceeds 256 MiB");
-            Some(serde_json::from_slice(&fs::read(&path)?).context("Unreadable session file")?)
+            let bytes = provided::renumbered(fs::read(&path)?);
+            Some(serde_json::from_slice(&bytes).context("Unreadable session file")?)
         } else {
             None
         };
@@ -495,14 +497,18 @@ impl Store {
         let bytes = (size <= LIMIT).then(|| fs::read(&path)).transpose()?;
         self.remove_beside(name)?;
         let bytes = bytes.context("The file is too large")?;
-        Ok(Some(serde_json::from_slice(&bytes)?))
+        Ok(Some(serde_json::from_slice(&provided::renumbered(bytes))?))
     }
 
     fn stage(&self, snapshot: &impl Serialize) -> Result<tempfile::NamedTempFile> {
         let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
         {
             let mut out = BufWriter::new(file.as_file_mut());
-            serde_json::to_writer(&mut out, snapshot)?;
+            if provided::is_numbered() {
+                out.write_all(&provided::renumbered(serde_json::to_vec(snapshot)?))?;
+            } else {
+                serde_json::to_writer(&mut out, snapshot)?;
+            }
             out.flush()?;
         }
         ensure!(
@@ -976,7 +982,7 @@ impl Workbench {
         }
         // Another folder may have moved some of these since.
         self.rearrange_views(w, cx);
-        let later = match self.authority().is_some() {
+        let later = match self.is_off_disk() {
             true => Some(editors),
             false => {
                 self.restore_editors(editors, vec![], w, cx);
@@ -1096,7 +1102,7 @@ impl Workbench {
             .workspace
             .project
             .session()
-            .and_then(|dir| Store::open(&dir))
+            .and_then(|dir| self.workspace.schemes.during(|| Store::open(&dir)))
         {
             Ok(pair) => pair,
             Err(e) => {

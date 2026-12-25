@@ -1,0 +1,62 @@
+# Virtual folders
+
+An extension can provide a folder that isn't on a disk: files in memory, the contents of an archive, or files of a server. A window can show such a folder. Its address starts with a name that belongs to the extension, for example `memfs:/` or `zip://photos/2024`.
+
+## Open a folder
+
+Most of these extensions have a command that opens their folder. You can also use one of these ways:
+
+- `code-gpui --folder-uri memfs:/`
+- **Open Recent…**, if the folder was open before
+- A [workspace file](#several-folders) that names the address
+
+The extension starts by itself as soon as the window asks for its files. Each folder has its own extensions. A new window takes the extension that provides its folder from another folder where you installed it already, if the extension says in its manifest which addresses it knows (`onFileSystem:`). Otherwise install it for all profiles, or in the new window.
+
+If no extension provides the folder, the Explorer says "No file system provider found". The files appear as soon as you install or turn on the extension.
+
+The window comes back at the next start, with its editors and unsaved text. What an extension keeps only in memory is gone by then.
+
+## What works
+
+You can open, edit and save files, look at pictures, and create, rename and delete files in the Explorer. The window follows changes that the extension reports. Deleted files don't go to the trash.
+
+The settings in `.vscode/settings.json` of the folder count, and **Preferences: Open Workspace Settings** changes them.
+
+Some extensions only let you read their files. Saving, renaming and deleting then ends with a message.
+
+If the extension stops or takes its folder away, open files keep their text. The window reads everything again when the extension is back.
+
+## Several folders
+
+Extensions can add more of their folders to the window, and so can a workspace file:
+
+```json
+{
+  "folders": [
+    { "uri": "memfs:/" },
+    { "uri": "zip://photos/2024", "name": "Photos" }
+  ]
+}
+```
+
+The settings of the workspace file count for all of them. Settings in the folders themselves count only while the window has a single folder.
+
+Virtual folders and folders of your computer can't be in the same workspace yet.
+
+## Trust
+
+You don't have to [trust](trust.md) a virtual folder. You trusted the extension that provides it when you installed it. A question comes only for addresses with `http:`, `https:` and `vscode-vfs:`, and for a workspace file, as with any other workspace.
+
+Programs of such a folder never run on your computer.
+
+## What doesn't work yet
+
+These parts say so in the window:
+
+- Tasks, debugging, testing, Git and terminals
+- Search, and files by name in Quick Open
+- Comparing files, other editors for a file, sound, videos and PDF files
+- **Save As…** into the folder. The dialog only shows your own computer.
+- Local history
+
+An extension can say that it doesn't work with virtual folders. It's off in such a window, and the Extensions view says why. [You can turn it on there](extensions.md#extensions-that-need-files-on-a-disk) if you know better.

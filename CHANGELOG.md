@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.716.0
+
+**A window can show a folder that an extension provides**, such as `memfs:/`, an archive or a server. Extensions open it with `vscode.openFolder`, and `code-gpui --folder-uri memfs:/` works, too. You can open, edit, save, create, rename and delete files there, and the window follows the changes that the extension reports.
+
+- Several of these folders can be in one window, added by an extension or by a `.code-workspace` file with their addresses (`uri`).
+- The settings in `.vscode/settings.json` of such a folder count. Nobody has to trust it, except for addresses with `http:`, `https:` and `vscode-vfs:`, as in VS Code.
+- The folder is in **Open Recent…**, and the window comes back at the next start, with unsaved text.
+- If no extension provides the folder, Explorer says so. The files appear as soon as the extension is there.
+- Extensions that don't work with virtual folders are off in such a window, and the Extensions view says why. `extensions.supportVirtualWorkspaces` turns them on or off there.
+
+Search, tasks, terminals, debugging and Git don't work in these folders yet. The window says so.
+
 ## 0.715.0
 
 **Search works in a folder on another computer**, in the Search view and in Search Editors. It runs over there, so only the lines with matches come to your computer. Replacing works too, with the preview and for all files. If a file has changed since the search, nothing is replaced.

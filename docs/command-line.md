@@ -20,7 +20,7 @@ A value stands behind its option or after an equals sign, so `--profile Work` an
 | `-m`, `--merge A B BASE RESULT` | Merges two versions of a file. The [README](../README.md#merge-files-from-the-shell) has more about it |
 | `-w`, `--wait` | Comes back when these files are closed again |
 | `-` | Shows what comes in on standard input |
-| `--file-uri URL`, `--folder-uri URL` | Opens a `file:` address, or a `vscode-remote:` one [on another computer](remote.md) |
+| `--file-uri URL`, `--folder-uri URL` | Opens a `file:` address, a `vscode-remote:` one [on another computer](remote.md), or a folder [that an extension provides](virtual-folders.md) |
 | `--remote NAME` | Opens the paths behind it [on another computer](remote.md). Without a path, the window has no folder |
 | `--open-url -- LINK` | Opens a [link into the app](extensions.md#links-to-files), after a question |
 

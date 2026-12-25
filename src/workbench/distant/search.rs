@@ -130,16 +130,17 @@ impl Workbench {
         cx: &mut AsyncApp,
     ) -> Result<Results> {
         let known = this.read_with(cx, |app, _| {
+            ensure!(!app.is_virtual(), app.not_yet());
             let (project, excludes) = (&app.workspace.project, &app.workspace.excludes);
             let buffers = app.search_buffers(query.only_open);
-            (
+            Ok((
                 project.clone(),
                 excludes.clone(),
                 buffers,
                 app.settings.clone(),
-            )
+            ))
         });
-        let (project, excludes, buffers, settings) = known?;
+        let (project, excludes, buffers, settings) = known??;
         let answer = match project.authority() {
             Some(_) => {
                 query.check()?;

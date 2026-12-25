@@ -18,6 +18,7 @@ mod begin;
 mod changes;
 pub(super) mod extensions;
 pub(super) mod menu;
+mod mounts;
 mod ports;
 pub(super) mod search;
 mod settings;
@@ -67,6 +68,7 @@ pub(super) struct State {
     questions: search::Questions,
     /// Counts the connections. Each has its own process.
     links: u64,
+    mounts: mounts::Mounts,
 }
 
 /// How far the way to the other computer is open.
@@ -122,6 +124,36 @@ fn lacks(id: &str) -> Option<&'static str> {
         tasks::DEFAULT_BUILD | tasks::DEFAULT_TEST => "A dialog for the default task",
         _ if starts(&["git."]) => "Git",
         _ => return None,
+    })
+}
+
+/// The same for a folder that an extension provides.
+fn lacks_virtual(id: &str) -> Option<&'static str> {
+    let starts = |starts: &[&str]| starts.iter().any(|start| id.starts_with(start));
+    Some(match id {
+        "addFolder" | "saveWorkspaceAs" => return None,
+        id if projects::commands::handles(id) => return None,
+        file_commands::SHELL | "terminalNew" | "terminal" => "A terminal",
+        file_commands::FIND => "Search",
+        id if super::ports::handles(id) => "Port forwarding",
+        _ if starts(&["workbench.action.terminal."]) => "A terminal",
+        _ if starts(&["workbench.action.tasks."])
+            || id.ends_with("Task")
+            || id.ends_with("Tasks") =>
+        {
+            "A task"
+        }
+        _ if starts(&["workbench.action.debug.", "debug.", "editor.debug."]) => "A debugger",
+        _ if starts(&["testing."]) => "Testing",
+        _ if starts(&[
+            "search.",
+            "workbench.action.findInFiles",
+            "workbench.action.replaceInFiles",
+        ]) =>
+        {
+            "Search"
+        }
+        _ => return lacks(id),
     })
 }
 
@@ -276,7 +308,12 @@ impl Workbench {
 
     /// Whether a command has to wait for a later version.
     pub(super) fn distant_refuses(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
-        self.authority().is_some() && lacks(id).is_some_and(|what| self.is_distant(what, cx))
+        let lacks = if self.is_virtual() {
+            lacks_virtual
+        } else {
+            lacks
+        };
+        self.is_off_disk() && lacks(id).is_some_and(|what| self.is_distant(what, cx))
     }
 
     /// Some dialogs only know this computer. A new file would silently end up
@@ -287,10 +324,18 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> file_dialogs::Paths {
+        let why = match self.is_virtual() {
+            true => {
+                "This dialog can't save in a virtual folder yet. Create the file in the Explorer instead to keep it there."
+            }
+            false => {
+                "This dialog can't save in a folder of another computer yet. Create the file in the Explorer instead to keep it there."
+            }
+        };
         let question = w.ask(
             PromptLevel::Info,
             "Save this file on this computer?",
-            Some("This dialog can't save in a folder of another computer yet. Create the file in the Explorer instead to keep it there."),
+            Some(why),
             &["Save on This Computer", "Cancel"],
             cx,
         );
@@ -380,14 +425,14 @@ impl Workbench {
             return false;
         }
         let path = path.to_owned();
-        let own = remote::authority(&path) == self.authority();
+        let own = self.has_way_to(&path);
         cx.spawn_in(w, async move |this, cx| {
             let file = loop {
                 let Ok(links) = this.read_with(cx, |app, _| app.distant.links) else {
                     return;
                 };
                 let file = disk::load(path.clone(), limit).await;
-                if !(own && file.is_cut_off() && Self::goes_on(&this, links, cx).await) {
+                if !(own && file.is_cut_off() && Self::goes_on(&this, &path, links, cx).await) {
                     break file;
                 }
             };
@@ -403,11 +448,12 @@ impl Workbench {
     /// itself, as it does after it has cut the old one.
     async fn goes_on(
         this: &gpui::WeakEntity<Self>,
+        path: &Path,
         before: u64,
         cx: &mut gpui::AsyncWindowContext,
     ) -> bool {
         loop {
-            let state = this.read_with(cx, |app, _| (app.distant.reach(), app.distant.links));
+            let state = this.read_with(cx, |app, _| (app.reach_of(path), app.distant.links));
             match state {
                 Ok((Reach::Here, links)) if links != before => return true,
                 Ok((Reach::Lost, _)) | Err(_) => return false,
@@ -451,6 +497,21 @@ mod tests {
             "search.action.replaceAll",
         ] {
             assert_eq!(lacks(id), None, "{id}");
+        }
+        for (id, what) in [
+            ("addFolder", None),
+            ("save", None),
+            ("runTask", Some("A task")),
+            (tasks::CONFIGURE, Some("A task")),
+            ("debug.start", Some("A debugger")),
+            ("testing.runAll", Some("Testing")),
+            (FORWARD_PORT, Some("Port forwarding")),
+            ("workbench.action.findInFiles", Some("Search")),
+            (file_commands::FIND, Some("Search")),
+            (file_commands::SHELL, Some("A terminal")),
+            ("git.commit", Some("Git")),
+        ] {
+            assert_eq!(lacks_virtual(id), what, "{id}");
         }
     }
 }

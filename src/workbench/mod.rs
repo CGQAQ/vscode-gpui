@@ -7756,20 +7756,24 @@ impl Workbench {
         {
             this.record_recent(entry, cx);
         }
-        if !this.disable_extensions
-            && (!this.extension_paths.is_empty()
-                || !this.installed.is_empty()
-                || this.has_script_tabs())
+        // The host also says that no extension provides a folder.
+        if this.is_virtual()
+            || !this.disable_extensions
+                && (!this.extension_paths.is_empty()
+                    || !this.installed.is_empty()
+                    || this.has_script_tabs())
         {
             this.start_first_host(window, cx);
         }
         this.start_host_soon(window, cx);
         this.title(window);
-        this.cli_wait = reply.map(|reply| wait::Wait::new(&launch.files, reply));
-        if launch.files.is_empty() {
+        let files = launch.files.into_iter();
+        let files: Vec<_> = files.map(|file| file.of(&this.workspace.schemes)).collect();
+        this.cli_wait = reply.map(|reply| wait::Wait::new(&files, reply));
+        if files.is_empty() {
             this.open_startup_editor(window, cx);
         }
-        let (files, strange) = this.known_startup(launch.files, this.cli_wait.is_some());
+        let (files, strange) = this.known_startup(files, this.cli_wait.is_some());
         if !strange.is_empty() {
             cx.defer_here(window, |app, w, cx| app.let_in_startup(strange, w, cx));
         }
@@ -7920,7 +7924,8 @@ impl Workbench {
         if tab == Bottom::Output {
             return self.choose_output(self.channels.selected.clone(), false, window, cx);
         }
-        if tab == Bottom::Terminal && self.active_terminal().is_none() {
+        if tab == Bottom::Terminal && self.active_terminal().is_none() && !self.tab_waits_there(tab)
+        {
             return self.new_panel_shell(window, cx);
         }
         self.focus_tab(tab, window, cx);

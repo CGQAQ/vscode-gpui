@@ -15,7 +15,7 @@ const NO_SPACE: &str =
 /// The folder with what `files.watcherExclude` and `files.watcherInclude` say
 /// about it.
 fn folders(root: &Path, rules: serde_json::Map<String, Value>, more: &Value) -> Vec<Watched> {
-    let (Some(authority), Some(there)) = (remote::authority(root), remote::there(root)) else {
+    let Some(name) = link::name(root) else {
         return vec![];
     };
     let on = rules
@@ -25,14 +25,15 @@ fn folders(root: &Path, rules: serde_json::Map<String, Value>, more: &Value) -> 
     let more = more.as_array().into_iter().flatten();
     let more = more.filter_map(|path| {
         let path = path.as_str().filter(|path| !path.is_empty())?;
+        let there = remote::there(root)?;
         let path = match path.starts_with('/') {
-            true => remote::path(authority, path).filter(|path| path.starts_with(root)),
-            false => remote::path(authority, &format!("{there}/{path}")),
+            true => remote::beside(root, path).filter(|path| path.starts_with(root)),
+            false => remote::beside(root, &format!("{there}/{path}")),
         };
-        remote::there(&path?)
+        link::name(&path?)
     });
     let mut all: Vec<Watched> = vec![];
-    for path in [there.clone()].into_iter().chain(more) {
+    for path in [name].into_iter().chain(more) {
         if !all.iter().any(|one| one.path == path) {
             all.push(Watched {
                 path,
@@ -48,10 +49,10 @@ fn folders(root: &Path, rules: serde_json::Map<String, Value>, more: &Value) -> 
 struct Touched(HashSet<PathBuf>, HashSet<PathBuf>);
 
 impl Touched {
-    fn new(authority: &str, changes: &[(Change, String)]) -> Self {
+    fn new(changes: &[(Change, String)], path: impl Fn(&str) -> Option<PathBuf>) -> Self {
         let mut touched = Self(HashSet::new(), HashSet::new());
-        for (change, path) in changes {
-            if let Some(path) = remote::path(authority, path) {
+        for (change, name) in changes {
+            if let Some(path) = path(name) {
                 match change {
                     Change::Updated => touched.0.insert(path),
                     Change::Added | Change::Deleted => touched.1.insert(path),
@@ -67,10 +68,11 @@ impl Touched {
 }
 
 impl Workbench {
-    fn watched_there(&self) -> Vec<Watched> {
+    /// What has to be watched of the files that go the same way.
+    pub(super) fn watched_there(&self, way: impl Fn(&Path) -> bool) -> Vec<Watched> {
         let project = &self.workspace.project;
         let folders = project.folders.iter().map(|folder| &folder.path);
-        let folders = folders.filter(|root| remote::is(root));
+        let folders = folders.filter(|root| way(root));
         let mut all: Vec<_> = folders
             .flat_map(|root| {
                 let rules = self.settings.merged(Some(root), "files.watcherExclude");
@@ -79,8 +81,8 @@ impl Workbench {
             })
             .collect();
         let files = self.tabs.iter().filter_map(Tab::path);
-        let outside = files.filter(|path| project.folder(path).is_none());
-        for path in outside.filter_map(remote::there) {
+        let outside = files.filter(|path| way(path) && project.folder(path).is_none());
+        for path in outside.filter_map(link::name) {
             if !all.iter().any(|one| one.path == path) {
                 all.push(Watched {
                     path,
@@ -94,7 +96,7 @@ impl Workbench {
 
     /// Tell the other computer what to watch, as long as the window is open.
     pub(in crate::workbench) fn watch_there(&mut self, cx: &mut Context<Self>) {
-        if self.authority().is_none() {
+        if !self.is_off_disk() {
             return;
         }
         self.look_for_debugger(cx);
@@ -108,7 +110,8 @@ impl Workbench {
                         app.workspace.refresh();
                         cx.notify();
                     }
-                    let wanted = app.watched_there();
+                    app.watch_mounts();
+                    let wanted = app.watched_there(|path| remote::authority(path).is_some());
                     if let Some(link) = &app.distant.link
                         && app.distant.watched.as_ref() != Some(&wanted)
                     {
@@ -129,10 +132,15 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(authority) = self.authority() else {
-            return;
+        let touched = match self.authority() {
+            Some(authority) => Touched::new(changes, |path| remote::path(authority, path)),
+            None => {
+                let own = |uri: &str| self.workspace.schemes.own(Path::new(uri));
+                Touched::new(changes, |uri| {
+                    Some(own(uri)).filter(|path| remote::is(path))
+                })
+            }
         };
-        let touched = Touched::new(authority, changes);
         // An open name field keeps its place.
         self.distant.stale |= touched.1.iter().filter(|path| known::changed(path)).count() > 0;
         if self.distant.stale && !self.explorer.busy() {
@@ -200,6 +208,10 @@ mod tests {
                 .all(|one| one.recursive && one.excludes == ["**/.git/objects/**"])
         );
         assert!(folders(Path::new("/work"), Default::default(), &json!([])).is_empty());
+        let root = remote::provided::folder("memfs:/a%20b").unwrap();
+        let found = folders(&root, Default::default(), &json!(["c", "/a b/d", "/e"]));
+        let paths: Vec<_> = found.iter().map(|one| &*one.path).collect();
+        assert_eq!(paths, ["memfs:/a%20b", "memfs:/a%20b/c", "memfs:/a%20b/d"]);
     }
 
     #[test]
@@ -209,7 +221,7 @@ mod tests {
             (Change::Updated, "/work/lib".into()),
             (Change::Deleted, "/work/old".into()),
         ];
-        let touched = Touched::new("test+box", &changes);
+        let touched = Touched::new(&changes, |path| remote::path("test+box", path));
         let has = |path| touched.has(&remote::path("test+box", path).unwrap());
         assert!(has("/work/a.txt") && has("/work/old") && has("/work/old/deep/b.txt"));
         assert!(!has("/work/b.txt") && !has("/work/lib/c.txt") && !has("/work/older"));

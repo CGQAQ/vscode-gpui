@@ -101,9 +101,12 @@ test('extensions open folders and windows through the workbench', async t => {
   assert.deepEqual(await open('vscode.openFolder', 'vscode-remote://host/work', true), { op: 'open', paths: ['vscode-remote://host/work'], files: [], place: 'new' });
   assert.deepEqual(await open('vscode.newWindow', null, { remoteAuthority: 'test+box' }), { op: 'new', place: 'new', authority: 'test+box' });
   assert.deepEqual(await open('vscode.newWindow', null, { reuseWindow: true }), { op: 'new', place: 'same' });
+  assert.deepEqual(await open('vscode.openFolder', 'memfs:/wo%20rk', { filesToOpen: ['memfs:/wo%20rk/a.txt'] }),
+    { op: 'open', paths: ['memfs:/wo%20rk'], files: ['memfs:/wo%20rk/a.txt'] });
+  assert.deepEqual(await open('removeRootFolder', 'memfs:/work'), { op: 'remove', paths: ['memfs:/work'] });
 
-  h.send({ type: 'command', id: 'loose.open', args: ['vscode.openFolder', 'memfs:/work'] });
-  assert.match(await h.message(), /folders of this computer and of vscode-remote: only/);
+  h.send({ type: 'command', id: 'loose.open', args: ['vscode.openFolder', 'untitled:work'] });
+  assert.match(await h.message(), /Expected the address of a file or a folder/);
   assert.ok(!h.pendingTypes().includes('window'));
   await h.stop();
 });

@@ -144,26 +144,31 @@ impl Workbench {
                 .map_or(true, |set| set != self.gallery.profile)
     }
 
-    /// The computer of a new folder is found by what the user has already.
+    /// A new folder that isn't on a disk is found by what the user has already.
     fn bring_the_way(&mut self, workspace: &Path) {
-        let Some(authority) = self
-            .authority()
-            .filter(|_| self.gallery.profile.takes_all())
-        else {
+        use crate::{installed::reaching, remote::provided};
+        if !self.gallery.profile.takes_all() {
             return;
-        };
-        let dir = self.gallery.profile.checked_dir(workspace);
-        let found =
-            dir.and_then(|dir| crate::installed::reaching::bring(&dir, workspace, authority));
-        match found {
-            Ok(ids) if ids.is_empty() => {}
-            Ok(ids) => self.log(format!(
-                "Installed what is needed to find the other computer: {}.",
-                ids.join(", ")
-            )),
-            Err(error) => self.log(format!(
-                "Could not install what finds the other computer. {error:#}"
-            )),
+        }
+        let far = self.authority().map(reaching::finds);
+        let folders = self.workspace.project.folders.iter();
+        let schemes = folders.filter_map(|folder| provided::scheme(&folder.path));
+        let wanted: Vec<_> = far
+            .into_iter()
+            .chain(schemes.map(reaching::provides))
+            .collect();
+        for events in wanted {
+            let dir = self.gallery.profile.checked_dir(workspace);
+            match dir.and_then(|dir| reaching::bring(&dir, workspace, &events)) {
+                Ok(ids) if ids.is_empty() => {}
+                Ok(ids) => self.log(format!(
+                    "Installed what is needed to reach this folder: {}.",
+                    ids.join(", ")
+                )),
+                Err(error) => self.log(format!(
+                    "Could not install what reaches this folder. {error:#}"
+                )),
+            }
         }
     }
 

@@ -102,7 +102,7 @@ impl Workbench {
     }
 
     fn send_test_filter(&mut self, cx: &mut Context<Self>) {
-        if self.host.is_none() || !self.is_trusted() {
+        if self.host.is_none() || !self.runs_programs() {
             return;
         }
         let wanted = self.wanted_filter();

@@ -32,6 +32,9 @@ import { createOpenUrl, openUrl } from './open-url.mjs';
 import { createFileChoice, resetChoice } from './file-choice.mjs';
 import { createEditorInsets } from './editor-insets.mjs';
 import { createSearch } from './search/index.mjs';
+import { createMounts } from './mounts.mjs';
+import { farSettings } from './remote/settings.mjs';
+import { providedWorkspace } from './workspace.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
@@ -251,7 +254,10 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
   openLink: (uri, beside, token) => uri.scheme === 'mailto' ? ui.openExternal(uri, encodeURI(uri.toString(true)), true)
     : openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside, clicked: true }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
-const seenWorkspace = () => withFolder(init.workspace, mode.folder);
+// Folders that extensions provide are only for extensions and what follows them.
+const openWorkspace = mode.folders ? providedWorkspace(init.workspace, mode.folders) : init.workspace;
+const seenWorkspace = () => withFolder(openWorkspace, mode.folder);
+const mounts = createMounts({ files: docs.files, send, reached: () => dispatch(followProvided()) });
 const encodings = workspaceEncodings({ init, docs, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch, activate,
   provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id),
@@ -354,7 +360,7 @@ const menus = createMenus({
     const panel = ui.panels.activeEditor();
     return panel?.path ? { ...panel, languageId: docs.editorDocument(panel.path)?.languageId } : panel;
   },
-  contributedCommands, init, mode, configuration, send, activeDocument: docs.activeDocument, activeTab: tabs.front, activeDiff: diff.active, views, containers, welcome, viewActions,
+  contributedCommands, init, workspace: openWorkspace, mode, configuration, send, activeDocument: docs.activeDocument, activeTab: tabs.front, activeDiff: diff.active, views, containers, welcome, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
   timelineChanged: () => timeline.refreshMenus(),
   toolsChanged(context, policy) {
@@ -773,7 +779,7 @@ async function execute(id, args = [], current) {
   if (id === 'getContextKeyInfo') return schemas.contextKeys();
   if (id === searchResults) return (await request({ type: 'searchResults' })).value ?? undefined;
   // ExtHostQuickOpen sends a single [options] tuple as the command argument.
-  if (id === '_workbench.pickWorkspaceFolder') return pickWorkspaceFolder(init.workspace, request, args[0]?.[0]);
+  if (id === '_workbench.pickWorkspaceFolder') return pickWorkspaceFolder(openWorkspace, request, args[0]?.[0]);
   if (windowCommands.has(id)) return void send({ type: 'window', ...windowCommands.get(id)(...args) });
   if (id === 'vscode.diff' || id === '_workbench.diff') return diff.show(args, current);
   if (multiDiff.commands.has(id)) return multiDiff.commands.get(id)(...args);
@@ -893,7 +899,7 @@ const proxyAuth = createProxyAuth({
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
 const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual, quiet: docs.quiet, configuration });
 const folderChanges = createWorkspaceFolders({
-  workspace: init.workspace, ready: workspaceReady.promise, request, send, ext, trust,
+  workspace: openWorkspace, ready: workspaceReady.promise, request, send, ext, trust,
   refresh() {
     identity.cancel();
     dispatch(tunnels.reset());
@@ -908,7 +914,7 @@ const folderChanges = createWorkspaceFolders({
     terminals.refreshEnvironment();
     watchers.rebind();
     gitExtension.rebind();
-    return settings.rebind();
+    return settings.rebind().then(followProvided);
   },
 });
 const gitExtension = createGitExtension({ workspace: init.workspace, extensions: init.extensions.allExtensions,
@@ -1103,11 +1109,19 @@ function menuCommand(resolve) {
   };
 }
 
+/** The settings of a folder count as soon as its extension is there. */
+async function followProvided() {
+  const { configuration: file, folders } = openWorkspace;
+  if (mode.folders && mode.granted) await settings.reach(farSettings({ files: docs.files, folder: file || folders.length > 1 ? undefined : folders[0]?.uri }));
+}
+
 /** The user trusts the folder, but these extensions can't start again yet. */
 async function trusted() {
   if (mode.trusted || mode.granted) return;
-  if (mode.remote !== undefined) mode.granted = true;
-  else {
+  if (mode.remote !== undefined || mode.folders) {
+    mode.granted = true;
+    await followProvided();
+  } else {
     mode.trusted = true;
     await settings.rebind();
   }
@@ -1125,6 +1139,7 @@ const events = {
     dispatch(openers.open(URI.parse(url, true), url, { allowContributedOpeners: true, allowTunneling: true, clicked: true }));
   },
   portPrinted({ host, port }) { if (isThere) dispatch(tunnels.printed({ host, port })); },
+  provided(event) { dispatch(mounts.ask(event)); },
   browserTabs: browsers.sync,
   power: power.changed,
   metered: metered.changed,

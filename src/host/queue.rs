@@ -132,12 +132,12 @@ pub struct Sender {
     overflow: Arc<dyn Fn() + Send + Sync>,
 }
 
-pub(super) struct Input {
+pub(crate) struct Input {
     pending: Arc<Mutex<Pending>>,
     wake: mpsc::Receiver<()>,
 }
 
-pub(super) fn channel(overflow: impl Fn() + Send + Sync + 'static) -> (Sender, Input) {
+pub(crate) fn channel(overflow: impl Fn() + Send + Sync + 'static) -> (Sender, Input) {
     // The notification carries no data. One outstanding wakeup is enough.
     // Dropping the last sender also wakes the writer so it can close stdin.
     let (tx, rx) = mpsc::sync_channel(1);
@@ -186,7 +186,7 @@ impl Sender {
 }
 
 impl Input {
-    pub(super) fn write_to(self, writer: impl Write) -> io::Result<()> {
+    pub(crate) fn write_to(self, writer: impl Write) -> io::Result<()> {
         let mut out = BufWriter::with_capacity(64 * 1024, writer);
         let mut last = SharedString::default();
         while self.wake.recv().is_ok() {

@@ -39,6 +39,9 @@ impl Workbench {
 
     /// Explorer, as long as nothing of the folder has come.
     pub(super) fn way_note(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.is_virtual() {
+            return self.fault_note();
+        }
         let reach = self.distant.reach();
         let note = self.place_note()?;
         if reach == distant::Reach::Here || !self.workspace.rows().is_empty() {
@@ -57,13 +60,37 @@ impl Workbench {
         )
     }
 
+    /// Why nobody can read the only folder, as the extension says it.
+    fn fault_note(&self) -> Option<Div> {
+        if self.workspace.project.multi() || !self.workspace.rows().is_empty() {
+            return None;
+        }
+        let fault = remote::known::fault(&self.workspace.root)?;
+        Some(col().mx(px(14.)).my(px(8.)).text_size(px(12.)).child(fault))
+    }
+
     /// The title of a view that has to wait for a later version.
     pub(super) fn waits_there(&self, side: Sidebar) -> Option<&'static str> {
-        self.authority()?;
+        if !self.is_off_disk() {
+            return None;
+        }
         Some(match side {
             Sidebar::Git => "SOURCE CONTROL",
+            _ if !self.is_virtual() => return None,
+            Sidebar::Search => "SEARCH",
+            Sidebar::Debug => "RUN AND DEBUG",
+            Sidebar::Testing => "TESTING",
             _ => return None,
         })
+    }
+
+    /// The same for a tab of the panel.
+    pub(in crate::workbench) fn tab_waits_there(&self, tab: Bottom) -> bool {
+        let runs = matches!(
+            tab,
+            Bottom::Terminal | Bottom::Tasks | Bottom::Ports | Bottom::Debug | Bottom::TestResults
+        );
+        runs && self.is_virtual()
     }
 
     pub(super) fn not_there(&self, cx: &Context<Self>) -> Div {
@@ -74,6 +101,6 @@ impl Workbench {
             .py(px(8.))
             .text_size(px(12.))
             .text_color(rgb(theme::palette(cx).dim))
-            .child(say(distant::NOT_YET))
+            .child(say(self.not_yet()))
     }
 }

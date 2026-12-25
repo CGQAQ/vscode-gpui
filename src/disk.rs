@@ -89,7 +89,7 @@ fn may_wait() -> io::Result<()> {
     match DRAWS.get() == Some(&thread::current().id()) {
         true => Err(io::Error::new(
             io::ErrorKind::WouldBlock,
-            "This file is on another computer and hasn't been loaded yet.",
+            "This file isn't on this computer and hasn't been loaded yet.",
         )),
         false => Ok(()),
     }
@@ -380,9 +380,9 @@ pub mod there {
     }
 
     pub async fn rename(from: &Path, to: &Path) -> Result<()> {
-        let target = remote::there(to).context("Expected a path of the other computer")?;
+        let target = link::name(to).context("Expected a path of the other computer")?;
         ensure!(
-            remote::authority(from) == remote::authority(to),
+            remote::together(from, to),
             "Both names must be on the same computer"
         );
         let moved = ask(from, "rename", json!({"to": target}), None).await;

@@ -1,10 +1,12 @@
-//! Folders on other computers. Their paths start with a mark that contains a
+//! Folders that aren't on a disk of this computer. They are on another one, or
+//! an extension provides them. Their paths start with a mark that contains a
 //! character no system accepts in a file name. What knows nothing about such
 //! folders then fails, and never takes a file of this computer by mistake.
 #[cfg(test)]
 mod guard;
 pub mod known;
 pub mod link;
+pub mod provided;
 pub mod shells;
 
 use anyhow::{Result, bail};
@@ -18,7 +20,9 @@ use std::{
 };
 
 pub const SCHEME: &str = "vscode-remote";
-const MARK: &str = "\0vscode-remote:";
+/// The scheme of the address follows, then the computer or whatever else the
+/// address has in front of the path.
+const MARK: char = '\0';
 
 /// What `URI.toString()` of VS Code leaves as it is. Both sides compare these
 /// texts letter by letter.
@@ -29,33 +33,35 @@ const PLAIN: AsciiSet = NON_ALPHANUMERIC
     .remove(b'~');
 const PLAIN_PATH: AsciiSet = PLAIN.remove(b'/');
 
-/// Whether a path leads to another computer.
+/// Whether a path leads away from the disks of this computer.
 pub fn is(path: &Path) -> bool {
-    path.as_os_str()
-        .as_encoded_bytes()
-        .starts_with(MARK.as_bytes())
+    path.as_os_str().as_encoded_bytes().first() == Some(&0)
 }
 
-/// The name of the other computer, and the rest with the separators of here.
-fn split(path: &Path) -> Option<(&str, &str)> {
+/// The scheme, what follows it, and the path with the separators of here.
+fn split(path: &Path) -> Option<(&str, &str, &str)> {
     if !is(path) {
         return None;
     }
-    let rest = path.to_str()?.strip_prefix(MARK)?;
-    Some(match rest.find(MAIN_SEPARATOR) {
-        Some(at) => rest.split_at(at),
-        None => (rest, ""),
-    })
+    let text = path.to_str()?.strip_prefix(MARK)?;
+    let (place, rest) = match text.find(MAIN_SEPARATOR) {
+        Some(at) => text.split_at(at),
+        None => (text, ""),
+    };
+    let (scheme, place) = place.split_once(':')?;
+    Some((scheme, place, rest))
 }
 
-/// How the resolver knows the other computer, such as `ssh-remote+box`.
+/// How the resolver knows the other computer, such as `ssh-remote+box`. A
+/// folder that an extension provides is on none.
 pub fn authority(path: &Path) -> Option<&str> {
-    split(path).map(|(authority, _)| authority)
+    let (scheme, place, _) = split(path)?;
+    (scheme == SCHEME).then_some(place)
 }
 
 /// The path as it is over there, always with slashes.
 pub fn there(path: &Path) -> Option<String> {
-    let (_, rest) = split(path)?;
+    let (_, _, rest) = split(path)?;
     Some(match rest {
         "" => "/".into(),
         rest => rest.replace(MAIN_SEPARATOR, "/"),
@@ -74,7 +80,15 @@ pub fn usable(name: &str) -> bool {
 /// The path here for one over there. `path` starts with a slash.
 pub fn path(authority: &str, path: &str) -> Option<PathBuf> {
     let known = |c: char| c.is_ascii_alphanumeric() || "+-._~@%:[]".contains(c);
-    if authority.is_empty() || !authority.chars().all(known) || !path.starts_with('/') {
+    if authority.is_empty() || !authority.chars().all(known) {
+        return None;
+    }
+    inside(format!("{MARK}{SCHEME}:{authority}"), path)
+}
+
+/// A path that starts with the mark and the place in `text`.
+fn inside(mut text: String, path: &str) -> Option<PathBuf> {
+    if !path.starts_with('/') {
         return None;
     }
     let mut parts: Vec<&str> = vec![];
@@ -85,7 +99,6 @@ pub fn path(authority: &str, path: &str) -> Option<PathBuf> {
             part => parts.push(part),
         }
     }
-    let mut text = format!("{MARK}{authority}");
     if parts.is_empty() {
         text.push(MAIN_SEPARATOR);
     }
@@ -114,16 +127,23 @@ pub fn on_windows(path: &Path) -> bool {
 /// The address that VS Code writes for a path. Only this leaves the app, in
 /// messages to extensions as well as in files.
 pub fn uri(path: &Path) -> Option<String> {
-    let authority = authority(path)?.to_lowercase();
+    let Some(authority) = authority(path) else {
+        return provided::uri(path);
+    };
+    let authority = authority.to_lowercase();
     let authority = utf8_percent_encode(&authority, &PLAIN);
     let there = there(path)?;
     let there = utf8_percent_encode(&there, &PLAIN_PATH);
     Some(format!("{SCHEME}://{authority}{there}"))
 }
 
-/// The path for an address with this scheme.
+/// The path for an address of another computer, or for one with a scheme that
+/// this thread knows as one of folders.
 pub fn parse(uri: &str) -> Option<PathBuf> {
-    let rest = uri.strip_prefix(SCHEME)?.strip_prefix("://")?;
+    let Some(rest) = uri.strip_prefix(SCHEME) else {
+        return provided::known(uri);
+    };
+    let rest = rest.strip_prefix("://")?;
     let rest = rest.split(['?', '#']).next()?;
     let (authority, there) = match rest.find('/') {
         Some(at) => rest.split_at(at),
@@ -156,10 +176,11 @@ pub fn below(folder: &Path, path: &Path) -> Option<String> {
 
 /// A message without the mark, whoever has written it.
 pub fn legible(text: &str) -> std::borrow::Cow<'_, str> {
-    match text.contains(MARK) {
-        true => text.replace(MARK, "").into(),
-        false => text.into(),
+    if !text.contains(MARK) {
+        return text.into();
     }
+    let text = text.replace(&format!("{MARK}{SCHEME}:"), "");
+    provided::legible(&text).into()
 }
 
 /// What the extension that knows a computer calls it, such as `SSH: box`.
@@ -188,7 +209,7 @@ pub fn place(authority: &str) -> String {
 pub fn full_label(path: &Path) -> String {
     match authority(path) {
         Some(authority) => format!("{} [{}]", label(path), place(authority)),
-        None => label(path),
+        None => provided::label(path).unwrap_or_else(|| label(path)),
     }
 }
 
@@ -196,27 +217,43 @@ pub fn full_label(path: &Path) -> String {
 pub fn name(path: &Path) -> String {
     let there = there(path).unwrap_or_default();
     let last = there.rsplit('/').find(|part| !part.is_empty());
-    let name = last.or(authority(path)).unwrap_or_default();
-    name.into()
+    let place = || authority(path).map_or_else(|| provided::name(path), str::to_owned);
+    last.map_or_else(place, str::to_owned)
+}
+
+/// A path in the same place as another one. `there` starts with a slash.
+pub fn beside(path: &Path, there: &str) -> Option<PathBuf> {
+    let (scheme, place, _) = split(path)?;
+    inside(format!("{MARK}{scheme}:{place}"), there)
+}
+
+/// Whether both paths lead to the same computer, or to the same place of an
+/// extension.
+pub fn together(a: &Path, b: &Path) -> bool {
+    let place = |path| split(path).map(|(scheme, place, _)| (scheme, place));
+    place(a) == place(b)
 }
 
 /// Everything that starts a program or uses files of this computer asks this
 /// first. `path` belongs to the folder that is open.
 pub fn here(path: &Path, what: &str) -> Result<()> {
     if is(path) {
-        bail!("{}", refusal(what));
+        bail!("{}", refusal(path, what));
     }
     Ok(())
 }
 
-pub fn refusal(what: &str) -> String {
-    format!("{what} can't be used in a folder of another computer yet.")
+pub fn refusal(path: &Path, what: &str) -> String {
+    match authority(path) {
+        Some(_) => format!("{what} can't be used in a folder of another computer yet."),
+        None => format!("{what} can't be used in a virtual folder yet."),
+    }
 }
 
 /// Messages to the extension host carry addresses in place of marked paths.
 pub fn to_host(value: &mut Value) {
     match value {
-        Value::String(text) if text.starts_with('\0') => {
+        Value::String(text) if text.starts_with(MARK) => {
             if let Some(uri) = uri(Path::new(text)) {
                 *text = uri;
             }
@@ -224,7 +261,7 @@ pub fn to_host(value: &mut Value) {
         Value::Array(items) => items.iter_mut().for_each(to_host),
         Value::Object(fields) => {
             let marked: Vec<_> = (fields.keys())
-                .filter(|key| key.starts_with('\0'))
+                .filter(|key| key.starts_with(MARK))
                 .cloned()
                 .collect();
             for key in marked {
@@ -239,9 +276,26 @@ pub fn to_host(value: &mut Value) {
 }
 
 /// How files of the app keep a path. One on another computer has its address
-/// there.
+/// there. That of an extension counts as a path only where its scheme is known.
 pub mod written {
     use super::*;
+
+    /// The same for what is a folder, whatever its scheme.
+    pub mod folder {
+        use super::*;
+
+        pub fn serialize<S: Serializer>(path: &Path, to: S) -> Result<S::Ok, S::Error> {
+            text(path).serialize(to)
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<PathBuf, D::Error> {
+            PathBuf::deserialize(from).map(found_folder)
+        }
+    }
+
+    fn found_folder(path: PathBuf) -> PathBuf {
+        path.to_str().and_then(provided::folder).unwrap_or(path)
+    }
 
     fn text(path: &Path) -> PathBuf {
         uri(path).map_or_else(|| path.to_owned(), Into::into)
@@ -259,6 +313,7 @@ pub mod written {
         PathBuf::deserialize(from).map(found)
     }
 
+    /// A folder, or a file of this computer.
     pub mod maybe {
         use super::*;
 
@@ -269,10 +324,11 @@ pub mod written {
         pub fn deserialize<'de, D: Deserializer<'de>>(
             from: D,
         ) -> Result<Option<PathBuf>, D::Error> {
-            Ok(Option::deserialize(from)?.map(found))
+            Ok(Option::deserialize(from)?.map(found_folder))
         }
     }
 
+    /// Several folders.
     pub mod list {
         use super::*;
 
@@ -282,7 +338,7 @@ pub mod written {
 
         pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<PathBuf>, D::Error> {
             let paths = Vec::deserialize(from)?;
-            Ok(paths.into_iter().map(found).collect())
+            Ok(paths.into_iter().map(found_folder).collect())
         }
     }
 }
@@ -470,11 +526,16 @@ mod tests {
             #[serde(with = "written::maybe")] Option<PathBuf>,
             #[serde(with = "written::list")] Vec<PathBuf>,
         );
-        let kept = Kept(at("/a b"), Some("c".into()), vec![at("/"), "d".into()]);
+        let other = provided::folder("memfs:/x").unwrap();
+        let kept = Kept(
+            at("/a b"),
+            Some("c".into()),
+            vec![at("/"), other, "d".into()],
+        );
         let text = serde_json::to_string(&kept).unwrap();
         assert_eq!(
             text,
-            r#"["vscode-remote://ssh%2Bbox/a%20b","c",["vscode-remote://ssh%2Bbox/","d"]]"#
+            r#"["vscode-remote://ssh%2Bbox/a%20b","c",["vscode-remote://ssh%2Bbox/","memfs:/x","d"]]"#
         );
         assert_eq!(serde_json::from_str::<Kept>(&text).unwrap(), kept);
     }

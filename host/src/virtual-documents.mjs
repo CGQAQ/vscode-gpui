@@ -639,6 +639,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
           return disk.service.$unregisterProvider(handle);
         },
         async $onFileSystemChange(handle, events) {
+          disk.service.$onFileSystemChange(handle, events);
           watchers.changed(handle, events);
           for (const { resource, type } of events) {
             if (fileSystems.get(handle) !== resource.scheme || type === FileChangeType.DELETED) continue;

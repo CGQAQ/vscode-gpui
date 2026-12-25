@@ -56,7 +56,8 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     assert_eq!((&*out, &*err), ("", ""));
     drop(first);
     settled(cx, "the folder over there", |cx| {
-        asked(cx) && items(cx).iter().any(|item| shows(item.1.read(cx)))
+        let ready = |app: &Workbench| shows(app) && app.is_trusted();
+        asked(cx) && items(cx).iter().any(|item| ready(item.1.read(cx)))
     })
     .await;
     let mut item = count(cx, 1, "the same window").await.remove(0);

@@ -3,6 +3,7 @@
 //! of a file follow the line that says how many there are.
 use super::{
     known::{self, Row},
+    provided,
     shells::{self, Told},
 };
 use crate::host;
@@ -51,6 +52,8 @@ pub enum State {
     },
     /// The next try comes after so many seconds.
     Waiting { seconds: u64 },
+    /// No extension provides the files. One can still come.
+    Missing,
     /// There won't be another try.
     Failed {
         text: String,
@@ -104,7 +107,8 @@ impl TryFrom<u8> for Change {
     }
 }
 
-/// A folder with everything in it, or a file.
+/// A folder with everything in it, or a file. An extension gets the whole
+/// address in place of a path.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Watched {
     pub path: String,
@@ -172,9 +176,69 @@ pub struct Link {
     lines: mpsc::Sender<Vec<u8>>,
     waiting: Waiting,
     next: AtomicU64,
-    child: Arc<Mutex<Child>>,
+    child: Option<Arc<Mutex<Child>>>,
+    /// The extension host answers for the files of an extension.
+    host: Option<Asks>,
     /// Its files can't be reached this way any more.
     failed: Arc<AtomicBool>,
+}
+
+/// How questions about the files of an extension get to it.
+struct Asks {
+    key: String,
+    sender: host::Sender,
+}
+
+/// Hears the answers of an extension host for one scheme.
+pub struct Ear {
+    key: String,
+    waiting: Waiting,
+    tell: Sender<Event>,
+    failed: Arc<AtomicBool>,
+}
+
+impl Ear {
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// The scheme as the extension host writes it.
+    pub fn scheme(&self) -> &str {
+        provided::scheme_in(&self.key)
+    }
+
+    /// A line like those of the other process, with the bytes that follow it.
+    pub fn hear(&self, line: &Value, content: &[u8]) {
+        let mut input = line.to_string().into_bytes();
+        input.push(b'\n');
+        input.extend(content);
+        if let Err(error) = read(&input[..], &self.waiting, &self.tell, &self.failed) {
+            let _ = self.tell.try_send(Event::Log(error.to_string()));
+        }
+    }
+}
+
+impl Drop for Ear {
+    fn drop(&mut self) {
+        self.failed.store(true, Ordering::Relaxed);
+        unanswered(&self.waiting);
+        let _ = self.tell.try_send(Event::State(State::Failed {
+            text: "The extension host has ended.".into(),
+            handled: true,
+        }));
+    }
+}
+
+/// Nobody answers any more.
+fn unanswered(waiting: &Waiting) {
+    let left = waiting.lock().unwrap().take();
+    for asked in left.unwrap_or_default().into_values() {
+        match asked {
+            Asked::Listing(folder) => known::unanswered(&folder),
+            Asked::Terminal(number) => shells::answered(number, Err(None)),
+            Asked::Answer(_) => {}
+        }
+    }
 }
 
 static LINKS: RwLock<Vec<Weak<Link>>> = RwLock::new(vec![]);
@@ -182,6 +246,12 @@ static LINKS: RwLock<Vec<Weak<Link>>> = RwLock::new(vec![]);
 /// The connection for a marked path. Every window of a computer has its own,
 /// and any of them will do.
 pub fn to(path: &Path) -> io::Result<Arc<Link>> {
+    if let Some(key) = provided::key(path) {
+        return provides(key).ok_or_else(|| {
+            let text = format!("No extension provides {} now.", super::full_label(path));
+            io::Error::new(ErrorKind::NotConnected, text)
+        });
+    }
     let authority = super::authority(path).unwrap_or_default();
     known_by(authority).ok_or_else(|| {
         let text = format!("There is no connection to {authority}.");
@@ -189,10 +259,32 @@ pub fn to(path: &Path) -> io::Result<Arc<Link>> {
     })
 }
 
+/// How the other side calls a file.
+pub fn name(path: &Path) -> Option<String> {
+    match provided::key(path) {
+        Some(_) => super::uri(path),
+        None => super::there(path),
+    }
+}
+
 fn known_by(authority: &str) -> Option<Arc<Link>> {
+    open(|link| link.host.is_none() && link.authority == authority)
+}
+
+fn provides(key: &str) -> Option<Arc<Link>> {
+    open(|link| link.host.as_ref().is_some_and(|host| host.key == key))
+}
+
+fn open(is_it: impl Fn(&Link) -> bool) -> Option<Arc<Link>> {
     let links = LINKS.read().unwrap_or_else(|lock| lock.into_inner());
     let mut open = links.iter().filter_map(Weak::upgrade);
-    open.find(|link| link.authority == authority && !link.failed.load(Ordering::Relaxed))
+    open.find(|link| is_it(link) && !link.failed.load(Ordering::Relaxed))
+}
+
+fn add(link: &Arc<Link>) {
+    let mut links = LINKS.write().unwrap_or_else(|lock| lock.into_inner());
+    links.retain(|link| link.strong_count() > 0);
+    links.push(Arc::downgrade(link));
 }
 
 /// The server names its errors as VS Code does.
@@ -262,7 +354,8 @@ impl Link {
             lines,
             waiting: waiting.clone(),
             next: AtomicU64::new(1),
-            child: Arc::new(Mutex::new(child)),
+            child: Some(Arc::new(Mutex::new(child))),
+            host: None,
             failed: failed.clone(),
         });
         let log = tell.clone();
@@ -273,15 +366,7 @@ impl Link {
         });
         thread::spawn(move || {
             let ended = read(BufReader::new(stdout), &waiting, &tell, &failed);
-            // Nobody answers any more.
-            let left = waiting.lock().unwrap().take();
-            for asked in left.unwrap_or_default().into_values() {
-                match asked {
-                    Asked::Listing(folder) => known::unanswered(&folder),
-                    Asked::Terminal(number) => shells::answered(number, Err(None)),
-                    Asked::Answer(_) => {}
-                }
-            }
+            unanswered(&waiting);
             if !failed.swap(true, Ordering::Relaxed) {
                 let text = match ended {
                     Ok(()) => "The connection has ended.".into(),
@@ -293,15 +378,50 @@ impl Link {
                 }));
             }
         });
-        let mut links = LINKS.write().unwrap_or_else(|lock| lock.into_inner());
-        links.retain(|link| link.strong_count() > 0);
-        links.push(Arc::downgrade(&link));
-        drop(links);
+        add(&link);
         link.send(&json!({"type": "start", "authority": authority}), None);
         Ok((link, events))
     }
 
+    /// The way to an extension that provides files. `key` is the scheme in the
+    /// paths of the window.
+    pub fn provide(key: &str, sender: host::Sender) -> (Arc<Self>, Ear, Receiver<Event>) {
+        let (tell, events) = async_channel::unbounded();
+        let waiting = Waiting::new(Mutex::new(Some(HashMap::new())));
+        let failed = Arc::new(AtomicBool::new(false));
+        let link = Arc::new(Self {
+            authority: String::new(),
+            lines: mpsc::channel().0,
+            waiting: waiting.clone(),
+            next: AtomicU64::new(1),
+            child: None,
+            host: Some(Asks {
+                key: key.into(),
+                sender,
+            }),
+            failed: failed.clone(),
+        });
+        add(&link);
+        let ear = Ear {
+            key: key.into(),
+            waiting,
+            tell,
+            failed,
+        };
+        (link, ear, events)
+    }
+
     fn send(&self, value: &Value, bytes: Option<&[u8]>) {
+        if let Some(host) = &self.host {
+            use base64::prelude::*;
+            let scheme = provided::scheme_in(&host.key);
+            let mut message = json!({"type": "provided", "scheme": scheme, "ask": value});
+            if let Some(bytes) = bytes {
+                message["content"] = BASE64_STANDARD.encode(bytes).into();
+            }
+            let _ = host.sender.send(message);
+            return;
+        }
         let mut line = value.to_string().into_bytes();
         line.push(b'\n');
         line.extend(bytes.unwrap_or_default());
@@ -334,7 +454,7 @@ impl Link {
 
     /// Ask for the rows of a folder. They go to `known`.
     pub fn list(&self, folder: &Path) -> bool {
-        let Some(there) = super::there(folder) else {
+        let Some(there) = name(folder) else {
             return false;
         };
         let Some(id) = self.put(Asked::Listing(folder.to_owned())) else {
@@ -359,7 +479,7 @@ impl Link {
         bytes: Option<&[u8]>,
     ) -> Receiver<io::Result<Answer>> {
         let (tell, answer) = async_channel::bounded(1);
-        let Some(there) = super::there(path) else {
+        let Some(there) = name(path) else {
             let _ = tell.try_send(Err(ErrorKind::InvalidInput.into()));
             return answer;
         };
@@ -455,11 +575,13 @@ fn read(
                 let asked = (waiting.lock().unwrap().as_mut()).and_then(|asked| asked.remove(&id));
                 match (asked, problem) {
                     (Some(Asked::Listing(folder)), problem) => {
+                        let mut fault = None;
                         let found = if let Some(problem) = problem {
                             // A folder that is gone has no rows. Otherwise
                             // nobody knows whether they are still right.
                             let is_gone = problem.code == "EntryNotFound";
-                            let _ = tell.try_send(Event::Log(problem.text));
+                            let _ = tell.try_send(Event::Log(problem.text.clone()));
+                            fault = Some(problem.text);
                             is_gone.then(Vec::new)
                         } else {
                             let (rows, others) = rows(&value);
@@ -471,7 +593,8 @@ fn read(
                             }
                             Some(rows)
                         };
-                        if !known::arrived(&folder, found) {
+                        let is_new = known::arrived(&folder, found);
+                        if !(known::failed(&folder, fault) || is_new) {
                             continue;
                         }
                         Event::Listed
@@ -510,12 +633,19 @@ impl Drop for Link {
     fn drop(&mut self) {
         // The process says goodbye to the server when its input ends.
         self.lines = mpsc::channel().0;
-        let (child, authority) = (self.child.clone(), self.authority.clone());
+        if let Some(Asks { key, .. }) = &self.host {
+            if provides(key).is_none() {
+                known::forget_provided(key);
+            }
+            return;
+        }
+        let (child, authority) = (self.child.take(), self.authority.clone());
         thread::spawn(move || {
             // Another window may still show the same computer.
             if known_by(&authority).is_none() {
                 known::forget(&authority);
             }
+            let Some(child) = child else { return };
             let mut child = child.lock().unwrap();
             for _ in 0..50 {
                 if let Ok(Some(_)) = child.try_wait() {
@@ -543,7 +673,8 @@ mod tests {
                 lines: mpsc::channel().0,
                 waiting: Waiting::default(),
                 next: AtomicU64::new(1),
-                child: Arc::new(Mutex::new(child)),
+                child: Some(Arc::new(Mutex::new(child))),
+                host: None,
                 failed: Arc::new(AtomicBool::new(true)),
             })
         }
@@ -629,5 +760,63 @@ mod tests {
         // The rest of a file never arrives.
         input = b"{\"type\":\"answer\",\"id\":3,\"bytes\":4}\na".to_vec();
         assert!(read(&input[..], &waiting, &tell, &failed).is_err());
+    }
+
+    #[test]
+    fn an_extension_answers_in_place_of_a_computer() {
+        let file = provided::folder("test-link:/a%20b.txt").unwrap();
+        assert_eq!(
+            to(&file).err().unwrap().to_string(),
+            "No extension provides test-link:/a b.txt now."
+        );
+        let (sender, input) = host::queue::channel(|| {});
+        let (link, ear, events) = Link::provide("test-link", sender);
+        assert_eq!(ear.scheme(), "test-link");
+        let answer = to(&file)
+            .unwrap()
+            .ask("write", &file, json!({"fresh": true}), Some(b"hi"));
+        assert!(to(&provided::folder("test-other:/").unwrap()).is_err());
+        ear.hear(
+            &json!({"type": "answer", "id": 1, "value": {"size": 2}, "bytes": 3}),
+            b"a\nb",
+        );
+        let answer = answer.try_recv().unwrap().unwrap();
+        assert_eq!(
+            (answer.value, &*answer.bytes),
+            (json!({"size": 2}), &b"a\nb"[..])
+        );
+
+        let folder = provided::folder("test-link:/").unwrap();
+        assert!(link.list(&folder));
+        ear.hear(
+            &json!({"type": "answer", "id": 2, "error": {"code": "", "text": "No way"}}),
+            &[],
+        );
+        assert_eq!(known::fault(&folder).as_deref(), Some("No way"));
+        ear.hear(&json!({"type": "state", "state": "missing"}), &[]);
+        let last = std::iter::from_fn(|| events.try_recv().ok()).last();
+        assert!(matches!(last, Some(Event::State(State::Missing))));
+
+        let answer = link.ask("stat", &file, Value::Null, None);
+        drop(ear);
+        assert!(answer.try_recv().is_err() && to(&file).is_err());
+        assert!(matches!(
+            events.try_recv(),
+            Ok(Event::State(State::Failed { handled: true, .. }))
+        ));
+        assert!(known::fault(&folder).is_some());
+        drop(link);
+        assert!(known::fault(&folder).is_none());
+
+        let mut written = vec![];
+        input.write_to(&mut written).unwrap();
+        let first = String::from_utf8(written).unwrap();
+        let first: Value = serde_json::from_str(first.lines().next().unwrap()).unwrap();
+        assert_eq!(
+            first,
+            json!({"type": "provided", "scheme": "test-link", "content": "aGk=",
+                "ask": {"type": "write", "id": 1, "path": "test-link:/a%20b.txt",
+                "fresh": true, "bytes": 2}})
+        );
     }
 }

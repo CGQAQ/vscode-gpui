@@ -77,7 +77,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> bool {
         match self.settings_there() {
-            Some(_) => self.require_trust_there(cx),
+            Some(_) => self.is_trusted_there(cx),
             None => self.require_trust(cx),
         }
     }
@@ -87,6 +87,10 @@ impl Workbench {
         if self.authority().is_none() {
             return self.require_trust(cx);
         }
+        self.is_trusted_there(cx)
+    }
+
+    fn is_trusted_there(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.is_trusted() {
             let text = "Restricted Mode. Use Manage Workspace Trust to enable this action.";
             self.message("info", text, cx);

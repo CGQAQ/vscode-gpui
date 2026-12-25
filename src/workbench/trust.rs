@@ -1,6 +1,7 @@
 //! Folder trust is stored beside the workspace's profile data, never in the
 //! repository. Restoring text buffers is independent of starting extensions.
 use super::*;
+use crate::remote::provided;
 use anyhow::{Context as _, Result, ensure};
 use parts::banner::Closed;
 use std::{fs, io::Write};
@@ -55,6 +56,14 @@ fn marker_of(project: &workspace::Project) -> Result<PathBuf> {
         None => project.profile()?,
     };
     Ok(file.with_extension("trust"))
+}
+
+/// Nobody has to trust folders that come from an extension. The user has
+/// trusted that one.
+pub(super) fn vouched(project: &workspace::Project) -> bool {
+    !project.folders.is_empty()
+        && (project.folders.iter()).all(|folder| provided::is_vouched(&folder.path))
+        && (project.file.is_none() || projects::untitled::is_untitled(project))
 }
 
 /// A window without a folder is gone for good, and its session with it.
@@ -215,7 +224,9 @@ impl Workbench {
             projects::untitled::is_untitled(project) || folders::trusts(known, file)
         };
         !project.folders.is_empty()
-            && (project.folders.iter()).all(|folder| folders::trusts(known, &folder.path))
+            && project.folders.iter().all(|folder| {
+                provided::is_vouched(&folder.path) || folders::trusts(known, &folder.path)
+            })
             && project.file.as_ref().is_none_or(ours)
     }
 
@@ -231,6 +242,9 @@ impl Workbench {
     /// What counts for this window. None if nobody has decided.
     fn judge(&self, cx: &gpui::App) -> Result<Option<bool>> {
         let marker = self.trust.marker.as_deref().context("Unknown workspace")?;
+        if vouched(&self.workspace.project) {
+            return Ok(Some(true));
+        }
         // What somebody said about this very window counts more than a folder
         // around it.
         if let Some(said) = decision(marker)? {
@@ -294,7 +308,7 @@ impl Workbench {
                 };
             }
             Ok(Some(true)) => {
-                self.trust.trusted = true;
+                self.hold_trusted(true);
                 self.trust.kept = true;
                 self.name_trusted();
             }
@@ -311,7 +325,7 @@ impl Workbench {
                     .nth(1)
                     .is_some_and(|arg| arg == "--smoke-test") =>
             {
-                self.trust.trusted = true;
+                self.hold_trusted(true);
             }
             Ok(None) => {
                 self.trust.kept = true;
@@ -401,9 +415,10 @@ impl Workbench {
     }
 
     /// Trust in another computer allows nothing here. So `trusted` stays off
-    /// in its window, and with it whatever would run on this computer.
+    /// in its window, and with it whatever would run on this computer. The same
+    /// goes for a folder that an extension provides.
     fn hold_trusted(&mut self, trusted: bool) {
-        match self.authority().is_some() {
+        match self.is_off_disk() {
             true => self.distant.trusted = trusted,
             false => self.trust.trusted = trusted,
         }
@@ -417,13 +432,18 @@ impl Workbench {
         let there = format!(
             "{folder}\n\nTrust allows all extensions, tasks, debugging and the settings of the folder. Extensions can run code as your user, on this computer and on the other one. Git doesn't work on another computer yet, so trust doesn't turn it on.\n\nChange this later with Manage Workspace Trust."
         );
+        let provided = format!(
+            "{folder}\n\nTrust allows all extensions and the settings of the folder. Extensions can run code as your user. Tasks, debugging and Git don't work in a virtual folder yet, so trust doesn't turn them on.\n\nChange this later with Manage Workspace Trust."
+        );
         let detail = format!(
             "{folder}\n\nTrust allows all extensions, tasks, debugging, Git and workspace settings. Extensions can run code as your user. Choose Restricted Mode to browse and edit files without running workspace code. Only extensions that say they support it run there.\n\nChange this later with Manage Workspace Trust."
         );
         let prompt = w.ask(
             PromptLevel::Warning,
             "Do you trust the authors of this workspace?",
-            Some(if self.authority().is_some() {
+            Some(if self.is_virtual() {
+                &provided
+            } else if self.is_off_disk() {
                 &there
             } else {
                 &detail
@@ -585,7 +605,7 @@ impl Workbench {
 
     fn turn_trust(&mut self, trusted: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.hold_trusted(trusted);
-        if self.authority().is_some() {
+        if self.is_off_disk() {
             self.trust.banner.now = false;
             self.leave_banner(w, cx);
             self.reload_settings(cx);
@@ -595,7 +615,10 @@ impl Workbench {
             }
             // The way to the other computer can lead through an extension.
             // Then the connection goes away for a moment and comes back.
-            self.settle_extensions(w, cx);
+            match self.is_virtual() {
+                true => self.follow_trust(w, cx),
+                false => self.settle_extensions(w, cx),
+            }
             return cx.notify();
         }
         if !trusted && self.trust.memory.outside {

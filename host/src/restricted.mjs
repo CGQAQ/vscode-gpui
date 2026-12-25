@@ -4,6 +4,7 @@
 
 const LEVELS = [true, false, 'limited'];
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isPlace = value => typeof value?.uri === 'string' && typeof value.name === 'string';
 
 /**
  * How this window treats extensions. The app sets the variable for a folder
@@ -11,15 +12,17 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
  */
 export function readMode(text) {
   if (text === undefined) return { restricted: false, trusted: true };
-  const { support, inside, remote, granted = false, kinds = {}, far, folder } = JSON.parse(text);
+  const { support, inside, remote, granted = false, kinds = {}, far, folder, folders, wishes = {} } = JSON.parse(text);
   if (!isObject(support) || !Array.isArray(inside) || !inside.every(Number.isSafeInteger) || !['string', 'undefined'].includes(typeof remote) || typeof granted !== 'boolean'
-    || !isObject(kinds) || (folder !== undefined && !(typeof folder?.uri === 'string' && typeof folder.name === 'string')) || (far !== undefined && !(remote !== undefined && Number.isSafeInteger(far?.first) && Array.isArray(far.extensions)))) {
+    || !isObject(kinds) || !isObject(wishes) || (folder !== undefined && !isPlace(folder)) || (folders !== undefined && !(remote === undefined && Array.isArray(folders) && folders.every(isPlace))) || (far !== undefined && !(remote !== undefined && Number.isSafeInteger(far?.first) && Array.isArray(far.extensions)))) {
     throw new Error('Expected how extensions run in Restricted Mode');
   }
   // `restricted` stays when the user trusts the folder. Then only a new host opens the rest.
   // Trust in a folder of another computer allows nothing here, so it has a name of its own.
   // `far` has the extensions over there. The roots from `first` on are their copies.
-  return { restricted: true, trusted: false, support, inside, remote, granted, kinds, far, folder };
+  // Extensions provide `folders`. There, too, trust allows nothing on this computer.
+  // The user can know better which others work there: `wishes`.
+  return { restricted: true, trusted: false, support, inside, remote, granted, kinds, far, folder, folders, wishes };
 }
 
 /** Whether an extension runs in Restricted Mode: `true`, `false` or `'limited'`. */
@@ -35,17 +38,33 @@ export function supports(manifest, wishes = {}) {
   return declared === true || declared === 'limited' ? declared : false;
 }
 
+/** Whether an extension can work in a folder that is on no disk: `true`, `false` or `'limited'`. */
+export function supportsProvided(manifest, wishes = {}) {
+  const id = `${manifest.publisher}.${manifest.name}`.toLowerCase();
+  const wish = Object.entries(wishes).findLast(([key]) => key.toLowerCase() === id)?.[1];
+  if (typeof wish === 'boolean') return wish;
+  const declared = manifest.capabilities?.virtualWorkspaces;
+  if (typeof declared === 'boolean') return declared;
+  return LEVELS.includes(declared?.supported) ? declared.supported : true;
+}
+
 /**
  * What Restricted Mode does with each of these extensions, by ID. `off` says
  * why one doesn't run, and `by` which other one it waits for. An extension
  * that isn't in the result runs as always.
  */
-export function restrict(items, { restricted, support, inside }) {
+export function restrict(items, { restricted, support, inside, folders, granted, wishes }) {
   const found = new Map();
   if (!restricted) return found;
   const idOf = item => item.info.id.toLowerCase();
   for (const item of items) {
     const { description, label } = item;
+    if (folders && supportsProvided(description, wishes) === false) {
+      const why = description.capabilities?.virtualWorkspaces?.description;
+      found.set(idOf(item), { off: 'virtual', text: typeof why === 'string' ? label(why).slice(0, 1000) : undefined });
+      continue;
+    }
+    if (granted) continue;
     const level = supports(description, support);
     const said = level !== true && description.capabilities?.untrustedWorkspaces?.description;
     const text = typeof said === 'string' ? label(said).slice(0, 1000) : undefined;
@@ -135,7 +154,7 @@ const TEXTS = {
   ports: "Extensions can't forward ports in Restricted Mode.",
   models: "Extensions can't use language models in Restricted Mode.",
 };
-const THERE = ' in a folder of another computer yet.';
+const THERE = ' in a folder of another computer yet.', PROVIDED = ' in a virtual folder yet.';
 const LATER = ' You trust this folder now, so restart the extensions first.';
 
 // What the workbench tells the parts that are closed.
@@ -154,7 +173,8 @@ export function createGate(mode, { ext, send }) {
   const isOpen = name => !restricted || OPEN.has(name) || (starts && PROGRAMS.has(name)) || (mode.remote !== undefined && name === 'MainThreadManagedSockets');
   let sequence = 0;
   const say = what => {
-    const known = mode.remote === undefined || PARTS.includes(what) ? TEXTS[what] : TEXTS[what].replace(' in Restricted Mode.', THERE);
+    const place = mode.remote === undefined ? mode.folders && PROVIDED : !PARTS.includes(what) && THERE;
+    const known = place ? TEXTS[what].replace(' in Restricted Mode.', place) : TEXTS[what];
     const text = known + (mode.trusted ? LATER : '');
     send({ type: 'message', level: 'warn', text });
     return text;

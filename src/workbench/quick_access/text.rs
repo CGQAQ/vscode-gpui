@@ -43,6 +43,11 @@ fn by_file<'a>(hits: &'a [Match], active: Option<&Path>) -> Vec<&'a [Match]> {
 
 impl Workbench {
     pub(super) fn list_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.is_virtual() {
+            let mut list = List::default();
+            list.add(Row::Note, self.not_yet(), "");
+            return self.show_rows(list, cx);
+        }
         let term = text.strip_prefix('%').unwrap_or(text);
         if self.quick.text.asked != term {
             self.ask_text(term.to_owned(), cx);

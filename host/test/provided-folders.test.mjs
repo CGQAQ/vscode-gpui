@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+import { launch, project } from './helpers.mjs';
+import { createGate, readMode, restrict, supportsProvided } from '../src/restricted.mjs';
+
+const drawers = resolve('test/provided-fixture');
+
+/** A window with folders that an extension provides. `ask` is what the app asks for their files. */
+async function open(t, folders, { granted = true, more = [] } = {}) {
+  const p = project(t), states = [], changes = [];
+  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: '[]', CODE_GPUI_RESTRICTED: JSON.stringify({ support: {}, inside: [], granted, folders }) };
+  p.handle = event => {
+    if (event.type !== 'provided' || event.line.type === 'answer') return false;
+    const { scheme, line } = event;
+    if (line.type === 'state') states.push([scheme, line.state]);
+    else changes.push(...line.changes);
+    return true;
+  };
+  const h = await launch(t, p, drawers, ...more);
+  let last = 0;
+  async function ask(type, path, more = {}, text) {
+    const id = ++last;
+    h.send({ type: 'provided', scheme: path.split(':')[0], ask: { type, id, path, ...more }, content: text === undefined ? undefined : Buffer.from(text).toString('base64') });
+    const { line, content } = await h.next('provided');
+    assert.equal(line.id, id);
+    if (line.error) throw Object.assign(new Error(line.error.text), { code: line.error.code });
+    if (line.bytes === undefined) return line.value;
+    const bytes = Buffer.from(content ?? '', 'base64');
+    assert.equal(bytes.length, line.bytes);
+    return { ...line.value, text: bytes.toString() };
+  }
+  const run = (name, ...args) => h.send({ type: 'command', id: 'drawers.' + name, args });
+  const look = async () => { run('look'); return h.message(); };
+  /** What the extension sees as soon as it fits. */
+  async function until(fits) {
+    for (let left = 40; ; left--) {
+      const seen = await look();
+      if (fits(seen)) return seen;
+      assert.ok(left, JSON.stringify(seen));
+      await setTimeout(25);
+    }
+  }
+  return { h, p, ask, run, look, until, states, changes };
+}
+
+test('the app reads and writes files of an extension', async t => {
+  const { ask, states, changes, h } = await open(t, [{ uri: 'drawer:/', name: '/' }]);
+  assert.deepEqual(await ask('list', 'drawer:/'), [['notes', 2], ['.vscode', 2], ['read me.md', 1]]);
+  assert.deepEqual(states, [['drawer', 'connected']]);
+  const today = await ask('read', 'drawer:/notes/today.txt', { limit: 100 });
+  assert.deepEqual([today.text, today.type, today.size], ['Milk\nBread\n', 1, 11]);
+  assert.equal((await ask('read', 'drawer:/notes/today.txt', { limit: 3 })).text, undefined);
+  assert.equal((await ask('read', 'drawer:/read%20me.md', { limit: 100 })).text, '# Drawers\n');
+  assert.equal((await ask('stat', 'drawer:/notes')).type, 2);
+
+  assert.equal((await ask('write', 'drawer:/new/deep/ä.txt', { fresh: true }, 'ä\0')).size, 3);
+  assert.equal((await ask('read', 'drawer:/new/deep/%C3%A4.txt', { limit: 100 })).text, 'ä\0');
+  await assert.rejects(ask('write', 'drawer:/new/deep/ä.txt', { fresh: true }, ''), { code: 'EntryExists' });
+  await assert.rejects(ask('mkdir', 'drawer:/new', { fresh: true }), { code: 'EntryExists' });
+  await ask('rename', 'drawer:/new/deep/ä.txt', { to: 'drawer:/old/a.txt' });
+  assert.equal((await ask('read', 'drawer:/old/a.txt', { limit: 100 })).text, 'ä\0');
+  await ask('delete', 'drawer:/new');
+  await assert.rejects(ask('stat', 'drawer:/new/deep'), { code: 'EntryNotFound' });
+  assert.ok(changes.some(([type, path]) => type === 2 && path === 'drawer:/new'), JSON.stringify(changes));
+  await h.stop();
+});
+
+test('nobody can change what is only there to read, or what nobody provides', async t => {
+  const { ask, states, h } = await open(t, [{ uri: 'glass:/', name: '/' }]);
+  assert.equal((await ask('read', 'glass:/notes/later.txt', { limit: 100 })).text, 'Paint\n');
+  for (const [type, more] of [['write', {}], ['mkdir', {}], ['delete', {}], ['rename', { to: 'glass:/b' }]]) {
+    await assert.rejects(ask(type, 'glass:/a', more, type === 'write' ? '' : undefined), { code: 'NoPermissions', message: "Unable to modify read-only file 'glass:/a'" }, type);
+  }
+  await assert.rejects(ask('list', 'nobody:/x'), { message: "ENOPRO: No file system provider found for resource 'nobody:/x'" });
+  assert.deepEqual(states, [['glass', 'connected'], ['nobody', 'missing']]);
+  await h.stop();
+});
+
+test('extensions see the folder with its settings, and the window hears what changes', async t => {
+  const { ask, run, until, states, changes, h } = await open(t, [{ uri: 'drawer:/', name: '/' }]);
+  await ask('watch', 'drawer:/', { wanted: [{ path: 'drawer:/', recursive: true, excludes: ['**/out'] }] });
+  let seen = await until(({ label }) => label !== 'none');
+  assert.deepEqual([seen.name, seen.trusted, seen.folders, seen.label], ['/', true, [['drawer:/', '/', 0]], 'oak']);
+  assert.ok(seen.watched.some(({ uri, recursive, excludes }) => uri === 'drawer:/' && recursive && excludes[0] === '**/out'), JSON.stringify(seen.watched));
+  run('change', 'drawer:/.vscode/settings.json', '{ "drawers.label": "pine" }');
+  seen = await until(({ label }) => label !== 'oak');
+  assert.equal(seen.label, 'pine');
+  assert.ok(changes.some(([type, path]) => type === 0 && path === 'drawer:/.vscode/settings.json'));
+
+  run('leave');
+  await until(() => states.length > 1);
+  await assert.rejects(ask('list', 'drawer:/'), { message: /^ENOPRO: / });
+  run('return');
+  await until(() => states.length > 2);
+  assert.deepEqual(states.map(([, state]) => state), ['connected', 'missing', 'connected']);
+  assert.equal((await ask('list', 'drawer:/')).length, 3);
+  await h.stop();
+});
+
+test('open files of the folder are files, and folders come and go', async t => {
+  const { h, run, look } = await open(t, [{ uri: 'drawer:/', name: '/' }]);
+  h.send({ type: 'document', path: 'drawer:/notes/today.txt', languageId: 'plaintext', version: 1, text: 'Milk', activePosition: { line: 0, character: 0 }, anchor: { line: 0, character: 0 }, dirty: false, isActive: true });
+  assert.deepEqual((await look()).open, ['drawer:/notes/today.txt']);
+
+  run('open', 'glass:/notes', { forceNewWindow: true });
+  const { type: _, requestId: __, ...wanted } = await h.next('window');
+  assert.deepEqual(wanted, { op: 'open', paths: ['glass:/notes'], files: [], place: 'new' });
+
+  run('add', 'glass:/notes', 'Shop');
+  const edit = await h.next('workspaceFolders');
+  assert.deepEqual([edit.index, edit.deleteCount, edit.additions], [1, 0, [{ path: 'glass:/notes', name: 'Shop' }]]);
+  h.send({ type: 'workspaceChanged', revision: 1, folders: [{ path: 'drawer:/', name: '/' }, { path: 'glass:/notes', name: 'Shop' }] });
+  h.send({ type: 'result', requestId: edit.requestId, ok: true });
+  const said = [await h.told(), await h.told()].map(({ text }) => text).sort();
+  assert.deepEqual(said, ['true', '{"added":["glass:/notes"],"removed":[]}'].sort());
+  assert.deepEqual((await look()).folders, [['drawer:/', '/', 0], ['glass:/notes', 'Shop', 1]]);
+  await h.stop();
+});
+
+test('without trust the settings of the folder stay unread', async t => {
+  const { look, until, ask, h } = await open(t, [{ uri: 'drawer:/', name: '/' }], { granted: false });
+  await ask('list', 'drawer:/');
+  let seen = await look();
+  assert.deepEqual([seen.trusted, seen.label], [false, 'none']);
+  h.send({ type: 'trusted' });
+  seen = await until(({ label }) => label !== 'none');
+  assert.deepEqual([seen.trusted, seen.label], [true, 'oak']);
+  await h.stop();
+});
+
+test('an extension that needs a disk stays off', async t => {
+  const level = virtualWorkspaces => supportsProvided({ capabilities: { virtualWorkspaces } });
+  assert.deepEqual([true, false, undefined, 'limited', { supported: false }, { supported: 'limited' }, { supported: 'no' }].map(level), [true, false, true, true, false, 'limited', true]);
+  const item = (name, virtualWorkspaces, more) => ({ rootIndex: 0, label: text => text, info: { id: 'test.' + name },
+    description: { name, publisher: 'test', main: 'a.js', capabilities: { virtualWorkspaces }, ...more } });
+  const items = [item('any'), item('disk', { supported: false, description: 'It needs a disk.' }), item('after', true, { extensionDependencies: ['test.disk'] })];
+  const mode = more => readMode(JSON.stringify({ support: {}, inside: [], folders: [], ...more }));
+  assert.deepEqual(Object.fromEntries(restrict(items, mode({ granted: true }))), {
+    'test.disk': { off: 'virtual', text: 'It needs a disk.' }, 'test.after': { off: 'dependency', by: 'test.disk' },
+  });
+  assert.deepEqual(Object.fromEntries(restrict(items, mode({ granted: true, wishes: { 'Test.Disk': true, 'test.any': false } }))), { 'test.any': { off: 'virtual', text: undefined } });
+  assert.equal(restrict(items, mode({})).get('test.any').off, 'trust');
+  for (const folders of [{}, ['a'], [{ uri: 'a:/' }]]) assert.throws(() => mode({ folders }));
+  assert.throws(() => mode({ remote: 'test+box' }));
+  const said = [], gate = createGate(mode({ granted: true }), { send: ({ text }) => said.push(text) });
+  assert.throws(() => gate.refuse('tasks'), /can't run tasks in a virtual folder yet/);
+
+  const root = join(project(t).dir, 'disk');
+  mkdirSync(root);
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'disk', publisher: 'test', version: '1.0.0', engines: { vscode: '^1.90.0' },
+    main: './a.js', activationEvents: ['*'], capabilities: { virtualWorkspaces: false } }));
+  writeFileSync(join(root, 'a.js'), "exports.activate = () => { throw new Error('It runs.'); };");
+  const { h } = await open(t, [{ uri: 'drawer:/', name: '/' }], { more: [root] });
+  assert.deepEqual(h.ready.extensions.map(({ id }) => id), ['test.drawers']);
+  assert.equal(h.ready.inactive.find(({ id }) => id === 'test.disk').restricted.off, 'virtual');
+  await h.stop();
+});

@@ -524,7 +524,7 @@ impl Workbench {
             .project
             .shell_folder(index)
             .context("Folder unavailable.")?;
-        if crate::remote::is(&folder.path) {
+        if crate::remote::authority(&folder.path).is_some() {
             let (choice, face, program) = self.resolve_there(&folder.path, choice)?;
             return Ok(Shell {
                 terminal: self.open_terminal_there(&folder, start, program, past, window, cx)?,

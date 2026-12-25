@@ -240,6 +240,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_REMOTE_CHANGES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_REMOTE_WINDOWS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_TERMINAL_SESSIONS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_VIRTUAL_FOLDERS_PROBE").is_some()
     {
         return windows::probe::run(project, cx);
     }

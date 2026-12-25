@@ -4,19 +4,28 @@ import { URI } from 'vs/base/common/uri.js';
 import { RemoteAuthorityResolverErrorCode, RemoteConnectionType } from 'vs/platform/remote/common/remoteAuthorityResolver.js';
 
 let own;
+const provided = new Set();
+
+/** Extensions provide the folders with these addresses. All files with the same schemes belong to the window. */
+export function provides(addresses) {
+  for (const address of addresses) provided.add(URI.parse(address, true).scheme);
+}
+
+/** Whether `text` is the address of a file, which the window doesn't find on this computer. */
+export const isAddress = text => !!text && (text.startsWith('vscode-remote://') || (provided.size > 0 && provided.has(text.slice(0, text.indexOf(':')))));
 
 /** Whether the window has a folder there. An extension can't ask for others. */
 export const isOwn = authority => own !== undefined && authority === own;
 
-/** Whether a file lies on the computer of this window, while that is another one. */
-export const isThere = uri => uri?.scheme === 'vscode-remote' && isOwn(uri.authority);
+/** Whether a file lies on the computer of this window, while that is another one, or in the folder of an extension. */
+export const isThere = uri => uri?.scheme === 'vscode-remote' ? isOwn(uri.authority) : provided.has(uri?.scheme);
 
 /** The computer of this window, if it is another one. */
 export const ownAuthority = () => own;
 
 /** How to read a file over there by its address. Everything else is nothing. */
 export function farFile(path, files) {
-  const uri = path.startsWith('vscode-remote://') ? URI.parse(path, true) : undefined;
+  const uri = isAddress(path) ? URI.parse(path, true) : undefined;
   if (!isThere(uri)) return;
   return {
     async read(size) { return Buffer.from((await files.readFile(uri, { limits: { size } })).value.buffer); },

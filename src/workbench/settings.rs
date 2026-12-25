@@ -5,7 +5,7 @@ use crate::{disk::kept, remote};
 use anyhow::{Context as _, Result, ensure};
 use std::{fs, sync::Arc};
 
-const NOT_HERE: &str = "The settings of this folder have not come from the other computer yet.";
+const NOT_HERE: &str = "The settings of this folder have not come yet.";
 
 /// The data of the editor. Profiles have their own settings and shortcuts in it.
 pub(super) fn profile() -> Result<PathBuf> {

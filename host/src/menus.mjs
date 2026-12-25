@@ -89,7 +89,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ contributedCommands, init, mode = { trusted: true }, configuration, send, activeDocument, activeNotebook, activePanel, activeTab = () => undefined, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged, guidesChanged, placesChanged }) {
+export function createMenus({ contributedCommands, init, workspace = init.workspace, mode = { trusted: true }, configuration, send, activeDocument, activeNotebook, activePanel, activeTab = () => undefined, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged, guidesChanged, placesChanged }) {
   const custom = new Map();
   let taskContext, workbenchContext;
   let terminalProcessSupported = false;
@@ -223,9 +223,9 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
         ...explorer && inExplorer,
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
         explorerResourceReadonly: false, explorerResourceIsCut: false,
-        workspaceFolderCount: init.workspace.folders.length, isWorkspaceTrusted: mode.trusted,
-        workbenchState: init.workspace.configuration || init.workspace.folders.length > 1 ? 'workspace'
-          : init.workspace.folders.length ? 'folder' : 'empty',
+        workspaceFolderCount: workspace.folders.length, isWorkspaceTrusted: mode.trusted || !!mode.granted,
+        workbenchState: workspace.configuration || workspace.folders.length > 1 ? 'workspace'
+          : workspace.folders.length ? 'folder' : 'empty',
       };
       if (!explorer && !scope && !tab && !index) names = Object.keys(values);
       if (tab) Object.assign(values, tabKeys(tab, resource));

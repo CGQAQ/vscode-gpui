@@ -5,6 +5,9 @@ use std::path::Path;
 /// Drives have a capital letter on Windows. Elsewhere, `~` stands for the
 /// folder of the user.
 pub fn full_label(path: &Path) -> String {
+    if let Some(label) = crate::remote::provided::label(path) {
+        return label;
+    }
     if cfg!(windows) {
         let mut text = crate::remote::label(path);
         if text.as_bytes().get(1) == Some(&b':') {

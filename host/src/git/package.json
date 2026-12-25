@@ -6,7 +6,7 @@
   "description": "The API of the Git extension of VS Code. The window itself runs Git and shows the repositories.",
   "author": "Code GPUI",
   "engines": { "vscode": "^1.100.0" },
-  "capabilities": { "untrustedWorkspaces": { "supported": false } },
+  "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": false },
   "activationEvents": ["onFileSystem:git"],
   "main": "./extension.cjs"
 }

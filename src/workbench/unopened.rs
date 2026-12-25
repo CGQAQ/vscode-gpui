@@ -230,7 +230,7 @@ impl Workbench {
         let kind = media::Kind::of(path).filter(|kind| *kind != media::Kind::Picture);
         if crate::remote::is(path) && kind.is_some() {
             let what = "Sound, video and PDF files";
-            return Err(Why::Failed(crate::remote::refusal(what)));
+            return Err(Why::Failed(crate::remote::refusal(path, what)));
         }
         if let Some(mut why) = Why::before(path, limit) {
             if let Why::Folder { inside } = &mut why {

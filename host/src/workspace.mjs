@@ -1,5 +1,6 @@
 import nodePath, { basename, isAbsolute, resolve } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
+import { isAddress, provides } from './remote/authorities.mjs';
 
 // Rust resolves workspace-file entries before launching the host. Treat the
 // launch snapshot as authoritative, including the order and custom labels.
@@ -30,17 +31,29 @@ export function sharedWorkspace(workspace) {
 // begin from, which must never be listed, watched or searched.
 export const firstFolder = workspace => workspace.folders[0]?.uri ?? workspace.start;
 
+/**
+ * The workspace with folders that extensions provide. Only extensions and
+ * what follows them see it. Whatever works with the disk keeps the one
+ * without folders, because it would look for them on this computer.
+ */
+export function providedWorkspace(workspace, folders) {
+  provides(folders.map(({ uri }) => uri));
+  const all = workspaceFolders(folders.map(({ uri, name }) => ({ path: uri, name })));
+  return { ...workspace, name: workspace.configuration ? workspace.name : all[0]?.name ?? '', folders: all };
+}
+
 export function workspaceFolders(entries) {
   if (!Array.isArray(entries)) throw new Error('Invalid workspace layout');
   const paths = new Set();
   return entries.map(({ name, path }, index) => {
-    const absolute = typeof path === 'string' && isAbsolute(path) && resolve(path);
+    const address = typeof path === 'string' && isAddress(path) && path;
+    const absolute = address || typeof path === 'string' && isAbsolute(path) && resolve(path);
     if (!absolute || typeof name !== 'string' || !name.trim()
       || paths.has(absolute)) {
       throw new Error('Invalid workspace folder at index ' + index);
     }
     paths.add(absolute);
-    return { uri: URI.file(absolute), name, index };
+    return { uri: address ? URI.parse(address, true) : URI.file(absolute), name, index };
   });
 }
 

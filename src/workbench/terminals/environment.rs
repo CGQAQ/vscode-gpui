@@ -127,7 +127,7 @@ fn why(contribution: &Contribution, extensions: &BTreeSet<&str>) -> String {
 impl Workbench {
     /// What extensions add to the shells of a folder.
     fn contribution(&self, root: &Path) -> Option<&Contribution> {
-        if !self.is_trusted() {
+        if !self.runs_programs() {
             return None;
         }
         let folders = &self.workspace.project.folders;

@@ -1,8 +1,9 @@
-//! What a start names on another computer, by its address or with `--remote`.
+//! What a start names on another computer, by its address or with `--remote`,
+//! and the folders of extensions, which have an address too.
 use super::{Args, Asked, Launch, StartupEditor, WindowMode, goto_target};
 use crate::{
     document::Pos,
-    remote,
+    remote::{self, provided},
     workbench::windows::window_id,
     workspace::{self, is_workspace},
 };
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Default)]
 pub(crate) struct There {
-    /// How the resolver knows the computer.
+    /// How the resolver knows the computer. Folders of extensions are on none.
     place: Option<String>,
     folders: Vec<PathBuf>,
     files: Vec<(PathBuf, Option<Pos>)>,
@@ -19,7 +20,7 @@ pub(crate) struct There {
 
 impl There {
     pub fn is_empty(&self) -> bool {
-        self.place.is_none()
+        self.place.is_none() && self.folders.is_empty() && self.files.is_empty()
     }
 
     fn on(&mut self, place: &str) -> Result<()> {
@@ -37,8 +38,10 @@ impl There {
 
     /// Something with an address of its own.
     pub fn address(&mut self, text: &str, folder: bool, goto: bool) -> Result<()> {
-        let path = remote::parse(text).with_context(|| format!("Invalid address {text}"))?;
-        self.on(remote::authority(&path).unwrap_or_default())?;
+        let path = provided::folder(text).with_context(|| format!("Invalid address {text}"))?;
+        if let Some(place) = remote::authority(&path) {
+            self.on(place)?;
+        }
         match folder {
             true => self.folders.push(path),
             false => self.file(path, goto)?,
@@ -82,15 +85,30 @@ impl There {
     pub fn ask(&self, args: &Args, extensions: Vec<PathBuf>) -> Result<Asked> {
         ensure!(
             args.paths.is_empty(),
-            "Open files of this computer and of another one one after the other."
+            "Open files of this computer and of another place one after the other."
         );
         for name in ["diff", "merge", "add", "remove"] {
             ensure!(
                 !args.has(name),
-                "--{name} doesn't work with another computer yet."
+                "--{name} doesn't work with another computer or a virtual folder yet."
             );
         }
         let place = self.place.as_deref().unwrap_or_default();
+        let files = self.files.iter().map(|(path, _)| path);
+        for path in self.folders.iter().chain(files) {
+            ensure!(
+                remote::authority(path)
+                    .unwrap_or_default()
+                    .eq_ignore_ascii_case(place),
+                "Open folders of different computers one after the other."
+            );
+            let is_known = |folder| provided::scheme(folder) == provided::scheme(path);
+            ensure!(
+                !place.is_empty() || self.folders.iter().any(|folder| is_known(folder)),
+                "Open {} together with its folder.",
+                remote::full_label(path)
+            );
+        }
         let project = match self.folders.is_empty() {
             true => workspace::Project::empty_at(window_id(), place)
                 .with_context(|| format!("Invalid name of a computer: {place}"))?,
@@ -156,6 +174,33 @@ mod tests {
     }
 
     #[test]
+    fn folders_of_extensions_open_by_their_addresses() -> Result<()> {
+        let args = |texts: &[&str]| {
+            let texts: Vec<_> = texts.iter().map(Into::into).collect();
+            Args::parse(&texts)
+        };
+        let mut there = There::default();
+        there.address("memfs:/a.txt", false, false)?;
+        assert!(!there.is_empty());
+        let error = there.ask(&args(&[]), vec![]).err().unwrap();
+        assert_eq!(
+            error.to_string(),
+            "Open memfs:/a.txt together with its folder."
+        );
+        there.address("memfs:/", true, false)?;
+        there.address("zip://x/y", true, false)?;
+        let asked = there.ask(&args(&[]), vec![])?;
+        let folders = asked.launch.project.folders.iter();
+        let folders: Vec<_> = folders.map(|folder| remote::uri(&folder.path)).collect();
+        assert_eq!(folders, [Some("memfs:/".into()), Some("zip://x/y".into())]);
+        assert_eq!(asked.launch.files.len(), 1);
+        assert_eq!(asked.roots.len(), 2);
+        there.address("vscode-remote://ssh%2Bbox/work", true, false)?;
+        assert!(there.ask(&args(&[]), vec![]).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn one_folder_or_an_empty_window_opens_there() -> Result<()> {
         let args = |texts: &[&str]| {
             let texts: Vec<_> = texts.iter().map(Into::into).collect();
@@ -180,6 +225,7 @@ mod tests {
             assert!(there.ask(&args(wrong), vec![]).is_err(), "{wrong:?}");
         }
         there.address("vscode-remote://ssh%2Bbox/other", true, false)?;
+        there.address("memfs:/", true, false)?;
         assert!(there.ask(&args(&[]), vec![]).is_err());
         assert!(
             there

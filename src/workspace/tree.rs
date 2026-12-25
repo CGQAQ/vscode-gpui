@@ -8,7 +8,10 @@ pub use order::{
 };
 
 use super::{Excludes, Project, names::Shown};
-use crate::disk::{self, modified};
+use crate::{
+    disk::{self, modified},
+    remote::provided::Schemes,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -105,6 +108,8 @@ const TIMED_FILES: usize = 2048;
 pub struct Workspace {
     pub root: PathBuf,
     pub project: Project,
+    /// Files with these schemes are files of this window.
+    pub schemes: Schemes,
     pub excludes: Excludes,
     options: Options,
     expanded: HashSet<PathBuf>,
@@ -133,7 +138,9 @@ impl Workspace {
         Self::from_project(Project::single(std::path::absolute(&root).unwrap_or(root)))
     }
 
-    pub fn from_project(project: Project) -> Self {
+    pub fn from_project(mut project: Project) -> Self {
+        let schemes = Schemes::default();
+        schemes.adopt(&mut project);
         let mut workspace = Self {
             root: project.root(),
             expanded: if project.multi() {
@@ -142,6 +149,7 @@ impl Workspace {
                 HashSet::new()
             },
             project,
+            schemes,
             excludes: Default::default(),
             options: Default::default(),
             turned: HashSet::new(),
@@ -160,6 +168,7 @@ impl Workspace {
         Self {
             root: self.root.clone(),
             project: self.project.clone(),
+            schemes: self.schemes.clone(),
             excludes: self.excludes.clone(),
             options: self.options.clone(),
             expanded: self.expanded.clone(),
@@ -184,7 +193,8 @@ impl Workspace {
         fits
     }
 
-    pub fn replace_project(&mut self, project: Project) {
+    pub fn replace_project(&mut self, mut project: Project) {
+        self.schemes.adopt(&mut project);
         let was_multi = self.project.multi();
         self.expanded.retain(|path| project.folder(path).is_some());
         self.turned.retain(|path| project.folder(path).is_some());

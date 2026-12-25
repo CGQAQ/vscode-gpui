@@ -144,7 +144,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     if (userTasks) others.set('userLocal', new Map([['tasks', userTasks]]));
     paths.set('userLocal', ownFile);
     if (ownFile !== sharedFile) paths.set('application', sharedFile);
-    if (!mode.trusted) return;
+    if (!(mode.trusted || (mode.folders && mode.granted))) return;
     if (folders.length) for (const folder of folders) others.set(folder.index, folderFiles(folder));
     else if (workspace.folders.length === 1) others.set('workspace', folderFiles(workspace.folders[0]));
     if (file) paths.set('workspace', file);
@@ -301,7 +301,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
       target = ConfigurationTarget.WORKSPACE_FOLDER;
     }
     // Without a workspace, only the user file is left.
-    const shown = hasWorkspace(workspace) || !!mode.folder;
+    const shown = hasWorkspace(workspace) || !!(mode.folder || mode.folders?.length);
     if (target == null && !shown) target = ConfigurationTarget.USER;
     target ??= ConfigurationTarget.WORKSPACE;
     const alone = standalone(key);
@@ -417,6 +417,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     userFile: paths.get('userLocal'),
     /** There is a connection to the files of the other computer. */
     async reach(files) {
+      far?.stop();
       far = files;
       // The connection ends in the middle of a read, too.
       const again = scope => refreshFar(scope).catch(error => { if (!isOver) report(error); });

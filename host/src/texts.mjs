@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { score } from 'vs/editor/common/languageSelector.js';
+import { isAddress } from './remote/authorities.mjs';
 
 // Requests name a text by its key: a file by its path, everything else by
 // its URI. New files without a name are `untitled:Untitled-1`. Each side of a
@@ -12,15 +13,15 @@ export const resourceOf = key => {
   const text = key.replace(side, '');
   return isAbsolute(text) ? URI.file(text) : URI.parse(text, true);
 };
-/** The window names a file of another computer by its address. */
-export const fileUri = path => path.startsWith('vscode-remote://') ? URI.parse(path, true) : URI.file(path);
+/** The window names a file of another computer, or one of an extension, by its address. */
+export const fileUri = path => isAddress(path) ? URI.parse(path, true) : URI.file(path);
 export const keyOf = uri => uri.scheme === 'file' ? uri.fsPath : uri.toString();
 /** The same, if it is a file at all. */
 export const fileKey = uri => ['file', 'vscode-remote'].includes(uri.scheme) ? keyOf(uri) : undefined;
 export const isUntitled = key => !!key?.startsWith('untitled:');
 export const isFile = key => !!key && isAbsolute(key);
-/** A file of this computer or of the other one. */
-export const isAnyFile = key => isFile(key) || !!key?.startsWith('vscode-remote://');
+/** A file of this computer, of the other one, or in the folder of an extension. */
+export const isAnyFile = key => isFile(key) || isAddress(key);
 
 /** How well a language filter fits a text. A cell also fits by its notebook. */
 export const rank = (selector, doc) => score(selector, doc.uri ?? resourceOf(doc.path), doc.languageId, true,

@@ -3,6 +3,7 @@
 import { lstat, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
+import { isThere } from './remote/authorities.mjs';
 import { isWithin } from './workspace.mjs';
 
 const invalidPath = /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/;
@@ -37,6 +38,9 @@ async function identify(resource) {
     return { path: canonical, directory: info.isDirectory(), identity: info.dev + ':' + info.ino };
   } catch { return undefined; }
 }
+
+/** VS Code trusts what extensions provide, apart from what comes from the net. */
+const isVouched = uri => isThere(uri) && !['http', 'https', 'vscode-remote', 'vscode-vfs'].includes(uri.scheme);
 
 export async function workspaceTrust({ workspace, ext, modalMessage, mode, ask }) {
   const grants = new Map();
@@ -82,14 +86,17 @@ export async function workspaceTrust({ workspace, ext, modalMessage, mode, ask }
   const service = {
     async $requestWorkspaceTrust() {
       if (mode.trusted) return current();
+      if (mode.granted) return true;
       // The extensions start again if the user says yes, so nobody waits for the answer.
       ask();
       return undefined;
     },
     async $isResourceTrusted(resource) {
+      if (isVouched(URI.revive(resource))) return true;
       return trusted(await identify(resource));
     },
     async $requestResourceTrust({ uri, message }) {
+      if (isVouched(URI.revive(uri))) return true;
       const item = await identify(uri);
       if (await trusted(item)) return true;
       if (!item?.identity) return false;

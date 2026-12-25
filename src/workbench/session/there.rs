@@ -78,8 +78,11 @@ impl Workbench {
         let Some(earlier) = &self.distant.earlier else {
             return;
         };
-        let files = needed(&earlier.editors).into_iter();
-        let files = files.map(|(path, limit)| cx.background_spawn(disk::load(path, limit)));
+        let files = needed(&earlier.editors);
+        let paths: Vec<_> = files.keys().cloned().collect();
+        let files = files
+            .into_iter()
+            .map(|(path, limit)| cx.background_spawn(disk::load(path, limit)));
         let files: Vec<_> = files.collect();
         cx.spawn_in(w, async move |this, cx| {
             let mut all = vec![];
@@ -88,7 +91,8 @@ impl Workbench {
             }
             let _ = this.update_here(cx, |app, w, cx| {
                 // Otherwise the next connection tries again.
-                if app.distant.reach() == distant::Reach::Here {
+                let here = |path: &PathBuf| app.reach_of(path) == distant::Reach::Here;
+                if paths.iter().all(here) {
                     app.restored_there(all, w, cx);
                 }
             });

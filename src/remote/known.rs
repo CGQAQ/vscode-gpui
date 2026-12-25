@@ -24,6 +24,8 @@ struct Folder {
     asked: bool,
     /// Counts how often the rows changed.
     version: u64,
+    /// Why nobody can read it.
+    fault: Option<String>,
 }
 
 static FOLDERS: Mutex<Option<HashMap<PathBuf, Folder>>> = Mutex::new(None);
@@ -60,6 +62,19 @@ pub fn unanswered(folder: &Path) {
     if let Some(known) = folders().get().get_mut(folder) {
         known.asked = false;
     }
+}
+
+/// Why the folder couldn't be read the last time. Says whether that is new.
+pub fn failed(folder: &Path, fault: Option<String>) -> bool {
+    let mut all = folders();
+    let known = all.get().entry(folder.to_owned()).or_default();
+    let is_new = known.fault != fault;
+    known.fault = fault;
+    is_new
+}
+
+pub fn fault(folder: &Path) -> Option<String> {
+    folders().get().get(folder)?.fault.clone()
 }
 
 /// Changes whenever the rows do. The Explorer compares such times.
@@ -150,6 +165,13 @@ pub fn forget(authority: &str) {
     folders()
         .get()
         .retain(|path, _| super::authority(path) != Some(authority));
+}
+
+/// The same for the folders of extensions.
+pub fn forget_provided(key: &str) {
+    folders()
+        .get()
+        .retain(|path, _| super::provided::key(path) != Some(key));
 }
 
 #[cfg(test)]

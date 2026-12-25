@@ -409,7 +409,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let trusted = self.is_trusted();
+        let trusted = self.runs_programs();
         let Some(item) = self.tasks.items.iter_mut().find(|r| r.key == key) else {
             return;
         };
@@ -515,7 +515,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.is_trusted()
+        if !self.runs_programs()
             || !self.check_folder_task(review.folder_token, cx)
             || !self.tasks.review(id, review)
         {

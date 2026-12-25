@@ -570,6 +570,13 @@ pub(super) fn place(keys: gpui::Modifiers, cx: &App) -> Place {
     }
 }
 
+/// Folders of extensions come as their addresses.
+fn folders(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let paths = paths.into_iter();
+    let folder = |path: &PathBuf| crate::remote::provided::folder(path.to_str()?);
+    paths.map(|path| folder(&path).unwrap_or(path)).collect()
+}
+
 impl Workbench {
     /// Keep the list up to date with this window.
     pub(super) fn sync_window(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -970,11 +977,12 @@ impl Workbench {
             ("new", _) => self.windows_command(NEW, w, cx),
             ("pick", _) => self.pick_folders(place, w, cx),
             ("open", paths) => {
-                let project = workspace::Project::open(paths);
+                let project = workspace::Project::open(folders(paths));
                 self.open_with(project, request.files, place, w, cx)
             }
             ("remove", paths) => match paths.first() {
                 Some(path) => {
+                    let path = &self.workspace.schemes.own(path);
                     let mut folders = self.workspace.project.folders.iter();
                     let folder = folders.find(|folder| recent::same_path(&folder.path, path));
                     if let Some(path) = folder.map(|folder| folder.path.clone()) {
@@ -983,9 +991,9 @@ impl Workbench {
                 }
                 None => self.project_command(projects::commands::REMOVE_ROOT, w, cx),
             },
-            ("forget", paths) => self.forget_recent(&paths, cx),
+            ("forget", paths) => self.forget_recent(&folders(paths), cx),
             ("add", paths) if self.workspace.project.window.is_some() => {
-                match workspace::Project::open(paths) {
+                match workspace::Project::open(folders(paths)) {
                     Ok(project) => self.move_to(project, w, cx),
                     Err(error) => self.message("error", format!("{error:#}"), cx),
                 }
@@ -1011,6 +1019,7 @@ impl Workbench {
     ) {
         let there = crate::remote::authority(path).unwrap_or_default();
         let is_here = (self.authority()).is_some_and(|here| here.eq_ignore_ascii_case(there));
+        let is_here = is_here || (self.is_virtual() && self.has_way_to(path));
         if is_here && place != Place::New {
             self.open_file(path, None, w, cx);
             return;

@@ -261,9 +261,9 @@ impl Workbench {
                 div()
                     .flex_shrink_0()
                     .text_color(rgb(colors.dim))
-                    .child(match self.authority() {
-                        Some(_) => "/",
-                        None => std::path::MAIN_SEPARATOR_STR,
+                    .child(match self.is_off_disk() {
+                        true => "/",
+                        false => std::path::MAIN_SEPARATOR_STR,
                     })
                     .into_any_element()
             });

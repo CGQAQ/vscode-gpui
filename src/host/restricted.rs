@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 /// The user can know better than the manifest of an extension.
 pub const SUPPORT: &str = "extensions.supportUntrustedWorkspaces";
 
+/// The same for folders that aren't on a disk.
+pub const VIRTUAL: &str = "extensions.supportVirtualWorkspaces";
+
 /// The user can move an extension to the other side.
 pub const KINDS: &str = "remote.extensionKind";
 
@@ -55,6 +58,12 @@ pub struct Mode {
     pub far: Option<Far>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<Place>,
+    /// Extensions provide these folders.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folders: Option<Vec<Place>>,
+    /// Which extensions the user thinks can work there.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub wishes: Value,
 }
 
 impl Mode {
@@ -82,6 +91,8 @@ impl Mode {
             kinds: Value::Null,
             far: None,
             folder: None,
+            folders: None,
+            wishes: Value::Null,
         }
     }
 }
@@ -99,6 +110,8 @@ pub enum Off {
     Remote,
     /// It runs on this computer, and it is only installed on the other one.
     Local,
+    /// It needs a folder on a disk.
+    Virtual,
 }
 
 /// What Restricted Mode takes away from an extension.
@@ -125,6 +138,7 @@ impl Limits {
             (Off::Remote, _) => "Not installed where the folder is".into(),
             (Off::Local, _) => "Not installed on this computer".into(),
             (Off::Folder, _) => "Comes with a folder that you don't trust".into(),
+            (Off::Virtual, _) => "Doesn't support virtual workspaces".into(),
             _ => "Off in Restricted Mode".into(),
         })
     }
@@ -144,6 +158,9 @@ impl Limits {
             }
             (Some(Off::Local), _) => {
                 "This extension is disabled in this workspace because it is defined to run in the local extension host. Please install the extension locally to enable."
+            }
+            (Some(Off::Virtual), _) => {
+                "This extension has been disabled because it does not support virtual workspaces."
             }
             (Some(Off::Folder), _) => {
                 "This extension comes with the folder, so it runs when you trust the folder."

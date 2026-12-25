@@ -76,7 +76,7 @@ export function createFileService({ ext, activate, request, trusted, moved = () 
     return result;
   };
   const service = {};
-  for (const name of ['$stat', '$readdir', '$readFile', '$ensureActivation', '$registerFileSystemProvider', '$unregisterProvider']) {
+  for (const name of ['$stat', '$readdir', '$readFile', '$ensureActivation', '$registerFileSystemProvider', '$unregisterProvider', '$onFileSystemChange']) {
     service[name] = (...args) => main[name](...args);
   }
   for (const name of ['$writeFile', '$rename', '$copy', '$mkdir', '$delete']) service[name] = followed(name);

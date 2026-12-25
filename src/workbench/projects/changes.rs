@@ -1,7 +1,7 @@
 //! All folder mutations, including extension requests, pass through one
 //! native review. No operation in between validation and publication yields.
 use super::*;
-use crate::installed;
+use crate::{installed, remote};
 use workspace::FolderChange;
 
 #[derive(Default)]
@@ -150,7 +150,7 @@ impl Workbench {
     ) {
         if self.host.is_none()
             || edit.revision != self.folder_changes.host_revision
-            || !self.require_trust(cx)
+            || !((self.is_virtual() && self.is_trusted()) || self.require_trust(cx))
         {
             self.reply(edit.request_id, false, Value::Null);
             return;
@@ -211,6 +211,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let request = origin.as_ref().map(|(id, _)| *id);
+        let plan = match plan {
+            Ok(plan) if remote::is(&plan.project.root()) != self.is_off_disk() => {
+                return self.start_anew(plan, request, w, cx);
+            }
+            plan => plan,
+        };
         let prepared = plan.and_then(|plan| {
             ensure!(
                 !self.folder_changes.pending,
@@ -229,7 +235,9 @@ impl Workbench {
                 return self.message("warn", format!("Workspace unchanged. {e:#}"), cx);
             }
         };
-        let trusted = self.trust.trusted;
+        // Nothing more can run because of folders that nobody has to trust.
+        let asks = !(self.is_virtual() && trust::vouched(&plan.project));
+        let trusted = self.is_trusted();
         let action = if trusted {
             "Trust for This Session and Apply"
         } else {
@@ -274,7 +282,7 @@ impl Workbench {
             if accept
                 && same_host
                 && revision == app.folder_changes.revision
-                && trusted == app.trust.trusted
+                && trusted == app.is_trusted()
             {
                 match app.apply_folder_change(plan, target, w, cx) {
                     Ok(()) => ok = true,
@@ -286,6 +294,9 @@ impl Workbench {
             }
             cx.notify();
         };
+        if !asks {
+            return finish(self, true, w, cx);
+        }
         #[cfg(feature = "smoke")]
         if services::smoke_test() {
             let answer = self.folder_changes.decisions.pop_front().unwrap_or(false);
@@ -304,6 +315,28 @@ impl Workbench {
             let _ = this.update_here(cx, |app, w, cx| finish(app, accept, w, cx));
         })
         .detach();
+    }
+
+    /// Folders on a disk and those of an extension need a different window. It
+    /// starts again in place of this one, with the same editors.
+    fn start_anew(
+        &mut self,
+        plan: FolderChange,
+        request: Option<u64>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = &self.workspace.project;
+        let changed = (self.check_folder_edit(cx))
+            .and_then(|()| plan.validate(current))
+            .and_then(|()| plan.persist(current));
+        if let Some(id) = request {
+            self.reply(id, changed.is_ok(), Value::Null);
+        }
+        match changed {
+            Ok(()) => self.move_to(plan.project, w, cx),
+            Err(error) => self.message("warn", format!("Workspace unchanged. {error:#}"), cx),
+        }
     }
 
     fn apply_folder_change(
@@ -342,6 +375,7 @@ impl Workbench {
                 "folders":self.workspace.project.folders}),
             );
         }
+        self.mount(true, w, cx);
         if matches!(
             self.picker,
             Some(
@@ -367,7 +401,9 @@ impl Workbench {
             self.dismiss(w, cx);
         }
         self.coverage.clear(cx);
-        self.test_action("closeCoverage", None, cx);
+        if self.trust.trusted {
+            self.test_action("closeCoverage", None, cx);
+        }
         self.close_history(w, cx);
         self.quick_files = Default::default();
         self.explorer.selection.single(None);

@@ -1017,7 +1017,8 @@ export async function setup(workspace, roots, report, mode) {
 
   const dataDir = resolve(process.env.CODE_GPUI_DATA_DIR || join(homedir(), '.code-gpui'));
   const layout = workspaceLayout(workspace);
-  const id = mode.folder ? hash(mode.folder.uri) : hasWorkspace(layout) ? hash(layout.configuration?.fsPath ?? (layout.folders.length === 1
+  const provided = !layout.configuration && mode.folders?.map(({ uri }) => uri);
+  const id = mode.folder ? hash(mode.folder.uri) : provided?.length ? hash(provided.length === 1 ? provided[0] : JSON.stringify(provided)) : hasWorkspace(layout) ? hash(layout.configuration?.fsPath ?? (layout.folders.length === 1
     ? workspace : JSON.stringify(layout.folders.map(folder => folder.uri.fsPath)))) : 'empty-window';
   const storage = join(dataDir, 'state', id);
   const global = sharedState(dataDir, process.env.CODE_GPUI_USER_STATE);

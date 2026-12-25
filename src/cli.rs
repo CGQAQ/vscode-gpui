@@ -57,6 +57,16 @@ pub(crate) enum StartupEditor {
     Merge(Box<MergePaths>),
 }
 
+impl StartupEditor {
+    /// The same for a window that has these schemes.
+    pub fn of(self, schemes: &crate::remote::provided::Schemes) -> Self {
+        match self {
+            Self::File(path, position) => Self::File(schemes.own(&path), position),
+            other => other,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MergePaths {
     pub current: PathBuf,

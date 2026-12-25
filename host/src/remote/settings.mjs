@@ -1,6 +1,7 @@
 // The settings on another computer: those of the machine, which its server
 // keeps, and those of the folder, once the user trusts it.
 import { VSBuffer } from 'vs/base/common/buffer.js';
+import { DisposableStore } from 'vs/base/common/lifecycle.js';
 import { URI } from 'vs/base/common/uri.js';
 import { FileOperationResult } from 'vs/platform/files/common/files.js';
 
@@ -13,9 +14,10 @@ export const isElsewhere = scope => scope !== 'application';
 
 /** `machine` and `folder` are addresses, and `files` is the service for all files. */
 export function farSettings({ files, machine, folder }) {
-  const places = new Map([['userRemote', new Map([[undefined, machine]])]]);
+  const places = new Map(machine ? [['userRemote', new Map([[undefined, machine]])]] : []);
   if (folder) places.set('workspace', new Map([[undefined, 'settings'], ...names.map(name => [name, name])]
     .map(([kind, name]) => [kind, URI.joinPath(folder, '.vscode', name + '.json')])));
+  const following = new DisposableStore();
   return {
     has: scope => places.has(scope),
     scopes: () => [...places.keys()],
@@ -35,10 +37,11 @@ export function farSettings({ files, machine, folder }) {
     write: (uri, text) => files.writeFile(uri, VSBuffer.fromString(text)),
     /** `changed` gets the scope of a file that somebody writes. */
     follow(changed) {
-      for (const uris of places.values()) files.watch(URI.joinPath(uris.get(undefined), '..'), { recursive: false, excludes: [] });
-      files.onDidFilesChange(event => {
+      for (const uris of places.values()) following.add(files.watch(URI.joinPath(uris.get(undefined), '..'), { recursive: false, excludes: [] }));
+      following.add(files.onDidFilesChange(event => {
         for (const [scope, uris] of places) if ([...uris.values()].some(uri => event.contains(uri))) changed(scope);
-      });
+      }));
     },
+    stop: () => following.dispose(),
   };
 }

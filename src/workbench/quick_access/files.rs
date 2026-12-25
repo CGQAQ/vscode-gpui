@@ -241,6 +241,14 @@ impl Workbench {
         let start = list.rows.len();
         self.list_recent(&query, &mut list);
         list.group(start, "recently opened");
+        if self.is_virtual() {
+            self.quick.files.cancel();
+            if !query.is_empty() {
+                let text = "Files of a virtual folder can't be found by name yet. The Explorer shows them.";
+                list.add(Row::Note, text, "");
+            }
+            return self.show_rows(list, cx);
+        }
         if let Some(problem) = self.quick.files.problem.clone() {
             self.quick.files.cancel();
             list.add(Row::Note, problem, "");

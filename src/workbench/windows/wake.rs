@@ -285,6 +285,7 @@ impl Workbench {
         }
         recent::Quiet::set(forget, cx);
         for (path, position) in files {
+            let path = self.workspace.schemes.own(&path);
             self.open_named(&path, position, w, cx);
         }
         recent::Quiet::set(false, cx);

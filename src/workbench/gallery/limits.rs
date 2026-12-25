@@ -7,11 +7,9 @@ use super::{
 };
 use crate::{
     document::Stamp,
-    host::restricted::SUPPORT,
+    host::restricted::{SUPPORT, VIRTUAL},
     installed::support::{Level, Support},
 };
-
-const OVERRIDES: &str = "extensions.supportVirtualWorkspaces";
 
 /// The files that were read, and when they were changed.
 type Read = Vec<(PathBuf, Option<Stamp>)>;
@@ -85,7 +83,7 @@ impl Workbench {
         // One that is off for another reason has no limits.
         let on = matches!(filter, Filter::Virtual | Filter::VirtualPartly)
             || !self.explicitly_disabled(id);
-        let overrides = self.settings.get(OVERRIDES, "");
+        let overrides = self.settings.get(VIRTUAL, "");
         let limits = &self.gallery.limits;
         let wishes = &self.settings.user[SUPPORT];
         on && limits.passes(&id.to_ascii_lowercase(), filter, wishes, overrides)

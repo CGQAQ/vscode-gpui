@@ -10,6 +10,7 @@ const LOOKED_AT: &[(&str, usize)] = &[
     ("src/workbench/distant.rs", 0),
     ("src/workbench/distant/begin.rs", 0),
     ("src/workbench/distant/changes.rs", 0),
+    ("src/workbench/distant/mounts.rs", 0),
     ("src/workbench/distant/ports.rs", 0),
     ("src/workbench/distant/search.rs", 0),
     ("src/workbench/distant/settings.rs", 0),
@@ -37,6 +38,7 @@ const LOOKED_AT: &[(&str, usize)] = &[
     ("src/workbench/saving/there.rs", 0),
     ("src/workbench/unopened.rs", 3),
     ("src/remote/known.rs", 0),
+    ("src/remote/provided.rs", 0),
     // The program that keeps the connection.
     ("src/remote/link.rs", 1),
 ];

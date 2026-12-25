@@ -18,17 +18,7 @@ fn workspace_text(project: &Project, destination: &Path) -> Result<String> {
     )?;
     let mut folders = Vec::new();
     for folder in &project.folders {
-        let path = folder.path.strip_prefix(&parent).unwrap_or(&folder.path);
-        let path = if path.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            path
-        };
-        let mut entry = json!({"path":path.to_str().context("Workspace paths must be Unicode")?});
-        if folder.name != name(&folder.path) {
-            entry["name"] = json!(folder.name);
-        }
-        folders.push(entry);
+        folders.push(workspace::folder_entry(folder, &parent)?);
     }
     if let Some(file) = &project.file {
         // Keep settings, tasks, launch configurations and other contributions.

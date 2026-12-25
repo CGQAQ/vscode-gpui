@@ -1,7 +1,8 @@
 // What the app asks about files of another computer. The answers are as small
-// as they can be, because each may cross half of the world.
-import { posix } from 'node:path';
+// as they can be, because each may cross half of the world. Extensions that
+// provide files get the same questions.
 import { VSBuffer } from 'vs/base/common/buffer.js';
+import { dirname, isEqual } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { FileType, toFileSystemProviderErrorCode } from 'vs/platform/files/common/files.js';
 
@@ -15,28 +16,35 @@ const same = (a, b) => a.mtime === b.mtime && a.size === b.size;
 export const code = error => toFileSystemProviderErrorCode(error);
 
 /** `tell` hears what changes, and why nobody can watch. */
-export function createFiles(files, authority, tell = () => {}) {
-  files.onDidChangeFile(changes => tell({ type: 'changed', changes: changes.map(({ type, resource }) => [type, resource.path]) }));
-  files.onDidWatchError(text => tell({ type: 'unwatched', text }));
+export const createFiles = (files, authority, tell) => createAnswers(files, {
+  at: path => URI.from({ scheme: 'vscode-remote', authority, path }), nameOf: uri => uri.path,
+}, tell);
+
+/**
+ * `at` turns a name that the app knows into a URI, and `nameOf` does the
+ * opposite. Not every extension has times that are `steady`.
+ */
+export function createAnswers(files, { at, nameOf, steady = true }, tell = () => {}) {
+  files.onDidChangeFile(changes => tell({ type: 'changed', changes: changes.map(({ type, resource }) => [type, nameOf(resource)]) }));
+  files.onDidWatchError?.(text => tell({ type: 'unwatched', text }));
   const watched = new Map();
-  const at = path => URI.from({ scheme: 'vscode-remote', authority, path });
   const missing = error => code(error) === 'EntryNotFound';
   const stat = path => files.stat(at(path));
 
   /** Make a folder with those around it. */
-  async function folders(path) {
+  async function folders(uri) {
     const wanted = [];
-    for (let folder = path; ; folder = posix.dirname(folder)) {
+    for (let folder = uri; ; folder = dirname(folder)) {
       try {
-        const { type } = await stat(folder);
+        const { type } = await files.stat(folder);
         if (type & FileType.Directory) break;
-        throw new Error(`${folder} is not a folder`);
+        throw new Error(`${folder.path} is not a folder`);
       } catch (error) {
-        if (!missing(error) || folder === posix.dirname(folder)) throw error;
+        if (!missing(error) || isEqual(folder, dirname(folder))) throw error;
         wanted.unshift(folder);
       }
     }
-    for (const folder of wanted) await files.mkdir(at(folder)).catch(error => {
+    for (const folder of wanted) await files.mkdir(folder).catch(error => {
       // Somebody else was faster.
       if (code(error) !== 'EntryExists') throw error;
     });
@@ -61,6 +69,7 @@ export function createFiles(files, authority, tell = () => {}) {
       for (let i = 0; i < TRIES; i++) {
         if (!(before.type & FileType.File) || before.size > limit) return { value: value(before) };
         const content = await files.readFile(at(path), {});
+        if (!steady) return { value: { ...value(before), size: content.byteLength }, content };
         const after = await stat(path);
         // A file such as those in /proc has no size and yet a text.
         if (same(before, after)) return { value: { ...value(after), size: content.byteLength }, content };
@@ -69,19 +78,19 @@ export function createFiles(files, authority, tell = () => {}) {
       throw new Error('File changed while reading');
     },
     async write({ path, content, fresh, unlock }) {
-      await folders(posix.dirname(path));
+      await folders(dirname(at(path)));
       const bytes = VSBuffer.wrap(content ?? Buffer.alloc(0)).buffer;
       await files.writeFile(at(path), bytes, { create: true, overwrite: !fresh, unlock: !!unlock, atomic: false });
       return { value: value(await stat(path)) };
     },
     async mkdir({ path, fresh }) {
-      if (!fresh) return await folders(path), {};
-      await folders(posix.dirname(path));
+      if (!fresh) return await folders(at(path)), {};
+      await folders(dirname(at(path)));
       await files.mkdir(at(path));
       return {};
     },
     async rename({ path, to }) {
-      await folders(posix.dirname(to));
+      await folders(dirname(at(to)));
       await files.rename(at(path), at(to), { overwrite: false });
       return {};
     },

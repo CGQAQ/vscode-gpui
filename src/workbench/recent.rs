@@ -1,7 +1,7 @@
 //! File > Open Recent is profile-wide. A project is reopened through the
 //! regular launch path so a saved workspace is parsed and checked for trust again.
 use super::*;
-use crate::remote;
+use crate::remote::{self, provided};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -11,7 +11,7 @@ const MAX_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub(crate) enum Entry {
-    Folder(#[serde(with = "remote::written")] PathBuf),
+    Folder(#[serde(with = "remote::written::folder")] PathBuf),
     Workspace(#[serde(with = "remote::written")] PathBuf),
     Folders(#[serde(with = "remote::written::list")] Vec<PathBuf>),
     File(#[serde(with = "remote::written")] PathBuf),
@@ -20,12 +20,13 @@ pub(crate) enum Entry {
 impl Entry {
     /// Nothing for a window without a folder.
     pub fn project(project: &workspace::Project) -> Option<Self> {
+        let plain = |folder: &workspace::Folder| provided::plain(&folder.path);
         Some(if let Some(path) = &project.file {
             Self::Workspace(path.clone())
         } else if project.multi() {
-            Self::Folders(project.folders.iter().map(|f| f.path.clone()).collect())
+            Self::Folders(project.folders.iter().map(plain).collect())
         } else {
-            Self::Folder(project.folders.first()?.path.clone())
+            Self::Folder(plain(project.folders.first()?))
         })
     }
 
@@ -83,6 +84,8 @@ impl Entry {
     pub fn parent(&self) -> String {
         match self {
             Self::Folders(paths) => format!("{} folders", paths.len()),
+            // The names of these are often the same, or say nothing.
+            Self::Folder(path) if provided::scheme(path).is_some() => workspace::full_label(path),
             Self::File(path) | Self::Folder(path) | Self::Workspace(path) if remote::is(path) => {
                 remote::label(path.parent().unwrap_or(path))
             }
@@ -255,6 +258,12 @@ impl Workbench {
         if cx.try_global::<Quiet>().is_some_and(|quiet| quiet.now) {
             return;
         }
+        // Nothing says which extension could show the file in another window.
+        if let Entry::File(path) = &entry
+            && provided::scheme(path).is_some()
+        {
+            return;
+        }
         // The message of a commit is not something to come back to.
         if let Entry::File(path) = &entry
             && path.components().any(|part| part.as_os_str() == ".git")
@@ -408,6 +417,9 @@ mod tests {
             ("a b [test+recent]", "/work")
         );
         assert_eq!(entry.detail(), "Folder · /work/a b");
+        let folder = Entry::Folder(provided::folder("memfs:/").unwrap());
+        let shown = [folder.label(), folder.parent(), folder.detail()];
+        assert_eq!(shown, ["/", "memfs:/", "Folder · memfs:/"]);
         assert_eq!(drop_paths(temp.path(), &[there])?, []);
         Ok(())
     }

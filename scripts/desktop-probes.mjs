@@ -121,6 +121,8 @@ export const probes = [
     'Verified windows for another computer from the command line and the recent list, their extension, name and trust, a restart, and the way back to this computer.'],
   ['layout', 'REMOTE_CHANGES', 'windows/probe/computer_files.rs',
     'Verified changes to files of another computer, the settings of its folder, a picture, unsaved text after a restart, and a folder that is gone.'],
+  ['layout', 'VIRTUAL_FOLDERS', 'windows/probe/virtual_folders.rs',
+    'Verified folders of an extension: from the command line and the extension, files that open, change, get new names and go, settings, two folders and two windows, a restart, and folders that nobody can change or read.'],
   ['layout', 'APP_LINKS', 'windows/probe/links.rs',
     'Verified links of other programs to an extension after a question, back to the window that made them, to a missing extension, and to a line of a file.'],
   ['layout', 'SCENARIOS', 'windows/probe/scenarios.rs',

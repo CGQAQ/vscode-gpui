@@ -1,17 +1,20 @@
 import { isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { basenameOrAuthority } from 'vs/base/common/resources.js';
+import { provides } from './remote/authorities.mjs';
 import { hasWorkspace, sharedWorkspace, workspaceFolders } from './workspace.mjs';
 
 function addition({ uri, name }) {
   const value = URI.revive(uri);
-  if (value?.scheme !== 'file' || value.authority || value.query || value.fragment ||
-      !isAbsolute(value.fsPath) || /^[/\\]{2}/.test(value.fsPath) ||
-      value.path.split('/').includes('..') || /[\x00-\x1f\x7f]/.test(value.fsPath) ||
+  const isLocal = value?.scheme === 'file';
+  // Another extension can provide a folder with any other scheme.
+  if (!(isLocal ? !value.authority && !value.query && !value.fragment && isAbsolute(value.fsPath) && !/^[/\\]{2}/.test(value.fsPath)
+    : /^[a-z][\w+.-]+$/i.test(value?.scheme) && !['untitled', 'vscode-remote'].includes(value.scheme) && value.path.startsWith('/')) ||
+      value.path.split('/').includes('..') || /[\x00-\x1f\x7f]/.test(value.path) ||
       (name !== undefined && (typeof name !== 'string' || !name.trim() || /[\x00-\x1f\x7f]/.test(name)))) {
-    throw new Error('Expected a local workspace folder');
+    throw new Error('Expected a workspace folder of this computer or of an extension');
   }
-  return { path: value.fsPath, name };
+  return { path: isLocal ? value.fsPath : value.with({ fragment: null }).toString(), name };
 }
 
 // Only a native snapshot commits a change. Native approval, persistence and
@@ -56,11 +59,12 @@ export function createWorkspaceFolders({ workspace, ready, request, send, ext, t
     },
     async accept(event) {
       if (!Number.isSafeInteger(event.revision) || event.revision <= revision) return;
+      provides(event.folders.map(({ path }) => path).filter(path => !isAbsolute(path)));
       const folders = workspaceFolders(event.folders);
       if (!folders.length && !workspace.configuration) throw new Error('Invalid workspace layout');
       changing = true;
       try {
-        const trustChanged = await trust.rebind(folders);
+        const trustChanged = await trust.rebind(folders.filter(({ uri }) => uri.scheme === 'file'));
         // The workspace ID, configuration URI and array identity are shared
         // with storage, settings, editor services, trees and watchers.
         workspace.folders.splice(0, workspace.folders.length, ...folders);
