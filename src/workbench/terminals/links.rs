@@ -3,7 +3,10 @@ use super::{
     commands::{Kind, Menu, Row},
     *,
 };
-use crate::terminal::{Listed, Place, Target};
+use crate::{
+    remote,
+    terminal::{Listed, Place, Target},
+};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -270,10 +273,19 @@ impl Workbench {
                 _ => self.open_page(&link, sites::From::Elsewhere, false, w, cx),
             };
         }
-        match Target::of_address(&link) {
-            Some(target) => self.open_link_target(id, target, w, cx),
-            None => self.message("warn", format!("There is no file for {link}"), cx),
-        }
+        let Some(pane) = self.terminals.panes.get(&id) else {
+            return;
+        };
+        let (root, address) = (pane.folder.clone(), link.clone());
+        let look = cx.background_spawn(async move { Target::of_address(&address, &root) });
+        cx.spawn_in(w, async move |this, cx| {
+            let target = look.await;
+            let _ = this.update_here(cx, |app, w, cx| match target {
+                Some(target) => app.open_link_target(id, target, w, cx),
+                None => app.message("warn", format!("There is no file for {link}"), cx),
+            });
+        })
+        .detach();
     }
 
     /// Open the file that a word names, or look for it.
@@ -307,7 +319,8 @@ impl Workbench {
                 return None;
             }
             let here = folder.and_then(|folder| Target::of_path(&path, &folder));
-            if here.is_some() {
+            // Nobody can look for names on another computer yet.
+            if here.is_some() || project.authority().is_some() {
                 return here;
             }
             let files = workspace::list_files(&project, &excludes);
@@ -371,7 +384,7 @@ impl Workbench {
                 let inner = path.strip_prefix(&folder.path).unwrap_or(path);
                 inner.to_string_lossy().into_owned()
             }
-            None => path.to_string_lossy().into_owned(),
+            None => remote::label(path),
         };
         let (rows, links) = rows(links, short);
         if rows.is_empty() {

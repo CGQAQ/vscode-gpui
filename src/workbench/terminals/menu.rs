@@ -25,6 +25,8 @@ impl Workbench {
                     app.title(w);
                 }
             }
+            Wish::Started if matches!(id, Id::Shell(_)) => app.introduce_shell(id, cx),
+            Wish::Started => {}
             Wish::Ended(end) => app.terminal_ended(id, end, w, cx),
             Wish::Suggest(ask) => app.suggest_wish(*ask, w, cx),
             Wish::Command(at, more) => app.sign_menu(id, *more, cx).show(*at, w, cx),

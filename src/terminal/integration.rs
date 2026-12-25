@@ -125,7 +125,7 @@ fn name(command: &mut CommandBuilder) -> Option<()> {
 
 /// What only the script of a shell knows, so that a program in the terminal
 /// can't write reports in its name.
-pub(super) fn secret() -> Option<String> {
+pub fn secret() -> Option<String> {
     let bytes = ring::rand::generate::<[u8; 16]>(&ring::rand::SystemRandom::new()).ok()?;
     let bytes = bytes.expose().into_iter();
     Some(bytes.map(|byte| format!("{byte:02x}")).collect())

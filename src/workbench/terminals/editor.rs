@@ -313,7 +313,7 @@ impl Workbench {
 
     pub(in crate::workbench) fn terminal_running(&self, page: &Page, cx: &App) -> bool {
         self.editor_terminal(page)
-            .is_some_and(|term| !page.private() || term.read(cx).pid().is_some())
+            .is_some_and(|term| !page.private() || term.read(cx).runs())
     }
 
     pub(super) fn editor_terminal_command(

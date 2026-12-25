@@ -1,7 +1,7 @@
 //! Resolve direct process invocations from the user layer. Workspace settings,
 //! command variables and relative paths never participate in shell selection.
 use super::*;
-use crate::shell_env;
+use crate::{remote::shells, shell_env};
 use sha2::{Digest, Sha256};
 use std::{env, fs};
 
@@ -38,13 +38,15 @@ struct Shell {
     path: Option<Executable>,
     args: Vec<String>,
     env: BTreeMap<String, Option<String>>,
+    /// A shell of another computer has all of this there.
+    there: Option<shells::Program>,
     face: Face,
 }
 
 impl Shell {
     fn pick(&self, name: Option<String>) -> Selection {
-        let bytes =
-            serde_json::to_vec(&(&self.path, &self.args, &self.env)).expect("UTF-8 profile");
+        let bytes = serde_json::to_vec(&(&self.path, &self.args, &self.env, &self.there))
+            .expect("UTF-8 profile");
         Selection {
             name,
             digest: Sha256::digest(bytes).into(),
@@ -284,6 +286,7 @@ fn shell(
         path: Some(path),
         args,
         env,
+        there: None,
         face: face(name, value),
     })
 }
@@ -298,6 +301,58 @@ pub(super) struct Catalog {
 }
 
 impl Catalog {
+    /// The shells of the computer that has the folder of the window. Without
+    /// trust it is only the usual one, unless `own` says otherwise.
+    pub(super) fn of(app: &Workbench, own: bool) -> Result<Self> {
+        if app.authority().is_some() {
+            return Ok(Self::there(app.shells_there()?, own));
+        }
+        match own {
+            true => Self::load(app),
+            false => Ok(Self::restricted()),
+        }
+    }
+
+    fn there(shells: &shells::Shells, own: bool) -> Self {
+        let shell = |program, face| Shell {
+            path: None,
+            args: vec![],
+            env: BTreeMap::new(),
+            there: Some(program),
+            face,
+        };
+        let usual = shells.shell.rsplit(['/', '\\']).next().unwrap_or_default();
+        let usual = usual.strip_suffix(".exe").unwrap_or(usual);
+        let system = shells::Program {
+            path: Some(shells.shell.clone()),
+            ..Default::default()
+        };
+        let mut catalog = Self {
+            default: None,
+            system: shell(system, Face::new(None, symbols::of_shell(usual))),
+            profiles: BTreeMap::new(),
+            bare: false,
+            skipped: 0,
+        };
+        for profile in shells.profiles.iter().filter(|_| own) {
+            let Some(name) = &profile.program.name else {
+                continue;
+            };
+            if profile.usual {
+                catalog.default = Some(name.clone());
+            }
+            let face = Face {
+                name: profile.overrides.then(|| name.clone()),
+                icon: profile.icon.clone(),
+                color: profile.color.clone(),
+                ..Default::default()
+            };
+            let shell = shell(profile.program.clone(), face);
+            catalog.profiles.insert(name.clone(), shell);
+        }
+        catalog
+    }
+
     pub(super) fn load(app: &Workbench) -> Result<Self> {
         let files = app.user_files()?;
         let linked = |path: &Path| path.is_symlink() || path.parent().is_some_and(Path::is_symlink);
@@ -332,6 +387,7 @@ impl Catalog {
                 face: Face::new(None, Some(wsl::icon(&system))),
                 args: vec!["-d".into(), system],
                 env: self.system.env.clone(),
+                there: None,
             };
             self.profiles.insert(name, shell);
         }
@@ -348,6 +404,7 @@ impl Catalog {
                 path: None,
                 args: vec![],
                 env: BTreeMap::new(),
+                there: None,
                 face: Face::new(None, icon),
             },
             profiles: BTreeMap::new(),
@@ -385,6 +442,7 @@ impl Catalog {
                         path: Some(path),
                         args: is_login.then(|| "-l".into()).into_iter().collect(),
                         env: catalog.system.env.clone(),
+                        there: None,
                         face: Face::new(None, symbols::of_profile(name)),
                     },
                 );
@@ -483,7 +541,19 @@ impl Catalog {
 
     pub(super) fn command(&self, selection: &Selection) -> Result<CommandBuilder> {
         self.validate(selection)?;
-        Ok(self.find(selection.name.as_deref())?.command(self.bare))
+        let shell = self.find(selection.name.as_deref())?;
+        ensure!(
+            shell.there.is_none(),
+            "This shell belongs to another computer."
+        );
+        Ok(shell.command(self.bare))
+    }
+
+    /// What the other computer has to start.
+    pub(super) fn program(&self, selection: &Selection) -> Result<shells::Program> {
+        self.validate(selection)?;
+        let shell = self.find(selection.name.as_deref())?;
+        (shell.there.clone()).context("This shell belongs to this computer.")
     }
 }
 

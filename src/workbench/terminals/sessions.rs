@@ -145,7 +145,8 @@ impl Workbench {
     /// Whether the shells just go on in the next workbench of this window.
     pub(super) fn shells_go_on(&self, next: &Next) -> bool {
         let stays = self.terminals.sessions.stays || matches!(next, Next::Reload { .. });
-        stays && self.persists_shells()
+        // The next workbench has a connection of its own.
+        stays && self.persists_shells() && self.authority().is_none()
     }
 
     /// Get ready to go. The last window takes the whole process with it.
@@ -167,6 +168,7 @@ impl Workbench {
             let (Id::Shell(id), term) = (*id, pane.terminal.read(cx)) else {
                 return None;
             };
+            // One on another computer has none here. It ends with the window.
             term.pid()?;
             let first = || term.first_folder().map(Path::to_owned);
             Some(Old {
@@ -251,7 +253,12 @@ impl Workbench {
     ) {
         let saved = store.map(|store| store.take_beside::<Saved>(FILE));
         let id = w.window_handle().window_id();
-        if let Some(moved) = cx.default_global::<Moving>().0.remove(&id) {
+        let moved = cx.default_global::<Moving>().0.remove(&id);
+        // Those are shells of this computer.
+        if self.authority().is_some() {
+            return;
+        }
+        if let Some(moved) = moved {
             if let Some(desk) = moved.desk
                 && self.trust.trusted
             {

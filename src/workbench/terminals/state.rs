@@ -104,7 +104,7 @@ impl Pane {
         let state = self.task.map(|(state, waits)| state.words(waits));
         let parts = [
             Some(name),
-            (term.pid()).map(|pid| say(format!("Process ID (PID): {pid}"))),
+            (term.number()).map(|pid| say(format!("Process ID (PID): {pid}"))),
             (term.command_line()).map(|line| say(format!("Command line: {line}"))),
             self.added.stale.clone(),
             self.bell.as_ref().map(|_| say("Bell".into())),

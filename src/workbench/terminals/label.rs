@@ -2,6 +2,7 @@
 //! settings with variables make the names, unless someone chose one.
 use super::*;
 use crate::{
+    remote,
     terminal::About,
     theme,
     workbench::{frame::fill, view},
@@ -140,10 +141,10 @@ fn same(one: &Path, other: &Path) -> bool {
 /// Other systems write the home folder as `~`.
 fn near(folder: &Path, home: Option<&Path>) -> String {
     let rest = home.and_then(|home| folder.strip_prefix(home).ok());
-    match rest.filter(|_| !cfg!(windows)) {
+    match rest.filter(|_| !remote::on_windows(folder)) {
         Some(rest) if rest.as_os_str().is_empty() => "~".into(),
         Some(rest) => format!("~/{}", rest.display()),
-        None => folder.display().to_string(),
+        None => remote::label(folder),
     }
 }
 
@@ -166,7 +167,10 @@ impl Workbench {
             separator: text("tabs.separator", SEPARATOR),
         };
         let project = &self.workspace.project;
-        let home = std::env::home_dir();
+        let home = match self.authority() {
+            Some(_) => self.distant.home.clone(),
+            None => std::env::home_dir(),
+        };
         let label = |id: &Id, pane: &Pane| {
             let about = pane.terminal.read(cx).about();
             let folder = project.folder(&pane.folder);

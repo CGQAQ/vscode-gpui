@@ -5,7 +5,7 @@ impl Terminal {
     /// The path, written so that the shell takes it as one word. Nothing runs.
     pub fn type_path(&mut self, path: &Path, cx: &mut Context<Self>) {
         let text = match self.session.master {
-            Some(_) => self.shell.quote(path),
+            Some(_) => self.quote(path),
             // The program of an extension is no shell, so it gets the path as
             // it is.
             None => one_line(&path.to_string_lossy()),

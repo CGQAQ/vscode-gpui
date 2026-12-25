@@ -5,6 +5,7 @@
 mod guard;
 pub mod known;
 pub mod link;
+pub mod shells;
 
 use anyhow::{Result, bail};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
@@ -100,6 +101,14 @@ pub fn path(authority: &str, path: &str) -> Option<PathBuf> {
         }
     }
     Some(text.into())
+}
+
+/// Whether Windows has the path. Others have no drives.
+pub fn on_windows(path: &Path) -> bool {
+    match there(path) {
+        Some(path) => path.as_bytes().get(2) == Some(&b':'),
+        None => cfg!(windows),
+    }
 }
 
 /// The address that VS Code writes for a path. Only this leaves the app, in

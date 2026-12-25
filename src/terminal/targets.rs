@@ -1,6 +1,9 @@
 //! Which of the texts that look like links lead somewhere. Paths have to
 //! exist, seen from the folder where their command ran.
-use super::paths::{self, Place, split_place};
+use super::{
+    far,
+    paths::{self, Place, split_place},
+};
 use regex::Regex;
 use std::{
     ops::Range,
@@ -45,6 +48,8 @@ pub(super) struct Ask {
     pub files: bool,
     pub separators: String,
     pub windows: bool,
+    /// The paths belong to another computer.
+    pub there: Option<far::Place>,
 }
 
 pub(super) type Hit = (Range<usize>, Target);
@@ -261,6 +266,39 @@ impl Ask {
             || self.windows && drive(path).is_some()
     }
 
+    /// The links of the text, with a look at the disk of the right computer.
+    pub fn find(&self) -> Vec<Hit> {
+        let Some(place) = &self.there else {
+            return self.links(on_disk);
+        };
+        let links = self.links(|path| place.look(path)).into_iter();
+        let links = links.filter_map(|(part, target)| Some((part, target.there(place)?)));
+        links.collect()
+    }
+
+    fn resolve_anywhere(&self, text: &str) -> Option<Target> {
+        match &self.there {
+            None => self.resolve(text, &on_disk),
+            Some(place) => {
+                let target = self.resolve(text, &|path: &Path| place.look(path))?;
+                target.there(place)
+            }
+        }
+    }
+
+    /// The path in an address of a file.
+    fn in_address(&self, inside: &str) -> Option<PathBuf> {
+        if self.there.is_some() {
+            let path = percent_encoding::percent_decode_str(inside);
+            let path = path.decode_utf8().ok()?;
+            let bare = path.trim_start_matches('/');
+            let path = if drive(bare).is_some() { bare } else { &path };
+            return Some(path.into());
+        }
+        let address = url::Url::parse(&format!("file://{inside}")).ok()?;
+        address.to_file_path().ok()
+    }
+
     /// The file or folder that a text names, with or without a place.
     pub fn resolve(&self, text: &str, look: &impl Fn(&Path) -> Option<bool>) -> Option<Target> {
         let (path, _) = split_place(text);
@@ -271,8 +309,7 @@ impl Ask {
             if inside.ends_with(':') {
                 inside.push('/');
             }
-            let address = url::Url::parse(&format!("file://{inside}")).ok()?;
-            let path = address.to_file_path().ok();
+            let path = self.in_address(&inside);
             // Without a drive, it is the one where the shell started.
             let path = path.or_else(|| {
                 let path = percent_encoding::percent_decode_str(&inside);
@@ -370,12 +407,24 @@ impl Target {
         }
     }
 
-    /// What an address of a file leads to, if that exists.
-    pub fn of_address(address: &str) -> Option<Self> {
+    /// The same on another computer.
+    fn there(self, place: &far::Place) -> Option<Self> {
+        Some(match self {
+            Self::File(path, at) => Self::File(place.path(&path)?, at),
+            Self::Folder(path) => Self::Folder(place.path(&path)?),
+            other => other,
+        })
+    }
+
+    /// What an address of a file leads to, if that exists. `root` is on the
+    /// computer of the terminal.
+    pub fn of_address(address: &str, root: &Path) -> Option<Self> {
         static LINE: LazyLock<Regex> =
             LazyLock::new(|| Regex::new("#L([0-9]+)(?:,([0-9]+))?(?:-.*)?$").unwrap());
+        let there = far::Place::of(root);
         let ask = Ask {
-            windows: cfg!(windows),
+            windows: there.as_ref().map_or(cfg!(windows), |place| place.windows),
+            there,
             ..Default::default()
         };
         if let Some(found) = LINE.captures(address) {
@@ -385,23 +434,25 @@ impl Target {
                 ..Default::default()
             };
             let file = &address[..found.get(0)?.start()];
-            return Some(ask.resolve(file, &on_disk)?.at(Some(place)));
+            return Some(ask.resolve_anywhere(file)?.at(Some(place)));
         }
         let place = split_place(address).1;
-        Some(ask.resolve(address, &on_disk)?.at(place))
+        Some(ask.resolve_anywhere(address)?.at(place))
     }
 
     /// What a path leads to, seen from a folder. That can be a name from the
     /// output, so other computers are left alone too.
     pub fn of_path(path: &str, folder: &Path) -> Option<Self> {
+        let there = far::Place::of(folder);
         let ask = Ask {
-            folder: Some(folder.to_string_lossy().into_owned()),
-            home: std::env::home_dir(),
-            windows: cfg!(windows),
+            folder: Some(crate::remote::label(folder)),
+            home: std::env::home_dir().filter(|_| there.is_none()),
+            windows: there.as_ref().map_or(cfg!(windows), |place| place.windows),
+            there,
             ..Default::default()
         };
         let mut paths = ask.candidates(path).into_iter();
-        paths.find_map(|path| ask.resolve(&path, &on_disk))
+        paths.find_map(|path| ask.resolve_anywhere(&path))
     }
 
     /// Whether to show it before someone asks for links. Any word is one.
@@ -549,6 +600,7 @@ mod tests {
         let path = dir.path().join("a b.txt");
         std::fs::write(&path, "").unwrap();
         let address = String::from(url::Url::from_file_path(&path).unwrap());
+        let here = dir.path();
         let line = |line, column| {
             let place = Place {
                 line,
@@ -558,14 +610,20 @@ mod tests {
             Some(Target::File(path.clone(), Some(place)))
         };
         let plain = Some(Target::File(path.clone(), None));
-        assert_eq!(Target::of_address(&address), plain);
-        assert_eq!(Target::of_address(&format!("{address}#L3")), line(3, None));
+        assert_eq!(Target::of_address(&address, here), plain);
         assert_eq!(
-            Target::of_address(&format!("{address}#L3,4-L5,1")),
+            Target::of_address(&format!("{address}#L3"), here),
+            line(3, None)
+        );
+        assert_eq!(
+            Target::of_address(&format!("{address}#L3,4-L5,1"), here),
             line(3, Some(4))
         );
-        assert_eq!(Target::of_address(&format!("{address}:7")), line(7, None));
-        assert_eq!(Target::of_address(&format!("{address}x")), None);
+        assert_eq!(
+            Target::of_address(&format!("{address}:7"), here),
+            line(7, None)
+        );
+        assert_eq!(Target::of_address(&format!("{address}x"), here), None);
         assert_eq!(Target::of_path("a b.txt", dir.path()), plain);
         assert_eq!(Target::of_path("a b.txt", Path::new("/none")), None);
     }

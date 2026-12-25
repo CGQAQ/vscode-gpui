@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.700.0
+
+**Terminals work in a folder of another computer.** They run the shells of that computer, in the folder there, and never one of your own computer.
+
+- The list of profiles shows the shells that the other computer has. Your settings for its system count, such as `terminal.integrated.profiles.linux`.
+- Names of files in the output of such a terminal open the files over there.
+- If the connection is lost, programs in the terminals go on, and what they print meanwhile appears later. That is also so with a new connection after **Retry**.
+- If the server was started again, a terminal keeps its text and says that its program ended. Enter or **Relaunch Terminal** starts a new shell.
+
+So far this was only tried with a server on the same computer, whose programs have no real console.
+
 ## 0.699.0
 
 **What a test says is behind the lines in every comparison.** This includes each file in a list of changed files, also those that nobody types in. A click on an error in such a file opens the file with the message below its line.

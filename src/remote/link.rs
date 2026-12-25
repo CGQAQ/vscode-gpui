@@ -1,7 +1,10 @@
 //! The connection to another computer. A process of its own holds it, which
 //! contains the client of VS Code. Both sides write lines of JSON. The bytes
 //! of a file follow the line that says how many there are.
-use super::known::{self, Row};
+use super::{
+    known::{self, Row},
+    shells::{self, Told},
+};
 use crate::host;
 use anyhow::{Context as _, Result, anyhow};
 use async_channel::{Receiver, Sender};
@@ -137,11 +140,19 @@ enum Line {
     Log {
         text: String,
     },
+    Terminal {
+        terminal: u64,
+        bytes: Option<usize>,
+        #[serde(flatten)]
+        told: Told,
+    },
 }
 
 enum Asked {
     Answer(Sender<io::Result<Answer>>),
     Listing(PathBuf),
+    /// A program in the terminal with this number.
+    Terminal(u64),
 }
 
 /// Nothing is left of it when nobody answers any more.
@@ -256,8 +267,10 @@ impl Link {
             // Nobody answers any more.
             let left = waiting.lock().unwrap().take();
             for asked in left.unwrap_or_default().into_values() {
-                if let Asked::Listing(folder) = asked {
-                    known::unanswered(&folder);
+                match asked {
+                    Asked::Listing(folder) => known::unanswered(&folder),
+                    Asked::Terminal(number) => shells::answered(number, Err(None)),
+                    Asked::Answer(_) => {}
                 }
             }
             if !failed.swap(true, Ordering::Relaxed) {
@@ -290,6 +303,13 @@ impl Link {
     pub fn answer_address(&self, mut answer: Value) {
         answer["type"] = "address".into();
         self.send(&answer, None);
+    }
+
+    /// Its process ends with an error. `child` can be a program that only has
+    /// started Node.js.
+    #[cfg(feature = "smoke")]
+    pub fn crash(&self) {
+        let _ = self.lines.send(b"?\n".into());
     }
 
     /// Try to connect again without the rest of the pause.
@@ -355,6 +375,28 @@ impl Link {
         self.send(&more, bytes);
         answer
     }
+
+    /// Start a program in a terminal, or find it again. The answer goes to
+    /// `shells`. False if there won't be one.
+    pub(super) fn ask_terminal(&self, what: &str, number: u64, mut question: Value) -> bool {
+        let Some(id) = self.put(Asked::Terminal(number)) else {
+            return false;
+        };
+        question["type"] = what.into();
+        question["id"] = id.into();
+        question["terminal"] = number.into();
+        self.send(&question, None);
+        true
+    }
+
+    /// Something for a terminal that needs no answer. False if nobody hears it.
+    pub(super) fn tell_terminal(&self, what: &str, number: u64, mut more: Value) -> bool {
+        more["type"] = what.into();
+        more["id"] = 0.into();
+        more["terminal"] = number.into();
+        self.send(&more, None);
+        !self.failed.load(Ordering::Relaxed)
+    }
 }
 
 fn read(
@@ -382,6 +424,16 @@ fn read(
             Line::Log { text } => Event::Log(text),
             Line::Changed { changes } => Event::Changed(changes),
             Line::Unwatched { text } => Event::Unwatched(text),
+            Line::Terminal {
+                terminal,
+                bytes,
+                told,
+            } => {
+                let mut content = vec![0; bytes.unwrap_or_default()];
+                input.read_exact(&mut content)?;
+                shells::told(terminal, told, content);
+                continue;
+            }
             Line::Answer {
                 id,
                 value,
@@ -413,6 +465,12 @@ fn read(
                             continue;
                         }
                         Event::Listed
+                    }
+                    (Some(Asked::Terminal(number)), problem) => {
+                        let lost = failed.load(Ordering::Relaxed);
+                        let problem = problem.map(|problem| (!lost).then_some(problem.text));
+                        shells::answered(number, problem.map_or(Ok(&value), Err));
+                        continue;
                     }
                     (Some(Asked::Answer(sender)), problem) => {
                         let _ = sender.try_send(match problem {
@@ -464,6 +522,22 @@ impl Drop for Link {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Link {
+        /// One that has ended already.
+        pub(in crate::remote) fn unreachable() -> Arc<Self> {
+            let mut command = Command::new(if cfg!(windows) { "whoami" } else { "true" });
+            let child = command.stdout(Stdio::null()).spawn().unwrap();
+            Arc::new(Self {
+                authority: "test+gone".into(),
+                lines: mpsc::channel().0,
+                waiting: Waiting::default(),
+                next: AtomicU64::new(1),
+                child: Arc::new(Mutex::new(child)),
+                failed: Arc::new(AtomicBool::new(true)),
+            })
+        }
+    }
 
     #[test]
     fn answers_find_their_questions() {
@@ -528,6 +602,19 @@ mod tests {
         read(&input[..], &waiting, &tell, &failed).unwrap();
         let error = cut.try_recv().unwrap().unwrap_err();
         assert_eq!(error.kind(), ErrorKind::NotConnected);
+
+        // What a terminal prints can look like a line.
+        input = b"{\"type\":\"terminal\",\"terminal\":0,\"chars\":3,\"bytes\":3}\n{}\n\
+            {\"type\":\"terminal\",\"terminal\":0,\"pid\":4}\n{\"type\":\"log\",\"text\":\"Next\"}\n"
+            .to_vec();
+        read(&input[..], &waiting, &tell, &failed).unwrap();
+        while let Ok(event) = events.try_recv() {
+            if let Event::Log(text) = event {
+                assert_eq!(text, "Next");
+                break;
+            }
+        }
+        assert!(events.is_empty());
 
         // The rest of a file never arrives.
         input = b"{\"type\":\"answer\",\"id\":3,\"bytes\":4}\na".to_vec();

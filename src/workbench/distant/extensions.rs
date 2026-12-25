@@ -27,7 +27,7 @@ struct Item {
 /// What the server has said about itself and its extensions.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
-struct List {
+pub(super) struct List {
     /// Without a version, it is a server that nothing runs on for this app.
     version: Option<String>,
     commit: Option<String>,
@@ -52,7 +52,7 @@ pub(in crate::workbench) struct Extensions {
     pub(super) asked: bool,
     /// What the extension host that runs now has started with, and whether
     /// the folder was trusted.
-    started: Option<(List, bool)>,
+    pub(super) started: Option<(List, bool)>,
     /// The window has started its extension host again, although it had a
     /// connection. The server ends with it, if an extension runs that too.
     restarted: bool,
@@ -145,7 +145,7 @@ impl Workbench {
                     None => Door::Closed(format!("Extensions can't run on {place}.")),
                 }
             }
-            _ => Door::Closed(format!("This window isn't connected to {place}.")),
+            _ => Door::Closed(self.unconnected()),
         }
     }
 
@@ -274,6 +274,8 @@ impl Workbench {
             // It hears of the server as soon as it runs.
             self.start_host(w, cx);
         }
+        // They depend on the trust of the user, and extensions can ask for them.
+        self.ask_for_shells(w, cx);
     }
 
     /// The extension host may connect to the server now.
@@ -292,7 +294,8 @@ impl Workbench {
     /// Connected, and not about to lose the connection by a restart.
     #[cfg(feature = "smoke")]
     pub(in crate::workbench) fn is_settled(&self) -> bool {
-        !self.distant.extensions.restarted && self.distant.reach() == Reach::Here
+        let extensions = &self.distant.extensions;
+        extensions.server.is_some() && !extensions.restarted && self.distant.reach() == Reach::Here
     }
 
     /// The extension host over there has ended together with the connection.

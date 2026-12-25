@@ -92,20 +92,19 @@ pub(in crate::workbench) struct Menu {
 
 impl Menu {
     fn new(app: &Workbench, choosing_default: bool) -> Result<Self> {
-        let trusted = app.trust.trusted;
-        let own = trusted || choosing_default || app.own_shells_anyway();
-        let catalog = if own {
-            Catalog::load(app)?
-        } else {
-            Catalog::restricted()
-        };
+        let trusted = app.is_trusted();
+        let own = choosing_default || app.uses_own_shells();
+        let catalog = Catalog::of(app, own)?;
+        let place = app.authority().map(crate::remote::place);
         let mut current = None;
         let mut rows = vec![];
         for choice in catalog.choices() {
             let mut detail: String = if !own {
                 "Restricted Mode".into()
             } else if choice.name.is_some() {
-                "Local shell".into()
+                place
+                    .as_ref()
+                    .map_or("Local shell".into(), |place| format!("Shell of {place}"))
             } else {
                 "Operating system shell".into()
             };
@@ -133,7 +132,7 @@ impl Menu {
                 target: Target::SetDefault,
             });
         }
-        let mut detail = key("profiles");
+        let mut detail = app.shell_setting("profiles");
         if catalog.skipped > 0 {
             detail.push_str(&format!(" · {} unavailable", catalog.skipped));
         }
@@ -198,7 +197,7 @@ impl Menu {
     ) -> Result<()> {
         ensure!(
             app.workspace.project == self.project
-                && self.trusted == app.trust.trusted
+                && self.trusted == app.is_trusted()
                 && !app.folder_changes.pending,
             "Workspace changed. Select the profile again."
         );
@@ -216,14 +215,15 @@ impl Menu {
             Target::SetDefault => app.choose_shell_profile(true, w, cx),
             Target::Configure => app.open_preference_file("settings.user", w, cx),
             Target::Open(choice) if self.choosing_default => {
-                let catalog = Catalog::load(app)?;
+                let catalog = Catalog::of(app, true)?;
                 ensure!(
                     self.default == catalog.default,
                     "Default profile changed. Select it again."
                 );
                 catalog.validate(&choice)?;
                 ensure!(!app.changing_files(), "Wait for settings to finish saving.");
-                app.write_preference(false, &key("defaultProfile"), json!(choice.name), cx)?;
+                let key = app.shell_setting("defaultProfile");
+                app.write_preference(false, &key, json!(choice.name), cx)?;
                 app.message(
                     "info",
                     format!(
@@ -264,6 +264,12 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let again = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            app.choose_shell_profile(default, w, cx);
+        };
+        if self.shells_first(w, cx, again) {
+            return;
+        }
         match Menu::new(self, default) {
             Ok(menu) => self.pick(Picker::TerminalProfile(Box::new(menu)), w, cx),
             Err(e) => self.message("error", format!("Cannot load terminal profiles. {e}"), cx),
@@ -303,6 +309,27 @@ impl Workbench {
         Ok((selected, face, command))
     }
 
+    /// The same for a shell of another computer.
+    fn resolve_there(
+        &self,
+        root: &Path,
+        choice: Option<Selection>,
+    ) -> Result<(Selection, Face, crate::remote::shells::Program)> {
+        let is_known = self.workspace.project.is_root(root) || self.workspace.root == root;
+        ensure!(
+            is_known && !self.folder_changes.pending,
+            "Terminal folder unavailable."
+        );
+        let catalog = Catalog::of(self, self.uses_own_shells())?;
+        let selected = match choice {
+            Some(selection) => selection,
+            None => catalog.selected()?,
+        };
+        let program = catalog.program(&selected)?;
+        let face = catalog.face(&selected)?;
+        Ok((selected, face, program))
+    }
+
     /// The usual profile for a terminal of an extension, whose variables join
     /// those that the extension asks for.
     pub(super) fn shell_for_extension(
@@ -331,7 +358,10 @@ impl Workbench {
     /// Extensions can ask for the program of new terminals. Without a profile
     /// it is that of the system, which the host knows by itself.
     pub(in crate::workbench) fn tell_usual_shell(&mut self, greet: bool, cx: &mut Context<Self>) {
-        let own = self.trust.trusted || self.own_shells_anyway();
+        if self.authority().is_some() {
+            return self.tell_shell_there(greet);
+        }
+        let own = self.uses_own_shells();
         let groups = ["defaultProfile", "profiles", "env"].map(key);
         let keys =
             (groups.iter().map(String::as_str)).chain(["terminal.integrated.useWslProfiles"]);
@@ -366,6 +396,22 @@ impl Workbench {
         }));
     }
 
+    fn tell_shell_there(&mut self, greet: bool) {
+        let shell = Catalog::of(self, self.uses_own_shells()).and_then(|catalog| {
+            let choice = catalog.selected()?;
+            catalog.program(&choice)
+        });
+        let Ok(shell) = shell else { return };
+        let mut event = json!({"type": "defaultShell", "path": shell.path, "args": shell.args});
+        if let Some(name) = shell.name {
+            event["name"] = name.into();
+        }
+        if greet || self.terminals.usual != event {
+            self.terminals.usual = event.clone();
+            self.send(event);
+        }
+    }
+
     /// A new shell by the name of its profile.
     pub(super) fn create_shell_named(
         &mut self,
@@ -392,7 +438,7 @@ impl Workbench {
         let there = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
             app.start_profile(own.as_deref(), place, parent, w, cx);
         };
-        if self.in_main(panel, w, cx, there) {
+        if self.in_main(panel, w, cx, there.clone()) || self.shells_first(w, cx, there) {
             return;
         }
         let start = parent.and_then(|parent| self.split_start(parent, cx));
@@ -410,10 +456,11 @@ impl Workbench {
 
     /// The names of all profiles, and whether new terminals use one of them.
     pub(super) fn shell_offers(&self) -> Vec<(Option<String>, bool)> {
-        let own = self.trust.trusted || self.own_shells_anyway();
-        let catalog = match own {
-            true => Catalog::load(self).unwrap_or_else(|_| Catalog::restricted()),
-            false => Catalog::restricted(),
+        let catalog = match Catalog::of(self, self.uses_own_shells()) {
+            Ok(catalog) => catalog,
+            // It starts as soon as they are known.
+            Err(_) if self.authority().is_some() => return vec![(None, true)],
+            Err(_) => Catalog::restricted(),
         };
         let offers = catalog.choices().map(|choice| {
             let usual = choice.name == catalog.default;
@@ -434,7 +481,7 @@ impl Workbench {
 
     /// The profiles of the person also count in Restricted Mode, where the
     /// settings of the folder don't.
-    pub(super) fn own_shells_anyway(&self) -> bool {
+    pub(in crate::workbench) fn own_shells_anyway(&self) -> bool {
         !self.trust.trusted && self.terminal_setting("allowInUntrustedWorkspace") == true
     }
 
@@ -477,6 +524,16 @@ impl Workbench {
             .project
             .shell_folder(index)
             .context("Folder unavailable.")?;
+        if crate::remote::is(&folder.path) {
+            let (choice, face, program) = self.resolve_there(&folder.path, choice)?;
+            return Ok(Shell {
+                terminal: self.open_terminal_there(&folder, start, program, past, window, cx)?,
+                face,
+                choice,
+                root: folder.path,
+                added: Default::default(),
+            });
+        }
         // The settings may name another folder to start in, which is here.
         crate::remote::here(&folder.path, "A terminal")?;
         let (choice, face, mut command) = self.resolve_shell(&folder.path, choice, cx)?;
@@ -555,6 +612,23 @@ impl Workbench {
     }
 
     fn restart_shell(&mut self, id: Id, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        let again = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            if let Err(e) = app.restart_shell(id, w, cx) {
+                app.message("error", format!("Terminal restart cancelled. {e}"), cx);
+            }
+        };
+        if self.shells_first(w, cx, again) {
+            return Ok(());
+        }
+        if self.authority().is_some() {
+            let Some(pane) = self.terminals.panes.get(&id) else {
+                return Ok(());
+            };
+            let (_, _, program) = self.resolve_there(&pane.folder, pane.choice.clone())?;
+            self.restart_terminal_there(&pane.terminal, &pane.folder, program, cx)?;
+            self.introduce_shell(id, cx);
+            return Ok(());
+        }
         let env = self.git_env_of_terminal(w, cx);
         let Some(pane) = self.terminals.panes.get(&id) else {
             return Ok(());
@@ -604,11 +678,7 @@ impl Workbench {
 
     /// The profile with this name, as the settings have it now.
     pub(super) fn profile_named(&self, name: Option<&str>) -> Result<Option<Selection>> {
-        let own = self.trust.trusted || self.own_shells_anyway();
-        let catalog = match own {
-            true => Catalog::load(self)?,
-            false => Catalog::restricted(),
-        };
+        let catalog = Catalog::of(self, self.uses_own_shells())?;
         let mut choices = catalog.choices();
         Ok(choices.find(|choice| choice.name.as_deref() == name))
     }

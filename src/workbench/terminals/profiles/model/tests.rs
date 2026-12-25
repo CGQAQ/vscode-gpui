@@ -273,3 +273,32 @@ fn replacing_a_profile_symlink_cancels_a_pending_launch() {
             .is_err()
     );
 }
+
+#[test]
+fn shells_of_another_computer_never_start_here() {
+    let shells: shells::Shells = serde_json::from_value(json!({
+        "system": "linux", "shell": "/usr/bin/zsh", "profiles": [
+            {"name": "bash", "path": "/bin/bash", "args": ["-l"], "icon": "terminal-bash"},
+            {"name": "Mine", "path": "/opt/fish", "overrides": true, "usual": true},
+        ],
+    }))
+    .unwrap();
+    let catalog = Catalog::there(&shells, true);
+    let choice = catalog.selected().unwrap();
+    assert_eq!(choice.name.as_deref(), Some("Mine"));
+    let program = catalog.program(&choice).unwrap();
+    assert_eq!(program.path.as_deref(), Some("/opt/fish"));
+    assert_eq!(catalog.face(&choice).unwrap().name.as_deref(), Some("Mine"));
+    assert_eq!(catalog.choices().count(), 3);
+    for choice in catalog.choices() {
+        assert!(catalog.command(&choice).is_err());
+        assert!(catalog.program(&choice).is_ok());
+    }
+    // Without trust it is the usual one, whatever the settings say.
+    let catalog = Catalog::there(&shells, false);
+    let choice = catalog.selected().unwrap();
+    let program = catalog.program(&choice).unwrap();
+    assert_eq!((choice.name, program.name), (None, None));
+    assert_eq!(program.path.as_deref(), Some("/usr/bin/zsh"));
+    assert_eq!(catalog.choices().count(), 1);
+}

@@ -1024,7 +1024,8 @@ settings.start(ext.ExtHostConfiguration, () => {
   docs.documentLinks.refresh();
 }, docs.isDirty);
 await themes.initialize();
-const usualShell = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
+// One of another computer is known later, and this computer has nothing like it.
+const usualShell = mode.remote !== undefined ? '' : process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
 // The window tells which profile new terminals have, now and after each change.
 async function defaultShell({ name = 'Default', path = usualShell, args } = {}) {
   const profile = { profileName: name, path, args, isDefault: true };

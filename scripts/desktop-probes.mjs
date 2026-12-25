@@ -482,6 +482,8 @@ export const probes = [
     'Verified an extension on another computer that waits for trust, runs there with commands and a status bar item, moves an open file, and ends when trust ends.'],
   ['editor', 'REMOTE_INSTALLS', 'smoke/remote_installs.rs',
     'Verified extensions that are installed where they run, on both computers and from a file, their two lists, an update on their page, and removing one that another needs.'],
+  ['editor', 'REMOTE_TERMINALS', 'smoke/remote_terminals.rs',
+    'Verified terminals of another computer: its shells and folders, links to files there, a profile, a connection that comes back or is new, a server that forgot them, and never a shell of this computer.'],
   ['editor', 'REMOTE_FOLDER', 'smoke/remote_folder.rs',
     'Verified a folder of another computer: its files in Explorer, editors that read and write there, conflicts, new, renamed and deleted files, and a refusal from everything that would use this computer.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',

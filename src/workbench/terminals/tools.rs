@@ -99,7 +99,7 @@ impl Workbench {
     }
 
     fn ask_signal(&mut self, id: Id, w: &mut Window, cx: &mut Context<Self>) {
-        if cfg!(windows) {
+        if self.terminals.panes[&id].terminal.read(cx).on_windows() {
             return self.message("warn", "Windows has no signals.", cx);
         }
         let row = |title: &str, detail: &str, text: &str| commands::Row {
@@ -216,7 +216,10 @@ impl Workbench {
 
     pub(super) fn terminal_tool_hidden(&self, name: &str, cx: &App) -> bool {
         match name {
-            "sendSignal" => cfg!(windows),
+            "sendSignal" => match self.current_terminal() {
+                Some(term) => term.read(cx).on_windows(),
+                None => crate::remote::on_windows(&self.workspace.root),
+            },
             "copySelectionAsHtml" => {
                 let id = self.current_terminal_id();
                 let pane = id.and_then(|id| self.terminals.panes.get(&id));

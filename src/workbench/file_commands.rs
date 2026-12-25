@@ -352,7 +352,7 @@ impl Workbench {
 
 /// The folder itself, or the one that a file is in.
 fn holder(path: &Path) -> Option<&Path> {
-    if path.is_dir() {
+    if crate::disk::is_dir(path) {
         Some(path)
     } else {
         path.parent()

@@ -22,11 +22,31 @@ pub struct End {
     pub failed: bool,
 }
 
+impl End {
+    /// It is over, and the program can't say why.
+    pub(super) fn failed(problem: String) -> Self {
+        Self {
+            problem: Some(problem),
+            failed: true,
+        }
+    }
+}
+
 impl Run {
     pub fn new(command: &CommandBuilder) -> Self {
         let words = command.get_argv().iter().map(|word| word.to_string_lossy());
+        Self::with(line(words))
+    }
+
+    pub fn of(program: &str, args: &[String]) -> Self {
+        Self::with(line(
+            [program].into_iter().chain(args.iter().map(String::as_str)),
+        ))
+    }
+
+    fn with(line: String) -> Self {
         Self {
-            line: line(words),
+            line,
             began: Instant::now(),
             left: false,
             touched: false,

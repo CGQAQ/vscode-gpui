@@ -19,6 +19,7 @@ mod changes;
 pub(super) mod extensions;
 pub(super) mod menu;
 mod settings;
+pub(super) mod shells;
 pub(super) mod way;
 
 pub(super) const NOT_YET: &str = "This doesn't work in a folder of another computer yet.";
@@ -62,6 +63,7 @@ pub(super) struct State {
     /// How many dialogs have asked for a path.
     pub dialogs: u64,
     extensions: extensions::Extensions,
+    shells: shells::Known,
     /// Counts the connections. Each has its own process.
     links: u64,
 }
@@ -76,6 +78,16 @@ pub(super) enum Reach {
 }
 
 impl State {
+    /// The way to the other computer breaks down on this side. The result
+    /// keeps the next try from starting the extension host again. That would
+    /// end the server of a workflow, and the real ones go on.
+    #[cfg(feature = "smoke")]
+    pub fn crash(&self) -> impl FnOnce(&mut Self) + use<> {
+        self.link.as_ref().unwrap().crash();
+        let started = self.extensions.started.clone();
+        |state| state.extensions.started = started
+    }
+
     pub fn reach(&self) -> Reach {
         match &self.state {
             Some(link::State::Connected { .. }) => Reach::Here,
@@ -98,13 +110,15 @@ fn lacks(id: &str) -> Option<&'static str> {
         }
         files::OPEN_WITH | "openWith" => "Another editor",
         files::FIND => "Search",
-        files::SHELL | files::TERMINAL | files::CONSOLE => "A terminal",
+        files::TERMINAL | files::CONSOLE => "A window with another terminal app",
+        "workbench.action.terminal.attachToSession" | "workbench.action.terminal.detachSession" => {
+            "A shell without a window"
+        }
         "addFolder" | "saveWorkspaceAs" => "A workspace with several folders",
         id if projects::commands::finds(id) => return None,
         id if projects::commands::handles(id) => "A workspace with several folders",
         id if local_history::handles(id) => "Local history",
         id if ports::handles(id) => "Port forwarding",
-        _ if starts(&["workbench.action.terminal.", "terminal"]) => "A terminal",
         _ if starts(&["workbench.action.tasks."])
             || id.ends_with("Task")
             || id.ends_with("Tasks") =>
@@ -211,20 +225,26 @@ impl Workbench {
             self.look_at_folder(w, cx);
             self.restore_there(w, cx);
             self.ask_for_extensions(w, cx);
+            self.attach_terminals(cx);
         }
         if matches!(state, link::State::Failed { .. }) {
             if self.has_cut() {
                 self.distant.state = Some(state);
                 return self.connect_again(w, cx);
             }
+            self.drop_waiting_shells(cx);
             // Nothing has run over there before.
             if self.distant.reached {
                 self.lose_extensions();
             }
         }
         self.tell_connection(&state, cx);
-        self.distant.reached |= matches!(state, link::State::Connected { .. });
+        let connected = matches!(state, link::State::Connected { .. });
+        self.distant.reached |= connected;
         self.distant.state = Some(state);
+        if connected {
+            self.ask_for_shells(w, cx);
+        }
     }
 
     /// Ask the extension that knows the other computer. A new extension host
@@ -398,8 +418,7 @@ mod tests {
     fn what_would_use_this_computer_is_refused() {
         for (id, what) in [
             (file_commands::REVEAL, file_commands::REVEAL_TITLE),
-            (file_commands::SHELL, "A terminal"),
-            ("terminalNew", "A terminal"),
+            (file_commands::CONSOLE, "A window with another terminal app"),
             ("runTask", "A task"),
             ("stopTasks", "A task"),
             (FORWARD_PORT, "Port forwarding"),
@@ -408,7 +427,14 @@ mod tests {
         ] {
             assert_eq!(lacks(id), Some(what), "{id}");
         }
-        for id in [file_commands::COPY_PATH, "save", "explorer.file", "new"] {
+        for id in [
+            file_commands::COPY_PATH,
+            "save",
+            "explorer.file",
+            "new",
+            "terminalNew",
+            file_commands::SHELL,
+        ] {
             assert_eq!(lacks(id), None, "{id}");
         }
     }

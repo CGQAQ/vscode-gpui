@@ -66,7 +66,7 @@ impl Workbench {
         let there = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
             app.start_shell(index, place, from.as_deref(), w, cx);
         };
-        if self.in_main(panel, w, cx, there) {
+        if self.in_main(panel, w, cx, there.clone()) || self.shells_first(w, cx, there) {
             return;
         }
         if let Err(e) = self.launch_shell(index, place, None, start, w, cx) {

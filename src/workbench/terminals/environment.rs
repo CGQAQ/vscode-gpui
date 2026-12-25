@@ -174,7 +174,7 @@ impl Workbench {
         let again = self.terminal_setting("environmentChangesRelaunch") != false;
         let shells = self.shells().map(|(id, pane)| {
             let term = pane.terminal.read(cx);
-            if term.pid().is_none() {
+            if !term.runs() {
                 // It starts with the new ones when someone presses Enter.
                 return (*id, None, false);
             }

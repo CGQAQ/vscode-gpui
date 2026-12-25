@@ -139,6 +139,10 @@ impl Terminals {
             .collect()
     }
 
+    pub(super) fn all(&self) -> impl Iterator<Item = &Entity<Terminal>> {
+        self.panes.values().map(|pane| &pane.terminal)
+    }
+
     pub(super) fn resize(&mut self, left: Id, right: Id, start: f32, delta: f32) {
         let width = self.width.max(1.);
         self.layout

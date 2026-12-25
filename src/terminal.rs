@@ -13,6 +13,7 @@ mod debug;
 mod dropped;
 mod ending;
 mod extension;
+pub mod far;
 mod find;
 mod fixed;
 mod fixes;
@@ -170,17 +171,42 @@ impl vt100::Callbacks for Replies {
     }
 }
 
+/// Where the program of a terminal runs.
+enum Master {
+    Here(Console),
+    There(far::There),
+}
+
+impl Master {
+    fn resize(&self, size: PtySize) -> anyhow::Result<()> {
+        match self {
+            Self::Here(console) => console.resize(size)?,
+            Self::There(there) => there.far.resize(size),
+        }
+        Ok(())
+    }
+}
+
+/// The two ends of a program that has started.
+struct Ends {
+    master: Master,
+    child: Box<dyn Child + Send + Sync>,
+    reader: Box<dyn Read + Send>,
+    writer: Box<dyn Write + Send>,
+    slave: Option<Box<dyn portable_pty::SlavePty + Send>>,
+}
+
 #[cfg(not(windows))]
-type Master = Box<dyn MasterPty + Send>;
+type Console = Box<dyn MasterPty + Send>;
 
 // ConPTY keeps the output pipe open even after the shell has exited. Let a
 // waiter own the console so it closes on exit, while the reader continues
 // draining the last bytes and the UI can still resize a live terminal.
 #[cfg(windows)]
-struct Master(std::sync::Weak<Mutex<Box<dyn MasterPty + Send>>>);
+struct Console(std::sync::Weak<Mutex<Box<dyn MasterPty + Send>>>);
 
 #[cfg(windows)]
-impl Master {
+impl Console {
     fn watch(master: Box<dyn MasterPty + Send>, child: &dyn Child) -> anyhow::Result<Self> {
         use std::os::windows::io::{AsRawHandle, BorrowedHandle};
         use windows::Win32::{
@@ -302,7 +328,7 @@ impl Session {
         let child = pair.slave.spawn_command(command)?;
         let master = pair.master;
         #[cfg(windows)]
-        let master = match Master::watch(master, child.as_ref()) {
+        let master = match Console::watch(master, child.as_ref()) {
             Ok(master) => master,
             Err(error) => {
                 let mut child = child;
@@ -312,37 +338,51 @@ impl Session {
                 return Err(error);
             }
         };
+        let ends = Ends {
+            master: Master::Here(master),
+            child,
+            reader,
+            writer,
+            slave: Some(pair.slave),
+        };
+        Ok(Self::run(text, size, ends, stream))
+    }
 
+    /// Show what a program prints, and give it what somebody types.
+    fn run(
+        text: &str,
+        size: PtySize,
+        ends: Ends,
+        stream: OutputStream,
+    ) -> (Self, async_channel::Receiver<Vec<u8>>) {
+        let Ends {
+            master,
+            child,
+            reader,
+            writer,
+            slave,
+        } = ends;
         let (input, keys) = mpsc::channel::<String>();
         let lines = HISTORY.max(text.matches('\n').count());
         let mut parser = Buffer::new(size.rows, size.cols, lines, input.clone());
         parser.process(text.as_bytes());
         let parser = Arc::new(Mutex::new(parser));
-        let changed = Self::pump(
-            pair.slave,
-            reader,
-            writer,
-            keys,
-            parser.clone(),
-            stream.clone(),
-        );
-        Ok((
-            Self {
-                task: false,
-                stream,
-                master: Some(master),
-                child: Some(child),
-                input,
-                parser,
-            },
-            changed,
-        ))
+        let changed = Self::pump(slave, reader, writer, keys, parser.clone(), stream.clone());
+        let session = Self {
+            task: false,
+            stream,
+            master: Some(master),
+            child: Some(child),
+            input,
+            parser,
+        };
+        (session, changed)
     }
 
     // Keep PTY reads, ANSI parsing, and potentially blocking writes off
     // the UI thread. One pending redraw covers all buffered output.
     fn pump(
-        slave: Box<dyn portable_pty::SlavePty + Send>,
+        slave: Option<Box<dyn portable_pty::SlavePty + Send>>,
         mut reader: Box<dyn Read + Send>,
         mut writer: Box<dyn Write + Send>,
         keys: mpsc::Receiver<String>,
@@ -492,6 +532,8 @@ pub enum Wish {
     Note(notify::Note),
     /// The program ended by itself.
     Ended(End),
+    /// The program of another computer has got its number.
+    Started,
 }
 impl gpui::EventEmitter<Wish> for Terminal {}
 
@@ -546,7 +588,9 @@ impl Terminal {
         let secret = integration::secret();
         let (command, loaded) = integration::integrate(command, scripts, secret.as_deref());
         let size = past.as_ref().map(Past::size).unwrap_or_default();
-        let text = past.as_ref().map(|past| past.replay(size.rows));
+        let text = past
+            .as_ref()
+            .map(|past| past.replay(size.rows, cfg!(windows)));
         let text = text.unwrap_or_default();
         let (session, changed) =
             Session::spawn_below(&text, root, size, command, OutputStream::events(false))?;
@@ -578,20 +622,33 @@ impl Terminal {
         let (command, loaded) = integration::integrate(command, scripts, secret.as_deref());
         let size = self.size();
         let text = match self.past.as_ref().filter(|_| self.untouched()) {
-            Some(past) => past.replay(size.rows),
+            Some(past) => past.replay(size.rows, cfg!(windows)),
             None => String::new(),
         };
         let stream = self.session.stream.clone();
         let (session, changed) = Session::spawn_below(&text, root, size, command, stream)?;
-        if text.is_empty() {
+        self.replace_session(session, text.is_empty(), cx);
+        (self.shell, self.run) = (shell, Some(run));
+        self.program = program;
+        self.trust(secret.filter(|_| loaded));
+        self.follow_session(changed, cx);
+        Ok(())
+    }
+
+    fn replace_session(&mut self, session: Session, anew: bool, cx: &mut Context<Self>) {
+        if anew {
             self.past = None;
         }
         self.drop_pictures(cx);
         self.session = session;
         self.turn += 1;
-        (self.shell, self.run) = (shell, Some(run));
-        self.program = program;
-        self.trust(secret.filter(|_| loaded));
+    }
+
+    fn follow_session(
+        &mut self,
+        changed: async_channel::Receiver<Vec<u8>>,
+        cx: &mut Context<Self>,
+    ) {
         self.prepare_buffer();
         self.mouse.forget();
         self.restart_suggestions(cx);
@@ -600,7 +657,6 @@ impl Terminal {
         self.refresh_find(true, cx);
         Self::watch(changed, self.turn, cx);
         cx.notify();
-        Ok(())
     }
 
     /// What the scripts of the shell sign their reports with.
@@ -754,8 +810,15 @@ impl Terminal {
                         this.session.close();
                     }
                     cx.emit(TerminalEvent::Exit(code));
-                    if let Some(run) = this.run.as_ref().filter(|_| !stopped) {
-                        cx.emit(Wish::Ended(run.end(code)));
+                    let far = this.session.there().map(|there| &there.far);
+                    // The text stays, and the user can start it again.
+                    let goes = !stopped && !far.is_some_and(|far| far.is_lost());
+                    if let Some(run) = this.run.as_ref().filter(|_| goes) {
+                        let problem = far.and_then(|far| far.problem());
+                        cx.emit(Wish::Ended(match problem {
+                            Some(problem) => End::failed(problem),
+                            None => run.end(code),
+                        }));
                     }
                     cx.notify();
                     false
@@ -951,7 +1014,8 @@ impl Terminal {
         buffer.answers.set(&self.options.answers);
         buffer.allow(self.options.pictures, self.options.kitty, self.look.cell);
         buffer.notes().on = self.options.notes;
-        buffer.pictures.through_console = cfg!(windows) && self.session.master.is_some();
+        buffer.pictures.through_console = self.through_console();
+        buffer.answers.redraws = self.on_windows();
     }
 
     /// Tell when a program rang the bell.

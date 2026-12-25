@@ -281,12 +281,15 @@ pub(in crate::workbench) async fn exercise(
 
     // Files type their path, from the tab of an editor, from the Explorer and
     // from other programs. Nothing runs.
-    let shell = term(cx, 2).read_with(cx, |term, _| term.shell());
-    let spelled = |name: &str| shell.quote(&base.join(name));
+    let shell = term(cx, 2);
+    let spelled = |cx: &AsyncApp, name: &str| {
+        let path = base.join(name);
+        shell.read_with(cx, |term, _| term.quote(&path))
+    };
     let (from, to) = (tab(cx, 0, 1, 0.4), side(cx, 2, 0.5));
     drag(cx, from, to);
     drop(cx, to);
-    let notes = spelled("notes.txt");
+    let notes = spelled(cx, "notes.txt");
     types(cx, 2, &notes).await;
     let outside = |cx: &mut AsyncApp, at: Point<Pixels>, shift: bool| {
         let modifiers = Modifiers {
@@ -327,7 +330,7 @@ pub(in crate::workbench) async fn exercise(
     };
     let place = side(cx, 2, 0.5);
     outside(cx, place, false);
-    let read_me = spelled("read me.txt");
+    let read_me = spelled(cx, "read me.txt");
     types(cx, 2, &format!("{notes}{read_me}")).await;
 
     // The terminal of an editor takes them with Shift, and opens them without.

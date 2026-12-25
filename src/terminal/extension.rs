@@ -49,7 +49,10 @@ impl Terminal {
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Entity<Self>> {
-        let cwd = workspace.join(&config.cwd);
+        let cwd = match crate::remote::is(&config.cwd) {
+            true => config.cwd.clone(),
+            false => workspace.join(&config.cwd),
+        };
         let size = old.as_ref().map(Past::size).unwrap_or_default();
         let mut text = match old {
             Some(old) if !config.clear && !old.text.is_empty() => old.text + "\r\n\r\n",
@@ -133,8 +136,22 @@ impl Terminal {
         Ok(terminal)
     }
 
+    /// The process on this computer. One on another computer has none here,
+    /// because its number can belong to any program of this one.
     pub fn pid(&self) -> Option<u32> {
         self.session.child.as_ref()?.process_id()
+    }
+
+    /// The number of the process, only to show and to tell it.
+    pub fn number(&self) -> Option<u32> {
+        match self.session.there() {
+            Some(there) => there.far.facts().pid.filter(|_| self.runs()),
+            None => self.pid(),
+        }
+    }
+
+    pub fn runs(&self) -> bool {
+        self.session.child.is_some()
     }
 
     /// What the scripts of the shell sign their reports with. Nothing if the

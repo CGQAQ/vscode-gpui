@@ -62,11 +62,7 @@ impl Shell {
     }
 
     /// How to write a path as one word, or as a command that starts it.
-    pub fn quote(self, path: &Path) -> String {
-        self.quoted(&path.to_string_lossy(), cfg!(windows))
-    }
-
-    fn quoted(self, path: &str, windows: bool) -> String {
+    pub(super) fn quoted(self, path: &str, windows: bool) -> String {
         // A line break would run the line too early.
         let path: String = path.chars().filter(|ch| !ch.is_control()).collect();
         match self {
@@ -95,8 +91,8 @@ impl Shell {
     }
 
     /// Go to a folder.
-    fn enter(self, folder: &str) -> String {
-        let path = self.quote(Path::new(folder));
+    fn enter(self, folder: &str, windows: bool) -> String {
+        let path = self.quoted(folder, windows);
         // The call operator of PowerShell starts programs only.
         format!("cd {}", path.strip_prefix("& ").unwrap_or(&path))
     }
@@ -299,7 +295,7 @@ impl Terminal {
         self.walk = Default::default();
         self.signs = Default::default();
         self.mouse.forget();
-        let console = cfg!(windows) && self.session.master.is_some();
+        let console = self.through_console();
         self.buffer().clear(console);
         self.refresh_find(true, cx);
         cx.notify();
@@ -365,7 +361,7 @@ impl Terminal {
         }
         let end = Instant::now() + patience;
         cx.spawn(async move |this, cx| {
-            let waits = |this: &Self, _: &App| this.typed_text().is_none() && this.pid().is_some();
+            let waits = |this: &Self, _: &App| this.typed_text().is_none() && this.runs();
             while Instant::now() < end && this.read_with(cx, waits).unwrap_or(false) {
                 let pause = Duration::from_millis(50);
                 cx.background_executor().timer(pause).await;
@@ -392,11 +388,16 @@ impl Terminal {
     }
 
     pub fn enter_folder(&mut self, folder: &str, run: bool, cx: &mut Context<Self>) {
-        self.run_command(self.shell.enter(folder), run, cx);
+        let command = self.shell.enter(folder, self.on_windows());
+        self.run_command(command, run, cx);
     }
 
     /// Whether the shell runs a program now.
     pub fn is_busy(&self, ignored: &[String]) -> bool {
+        // The server has looked, with the settings of its computer.
+        if let Some(there) = self.session.there() {
+            return there.far.facts().busy;
+        }
         self.pid()
             .is_some_and(|shell| children::runs_something(shell, ignored))
     }
@@ -408,8 +409,13 @@ impl Terminal {
 
     /// Where the shell is now, if it or the system tells.
     pub fn current_folder(&self) -> Option<PathBuf> {
+        let told = self.buffer().marks().folder().map(str::to_owned);
+        let told = told.and_then(|folder| self.told_folder(&folder));
+        // Only the server can say whether it is still there.
+        if self.is_far() {
+            return told;
+        }
         let is_here = |folder: &PathBuf| folder.is_absolute() && folder.is_dir();
-        let told = self.buffer().marks().folder().map(PathBuf::from);
         // Another computer can tell its folders too.
         let told = told.filter(is_here);
         told.or_else(|| children::folder(self.pid()?).filter(is_here))
@@ -480,7 +486,7 @@ mod tests {
         ] {
             assert_eq!(shell.quoted(path, windows), expected);
         }
-        let folder = Pwsh.enter("/a b");
+        let folder = Pwsh.enter("/a b", false);
         assert_eq!(folder, "cd '/a b'");
     }
 

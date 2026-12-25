@@ -1,7 +1,7 @@
 // Bundle the server that VS Code runs on other computers, for tests of remote
 // folders. It comes from the same verified archive as the extension host, and
-// never into the package of the app: it has no terminals, no search and no
-// web page, and works only on this computer.
+// never into the package of the app: its terminals are pipes, it has no search
+// and no web page, and works only on this computer.
 //
 //   node build-server.mjs            builds it and prints its folder
 //   node build-server.mjs --start    also starts it, until Ctrl+C
@@ -23,14 +23,20 @@ const standIns = {
   '@parcel/watcher': 'parcel-watcher.mjs',
   '@vscode/deviceid': 'machine-id.mjs',
   '@vscode/spdlog': 'spdlog.mjs',
+  '@vscode/windows-process-tree': 'process-tree.mjs',
   '@vscode/windows-registry': 'machine-id.mjs',
+  '@xterm/addon-serialize': 'xterm.mjs',
+  '@xterm/addon-unicode11': 'xterm.mjs',
+  '@xterm/headless': 'xterm.mjs',
+  'node-pty': 'node-pty.mjs',
   yauzl: 'yauzl.mjs',
 };
 
 // The server looks for these files itself.
 const entries = ['server-main', 'bootstrap-fork', 'vs/workbench/api/node/extensionHostProcess',
-  'vs/platform/files/node/watcher/watcherMain'];
+  'vs/platform/files/node/watcher/watcherMain', 'vs/platform/terminal/node/ptyHostMain'];
 const scripts = ['vs/base/node/cpuUsage.sh', 'vs/base/node/ps.sh', 'vs/base/node/terminateProcess.sh'];
+const shells = 'vs/workbench/contrib/terminal/common/scripts';
 
 // Agents and telemetry. The changes below make sure that nothing calls them.
 const without = /\/(serverAgentHostManager|serverAgentHostEnvironment|nodeAgentHostStarter|localAgentHostMetadata|sshRemoteAgentHostHelpers|copilotSandboxCertificateCli|1dsAppender)\.js$/;
@@ -86,6 +92,7 @@ async function bundle(folder) {
     build({ ...options, entryPoints: { client: join(here, 'test/remote-client.mjs') }, plugins: [change(clientChanges)] }),
   ]);
   for (const script of scripts) cpSync(join(sources, script), join(folder, 'out', script));
+  cpSync(join(sources, shells), join(folder, 'out', shells), { recursive: true });
   const write = (name, value) => writeFileSync(join(folder, name), JSON.stringify(value));
   write('package.json', { name: 'code-gpui-test-server', type: 'module', version });
   // Like an official build, this one names its commit.

@@ -115,5 +115,5 @@ export async function connect(address, { authority, commit, log, changed = () =>
     await scanner.call('whenExtensionsReady');
     return scanner.call('scanExtensions', [language, undefined, [], undefined, undefined]);
   };
-  return { environment, files, scan, manage: channel('extensions'), end: () => close(connection) };
+  return { environment, files, scan, manage: channel('extensions'), terminals: channel('remoteterminal'), end: () => close(connection) };
 }

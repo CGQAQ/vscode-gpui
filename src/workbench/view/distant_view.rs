@@ -72,7 +72,7 @@ impl Workbench {
     pub(in crate::workbench) fn tab_waits_there(&self, tab: Bottom) -> bool {
         let waits = matches!(
             tab,
-            Bottom::Terminal | Bottom::Tasks | Bottom::Ports | Bottom::Debug | Bottom::TestResults
+            Bottom::Tasks | Bottom::Ports | Bottom::Debug | Bottom::TestResults
         );
         waits && self.authority().is_some()
     }

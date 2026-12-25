@@ -22,14 +22,14 @@ impl Past {
     }
 
     /// What a terminal with so many rows shows before its shell begins.
-    pub(super) fn replay(&self, rows: u16) -> String {
+    pub(super) fn replay(&self, rows: u16, windows: bool) -> String {
         let mut out = format!(
             "{}\x1b[m\r\n\x1b[7m * \x1b[0;104m History restored \x1b[m\r\n",
             self.text
         );
         // The console of Windows begins with an empty screen, and names the
         // rows of that one. So all of this has to be above the screen.
-        if cfg!(windows) {
+        if windows {
             out += &"\r\n".repeat(usize::from(rows) - 1);
             out += "\x1b[H";
         }
@@ -253,19 +253,21 @@ mod tests {
             cols: 30,
             text: "$ ls\r\nfile\r\n$".into(),
         };
-        let mut new = buffer(4, 30);
-        new.process(past.replay(4).as_bytes());
-        if cfg!(windows) {
-            assert_eq!(shown(&new), [""; 4]);
-            assert_eq!(new.screen().cursor_position(), (0, 0));
+        for windows in [true, false] {
+            let mut new = buffer(4, 30);
+            new.process(past.replay(4, windows).as_bytes());
+            if windows {
+                assert_eq!(shown(&new), [""; 4]);
+                assert_eq!(new.screen().cursor_position(), (0, 0));
+            }
+            new.process(b"$ ");
+            assert_eq!(
+                new.past(100)
+                    .replace("\x1b[0;104m", "")
+                    .replace("\x1b[0;7m", ""),
+                "$ ls\r\nfile\r\n$\r\n * \x1b[0;48;5;12m History restored \x1b[m\r\n$"
+            );
         }
-        new.process(b"$ ");
-        assert_eq!(
-            new.past(100)
-                .replace("\x1b[0;104m", "")
-                .replace("\x1b[0;7m", ""),
-            "$ ls\r\nfile\r\n$\r\n * \x1b[0;48;5;12m History restored \x1b[m\r\n$"
-        );
         let odd = Past::default();
         assert_eq!((odd.size().rows, odd.size().cols), (2, 2));
     }

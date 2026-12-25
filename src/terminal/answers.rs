@@ -19,6 +19,8 @@ pub(super) struct Answers {
     /// Windows draws everything again after the size changed. Until someone
     /// types, no question there is a new one.
     redrawn: bool,
+    /// The program runs on Windows.
+    pub redraws: bool,
 }
 
 impl Answers {
@@ -45,7 +47,7 @@ impl Answers {
     }
 
     pub fn resized(&mut self) {
-        self.redrawn = cfg!(windows);
+        self.redrawn = self.redraws;
     }
 
     /// Everything to type now that this output came.
@@ -115,12 +117,15 @@ mod tests {
 
     #[test]
     fn a_screen_that_is_drawn_again_asks_nothing_on_windows() {
-        let (mut answers, now) = (answers(), Instant::now());
-        answers.resized();
-        let found = answers.read(b"End? (Y/N)", now).len();
-        assert_eq!(found, usize::from(cfg!(not(windows))));
-        answers.typed();
-        let later = now + Duration::from_secs(2);
-        assert_eq!(answers.read(b"End? (Y/N)", later).len(), 1);
+        for windows in [true, false] {
+            let (mut answers, now) = (answers(), Instant::now());
+            answers.redraws = windows;
+            answers.resized();
+            let found = answers.read(b"End? (Y/N)", now).len();
+            assert_eq!(found, usize::from(!windows));
+            answers.typed();
+            let later = now + Duration::from_secs(2);
+            assert_eq!(answers.read(b"End? (Y/N)", later).len(), 1);
+        }
     }
 }

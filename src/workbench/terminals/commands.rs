@@ -3,6 +3,7 @@ use super::{history, variables::Values, *};
 use crate::terminal::{Command, Listed, sequence};
 use gpui::{App, ClipboardItem};
 use gpui_kit::component::RopeExt as _;
+use std::rc::Rc;
 
 pub(super) const PREFIX: &str = "workbench.action.terminal.";
 
@@ -362,7 +363,7 @@ impl Workbench {
             .or_else(editor)
     }
 
-    fn current_terminal(&self) -> Option<&Entity<Terminal>> {
+    pub(super) fn current_terminal(&self) -> Option<&Entity<Terminal>> {
         let id = self.current_terminal_id()?;
         Some(&self.terminals.panes.get(&id)?.terminal)
     }
@@ -474,7 +475,9 @@ impl Workbench {
                 }
             }
             "runActiveFile" => match self.active_path().map(Path::to_owned) {
-                Some(path) if path.is_file() => self.run_in_terminal(Run::File(path), w, cx),
+                Some(path) if crate::disk::metadata(&path).is_ok_and(|found| found.file) => {
+                    self.run_in_terminal(Run::File(path), w, cx);
+                }
                 _ if self.tabs.get(self.active).is_none() => {}
                 _ => self.message("warn", "Only files on disk can be run in the terminal", cx),
             },
@@ -699,12 +702,22 @@ impl Workbench {
     /// The editor keeps the keyboard, unless a setting says something else.
     /// Tasks do not read what is typed.
     fn run_in_terminal(&mut self, run: Run, w: &mut Window, cx: &mut Context<Self>) {
+        self.run_there(Rc::new(run), w, cx);
+    }
+
+    fn run_there(&mut self, run: Rc<Run>, w: &mut Window, cx: &mut Context<Self>) {
         let follows = self.settings.get("terminal.integrated.focusAfterRun", "") == "terminal";
         let focus = w.focused(cx);
         let ready = |app: &Self| {
             let id = app.current_terminal_id()?;
             (!app.terminals.panes[&id].panel_only).then_some(id)
         };
+        let again = run.clone();
+        if ready(self).is_none()
+            && self.shells_first(w, cx, move |app, w, cx| app.run_there(again, w, cx))
+        {
+            return;
+        }
         if ready(self).is_none() {
             let folder = self.active_shell_folder();
             self.create_shell(folder, self.usual_place(), w, cx);
@@ -713,10 +726,10 @@ impl Workbench {
             return;
         };
         let term = self.terminals.panes[&id].terminal.clone();
-        term.update(cx, |term, cx| match run {
-            Run::Text(text) => term.run_text(&text, true, true, cx),
+        term.update(cx, |term, cx| match &*run {
+            Run::Text(text) => term.run_text(text, true, true, cx),
             Run::File(path) => {
-                let path = term.shell().quote(&path);
+                let path = term.quote(path);
                 term.run_text(&path, true, false, cx);
             }
         });
@@ -782,7 +795,10 @@ impl Workbench {
             Some(folder) => folder.path,
             None => self.workspace.root.clone(),
         };
-        self.shell_at(&root.join(cwd), w, cx);
+        match distant::shells::folder_from(&root, &cwd) {
+            Some(folder) => self.shell_at(&folder, w, cx),
+            None => self.message("error", format!("There is no folder {cwd}."), cx),
+        }
     }
 
     fn join_terminals(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -856,7 +872,8 @@ impl Workbench {
             term.running(),
             &term.commands(),
             earlier.map(|entry| entry.text).collect(),
-            history::of_shell(shell),
+            // The files of the shell are on the other computer.
+            history::of_shell(shell).filter(|_| !term.is_far()),
         );
         if rows.is_empty() {
             let text = "No commands to show. Shells with shell integration tell which ones ran.";

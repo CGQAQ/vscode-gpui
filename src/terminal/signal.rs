@@ -43,8 +43,15 @@ fn number(name: &str) -> Option<libc::c_int> {
 
 impl Terminal {
     /// Send a signal to the program that this terminal started.
-    #[cfg(unix)]
     pub fn send_signal(&mut self, name: &str) -> anyhow::Result<()> {
+        if let Some(there) = self.session.there() {
+            return there.far.signal(name.trim());
+        }
+        self.signal_here(name)
+    }
+
+    #[cfg(unix)]
+    fn signal_here(&mut self, name: &str) -> anyhow::Result<()> {
         let number = number(name).ok_or_else(|| anyhow::anyhow!("Unknown signal: {name}"))?;
         let Some(child) = self.session.child.as_mut() else {
             anyhow::bail!("Nothing runs in this terminal.");
@@ -65,7 +72,7 @@ impl Terminal {
     }
 
     #[cfg(not(unix))]
-    pub fn send_signal(&mut self, _: &str) -> anyhow::Result<()> {
+    fn signal_here(&mut self, _: &str) -> anyhow::Result<()> {
         anyhow::bail!("Windows has no signals.")
     }
 }

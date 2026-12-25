@@ -3,7 +3,7 @@
 //! in the output itself.
 use super::{
     buffer::{Buffer, Line, Spot},
-    targets::{Above, Ask, Target, on_disk},
+    targets::{Above, Ask, Target},
     *,
 };
 use crate::host::terminals::Link;
@@ -516,7 +516,7 @@ impl Terminal {
         let rest = cx.background_executor().timer(REST);
         self.links.find = Some(cx.spawn(async move |this, cx| {
             rest.await;
-            let find = cx.background_spawn(async move { ask.links(on_disk) });
+            let find = cx.background_spawn(async move { ask.find() });
             let found = find.await;
             let _ = this.update(cx, |this, cx| {
                 if this.links.session != session {
@@ -539,17 +539,28 @@ impl Terminal {
         let now = marks.now().filter(|now| first >= now.prompt());
         let command = marks.around(first).or(now);
         let folder = command.and_then(|command| command.folder.clone());
-        let whole = |folder: &String| folder.starts_with('/') || Path::new(folder).is_absolute();
+        let there = self.far_place();
+        let whole = |folder: &String| {
+            folder.starts_with('/') || Path::new(folder).is_absolute() || there.is_some()
+        };
+        let start = self.links.base.as_ref().or(self.restart_dir.as_ref());
         Ask {
             text: line.text.clone(),
             parts: line.parts.clone(),
             above: Above::of(&line.text).and_then(|above| name.find(buffer, above, first)),
             folder: folder.filter(whole),
-            start: self.links.base.clone().or_else(|| self.restart_dir.clone()),
-            home: std::env::home_dir(),
+            start: start.map(|start| match there {
+                Some(_) => crate::remote::label(start).into(),
+                None => start.clone(),
+            }),
+            home: match &there {
+                Some(place) => place.home.clone(),
+                None => std::env::home_dir(),
+            },
             files: self.options.file_links,
             separators: self.options.separators.clone(),
-            windows: cfg!(windows),
+            windows: self.on_windows(),
+            there: there.clone(),
         }
     }
 
@@ -594,8 +605,15 @@ impl Terminal {
     pub fn all_links(&self, cx: &App) -> Task<Vec<Listed>> {
         let mut buffer = self.buffer();
         let (oldest, view, newest) = (buffer.oldest(), buffer.view(), buffer.newest());
-        let oldest = oldest.max(newest.saturating_sub(Self::SEARCHED)).min(view);
         let below = view + Line::from(buffer.screen().size().0);
+        // Each look at another computer takes its time.
+        let (oldest, newest) = match self.is_far() {
+            true => (view, newest.min(below - 1)),
+            false => (
+                oldest.max(newest.saturating_sub(Self::SEARCHED)).min(view),
+                newest,
+            ),
+        };
         let mut asks = vec![];
         for part in [view..below, below..newest + 1, oldest..view] {
             let mut line = part.end;
@@ -621,7 +639,7 @@ impl Terminal {
             });
             let mut all: Vec<_> = anchors.collect();
             for (ask, text) in asks {
-                let links = ask.links(on_disk).into_iter().rev();
+                let links = ask.find().into_iter().rev();
                 all.extend(links.filter_map(|(part, target)| {
                     Some(Listed {
                         range: text.span(&part)?,

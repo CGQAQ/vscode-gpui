@@ -51,6 +51,16 @@ This needs a server with the same version of VS Code that Code GPUI follows, 1.1
 
 Settings that belong to a machine, such as the path of a compiler, come from the other computer. Its server keeps them in a file of its own.
 
+## Terminals
+
+A [terminal](terminal.md) of such a window runs a shell of the other computer, in the folder there. The list of profiles shows the shells of that computer, and says so. Your settings for its system count, such as `terminal.integrated.profiles.linux` for a Linux computer, no matter which system you use yourself. Without trust, only its usual shell starts.
+
+Names of files in the output open the files over there.
+
+If the connection is lost, the programs go on. The text that they print meanwhile appears when the connection is back, also after **Retry**. If the server was started again, its programs are gone. The terminal says so, and **Relaunch Terminal** starts a new shell.
+
+The programs end when you close the window or load it again.
+
 ## A lost connection
 
 If the connection is lost, the app tries to get it back by itself, at first after a few seconds and then less often. After 40 seconds without an answer, a message says when the next try comes. **Reconnect Now** doesn't wait for it. Your text stays in the editors, and a save waits for the connection.
@@ -73,7 +83,9 @@ Open files and unsaved text come back at the next start, as soon as the computer
 
 These parts say in the window that they don't work there yet:
 
-- Terminals, tasks, debugging, testing and Git
+- Tasks, debugging, testing and Git
+- Terminals that extensions open, and variables that they add to yours
+- Suggestions from the history of a shell, and terminals that go on without their window
 - Search, and files by name in Quick Open
 - Sound, videos, PDF files and other files that are no text
 - Workspaces with several folders

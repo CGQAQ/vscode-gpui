@@ -52,7 +52,7 @@ impl Workbench {
         let start = term.first_folder().filter(|start| *start != pane.folder);
         let data = json!({
             "name": pane.face.label.title, "path": path, "args": term.args(), "cwd": start,
-            "shell": term.shell().name(), "pid": term.pid(), "secret": term.secret(),
+            "shell": term.shell().name(), "pid": term.number(), "secret": term.secret(),
             "env": term.variables(), "rows": rows, "columns": columns,
         });
         self.tell_terminal(id, "shellOpened", data);
@@ -68,7 +68,7 @@ impl Workbench {
             let term = self.terminals.panes[&id].terminal.read(cx);
             term.enable_data_events(false);
             self.introduce_shell(id, cx);
-            if term.has_prompts() {
+            if term.has_prompts() && !term.is_far() {
                 let shell = term.shell().name();
                 self.send(json!({"type": "terminal", "op": "shellReady", "shell": shell}));
             }

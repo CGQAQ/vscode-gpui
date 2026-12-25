@@ -6,6 +6,7 @@ import { connect, createLog } from './connection.mjs';
 import { code, createFiles } from './files.mjs';
 import { createInput } from './input.mjs';
 import { createInstalls } from './installs.mjs';
+import { createTerminals } from './terminals.mjs';
 import { createThere } from './there.mjs';
 
 const systems = { [OperatingSystem.Windows]: 'Windows', [OperatingSystem.Macintosh]: 'macOS', [OperatingSystem.Linux]: 'Linux' };
@@ -86,11 +87,13 @@ export async function serve(input, output) {
     send({ type: 'state', state: 'connected', system, home });
     return connection;
   }
-  let open;
+  let open, leave;
   const files = start().then(connection => {
     open = connection;
-    const parts = { ...connection, authority, log: text => send({ type: 'log', text }) };
-    return { ...createFiles(connection.files, authority, send), ...createThere(parts), ...createInstalls(parts) };
+    const parts = { ...connection, authority, send, log: text => send({ type: 'log', text }) };
+    const { leave: end, ...terminals } = createTerminals(parts);
+    leave = end;
+    return { ...createFiles(connection.files, authority, send), ...createThere(parts), ...createInstalls(parts), ...terminals };
   });
   files.catch(fail);
 
@@ -114,6 +117,7 @@ export async function serve(input, output) {
     else answer(message);
   }
   dead.reject(new Error('The window was closed.'));
+  await leave?.();
   // One that is still on its way ends with the process.
   open?.end();
 }

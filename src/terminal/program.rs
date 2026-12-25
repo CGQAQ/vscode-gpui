@@ -31,6 +31,11 @@ impl Program {
         }
     }
 
+    /// Another program is in front.
+    pub fn rename(&mut self, program: &str) {
+        self.name = children::short(program).to_owned();
+    }
+
     pub fn named(program: &Path) -> Self {
         Self {
             name: children::short(&program.to_string_lossy()).to_owned(),
@@ -108,11 +113,11 @@ impl Terminal {
     pub fn about(&self) -> About {
         let buffer = self.buffer();
         let told = buffer.callbacks();
-        let folder = told.marks.folder().map(PathBuf::from);
+        let folder = told.marks.folder();
         About {
             program: self.program.name.clone(),
             folder: folder
-                .filter(|folder| folder.is_absolute())
+                .and_then(|folder| self.told_folder(folder))
                 .or_else(|| self.program.folder.clone())
                 .or_else(|| self.restart_dir.clone()),
             title: told.title.clone(),
@@ -181,7 +186,7 @@ impl Terminal {
     /// The process that has the terminal now. Windows only knows the shell.
     fn front(&self, shell: u32) -> u32 {
         #[cfg(unix)]
-        if let Some(master) = &self.session.master
+        if let Some(Master::Here(master)) = &self.session.master
             && let Some(leader) = master.process_group_leader()
         {
             return u32::try_from(leader).unwrap_or(shell);

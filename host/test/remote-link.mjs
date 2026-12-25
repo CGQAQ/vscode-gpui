@@ -9,11 +9,20 @@ const program = resolve(import.meta.dirname, '../dist/link.mjs');
 /** The app's side of the connection. `address` answers like the resolver of an extension. */
 export async function link(address, authority = 'test+plain') {
   const child = spawn(process.execPath, [program], { stdio: ['pipe', 'pipe', 'inherit'] });
-  const states = [], logs = [], news = [], waiting = new Map(), changed = [];
+  const states = [], logs = [], news = [], waiting = new Map(), changed = [], terminals = new Map();
   const send = (message, content) => {
     child.stdin.write(JSON.stringify({ ...message, bytes: content?.length }) + '\n');
     if (content) child.stdin.write(content);
   };
+  /** What the app hears of a terminal with this number. */
+  function terminal(number) {
+    if (!terminals.has(number)) {
+      const end = Promise.withResolvers();
+      terminals.set(number, { text: '', chars: 0, ended: end.promise, end: end.resolve, waits: [],
+        async until(text) { while (!this.text.includes(text)) await new Promise(done => this.waits.push(done)); } });
+    }
+    return terminals.get(number);
+  }
   const reading = (async () => {
     const next = createInput(child.stdout);
     for (let message; (message = await next());) {
@@ -21,6 +30,14 @@ export async function link(address, authority = 'test+plain') {
       if (type === 'address') Promise.resolve(address(attempt)).then(place => send({ type, attempt, ...place }));
       else if (type === 'log') logs.push(message.text);
       else if (type === 'changed') news.push(...message.changes);
+      else if (type === 'terminal') {
+        const one = terminal(message.terminal);
+        if (content) one.text += content;
+        one.chars += message.chars ?? 0;
+        one.pid ??= message.pid;
+        if ('code' in message) one.end(message.code);
+        one.waits.splice(0).forEach(done => done());
+      }
       else if (type === 'unwatched') news.push(message.text);
       else if (type === 'state') { states.push(state === 'failed' ? message.text : state); changed.splice(0).forEach(f => f()); }
       else if (error) waiting.get(id)?.reject(Object.assign(new Error(error.text), { code: error.code }));
@@ -30,7 +47,7 @@ export async function link(address, authority = 'test+plain') {
   let last = 0, ended;
   send({ type: 'start', authority });
   return {
-    states, logs, news, child,
+    states, logs, news, child, send, terminal,
     ask(type, path, more, content) {
       const answer = Promise.withResolvers();
       waiting.set(++last, answer);
