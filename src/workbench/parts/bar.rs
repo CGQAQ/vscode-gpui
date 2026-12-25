@@ -36,7 +36,7 @@ pub(in crate::workbench) struct Bar {
 }
 
 impl Bar {
-    pub(super) fn new(cx: &App) -> Self {
+    pub(in crate::workbench) fn new(cx: &App) -> Self {
         Self {
             focus: cx.focus_handle().tab_stop(true),
             at: None,
@@ -75,7 +75,7 @@ impl Bar {
         self.at = at.and_then(|at| items.get(at)).map(|item| item.id.clone());
     }
 
-    pub(super) fn step(&mut self, step: Step) {
+    pub(in crate::workbench) fn step(&mut self, step: Step) {
         let count = self.items.get_mut().len();
         let at = self.position();
         self.select(match step {
@@ -291,7 +291,7 @@ impl Workbench {
         let key = stroke.key.as_str();
         if matches!(key, "enter" | "space") {
             cx.stop_propagation();
-            if let Some(run) = self.parts.status.action() {
+            if let Some(run) = self.status_items_of(w).action() {
                 self.press(run, w, cx);
             }
         } else if let Some((id, _)) = STATUS_KEYS.iter().find(|(_, keys)| *keys == key)

@@ -158,7 +158,7 @@ impl Part {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Step {
+pub(super) enum Step {
     Next,
     Previous,
     First,
@@ -166,7 +166,7 @@ enum Step {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Action {
+pub(super) enum Action {
     Cycle { back: bool },
     Show(Part),
     Hide(Part),
@@ -221,6 +221,15 @@ fn action(id: &str) -> Option<Action> {
 
 pub(super) fn handles(id: &str) -> bool {
     action(id).is_some()
+}
+
+/// Commands that also mean the parts of another window.
+pub(super) fn about_window(id: &str) -> bool {
+    use Action::*;
+    matches!(
+        action(id),
+        Some(Cycle { .. } | Show(Part::Status) | Navigate(_) | Item(_) | Leave)
+    )
 }
 
 /// The entry before or after the current one, starting over at either end.
@@ -284,6 +293,9 @@ impl Workbench {
 
     /// The part with the keyboard. None if the menus have it.
     pub(super) fn focused_part(&self, w: &Window, cx: &App) -> Option<Part> {
+        if let Some(id) = self.number_of(w) {
+            return Some(self.window_part(id, w, cx));
+        }
         let has = |part: &Part| {
             self.part_visible(*part)
                 && self
@@ -393,6 +405,9 @@ impl Workbench {
         let Some(action) = action(id) else {
             return;
         };
+        if let Some(id) = self.number_of(w) {
+            return self.window_part_command(id, action, w, cx);
+        }
         match action {
             Action::Cycle { back } => {
                 let after = |part: Part| part.after(back, |part| self.part_visible(part));

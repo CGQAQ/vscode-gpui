@@ -132,6 +132,7 @@ fn place(id: &str, panel: bool) -> Place {
         || id == "more"
         || quick_access::keys::list_only(id)
         || id.starts_with("list.")
+        || parts::about_window(id)
         || Workbench::opens_quick(id)
         || window_focus::handles(id);
     if here {
@@ -206,7 +207,10 @@ impl Workbench {
         match cmd {
             windows::CLOSE => self.leave_window(id, false, w, cx),
             frame::FULL_SCREEN => w.toggle_fullscreen(),
-            window_focus::MAIN => self.run_in(MAIN, true, cx, |app, w, cx| {
+            // Unlike `raise`, this moves the keyboard in the checks as well, but
+            // only between windows of the app.
+            window_focus::MAIN => self.run_in(MAIN, false, cx, |app, w, cx| {
+                crate::workbench::front::bring(w, cx);
                 app.main_window_activated(w, cx);
             }),
             cmd if frame::on_top::handles(cmd) => {

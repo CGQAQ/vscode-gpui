@@ -138,28 +138,25 @@ impl Workbench {
             })
     }
 
-    pub(super) fn status_bar(&self, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The empty bar at the bottom of a window, and what draws its items.
+    pub(super) fn status_frame<'a>(
+        &self,
+        bar: &'a parts::Bar,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> (Stateful<Div>, Items<'a>) {
         let colors = self.status_palette(cx);
-        let glyph = |name, glyph, size| {
-            icon(
-                self.product_icons.get(name, glyph),
-                size,
-                colors.status_text,
-            )
-        };
         // An item inside the bar may have another ring than the bar itself.
-        let ring = match self.parts.status.selected() {
+        let ring = match bar.selected() {
             true => "statusBarItem.focusBorder",
             false => "statusBar.focusBorder",
         };
         let ring = theme::color(cx, ring, colors.status, colors.status_text);
-        let items = (self.parts.status).draw(ring, 4., w);
-        let items = items.lit(status_hover(colors, cx));
-        let command = |id| run(move |app, w, cx| app.command(&Cmd(id), w, cx));
-        let mut status = row()
+        let items = bar.draw(ring, 4., w).lit(status_hover(colors, cx));
+        let status = row()
             .id("status-bar")
             .named(Role::Status, "Status Bar")
-            .h(px(self.status_height()))
+            .h(px(22.))
             .flex_shrink_0()
             .relative()
             .text_size(px(12.))
@@ -170,10 +167,24 @@ impl Workbench {
             .text_color(rgb(colors.status_text))
             .border_t_1()
             .border_color(self.status_line(cx))
-            .track_focus(&self.parts.status.focus)
+            .track_focus(&bar.focus)
             // Later than its items, which show that they are pressed.
             .on_any_mouse_down(|_, w, _| w.prevent_default())
             .on_key_down(cx.listener(Self::status_key));
+        (status, items)
+    }
+
+    pub(super) fn status_bar(&self, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let colors = self.status_palette(cx);
+        let glyph = |name, glyph, size| {
+            icon(
+                self.product_icons.get(name, glyph),
+                size,
+                colors.status_text,
+            )
+        };
+        let command = |id| run(move |app, w, cx| app.command(&Cmd(id), w, cx));
+        let (mut status, items) = self.status_frame(&self.parts.status, w, cx);
         let named = |name: &str, surface, usual| {
             theme::color(cx, &format!("statusBarItem.{name}"), surface, usual)
         };
@@ -365,26 +376,24 @@ impl Workbench {
             status = status.child(self.status_bell(f64::NEG_INFINITY, &items, colors, cx));
         }
         if self.is_metered() {
-            let look =
-                theme::status::style(cx, colors, None, Some("statusBarItem.warningBackground"));
-            let glyph = (self.product_icons).get("radio-tower", icons::drawn('\u{eb34}'));
-            let item = (row().h_full().justify_center())
-                .bg(rgb(look.background))
-                .child(icon(glyph, 14., look.foreground));
-            let item = items.add_at(
-                f64::NEG_INFINITY,
-                "metered",
-                item,
-                command(metered::CONFIGURE),
-                cx,
-            );
-            status = status.child(
-                item.says(translated("Metered Connection Enabled"))
-                    .tooltip(|w, cx| Tooltip::new(metered::TIP).build(w, cx))
-                    .tooltip_show_delay(tip_delay::delay()),
-            );
+            status = status.child(self.metered_item(&items, cx));
         }
         status.children(items.finish())
+    }
+
+    /// The internet costs money.
+    pub(super) fn metered_item(&self, items: &Items, cx: &mut Context<Self>) -> Stateful<Div> {
+        let colors = self.status_palette(cx);
+        let look = theme::status::style(cx, colors, None, Some("statusBarItem.warningBackground"));
+        let glyph = (self.product_icons).get("radio-tower", icons::drawn('\u{eb34}'));
+        let item = (row().h_full().justify_center())
+            .bg(rgb(look.background))
+            .child(icon(glyph, 14., look.foreground));
+        let press = run(|app, w, cx| app.command(&Cmd(metered::CONFIGURE), w, cx));
+        let item = items.add_at(f64::NEG_INFINITY, "metered", item, press, cx);
+        item.says(translated("Metered Connection Enabled"))
+            .tooltip(|w, cx| Tooltip::new(metered::TIP).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
     }
 
     fn status_bell(
@@ -471,22 +480,14 @@ impl Workbench {
         Some((100.15, bulb.into_any_element()))
     }
 
-    fn status_items(
+    /// What the bar says about the active editor of its window.
+    pub(super) fn editor_items(
         &self,
-        mut bar: Stateful<Div>,
         items: &Items,
         w: &Window,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let mut right = Vec::new();
-        for item in &self.status {
-            let label = self.extension_status_item(item, items, cx);
-            if item.entry.left {
-                bar = bar.child(label);
-            } else {
-                right.push((item.entry.priority, label.into_any_element()));
-            }
-        }
+    ) -> Vec<(f64, gpui::AnyElement)> {
+        let mut right = vec![];
         right.extend(self.image_items(items, cx));
         right.extend(self.detected_language(items, w, cx));
         let mut push = |order, id, item, text: &str, tip, command, cx: &mut Context<Self>| {
@@ -679,6 +680,26 @@ impl Workbench {
                 cx,
             );
         }
+        right
+    }
+
+    fn status_items(
+        &self,
+        mut bar: Stateful<Div>,
+        items: &Items,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let mut right = Vec::new();
+        for item in &self.status {
+            let label = self.extension_status_item(item, items, cx);
+            if item.entry.left {
+                bar = bar.child(label);
+            } else {
+                right.push((item.entry.priority, label.into_any_element()));
+            }
+        }
+        right.extend(self.editor_items(items, w, cx));
         if let Some(text) = &self.blame.status {
             let tip = self.blame.tooltip.clone();
             let generation = self.blame.generation;

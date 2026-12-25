@@ -123,6 +123,7 @@ pub(super) mod viewport;
 mod walkthroughs_view;
 mod webview_find;
 mod window_banner;
+mod window_bars;
 #[cfg(feature = "smoke")]
 pub(super) use search::Link as SearchLink;
 #[cfg(feature = "smoke")]
@@ -491,7 +492,6 @@ impl Workbench {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let colors = theme::palette(cx);
         let text = title_color("Foreground", window, cx);
         row()
             .h_full()
@@ -509,80 +509,10 @@ impl Workbench {
             .when_some(menus, |s, menus| s.pl(px(6.)).child(menus))
             .child(spacer())
             .when(self.frame.navigation, |s| {
-                s.child(
-                    row()
-                        .gap(px(1.))
-                        .child(
-                            tool(
-                                "back",
-                                self.product_icons.get("arrow-left", icons::ARROW_LEFT),
-                                "Go Back",
-                                cx,
-                            )
-                            .when(!self.can_navigate("back"), |s| s.opacity(0.35)),
-                        )
-                        .child(
-                            tool(
-                                "forward",
-                                self.product_icons.get("arrow-right", icons::ARROW_RIGHT),
-                                "Go Forward",
-                                cx,
-                            )
-                            .when(!self.can_navigate("forward"), |s| s.opacity(0.35)),
-                        ),
-                )
+                s.child(self.navigation_buttons(cx))
             })
             .when(self.frame.command_center, |s| {
-                let name = |on: &str, off: &str| {
-                    let part = if window.is_window_active() { on } else { off };
-                    format!("commandCenter.{part}")
-                };
-                let color = |name: &str, usual| theme::color(cx, name, colors.title, usual);
-                let text = color(&name("foreground", "inactiveForeground"), text);
-                let lit = color("commandCenter.activeForeground", colors.bright);
-                let lit_back = color("commandCenter.activeBackground", colors.command);
-                let lit_line = theme::line(cx, "commandCenter.activeBorder");
-                s.child(
-                    row()
-                        .id("center-command")
-                        .named(
-                            Role::Button,
-                            roles::words(["Search", &self.workspace.project.name()]),
-                        )
-                        .w(relative(0.39))
-                        .max_w(px(610.))
-                        .mx(px(10.))
-                        .gap(px(7.))
-                        .h(px(23.))
-                        .justify_center()
-                        .bg(rgb(colors.command))
-                        .border_1()
-                        .border_color(theme::line(cx, &name("border", "inactiveBorder")))
-                        .rounded(px(6.))
-                        .text_size(px(12.))
-                        .text_color(rgb(text))
-                        .cursor_pointer()
-                        .hover(|s| {
-                            s.bg(rgb(lit_back))
-                                .text_color(rgb(lit))
-                                .border_color(lit_line)
-                        })
-                        .child(icon(
-                            self.product_icons.get("search", icons::SEARCH),
-                            14.,
-                            text,
-                        ))
-                        .child(div().truncate().child(
-                            if self.workspace.project.name().is_empty() {
-                                "Search".to_owned()
-                            } else {
-                                self.workspace.project.name()
-                            },
-                        ))
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.command(&Cmd("workbench.action.quickOpenWithModes"), w, cx)
-                        })),
-                )
+                s.child(self.command_center(window, cx))
             })
             .when(!self.frame.command_center, |s| {
                 s.child(div().truncate().px(px(10.)).child(self.window_title(
@@ -1357,10 +1287,7 @@ impl Workbench {
     }
 
     pub(super) fn editor_area(&self, window: &Window) -> (f32, [f32; 2]) {
-        if let Some(extent) = self.other_extent() {
-            return (0., extent);
-        }
-        let layout = self.panel_layout(window);
+        let layout = (self.other_layout()).unwrap_or_else(|| self.panel_layout(window));
         (layout.origin[0], layout.editor)
     }
 
@@ -3124,9 +3051,7 @@ impl Workbench {
                 s.child(self.replacement_review(review, cx))
             })
             .children(self.notices_view(status_height, window, cx))
-            .when_some(self.language_status.anchor, |s, anchor| {
-                s.child(self.language_status_popup(anchor, window, cx))
-            })
+            .children(self.language_status_popup(main, window, cx))
             .children(self.update_cards(window, cx))
             .children(self.below_questions(window, cx))
             .child(self.grips_watch(cx))

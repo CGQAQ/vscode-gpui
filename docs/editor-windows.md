@@ -34,13 +34,19 @@ If the window has several groups, click the padlock at the right end of the tabs
 
 When you close a window, its files close too. Files with unsaved changes and terminals that still run something go to the main window instead.
 
+### Title bar and status bar
+
+The title bar has the field for Quick Open, the two buttons to go back and forward, and the buttons of the window. The settings of the main window, such as `window.title`, `window.commandCenter` and `window.titleBarStyle`, also work here. With the title bar of the system, the buttons for compact mode and to stay on top are at the right end of the tabs.
+
+The status bar tells about the active editor of that window: the position, the indentation, the encoding, the end of lines and the language. Click an item to change it. Everything about the project, such as the branch, stays in the main window. Press F6 to go to the status bar and back with the keyboard, and turn it off for all windows with `workbench.statusBar.visible`.
+
 ### Compact mode
 
-Click the button with four corners at the right end of the tabs to hide them and leave more room for the text. A pale button in the corner of the editor brings them back. So does a second tab in that window. **Toggle Window Compact Mode** does the same for the window you used last.
+Click the button with four corners in the title bar to hide the tabs and the status bar and leave more room for the text. Click it again to bring them back. A second tab in that window brings them back, too. **Toggle Window Compact Mode** does the same for the window you used last.
 
 ### Keep it on top
 
-On Windows, click the pin at the right end of the tabs to keep the window above all others, for example while you type in another app. Click it again to stop.
+On Windows, click the pin in the title bar to keep the window above all others, for example while you type in another app. Click it again to stop.
 
 ## After a restart
 
@@ -56,5 +62,4 @@ Text files, notebooks, pictures, media files and most custom editors of extensio
 
 ## Differences from VS Code
 
-- Compact mode hides the tabs, but not the title bar of the system.
-- Windows have no status bar of their own.
+- What a language extension tells in the status bar, for example that it still starts, is only in the window you use.

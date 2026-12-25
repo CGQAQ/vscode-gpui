@@ -2,7 +2,7 @@
 //! file keeps together, and what a second start does.
 use super::*;
 use crate::workbench::{frame::on_top, shell_command};
-use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput};
+use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, point};
 use untitled::QUESTION;
 
 /// Click several times. Negative positions count from the right edge.
@@ -277,13 +277,17 @@ async fn editor_window(cx: &mut AsyncApp, on: bool) -> AnyWindowHandle {
     panic!("No editor window that is on top: {on}");
 }
 
+/// The pin in the title bar of an editor window: left of the button for the
+/// compact mode and the three buttons of the window.
+const PIN: f32 = -181.;
+
 /// It has a pin of its own, and comes back on top.
 async fn editor_window_on_top(cx: &mut AsyncApp, first: Item) -> Item {
     command(cx, &first, "new");
     write_text(cx, &first, "a draft");
     command(cx, &first, auxiliary::MOVE);
     let editor = editor_window(cx, false).await;
-    click(cx, editor, -18., 1);
+    click(cx, editor, PIN, 1);
     editor_window(cx, true).await;
     editor
         .update(cx, |_, w, cx| {
@@ -301,7 +305,7 @@ async fn editor_window_on_top(cx: &mut AsyncApp, first: Item) -> Item {
     settled(cx, "the reload", |_| old.upgrade().is_none()).await;
     let first = count(cx, 1, "the reloaded window").await.remove(0);
     let editor = editor_window(cx, true).await;
-    click(cx, editor, -18., 1);
+    click(cx, editor, PIN, 1);
     editor_window(cx, false).await;
     command(cx, &first, auxiliary::RESTORE);
     with(cx, &first, |app, w, cx| {

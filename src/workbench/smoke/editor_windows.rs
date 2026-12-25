@@ -52,8 +52,10 @@ pub(super) fn picture(cx: &mut AsyncApp, window: AnyWindowHandle, name: &str) {
         .unwrap();
 }
 
-/// Click in a separate window. Negative positions count from its right edge.
+/// Click in a separate window, counted from below its title bar. Negative
+/// positions count from its right edge.
 pub(super) fn press(cx: &mut AsyncApp, window: AnyWindowHandle, x: f32, y: f32) {
+    let y = y + frame::bar::HEIGHT;
     press_with(cx, window, x, y, Default::default());
 }
 
@@ -104,7 +106,8 @@ fn press_with(
             );
         })
         .unwrap();
-    picture(cx, window, "");
+    // The click may have closed it.
+    let _ = window.update(cx, |_, w, cx| w.draw(cx).clear(cx));
 }
 
 pub(super) fn strike(cx: &mut AsyncApp, window: AnyWindowHandle, key: &'static str) {
@@ -354,7 +357,7 @@ pub(super) async fn exercise(
     picture(cx, copy, "editor-windows-split");
     // The padlock keeps other files out of this group, and lets them in again.
     for locks in [true, false] {
-        press(cx, copy, -119., 17.);
+        press(cx, copy, -94., 17.);
         view.read_with(cx, |app, _| assert_eq!(app.groups.locked_focus(), locks));
         if locks {
             picture(cx, copy, "editor-windows-locked");

@@ -7,6 +7,7 @@ use gpui::{AnyWindowHandle, App, EntityId, Subscription, WeakEntity, WindowId, p
 use groups::MAIN;
 use placement::Placement;
 
+mod bars;
 mod commands;
 mod dragging;
 mod events;
@@ -39,9 +40,12 @@ pub(super) struct Peer {
     handle: Option<AnyWindowHandle>,
     pub placement: Placement,
     active: bool,
-    /// The size of what it shows.
+    /// The height of its title bar, and the size of the editors below.
+    pub top: f32,
     pub size: [f32; 2],
     title: String,
+    /// The items of its status bar.
+    pub bar: parts::Bar,
 }
 
 /// What was active before another window was looked at.
@@ -294,11 +298,11 @@ impl Workbench {
         true
     }
 
-    /// The size of a window other than the main one, if that has the focus or
-    /// is being drawn.
-    pub(super) fn other_extent(&self) -> Option<[f32; 2]> {
-        let front = self.groups.front_window();
-        Some(self.auxiliary.peer(front).filter(|_| front != MAIN)?.size)
+    /// The editors of a window other than the main one, if that has the focus
+    /// or is being drawn.
+    pub(super) fn other_layout(&self) -> Option<panel_position::Layout> {
+        let peer = self.auxiliary.peer(self.groups.front_window())?;
+        Some(panel_position::Layout::whole(peer.top, peer.size))
     }
 
     /// A window with an empty group. The system opens it later.
@@ -309,6 +313,7 @@ impl Workbench {
         self.groups.set_compact(id, look.compact);
         let mut options = look.placement.options(Some(w), cx);
         options.window_min_size = Some(size(px(380.), px(240.)));
+        options.titlebar = Some(frame::bar::titlebar(cx));
         let raise = options.focus;
         options.focus &= !services::smoke_test();
         let [_, _, width, height] = look.placement.frame;
@@ -317,8 +322,10 @@ impl Workbench {
             handle: None,
             placement: look.placement.clone(),
             active: false,
+            top: 0.,
             size: [width, height],
             title: String::new(),
+            bar: parts::Bar::new(cx),
         });
         let owner = cx.weak_entity();
         let open = gpui_kit::open_window(options, cx, move |w, cx| {
@@ -441,7 +448,13 @@ impl Workbench {
 
     /// Close a window. The tabs that would lose something go to the main
     /// window, or `all` of them.
-    fn leave_window(&mut self, id: u64, all: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn leave_window(
+        &mut self,
+        id: u64,
+        all: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let front = self.groups.front_window() == id;
         self.close_list(|asked| asked == id, w, cx);
         let groups = self.groups.groups_in(id);

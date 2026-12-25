@@ -960,7 +960,7 @@ impl Workbench {
                         s.on_click(cx.listener(move |app, _, w, cx| match area {
                             WindowControlArea::Min => w.minimize_window(),
                             WindowControlArea::Max => w.zoom_window(),
-                            _ => app.request_close(w, cx),
+                            _ => app.close_here(w, cx),
                         }))
                     })
             };

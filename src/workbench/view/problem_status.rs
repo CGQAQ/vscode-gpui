@@ -75,9 +75,21 @@ impl Workbench {
                     .tooltip_show_delay(tip_delay::delay()),
             );
         }
+        self.current_problem(bar, items, cx)
+    }
+
+    /// The problem at the cursor, if the settings want it in the bar.
+    pub(super) fn current_problem(
+        &self,
+        bar: Stateful<Div>,
+        items: &Items,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         if self.settings.get("problems.showCurrentInStatus", "") != true {
             return bar;
         }
+        let color = self.status_palette(cx).status_text;
+        let glyph = |name, glyph| icon(self.product_icons.get(name, glyph), 14., color);
         let Some(problem) = self.problem_at_cursor(cx) else {
             return bar;
         };

@@ -2,7 +2,7 @@
 //! settings, views, colors, and where the keyboard goes.
 use super::*;
 use crate::workbench::{settings::filtered, source_control::repositories, syntax, window_focus};
-use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
+use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point};
 
 /// Click into the button in the lower right corner of the editor.
 fn click_button(cx: &mut AsyncApp, item: &Item) {

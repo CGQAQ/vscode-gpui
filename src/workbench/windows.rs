@@ -13,8 +13,8 @@ use super::*;
 use crate::workbench::file_dialogs::{Ask, Kind};
 use anyhow::{Context as _, Result};
 use gpui::{
-    AnyWindowHandle, App, Bounds, Global, TaskExt as _, TitlebarOptions, WeakEntity, WindowBounds,
-    WindowId, WindowOptions, div, point, px, rgb, size,
+    AnyWindowHandle, App, Bounds, Global, TaskExt as _, WeakEntity, WindowBounds, WindowId,
+    WindowOptions, div, px, rgb, size,
 };
 use store::{Earlier, Restore, Saved, Store};
 pub(super) use untitled::SavedAs;
@@ -314,11 +314,7 @@ fn show(
         icon: frame::mark::window(),
         app_id: Some(frame::mark::ID.into()),
         window_min_size: Some(size(px(400.), px(270.))),
-        titlebar: Some(TitlebarOptions {
-            title: Some(frame::APP.into()),
-            appears_transparent: !frame::bar::native(cx),
-            traffic_light_position: Some(point(px(14.), px(11.))),
-        }),
+        titlebar: Some(frame::bar::titlebar(cx)),
         ..base
     };
     // An empty window asks before something opens from another computer.

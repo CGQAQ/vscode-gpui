@@ -218,7 +218,7 @@ impl Workbench {
                 &parts.primary,
                 &parts.secondary,
                 &parts.panel,
-                &parts.status.focus,
+                &self.status_items_of(w).focus,
                 &parts.activity.focus,
             ];
             self.reading.beside = self.picker.is_some()

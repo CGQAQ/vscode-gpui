@@ -25,6 +25,15 @@ pub(in crate::workbench) fn native(cx: &App) -> bool {
     *NATIVE.get_or_init(|| windows::preferences(cx)[STYLE] == "native")
 }
 
+/// What a new window asks of the system.
+pub(in crate::workbench) fn titlebar(cx: &App) -> gpui::TitlebarOptions {
+    gpui::TitlebarOptions {
+        title: Some(APP.into()),
+        appears_transparent: !native(cx),
+        traffic_light_position: Some(gpui::point(gpui::px(14.), gpui::px(11.))),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(in crate::workbench) enum Visibility {
     #[default]

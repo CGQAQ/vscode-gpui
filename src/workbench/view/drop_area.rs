@@ -4,7 +4,6 @@ use super::file_drop::FileDrag;
 use super::tab_drag::TabDrag;
 use super::terminal_drag::TerminalDrag;
 use super::*;
-use crate::workbench::panel_position::Layout;
 use editor_layout::Direction::{self, Down, Left, Right, Up};
 use gpui::{DragMoveEvent, ExternalPaths};
 use std::any::TypeId;
@@ -236,10 +235,7 @@ impl Workbench {
         modifiers: gpui::Modifiers,
         w: &Window,
     ) -> Option<Target> {
-        let area = match self.other_extent() {
-            Some(extent) => Layout::whole(extent),
-            None => self.panel_layout(w),
-        };
+        let area = (self.other_layout()).unwrap_or_else(|| self.panel_layout(w));
         let at = [
             f32::from(at.x) - area.origin[0],
             f32::from(at.y) - area.origin[1],

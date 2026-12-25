@@ -117,7 +117,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let state = &self.language_status;
-        let Some(first) = state.items.first() else {
+        // They are about the active editor of all windows.
+        let Some(first) = state.items.first().filter(|_| !self.groups.aside()) else {
             return;
         };
         static SYMBOLS: LazyLock<[Vec<u8>; 3]> = LazyLock::new(|| {
@@ -209,6 +210,17 @@ impl Workbench {
     }
 
     pub(super) fn language_status_popup(
+        &self,
+        shown_in: u64,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let x = (self.language_status.anchor)
+            .filter(|_| self.groups.front_window() == shown_in && !self.groups.aside())?;
+        Some(self.language_status_list(x, window, cx))
+    }
+
+    fn language_status_list(
         &self,
         x: Pixels,
         window: &Window,

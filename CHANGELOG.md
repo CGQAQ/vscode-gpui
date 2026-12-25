@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.664.0
+
+Windows of their own have the title bar of the main window, in the colors of the theme: with the field for Quick Open, the buttons to go back and forward, and those for compact mode and for staying on top.
+
+They also have a status bar about their active editor: position, indentation, encoding, line endings, language, and the zoom of a picture. F6 goes from the editors to the status bar and back.
+
+Settings such as `window.title`, `window.commandCenter`, `window.titleBarStyle`, `window.controlsStyle` and `workbench.statusBar.visible` work in these windows, too.
+
 ## 0.663.0
 
 A save that waits for a slow extension says so. A message names the formatter or the code action, and **Skip** saves without it. After a few seconds the status bar shows the save, and × cancels it without writing the file.

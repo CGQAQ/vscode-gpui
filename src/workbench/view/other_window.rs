@@ -43,14 +43,20 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let size = w.viewport_size();
+        let titled = self.window_title_shown(w);
+        let status = self.window_status_shown(id);
+        let top = if titled { frame::bar::HEIGHT } else { 0. };
+        let below = if status { 22. } else { 0. };
         let peer = self.auxiliary.peer_mut(id)?;
-        peer.size = [size.width.into(), size.height.into()];
-        let size = peer.size;
+        let height = f32::from(size.height) - top - below;
+        (peer.top, peer.size) = (top, [size.width.into(), height.max(0.)]);
+        let layout = Layout::whole(top, peer.size);
         if self.groups.groups_in(id).is_empty() {
             return None;
         }
         self.smooth_letters(w, cx);
         self.sync_editors(w, cx);
+        self.sync_links(w, cx);
         // These belong to the main window otherwise.
         let focused = std::mem::replace(&mut self.focused, w.focused(cx));
         let behind = std::mem::replace(&mut self.behind, !w.is_window_active());
@@ -59,9 +65,13 @@ impl Workbench {
         }
         let view = self.seen_from(id, |app| {
             app.name_window(id, w, cx);
-            let editors = app.editor_view(w, Layout::whole(size), cx);
+            let editors = app.editor_view(w, layout, cx);
             let editors = app.drawn_from(id, editors, cx);
-            let tools = (app.groups.is_compact(id)).then(|| {
+            let title = titled.then(|| app.window_title_bar(id, w, cx));
+            let status = (app.auxiliary.peer(id))
+                .filter(|_| status)
+                .map(|peer| app.window_status_bar(&peer.bar, w, cx));
+            let tools = (app.groups.is_compact(id) && !titled).then(|| {
                 app.tool_row(format!("window-{id}"), "Window", cx, |cx| {
                     row()
                         .absolute()
@@ -86,8 +96,11 @@ impl Workbench {
             (app.root(cx))
                 .child(app.selection_input.end_gestures())
                 .child(app.motion.start(app.settings.list_wheel()))
+                .children(title)
                 .child(editors)
+                .children(status)
                 .children(tools)
+                .children(app.language_status_popup(id, w, cx))
                 .children(app.below_questions(w, cx))
                 .children(asked)
                 .children(app.over_editors(w, cx))
@@ -115,13 +128,15 @@ impl Workbench {
             true => self.groups.main(),
             false => grid.start + corner(&self.groups.layout),
         };
-        if window == MAIN || group != last {
+        // They are in the title bar, if the app draws one.
+        let titled = |id| self.auxiliary.peer(id).is_some_and(|peer| peer.top > 0.);
+        if window == MAIN || group != last || titled(window) {
             return vec![];
         }
         self.frame_buttons(window, cx)
     }
 
-    fn frame_buttons(&self, window: u64, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    pub(super) fn frame_buttons(&self, window: u64, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let color = theme::palette(cx).icon;
         let compact = self.groups.is_compact(window);
         let several = {

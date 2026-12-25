@@ -694,6 +694,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = every_window_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_WINDOW_BARS_PROBE").is_some() {
+        let launch = window_bars_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EXTENSION_LIMITS_PROBE").is_some() {
         let launch = extension_limits_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2879,6 +2883,8 @@ mod views_welcome_probe;
 mod walkthroughs_probe;
 #[path = "smoke/whitespace.rs"]
 mod whitespace_probe;
+#[path = "smoke/window_bars.rs"]
+mod window_bars_probe;
 #[path = "smoke/window_colors.rs"]
 mod window_colors_probe;
 #[path = "smoke/window_options.rs"]
@@ -3853,6 +3859,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EVERY_WINDOW_PROBE").is_some() {
         every_window_probe::exercise(&view, cx, &root, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WINDOW_BARS_PROBE").is_some() {
+        window_bars_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REPORT_PROBE").is_some() {

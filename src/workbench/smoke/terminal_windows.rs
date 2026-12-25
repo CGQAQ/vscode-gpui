@@ -221,7 +221,7 @@ pub(super) async fn exercise(
     assert!(typing(cx, &term, window));
 
     // Its button brings the tabs. A second terminal opens beside the first.
-    press(cx, window, -27., 15.);
+    press(cx, window, -155., -18.);
     assert!(!windows(cx)[0].compact);
     strike(cx, window, "ctrl-shift-5");
     wait_for!(|app: &Workbench, _: &App| app.all_terminals().len() == 2);
@@ -258,7 +258,7 @@ pub(super) async fn exercise(
     // Drag it back beside the other one, seen in both windows.
     let at = place(cx, window);
     let edge = free(cx, window, &[other], false) - place(cx, other).0;
-    let grip = point(px(60.), px(17.));
+    let grip = point(px(60.), px(52.));
     drag(cx, other, grip, edge);
     picture(cx, window, "terminal-windows-drop");
     drop_at(cx, other, edge);
@@ -268,8 +268,8 @@ pub(super) async fn exercise(
 
     // On the tabs it goes into the group. Then out to the desktop again.
     let start = at.1.width / 2. + px(60.);
-    drag(cx, window, point(start, px(17.)), point(px(200.), px(17.)));
-    drop_at(cx, window, point(px(200.), px(17.)));
+    drag(cx, window, point(start, px(52.)), point(px(200.), px(52.)));
+    drop_at(cx, window, point(px(200.), px(52.)));
     assert_eq!(tabs(&windows(cx)[0]), [2]);
     picture(cx, window, "terminal-windows-tabs");
     assert!(typing(cx, &second, window));

@@ -1,6 +1,6 @@
 //! The icon of the app at the start of the title bar, except on macOS.
 use super::*;
-use crate::workbench::{frame::mark, windows};
+use crate::workbench::frame::mark;
 
 pub(super) const WIDTH: f32 = 35.;
 
@@ -20,7 +20,7 @@ impl Workbench {
         Some(if self.frame.icon_closes {
             cell.on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                 if event.click_count() == 2 {
-                    app.windows_command(windows::CLOSE, w, cx);
+                    app.close_here(w, cx);
                 }
             }))
         } else {

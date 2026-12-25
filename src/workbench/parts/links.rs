@@ -33,7 +33,8 @@ pub(in crate::workbench) struct Links {
     pub bars: toolbar::Bars,
     /// The lower left corner of what has the keyboard. Menus open there.
     corner: Rc<Cell<Point<Pixels>>>,
-    lost: Option<gpui::Subscription>,
+    /// What happens in each window when the one with the keyboard goes.
+    lost: HashMap<gpui::WindowId, gpui::Subscription>,
 }
 
 impl Links {
@@ -119,6 +120,10 @@ impl Links {
 
 impl Workbench {
     pub(in crate::workbench) fn sync_links(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // The other windows keep their focus, but no keys go there.
+        if !self.leads(w, cx) {
+            return;
+        }
         let links = &mut self.parts.links;
         links.bars.hold(links.focused(w));
         let at = w.focused(cx).filter(|_| w.last_input_was_keyboard());
@@ -133,10 +138,11 @@ impl Workbench {
             links.bars.tip = button.cloned();
         }
         links.at = at;
-        if links.lost.is_some() {
+        let id = w.window_handle().window_id();
+        if links.lost.contains_key(&id) {
             return;
         }
-        links.lost = Some(cx.on_focus_lost(w, |app, w, cx| {
+        let lost = cx.on_focus_lost(w, |app, w, cx| {
             // A button is gone after someone used it, for example because its
             // view has content now. The view keeps the keyboard.
             let links = &app.parts.links;
@@ -147,7 +153,8 @@ impl Workbench {
             if let Some(focus) = list.or_else(|| w.focus_lost_restore_target(cx)) {
                 w.focus(&focus, cx);
             }
-        }));
+        });
+        self.parts.links.lost.insert(id, lost);
     }
 
     /// Let Tab reach something that already reacts to a click. Enter and Space
