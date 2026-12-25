@@ -289,6 +289,7 @@ impl Session {
         mut command: CommandBuilder,
         stream: OutputStream,
     ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
+        crate::remote::here(root, "A terminal")?;
         anyhow::ensure!(root.is_dir(), "Terminal working directory is unavailable");
         let pair = native_pty_system().openpty(size)?;
         let reader = pair.master.try_clone_reader()?;

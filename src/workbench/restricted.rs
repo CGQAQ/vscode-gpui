@@ -55,7 +55,9 @@ impl Workbench {
         }
         let folders = self.workspace.project.folders.iter();
         let folders: Vec<_> = folders.map(|folder| folder.path.clone()).collect();
-        Some(Mode::new(&self.settings.user, &folders, extensions))
+        let mut mode = Mode::new(&self.settings.user, &folders, extensions);
+        mode.remote = self.authority().map(str::to_owned);
+        Some(mode)
     }
 
     /// Whether extensions can start or stop now. A new one needs more: `can_restart_host`.

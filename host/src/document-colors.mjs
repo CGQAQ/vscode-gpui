@@ -166,7 +166,7 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
       }
       if (provider === standard) found = defaultPresentations({ range, color });
       else if (doc && registry.has(provider)) {
-        found = await features.$provideColorPresentations(provider, URI.file(path), { range, color }, CancellationToken.None);
+        found = await features.$provideColorPresentations(provider, resourceOf(path), { range, color }, CancellationToken.None);
       }
     } catch (error) { console.warn(error); }
     const items = (Array.isArray(found) ? found : []).filter(item => typeof item?.label === 'string').map(item => ({

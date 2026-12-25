@@ -96,7 +96,7 @@ import { richTips } from './rich-tips.mjs';
 import { createCustomEditors, editorTypes } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
 import { isCell } from './cell-texts.mjs';
-import { isUntitled, keyOf } from './texts.mjs';
+import { fileUri, isUntitled, keyOf } from './texts.mjs';
 import { createTerminals } from './terminals.mjs';
 import { terminalRows } from './terminal-rows.mjs';
 import { createLanguageSyntax } from './comments.mjs';
@@ -122,6 +122,7 @@ import { windowCommands } from './window-commands.mjs';
 import { locationCommands, showLocations } from './locations.mjs';
 import { sharedWorkspace } from './workspace.mjs';
 import { createGate, readMode } from './restricted.mjs';
+import { createAuthority } from './remote/authorities.mjs';
 
 // The same file is also the program of the extension hosts beside this one.
 if (own) await serve();
@@ -241,6 +242,7 @@ const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, con
   preview: url => browsers.open({ url }), visit: (url, clicked) => ui.openExternal(URI.parse(url), url, clicked),
   saveSetting: (key, value) => settings.service.$updateConfigurationOption(ConfigurationTarget.USER, key, value),
   extensions: starters, newSource: parent => new CancellationTokenSource(parent) });
+const resolveAuthority = createAuthority({ authority: mode.remote, ext, send });
 const managed = createManagedSockets({ ext, request, send, ui, extensions: starters,
   trusted: () => trust.current() });
 builtinCommands.push(...managed.commands);
@@ -1049,6 +1051,7 @@ async function trusted() {
 }
 
 const events = {
+  resolveAuthority(event) { dispatch(resolveAuthority(event)); },
   browserTabs: browsers.sync,
   power: power.changed,
   metered: metered.changed,
@@ -1152,7 +1155,7 @@ const events = {
       if (speech.handles(id)) return speech.run(id);
       if (mcp.handles(id)) return mcp.run(id);
       if (id === shareCommand) return share.share(true);
-      return execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args);
+      return execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [fileUri(resource)] : args);
     })();
     // One of several commands of a key. The window goes on after it.
     dispatch(run === undefined ? done : Promise.resolve(done).then(

@@ -14,6 +14,9 @@ pub struct Mode {
     support: Value,
     /// Which of the extensions lie in the folder itself. They never run.
     inside: Vec<usize>,
+    /// The folder is on this other computer. Only those that can reach it run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
 }
 
 impl Mode {
@@ -36,6 +39,7 @@ impl Mode {
             inside: (inside.filter(|(_, path)| is_inside(path)))
                 .map(|(ix, _)| ix)
                 .collect(),
+            remote: None,
         }
     }
 }
@@ -49,6 +53,8 @@ pub enum Off {
     Folder,
     /// It needs one that is off.
     Dependency,
+    /// The folder is on another computer.
+    Remote,
 }
 
 /// What Restricted Mode takes away from an extension.
@@ -67,6 +73,7 @@ impl Limits {
     pub fn reason(&self) -> Option<String> {
         Some(match (self.off?, &self.by) {
             (Off::Dependency, Some(id)) => format!("Requires {id}, which is off here"),
+            (Off::Remote, _) => "Off in this folder".into(),
             (Off::Folder, _) => "Comes with a folder that you don't trust".into(),
             _ => "Off in Restricted Mode".into(),
         })
@@ -81,6 +88,9 @@ impl Limits {
         let usual = match (self.off, &self.by) {
             (Some(Off::Dependency), Some(id)) => {
                 return format!("This extension needs {id}, which is off in Restricted Mode.");
+            }
+            (Some(Off::Remote), _) => {
+                "This extension can't be used in a folder of another computer yet."
             }
             (Some(Off::Folder), _) => {
                 "This extension comes with the folder, so it runs when you trust the folder."

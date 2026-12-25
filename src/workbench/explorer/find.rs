@@ -73,6 +73,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match id {
+            tree_find::FIND if self.is_distant("The search for file names", cx) => {}
             tree_find::FIND if !self.workspace.project.is_empty() => {
                 self.expanded = true;
                 let find = &mut self.explorer.find;

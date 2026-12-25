@@ -75,6 +75,11 @@ pub(crate) fn valid(part: &str) -> bool {
 /// Another folder at the same place has another name here.
 fn identity(root: &Path) -> Result<String> {
     let mut key = Sha256::new();
+    // Nobody here can tell whether it is still the same folder.
+    if let Some(address) = crate::remote::uri(root) {
+        key.update(address);
+        return Ok(format!("{:x}", key.finalize()));
+    }
     key.update(root.canonicalize()?.as_os_str().as_encoded_bytes());
     #[cfg(unix)]
     {
@@ -134,6 +139,7 @@ pub(crate) fn data_for(_root: &Path) -> Result<PathBuf> {
     if std::env::args_os()
         .nth(1)
         .is_some_and(|arg| arg == "--smoke-test")
+        && !crate::remote::is(_root)
     {
         return Ok(_root.with_file_name("smoke-state"));
     }

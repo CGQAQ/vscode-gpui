@@ -111,7 +111,7 @@ impl Blocked {
 
 /// What a message calls a file, or the text of an extension.
 fn label(path: &Path) -> String {
-    let text = path.display().to_string();
+    let text = crate::remote::label(path);
     match document::scheme(path) {
         Some(scheme) => text[scheme.len() + 1..].to_owned(),
         None => text,

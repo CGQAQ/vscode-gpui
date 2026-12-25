@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { raceCancellationError } from 'vs/base/common/async.js';
@@ -6,29 +6,11 @@ import { RemoteAuthorities } from 'vs/base/common/network.js';
 import { makeRawSocketHeaders } from 'vs/platform/remote/common/managedSocket.js';
 import { RemoteConnectionType } from 'vs/platform/remote/common/remoteAuthorityResolver.js';
 import { approveResolver, releaseResolver, resolverOptions } from './managed-resolvers.mjs';
+import { checkResponse, keyOf, maxHeader } from './remote/upgrade.mjs';
 import { localProgressId } from './ui-native.mjs';
 
 export const checkManaged = 'workbench.action.remote.checkManagedConnection';
 const title = 'Check Managed Connection';
-const maxHeader = 16 * 1024;
-
-// A provider returning arbitrary bytes, a login page or a cached upgrade does
-// not establish that a live transport to a compatible server is available.
-function checkResponse(header, key) {
-  const [status, ...lines] = header.split('\r\n');
-  if (!/^HTTP\/1\.1 101(?: |$)/.test(status)) return false;
-  const fields = new Map();
-  for (const line of lines) {
-    const colon = line.indexOf(':');
-    const name = line.slice(0, colon).toLowerCase();
-    if (colon < 1 || fields.has(name)) return false;
-    fields.set(name, line.slice(colon + 1).trim());
-  }
-  const expected = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
-  return fields.get('upgrade')?.toLowerCase() === 'websocket' &&
-    fields.get('connection')?.toLowerCase().split(/\s*,\s*/).includes('upgrade') &&
-    fields.get('sec-websocket-accept') === expected;
-}
 
 function receiver(key) {
   const ready = Promise.withResolvers();
@@ -130,7 +112,7 @@ export function createManagedSockets({ ext, extensions, request, ui, send, trust
           job.factory !== job.attempt) return notify('The selected extension did not resolve a managed connection.');
       const header = makeRawSocketHeaders(RemoteAuthorities.getServerRootPath(),
         'reconnectionToken=' + randomUUID() + '&reconnection=false', title);
-      const key = header.match(/Sec-WebSocket-Key: (.+)\r\n/)[1];
+      const key = keyOf(header);
       job.receiver = receiver(key);
       if (!await wait(trusted())) return notify('Workspace trust changed before connecting.');
       job.socket = await wait(api.$openRemoteSocket(job.factory));

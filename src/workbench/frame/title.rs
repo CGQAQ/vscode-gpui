@@ -81,7 +81,7 @@ impl Workbench {
             Some(path) => project.folder(path),
             None => None,
         };
-        let full = |path: Option<&Path>| path.map(|p| p.display().to_string()).unwrap_or_default();
+        let full = |path: Option<&Path>| path.map(crate::remote::label).unwrap_or_default();
         let near = |path: &Path| project.relative(path).display().to_string();
         match name {
             "activeEditorShort" if tab.is_some() => self.tab_name(ix),

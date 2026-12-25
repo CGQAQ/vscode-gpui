@@ -111,6 +111,9 @@ pub(super) fn named(arg: &Value) -> Option<PathBuf> {
 /// One path on each line, with the separator that the setting asks for.
 fn lines(paths: impl Iterator<Item = PathBuf>, separator: &Value) -> String {
     let paths = paths.map(|path| {
+        if crate::remote::is(&path) {
+            return crate::remote::label(&path);
+        }
         let mut path = path.to_string_lossy();
         if cfg!(windows) && path.as_bytes().get(1) == Some(&b':') {
             // VS Code writes drive letters in upper case.

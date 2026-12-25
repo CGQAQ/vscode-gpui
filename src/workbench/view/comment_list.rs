@@ -199,7 +199,7 @@ impl Workbench {
             .map(|path| self.workspace.project.relative(path))
             .and_then(|path| Some(path.parent()?.to_string_lossy().into_owned()));
         let tip = match &thread.path {
-            Some(path) => path.display().to_string(),
+            Some(path) => crate::remote::label(path),
             None => thread.uri.clone(),
         };
         let glyph = if open {

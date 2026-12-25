@@ -96,6 +96,14 @@ impl Workbench {
             .unwrap_or_else(|| self.workspace.root.clone())
     }
 
+    /// Where the app saves something of its own. That stays on this computer.
+    pub(super) fn own_folder(&self) -> PathBuf {
+        match crate::remote::is(&self.workspace.root) {
+            true => self.home_folder(),
+            false => self.workspace.root.clone(),
+        }
+    }
+
     /// Where a dialog for files starts.
     pub(super) fn file_folder(&self) -> PathBuf {
         let near = self.last_file();
@@ -130,7 +138,13 @@ impl Workbench {
     }
 
     /// Ask for paths. Nothing means that the user changed their mind.
-    pub(super) fn ask_paths(&self, ask: Ask, w: &mut Window, cx: &mut Context<Self>) -> Paths {
+    pub(super) fn ask_paths(&self, mut ask: Ask, w: &mut Window, cx: &mut Context<Self>) -> Paths {
+        if crate::remote::is(&ask.folder) {
+            ask.folder = self.home_folder();
+            if ask.kind == Kind::Save {
+                return self.ask_to_save_here(ask, w, cx);
+            }
+        }
         if self.simple_dialogs() {
             let (answer, reply) = async_channel::bounded(1);
             // Callers are often in the middle of closing another list.

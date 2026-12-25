@@ -1,0 +1,117 @@
+//! Save a file of another computer. The editor stays usable meanwhile, and
+//! whoever waits for the save waits until the other computer has the text.
+use super::*;
+use crate::disk::there::Replace;
+use anyhow::Context as _;
+use document::FileContents;
+
+impl Workbench {
+    /// Whether this save goes over the connection. `job` is what others wait
+    /// for already.
+    pub(super) fn save_there(
+        &mut self,
+        ix: usize,
+        reason: Reason,
+        replace: Replace,
+        job: Option<Pending>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(doc) = self.tabs[ix].doc() else {
+            return false;
+        };
+        let Some(path) = doc.path.clone().filter(|path| crate::remote::is(path)) else {
+            return false;
+        };
+        let editor = doc.editor.clone();
+        let replace = Replace {
+            newer: replace.newer || self.replaces_conflicts(doc),
+            ..replace
+        };
+        // Typing ends a pending save, but not what is on its way already.
+        self.saves.next += 1;
+        let session = self.saves.next;
+        let (done, finished) = async_channel::bounded(1);
+        let version = doc.version;
+        let pending = Pending {
+            session,
+            version,
+            reason,
+            _timeout: Task::ready(()),
+            _done: done,
+            finished,
+        };
+        self.saves.pending.insert(path.clone(), pending);
+        // Two saves of one file must not overtake each other.
+        let (tell, over) = async_channel::bounded::<()>(1);
+        self.saves.there.retain(|_, over| !over.is_closed());
+        let before = self.saves.there.insert(path.clone(), over);
+        cx.spawn_in(w, async move |this, cx| {
+            if let Some(before) = before {
+                let _ = before.recv().await;
+            }
+            let prepared = this.update(cx, |app, _| {
+                let ix = app.editor_index(&editor)?;
+                let doc = app.tabs[ix].doc()?;
+                let prepared = document::prepared(&doc.text, &doc.saved, doc.crlf, doc.format());
+                Some((prepared, doc.saved.clone()))
+            });
+            let target = path.clone();
+            let written = cx.background_spawn(async move {
+                let (prepared, saved) = prepared?.context("The editor was closed")?;
+                let (bytes, contents) = prepared?;
+                write(&target, &bytes, &saved, contents, replace).await
+            });
+            let written = written.await;
+            let _ = this.update_here(cx, |app, w, cx| {
+                app.saved_there(&editor, &path, (session, reason), written, w, cx);
+            });
+            drop((tell, job));
+        })
+        .detach();
+        true
+    }
+
+    /// These close as soon as the saves that are on their way have ended.
+    pub(in crate::workbench) fn saves_there(&self) -> Vec<async_channel::Receiver<()>> {
+        self.saves.there.values().cloned().collect()
+    }
+
+    fn saved_there(
+        &mut self,
+        editor: &Entity<EditorState>,
+        path: &Path,
+        (session, reason): (u64, Reason),
+        written: anyhow::Result<FileContents>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let ours = |job: &Pending| job.session == session;
+        // The user went on typing. Nobody waits for this save any more.
+        let waits = self.saves.pending.get(path).is_some_and(ours);
+        let job = waits.then(|| self.saves.pending.remove(path)).flatten();
+        let reason = if waits { reason } else { Reason::Delay };
+        if let Some(ix) = self.editor_index(editor)
+            && self.tabs[ix].path() == Some(path)
+        {
+            let result = written.and_then(|saved| self.saved_elsewhere(ix, saved, w, cx));
+            self.wrote(ix, reason, result, w, cx);
+        } else if let Reason::Extension(id) = reason {
+            self.reply(id, written.is_ok(), Value::Null);
+        }
+        drop(job);
+    }
+}
+
+async fn write(
+    path: &Path,
+    bytes: &[u8],
+    saved: &FileContents,
+    mut contents: FileContents,
+    replace: Replace,
+) -> anyhow::Result<FileContents> {
+    let before = saved.encoding.encode(&saved.original)?;
+    let meta = crate::disk::there::save(path, bytes, saved.stamp, &before, replace).await?;
+    contents.stamp = document::Stamp::there(&meta);
+    Ok(contents)
+}

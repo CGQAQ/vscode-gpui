@@ -1,0 +1,438 @@
+//! The connection to another computer. A process of its own holds it, which
+//! contains the client of VS Code. Both sides write lines of JSON. The bytes
+//! of a file follow the line that says how many there are.
+use super::known::{self, Row};
+use crate::host;
+use anyhow::{Context as _, Result, anyhow};
+use async_channel::{Receiver, Sender};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    io::{self, BufRead, BufReader, ErrorKind, Write},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc, Mutex, RwLock, Weak,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
+    thread,
+    time::Duration,
+};
+
+/// The text of a file, or anything else that was asked for.
+#[derive(Debug, Default)]
+pub struct Answer {
+    pub value: Value,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum State {
+    Connecting,
+    Connected,
+    Lost,
+    Waiting { seconds: u64 },
+    Failed { text: String },
+}
+
+/// What happens without a question.
+#[derive(Debug)]
+pub enum Event {
+    /// Where does the server listen? The resolver of an extension knows.
+    Address {
+        attempt: u64,
+    },
+    State(State),
+    /// The rows of a folder have come.
+    Listed,
+    Log(String),
+}
+
+#[derive(Deserialize)]
+struct Problem {
+    #[serde(default)]
+    code: String,
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+enum Line {
+    Address {
+        attempt: u64,
+    },
+    State {
+        #[serde(flatten)]
+        state: State,
+    },
+    Answer {
+        id: u64,
+        #[serde(default)]
+        value: Value,
+        bytes: Option<usize>,
+        error: Option<Problem>,
+    },
+    Log {
+        text: String,
+    },
+}
+
+enum Asked {
+    Answer(Sender<io::Result<Answer>>),
+    Listing(PathBuf),
+}
+
+/// Nothing is left of it when nobody answers any more.
+type Waiting = Arc<Mutex<Option<HashMap<u64, Asked>>>>;
+
+pub struct Link {
+    pub authority: String,
+    lines: mpsc::Sender<Vec<u8>>,
+    waiting: Waiting,
+    next: AtomicU64,
+    child: Arc<Mutex<Child>>,
+}
+
+static LINKS: RwLock<Vec<Weak<Link>>> = RwLock::new(vec![]);
+
+/// The connection for a marked path. Every window of a computer has its own,
+/// and any of them will do.
+pub fn to(path: &Path) -> io::Result<Arc<Link>> {
+    let authority = super::authority(path).unwrap_or_default();
+    known_by(authority).ok_or_else(|| {
+        let text = format!("There is no connection to {authority}.");
+        io::Error::new(ErrorKind::NotConnected, text)
+    })
+}
+
+fn known_by(authority: &str) -> Option<Arc<Link>> {
+    let links = LINKS.read().unwrap_or_else(|lock| lock.into_inner());
+    let mut open = links.iter().filter_map(Weak::upgrade);
+    open.find(|link| link.authority == authority)
+}
+
+/// The server names its errors as VS Code does.
+fn error(problem: &Problem) -> io::Error {
+    let kind = match problem.code.as_str() {
+        "EntryNotFound" => ErrorKind::NotFound,
+        "EntryExists" => ErrorKind::AlreadyExists,
+        "EntryNotADirectory" => ErrorKind::NotADirectory,
+        "EntryIsADirectory" => ErrorKind::IsADirectory,
+        "EntryExceedsStorageQuota" => ErrorKind::StorageFull,
+        "EntryTooLarge" => ErrorKind::FileTooLarge,
+        "EntryWriteLocked" => ErrorKind::ReadOnlyFilesystem,
+        "NoPermissions" => ErrorKind::PermissionDenied,
+        _ => ErrorKind::Other,
+    };
+    io::Error::new(kind, problem.text.clone())
+}
+
+/// The rows of a folder, and the names that a path can't have here.
+fn rows(value: &Value) -> (Vec<Row>, Vec<&str>) {
+    let mut others = vec![];
+    let rows = value.as_array().into_iter().flatten();
+    let row = |row| -> Option<Row> {
+        let row: &Value = row;
+        let (name, kind) = (row[0].as_str()?, row[1].as_u64()?);
+        if !super::usable(name) {
+            others.push(name);
+            return None;
+        }
+        Some(Row {
+            name: name.into(),
+            folder: kind & 2 != 0,
+            link: kind & 64 != 0,
+        })
+    };
+    let rows = rows.filter_map(row).collect();
+    (rows, others)
+}
+
+impl Link {
+    pub fn start(authority: &str) -> Result<(Arc<Self>, Receiver<Event>)> {
+        let dist = host::dist().context("The extension host is missing")?;
+        let mut command = Command::new(host::node()?);
+        command.arg(dist.join("link.mjs")).current_dir(&dist);
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .context("Could not start the connection with Node.js 24")?;
+        let mut stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let (lines, input) = mpsc::channel::<Vec<u8>>();
+        thread::spawn(move || {
+            while let Ok(line) = input.recv() {
+                if stdin.write_all(&line).and_then(|()| stdin.flush()).is_err() {
+                    break;
+                }
+            }
+        });
+        let (tell, events) = async_channel::unbounded();
+        let waiting = Waiting::new(Mutex::new(Some(HashMap::new())));
+        let link = Arc::new(Self {
+            authority: authority.into(),
+            lines,
+            waiting: waiting.clone(),
+            next: AtomicU64::new(1),
+            child: Arc::new(Mutex::new(child)),
+        });
+        let log = tell.clone();
+        thread::spawn(move || {
+            for text in BufReader::new(stderr).lines().map_while(Result::ok) {
+                let _ = log.try_send(Event::Log(text));
+            }
+        });
+        thread::spawn(move || {
+            let mut failed = false;
+            let ended = read(BufReader::new(stdout), &waiting, &tell, &mut failed);
+            // Nobody answers any more.
+            let left = waiting.lock().unwrap().take();
+            for asked in left.unwrap_or_default().into_values() {
+                if let Asked::Listing(folder) = asked {
+                    known::unanswered(&folder);
+                }
+            }
+            if !failed {
+                let text = match ended {
+                    Ok(()) => "The connection has ended.".into(),
+                    Err(error) => format!("The connection has ended. {error:#}"),
+                };
+                let _ = tell.try_send(Event::State(State::Failed { text }));
+            }
+        });
+        let mut links = LINKS.write().unwrap_or_else(|lock| lock.into_inner());
+        links.retain(|link| link.strong_count() > 0);
+        links.push(Arc::downgrade(&link));
+        drop(links);
+        link.send(&json!({"type": "start", "authority": authority}), None);
+        Ok((link, events))
+    }
+
+    fn send(&self, value: &Value, bytes: Option<&[u8]>) {
+        let mut line = value.to_string().into_bytes();
+        line.push(b'\n');
+        line.extend(bytes.unwrap_or_default());
+        let _ = self.lines.send(line);
+    }
+
+    /// Say where the server listens, or why nobody knows.
+    pub fn answer_address(&self, mut answer: Value) {
+        answer["type"] = "address".into();
+        self.send(&answer, None);
+    }
+
+    fn put(&self, asked: Asked) -> Option<u64> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        self.waiting.lock().unwrap().as_mut()?.insert(id, asked);
+        Some(id)
+    }
+
+    /// Ask for the rows of a folder. They go to `known`.
+    pub fn list(&self, folder: &Path) -> bool {
+        let Some(there) = super::there(folder) else {
+            return false;
+        };
+        let Some(id) = self.put(Asked::Listing(folder.to_owned())) else {
+            return false;
+        };
+        self.send(&json!({"type": "list", "id": id, "path": there}), None);
+        true
+    }
+
+    /// Ask something about a file. The receiver closes without an answer when
+    /// the connection ends for good.
+    pub fn ask(
+        &self,
+        what: &str,
+        path: &Path,
+        mut more: Value,
+        bytes: Option<&[u8]>,
+    ) -> Receiver<io::Result<Answer>> {
+        let (tell, answer) = async_channel::bounded(1);
+        let Some(there) = super::there(path) else {
+            let _ = tell.try_send(Err(ErrorKind::InvalidInput.into()));
+            return answer;
+        };
+        if more.is_null() {
+            more = json!({});
+        }
+        let Some(id) = self.put(Asked::Answer(tell)) else {
+            return answer;
+        };
+        more["type"] = what.into();
+        more["id"] = id.into();
+        more["path"] = there.into();
+        if let Some(bytes) = bytes {
+            more["bytes"] = bytes.len().into();
+        }
+        self.send(&more, bytes);
+        answer
+    }
+}
+
+fn read(
+    mut input: impl BufRead,
+    waiting: &Waiting,
+    tell: &Sender<Event>,
+    failed: &mut bool,
+) -> Result<()> {
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if input.read_line(&mut line)? == 0 {
+            return Ok(());
+        }
+        // Its parts are texts of another computer, so the log leaves them out.
+        let parsed = serde_json::from_str(&line).map_err(|_| anyhow!("Unreadable answer"))?;
+        let event = match parsed {
+            Line::Address { attempt } => Event::Address { attempt },
+            Line::State { state } => {
+                *failed |= matches!(state, State::Failed { .. });
+                Event::State(state)
+            }
+            Line::Log { text } => Event::Log(text),
+            Line::Answer {
+                id,
+                value,
+                bytes,
+                error: problem,
+            } => {
+                let mut content = vec![0; bytes.unwrap_or_default()];
+                input.read_exact(&mut content)?;
+                let asked = (waiting.lock().unwrap().as_mut()).and_then(|asked| asked.remove(&id));
+                match (asked, problem) {
+                    (Some(Asked::Listing(folder)), problem) => {
+                        let found = if let Some(problem) = problem {
+                            // A folder that is gone has no rows. Otherwise
+                            // nobody knows whether they are still right.
+                            let is_gone = problem.code == "EntryNotFound";
+                            let _ = tell.try_send(Event::Log(problem.text));
+                            is_gone.then(Vec::new)
+                        } else {
+                            let (rows, others) = rows(&value);
+                            for name in others {
+                                let folder = super::label(&folder);
+                                let text =
+                                    format!("{name:?} in {folder} can't be shown on this system.");
+                                let _ = tell.try_send(Event::Log(text));
+                            }
+                            Some(rows)
+                        };
+                        if !known::arrived(&folder, found) {
+                            continue;
+                        }
+                        Event::Listed
+                    }
+                    (Some(Asked::Answer(sender)), problem) => {
+                        let _ = sender.try_send(match problem {
+                            Some(problem) => Err(error(&problem)),
+                            None => Ok(Answer {
+                                value,
+                                bytes: content,
+                            }),
+                        });
+                        continue;
+                    }
+                    (None, _) => continue,
+                }
+            }
+        };
+        if tell.try_send(event).is_err() {
+            return Ok(());
+        }
+    }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        // The process says goodbye to the server when its input ends.
+        self.lines = mpsc::channel().0;
+        let (child, authority) = (self.child.clone(), self.authority.clone());
+        thread::spawn(move || {
+            // Another window may still show the same computer.
+            if known_by(&authority).is_none() {
+                known::forget(&authority);
+            }
+            let mut child = child.lock().unwrap();
+            for _ in 0..50 {
+                if let Ok(Some(_)) = child.try_wait() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(40));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_find_their_questions() {
+        let waiting = Waiting::new(Mutex::new(Some(HashMap::new())));
+        let put = |id, asked| waiting.lock().unwrap().as_mut().unwrap().insert(id, asked);
+        let (tell, events) = async_channel::unbounded();
+        let ask = |id| {
+            let (tell, answer) = async_channel::bounded(1);
+            put(id, Asked::Answer(tell));
+            answer
+        };
+        let (file, missing, last) = (ask(1), ask(2), ask(3));
+        let folder = crate::remote::path("test+link", "/work").unwrap();
+        put(4, Asked::Listing(folder.clone()));
+        let mut input = b"{\"type\":\"address\",\"attempt\":1}\n\
+            {\"type\":\"answer\",\"id\":1,\"bytes\":4}\na\n{\n\
+            {\"type\":\"answer\",\"id\":2,\"error\":{\"code\":\"EntryNotFound\",\"text\":\"No file\"}}\n\
+            {\"type\":\"answer\",\"id\":4,\"value\":[[\"a\",1],[\"b\",2],[\"c\",66],[\"d\",64],[\"a/b\",1]]}\n\
+            {\"type\":\"state\",\"state\":\"waiting\",\"seconds\":5}\n"
+            .to_vec();
+        let mut failed = false;
+        read(&input[..], &waiting, &tell, &mut failed).unwrap();
+        assert!(!failed);
+        assert_eq!(file.try_recv().unwrap().unwrap().bytes, b"a\n{\n");
+        let error = missing.try_recv().unwrap().unwrap_err();
+        assert_eq!(
+            (error.kind(), error.to_string().as_str()),
+            (ErrorKind::NotFound, "No file")
+        );
+        assert!(last.try_recv().is_err());
+        assert!(matches!(
+            events.try_recv(),
+            Ok(Event::Address { attempt: 1 })
+        ));
+        // A name like this would lead out of the folder.
+        assert!(matches!(events.try_recv(), Ok(Event::Log(text)) if text.contains("a/b")));
+        assert!(matches!(events.try_recv(), Ok(Event::Listed)));
+        let rows = known::list(&folder).unwrap();
+        let rows: Vec<_> = (rows.iter())
+            .map(|row| (&*row.name, row.folder, row.link))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("a", false, false),
+                ("b", true, false),
+                ("c", true, true),
+                ("d", false, true)
+            ]
+        );
+        assert!(matches!(
+            events.try_recv(),
+            Ok(Event::State(State::Waiting { seconds: 5 }))
+        ));
+        known::forget("test+link");
+
+        // The rest of a file never arrives.
+        input = b"{\"type\":\"answer\",\"id\":3,\"bytes\":4}\na".to_vec();
+        assert!(read(&input[..], &waiting, &tell, &mut failed).is_err());
+    }
+}

@@ -38,6 +38,9 @@ pub fn escape_glob(text: &str) -> String {
 }
 
 fn basename(path: &Path) -> String {
+    if crate::remote::is(path) {
+        return crate::remote::name(path);
+    }
     path.file_name()
         .unwrap_or(path.as_os_str())
         .to_string_lossy()
@@ -190,9 +193,14 @@ impl Project {
         self.file
             .iter()
             .chain(self.folders.iter().map(|f| &f.path))
-            .map(|p| p.display().to_string())
+            .map(|p| crate::remote::label(p))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// The other computer that has the folder of this window.
+    pub fn authority(&self) -> Option<&str> {
+        crate::remote::authority(&self.folders.first()?.path)
     }
 
     pub fn folder(&self, path: &Path) -> Option<&Folder> {
@@ -219,7 +227,10 @@ impl Project {
 
     pub fn relative(&self, path: &Path) -> PathBuf {
         let Some(folder) = self.folder(path) else {
-            return path.to_owned();
+            return match crate::remote::is(path) {
+                true => crate::remote::label(path).into(),
+                false => path.to_owned(),
+            };
         };
         let rel = path.strip_prefix(&folder.path).unwrap();
         if !self.multi() {

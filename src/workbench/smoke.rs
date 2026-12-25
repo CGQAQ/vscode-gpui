@@ -646,6 +646,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = unopened_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REMOTE_FOLDER_PROBE").is_some() {
+        let launch = remote_folder_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SETTINGS_FILES_PROBE").is_some() {
         let launch = settings::probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -2694,6 +2698,8 @@ mod real_input;
 mod refactor_preview;
 #[path = "smoke/references_view.rs"]
 mod references_view_probe;
+#[path = "smoke/remote_folder.rs"]
+mod remote_folder_probe;
 #[path = "smoke/rename_conflicts.rs"]
 mod rename_conflicts;
 #[path = "smoke/repl.rs"]
@@ -3757,6 +3763,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_OUTLINE_PROBE").is_some() {
         notebook_outline_probe::exercise(&view, cx, &root, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REMOTE_FOLDER_PROBE").is_some() {
+        remote_folder_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_UNOPENED_PROBE").is_some() {

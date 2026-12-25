@@ -467,6 +467,8 @@ impl Workbench {
             .project
             .shell_folder(index)
             .context("Folder unavailable.")?;
+        // The settings may name another folder to start in, which is here.
+        crate::remote::here(&folder.path, "A terminal")?;
         let (choice, face, mut command) = self.resolve_shell(&folder.path, choice, cx)?;
         for (name, value) in self.git_env_of_terminal(window, cx) {
             command.env(name, value);

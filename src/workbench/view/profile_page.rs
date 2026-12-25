@@ -635,7 +635,7 @@ impl Workbench {
         let rest = folders.len().saturating_sub(MAX_FOLDERS);
         let mut area = field("Folders & Workspaces", Some(about), p);
         for (ix, folder) in folders.into_iter().take(MAX_FOLDERS).enumerate() {
-            let text = folder.paths().iter().map(|path| path.display().to_string());
+            let text = folder.paths().iter().map(|path| crate::remote::label(path));
             let text = text.collect::<Vec<_>>().join(", ");
             let tool = |id: &'static str, title: &'static str, ch: char, act: Act| {
                 tool_button((id, ix), title, cx)

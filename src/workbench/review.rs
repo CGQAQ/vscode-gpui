@@ -274,7 +274,11 @@ impl Workbench {
         let Some(path) = doc.path.clone() else {
             return self.message("info", "Save this file before comparing it.", cx);
         };
-        let Ok(file) = url::Url::from_file_path(&path) else {
+        let file = match crate::remote::uri(&path) {
+            Some(address) => url::Url::parse(&address).map_err(drop),
+            None => url::Url::from_file_path(&path),
+        };
+        let Ok(file) = file else {
             return self.message("error", "Cannot compare this file path.", cx);
         };
         let (scheme, side) = if other.is_some() {
@@ -289,7 +293,7 @@ impl Workbench {
             format!("{} ({side} ↔ Working)", doc.title)
         };
         let settles = conflict.then(|| path.clone());
-        let original = file.as_str().replacen("file:", scheme, 1);
+        let original = format!("{scheme}{}", &file.as_str()[file.scheme().len() + 1..]);
         let version = doc.version;
         let encoding = doc.format();
         let text = doc.text.clone();

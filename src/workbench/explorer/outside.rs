@@ -80,6 +80,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_distant(transfers::MOVING, cx) {
+            return;
+        }
         let paths = paths.to_vec();
         let folder = folder.to_owned();
         let folders = paths.iter().filter(|path| path.is_dir()).count();

@@ -6,6 +6,7 @@ use std::{collections::BTreeSet, sync::Arc};
 pub(super) mod commands;
 pub(super) mod conflict;
 mod leaving;
+mod there;
 pub(super) mod tidy;
 mod workspace_save;
 
@@ -15,6 +16,8 @@ pub(super) struct Saves {
     pub(super) destinations: VecDeque<Option<PathBuf>>,
     next: u64,
     pending: BTreeMap<PathBuf, Pending>,
+    /// Files that go to another computer. Each closes when its last one is there.
+    there: BTreeMap<PathBuf, async_channel::Receiver<()>>,
     delays: BTreeMap<PathBuf, Task<()>>,
     /// Files that Auto Save skipped because of an error in them.
     waiting: BTreeMap<PathBuf, Reason>,
@@ -697,7 +700,7 @@ impl Workbench {
             if reason != Reason::Raw {
                 self.tidy(ix, tidy::Step::Ending, reason, w, cx);
             }
-            self.write_ready(ix, reason, w, cx);
+            self.write_ready(ix, reason, None, w, cx);
         }
     }
 
@@ -759,7 +762,17 @@ impl Workbench {
         self.reply(request, true, json!(version));
     }
 
-    fn write_ready(&mut self, ix: usize, reason: Reason, w: &mut Window, cx: &mut Context<Self>) {
+    fn write_ready(
+        &mut self,
+        ix: usize,
+        reason: Reason,
+        job: Option<Pending>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.save_there(ix, reason, Default::default(), job, w, cx) {
+            return;
+        }
         let doc = self.tabs[ix].doc();
         let replaces = doc.is_some_and(|doc| self.replaces_conflicts(doc));
         // Save As has just written this text.
@@ -921,7 +934,7 @@ impl Workbench {
             && let Some(ix) = self.index(&path)
             && matches!(self.tabs.get(ix),Some(Tab::Doc(doc)) if doc.version==version && doc.editor.read(cx).value()==doc.text)
         {
-            self.write_ready(ix, job.reason, w, cx);
+            self.write_ready(ix, job.reason, Some(job), w, cx);
             return;
         }
         if let Reason::Extension(id) = job.reason {

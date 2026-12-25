@@ -9,6 +9,7 @@ import { realpath } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { isWithin } from './workspace.mjs';
 import { registerResolver, resolveManaged } from './managed-resolvers.mjs';
+import { isOwn } from './remote/authorities.mjs';
 import { nodeNavigator } from './navigator.mjs';
 import { role } from './apart/role.mjs';
 
@@ -271,7 +272,7 @@ export class ExtHostExtensionService extends NodeService {
   }
 
   $resolveAuthority(authority, attempt) {
-    return resolveManaged(this, authority, attempt);
+    return isOwn(authority) ? super.$resolveAuthority(authority, attempt) : resolveManaged(this, authority, attempt);
   }
 
   constructor(...services) {

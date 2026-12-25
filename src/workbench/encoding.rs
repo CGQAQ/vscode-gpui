@@ -283,6 +283,15 @@ impl Workbench {
             self.message("warn", "Save changes and open this file in the text editor before reopening with another encoding.", cx);
             return false;
         }
+        if crate::remote::is(&path) {
+            let (limit, file) = (self.most_bytes(&path), path.clone());
+            let again = placement.clone();
+            if self.loads_then(&path, limit, w, cx, move |app, w, cx| {
+                app.open_encoded(&file, encoding, again, w, cx);
+            }) {
+                return true;
+            }
+        }
         let saved = match document::read_as(&path, encoding, Encoding::Utf8) {
             Ok(saved) => saved,
             Err(err) => {

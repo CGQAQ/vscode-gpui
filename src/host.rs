@@ -10,6 +10,7 @@ pub mod power;
 pub mod queue;
 pub use queue::Sender;
 pub mod refactor;
+pub mod remote;
 pub mod restricted;
 pub mod review_comments;
 pub mod scm;
@@ -417,7 +418,7 @@ pub struct Binding {
     pub args: Option<Value>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Clone, Debug, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Placement {
     pub column: Option<i32>,
@@ -1855,6 +1856,8 @@ pub struct EditorType {
     rename_all_fields = "camelCase"
 )]
 pub enum Event {
+    /// Where the server of another computer listens.
+    Authority(remote::Resolved),
     BrowserTab(BrowserRequest),
     Power(power::Request),
     /// One for each folder of the workspace, or one without a folder.
@@ -3092,6 +3095,17 @@ pub fn dist() -> Option<PathBuf> {
         .find(|dir| dir.join("host.mjs").is_file())
 }
 
+/// The Node.js that comes with the app, or another one in a build of the
+/// sources.
+pub fn node() -> Result<PathBuf> {
+    let exe = env::current_exe()?;
+    let bundled = exe.with_file_name(format!("node{}", env::consts::EXE_SUFFIX));
+    if bundled.is_file() {
+        return Ok(bundled);
+    }
+    Ok(env::var_os("CODE_GPUI_NODE").map_or_else(|| "node".into(), PathBuf::from))
+}
+
 pub struct Host {
     pub power: power::Service,
     child: Arc<Mutex<Child>>,
@@ -3121,20 +3135,11 @@ impl Host {
         logs: Option<&Path>,
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
         let exe = env::current_exe()?;
-        let dir = exe.parent().unwrap();
         let builtin_root = dist().context(
             "Build the extension host with npm ci --prefix host && npm run build --prefix host",
         )?;
         let host = builtin_root.join("host.mjs");
-        let bundled_node = dir.join(format!("node{}", env::consts::EXE_SUFFIX));
-        let node = if bundled_node.is_file() {
-            bundled_node
-        } else {
-            env::var_os("CODE_GPUI_NODE")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| "node".into())
-        };
-        let mut command = Command::new(node);
+        let mut command = Command::new(node()?);
         command.envs(crate::shell_env::vars());
         #[cfg(feature = "smoke")]
         if env::args_os()
@@ -3252,14 +3257,18 @@ impl Host {
         if let Some(locale) = crate::workbench::locale::for_host() {
             command.env("CODE_GPUI_LOCALE", locale);
         }
-        let root = &workspace.root;
-        if let Ok(data) = crate::installed::data_for(root) {
+        // Extensions of this computer see no folder there.
+        let elsewhere = workspace.project.authority().and(env::home_dir());
+        let root = elsewhere.as_ref().unwrap_or(&workspace.root);
+        if let Ok(data) = crate::installed::data_for(&workspace.root) {
             command.env("NODE_COMPILE_CACHE", code_cache::folder(&data));
         }
         command
             .env_remove("CODE_GPUI_WORKSPACE_FOLDERS")
             .env_remove("CODE_GPUI_WORKSPACE_FILE");
-        if workspace.project.multi() || workspace.project.is_empty() {
+        if elsewhere.is_some() {
+            command.env("CODE_GPUI_WORKSPACE_FOLDERS", "[]");
+        } else if workspace.project.multi() || workspace.project.is_empty() {
             command.env(
                 "CODE_GPUI_WORKSPACE_FOLDERS",
                 serde_json::to_string(&workspace.project.folders)?,
@@ -3382,9 +3391,15 @@ impl Host {
                 }
             }
         });
+        let is_remote = elsewhere.is_some();
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                let event = serde_json::from_str(&line).unwrap_or_else(|err| Event::Output {
+                let event = if is_remote {
+                    serde_json::from_str(&line).and_then(crate::remote::from_host)
+                } else {
+                    serde_json::from_str(&line)
+                };
+                let event = event.unwrap_or_else(|err| Event::Output {
                     text: format!("Host protocol error: {err}"),
                 });
                 if tx.send_blocking(event).is_err() {
@@ -3414,12 +3429,14 @@ impl Host {
             .collect();
     }
 
-    pub fn send(&self, value: Value) {
+    pub fn send(&self, mut value: Value) {
+        crate::remote::to_host(&mut value);
         let _ = self.sender.send(value);
     }
 
     /// The same as `send` with a document's `snapshot`, without a copy.
-    pub fn send_document(&self, doc: &crate::document::Document, event: Value) {
+    pub fn send_document(&self, doc: &crate::document::Document, mut event: Value) {
+        crate::remote::to_host(&mut event);
         let _ = self.sender.send_text(event, doc.text.clone(), doc.crlf);
     }
 }

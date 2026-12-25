@@ -185,7 +185,7 @@ impl Workbench {
             return;
         };
         let name = format!("{}.png", picture.name());
-        let prompt = cx.prompt_for_new_path(&self.workspace.root, Some(&name));
+        let prompt = cx.prompt_for_new_path(&self.own_folder(), Some(&name));
         cx.spawn_in(w, async move |app, cx| {
             if let Ok(Ok(Some(path))) = prompt.await {
                 let _ = app.update(cx, |app, cx| {

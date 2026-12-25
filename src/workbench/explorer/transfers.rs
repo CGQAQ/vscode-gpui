@@ -102,8 +102,13 @@ pub(super) fn event(plan: &Plan) -> Value {
     json!({"type":"fileOperation","operations":operations})
 }
 
+pub(super) const MOVING: &str = "Copying and moving files";
+
 impl Workbench {
     pub(super) fn capture_transfer(&mut self, cut: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.is_distant(MOVING, cx) {
+            return;
+        }
         if self.explorer.busy() {
             return self.message("info", "Finish the pending file operation first.", cx);
         }
@@ -130,6 +135,9 @@ impl Workbench {
     /// Paste into the folder, or next to the file. A copy of a folder goes
     /// next to that folder.
     pub(super) fn paste_at(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+        if self.is_distant(MOVING, cx) {
+            return;
+        }
         let outside = self.outside_files(cx);
         let copied = match &outside {
             Some(paths) => paths.iter().any(|copied| copied == path),
@@ -159,6 +167,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_distant(MOVING, cx) {
+            return;
+        }
         let mods = w.modifiers();
         let copy = if cfg!(target_os = "macos") {
             mods.alt

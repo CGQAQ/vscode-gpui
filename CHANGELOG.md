@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.652.0
+
+The app can read and write the files of a folder on another computer. It speaks to the server that VS Code runs there, and an extension finds the computer. Explorer, editors and saving work with such files, and a file that somebody else has changed is never replaced without a question.
+
+Windows for such folders can't be opened yet. They come with the next steps, as do search, terminals, source control and extensions on the other computer.
+
 ## 0.651.0
 
 Discussions of extensions are in every editor that you see. All editors beside each other have the button for a new comment and the icons of open discussions. The icon in another editor of the same file brings the discussion there.

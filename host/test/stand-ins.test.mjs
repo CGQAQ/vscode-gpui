@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { parse } from '../stand-ins/cookie.mjs';
 import findUp from '../stand-ins/find-up.mjs';
 import findWorkspace from '../stand-ins/find-yarn-workspace-root.cjs';
 import minimatch from '../stand-ins/minimatch.mjs';
@@ -72,4 +73,9 @@ test('requests return their answer, and fail with the status', async t => {
   server.close();
   server.closeAllConnections();
   await assert.rejects(xhr({ url }), error => /Unable to connect/.test(error.responseText));
+});
+
+test('the first cookie of a name counts', () => {
+  assert.deepEqual(parse('a=1; b="x%20y";a=2; c=%; d'), { a: '1', b: 'x y', c: '%' });
+  assert.deepEqual(parse(''), {});
 });

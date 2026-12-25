@@ -275,6 +275,9 @@ impl Workbench {
             self.trust.mark(marker);
             self.judge(cx)
         });
+        if self.authority().is_some() {
+            return;
+        }
         let preferences = windows::preferences(cx);
         // `--disable-workspace-trust` does the same for one start.
         if preferences[settings::ENABLED] == false || crate::cli::session().trusts_all {
@@ -338,6 +341,9 @@ impl Workbench {
     }
 
     pub(super) fn require_trust(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.is_distant("This", cx) {
+            return false;
+        }
         if !self.trust.trusted {
             self.message(
                 "info",
@@ -420,6 +426,9 @@ impl Workbench {
             return None;
         };
         let parent = folder.path.parent().filter(|_| !project.multi())?;
+        if crate::remote::is(parent) {
+            return None;
+        }
         // Everything on a disk is too much.
         parent.parent().and(Some(parent))
     }
@@ -514,7 +523,7 @@ impl Workbench {
     }
 
     pub(super) fn set_trust(&mut self, trusted: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if self.trust.off || !self.may_turn(trusted, cx) {
+        if self.trust.off || self.is_distant("Workspace Trust", cx) || !self.may_turn(trusted, cx) {
             return;
         }
         let project = &self.workspace.project;

@@ -4,6 +4,7 @@ import { mcpAdapters } from './build-mcp.mjs';
 import { buildEmmet } from './build-emmet.mjs';
 import { buildGit } from './build-git.mjs';
 import { buildIcons } from './build-icons.mjs';
+import { buildLink } from './build-link.mjs';
 import { buildMarkdown } from './build-markdown.mjs';
 import { buildNetwork, useNetwork } from './build-network.mjs';
 import { buildNotebooks } from './build-notebooks.mjs';
@@ -65,6 +66,7 @@ await buildNotebooks(license);
 buildIcons();
 await buildExtensions(license);
 await buildGit(license);
+await buildLink(license);
 await buildSchemas();
 buildTerminal();
 // Extensions look for the name of the application next to its code.

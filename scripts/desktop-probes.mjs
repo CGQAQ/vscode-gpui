@@ -446,6 +446,8 @@ export const probes = [
     'Verified PDF files: keys, links that ask, matches of a text, changes on disk, files that are no PDF, a script that does nothing, and pages without a network.'],
   ['editor', 'UNOPENED', 'smoke/unopened.rs',
     'Verified pages for missing, large and binary files, folders and other encodings, their buttons and settings, and undo steps of a file that was closed.'],
+  ['editor', 'REMOTE_FOLDER', 'smoke/remote_folder.rs',
+    'Verified a folder of another computer: its files in Explorer, editors that read and write there, conflicts, new, renamed and deleted files, and a refusal from everything that would use this computer.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',
     'Verified the simple file dialog with its questions, messages and dot files, New File entries of an extension and typed names, and a comparison of two new documents that follows the typing.'],
   ['editor', 'PAGE_WINDOWS', 'smoke/page_windows.rs',

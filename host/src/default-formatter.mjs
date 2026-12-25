@@ -1,7 +1,7 @@
 // Decides which of several formatters works on a file, and asks for it.
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
-import { URI } from 'vs/base/common/uri.js';
 import { languageName } from './modes.mjs';
+import { fileUri } from './texts.mjs';
 import { documentSettings } from './settings.mjs';
 import { containingFolder } from './workspace.mjs';
 
@@ -47,7 +47,7 @@ export function createDefaultFormatter({ extensions, configuration, update, requ
     const has = model => model?.override(doc.languageId).getValue(KEY) !== undefined;
     const target = has(folder?.model) ? ConfigurationTarget.WORKSPACE_FOLDER
       : has(workspace) ? ConfigurationTarget.WORKSPACE : ConfigurationTarget.USER;
-    return update(target, KEY, owner, { resource: doc.notebook?.uri ?? URI.file(doc.path), overrideIdentifier: doc.languageId }, true);
+    return update(target, KEY, owner, { resource: doc.notebook?.uri ?? fileUri(doc.path), overrideIdentifier: doc.languageId }, true);
   }
 
   async function choose(doc, formatters) {

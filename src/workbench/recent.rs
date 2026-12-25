@@ -84,7 +84,7 @@ impl Entry {
         let paths = self
             .paths()
             .iter()
-            .map(|p| p.display().to_string())
+            .map(|p| crate::remote::label(p))
             .collect::<Vec<_>>()
             .join(" · ");
         format!("{kind} · {paths}")
@@ -260,6 +260,9 @@ pub(super) fn profile(_cx: &gpui::App) -> Result<PathBuf> {
 impl Workbench {
     pub(super) fn record_recent(&mut self, entry: Entry, cx: &mut Context<Self>) {
         if cx.try_global::<Quiet>().is_some_and(|quiet| quiet.now) {
+            return;
+        }
+        if entry.paths().iter().any(|path| crate::remote::is(path)) {
             return;
         }
         // The message of a commit is not something to come back to.

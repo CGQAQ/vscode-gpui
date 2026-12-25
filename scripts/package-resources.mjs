@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { version as codeOSS } from '../host/code-oss.mjs';
 
 export const hostFiles = [
-  'package.json', 'package-lock.json', 'dist/host.mjs', 'dist/proxy-agent.cjs', 'dist/product.json',
+  'package.json', 'package-lock.json', 'dist/host.mjs', 'dist/link.mjs', 'dist/proxy-agent.cjs', 'dist/product.json',
   ...['emmet', 'typescript', 'markdown'].flatMap(name =>
     ['extension.cjs', 'package.json', 'package.nls.json'].map(file => 'dist/' + name + '/' + file)),
   'dist/typescript/jquery.d.ts',

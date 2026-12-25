@@ -1022,6 +1022,10 @@ impl Workbench {
     }
 
     pub(super) fn start_session(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.authority().is_some() {
+            self.start_secondary(false);
+            return self.place_shells();
+        }
         let (store, previous) = match self
             .workspace
             .project

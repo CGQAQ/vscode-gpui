@@ -79,6 +79,8 @@ impl Terminal {
                 None,
             )
         } else {
+            // The folder that the extension names is one of this computer.
+            crate::remote::here(workspace, "A terminal")?;
             let shell = config.shell.clone().unwrap_or_else(|| {
                 #[cfg(windows)]
                 let default = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());

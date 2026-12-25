@@ -10,7 +10,7 @@ import { resetsContainer } from './view-commands.mjs';
 import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
 import { extensionShortcuts } from './extension-shortcuts.mjs';
 import { barMenus, buttonMenus, editorProposals, lineKeys, nestMenus, placeResource, sideKeys } from './editor-menus.mjs';
-import { isUntitled, resourceOf } from './texts.mjs';
+import { fileUri, isUntitled, resourceOf } from './texts.mjs';
 import { openBits } from './open-conditions.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
@@ -167,7 +167,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     const editorPath = book?.uri.fsPath ?? provider?.path ?? file;
     const page = !explorer && !editorPath && state.custom ? resourceOf(state.custom) : undefined;
     const activePath = explorer?.path ?? editorPath ?? page?.fsPath;
-    const resource = scope?.resource ?? (tab ? tabResource(tab) : !explorer && (provider ?? page) || activePath && URI.file(activePath));
+    const resource = scope?.resource ?? (tab ? tabResource(tab) : !explorer && (provider ?? page) || activePath && fileUri(activePath));
     const path = tab || scope?.resource ? resource?.fsPath : activePath;
     const language = tab ? tab.languageId : explorer ? explorer.languageId : editorLanguage ?? state.customLanguage;
     const folder = resource?.scheme === 'file' && configuration.folders.length
@@ -466,7 +466,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       const uri = diffUri ?? virtualUri;
       if (uri ? uri !== resourceUri : !file || file !== resource) return;
       if (!enabledCommand([...currentTitle, ...currentModal], command, mask)) return;
-      return [uri ? URI.parse(uri, true) : URI.file(file), { groupId }];
+      return [uri ? URI.parse(uri, true) : fileUri(file), { groupId }];
     },
     tabArguments({ tab, command, list }) {
       // Native popups can outlive a setContext call, tab move, or a save.

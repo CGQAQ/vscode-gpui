@@ -604,7 +604,7 @@ impl Workbench {
         };
         let name = label.map_or("output", String::as_str);
         let name = files::file_name(name) + ".log";
-        let prompt = cx.prompt_for_new_path(&self.workspace.root, Some(&name));
+        let prompt = cx.prompt_for_new_path(&self.own_folder(), Some(&name));
         cx.spawn_in(w, async move |this, cx| {
             let Ok(Ok(Some(path))) = prompt.await else {
                 return;

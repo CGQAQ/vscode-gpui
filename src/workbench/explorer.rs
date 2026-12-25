@@ -11,6 +11,7 @@ mod outside;
 pub(super) mod sections;
 mod selection;
 mod settings;
+mod there;
 mod transfers;
 mod undo;
 mod watch;
@@ -37,6 +38,7 @@ pub(super) struct Explorer {
     passed: Vec<PathBuf>,
     copying: Option<transfers::CopyWork>,
     pub edit: Option<Edit>,
+    /// On its way to the bin, or a change that another computer makes.
     trashing: Option<PathBuf>,
     pub typed: type_ahead::TypeAhead,
     /// The name was accepted because the keyboard went elsewhere. Stay there.
@@ -306,7 +308,7 @@ impl Workbench {
                 cx.notify();
             }
             "explorer.file" | "explorer.folder" => {
-                let parent = if path.is_dir() {
+                let parent = if self.is_folder(&path) {
                     &path
                 } else {
                     path.parent().unwrap_or(root)
@@ -320,7 +322,7 @@ impl Workbench {
                 );
             }
             "explorer.rename" if !self.workspace.project.is_root(&path) => {
-                self.edit_entry(path.clone(), path.is_dir(), true, w, cx)
+                self.edit_entry(path.clone(), self.is_folder(&path), true, w, cx)
             }
             _ => self.message("info", "Select a file or folder in Explorer first.", cx),
         }
@@ -573,6 +575,10 @@ impl Workbench {
     ) -> Result<()> {
         let (names, folder) = naming::parts(value, edit.folder)?;
         let relative: PathBuf = names.iter().collect();
+        ensure!(
+            self.explorer.trashing.is_none(),
+            "Another move is in progress"
+        );
         let operation = if edit.rename {
             if edit.path.file_name() == Some(relative.as_ref()) {
                 if self.end_edit() {
@@ -580,14 +586,19 @@ impl Workbench {
                 }
                 return Ok(());
             }
-            let stamp = document::Stamp::read(&edit.path).context("Source no longer exists")?;
             let to = edit.path.with_file_name(relative);
+            if crate::remote::is(&to) {
+                return self.rename_there(edit.path, to, w, cx);
+            }
+            let stamp = document::Stamp::read(&edit.path).context("Source no longer exists")?;
             Operation {
                 path: edit.path,
                 folder: edit.folder,
                 kind: Kind::Rename { to, stamp },
                 origin: Origin::User,
             }
+        } else if crate::remote::is(&edit.path) {
+            return self.create_there(edit.path.join(relative), folder, w, cx);
         } else {
             Operation {
                 path: edit.path.join(relative),
@@ -606,6 +617,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        if crate::remote::is(path) {
+            return self.create_there(path.to_owned(), false, w, cx);
+        }
         let operation = Operation {
             path: path.to_owned(),
             folder: false,
@@ -634,6 +648,10 @@ impl Workbench {
             cx,
         )
         .unwrap();
+    }
+
+    fn is_folder(&self, path: &Path) -> bool {
+        self.workspace.project.is_root(path) || crate::disk::is_dir(path)
     }
 
     fn validate_operation(&self, op: &Operation) -> Result<()> {

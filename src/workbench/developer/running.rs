@@ -210,7 +210,7 @@ impl Workbench {
             }
             SAVE if state.profile.known => {
                 let name = file_name(jiff::Timestamp::now());
-                let prompt = cx.prompt_for_new_path(&self.workspace.root, Some(&name));
+                let prompt = cx.prompt_for_new_path(&self.own_folder(), Some(&name));
                 cx.spawn_in(w, async move |this, cx| {
                     if let Ok(Ok(Some(path))) = prompt.await {
                         let _ = this.update(cx, |app, _| app.save_host_profile(&path));

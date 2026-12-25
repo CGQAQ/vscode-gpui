@@ -1,7 +1,6 @@
 //! The page in place of a file that can't be shown as text. It says why, and
 //! has buttons for what helps.
 use super::*;
-use std::io::Read as _;
 
 /// No text editor opens more than this.
 const MOST: u64 = document::MOST as u64;
@@ -110,7 +109,7 @@ pub(super) fn size_text(bytes: u64) -> String {
 impl Why {
     /// What keeps a file from being read at all. `limit` is in bytes.
     fn before(path: &Path, limit: u64) -> Option<Self> {
-        let meta = match std::fs::metadata(path) {
+        let meta = match crate::disk::metadata(path) {
             Ok(meta) => meta,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let name = path.file_name().and_then(|name| name.to_str());
@@ -120,8 +119,8 @@ impl Why {
             }
             Err(error) => return Some(Self::Failed(error.to_string())),
         };
-        let size = meta.len();
-        if meta.is_dir() {
+        let size = meta.len;
+        if meta.folder {
             Some(Self::Folder { inside: false })
         } else if size > MOST {
             Some(Self::Large { size, asks: false })
@@ -136,16 +135,10 @@ impl Why {
         if error.downcast_ref::<std::io::Error>().is_some() {
             return unreadable();
         }
-        match std::fs::File::open(path) {
-            Ok(file) => {
-                let mut bytes = vec![];
-                match file.take(MOST).read_to_end(&mut bytes) {
-                    Ok(_) if bytes.contains(&0) => Self::Binary,
-                    Ok(_) if std::str::from_utf8(&bytes).is_err() => Self::Encoding,
-                    _ => unreadable(),
-                }
-            }
-            Err(_) => unreadable(),
+        match crate::disk::read(path, MOST) {
+            Ok(bytes) if bytes.contains(&0) => Self::Binary,
+            Ok(bytes) if std::str::from_utf8(&bytes).is_err() => Self::Encoding,
+            _ => unreadable(),
         }
     }
 
@@ -234,13 +227,21 @@ impl Workbench {
         (megabytes.unwrap_or(1024.).max(1.) * 1024. * 1024.) as u64
     }
 
+    /// The size of the largest file that opens without a question.
+    pub(super) fn most_bytes(&self, path: &Path) -> u64 {
+        match self.unopened.anyway.as_deref() == Some(path) {
+            true => MOST,
+            false => self.large_file(path).min(MOST),
+        }
+    }
+
     /// Read a file, or tell why it can't be shown as text.
     pub(super) fn read_file(&self, path: &Path) -> Result<document::FileContents, Why> {
-        let limit = if self.unopened.anyway.as_deref() == Some(path) {
-            MOST
-        } else {
-            self.large_file(path)
-        };
+        let limit = self.most_bytes(path);
+        if crate::remote::is(path) && media::Kind::of(path).is_some() {
+            let what = "Pictures, sound and video";
+            return Err(Why::Failed(crate::remote::refusal(what)));
+        }
         if let Some(mut why) = Why::before(path, limit) {
             if let Why::Folder { inside } = &mut why {
                 *inside = self.workspace.project.folder(path).is_some();
@@ -268,6 +269,7 @@ impl Workbench {
         {
             return self.place_tab(ix, placement, w, cx);
         }
+        let ask = ask && !crate::remote::is(&path);
         if ask && self.host.is_some() && why.asks_extensions() {
             let error = format!("{} • {}", name(&path), why.text());
             let wanted = self.associated_editor(&path);
@@ -343,7 +345,8 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        let watch = matches!(why, Why::Missing { .. }).then(|| watch(path.clone(), w, cx));
+        let watch = (matches!(why, Why::Missing { .. }) && !crate::remote::is(&path))
+            .then(|| watch(path.clone(), w, cx));
         if let Some(ix) = self.unopened_index(&path) {
             if let Tab::Unopened(page) = &mut self.tabs[ix] {
                 page.why = why;
@@ -420,15 +423,21 @@ impl Workbench {
     }
 
     fn show_as_text(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+        let file = path.to_owned();
+        if self.loads_then(path, MOST, w, cx, move |app, w, cx| {
+            app.show_as_text(&file, w, cx);
+        }) {
+            return;
+        }
         let Some(ix) = self.unopened_index(path) else {
             return;
         };
-        let mut bytes = vec![];
-        let read =
-            std::fs::File::open(path).and_then(|file| file.take(SHOWN).read_to_end(&mut bytes));
-        if let Err(error) = read {
-            return self.message("error", format!("{} • {error}", name(path)), cx);
-        }
+        let bytes = match crate::disk::read(path, SHOWN) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                return self.message("error", format!("{} • {error}", name(path)), cx);
+            }
+        };
         let editor = cx.new(|cx| {
             EditorState::new(w, cx)
                 .language("text")

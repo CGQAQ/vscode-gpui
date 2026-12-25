@@ -85,7 +85,8 @@ impl Workbench {
         if paths.is_empty() {
             return self.message("info", "Select a file or folder in Explorer first.", cx);
         }
-        let trash = trash && self.settings.get("files.enableTrash", "") != false;
+        let there = crate::remote::is(&paths[0]);
+        let trash = trash && !there && self.settings.get("files.enableTrash", "") != false;
         let plan = match self.plan_deletion(outermost(paths), trash, cx) {
             Ok(plan) => plan,
             Err(error) => return self.message("warn", format!("{error:#}"), cx),
@@ -166,10 +167,14 @@ impl Workbench {
             .map(|path| {
                 self.check_entry(&path, true)?;
                 lost.extend(self.unsaved_below(&path, cx));
-                let stamp = document::Stamp::read(&path)
-                    .with_context(|| format!("{} is no longer available.", name(&path)))?;
+                let stamp = if crate::remote::is(&path) {
+                    document::Stamp::unknown()
+                } else {
+                    document::Stamp::read(&path)
+                        .with_context(|| format!("{} is no longer available.", name(&path)))?
+                };
                 Ok(Doomed {
-                    folder: path.is_dir(),
+                    folder: self.is_folder(&path),
                     path,
                     stamp,
                 })
@@ -248,7 +253,9 @@ impl Workbench {
         if items.iter().any(|item| item.folder) {
             detail.push("This includes all files and folders inside.".to_owned());
         }
-        detail.push(if !plan.trash {
+        detail.push(if crate::remote::is(&items[0].path) {
+            "You can’t undo this.".to_owned()
+        } else if !plan.trash {
             format!("This skips the {BIN}.")
         } else if items.len() == 1 {
             format!("You can restore it from the {BIN}.")
@@ -273,6 +280,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        if crate::remote::is(&plan.items[0].path) {
+            return self.delete_there(plan, w, cx);
+        }
         let first = &plan.items[0];
         let operation = Operation {
             path: first.path.clone(),
@@ -414,7 +424,7 @@ impl Workbench {
         Ok(())
     }
 
-    fn forget_deleted(
+    pub(super) fn forget_deleted(
         &mut self,
         items: &[Doomed],
         lost: Vec<(PathBuf, gpui::SharedString)>,

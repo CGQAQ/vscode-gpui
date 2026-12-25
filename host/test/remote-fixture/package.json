@@ -1,0 +1,10 @@
+{
+  "publisher": "local",
+  "name": "remote",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["resolvers"],
+  "extensionKind": ["ui"],
+  "activationEvents": ["onResolveRemoteAuthority:test"],
+  "main": "./extension.cjs"
+}

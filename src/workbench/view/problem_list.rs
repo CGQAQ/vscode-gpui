@@ -289,7 +289,11 @@ impl Workbench {
                 problems::Row::Related { index, place, .. } => {
                     let place = &self.problems[index].related[place];
                     let at = position(place.line, place.character);
-                    let tooltip = format!("{} {at}\n{}", place.path.display(), place.message);
+                    let tooltip = format!(
+                        "{} {at}\n{}",
+                        crate::remote::label(&place.path),
+                        place.message
+                    );
                     let line =
                         line.pl(px(48. + self.indent_of(2)))
                             .child(
@@ -407,7 +411,7 @@ impl Workbench {
                     .child(directory),
             )
             .child(count_badge(count as u64, colors));
-        (line, format!("{} · {count}", path.display()))
+        (line, format!("{} · {count}", crate::remote::label(path)))
     }
 
     fn problem_arrow(&self, open: bool, colors: theme::Palette) -> gpui::Svg {
@@ -625,7 +629,11 @@ impl Workbench {
             });
         }
         let at = position(problem.line, problem.character);
-        let tooltip = format!("{} {at}\n{}", problem.path.display(), problem.message);
+        let tooltip = format!(
+            "{} {at}\n{}",
+            crate::remote::label(&problem.path),
+            problem.message
+        );
         (line, tooltip)
     }
 }

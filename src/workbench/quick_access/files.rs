@@ -221,6 +221,13 @@ impl Workbench {
         let start = list.rows.len();
         self.list_recent(&query, &mut list);
         list.group(start, "recently opened");
+        if self.authority().is_some() {
+            self.quick.files.cancel();
+            if !query.is_empty() {
+                list.add(Row::Note, distant::NO_NAMES, "");
+            }
+            return self.show_rows(list, cx);
+        }
         let start = list.rows.len();
         if query.is_empty() {
             self.quick.files.cancel();

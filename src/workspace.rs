@@ -28,6 +28,9 @@ use std::{
 // host keys open documents by URI.fsPath with a lowercase drive letter.
 pub fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
     let path = path.as_ref();
+    if crate::remote::is(path) {
+        return Ok(path.to_owned());
+    }
     let real = fs::canonicalize(path).map(normalize)?;
     crate::unc::follow(path, &real);
     Ok(real)

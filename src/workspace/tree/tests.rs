@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use std::fs;
 
 fn write(root: &Path, name: &str, text: &str) {
     let path = root.join(name);

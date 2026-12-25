@@ -8,6 +8,7 @@ pub use encoding::{Encoding, TextEncoding};
 pub use languages::language;
 pub(crate) mod snippets;
 
+use crate::disk;
 use anyhow::{Context as _, Result, ensure};
 use gpui::{App, Entity, SharedString, Subscription};
 use gpui_kit::component::{
@@ -366,6 +367,24 @@ impl Stamp {
     pub fn read(path: &Path) -> Option<Self> {
         Self::new(&fs::metadata(path).ok()?)
     }
+    /// Of a file that nobody has looked at.
+    pub(crate) fn unknown() -> Self {
+        Self {
+            modified: std::time::UNIX_EPOCH,
+            len: 0,
+            #[cfg(unix)]
+            inode: 0,
+        }
+    }
+    /// A file of another computer.
+    pub(crate) fn there(meta: &disk::Meta) -> Option<Self> {
+        Some(Self {
+            modified: meta.modified?,
+            len: meta.len,
+            #[cfg(unix)]
+            inode: 0,
+        })
+    }
 }
 
 #[derive(Default, Clone)]
@@ -434,6 +453,9 @@ pub fn read(path: &Path) -> Result<FileContents> {
 }
 
 pub fn read_as(path: &Path, forced: Option<Encoding>, fallback: Encoding) -> Result<FileContents> {
+    if crate::remote::is(path) {
+        return read_there(path, forced, fallback);
+    }
     let meta = fs::metadata(path)?;
     ensure!(meta.is_file(), "Expected a regular file");
     ensure!(
@@ -441,6 +463,18 @@ pub fn read_as(path: &Path, forced: Option<Encoding>, fallback: Encoding) -> Res
         "File exceeds the 50 MiB editor limit"
     );
     read_opened(path, fs::File::open(path)?, meta, forced, fallback)
+}
+
+fn read_there(path: &Path, forced: Option<Encoding>, fallback: Encoding) -> Result<FileContents> {
+    let file = disk::fetch(path, MOST as u64)?;
+    ensure!(file.meta.file, "Expected a regular file");
+    let bytes = file.bytes.context("File exceeds the 50 MiB editor limit")?;
+    let (raw, encoding) = encoding::decode_as(bytes, forced, fallback)?;
+    Ok(FileContents::from_disk(
+        raw,
+        encoding,
+        Stamp::there(&file.meta),
+    ))
 }
 
 // A file may have been replaced while a launch waited in the routing queue.
@@ -726,6 +760,9 @@ pub fn scheme(key: &Path) -> Option<&str> {
 }
 
 pub fn name(path: &Path) -> String {
+    if crate::remote::is(path) {
+        return crate::remote::name(path);
+    }
     if scheme(path).is_some() {
         let text = path.to_string_lossy();
         let text = text.split(['?', '#']).next().unwrap_or_default();

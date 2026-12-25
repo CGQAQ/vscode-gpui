@@ -40,6 +40,7 @@ pub(crate) mod detection;
 pub(crate) mod developer;
 mod diagnostics;
 mod diff;
+mod distant;
 mod document_links;
 mod edit_sequence;
 pub(crate) mod editor_commands;
@@ -7266,6 +7267,7 @@ pub struct Workbench {
     installed: Vec<PathBuf>,
     disable_extensions: bool,
     trust: trust::State,
+    distant: distant::State,
     browsers: browsers::State,
     gutters: scm_gutter::Gutters,
     quick_diff: Option<quick_diff::QuickDiff>,
@@ -7584,6 +7586,7 @@ impl Workbench {
             installed: vec![],
             disable_extensions: launch.disable_extensions,
             trust: trust::State::new(&launch.files),
+            distant: Default::default(),
             browsers: Default::default(),
             gutters: Default::default(),
             quick_diff: None,
@@ -7655,6 +7658,7 @@ impl Workbench {
             toast: None,
         };
         this.watch_window(window, cx);
+        this.connect(window, cx);
         Self::watch_for_restart(window, cx);
         this.watch_placement(window, cx);
         this.watch_appearance(window, cx);
@@ -7742,6 +7746,7 @@ impl Workbench {
     }
 
     fn log_as(&mut self, level: usize, text: String) {
+        let text = crate::remote::legible(&text);
         self.channels.say(level, &text);
         for line in text.lines() {
             if self.output.len() >= 1000 {
@@ -7837,7 +7842,8 @@ impl Workbench {
         if tab == Bottom::Output {
             return self.choose_output(self.channels.selected.clone(), false, window, cx);
         }
-        if tab == Bottom::Terminal && self.active_terminal().is_none() {
+        if tab == Bottom::Terminal && self.active_terminal().is_none() && !self.tab_waits_there(tab)
+        {
             return self.new_panel_shell(window, cx);
         }
         self.focus_tab(tab, window, cx);
@@ -7895,6 +7901,9 @@ impl Workbench {
             || self.modal_refuses(cmd.0)
             || self.defaults_refuse(cmd.0)
         {
+            return;
+        }
+        if self.distant_refuses(cmd.0, cx) {
             return;
         }
         self.signal_command(cmd.0, cx);

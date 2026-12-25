@@ -12,6 +12,8 @@ export const resourceOf = key => {
   const text = key.replace(side, '');
   return isAbsolute(text) ? URI.file(text) : URI.parse(text, true);
 };
+/** The window names a file of another computer by its address. */
+export const fileUri = path => path.startsWith('vscode-remote://') ? URI.parse(path, true) : URI.file(path);
 export const keyOf = uri => uri.scheme === 'file' ? uri.fsPath : uri.toString();
 export const isUntitled = key => !!key?.startsWith('untitled:');
 export const isFile = key => !!key && isAbsolute(key);

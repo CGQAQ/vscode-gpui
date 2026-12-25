@@ -94,7 +94,7 @@ export function read(path, changes = {}) {
   return contents;
 }
 
-function change(changes) {
+export function change(changes) {
   return { name: 'change', setup(context) {
     context.onLoad({ filter: /\.ts$/ }, ({ path }) => ({ loader: 'ts', contents: read(path, changes) }));
   } };

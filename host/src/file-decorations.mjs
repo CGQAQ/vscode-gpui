@@ -2,6 +2,7 @@ import { dirname, isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { raceCancellation } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { fileUri } from './texts.mjs';
 
 // Keep decorations for recently displayed descendants so that collapsing a
 // folder does not lose its propagated badge. Never enumerate the disk here.
@@ -77,7 +78,7 @@ export function createFileDecorations({ ext, send, report }) {
         const timeout = setTimeout(() => source.cancel(), 5000);
         const pending = provider.pending = { batch, source };
         try {
-          const requests = batch.map((path, id) => ({ id, uri: URI.file(path) }));
+          const requests = batch.map((path, id) => ({ id, uri: fileUri(path) }));
           const result = await raceCancellation(ext.ExtHostDecorations.$provideDecorations(
             handle, requests, source.token), source.token);
           if (provider.pending !== pending || !providers.has(handle)) continue;

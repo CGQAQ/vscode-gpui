@@ -283,7 +283,10 @@ impl Workbench {
                 div()
                     .flex_shrink_0()
                     .text_color(rgb(colors.dim))
-                    .child(std::path::MAIN_SEPARATOR_STR)
+                    .child(match self.authority() {
+                        Some(_) => "/",
+                        None => std::path::MAIN_SEPARATOR_STR,
+                    })
                     .into_any_element()
             });
             separator.into_iter().chain([segment])

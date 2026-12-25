@@ -328,6 +328,9 @@ impl Workbench {
             });
             return None;
         }
+        if self.loads_first(path, position, auto, &placement, window, cx) {
+            return None;
+        }
         let is_file = document::scheme(path).is_none();
         let path = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let existing = self.notebook_index(&path).or_else(|| self.key_index(&path));
@@ -337,6 +340,7 @@ impl Workbench {
         }
         if auto
             && existing.is_none()
+            && !crate::remote::is(&path)
             && path
                 .extension()
                 .is_some_and(|s| s.eq_ignore_ascii_case("code-search"))
@@ -367,7 +371,8 @@ impl Workbench {
         {
             return Some(self.open_media(path, kind, placement, window, cx));
         }
-        let try_custom = auto && existing.is_none() && self.host.is_some();
+        let try_custom =
+            auto && existing.is_none() && self.host.is_some() && !crate::remote::is(&path);
         let ix = if let Some(ix) = existing {
             ix
         } else {
@@ -1136,6 +1141,7 @@ impl Workbench {
         let saved = match disk {
             Disk::Written(saved) => saved,
             Disk::Write(existing) => {
+                crate::remote::here(&path, "Saving in this way")?;
                 // Saving restores a file that another program deleted.
                 let missing = !renamed && !path.try_exists().unwrap_or(true);
                 if missing && let Some(folder) = path.parent() {

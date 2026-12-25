@@ -6,11 +6,11 @@ pub use nesting::Nesting;
 pub use order::{Letters, NameKey, Order, name_key, plain_key, type_key};
 
 use super::{Excludes, Project, names::Shown};
+use crate::disk::{self, modified};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
     collections::{BTreeSet, HashMap, HashSet},
-    fs,
     path::{Component, Path, PathBuf},
     time::SystemTime,
 };
@@ -99,10 +99,6 @@ const REMEMBERED: usize = 2048;
 
 /// Checking every file is only worth it while their times decide the order.
 const TIMED_FILES: usize = 2048;
-
-fn modified(path: &Path) -> Option<SystemTime> {
-    fs::metadata(path).ok()?.modified().ok()
-}
 
 pub struct Workspace {
     pub root: PathBuf,
@@ -382,20 +378,18 @@ impl Workspace {
             self.sort(&mut items);
             return items;
         }
-        let Ok(dir) = fs::read_dir(folder) else {
+        let Ok(found) = disk::items(folder) else {
             return vec![];
         };
         let timed = self.options.order == Order::Modified;
         let visible = self.excludes.folder(root).explorer(root, folder);
         let mut items = Vec::new();
-        for entry in dir.flatten() {
-            let path = entry.path();
+        for entry in found {
+            let path = entry.path;
             if self.project.is_root(&path) {
                 continue;
             }
-            let is_dir = entry
-                .file_type()
-                .is_ok_and(|t| t.is_dir() || t.is_symlink() && expandable_link(root, &path));
+            let is_dir = entry.folder || entry.link && expandable_link(root, &path);
             if !visible(&path, is_dir) {
                 continue;
             }

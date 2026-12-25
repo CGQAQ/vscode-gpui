@@ -69,6 +69,14 @@ async function setiFixture(dir) {
   return join(dir, path);
 }
 
+// The resolver of `host/test/remote-fixture` starts this server.
+async function otherComputer(dir) {
+  const { buildServer } = await import('../host/build-server.mjs');
+  const there = join(dir, 'there');
+  await mkdir(join(there, 'files'), { recursive: true });
+  return { CODE_GPUI_TEST_SERVER: await buildServer(), CODE_GPUI_TEST_THERE: there };
+}
+
 // No inherited probe flags, credentials, Git overrides or Node startup hooks.
 // Keep only platform launch requirements and use a private root even for
 // the app's own temporary workspaces, browser caches and target/smoke images.
@@ -95,6 +103,7 @@ export async function environment(dir, flag) {
   if (flag === 'CODE_GPUI_LOCALIZATION_PROBE') env.CODE_GPUI_LOCALE = 'fr';
   // Without a camera, a page would hear that there is none, not that it may not use it.
   if (flag === 'CODE_GPUI_PAGE_RIGHTS_PROBE') env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--use-fake-device-for-media-stream';
+  if (flag === 'CODE_GPUI_REMOTE_FOLDER_PROBE') Object.assign(env, await otherComputer(dir));
   if (flag) env[flag] = flag === 'CODE_GPUI_SETI_PROBE' ? await setiFixture(dir) : '1';
   return env;
 }

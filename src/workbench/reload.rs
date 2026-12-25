@@ -69,6 +69,7 @@ impl Workbench {
                         .iter()
                         .filter_map(Tab::doc)
                         .filter_map(Probe::new)
+                        .filter(|probe| !crate::remote::is(&probe.path))
                         .collect::<Vec<_>>()
                 }) else {
                     break;

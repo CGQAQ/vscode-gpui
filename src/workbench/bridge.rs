@@ -392,6 +392,7 @@ impl Workbench {
             }
         }
         self.sync_tabs();
+        self.ask_for_address();
         self.host_task = Some(cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 let heard = Self::hear(&this, event, cx, |this, event, window, cx| {
@@ -567,6 +568,7 @@ impl Workbench {
             return Ok(());
         }
         match event {
+            Event::Authority(resolved) => self.authority_resolved(resolved),
             Event::RequestTrust => self.ask_for_trust(window, cx),
             Event::BrowserTab(request) => self.handle_browser(request,window,cx),
             Event::ReviewComments(data) => self.receive_comments(*data, window, cx),

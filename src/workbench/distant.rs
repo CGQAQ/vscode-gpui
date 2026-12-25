@@ -1,0 +1,283 @@
+//! A window with a folder of another computer. An extension of this computer
+//! says how to reach it. Files come over the connection, so an editor opens
+//! as soon as its file is here. What doesn't work there yet says so, and never
+//! uses this computer instead.
+use super::*;
+use crate::{
+    disk,
+    host::remote::Resolved,
+    remote::{
+        self, known,
+        link::{self, Link},
+    },
+};
+
+use std::sync::Arc;
+
+pub(super) const NOT_YET: &str = "This doesn't work in a folder of another computer yet.";
+pub(super) const NO_NAMES: &str =
+    "Files of another computer can't be found by name yet. The Explorer shows them.";
+
+#[derive(Default)]
+pub(super) struct State {
+    link: Option<Arc<Link>>,
+    events: Option<Task<()>>,
+    pub state: Option<link::State>,
+    /// Nobody has said yet where the server listens. This counts the tries.
+    asked: Option<u64>,
+    /// Which file the user wanted last.
+    turn: u64,
+}
+
+/// What a command needs that doesn't work in such a window yet.
+fn lacks(id: &str) -> Option<&'static str> {
+    use file_commands as files;
+    let starts = |starts: &[&str]| starts.iter().any(|start| id.starts_with(start));
+    Some(match id {
+        files::REVEAL | files::REVEAL_ACTIVE => files::REVEAL_TITLE,
+        files::NEW_WINDOW => "A window for one file",
+        files::COMPARE_WITH | files::COMPARE | files::COMPARE_BOTH | files::SELECT => {
+            "Comparing files"
+        }
+        files::OPEN_WITH | "openWith" => "Another editor",
+        files::FIND => "Search",
+        files::SHELL | files::TERMINAL | files::CONSOLE => "A terminal",
+        "addFolder" | "saveWorkspaceAs" => "A workspace with several folders",
+        "settings.workspace" => "Settings of a folder",
+        id if projects::commands::handles(id) => "A workspace with several folders",
+        id if local_history::handles(id) => "Local history",
+        id if ports::handles(id) => "Port forwarding",
+        _ if starts(&["workbench.action.terminal.", "terminal"]) => "A terminal",
+        _ if starts(&["workbench.action.tasks."])
+            || id.ends_with("Task")
+            || id.ends_with("Tasks") =>
+        {
+            "A task"
+        }
+        _ if starts(&["workbench.action.debug.", "debug.", "editor.debug."]) => "A debugger",
+        _ if starts(&["git."]) => "Git",
+        _ if starts(&[
+            "search.",
+            "workbench.action.findInFiles",
+            "workbench.action.replaceInFiles",
+        ]) =>
+        {
+            "Search"
+        }
+        _ if starts(&["testing."]) => "Testing",
+        _ => return None,
+    })
+}
+
+impl Workbench {
+    pub(super) fn authority(&self) -> Option<&str> {
+        self.workspace.project.authority()
+    }
+
+    /// Reach the computer that has the folder of this window.
+    pub(super) fn connect(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(authority) = self.authority() else {
+            return;
+        };
+        let (link, events) = match Link::start(authority) {
+            Ok(started) => started,
+            Err(error) => return self.message("error", format!("{error:#}"), cx),
+        };
+        self.distant.link = Some(link);
+        self.distant.events = Some(cx.spawn_in(w, async move |this, cx| {
+            while let Ok(event) = events.recv().await {
+                let told = this.update_here(cx, |app, w, cx| app.link_event(event, w, cx));
+                if told.is_err() {
+                    break;
+                }
+            }
+        }));
+        self.workspace.refresh();
+    }
+
+    fn link_event(&mut self, event: link::Event, w: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            link::Event::Address { attempt } => {
+                self.distant.asked = Some(attempt);
+                if self.host.is_some() || !self.start_host(w, cx) {
+                    self.ask_for_address();
+                }
+            }
+            link::Event::Listed => self.workspace.refresh(),
+            link::Event::Log(text) => self.log(text),
+            link::Event::State(state) => self.link_state(state, cx),
+        }
+        cx.notify();
+    }
+
+    fn link_state(&mut self, state: link::State, cx: &mut Context<Self>) {
+        let authority = self.authority().unwrap_or_default().to_owned();
+        match &state {
+            link::State::Connected => {
+                // Much can have happened meanwhile.
+                known::outdated_below(&self.workspace.root);
+                self.workspace.refresh();
+                self.log(format!("Connected to {authority}."));
+            }
+            link::State::Failed { text } => {
+                let text = format!("Could not connect to {authority}. {text}");
+                self.message("error", text, cx);
+            }
+            _ => {}
+        }
+        self.distant.state = Some(state);
+    }
+
+    /// Ask the extension that knows the other computer. A new extension host
+    /// hears the question again.
+    pub(super) fn ask_for_address(&self) {
+        let (Some(attempt), Some(link)) = (self.distant.asked, &self.distant.link) else {
+            return;
+        };
+        if self.host.is_none() {
+            let text = "No extension is running that could find it.";
+            let error = json!({"code": "NotAvailable", "text": text});
+            return link.answer_address(json!({"attempt": attempt, "error": error}));
+        }
+        self.send(
+            json!({"type": "resolveAuthority", "authority": link.authority,
+            "attempt": attempt}),
+        );
+    }
+
+    pub(super) fn authority_resolved(&mut self, resolved: Resolved) {
+        if let Some(link) = &self.distant.link
+            && self.distant.asked == Some(resolved.attempt)
+        {
+            self.distant.asked = None;
+            link.answer_address(resolved.into());
+        }
+    }
+
+    /// Say that something doesn't work here, if this folder is on another
+    /// computer.
+    pub(super) fn is_distant(&mut self, what: &str, cx: &mut Context<Self>) -> bool {
+        match remote::here(&self.workspace.root, what) {
+            Ok(()) => false,
+            Err(error) => {
+                self.message("info", error.to_string(), cx);
+                true
+            }
+        }
+    }
+
+    /// Whether a command has to wait for a later version.
+    pub(super) fn distant_refuses(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        self.authority().is_some() && lacks(id).is_some_and(|what| self.is_distant(what, cx))
+    }
+
+    /// The dialog only knows this computer. A new file would silently end up
+    /// here.
+    pub(super) fn ask_to_save_here(
+        &self,
+        ask: file_dialogs::Ask,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> file_dialogs::Paths {
+        let question = w.ask(
+            PromptLevel::Info,
+            "Save this file on this computer?",
+            Some("A dialog can't save in a folder of another computer yet. Create the file in the Explorer instead to keep it there."),
+            &["Save on This Computer", "Cancel"],
+            cx,
+        );
+        let (answer, reply) = async_channel::bounded(1);
+        cx.spawn_in(w, async move |this, cx| {
+            if !matches!(question.await, Ok(0)) {
+                return;
+            }
+            let paths = this.update_here(cx, |app, w, cx| app.ask_paths(ask, w, cx));
+            if let Ok(paths) = paths
+                && let Some(paths) = paths.await
+            {
+                let _ = answer.send(paths).await;
+            }
+        })
+        .detach();
+        Box::pin(async move { reply.recv().await.ok() })
+    }
+
+    /// Bring the file here first if it is on another computer. Then this runs
+    /// again and finds it.
+    pub(super) fn loads_first(
+        &mut self,
+        path: &Path,
+        position: Option<Pos>,
+        auto: bool,
+        placement: &host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !remote::is(path) || disk::is_loaded(path) || self.key_index(path).is_some() {
+            return false;
+        }
+        let state = &mut self.distant;
+        state.turn += !placement.background as u64;
+        let turn = state.turn;
+        let limit = self.most_bytes(path);
+        let (file, mut placement) = (path.to_owned(), placement.clone());
+        self.loads_then(path, limit, w, cx, move |app, w, cx| {
+            if app.distant.turn != turn && !placement.background {
+                // The user has gone on to another file.
+                if placement.preview == Some(true) {
+                    return;
+                }
+                placement.background = true;
+            }
+            app.open_file_as(&file, position, auto, placement, w, cx);
+        })
+    }
+
+    /// Whether something has to wait until a file is here. It can read the
+    /// file then.
+    pub(super) fn loads_then(
+        &mut self,
+        path: &Path,
+        limit: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> bool {
+        if !remote::is(path) || disk::is_loaded(path) {
+            return false;
+        }
+        let file = disk::load(path.to_owned(), limit);
+        cx.spawn_in(w, async move |this, cx| {
+            let file = file.await;
+            let _ = this.update_here(cx, |app, w, cx| {
+                disk::with(file, || act(app, w, cx));
+            });
+        })
+        .detach();
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_would_use_this_computer_is_refused() {
+        for (id, what) in [
+            (file_commands::REVEAL, file_commands::REVEAL_TITLE),
+            (file_commands::SHELL, "A terminal"),
+            ("terminalNew", "A terminal"),
+            ("runTask", "A task"),
+            ("stopTasks", "A task"),
+            (FORWARD_PORT, "Port forwarding"),
+            ("debug.start", "A debugger"),
+            ("workbench.action.findInFiles", "Search"),
+        ] {
+            assert_eq!(lacks(id), Some(what), "{id}");
+        }
+        for id in [file_commands::COPY_PATH, "save", "explorer.file", "new"] {
+            assert_eq!(lacks(id), None, "{id}");
+        }
+    }
+}

@@ -327,6 +327,7 @@ impl Workbench {
                     self.message("error", format!("{error:#}"), cx);
                 }
             }
+            Fix::Overwrite | Fix::Unlock if self.overwrite_there(ix, fix, w, cx) => {}
             Fix::Overwrite => {
                 let result = self.save_over(ix, None, document::Existing::Anything, w, cx);
                 self.wrote(ix, Reason::Manual, result, w, cx);
@@ -355,6 +356,21 @@ impl Workbench {
             },
             Fix::Configure | Fix::LearnMore | Fix::HideHelp => {}
         }
+    }
+
+    /// The same for a file of another computer.
+    fn overwrite_there(
+        &mut self,
+        ix: usize,
+        fix: Fix,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let replace = crate::disk::there::Replace {
+            newer: fix == Fix::Overwrite,
+            locked: fix == Fix::Unlock,
+        };
+        self.save_there(ix, Reason::Manual, replace, None, w, cx)
     }
 
     /// Ask the system for the permission to write a file.
@@ -419,7 +435,11 @@ impl Workbench {
         let comparison = self.tabs[ix].tab_id();
         if let Some(ix) = self.index(&path) {
             if id == ACCEPT {
-                if let Err(error) = self.save_over(ix, None, document::Existing::Anything, w, cx) {
+                if self.overwrite_there(ix, Fix::Overwrite, w, cx) {
+                    // A message follows if it fails.
+                } else if let Err(error) =
+                    self.save_over(ix, None, document::Existing::Anything, w, cx)
+                {
                     return self.save_failed(ix, &error, false, false, cx);
                 }
             } else {

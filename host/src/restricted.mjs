@@ -11,12 +11,12 @@ const isObject = value => value !== null && typeof value === 'object' && !Array.
  */
 export function readMode(text) {
   if (text === undefined) return { restricted: false, trusted: true };
-  const { support, inside } = JSON.parse(text);
-  if (!isObject(support) || !Array.isArray(inside) || !inside.every(Number.isSafeInteger)) {
+  const { support, inside, remote } = JSON.parse(text);
+  if (!isObject(support) || !Array.isArray(inside) || !inside.every(Number.isSafeInteger) || !['string', 'undefined'].includes(typeof remote)) {
     throw new Error('Expected how extensions run in Restricted Mode');
   }
   // `restricted` stays when the user trusts the folder. Then only a new host opens the rest.
-  return { restricted: true, trusted: false, support, inside };
+  return { restricted: true, trusted: false, support, inside, remote };
 }
 
 /** Whether an extension runs in Restricted Mode: `true`, `false` or `'limited'`. */
@@ -37,10 +37,11 @@ export function supports(manifest, wishes = {}) {
  * why one doesn't run, and `by` which other one it waits for. An extension
  * that isn't in the result runs as always.
  */
-export function restrict(items, { restricted, support, inside }) {
+export function restrict(items, { restricted, support, inside, remote }) {
   const found = new Map();
   if (!restricted) return found;
   const idOf = item => item.info.id.toLowerCase();
+  if (remote !== undefined) return elsewhere(items, remote, idOf);
   for (const item of items) {
     const { description, label } = item;
     const level = supports(description, support);
@@ -63,6 +64,27 @@ export function restrict(items, { restricted, support, inside }) {
     }
   }
   return found;
+}
+
+/**
+ * The folder is on another computer, where no extension runs yet. Here runs
+ * only what finds the way there, whatever it says about trust, as in VS Code.
+ */
+function elsewhere(items, authority, idOf) {
+  const byId = new Map(items.map(item => [idOf(item), item]));
+  const wanted = new Set(items.filter(item => reaches(item.description, authority)).map(idOf));
+  for (const id of wanted) {
+    const needs = byId.get(id)?.description.extensionDependencies;
+    if (Array.isArray(needs)) for (const id of needs) if (typeof id === 'string') wanted.add(id.toLowerCase());
+  }
+  const runs = ({ main, browser }) => main || browser;
+  return new Map(items.filter(item => runs(item.description) && !wanted.has(idOf(item))).map(item => [idOf(item), { off: 'remote' }]));
+}
+
+/** Whether an extension says that it knows such computers. One can lie behind another, as in `box+a@ssh+b`. */
+function reaches({ activationEvents }, authority) {
+  return Array.isArray(activationEvents) && authority.split(/@|%40/).some(part =>
+    activationEvents.includes('onResolveRemoteAuthority:' + part.split('+', 1)[0]));
 }
 
 // `TerminalExitReason.Process`
@@ -111,6 +133,7 @@ const TEXTS = {
   browser: "Extensions can't open browser tabs in Restricted Mode.",
   ports: "Extensions can't forward ports in Restricted Mode.",
 };
+const THERE = ' in a folder of another computer yet.';
 const LATER = ' You trust this folder now, so restart the extensions first.';
 
 // What the workbench tells the parts that are closed.
@@ -124,7 +147,8 @@ export function createGate(mode, { ext, send }) {
   const { restricted } = mode;
   let sequence = 0;
   const say = what => {
-    const text = TEXTS[what] + (mode.trusted ? LATER : '');
+    const known = mode.remote === undefined ? TEXTS[what] : TEXTS[what].replace(' in Restricted Mode.', THERE);
+    const text = known + (mode.trusted ? LATER : '');
     send({ type: 'message', level: 'warn', text });
     return text;
   };

@@ -24,7 +24,7 @@ fn storage(items: &[StoredKeys], shared: bool) -> Vec<String> {
             "{} ({} bytes, {})",
             item.id,
             item.bytes,
-            item.path.display()
+            crate::remote::label(&item.path)
         ));
         let keys = item.keys.iter();
         lines.extend(keys.map(|(key, size)| format!("    {key}: {size} characters")));

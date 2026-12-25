@@ -18,6 +18,7 @@ pub(super) mod cursor_layer;
 mod debug;
 pub(super) mod decoration_layer;
 pub(super) mod dialog;
+mod distant_view;
 pub(super) mod drop_area;
 mod editing;
 mod editor_buttons;
@@ -635,6 +636,9 @@ impl Workbench {
     }
 
     fn side_content(&self, side: Sidebar, cx: &mut Context<Self>) -> (&str, Div) {
+        if let Some(title) = self.waits_there(side) {
+            return (title, self.not_there(cx));
+        }
         match side {
             // `stack_body` draws them for every place.
             Sidebar::Views => ("", div()),
@@ -667,6 +671,11 @@ impl Workbench {
         };
         let bar = self.toolbar(menu, cx);
         let tool = |id, glyph: &[u8], title, cx: &mut _| self.head_tool(&bar, id, glyph, title, cx);
+        if self.waits_there(side).is_some() {
+            let kind = side.builtin();
+            let button = kind.and_then(|kind| self.move_view_button(kind.container(), place, cx));
+            return row().flex_shrink_0().children(button);
+        }
         row()
             .gap(px(2.))
             .flex_shrink_0()
@@ -1019,7 +1028,7 @@ impl Workbench {
         let more = self.file_decorations.entries.get(path);
         let problems = self.problem_mark(path).map(problems::Mark::words);
         let more = more.and_then(|item| item.tooltip.clone());
-        let parts = [Some(path.display().to_string()), problems, more];
+        let parts = [Some(crate::remote::label(path)), problems, more];
         parts.into_iter().flatten().collect::<Vec<_>>().join(" • ")
     }
 
@@ -2200,6 +2209,9 @@ impl Workbench {
     }
 
     fn tab_body(&self, tab: Bottom, height: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if self.tab_waits_there(tab) {
+            return self.not_there(cx).into_any_element();
+        }
         match tab {
             Bottom::Terminal if self.active_terminal().is_none() => row()
                 .id("no-terminal")

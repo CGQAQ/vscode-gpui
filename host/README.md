@@ -29,6 +29,27 @@ npm run test:upstream --prefix host
 
 It checks both desktop and web Hello World samples, completion suggestions, Cat Coding webview messages and Calico Colors view activation plus editor edits. This test exercises the host protocol. Rendering and resource loading require a native webview.
 
+### The server for remote folders
+
+[`build-server.mjs`](build-server.mjs) bundles the server that VS Code runs on another computer. It comes from the pinned archive and stays in `host/.cache`. It never becomes part of the app. The tests build it when they need it.
+
+```sh
+node host/build-server.mjs --start
+```
+
+This starts the server on a free port of `127.0.0.1` and prints its port, token and folder. Press Ctrl+C to stop it. The [test extension](test/remote-fixture/extension.cjs) has a resolver for the prefix `test` and starts the same server. The server stands for another computer, so it has its own home and temporary folders, and `CODE_GPUI_SIDE` is `there` in its environment. Files, changes of files and the extension host work. Terminals and search need packages that the bundle doesn't have. Agents, telemetry and the web page are left out.
+
+### Windows for remote folders
+
+People can't open such a window yet, only tests can. A path of another computer starts with a mark that contains the character NUL (`src/remote.rs`). No system accepts that in a file name, so code that knows nothing about remote folders fails and never takes a file or a program of this computer by mistake. Extensions and files on the disk only see addresses such as `vscode-remote://ssh-remote+box/work`.
+
+- `src/disk.rs` reads, writes and lists files here and there. The thread that draws the window never waits for an answer.
+- `remote::here(path, what)` comes before everything that starts a program or uses the disk of this computer. For a remote folder it gives an error that the window shows.
+- [`link.mjs`](src/remote/link.mjs) is a process of its own for each remote computer. It speaks VS Code's protocol with the server and connects again if the network was away.
+- Only extensions that can find the computer run in such a window, together with those they depend on ([`restricted.mjs`](src/restricted.mjs), [`authorities.mjs`](src/remote/authorities.mjs)). The window is always in Restricted Mode.
+
+`cargo test guard` fails if a file that already serves remote folders uses `std::fs` or `Command` in a new place. The desktop workflow `REMOTE_FOLDER` opens a folder of the server above.
+
 ## Bundled language services
 
 Explorer file operations wait up to two seconds for pending language activation.

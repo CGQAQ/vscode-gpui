@@ -1,5 +1,6 @@
 mod cli;
 mod default_keys;
+mod disk;
 mod document;
 mod elevated;
 mod external;
@@ -13,6 +14,7 @@ mod processes;
 mod profile_lock;
 mod registry;
 mod releases;
+mod remote;
 mod shell_env;
 mod small_file;
 mod terminal;
@@ -196,6 +198,7 @@ fn main() -> Result<()> {
     workbench::app_links::application(sender)
         .with_assets(workbench::EditorAssets)
         .run(move |cx| {
+            disk::never_wait_here();
             theme::init(cx);
             document::grammars::adapt();
             theme::find(theme::DARK).unwrap().apply(cx);

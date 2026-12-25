@@ -7,6 +7,7 @@ import { extUri, extUriIgnorePathCase } from 'vs/base/common/resources.js';
 import { FileChangeType, FileOperation, FileSystemProviderCapabilities } from 'vs/platform/files/common/files.js';
 import { parseWatcherPatterns } from 'vs/platform/files/common/watcher.js';
 import { containingFolder } from './workspace.mjs';
+import { fileUri } from './texts.mjs';
 import { matcher, watchedPaths } from './watched-paths.mjs';
 import { apart } from './whole-edits.mjs';
 
@@ -14,14 +15,15 @@ import { apart } from './whole-edits.mjs';
 // filesystem notifications below independently feed createFileSystemWatcher.
 // A folder operation has one URI pair regardless of the number of children.
 function fileEvent({ operation, path, newPath }) {
-  if (!isAbsolute(path) || (operation === 'rename' && !isAbsolute(newPath))) {
+  const isFull = path => isAbsolute(path) || fileUri(path).scheme !== 'file';
+  if (!isFull(path) || (operation === 'rename' && !isFull(newPath))) {
     throw new Error('File operations require absolute paths');
   }
-  const uri = URI.file(path);
+  const uri = fileUri(path);
   switch (operation) {
     case 'create': return [FileOperation.CREATE, { target: uri }];
     case 'delete': return [FileOperation.DELETE, { target: uri }];
-    case 'rename': return [FileOperation.MOVE, { source: uri, target: URI.file(newPath) }];
+    case 'rename': return [FileOperation.MOVE, { source: uri, target: fileUri(newPath) }];
     default: throw new Error('Unsupported file operation ' + operation);
   }
 }

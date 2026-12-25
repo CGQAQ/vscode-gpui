@@ -183,7 +183,8 @@ fn read_quiet() -> anyhow::Result<Quiet> {
 impl Workbench {
     /// Tells the user something. The log has it as well.
     pub(super) fn message(&mut self, level: &str, text: impl Into<String>, cx: &mut Context<Self>) {
-        let text = phrase(&text.into()).into_owned();
+        let text = text.into();
+        let text = phrase(&crate::remote::legible(&text)).into_owned();
         self.tell(level, Text::plain(text), None, Owner::Nobody, cx);
     }
 

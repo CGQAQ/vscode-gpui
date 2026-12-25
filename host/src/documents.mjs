@@ -15,7 +15,7 @@ import { documentSettings } from './settings.mjs';
 import { createLanguage } from './language.mjs';
 import { createVirtualDocuments } from './virtual-documents.mjs';
 import { createCellTexts, isCell } from './cell-texts.mjs';
-import { createTexts, isFile, isUntitled, keyOf, rank, resourceOf } from './texts.mjs';
+import { createTexts, fileUri, isFile, isUntitled, keyOf, rank, resourceOf } from './texts.mjs';
 import { createDiffDocuments } from './diff-documents.mjs';
 import { createQuietDocuments } from './quiet-documents.mjs';
 import { createDecorations } from './decorations.mjs';
@@ -1289,7 +1289,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         const doc = docs.get(path);
         if (doc) {
           doc.dirty = false;
-          await ext.ExtHostDocuments.$acceptModelSaved(URI.file(path));
+          await ext.ExtHostDocuments.$acceptModelSaved(fileUri(path));
         }
       },
     },
