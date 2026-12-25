@@ -79,7 +79,8 @@ test('a notebook is formatted, and a question offers to choose between formatter
   h.result(question, 0);
   const pick = await h.next('pick');
   assert.deepEqual([pick.placeholder, pick.items.length], ["Select a default formatter for 'Julia' files", 2]);
-  h.result(pick, 1);
+  // The newest one is the first in the list.
+  h.result(pick, 0);
   assert.deepEqual(await write(), [[0, '    x = 1'], [2, '   y = 2'], [3, '# second\nz']]);
   assert.deepEqual(JSON.parse(readFileSync(join(p.dir, 'state/settings.json'), 'utf8')),
     { '[julia]': { 'editor.defaultFormatter': 'code-gpui.cell-formatting-fixture' } });

@@ -149,7 +149,7 @@ pub(super) async fn exercise(
     press(cx, "escape");
     assert!(state(cx).list);
     press(cx, format);
-    wait_for!(|app: &Workbench, cx: &App| texts(app, cx)[3] == "# first\nw=4");
+    wait_for!(|app: &Workbench, cx: &App| texts(app, cx)[3] == "# second\nw=4");
     draw(cx, "notebook-format-all");
     let all = now(cx);
     assert_eq!(all[0], "x = 1\nbad = 2");
@@ -177,7 +177,7 @@ pub(super) async fn exercise(
     let indentation = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.cell_indentation());
     assert_eq!(indentation(cx).as_deref(), Some("Spaces: 4"));
     run(cx, "notebook.format");
-    wait_for!(|app: &Workbench, cx: &App| texts(app, cx)[3] == "# first\nw=4");
+    wait_for!(|app: &Workbench, cx: &App| texts(app, cx)[3] == "# second\nw=4");
     // It is that of the text with the cursor, so all of the editor uses it.
     let used = |app: &Workbench, _: &App| {
         let texts = book(app).texts().map(|doc| doc.indent);
@@ -228,7 +228,7 @@ pub(super) async fn exercise(
     assert_eq!(source(0), "x = good\ny = 1\n");
     assert_eq!(source(1), "a=b  ");
     assert_eq!(source(2), "if x:\n\ty = 2\n\tz = 3\n");
-    assert_eq!(source(3), "# first\nw=4\n");
+    assert_eq!(source(3), "# second\nw=4\n");
     assert!(state(cx).text);
     let caret = view.read_with(cx, |app, cx| {
         let (editor, _) = book(app).code().next().unwrap();

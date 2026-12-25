@@ -33,13 +33,15 @@ test('a hover keeps its parts, and tells what each of them may do', async t => {
   const { h, ask } = await setup(t, 'trust\n');
   ask('hover', { id: 1 });
   const { hovers, markdown } = await h.next('lookup');
-  assert.deepEqual(hovers[0].contents, [
+  // The newest provider comes first.
+  const [second, first] = hovers;
+  assert.deepEqual(first.contents, [
     { value: '[run](command:hovers.done)', commands: ['hovers.done'] },
     { value: 'all', commands: true }, { value: 'none', commands: false },
   ]);
-  assert.deepEqual(hovers[0].range, { start: pos(0, 0), end: pos(0, 5) });
-  assert.deepEqual(hovers[1].range, { start: pos(0, 1), end: pos(0, 2) });
-  assert.match(markdown, /second$/);
+  assert.deepEqual(first.range, { start: pos(0, 0), end: pos(0, 5) });
+  assert.deepEqual(second.range, { start: pos(0, 1), end: pos(0, 2) });
+  assert.match(markdown, /^second/);
   ask('hover', { id: 2, definition: true });
   assert.deepEqual(values((await h.next('lookup')).hovers)[0], ['Click to show 2 definitions\\.']);
   await h.stop();
@@ -52,14 +54,14 @@ test('quick answers do not wait for slow ones', async t => {
   assert.equal(part.id, 1);
   assert.deepEqual(values(part.hovers), [['second']]);
   h.command('hovers.finish');
-  assert.deepEqual(values((await h.next('lookup')).hovers), [['late'], ['second']]);
+  assert.deepEqual(values((await h.next('lookup')).hovers), [['second'], ['late']]);
   await h.stop();
 });
 
 test('extensions show more or less of a hover until it is released', async t => {
   const { h, ask } = await setup(t, 'abc\n');
   ask('hover', { id: 1 });
-  let [hover] = (await h.next('lookup')).hovers;
+  let [, hover] = (await h.next('lookup')).hovers;
   const step = async delta => {
     const { key } = hover;
     h.send({ type: 'hoverVerbosity', key, delta });

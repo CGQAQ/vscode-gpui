@@ -101,12 +101,15 @@ test('empty results stop the provider search while undefined permits fallback', 
   const { h, move, request, result } = await setup(t);
   h.command('test.additionalHighlights');
   assert.equal(await h.message(), 'added');
-  move(pos(0, 12));
+  // The newest provider is asked first.
   request(1);
-  assert.deepEqual(await result(1), []);
-  move(pos(0, 0));
+  assert.deepEqual(await result(1), [hit(1, 0, 0, 3), hit(1, 0, 4, 9)]);
+  move(pos(0, 6));
   request(2);
-  assert.deepEqual(await result(2), [hit(1, 0, 0, 3), hit(1, 0, 4, 9)]);
+  assert.deepEqual(await result(2), []);
+  move(pos(1, 8));
+  request(3);
+  assert.deepEqual(await result(3), expected);
   await h.stop();
 });
 
@@ -116,7 +119,7 @@ test('language-specific settings can merge providers and deduplicate by range', 
   h.command('test.additionalHighlights');
   assert.equal(await h.message(), 'added');
   request(1);
-  assert.deepEqual(await result(1), [hit(1, 0, 0, 3), ...expected]);
+  assert.deepEqual(await result(1), [hit(1, 0, 0, 3), hit(1, 0, 4, 9), ...expected.slice(1)]);
   await h.stop();
 });
 

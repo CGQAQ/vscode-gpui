@@ -6,13 +6,13 @@ import { fileUri, launch, project, suggestions } from './helpers.mjs';
 
 const pos = (line, character) => ({ line, character });
 
-async function editor(t, settings = {}) {
+async function editor(t, settings = {}, ...extensions) {
   const p = project(t);
   p.env = { CODE_GPUI_BUILTIN_CSS: '1' };
   mkdirSync(join(p.root, '.vscode'));
   writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify(settings));
-  const h = await launch(t, p);
-  assert.deepEqual(h.ready.extensions, []);
+  const h = await launch(t, p, ...extensions);
+  assert.equal(h.ready.extensions.length, extensions.length);
   let version = 0, session = 0;
   function edit(name, text, position = pos(0, 0), anchor = position) {
     const doc = {
@@ -40,6 +40,14 @@ test('bundled stylesheets coexist with the other built-ins without changing user
   assert.equal(h.ready.extensions.length, 1);
   assert.equal(h.ready.extensions[0].root, 0);
   for (const lang of ['css', 'scss', 'less']) assert.ok(h.ready.languages.includes(lang));
+  await h.stop();
+});
+
+test('the newest provider of an extension comes first, and the one of the app last', async t => {
+  const { h, edit, ask } = await editor(t, {}, resolve('test/provider-order-fixture'));
+  const doc = edit('style.css', '.card { display: grid; }', pos(0, 10));
+  const { markdown } = await ask('language', doc, { feature: 'hover' });
+  assert.match(markdown, /^two\n\n---\n\none\n\n---\n\n.*type of box/is);
   await h.stop();
 });
 

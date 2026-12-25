@@ -25,7 +25,7 @@ test('aggregates matching hover providers and returns unique UTF-16 locations', 
   ask('hover', { id: 7 });
   const hover = await h.next('lookup');
   assert.equal(hover.id, 7);
-  assert.equal(hover.markdown, '**abc** at 1\n\n---\n\nAnother provider');
+  assert.equal(hover.markdown, 'Another provider\n\n---\n\n**abc** at 1');
   for (const [feature, count] of Object.entries({ definition: 2, references: 2, declaration: 1, implementation: 1, typeDefinition: 1 })) {
     ask(feature);
     const result = await h.next('lookup');

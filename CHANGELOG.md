@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.685.0
+
+**If several extensions answer for the same file, they come in the order of VS Code.** For hovers, definitions, suggestions, formatting, symbols and all other language features, the extension that came last is asked first and stands first. What the app brings for a language comes after the extensions. An extension that names the file more exactly still comes before the others.
+
 ## 0.684.0
 
 **Local history belongs to the whole app**, as in VS Code. A file shows its entries in every window and workspace, also in a folder that you don't trust and without a folder. Files outside of the workspace get entries, too. Entries of earlier versions are taken over when you open their workspace again. An older version of the app doesn't find them after that.

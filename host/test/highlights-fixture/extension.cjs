@@ -52,7 +52,10 @@ exports.activate = context => {
     commands.registerCommand('test.disposeHighlight', () => primary.dispose()),
     commands.registerCommand('test.additionalHighlights', () => {
       context.subscriptions.push(languages.registerDocumentHighlightProvider(selector, {
-        provideDocumentHighlights() { return [highlight(0, 0, 3), highlight(0, 4, 9)]; },
+        provideDocumentHighlights(doc, { line, character }) {
+          if (line) return;
+          return character === 6 ? [] : [highlight(0, 0, 3), highlight(0, 4, 9)];
+        },
       }));
       return report('added');
     }),

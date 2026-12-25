@@ -33,9 +33,11 @@ test('Code action queries preserve selections, kind hierarchy, diagnostics, reso
   assert.deepEqual(quick.resolved, ['Problem']);
   assert.equal(quick.runs, 0);
   const plain = await run({ range: true });
-  assert.equal(plain.seen[0][1], false);
+  assert.equal(plain.seen[0], 'source');
+  assert.equal(plain.seen[1][1], false);
   assert.deepEqual(plain.resolved, []);
-  assert.deepEqual(plain.list.slice(-2), [['test.opaque', true], ['Organize', 'source.organizeImports', null, false, false]]);
+  assert.deepEqual(plain.list.slice(-3), [['Organize', 'source.organizeImports', null, false, false],
+    ['Other', 'quickfix.specific', null, false, false], ['test.opaque', true]]);
   assert.deepEqual((await run({ only: 'source.organizeImports' })).seen, ['source']);
   assert.deepEqual((await run({ only: 'refactor' })).list, []);
   await h.stop();

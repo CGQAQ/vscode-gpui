@@ -382,14 +382,17 @@ pub(super) async fn exercise(
     let path = |app: &Workbench, _: &App| crumbs_probe::parts(app).ends_with("symbols new");
     wait_until!(view, cx, path);
     command(cx, "breadcrumbs.focusAndSelect");
-    let whole = "symbols Zoo animals area *new Words";
+    let whole = "Words symbols Zoo animals area *new";
     assert_eq!(view.read_with(cx, list), whole);
     draw(cx, "explorer-views-crumbs");
     for pressed in ["home", "enter"] {
         key(cx, pressed);
         draw(cx, "");
     }
-    assert_eq!(view.read_with(cx, list), "*symbols Words");
+    assert_eq!(
+        view.read_with(cx, list),
+        "*Words area symbols Zoo animals area new"
+    );
     key(cx, "escape");
     view.read_with(cx, |app, _| assert_eq!(caret(app), before));
     ask(cx, "symbols.fewer");

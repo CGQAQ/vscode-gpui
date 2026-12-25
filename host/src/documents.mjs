@@ -1020,7 +1020,9 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         if (!recursive) return [handle];
       } else matches.push([handle, matched]);
     }
-    return matches.sort((a, b) => b[1] - a[1]).map(([handle]) => handle);
+    // Of equal ones, the newest comes first, and those of the app come last.
+    const builtin = ([handle]) => +registry.get(handle).some(filter => filter.isBuiltin);
+    return matches.reverse().sort((a, b) => b[1] - a[1] || builtin(a) - builtin(b)).map(([handle]) => handle);
   }
 
   // `force` writes text that is saved already, as the command does.
