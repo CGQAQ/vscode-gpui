@@ -504,7 +504,7 @@ impl Workbench {
                     let on = chosen == Some(scale);
                     menu = menu.menu_with_check(title, on, Box::new(Cmd(command)));
                 }
-                menu.show(w.mouse_position(), w, cx);
+                app.open_menu_of("browser-zoom", menu, w, cx);
             }));
         let turned = |button: Stateful<Div>, on: bool| {
             let button = button.aria_toggled(on.into());

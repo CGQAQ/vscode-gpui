@@ -216,7 +216,21 @@ impl Workbench {
             press(self.parts.links.corner() + point(px(8.), px(-4.)), w, cx);
             return true;
         }
-        self.show_row_menu(w, cx) || self.cell_menu_key(w, cx) || self.comparison_menu_key(w, cx)
+        if let Some(id) = self.parts.links.in_title(w) {
+            let own = |name: &&str| id.strip_prefix("header-") == Some(*name);
+            match [accounts::ACCOUNTS, accounts::MANAGE]
+                .iter()
+                .find(|name| own(name))
+            {
+                Some(name) => self.hide_menu(name, w, cx),
+                None => self.title_bar_menu(w, cx),
+            }
+            return true;
+        }
+        self.show_row_menu(w, cx)
+            || self.cell_menu_key(w, cx)
+            || self.comparison_menu_key(w, cx)
+            || self.notice_menu_key(w, cx)
     }
 
     pub(super) fn show_row_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {

@@ -9,6 +9,7 @@ use crate::{
         Cmd, Resize,
         list_commands::List as Lists,
         locale::{NativeMenu, phrase},
+        parts::ByKey,
         view::{
             list_row,
             roles::{self, Spoken as _},
@@ -227,8 +228,9 @@ impl Workbench {
         let toggle = cx.listener(move |app: &mut Self, _: &ClickEvent, w, cx| {
             app.multi_diff_command(contents::TOGGLE, Some(id), w, cx);
         });
-        let more = cx.listener(move |app: &mut Self, event: &ClickEvent, w, cx| {
-            app.contents_menu(cx).show(event.position(), w, cx);
+        let more = cx.listener(move |app: &mut Self, _: &ClickEvent, w, cx| {
+            let menu = app.contents_menu(cx);
+            app.open_menu("changed-files-more", menu, w, cx);
         });
         let button = |name: &'static str, title, glyph, width| {
             toolbar::button((name, id as usize), title, glyph, width, colors)
@@ -240,9 +242,14 @@ impl Workbench {
                     .when(!choices.hidden, |tool| {
                         tool.bg(gpui::rgba(colors.accent << 8 | 0x40))
                     })
-                    .on_click(toggle),
+                    .on_click(toggle)
+                    .by_key(self, cx),
             )
-            .child(button("changed-files-more", "Files View & Position", MORE, 16.).on_click(more))
+            .child(
+                button("changed-files-more", "Files View & Position", MORE, 16.)
+                    .on_click(more)
+                    .by_key(self, cx),
+            )
     }
 
     pub(in crate::workbench) fn contents_menu(&self, cx: &gpui::App) -> NativeMenu {

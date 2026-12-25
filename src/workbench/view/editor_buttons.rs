@@ -146,16 +146,17 @@ impl Workbench {
                         app.press_place(&press, None, event.modifiers(), w, cx);
                     }
                 }));
-            tools.extend(self.on_bar_as(&bar, &name, title, None, button, cx));
+            tools.extend(self.on_file(&bar, at, (&name, title), button, cx));
         }
         let glyph = (self.product_icons).get("ellipsis", icons::ELLIPSIS);
         tools.extend(more.map(|press| {
-            tool_button(id(15), "More Actions", cx)
+            let more = tool_button(id(15), "More Actions", cx)
                 .child(icon(glyph, 16., theme::palette(cx).icon))
                 .on_click(cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
                     app.press_place(&press, None, Default::default(), w, cx);
-                }))
+                }));
+            self.in_row("more", more, cx)
         }));
         tools
     }

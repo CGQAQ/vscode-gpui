@@ -98,7 +98,7 @@ impl Workbench {
             return Topic::View;
         } else if self.focused_terminal(w, cx).is_some() {
             return Topic::Terminal;
-        } else if self.find_field(w, cx).is_some() {
+        } else if self.find_has_keys(w, cx) {
             return Topic::Find;
         } else if self.search.focused(w, cx) || self.found.focus.is_focused(w) {
             return Topic::Search;

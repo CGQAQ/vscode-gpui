@@ -4,6 +4,7 @@ use super::*;
 use crate::workbench::{
     finder::{self, Finder},
     locale::Textarea,
+    parts::ring,
     search::history::Field,
 };
 use gpui::{App, ClickEvent, Focusable};
@@ -110,7 +111,7 @@ pub(in crate::workbench) fn over(finder: &Entity<Finder>, cx: &App) -> Option<Di
 fn run(finder: &Entity<Finder>, id: &'static str, w: &mut Window, cx: &mut App) {
     let state = finder.read(cx);
     let in_editor = state.editor.focus_handle(cx).is_focused(w);
-    if !in_editor && state.focused(w, cx).is_none() {
+    if !in_editor && !state.has_keys(w, cx) {
         w.focus(&state.query.focus_handle(cx), cx);
     }
     w.dispatch_action(Box::new(Cmd(id)), cx);
@@ -172,17 +173,35 @@ impl Finder {
         }
     }
 
-    fn button(
+    /// Let the keyboard reach a button. A click leaves it where it is.
+    fn by_key(
         &self,
         id: &'static str,
-        art: usize,
+        button: Stateful<Div>,
+        enabled: bool,
+        (w, cx): (&Window, &App),
+    ) -> Stateful<Div> {
+        let Some(focus) = self.stop(id, enabled) else {
+            return button;
+        };
+        let shown = focus.is_focused(w) && w.last_input_was_keyboard();
+        button
+            .capture_any_mouse_down(|_, w, _| w.prevent_default())
+            .track_focus(&focus)
+            .when(shown, |button| button.relative().child(ring(-2., cx)))
+    }
+
+    fn button(
+        &self,
+        (id, art): (&'static str, usize),
         title: SharedString,
         enabled: bool,
+        w: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         if !enabled {
-            return row()
+            let button = row()
                 .id(id)
                 .named(Role::Button, title.clone())
                 .size(px(22.))
@@ -191,12 +210,14 @@ impl Finder {
                 .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay())
                 .child(self.picture(art, colors.dim).opacity(0.5));
+            return self.by_key(id, button, false, (w, cx));
         }
         let finder = cx.entity();
-        tool_button(id, title, cx)
+        let button = tool_button(id, title, cx)
             .size(px(22.))
             .child(self.picture(art, colors.icon))
-            .on_click(move |_, w, cx| run(&finder, id, w, cx))
+            .on_click(move |_, w, cx| run(&finder, id, w, cx));
+        self.by_key(id, button, true, (w, cx))
     }
 
     fn toggle_button(
@@ -236,14 +257,24 @@ impl Finder {
             .on_click(cx.listener(click))
     }
 
-    /// An option next to a text. A click leaves the keyboard in that field.
-    fn option(&self, id: &'static str, field: Field, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.toggle_button(id, cx, move |finder, _, w, cx| {
+    /// An option next to a text. After a click the keyboard is in that field.
+    fn option(
+        &self,
+        id: &'static str,
+        field: Field,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let button = self.toggle_button(id, cx, move |finder, event, w, cx| {
             finder.toggle(id, true, cx);
-            if finder.visible {
+            if finder.visible && !matches!(event, ClickEvent::Keyboard(_)) {
                 w.focus(&finder.field(field).focus_handle(cx), cx);
             }
-        })
+        });
+        match self.visible {
+            true => self.by_key(id, button, true, (w, cx)),
+            false => button,
+        }
     }
 
     fn enter(&mut self, field: Field, key: &Enter, w: &mut Window, cx: &mut Context<Self>) {
@@ -280,21 +311,11 @@ impl Finder {
         } else {
             colors.input_border
         };
-        let other = match field {
-            Field::Query => Field::Replacement,
-            _ => Field::Query,
+        let (name, at) = match field {
+            Field::Query => ("Find", 1),
+            _ => ("Replace", 2),
         };
-        let switch = move |finder: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
-            cx.stop_propagation();
-            if finder.replacing {
-                finder.focus(other, w, cx);
-            }
-        };
-        let name = match field {
-            Field::Query => "Find",
-            _ => "Replace",
-        };
-        let options = options.iter().map(|id| self.option(id, field, cx));
+        let options = options.iter().map(|id| self.option(id, field, w, cx));
         let options = options.collect::<Vec<_>>();
         div()
             .relative()
@@ -309,21 +330,28 @@ impl Finder {
             .pl(px(3.))
             .pr(px(options.len() as f32 * TOGGLE + 2.))
             .capture_action(cx.listener(move |finder, key, w, cx| finder.enter(field, key, w, cx)))
-            .capture_action(cx.listener(move |finder, _: &IndentInline, w, cx| {
-                switch(finder, w, cx);
+            .capture_action(cx.listener(|finder, _: &IndentInline, w, cx| {
+                cx.stop_propagation();
+                w.focus_next(cx);
+                finder.choose_field(w, cx);
             }))
-            .capture_action(cx.listener(move |finder, _: &OutdentInline, w, cx| {
-                switch(finder, w, cx);
+            .capture_action(cx.listener(|finder, _: &OutdentInline, w, cx| {
+                cx.stop_propagation();
+                w.focus_prev(cx);
+                finder.choose_field(w, cx);
             }))
             .child(
-                Textarea::new(state)
-                    .xsmall()
-                    .appearance(false)
-                    .bordered(false)
-                    .aria_label(name)
-                    .text_size(px(13.))
-                    .line_height(px(LINE))
-                    .h(px(field_height(state, cx) - 4.)),
+                // A field has no place of its own in the order of Tab.
+                div().tab_index(at).tab_group().child(
+                    Textarea::new(state)
+                        .xsmall()
+                        .appearance(false)
+                        .bordered(false)
+                        .aria_label(name)
+                        .text_size(px(13.))
+                        .line_height(px(LINE))
+                        .h(px(field_height(state, cx) - 4.)),
+                ),
             )
             .child(
                 row()
@@ -333,6 +361,13 @@ impl Finder {
                     .gap(px(1.))
                     .children(options),
             )
+    }
+
+    /// Tab came to a field: what is typed next takes the place of its text.
+    fn choose_field(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(field) = self.focused(w, cx) {
+            self.focus(field, w, cx);
+        }
     }
 
     fn label_box(&self, cx: &App) -> Div {
@@ -352,7 +387,7 @@ impl Finder {
     }
 
     /// The options alone, for a moment after a key has changed one of them.
-    fn options_box(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn options_box(&self, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let options = [finder::CASE, finder::WORD, finder::REGEX];
         frame("find-options", cx)
             .mt(px(1.))
@@ -360,7 +395,7 @@ impl Finder {
             .child(
                 row()
                     .gap(px(1.))
-                    .children(options.map(|id| self.option(id, Field::Query, cx))),
+                    .children(options.map(|id| self.option(id, Field::Query, w, cx))),
             )
             .on_hover(cx.listener(|finder, over: &bool, _, cx| match over {
                 true => finder.hold_flash(),
@@ -395,8 +430,9 @@ pub(in crate::workbench) fn frame(id: &'static str, cx: &App) -> Stateful<Div> {
 impl Render for Finder {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.visible {
-            return self.options_box(cx);
+            return self.options_box(w, cx);
         }
+        self.forget_last();
         let colors = theme::palette(cx);
         let fit = Fit::new(self.room.0, self.room.1);
         let writable = self.is_editable(cx);
@@ -407,6 +443,7 @@ impl Render for Finder {
         let keep = [finder::KEEP_CASE];
         let actions = BUTTON * if fit.buttons { 4. } else { 2. } + 3.;
         let actions = actions + if fit.count { COUNT + 3. } else { 0. };
+        let can_scope = self.can_scope(cx);
         let scope = self
             .toggle_button(finder::SCOPE, cx, |finder, _, _, cx| {
                 if finder.can_scope(cx) {
@@ -414,7 +451,8 @@ impl Render for Finder {
                 }
             })
             .size(px(22.))
-            .when(!self.can_scope(cx), |s| s.opacity(0.4).cursor_default());
+            .when(!can_scope, |s| s.opacity(0.4).cursor_default());
+        let scope = self.by_key(finder::SCOPE, scope, can_scope, (w, cx));
         let previous = title("Previous Match", "⇧Enter", "Shift+Enter");
         let next = title("Next Match", "Enter", "Enter");
         let first = row()
@@ -429,15 +467,18 @@ impl Render for Finder {
                     .when(fit.count, |s| s.child(self.label_box(cx)))
                     .child(spacer())
                     .when(fit.buttons, |s| {
-                        s.child(self.button(finder::PREVIOUS, UP, previous, self.can_go(true), cx))
-                            .child(self.button(finder::NEXT, DOWN, next, self.can_go(false), cx))
+                        let goes = [true, false].map(|back| self.can_go(back));
+                        let up = (finder::PREVIOUS, UP);
+                        let down = (finder::NEXT, DOWN);
+                        s.child(self.button(up, previous, goes[0], w, cx))
+                            .child(self.button(down, next, goes[1], w, cx))
                     })
                     .child(scope)
                     .child(self.button(
-                        finder::CLOSE,
-                        CLOSE,
+                        (finder::CLOSE, CLOSE),
                         title("Close", "Escape", "Escape"),
                         true,
+                        w,
                         cx,
                     )),
             );
@@ -454,19 +495,16 @@ impl Render for Finder {
                         .pl(px(3.))
                         .gap(px(3.))
                         .when(fit.buttons, |s| {
-                            s.child(self.button(finder::REPLACE_ONE, REPLACE, one, has_text, cx))
-                                .child(self.button(
-                                    finder::REPLACE_ALL,
-                                    REPLACE_ALL,
-                                    all,
-                                    has_text,
-                                    cx,
-                                ))
+                            let first = (finder::REPLACE_ONE, REPLACE);
+                            let every = (finder::REPLACE_ALL, REPLACE_ALL);
+                            s.child(self.button(first, one, has_text, w, cx))
+                                .child(self.button(every, all, has_text, w, cx))
                         }),
                 )
         });
         let art = if replacing { OPEN } else { CLOSED };
-        let chevron = tool_button("find-replace", "Toggle Replace", cx)
+        let chevron = tool_button(finder::UNFOLD, "Toggle Replace", cx)
+            .aria_expanded(replacing)
             .w(px(18.))
             .h_full()
             .child(self.picture(art, colors.icon))
@@ -477,6 +515,7 @@ impl Render for Finder {
                     finder.focus(Field::Query, w, cx);
                 }
             }));
+        let chevron = self.by_key(finder::UNFOLD, chevron, true, (w, cx));
         let error = self.invalid.then(|| {
             let ink = |key, dark, light| rgb(theme::tint(cx, key, dark, light));
             div()
@@ -494,6 +533,14 @@ impl Render for Finder {
         });
         frame("find-widget", cx)
             .key_context("EditorFind")
+            .tab_group()
+            .on_key_down(cx.listener(|finder, event: &KeyDownEvent, w, cx| {
+                let key = &event.keystroke;
+                let presses = matches!(&*key.key, "enter" | "space");
+                if presses && !key.modifiers.modified() && finder.on_button(w) {
+                    cx.stop_propagation();
+                }
+            }))
             .w(px(fit.width))
             .h(px(height(self, cx)))
             .py(px(3.))

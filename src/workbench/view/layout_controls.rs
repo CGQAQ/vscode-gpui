@@ -128,6 +128,7 @@ impl Workbench {
                 .child(self.place_of(id))
                 .child(icon(glyph, 16., colors.text))
                 .on_click(cx.listener(move |app, _, w, cx| app.account_command(id, w, cx)))
+                .by_key(self, cx)
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |app, _, w, cx| {

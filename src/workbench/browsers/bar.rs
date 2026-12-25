@@ -2,6 +2,7 @@
 //! shows.
 use super::*;
 use crate::workbench::locale::{Input, NativeMenu};
+use crate::workbench::parts::ByKey;
 use crate::workbench::view::roles::{self, Spoken as _};
 use crate::{
     theme::Marks as _,
@@ -152,10 +153,11 @@ impl Workbench {
         if offers(RIGHTS) {
             menu = menu.menu_with_disabled("Site Permissions", !has_url, run(RIGHTS));
         }
-        menu.menu(clear.0, run(clear.1))
+        let menu = menu
+            .menu(clear.0, run(clear.1))
             .separator()
-            .menu("Browser Settings", run(SETTINGS))
-            .show(w.mouse_position(), w, cx);
+            .menu("Browser Settings", run(SETTINGS));
+        self.open_menu_of("browser-more", menu, w, cx);
     }
 
     fn suggestion(
@@ -367,6 +369,7 @@ impl Workbench {
                 .mr(px(3.))
                 .child(self.drawn(("globe", '\u{eb01}'), 16., colors.text))
                 .on_click(cx.listener(|app, _, w, cx| app.browser_command(OPEN_OR_LIST, w, cx)))
+                .by_key(self, cx)
         })
     }
 

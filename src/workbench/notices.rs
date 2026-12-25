@@ -64,6 +64,9 @@ const SOON: Duration = Duration::from_millis(150);
 /// The icon of a view shows a clock after this time.
 const CLOCK: Duration = Duration::from_millis(300);
 
+/// The toolbar of the list.
+pub(super) const CENTER: &str = "notification-center";
+
 pub(super) fn handles(id: &str) -> bool {
     id.starts_with("notifications.")
         || id.starts_with("notification.")
@@ -142,7 +145,7 @@ impl Notices {
     pub fn new(cx: &mut Context<Workbench>) -> Self {
         Self {
             list: Default::default(),
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             scroll: Default::default(),
             cut: Default::default(),
             hovered: None,
@@ -508,8 +511,15 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match control {
+            Control::Link(at) => {
+                let notice = self.notices.list.get(id);
+                let link = notice.and_then(|notice| notice.text.links.get(at));
+                if let Some((_, link)) = link.cloned() {
+                    self.follow_hover(&link, &host::Commands::All(true), w, cx);
+                }
+            }
             Control::Button(button) => self.press_notice(id, button, w, cx),
-            Control::More => self.more_menu(id).show(w.mouse_position(), w, cx),
+            Control::More => self.open_menu("notice-more", self.more_menu(id), w, cx),
             Control::Toggle => self.expand_notice(id, None, cx),
             Control::Close => self.close_notice(id, cx),
         }
@@ -525,8 +535,32 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Tab came to the messages, and none of them was chosen before.
+    pub(super) fn enter_notices(&mut self, w: &Window) {
+        let list = &mut self.notices.list;
+        if self.notices.focus.is_focused(w) && list.at().is_none() {
+            list.go(Go::First);
+        }
+    }
+
+    /// Whether the list or a button above it has the keyboard.
+    fn center_has_keys(&self, w: &Window) -> bool {
+        let links = &self.parts.links;
+        let bar = links.focused(w).and_then(|id| links.bars.bar_of(&id));
+        self.notices.focus.is_focused(w) || bar.is_some_and(|bar| bar == CENTER)
+    }
+
+    pub(super) fn notice_menu_key(&self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let at = self.notices.list.at();
+        let at = at.filter(|_| self.notices.focus.is_focused(w));
+        if let Some(id) = at {
+            self.copy_menu(id, w, cx);
+        }
+        at.is_some()
+    }
+
     fn hide_notices(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let focused = self.notices.focus.is_focused(w);
+        let focused = self.center_has_keys(w);
         self.notices.list.set_center(false);
         if focused {
             self.focus_editor(w, cx);
@@ -666,11 +700,20 @@ impl Workbench {
             let count = self.notices.controls().len() + 1;
             let slot = &mut self.notices.list.slot;
             match key.key.as_str() {
+                // After the last one Tab goes on in the window, and before the
+                // message are the buttons of the list.
                 "tab" if !(held.control || held.alt || held.platform) => {
-                    let step = if held.shift { count - 1 } else { 1 };
-                    *slot = (*slot + step) % count;
+                    let next = match held.shift {
+                        true => slot.checked_sub(1),
+                        false => Some(*slot + 1).filter(|next| *next < count),
+                    };
+                    *slot = next.unwrap_or_default();
                     cx.notify();
-                    return true;
+                    let link = matches!(self.notices.control(), Some(Control::Link(_)));
+                    if let Some(id) = self.notices.list.at().filter(|_| link) {
+                        self.expand_notice(id, Some(true), cx);
+                    }
+                    return next.is_some();
                 }
                 "enter" | "space" if !held.modified() => {
                     let at = self.notices.list.at();
@@ -903,24 +946,22 @@ impl Workbench {
             }
             menu = menu.separator().menu("More…", Box::new(Cmd(DISTURB_BY)));
         }
-        menu.show(w.mouse_position(), w, cx);
+        self.open_menu("notices-quiet", menu, w, cx);
     }
 
     pub(super) fn notice_place_menu(&self, w: &mut Window, cx: &mut Context<Self>) {
         let [top, left] = self.notice_corner();
         let now = PLACES[if top { 2 } else { left as usize }].0;
-        PLACES
-            .into_iter()
-            .fold(NativeMenu::new(), |menu, (place, command, name)| {
-                menu.menu_with_check(name, place == now, Box::new(Cmd(command)))
-            })
-            .show(w.mouse_position(), w, cx);
+        let places = PLACES.into_iter();
+        let menu = places.fold(NativeMenu::new(), |menu, (place, command, name)| {
+            menu.menu_with_check(name, place == now, Box::new(Cmd(command)))
+        });
+        self.open_menu("notices-place", menu, w, cx);
     }
 
     pub(super) fn copy_menu(&self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
-        NativeMenu::new()
-            .menu("Copy Text", Box::new(NoticeAction::Copy(id)))
-            .show(w.mouse_position(), w, cx);
+        let menu = NativeMenu::new().menu("Copy Text", Box::new(NoticeAction::Copy(id)));
+        self.open_menu("notice-copy", menu, w, cx);
     }
 
     /// An operation of an extension, or of the editor, goes on or ends.

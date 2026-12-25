@@ -668,6 +668,8 @@ export const probes = [
     'Verified one stop for Tab in a header, its arrow keys, names and menus without hidden buttons, the title bar, an editor, and the buttons of rows in Search, Source Control and a tree of an extension.'],
   ['editor', 'REACH', 'smoke/reach.rs',
     'Verified the headers of views with keys, and without a mouse the buttons of a refactoring, a call hierarchy, commits, test coverage and extensions.'],
+  ['editor', 'REACH_BARS', 'smoke/reach_bars.rs',
+    'Verified without a mouse the title bars of two windows, notifications with links, the toolbars of comparisons and of a merge, the find boxes and the bar about unusual characters.'],
   ['editor', 'LINE_READING', 'smoke/line_reading.rs',
     'Verified a line read with its inlay hints, the signal for a line without them, the list of commands above a line and the question about a screen reader.'],
   ['languages', 'COLOR_PICKER', 'smoke/colors.rs',

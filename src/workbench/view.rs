@@ -483,6 +483,7 @@ impl Workbench {
     fn titlebar(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         let actions = self.editor_actions() == tab_style::Actions::Title;
         if !self.sync_title_bar(actions, window) {
+            self.parts.links.titled(window, || ());
             return None;
         }
         let title = title_color("Background", window, cx);
@@ -501,7 +502,7 @@ impl Workbench {
                 .border_color(theme::line(cx, "titleBar.border"))
                 .bg(rgb(title))
                 .children(self.app_icon(window, cx))
-                .child(self.title_content(menus, window, cx))
+                .child((self.parts.links).titled(window, || self.title_content(menus, window, cx)))
                 .children(self.window_buttons(window, cx)),
         )
     }
@@ -530,12 +531,7 @@ impl Workbench {
             )
             .when_some(menus, |s, menus| s.pl(px(6.)).child(menus))
             .child(spacer())
-            .when(self.frame.navigation, |s| {
-                s.child(self.navigation_buttons(cx))
-            })
-            .when(self.frame.command_center, |s| {
-                s.child(self.command_center(window, cx))
-            })
+            .children(self.command_center(groups::MAIN, window, cx))
             .when(!self.frame.command_center, |s| {
                 s.child(div().truncate().px(px(10.)).child(self.window_title(
                     self.active,
@@ -561,7 +557,7 @@ impl Workbench {
             .when(frame::on_top::now(window), |s| {
                 let pin = self.product_icons.get("pinned", icons::pinned(false));
                 let pin = tool(frame::on_top::OFF, pin, "Turn Off Always on Top", cx);
-                s.child(pin.mr(px(3.)))
+                s.child(pin.mr(px(3.)).by_key(self, cx))
             })
             .children(self.browser_button(cx))
             .children(self.update_indicator(window, cx))
@@ -1692,7 +1688,13 @@ impl Workbench {
                 };
                 let area = area.children(provider.and_then(|doc| {
                     let key = editor.entity_id().as_u64() as usize;
-                    Some(local_history::bar(doc.history.as_ref()?, key, colors, cx))
+                    Some(local_history::bar(
+                        doc.history.as_ref()?,
+                        key,
+                        colors,
+                        Some(self),
+                        cx,
+                    ))
                 }));
                 let title = match provider {
                     Some(doc) => self.provider_label(doc),

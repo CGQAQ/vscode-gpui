@@ -123,6 +123,8 @@ type Marks = Vec<(Range<usize>, bool)>;
 pub(super) struct Find {
     query: Entity<InputState>,
     replacement: Entity<InputState>,
+    /// The box with its buttons.
+    area: FocusHandle,
     pub visible: bool,
     replacing: bool,
     options: matches::Options,

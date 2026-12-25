@@ -8045,9 +8045,10 @@ impl Workbench {
             distant::menu::SHOW => self.show_remote_menu(window, cx),
             distant::menu::RETRY => self.connect_again(window, cx),
             id if window_focus::handles(id) => self.focus_window(id, window, cx),
-            "more" => self
-                .title_items(0., 0, window, cx)
-                .show(window.mouse_position(), window, cx),
+            "more" => {
+                let menu = self.title_items(0., 0, window, cx);
+                self.open_menu_of("editor-more", menu, window, cx);
+            }
             trust::MANAGE => self.manage_trust(window, cx),
             toolbars::RESET => self.reset_buttons(cx),
             "settings" => self.open_settings(&Value::Null, window, cx),

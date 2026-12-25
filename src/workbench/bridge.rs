@@ -173,6 +173,7 @@ impl Workbench {
                 "CODE_GPUI_NOTEBOOK_UNDO_PROBE",
                 "CODE_GPUI_NOTEBOOK_WINDOWS_PROBE",
                 "CODE_GPUI_NOTEBOOK_OUTLINE_PROBE",
+                "CODE_GPUI_REACH_BARS_PROBE",
             ]
             .iter()
             .any(|probe| enabled("codeGPUI.notebooks.enabled", probe)),

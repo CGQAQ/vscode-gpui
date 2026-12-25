@@ -85,17 +85,47 @@ impl Workbench {
         if !bar.note(name, title, run) {
             return None;
         }
-        if let Some((row, _)) = self.parts.links.bars.row() {
-            let links = &self.parts.links;
-            links.has_menu(format!("{row}-{id}").into(), bar, name);
-        }
         let button = match enabled {
-            true => self.in_row(id, button, cx),
+            true => self.with_menu(bar, id, name, button, cx),
             false => button,
         };
         #[cfg(feature = "smoke")]
         let button = button.child(self.parts.links.watch(bar.menu, name));
         Some(self.offers_hiding(bar, name, button, cx))
+    }
+
+    /// A button in the header of a file. It hides like one of a toolbar.
+    pub(in crate::workbench) fn on_file(
+        &self,
+        bar: &Bar,
+        id: impl Display,
+        (name, title): (&str, impl Into<SharedString>),
+        button: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        if !bar.note(name, title, None) {
+            return None;
+        }
+        let button = self.with_menu(bar, id, name, button, cx);
+        #[cfg(feature = "smoke")]
+        let button = button.child(self.parts.links.watch(bar.menu, name));
+        Some(self.offers_hiding(bar, name, button, cx))
+    }
+
+    /// The menu key opens what a right click does.
+    fn with_menu(
+        &self,
+        bar: &Bar,
+        id: impl Display,
+        name: &str,
+        button: Stateful<Div>,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let links = &self.parts.links;
+        if let Some((row, _)) = links.bars.row() {
+            links.has_menu(format!("{row}-{id}").into(), bar, name);
+        }
+        self.in_row(id, button, cx)
     }
 
     /// Three dots for the hidden buttons of a row. `choose` chooses the row

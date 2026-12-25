@@ -7,14 +7,22 @@ use super::{
     *,
 };
 use document::{Ranges, Tracked};
-use gpui::{App, EntityId, Global, OperatingSystem, Subscription, WeakEntity, px, rgba};
+use gpui::{
+    App, EntityId, FocusHandle, Global, OperatingSystem, Subscription, WeakEntity, px, rgba,
+};
 use gpui_kit::component::input::{
     InputEditsEvent, OverviewRulerDecoration, Rope, RopeExt, TextareaState,
 };
 use matches::{MOST, Matcher, Steps};
 pub(super) use owner::{Finders, Numbers, SLOW};
 use serde::{Deserialize, Serialize};
-use std::{borrow::Cow, cell::RefCell, collections::HashMap, ops::Range, rc::Rc};
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    ops::Range,
+    rc::Rc,
+};
 use template::Template;
 
 pub(super) mod matches;
@@ -41,6 +49,26 @@ pub(super) const SCOPE: &str = "toggleFindInSelection";
 pub(super) const REPLACE_ONE: &str = "editor.action.replaceOne";
 pub(super) const REPLACE_ALL: &str = "editor.action.replaceAll";
 pub(super) const SELECT_ALL: &str = "editor.action.selectAllMatches";
+/// The button before the fields, which has no command.
+pub(super) const UNFOLD: &str = "find-replace";
+
+/// Where Tab goes. The empty places are the fields for the text and for what
+/// replaces it.
+const STOPS: [&str; 13] = [
+    UNFOLD,
+    "",
+    "",
+    CASE,
+    WORD,
+    REGEX,
+    KEEP_CASE,
+    PREVIOUS,
+    NEXT,
+    SCOPE,
+    CLOSE,
+    REPLACE_ONE,
+    REPLACE_ALL,
+];
 
 /// How long to wait before the text is searched again after an edit.
 const PAUSE: Duration = Duration::from_millis(100);
@@ -118,10 +146,12 @@ pub(super) fn replace_box(
 
 /// Where those keys apply. The inputs are the deepest context, so that the
 /// keys of the component do not come first.
-pub(crate) const CONTEXTS: [&str; 4] = [
+pub(crate) const CONTEXTS: [&str; 5] = [
     "CodeTextEditor > Input",
     "MergeSide > Input",
     "EditorFind > Input",
+    // One of its buttons has the keyboard.
+    "EditorFind",
     "OutputText > Input",
 ];
 
@@ -313,6 +343,10 @@ pub(super) struct Finder {
     /// The space for the widget, and what the minimap takes of it.
     pub room: (f32, f32),
     pub art: Vec<Vec<u8>>,
+    /// The buttons for the keyboard, in the order of Tab.
+    stops: [FocusHandle; STOPS.len()],
+    /// The last one of them that can be pressed.
+    last: Cell<usize>,
     /// The regular expression is not valid.
     pub invalid: bool,
     /// The first line moves down for the widget, but the text stays.
@@ -368,6 +402,8 @@ impl Finder {
         let memory = cx.default_global::<Registry>().memory.clone();
         let options = memory.borrow().options;
         Self::follow_apps(w, cx);
+        let stop = |at| cx.focus_handle().tab_index(at as isize).tab_stop(true);
+        let stops = std::array::from_fn(stop);
         let finder = Self {
             editor: editor.clone(),
             query,
@@ -378,6 +414,8 @@ impl Finder {
             flash: None,
             room: (f32::MAX, 0.),
             art: Vec::new(),
+            stops,
+            last: Cell::new(0),
             invalid: false,
             keeps_place: true,
             rules,
@@ -459,6 +497,35 @@ impl Finder {
         } else {
             None
         }
+    }
+
+    /// Whether the keyboard is in a field or on a button.
+    pub fn has_keys(&self, w: &Window, cx: &App) -> bool {
+        self.focused(w, cx).is_some() || self.on_button(w)
+    }
+
+    pub fn on_button(&self, w: &Window) -> bool {
+        self.visible && self.stops.iter().any(|stop| stop.is_focused(w))
+    }
+
+    /// Before the buttons are drawn: the chevron is always there.
+    pub fn forget_last(&self) {
+        self.last.set(0);
+    }
+
+    /// What a button follows for the keyboard. One that can't be pressed
+    /// keeps it, but Tab goes past it.
+    pub fn stop(&self, id: &str, enabled: bool) -> Option<FocusHandle> {
+        let at = STOPS.iter().position(|stop| *stop == id)?;
+        if enabled {
+            self.last.set(self.last.get().max(at));
+        }
+        Some(self.stops[at].clone().tab_stop(enabled))
+    }
+
+    /// Whether Tab leaves the widget from here.
+    fn at_end(&self, w: &Window) -> bool {
+        self.visible && self.stops[self.last.get()].is_focused(w)
     }
 
     pub fn field(&self, field: Field) -> &Entity<TextareaState> {

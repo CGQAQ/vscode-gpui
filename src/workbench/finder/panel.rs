@@ -20,7 +20,7 @@ impl Workbench {
     pub(super) fn finds_in_output(&self, w: &Window, cx: &App) -> bool {
         let editor = self.channels.editor.as_ref();
         editor.is_some_and(|editor| editor.focus_handle(cx).is_focused(w))
-            || (self.output_finder()).is_some_and(|finder| finder.read(cx).focused(w, cx).is_some())
+            || (self.output_finder()).is_some_and(|finder| finder.read(cx).has_keys(w, cx))
     }
 
     pub(in crate::workbench) fn output_finder(&self) -> Option<&Entity<Finder>> {

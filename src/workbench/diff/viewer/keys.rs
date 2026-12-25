@@ -98,7 +98,7 @@ impl Workbench {
                 Some(page) => page.cursor_line(version).unwrap_or(0),
                 None => diff.cursor_line(cx),
             };
-            if !state.open_viewer(at, cx.focus_handle()) {
+            if !state.open_viewer(at, cx.focus_handle().tab_stop(true)) {
                 return self.announce("There are no changes.", cx);
             }
         }

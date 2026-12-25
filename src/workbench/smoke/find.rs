@@ -538,7 +538,7 @@ pub(super) async fn exercise(
     press(cx, replace);
     draw(cx, "find-narrow");
     assert_eq!(says(cx), "1 of 6");
-    press(cx, "tab");
+    press(cx, "shift-tab");
     press(cx, "enter");
     assert_eq!(says(cx), "2 of 6");
     assert!(view.read_with(cx, |app, cx| {

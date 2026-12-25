@@ -450,7 +450,7 @@ impl Page {
             git,
             list: List::new(files, mode),
             contents: contents::Contents::new(cx),
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             watching: Cell::new(false),
         }
     }

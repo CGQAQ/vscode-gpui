@@ -1,11 +1,20 @@
 //! The bar above a document with too many unusual characters for boxes.
 use super::*;
+use crate::workbench::parts::holds_presses;
 use lookalikes::Marks;
 
 const HEIGHT: f32 = 26.;
 
-pub(in crate::workbench) fn bar(
-    marks: &Entity<Marks>,
+/// The bar goes with its button, so the keyboard goes back to the text.
+fn leave(event: &gpui::ClickEvent, focus: &FocusHandle, w: &mut Window, cx: &mut gpui::App) {
+    if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+        w.focus(focus, cx);
+    }
+}
+
+fn bar(
+    app: &Workbench,
+    (editor, marks): (&Entity<EditorState>, &Entity<Marks>),
     owner: &gpui::WeakEntity<Workbench>,
     [warning, close]: [&[u8]; 2],
     cx: &gpui::App,
@@ -14,8 +23,36 @@ pub(in crate::workbench) fn bar(
     let (title, command) = crowd.link();
     let [back, text, info] = colors(cx);
     let (owner, marks) = (owner.clone(), marks.clone());
+    let by_key = |part: &str, item| {
+        let id = format!("letter-banner-{part}-{}", editor.entity_id());
+        app.in_header_as(id, item, cx)
+    };
+    let link = div()
+        .id("letter-banner-link")
+        .named(Role::Link, title)
+        .flex_shrink_0()
+        .pl(px(9.))
+        .underline()
+        .cursor_pointer()
+        .child(title)
+        .on_click({
+            let focus = editor.focus_handle(cx);
+            move |event, w, cx| {
+                let _ = owner.update(cx, |app, cx| app.stop_lookalikes(command, cx));
+                leave(event, &focus, w, cx);
+            }
+        });
+    let close = tool_button("letter-banner-close", "Close Banner", cx)
+        .child(icon(close, 16., text))
+        .on_click({
+            let focus = editor.focus_handle(cx);
+            move |event, w, cx| {
+                marks.update(cx, Marks::close);
+                leave(event, &focus, w, cx);
+            }
+        });
     Some(
-        row()
+        holds_presses(row())
             .w_full()
             .h(px(HEIGHT))
             .flex_shrink_0()
@@ -32,25 +69,9 @@ pub(in crate::workbench) fn bar(
                     .truncate()
                     .child(gpui::text!(crowd.message())),
             )
-            .child(
-                div()
-                    .id("letter-banner-link")
-                    .named(Role::Link, title)
-                    .flex_shrink_0()
-                    .pl(px(9.))
-                    .underline()
-                    .cursor_pointer()
-                    .child(title)
-                    .on_click(move |_, _, cx| {
-                        let _ = owner.update(cx, |app, cx| app.stop_lookalikes(command, cx));
-                    }),
-            )
+            .child(by_key("link", link))
             .child(spacer())
-            .child(
-                tool_button("letter-banner-close", "Close Banner", cx)
-                    .child(icon(close, 16., text))
-                    .on_click(move |_, _, cx| marks.update(cx, Marks::close)),
-            ),
+            .child(by_key("close", close)),
     )
 }
 
@@ -89,7 +110,7 @@ impl Workbench {
             self.product_icons.get("close", icons::CLOSE),
         ];
         let marks = self.lookalikes.of(editor.entity_id());
-        match marks.and_then(|marks| bar(marks, &cx.weak_entity(), glyphs, cx)) {
+        match marks.and_then(|marks| bar(self, (editor, marks), &cx.weak_entity(), glyphs, cx)) {
             None => content,
             Some(bar) => col()
                 .size_full()

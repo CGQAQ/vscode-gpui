@@ -3,6 +3,7 @@
 use super::{commands as ids, *};
 use crate::theme::Marks as _;
 use crate::workbench::locale::{NativeMenu, phrase};
+use crate::workbench::parts::{ByKey, tool_row_in};
 use crate::workbench::view::roles::{Spoken, counted};
 use gpui::{AnyElement, App, Role, Stateful, WeakEntity};
 
@@ -123,9 +124,10 @@ impl DiffEditor {
         model: &Model,
         style: Style,
         key: usize,
-        tab: bool,
+        app: Option<&Workbench>,
         cx: &mut Context<Workbench>,
     ) -> Div {
+        let tab = app.is_some();
         let state = &self.state;
         let colors = style.colors;
         let header = row()
@@ -154,7 +156,8 @@ impl DiffEditor {
                         "Show Whitespace Differences",
                         colors,
                     )
-                    .on_click(self.on_command(ids::WHITESPACE, cx)),
+                    .on_click(self.on_command(ids::WHITESPACE, cx))
+                    .by_key_in(app, cx),
                 );
             }
             right = right.child(div().flex_1());
@@ -199,33 +202,52 @@ impl DiffEditor {
                 state.current.get() + 1,
                 model.changes.len()
             ));
-            for (label, glyph, next) in [
-                ("Previous Change", PREVIOUS, false),
-                ("Next Change", NEXT, true),
-            ] {
-                let nav = Rc::clone(state);
-                let version = self.version;
-                right = right.child(button((label, key), label, glyph, 22., colors).on_click(
-                    cx.listener(move |app, _, _, cx| {
-                        if app.turn_diff_viewer(version, next, cx) {
-                            return;
-                        }
-                        if let Some(diff) = app.comparison(version) {
-                            diff.aim(next, cx);
-                        }
-                        nav.navigate(next);
-                        if let Some(diff) = app.comparison(version) {
-                            diff.follow_change(cx);
-                        }
-                        cx.notify();
-                    }),
-                ));
-            }
         }
-        if tab {
-            right = right.children(self.tools(key, colors, cx));
+        let steps = !model.changes.is_empty();
+        if steps || tab {
+            let name = format!("compared-{key}");
+            right = right.child(tool_row_in(app, name, "Diff Editor", cx, |cx| {
+                let bar = row().flex_shrink_0().gap(px(6.));
+                let steps = steps.then(|| self.steps(key, colors, app, cx));
+                let tools = tab.then(|| self.tools(key, colors, app, cx));
+                bar.children(steps.into_iter().flatten())
+                    .children(tools.into_iter().flatten())
+            }));
         }
         header.children(left).child(right)
+    }
+
+    /// The buttons for the change before this one and the next.
+    fn steps(
+        &self,
+        key: usize,
+        colors: Palette,
+        app: Option<&Workbench>,
+        cx: &mut Context<Workbench>,
+    ) -> [Stateful<Div>; 2] {
+        let version = self.version;
+        [
+            ("Previous Change", PREVIOUS, false),
+            ("Next Change", NEXT, true),
+        ]
+        .map(|(label, glyph, next)| {
+            let nav = Rc::clone(&self.state);
+            let step = cx.listener(move |app, _, _, cx| {
+                if app.turn_diff_viewer(version, next, cx) {
+                    return;
+                }
+                if let Some(diff) = app.comparison(version) {
+                    diff.aim(next, cx);
+                }
+                nav.navigate(next);
+                if let Some(diff) = app.comparison(version) {
+                    diff.follow_change(cx);
+                }
+                cx.notify();
+            });
+            let button = button((label, key), label, glyph, 22., colors);
+            button.on_click(step).by_key_in(app, cx)
+        })
     }
 
     fn on_command(
@@ -241,6 +263,7 @@ impl DiffEditor {
         &self,
         key: usize,
         colors: Palette,
+        app: Option<&Workbench>,
         cx: &mut Context<Workbench>,
     ) -> Vec<Stateful<Div>> {
         let options = self.state.options.get();
@@ -285,20 +308,24 @@ impl DiffEditor {
         }
         let (narrow, kept) = (self.narrow(), self.keeps_column());
         let more = button(("diff-more", key), "Diff View", MORE, 22., colors);
-        tools.push(more.on_click(cx.listener(move |_, _, w, cx| {
-            menu(NativeMenu::new(), options, narrow, kept).show(w.mouse_position(), w, cx);
+        tools.push(more.on_click(cx.listener(move |app, _, w, cx| {
+            let menu = menu(NativeMenu::new(), options, narrow, kept);
+            app.open_menu("diff-more", menu, w, cx);
         })));
-        tools
+        let tools = tools.into_iter().map(|tool| tool.by_key_in(app, cx));
+        tools.collect()
     }
 
     pub(super) fn history_bar(
         &self,
         colors: Palette,
         key: usize,
+        app: Option<&Workbench>,
         cx: &mut Context<Workbench>,
     ) -> Option<Div> {
         let shown = self.history.as_ref()?;
-        Some(crate::workbench::local_history::bar(shown, key, colors, cx))
+        let bar = crate::workbench::local_history::bar;
+        Some(bar(shown, key, colors, app, cx))
     }
 
     /// How to settle the save conflict that this comparison shows.
@@ -306,6 +333,7 @@ impl DiffEditor {
         &self,
         colors: Palette,
         key: usize,
+        app: Option<&Workbench>,
         cx: &mut Context<Workbench>,
     ) -> Option<Div> {
         use crate::workbench::saving::conflict;
@@ -318,6 +346,7 @@ impl DiffEditor {
                 .on_click(cx.listener(move |app, _, w, cx| {
                     app.settle_conflict(id, Some(version), w, cx);
                 }))
+                .by_key_in(app, cx)
         };
         Some(
             row()
@@ -352,6 +381,7 @@ impl DiffEditor {
         model: &Model,
         colors: Palette,
         key: usize,
+        app: Option<&Workbench>,
         cx: &mut Context<Workbench>,
     ) -> Option<Div> {
         let text = if model.limited {
@@ -379,7 +409,8 @@ impl DiffEditor {
         Some(if model.timed_out {
             notice.child(
                 link(("diff-limit", key), "Remove Limit", colors)
-                    .on_click(self.on_command(ids::NO_LIMIT, cx)),
+                    .on_click(self.on_command(ids::NO_LIMIT, cx))
+                    .by_key_in(app, cx),
             )
         } else {
             notice

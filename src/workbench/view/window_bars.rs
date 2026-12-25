@@ -21,15 +21,12 @@ impl Workbench {
         let text = title_color("Foreground", w, cx);
         let compact = self.groups.is_compact(id);
         let native = self.frame.native;
-        let center = match self.frame.command_center && !compact {
+        let center = |cx: &mut Context<Self>| match self.frame.command_center && !compact {
             true => row()
                 .flex_1()
                 .min_w_0()
                 .justify_center()
-                .when(self.frame.navigation, |s| {
-                    s.child(self.navigation_buttons(cx))
-                })
-                .child(self.command_center(w, cx)),
+                .children(self.command_center(id, w, cx)),
             // The bar of the system has the title already.
             false => row()
                 .flex_1()
@@ -41,33 +38,35 @@ impl Workbench {
                 }),
         };
         let in_title = self.editor_actions() == tab_style::Actions::Title;
-        let content = row()
-            .h_full()
-            .flex_1()
-            .min_w_0()
-            .text_size(px(12.))
-            .text_color(rgb(text))
-            .when(!native, |s| s.window_control_area(WindowControlArea::Drag))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|app, _, w, cx| app.title_bar_menu(w, cx)),
-            )
-            .child(center)
-            .when(in_title && self.active < self.tabs.len(), |s| {
-                let focus = self.binding_focus(w, cx);
-                let name = format!("window-editor-{id}");
-                s.child(self.tool_row(name, "Editor", cx, |cx| {
-                    let tools = row().gap(px(3.)).mr(px(6.));
-                    self.editor_tools(tools, 400., focus, cx)
+        let content = |cx: &mut Context<Self>| {
+            row()
+                .h_full()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(12.))
+                .text_color(rgb(text))
+                .when(!native, |s| s.window_control_area(WindowControlArea::Drag))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|app, _, w, cx| app.title_bar_menu(w, cx)),
+                )
+                .child(center(cx))
+                .when(in_title && self.active < self.tabs.len(), |s| {
+                    let focus = self.binding_focus(w, cx);
+                    let name = format!("window-editor-{id}");
+                    s.child(self.tool_row(name, "Editor", cx, |cx| {
+                        let tools = row().gap(px(3.)).mr(px(6.));
+                        self.editor_tools(tools, 400., focus, cx)
+                    }))
+                })
+                .child(self.tool_row(format!("window-{id}"), "Window", cx, |cx| {
+                    row()
+                        .flex_shrink_0()
+                        .gap(px(3.))
+                        .mr(px(6.))
+                        .children(self.frame_buttons(id, cx))
                 }))
-            })
-            .child(self.tool_row(format!("window-{id}"), "Window", cx, |cx| {
-                row()
-                    .flex_shrink_0()
-                    .gap(px(3.))
-                    .mr(px(6.))
-                    .children(self.frame_buttons(id, cx))
-            }));
+        };
         row()
             .h(px(frame::bar::HEIGHT))
             .flex_shrink_0()
@@ -77,7 +76,7 @@ impl Workbench {
             // The editor keeps the keyboard.
             .on_any_mouse_down(|_, w, _| w.prevent_default())
             .children(self.app_icon(w, cx))
-            .child(content)
+            .child(self.parts.links.titled(w, || content(cx)))
             .children(self.window_buttons(w, cx))
     }
 
@@ -101,21 +100,48 @@ impl Workbench {
             .children(items.finish())
     }
 
-    pub(super) fn navigation_buttons(&self, cx: &mut Context<Self>) -> Div {
-        let back = self.product_icons.get("arrow-left", icons::ARROW_LEFT);
-        let forward = self.product_icons.get("arrow-right", icons::ARROW_RIGHT);
-        let dim = |id| !self.can_navigate(id);
-        row()
-            .gap(px(1.))
-            .child(tool("back", back, "Go Back", cx).when(dim("back"), |s| s.opacity(0.35)))
-            .child(
-                tool("forward", forward, "Go Forward", cx)
-                    .when(dim("forward"), |s| s.opacity(0.35)),
-            )
+    /// The middle of a title bar: the way back and forward, and the field that
+    /// opens Quick Open. Together they are one stop for Tab.
+    pub(super) fn command_center(
+        &self,
+        window: u64,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let (center, navigation) = (self.frame.command_center, self.frame.navigation);
+        let name = format!("command-center-{window}");
+        (center || navigation).then(|| {
+            let own = |id: &str| format!("{name}-{id}");
+            let bar = self.tool_row(name.clone(), "Command Center", cx, |cx| {
+                row()
+                    .min_w_0()
+                    .when(navigation, |s| {
+                        let [back, forward] = self.navigation_buttons(cx);
+                        s.child(self.in_header_as(own("back"), back.mr(px(1.)), cx))
+                            .child(self.in_header_as(own("forward"), forward, cx))
+                    })
+                    .when(center, |s| {
+                        let field = self.command_field(w, cx);
+                        s.child(self.in_header_as(own("search"), field, cx))
+                    })
+            });
+            bar.min_w_0()
+        })
     }
 
-    /// The field in the middle of a title bar that opens Quick Open.
-    pub(super) fn command_center(&self, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn navigation_buttons(&self, cx: &mut Context<Self>) -> [Stateful<Div>; 2] {
+        let back = self.product_icons.get("arrow-left", icons::ARROW_LEFT);
+        let forward = self.product_icons.get("arrow-right", icons::ARROW_RIGHT);
+        [
+            ("back", back, "Go Back"),
+            ("forward", forward, "Go Forward"),
+        ]
+        .map(|(id, glyph, title)| {
+            tool(id, glyph, title, cx).when(!self.can_navigate(id), |s| s.opacity(0.35))
+        })
+    }
+
+    fn command_field(&self, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let name = |on: &str, off: &str| {
             let part = if w.is_window_active() { on } else { off };
@@ -131,8 +157,9 @@ impl Workbench {
         row()
             .id("center-command")
             .named(Role::Button, roles::words(["Search", &project]))
-            .w(relative(0.39))
-            .max_w(px(610.))
+            // A third of the window, as long as there is room.
+            .w(px((f32::from(w.viewport_size().width) * 0.33).min(610.)))
+            .min_w_0()
             .mx(px(10.))
             .gap(px(7.))
             .h(px(23.))

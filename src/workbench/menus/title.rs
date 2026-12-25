@@ -317,7 +317,7 @@ impl Workbench {
                         false => Action::Command,
                     };
                     let menu = self.title_menu(&item.children, mask, act);
-                    menu.show(window.mouse_position(), window, cx);
+                    self.open_menu_of("editor-submenu", menu, window, cx);
                 }
             }
         }

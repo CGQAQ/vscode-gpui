@@ -32,6 +32,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if action == Action::Title {
+            return self.focus_title_bar(w, cx);
+        }
         let in_bar = self.window_part(id, w, cx) == Part::Status;
         let shown = self.window_status_shown(id);
         if let Action::Navigate(side) = action

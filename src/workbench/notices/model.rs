@@ -205,7 +205,9 @@ impl Notice {
     /// What the keyboard can reach inside. `cut` tells that the text has no
     /// room on one line.
     pub fn controls(&self, cut: bool) -> Vec<Control> {
-        let mut controls: Vec<_> = (0..self.buttons.len()).map(Control::Button).collect();
+        let links = (0..self.text.links.len()).map(Control::Link);
+        let buttons = (0..self.buttons.len()).map(Control::Button);
+        let mut controls: Vec<_> = links.chain(buttons).collect();
         if self.extension().is_some() || !self.more.is_empty() {
             controls.push(Control::More);
         }
@@ -233,6 +235,8 @@ impl Notice {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Control {
+    /// In the text.
+    Link(usize),
     Button(usize),
     More,
     Toggle,
@@ -670,6 +674,8 @@ mod tests {
         assert_eq!(plain.controls(false), [More, Toggle]);
         let question = asks("Sure?", &["Yes", "No"]);
         assert_eq!(question.controls(true), [Button(0), Button(1), Close]);
+        let linked = Notice::new(Level::Info, Text::linked("See [this](command:a)."));
+        assert_eq!(linked.controls(false), [Link(0), Close]);
     }
 
     #[test]

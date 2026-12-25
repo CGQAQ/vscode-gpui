@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.712.0
+
+**The title bar works without a mouse.** **View: Focus Title Bar** goes to the menus, or to the first button if there are none. **Tab** goes on to the arrows, the search field in the middle and the layout buttons. Each separate window has the same in its own title bar.
+
+**Find works without a mouse.** **Tab** goes from the fields to all options and buttons of the find box, in VS Code's order, and from the last one to the text. **Enter** and **Space** press a button and leave the keyboard there. So **Tab** in the lower field no longer jumps back to the upper one, use **Shift+Tab** for that. The find box of a notebook does the same.
+
+- **Comparisons and merges**: the buttons at the top are a toolbar with one stop for **Tab**. In a list of several files, **Tab** goes to the buttons in the header of the chosen file. **Stage Hunk** and the other buttons for a change of Git have a stop, too.
+- **Notifications**: **Tab** reaches the links in a message, and **Shift+Tab** goes from the messages to the buttons at the top of the list.
+- **Tab** also reaches the buttons about too many unusual characters, **Close** in the Accessible Diff Viewer, and the bar of a version from the local history.
+- If a key presses one of these buttons or **More Actions…** above an editor, its menu opens below the button.
+
 ## 0.711.0
 
 **The title of Source Control has VS Code's buttons**: one that goes from list to tree and back, **Commit**, and **Refresh**. With several repositories, each one has its own buttons and its own **…** menu in the row with its name.

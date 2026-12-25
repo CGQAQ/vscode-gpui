@@ -57,6 +57,7 @@ impl Find {
         Self {
             query,
             replacement,
+            area: cx.focus_handle(),
             visible: false,
             replacing: false,
             options: Default::default(),
@@ -143,10 +144,10 @@ impl Notebook {
         self.find.as_ref().is_some_and(|find| find.visible)
     }
 
-    /// Whether a field of the box has the keyboard.
+    /// Whether a field or a button of the box has the keyboard.
     pub(in crate::workbench) fn in_find_box(&self, w: &Window, cx: &App) -> bool {
         let find = self.find.as_deref().filter(|find| find.visible);
-        find.is_some_and(|find| find.focused(w, cx).is_some())
+        find.is_some_and(|find| find.focused(w, cx).is_some() || find.area.contains_focused(w, cx))
     }
 
     /// Show the source of the Markdown cells whose text can be replaced, and

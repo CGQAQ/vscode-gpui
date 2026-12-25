@@ -282,7 +282,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let in_editor = self.binding_focus(w, cx) == 0
-            || self.find_field(w, cx).is_some()
+            || self.find_has_keys(w, cx)
             || self.in_merge_side(w, cx)
             || self.finds_in_output(w, cx)
             || self
@@ -297,6 +297,31 @@ impl Workbench {
     /// The field of a widget that has the keyboard.
     pub(in crate::workbench) fn find_field(&self, w: &Window, cx: &App) -> Option<Field> {
         self.focused_finder(w, cx).map(|(_, field)| field)
+    }
+
+    /// Whether the keyboard is somewhere in a widget.
+    pub(in crate::workbench) fn find_has_keys(&self, w: &Window, cx: &App) -> bool {
+        let mut finders = self.finders.all.iter();
+        finders.any(|(_, finder)| finder.read(cx).has_keys(w, cx))
+    }
+
+    /// Tab goes from the last button of a widget to its text, as in VS Code.
+    pub(in crate::workbench) fn finder_tab(
+        &self,
+        key: &gpui::Keystroke,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if key.key != "tab" || key.modifiers.modified() {
+            return false;
+        }
+        let mut finders = self.finders.all.iter().map(|(_, finder)| finder.read(cx));
+        let Some(finder) = finders.find(|finder| finder.at_end(w)) else {
+            return false;
+        };
+        let focus = finder.editor.focus_handle(cx);
+        w.focus(&focus, cx);
+        true
     }
 
     pub(in crate::workbench) fn focused_finder(
@@ -317,14 +342,15 @@ impl Workbench {
         Some(finder.read(cx)).filter(|finder| finder.visible)
     }
 
-    /// What key bindings can ask about the widget. Its fields count as a part
-    /// of the editor.
+    /// What key bindings can ask about the widget. It counts as a part of the
+    /// editor.
     pub(in crate::workbench) fn find_context(
         &self,
         w: &Window,
         cx: &App,
     ) -> impl Iterator<Item = (&'static str, bool)> + use<> {
         let field = self.find_field(w, cx);
+        let has_keys = self.find_has_keys(w, cx);
         let book = match self.tabs.get(self.active) {
             Some(Tab::Notebook(book)) => book.finds(),
             _ => false,
@@ -334,12 +360,12 @@ impl Workbench {
                 "findWidgetVisible",
                 book || self.active_finder(cx).is_some(),
             ),
-            ("findWidgetFocused", field.is_some()),
+            ("findWidgetFocused", has_keys),
             ("findInputFocussed", field == Some(Field::Query)),
             ("replaceInputFocussed", field == Some(Field::Replacement)),
         ]
         .into_iter()
-        .chain(field.map(|_| ("editorFocus", true)))
+        .chain(has_keys.then_some(("editorFocus", true)))
     }
 
     /// What the session keeps of the options and of earlier texts.

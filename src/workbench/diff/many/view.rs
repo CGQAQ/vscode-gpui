@@ -6,13 +6,14 @@ use crate::{
     theme::Marks as _,
     workbench::{
         locale::NativeMenu,
+        parts::{ByKey, holds_presses},
         source_control::{
             staging::{Act, acts_on},
             stash_tab,
         },
     },
 };
-use gpui::{AnyElement, ClickEvent, Stateful, point, size};
+use gpui::{AnyElement, ClickEvent, Role, Stateful, point, size};
 use std::collections::BTreeMap;
 
 const CHEVRON_RIGHT: char = '\u{eab6}';
@@ -534,7 +535,8 @@ impl Workbench {
             let run = cx.listener(move |app: &mut Self, _: &ClickEvent, w, cx| {
                 app.multi_diff_command(id, Some(page), w, cx);
             });
-            toolbar::button((id, page as usize), title, glyph, 22., colors).on_click(run)
+            let tool = toolbar::button((id, page as usize), title, glyph, 22., colors);
+            tool.on_click(run).by_key(self, cx)
         };
         let (fold, title, glyph) = match collapsed {
             true => (commands::EXPAND_ALL, "Expand All Diffs", EXPAND_ALL),
@@ -544,6 +546,73 @@ impl Workbench {
         let options = page.list.chosen().map(|diff| {
             let options = diff.state.options.get();
             (diff.version, options, diff.narrow(), diff.keeps_column())
+        });
+        let name = format!("many-{}", page.id);
+        let tools = self.tool_row(name, "Multi Diff Editor", cx, |cx| {
+            super::super::row()
+                .flex_shrink_0()
+                .gap(px(6.))
+                .when(page.is_stash(), |bar| {
+                    bar.children(stash_tab::BUTTONS.map(|(id, title, glyph)| {
+                        let page = page.id;
+                        let run = cx.listener(move |app: &mut Self, _: &ClickEvent, w, cx| {
+                            app.stash_tab_command(id, Some(page), w, cx);
+                        });
+                        let tool = toolbar::button((id, page as usize), title, glyph, 22., colors);
+                        tool.on_click(run).by_key(self, cx)
+                    }))
+                })
+                .child(tool(
+                    commands::PREVIOUS,
+                    "Go to Previous Change",
+                    toolbar::PREVIOUS,
+                    cx,
+                ))
+                .child(tool(commands::NEXT, "Go to Next Change", toolbar::NEXT, cx))
+                .child(tool(fold, title, glyph, cx))
+                .when_some(options, |bar, (version, options, narrow, kept)| {
+                    let ignored = options.rules.ignore_trim_whitespace;
+                    let id = super::super::commands::WHITESPACE;
+                    bar.child(
+                        toolbar::button(
+                            (id, page.id as usize),
+                            "Show Leading/Trailing Whitespace Differences",
+                            toolbar::WHITESPACE,
+                            22.,
+                            colors,
+                        )
+                        .when(!ignored, |tool| {
+                            tool.bg(gpui::rgba(colors.accent << 8 | 0x40))
+                        })
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            app.comparison_command(id, Some(version), w, cx);
+                        }))
+                        .by_key(self, cx),
+                    )
+                    .child(
+                        toolbar::button(
+                            ("many-more", page.id as usize),
+                            "Diff View",
+                            toolbar::MORE,
+                            22.,
+                            colors,
+                        )
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            let menu = toolbar::menu(NativeMenu::new(), options, narrow, kept);
+                            let menu = match options.side_by_side {
+                                true => menu.menu_with_check(
+                                    "Resize All Diffs Together",
+                                    synced,
+                                    Box::new(crate::workbench::Cmd(super::super::commands::SYNC)),
+                                ),
+                                false => menu,
+                            };
+                            app.open_menu("many-more", menu, w, cx);
+                        }))
+                        .by_key(self, cx),
+                    )
+                })
+                .child(self.contents_buttons(page, cx))
         });
         super::super::row()
             .h(px(30.))
@@ -560,65 +629,7 @@ impl Workbench {
                 _ => format!("{count} changed files"),
             })
             .child(div().flex_1())
-            .when(page.is_stash(), |bar| {
-                bar.children(stash_tab::BUTTONS.map(|(id, title, glyph)| {
-                    let page = page.id;
-                    toolbar::button((id, page as usize), title, glyph, 22., colors).on_click(
-                        cx.listener(move |app, _, w, cx| {
-                            app.stash_tab_command(id, Some(page), w, cx);
-                        }),
-                    )
-                }))
-            })
-            .child(tool(
-                commands::PREVIOUS,
-                "Go to Previous Change",
-                toolbar::PREVIOUS,
-                cx,
-            ))
-            .child(tool(commands::NEXT, "Go to Next Change", toolbar::NEXT, cx))
-            .child(tool(fold, title, glyph, cx))
-            .when_some(options, |bar, (version, options, narrow, kept)| {
-                let ignored = options.rules.ignore_trim_whitespace;
-                let id = super::super::commands::WHITESPACE;
-                bar.child(
-                    toolbar::button(
-                        (id, page.id as usize),
-                        "Show Leading/Trailing Whitespace Differences",
-                        toolbar::WHITESPACE,
-                        22.,
-                        colors,
-                    )
-                    .when(!ignored, |tool| {
-                        tool.bg(gpui::rgba(colors.accent << 8 | 0x40))
-                    })
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        app.comparison_command(id, Some(version), w, cx);
-                    })),
-                )
-                .child(
-                    toolbar::button(
-                        ("many-more", page.id as usize),
-                        "Diff View",
-                        toolbar::MORE,
-                        22.,
-                        colors,
-                    )
-                    .on_click(cx.listener(move |_, _, w, cx| {
-                        let menu = toolbar::menu(NativeMenu::new(), options, narrow, kept);
-                        let menu = match options.side_by_side {
-                            true => menu.menu_with_check(
-                                "Resize All Diffs Together",
-                                synced,
-                                Box::new(crate::workbench::Cmd(super::super::commands::SYNC)),
-                            ),
-                            false => menu,
-                        };
-                        menu.show(w.mouse_position(), w, cx);
-                    })),
-                )
-            })
-            .child(self.contents_buttons(page, cx))
+            .child(tools)
     }
 
     fn change_card(
@@ -732,24 +743,26 @@ impl Workbench {
                     // The header of the file covers the first lines.
                     let view = (top + look.head - start).max(0.)..(end - start).max(0.);
                     let here = page.list.active.get() == Some(file.id);
-                    body.children(diff.viewer_in_list(file.id as usize, here, view, cx))
+                    body.children(diff.viewer_in_list(file.id as usize, here, view, self, cx))
                 }
                 Body::Text(diff) => {
                     let model = diff.state.model();
                     let version = diff.version;
                     body.child(if model.whitespace {
-                        note("Only leading or trailing whitespace is different.".into()).child(
+                        holds_presses(note(
+                            "Only leading or trailing whitespace is different.".into(),
+                        ))
+                        .child(
                             toolbar::link(
                                 ("many-whitespace", file.id as usize),
                                 "Show Whitespace Differences",
                                 colors,
                             )
-                            .on_click(cx.listener(
-                                move |app, _, w, cx| {
-                                    let id = super::super::commands::WHITESPACE;
-                                    app.comparison_command(id, Some(version), w, cx);
-                                },
-                            )),
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                let id = super::super::commands::WHITESPACE;
+                                app.comparison_command(id, Some(version), w, cx);
+                            }))
+                            .by_key(self, cx),
                         )
                     } else {
                         note(match file.entry.kind() {
@@ -789,7 +802,8 @@ impl Workbench {
             .collect::<Vec<_>>();
         let notice = file.text().filter(|_| before > 0.).and_then(|diff| {
             let model = &lines.model;
-            diff.notice(model, colors, file.id as usize, cx)
+            let notice = diff.notice(model, colors, file.id as usize, Some(self), cx);
+            notice.map(holds_presses)
         });
         let group = (page.list.group.get(), true);
         let sash = file.text().and_then(|diff| {
@@ -915,20 +929,21 @@ impl Workbench {
             .text_color(rgb(colors.dim))
             .child("Binary file changed")
             .when(opens, |s| {
-                s.child(
-                    super::super::row()
-                        .id(("many-pair", id as usize))
-                        .h(px(24.))
-                        .px(px(12.))
-                        .rounded(px(4.))
-                        .cursor_pointer()
-                        .filled(colors)
-                        .hover(move |s| s.bg(rgb(colors.button_hover)))
-                        .child("Open Diff")
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            app.open_change_diff(page, id, w, cx);
-                        })),
-                )
+                let open = super::super::row()
+                    .id(("many-pair", id as usize))
+                    .named(Role::Button, "Open Diff")
+                    .h(px(24.))
+                    .px(px(12.))
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .filled(colors)
+                    .hover(move |s| s.bg(rgb(colors.button_hover)))
+                    .child("Open Diff")
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.open_change_diff(page, id, w, cx);
+                    }));
+                let open = self.in_header_as(format!("many-pair-{page}-{id}"), open, cx);
+                s.child(holds_presses(div()).child(open))
             })
     }
 
@@ -1013,6 +1028,15 @@ impl Workbench {
             let act = move |act: &'static Act| Some((git.clone(), file.clone()?, *act));
             acts_on(group).iter().filter_map(act)
         });
+        // The arrow keys and Tab come to the buttons of the active file.
+        let keys = self.row_buttons("many-file", active.then_some(&page.focus), &file.id);
+        let unfold = toolbar::button(("many-fold", id as usize), fold, glyph, 22., colors);
+        let unfold = unfold.on_click(cx.listener(move |app, _, _, cx| {
+            cx.stop_propagation();
+            app.fold_change(page_id, id, cx);
+        }));
+        let unfold = self.in_row("fold", unfold, cx);
+        let tools = self.file_tools((page_id, id), entry.uri(), cx);
         let acts = acts.map(|(git, file, act)| {
             let glyph = match act {
                 Act::Stage => STAGE,
@@ -1020,15 +1044,24 @@ impl Workbench {
                 Act::Discard => DISCARD,
             };
             let name = ("many-act", 4 * id as usize + act as usize);
-            quiet(toolbar::button(name, act.title(), glyph, 22., colors)).on_click(cx.listener(
-                move |app, _, w, cx| {
-                    cx.stop_propagation();
-                    app.act_on_listed(&git, file.clone(), act, w, cx);
-                },
-            ))
+            let button = quiet(toolbar::button(name, act.title(), glyph, 22., colors));
+            let button = button.on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                app.act_on_listed(&git, file.clone(), act, w, cx);
+            }));
+            self.in_row(format!("act-{}", act as usize), button, cx)
         });
         let acts = acts.collect::<Vec<_>>();
-        super::super::row()
+        let open = opens.then(|| {
+            let name = ("many-open", id as usize);
+            let button = quiet(toolbar::button(name, "Open File", OPEN, 22., colors));
+            let button = button.on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                app.open_listed_file(page_id, id, w, cx);
+            }));
+            self.in_row("open", button, cx)
+        });
+        let header = super::super::row()
             .id(("many-header", id as usize))
             .absolute()
             .left(px(look.left))
@@ -1068,14 +1101,7 @@ impl Workbench {
                 _ => s.when(active && !look.cards, |s| s.outlined(colors)),
             })
             .on_click(cx.listener(move |app, _, _, cx| app.fold_change(page_id, id, cx)))
-            .child(
-                toolbar::button(("many-fold", id as usize), fold, glyph, 22., colors).on_click(
-                    cx.listener(move |app, _, _, cx| {
-                        cx.stop_propagation();
-                        app.fold_change(page_id, id, cx);
-                    }),
-                ),
-            )
+            .child(unfold)
             .child(icon)
             .child(
                 label(&path, &folder, kind == Kind::Deleted)
@@ -1117,19 +1143,10 @@ impl Workbench {
                 ))
             })
             .child(div().flex_1())
-            .children(self.file_tools((page_id, id), entry.uri(), cx))
+            .children(tools)
             .children(acts)
-            .when(opens, |s| {
-                let name = ("many-open", id as usize);
-                s.child(
-                    quiet(toolbar::button(name, "Open File", OPEN, 22., colors)).on_click(
-                        cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            app.open_listed_file(page_id, id, w, cx);
-                        }),
-                    ),
-                )
-            })
+            .children(open);
+        keys.close(header, cx)
     }
 
     /// The path of a side for its icon, and its folder in the workspace.

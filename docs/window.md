@@ -197,6 +197,8 @@ Tab and Shift+Tab also reach the buttons at the top of a view, of the panel and 
 
 Rows of lists have [buttons too](lists.md#use-the-buttons-of-a-row).
 
+**Focus Title Bar** goes to the menus, or to the first button if there are none. From there Tab goes to the arrows and the search field in the middle, and to the buttons for the layout. A separate window has a title bar of its own, and the command goes to the one of the window that you use.
+
 The header of a view that shares its bar with others is a stop for Tab as well: Open Editors, Outline and Timeline in Explorer, Graph in Source Control, Test Coverage, the lists of Run and Debug, and the views of extensions. With the keyboard in a header, use these keys:
 
 | Key | What it does |
@@ -416,7 +418,8 @@ Click the bell at the end of the status bar, or press ⌘K ⇧⌘N on macOS and 
 | Up, Down, Home, End | Go to another message |
 | Right, Left | Show or hide the rest of the text and who sent it |
 | Space, Enter | Switch between both |
-| Tab | Go to the buttons of the message. Enter or Space presses one |
+| Tab | Go to the links and the buttons of the message. Enter or Space presses one |
+| Shift+Tab | From the first message, go to the buttons at the top of the list |
 | Delete, or ⌘Backspace on macOS | Clear the message |
 | Escape | Hide the list or the messages |
 

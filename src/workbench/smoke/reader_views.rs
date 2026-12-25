@@ -151,12 +151,14 @@ pub(super) async fn exercise(
     found.find("Alert", message);
     found.find("Button", "Count Again");
     command(cx, notices::SHOW);
-    let found = row(cx, "", "Notifications", message);
-    found.find("List", "Notifications List");
+    let found = row(cx, "", "Notifications List", message);
+    found.find("Group", "Notifications");
     found.find("ListItem", message);
     found.find("Button", "Clear All Notifications");
     press(cx, &["tab"]);
-    row(cx, "reader-messages", "Notifications", "Count Again");
+    row(cx, "", "Notifications List", "the log");
+    press(cx, &["tab"]);
+    row(cx, "reader-messages", "Notifications List", "Count Again");
     command(cx, notices::CLEAR_ALL);
 
     // The lists of extensions.

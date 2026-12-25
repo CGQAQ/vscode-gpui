@@ -530,6 +530,7 @@ impl DiffEditor {
             // Cells hardly ever end with a line break.
             style.notes = model.ends_differ();
         }
+        let app = place.as_ref().map(|place| place.workbench);
         let mut area = div()
             .flex()
             .flex_col()
@@ -541,20 +542,20 @@ impl DiffEditor {
         } else {
             area.flex_1()
                 .min_h_0()
-                .children(self.history_bar(colors, key, cx))
-                .children(self.conflict_bar(colors, key, cx))
+                .children(self.history_bar(colors, key, app, cx))
+                .children(self.conflict_bar(colors, key, app, cx))
                 .child(
-                    self.header(&model, style, key, place.is_some(), cx)
+                    self.header(&model, style, key, app, cx)
                         .pr(state.room().beside),
                 )
         };
         let actionable = self.partial.is_some() && model.actionable();
         if actionable {
-            area = area.child(self.partial_bar(colors, key, cx));
+            area = area.child(self.partial_bar(colors, key, app, cx));
         }
-        area = area.children(self.notice(&model, colors, key, cx));
+        area = area.children(self.notice(&model, colors, key, app, cx));
         if let Some(place) = &place
-            && let Some(viewer) = self.viewer_in_tab(key, place.focused, cx)
+            && let Some(viewer) = self.viewer_in_tab(key, place.focused, place.workbench, cx)
         {
             return area.child(viewer);
         }

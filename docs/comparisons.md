@@ -29,6 +29,8 @@ Press **Alt+F5** and **Shift+Alt+F5**, or use the arrows in the header. **F7** a
 
 A click chooses the side that commands work with. Its name in the header stands out. **Diff Editor: Switch Side** goes to the other one, and **Open Active Diff Side** (Ctrl+K Shift+O) opens its file. When both sides are files, **Compare: Swap Left and Right Editor Side** exchanges them.
 
+**Tab** and **Shift+Tab** also reach the buttons in the header, and those of a change in a comparison of Git, such as **Stage Hunk**. The buttons beside each other are [one stop with the arrow keys](window.md#move-between-the-parts-of-the-window).
+
 ## Read the changes line by line
 
 The Accessible Diff Viewer shows one change after the other as plain lines, for work with a screen reader or only the keyboard. Press **F7** in a comparison, or choose **Open Accessible Diff Viewer** in the **…** menu. It opens at the change after the cursor and covers the comparison.
@@ -184,7 +186,7 @@ Pictures and other data have a button that opens a comparison of their own. The 
 The files stand in a list beside their changes, each with the letter of what happened to it. The changes have the same order, and the list marks the file that you see.
 
 - Click a file to go to its changes. A double click also puts the cursor there.
-- **Multi Diff Editor: Focus File List** goes to the list with the keyboard. The arrow keys, **Home**, **End** and typed letters choose a file, and **F3** [finds a part of a name](lists.md#find-a-name-in-a-tree). **Space** shows its changes, and **Enter** goes to them.
+- **Multi Diff Editor: Focus File List** goes to the list with the keyboard. The arrow keys, **Home**, **End** and typed letters choose a file, and **F3** [finds a part of a name](lists.md#find-a-name-in-a-tree). **Space** shows its changes, and **Enter** goes to them. **Tab** goes to the buttons in the header of this file.
 - **Alt+F1** in the list opens its help.
 - **Toggle Files** at the end of the toolbar hides the list or shows it again. The arrow beside it has a menu to choose **View as List** or **View as Tree**, which shows the folders, and **Left** or **Right**.
 - Drag the edge of the list to change its width. A double click on the edge takes the usual one.

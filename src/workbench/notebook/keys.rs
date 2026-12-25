@@ -280,6 +280,20 @@ fn is_for_text(key: &str, os: OperatingSystem) -> bool {
         .any(|(other, _, when)| *other == key && states.iter().any(when))
 }
 
+/// The same for the buttons of the find box. Its fields are texts.
+fn is_for_box(key: &str, os: OperatingSystem) -> bool {
+    let state = State {
+        finding: true,
+        in_box: true,
+        cell_cursors: true,
+        ..Default::default()
+    };
+    let rows = table(os).into_iter();
+    { rows }.any(|(other, id, when)| {
+        other == key && when(&state) && (find::handles(id) || id == cursors::ALL)
+    })
+}
+
 /// The same for outputs, which scroll with the other keys.
 fn is_for_output(key: &str, os: OperatingSystem) -> bool {
     let state = State {
@@ -303,6 +317,9 @@ pub fn bind(cx: &mut App) {
         let mut places = vec!["NotebookList"];
         if is_for_text(key, os) {
             places.push("Notebook > Input");
+        }
+        if is_for_box(key, os) {
+            places.push("NotebookFind");
         }
         if is_for_output(key, os) {
             places.push("NotebookOutput");

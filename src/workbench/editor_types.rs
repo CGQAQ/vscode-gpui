@@ -145,13 +145,11 @@ impl Workbench {
                 menu.menu_with_check(label.clone(), id == checked, Box::new(action))
             })
         };
-        list(&choice.current, false)
-            .separator()
-            .submenu(
-                format!("Set Default for '{pattern}'"),
-                list(&choice.default, true),
-            )
-            .show(w.mouse_position(), w, cx);
+        let menu = list(&choice.current, false).separator().submenu(
+            format!("Set Default for '{pattern}'"),
+            list(&choice.default, true),
+        );
+        self.open_menu_of("editor-types", menu, w, cx);
     }
 
     pub(super) fn choose_editor_type(

@@ -180,34 +180,43 @@ impl Workbench {
             (Some(at), count) => format!("{} of {count}", at + 1),
         };
         let hides = self.diff_options(&diff.modified).collapses();
-        let tool = |id, code, on, cx: &mut Context<Self>| button(id, code, (version, None), on, cx);
+        let by_key = |id: &str, item, cx: &App| {
+            let id = format!("compared-{version}-{id}");
+            self.in_header_as(id, item, cx)
+        };
+        let tool = |id, code, on, cx: &mut Context<Self>| {
+            let tool = button(id, code, (version, None), on, cx);
+            by_key(id, tool, cx)
+        };
         let unchanged = match cells.unchanged() {
             (false, _) => None,
             (true, true) => Some((ids::SHOW_UNCHANGED, UNFOLD)),
             (true, false) => Some((ids::HIDE_UNCHANGED, FOLD)),
         };
-        let unchanged = unchanged.map(|(id, code)| tool(id, code, false, cx));
-        let tools = [
-            tool(ids::PREVIOUS, UP, false, cx),
-            tool(ids::NEXT, DOWN, false, cx),
-            tool(ids::OPEN_FILE, FILE, false, cx),
-            tool(ids::COLLAPSE, MAP, hides, cx),
-        ]
-        .into_iter()
-        .chain(unchanged)
-        .chain([tool(ids::AS_TEXT, TEXT, false, cx)])
-        .collect::<Vec<_>>();
-        let more = tool_button("compared-more", "More Actions...", cx)
-            .child(glyph(MORE, colors.text))
-            .on_click(cx.listener(move |app, _, w, cx| {
-                let Some(diff) = app.comparison(version) else {
-                    return;
-                };
-                if let Some(cells) = &diff.cells {
-                    let menu = app.compared_menu(diff, cells);
-                    menu.show(w.mouse_position(), w, cx);
-                }
-            }));
+        let name = format!("compared-cells-{version}");
+        let tools = self.tool_row(name, "Notebook Diff Editor", cx, |cx| {
+            let more = tool_button("compared-more", "More Actions...", cx)
+                .child(glyph(MORE, colors.text))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    let Some(diff) = app.comparison(version) else {
+                        return;
+                    };
+                    if let Some(cells) = &diff.cells {
+                        let menu = app.compared_menu(diff, cells);
+                        app.open_menu("compared-more", menu, w, cx);
+                    }
+                }));
+            row()
+                .flex_shrink_0()
+                .gap(px(6.))
+                .child(tool(ids::PREVIOUS, UP, false, cx))
+                .child(tool(ids::NEXT, DOWN, false, cx))
+                .child(tool(ids::OPEN_FILE, FILE, false, cx))
+                .child(tool(ids::COLLAPSE, MAP, hides, cx))
+                .children(unchanged.map(|(id, code)| tool(id, code, false, cx)))
+                .child(tool(ids::AS_TEXT, TEXT, false, cx))
+                .child(by_key("more", more, cx))
+        });
         let title = if cells.inline { "Inline" } else { right };
         row()
             .id(("compared-bar", version))
@@ -228,8 +237,7 @@ impl Workbench {
                     .child(title.to_owned())
                     .child(div().flex_1())
                     .child(count)
-                    .children(tools)
-                    .child(more),
+                    .child(tools),
             )
     }
 

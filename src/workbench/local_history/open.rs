@@ -1,6 +1,6 @@
 //! Entries in editors: beside the file, beside another entry or alone.
 use super::*;
-use crate::theme::Palette;
+use crate::{theme::Palette, workbench::parts::ByKey};
 use gpui::{Div, div, prelude::*, px, rgb};
 
 const SCHEME: &str = "code-gpui-history:";
@@ -415,6 +415,7 @@ pub(in crate::workbench) fn bar(
     shown: &Shown,
     key: usize,
     colors: Palette,
+    app: Option<&Workbench>,
     cx: &mut Context<Workbench>,
 ) -> Div {
     let text = format!(
@@ -460,7 +461,8 @@ pub(in crate::workbench) fn bar(
             .text_color(rgb(colors.link))
             .hover(move |s| s.hovered(colors))
             .child("Restore…")
-            .on_click(cx.listener(move |app, _, w, cx| app.ask_restore(entry.clone(), w, cx))),
+            .on_click(cx.listener(move |app, _, w, cx| app.ask_restore(entry.clone(), w, cx)))
+            .by_key_in(app, cx),
     )
 }
 

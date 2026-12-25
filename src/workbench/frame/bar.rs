@@ -255,7 +255,7 @@ impl Workbench {
             let title = "Hide Custom Title Bar In Full Screen";
             menu = menu.menu(title, Box::new(Cmd(MENU_HIDE_FULL)));
         }
-        menu.show(w.mouse_position(), w, cx);
+        self.open_menu("title-bar", menu, w, cx);
     }
 
     /// Whether a command has nothing to do now. The palette leaves it out.

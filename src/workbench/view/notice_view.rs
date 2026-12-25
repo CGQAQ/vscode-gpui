@@ -229,16 +229,15 @@ impl Workbench {
             [] => "NO NEW NOTIFICATIONS",
             _ => "NOTIFICATIONS",
         };
-        let tool = |id: &'static str, name: &str, glyph: char, title, cx: &mut Context<Self>| {
+        type Press = fn(&mut Workbench, &mut Window, &mut Context<Workbench>);
+        let tool = |id: &'static str, icon_name, title, press: Press, cx: &mut Context<Self>| {
+            let (name, glyph): (&str, char) = icon_name;
             let glyph = self.product_icons.get(name, icons::drawn(glyph));
-            tool_button(id, title, cx).child(icon(glyph, 16., colors.header_text))
+            tool_button(id, title, cx)
+                .child(icon(glyph, 16., colors.header_text))
+                .on_click(cx.listener(move |app, _, w, cx| press(app, w, cx)))
+                .by_key(self, cx)
         };
-        let run = |id: &'static str| {
-            cx.listener(move |app, _: &gpui::ClickEvent, w, cx| app.notice_command(id, w, cx))
-        };
-        let (clear, hide) = (run(notices::CLEAR_ALL), run(notices::HIDE));
-        let quiet = cx.listener(|app, _: &gpui::ClickEvent, w, cx| app.quiet_menu(w, cx));
-        let place = cx.listener(|app, _: &gpui::ClickEvent, w, cx| app.notice_place_menu(w, cx));
         let [top, _] = self.notice_corner();
         let down = match top {
             true => ("chevron-up", '\u{eab7}'),
@@ -256,37 +255,41 @@ impl Workbench {
             .capture_any_mouse_down(|_, w, _| w.prevent_default())
             .child(div().flex_1().text_size(px(11.)).child(gpui::text!(title)))
             .child(
-                tool(
-                    "notices-clear",
-                    "clear-all",
-                    '\u{eabf}',
-                    "Clear All Notifications",
-                    cx,
-                )
-                .when(!can_clear, |s| s.opacity(0.4))
-                .when(can_clear, |s| s.on_click(clear)),
-            )
-            .child(
-                tool(
-                    "notices-quiet",
-                    "bell-slash",
-                    '\u{ec08}',
-                    "Configure Do Not Disturb...",
-                    cx,
-                )
-                .on_click(quiet),
-            )
-            .child(
-                tool(
-                    "notices-place",
-                    "arrow-swap",
-                    '\u{ebcb}',
-                    "Configure Notifications Position...",
-                    cx,
-                )
-                .on_click(place),
-            )
-            .child(tool("notices-hide", down.0, down.1, "Hide Notifications", cx).on_click(hide));
+                self.tool_row(notices::CENTER, "Notification Center", cx, |cx| {
+                    let clear = tool(
+                        "notices-clear",
+                        ("clear-all", '\u{eabf}'),
+                        "Clear All Notifications",
+                        |app, w, cx| app.notice_command(notices::CLEAR_ALL, w, cx),
+                        cx,
+                    );
+                    let quiet = tool(
+                        "notices-quiet",
+                        ("bell-slash", '\u{ec08}'),
+                        "Configure Do Not Disturb...",
+                        |app, w, cx| app.quiet_menu(w, cx),
+                        cx,
+                    );
+                    let place = tool(
+                        "notices-place",
+                        ("arrow-swap", '\u{ebcb}'),
+                        "Configure Notifications Position...",
+                        |app, w, cx| app.notice_place_menu(w, cx),
+                        cx,
+                    );
+                    let hide = tool(
+                        "notices-hide",
+                        down,
+                        "Hide Notifications",
+                        |app, w, cx| app.notice_command(notices::HIDE, w, cx),
+                        cx,
+                    );
+                    row()
+                        .gap(px(2.))
+                        .child(clear.when(!can_clear, |s| s.opacity(0.4)))
+                        .children([quiet, place, hide])
+                }),
+            );
         let last = items.len().saturating_sub(1);
         let rows: Vec<_> = (items.iter().enumerate())
             .map(|(ix, notice)| {
@@ -307,7 +310,6 @@ impl Workbench {
             .raised(theme::palette(cx))
             .occlude()
             .children(webview_cutout(cx))
-            .track_focus(&self.notices.focus)
             .child(header)
             .child(
                 col()
@@ -317,6 +319,7 @@ impl Workbench {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_focus(&self.notices.focus)
                     .track_scroll(&self.notices.scroll)
                     .children(rows),
             )
@@ -328,7 +331,7 @@ impl Workbench {
         let controls = notice.controls(false);
         let tools = controls
             .iter()
-            .filter(|control| !matches!(control, Control::Button(_)));
+            .filter(|control| !matches!(control, Control::Button(_) | Control::Link(_)));
         width - 12. - 28. - tools.count() as f32 * TOOL
     }
 
@@ -370,7 +373,7 @@ impl Workbench {
         let main = row()
             .items_start()
             .child(row().h(px(LINE)).px(px(5.)).child(sign(notice.level, cx)))
-            .child(self.notice_text(notice, colors, cx))
+            .child(self.notice_text(notice, control, colors, cx))
             .child(self.notice_tools(notice, control, focused, &group, colors, cx));
         col()
             .id(("notice", id))
@@ -391,7 +394,9 @@ impl Workbench {
             .when_some(notice.progress, |s, percent| {
                 s.child(progress_bar(id, percent, cx))
             })
-            .when(focused && control.is_none(), |s| s.child(ring(colors.ring)))
+            .when(focused && control.is_none(), |s| {
+                s.child(ring(colors.ring)).child(self.parts.links.mark())
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |app, _, _, _| app.notices.list.focus(Some(id))),
@@ -411,25 +416,51 @@ impl Workbench {
             }))
     }
 
-    fn notice_text(&self, notice: &Notice, colors: &Colors, cx: &mut Context<Self>) -> Div {
-        let style = HighlightStyle {
+    fn notice_text(
+        &self,
+        notice: &Notice,
+        control: Option<Control>,
+        colors: &Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let id = notice.id;
+        let chosen = |ix| control == Some(Control::Link(ix));
+        let style = |ix| HighlightStyle {
             color: Some(rgb(colors.link).into()),
+            background_color: chosen(ix).then(|| rgb(theme::palette(cx).selected).into()),
+            underline: chosen(ix).then(|| gpui::UnderlineStyle {
+                thickness: px(1.),
+                ..Default::default()
+            }),
             ..Default::default()
         };
-        let (ranges, links): (Vec<_>, Vec<_>) = notice.text.links.iter().cloned().unzip();
-        let marks: Vec<_> = ranges.iter().map(|range| (range.clone(), style)).collect();
-        let text = StyledText::new(notice.text.shown.clone()).with_highlights(marks);
+        let shown = &notice.text.shown;
+        let ranges: Vec<_> = (notice.text.links.iter())
+            .map(|(range, _)| range.clone())
+            .collect();
+        let marks: Vec<_> = (ranges.iter().enumerate())
+            .map(|(ix, range)| (range.clone(), style(ix)))
+            .collect();
+        // They are parts of one text, so a screen reader gets elements of its own.
+        let links: Vec<_> = (ranges.iter().enumerate())
+            .map(|(ix, range)| {
+                div()
+                    .id(("notice-link", id * 32 + ix as u64))
+                    .named(Role::Link, shown[range.clone()].to_owned())
+                    .follows(chosen(ix), self)
+                    .absolute()
+                    .size_0()
+            })
+            .collect();
+        let text = StyledText::new(shown.clone()).with_highlights(marks);
         let text = match ranges.is_empty() {
             true => text.into_any_element(),
             false => {
                 let app = cx.entity().downgrade();
-                InteractiveText::new(("notice-text", notice.id), text)
+                InteractiveText::new(("notice-text", id), text)
                     .on_click(ranges, move |at, w, cx| {
-                        let link = &links[at];
-                        let _ = app.update(cx, |app, cx| {
-                            let all = host::Commands::All(true);
-                            app.follow_hover(link, &all, w, cx)
-                        });
+                        let link = Control::Link(at);
+                        let _ = app.update(cx, |app, cx| app.use_control(id, link, w, cx));
                     })
                     .into_any_element()
             }
@@ -440,6 +471,7 @@ impl Workbench {
             .line_height(px(LINE))
             .when(!notice.expanded, |s| s.truncate())
             .child(text)
+            .children(links)
     }
 
     fn notice_tools(
@@ -462,7 +494,7 @@ impl Workbench {
         let controls = notice.controls(self.notices.is_cut(id)).into_iter();
         let tools = controls.enumerate().filter_map(|(ix, tool)| {
             let (name, glyph, title) = match tool {
-                Control::Button(_) => return None,
+                Control::Link(_) | Control::Button(_) => return None,
                 Control::More => ("gear", '\u{eaf8}', "More Actions..."),
                 Control::Toggle if notice.expanded => (arrow.0, arrow.1, "Collapse Notification"),
                 Control::Toggle => (arrow.0, arrow.1, "Expand Notification"),
@@ -474,7 +506,9 @@ impl Workbench {
                 .relative()
                 .child(icon(glyph, 16., colors.text))
                 .follows(control == Some(tool), self)
-                .when(control == Some(tool), |s| s.child(ring(colors.ring)))
+                .when(control == Some(tool), |s| {
+                    s.child(ring(colors.ring)).child(self.parts.links.mark())
+                })
                 .on_click(cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
                     app.use_control(id, tool, w, cx);
@@ -548,5 +582,6 @@ impl Workbench {
         tool_button("title-notifications", bell.tip, cx)
             .child(icon(glyph, 16., theme::palette(cx).title_text))
             .on_click(cx.listener(|app, _, w, cx| app.notice_command(notices::TOGGLE, w, cx)))
+            .by_key(self, cx)
     }
 }

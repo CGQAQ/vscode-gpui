@@ -366,6 +366,7 @@ impl Contributions {
                     || wb.completion_key(&event.keystroke, window, cx)
                     || wb.signature_key(&event.keystroke, window, cx)
                     || wb.filter_tab(&event.keystroke, window, cx)
+                    || wb.finder_tab(&event.keystroke, window, cx)
                     || wb.snippet_key(&event.keystroke, window, cx)
                     || wb.shell_key(&event.keystroke, window, cx)
                     || wb.notice_key(&event.keystroke, window, cx)
@@ -946,7 +947,7 @@ impl Workbench {
         {
             0
         } else if self.search.focused(window, cx)
-            || self.find_field(window, cx).is_some()
+            || self.find_has_keys(window, cx)
             || matches!(self.tabs.get(self.active), Some(Tab::Settings(page)) if page.input_focused(window,cx))
             || matches!(self.tabs.get(self.active), Some(Tab::Shortcuts(page)) if page.typing(window, cx))
             || matches!(self.tabs.get(self.active), Some(Tab::Search(page)) if page.search.focused(window, cx))
@@ -1319,7 +1320,7 @@ impl Workbench {
             return true;
         }
         let finds = finder::handles(id)
-            && (self.find_field(window, cx).is_some() || self.in_merge_side(window, cx));
+            && (self.find_has_keys(window, cx) || self.in_merge_side(window, cx));
         if (kind == 0 || finds)
             && self.editor_command(id, arg.as_ref().unwrap_or(&Value::Null), false, window, cx)
         {

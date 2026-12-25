@@ -3,7 +3,7 @@
 use super::*;
 use gpui::AsyncApp;
 
-fn example() -> String {
+pub(super) fn example() -> String {
     let lines: Vec<_> = (1..=60).map(|line| format!("line {line}\n")).collect();
     let stream = |text: Value| json!([{"name": "stdout", "output_type": "stream", "text": text}]);
     let code = |id: &str, source: &str, outputs: Value| {
@@ -239,9 +239,10 @@ pub(super) async fn exercise(
     assert!(state(cx).in_box);
     write(cx, "$1roach");
     run(cx, finder::REGEX);
-    press(cx, "tab");
+    // The buttons of the first row are between the two fields.
+    run(cx, finder::FIND);
     write(cx, "(ap+)le");
-    press(cx, "tab");
+    run(cx, finder::REPLACE);
     assert_eq!(found(cx), "1 of 4: 0 Text apple");
     press(cx, "enter");
     draw(cx, "");

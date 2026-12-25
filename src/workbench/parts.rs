@@ -15,7 +15,8 @@ pub(crate) mod toolbar;
 
 pub(super) use bar::{Bar, Items, Lit, run};
 pub(super) use headings::Heading;
-pub(super) use links::{ByKey, header_id};
+pub(super) use links::{ByKey, header_id, ring};
+pub(super) use toolbar::{holds_presses, tool_row_in};
 
 /// Keys that work while the status bar has the keyboard.
 pub(super) const STATUS_KEYS: [(&str, &str); 7] = [
@@ -179,6 +180,7 @@ pub(super) enum Action {
     Switch { part: Part, back: bool },
     Item(Step),
     Leave,
+    Title,
 }
 
 fn action(id: &str) -> Option<Action> {
@@ -205,7 +207,7 @@ fn action(id: &str) -> Option<Action> {
         "focusAuxiliaryBar" => Show(Part::Secondary),
         "focusActivityBar" => Show(Part::Activity),
         "focusStatusBar" => Show(Part::Status),
-        "focusTitleBar" => Menus,
+        "focusTitleBar" => Title,
         "navigateLeft" => Navigate(Left),
         "navigateRight" => Navigate(Right),
         "navigateUp" => Navigate(Up),
@@ -232,7 +234,7 @@ pub(super) fn about_window(id: &str) -> bool {
     use Action::*;
     matches!(
         action(id),
-        Some(Cycle { .. } | Show(Part::Status) | Navigate(_) | Item(_) | Leave)
+        Some(Cycle { .. } | Show(Part::Status) | Navigate(_) | Item(_) | Leave | Title)
     )
 }
 
@@ -443,7 +445,10 @@ impl Workbench {
             Action::Hide(Part::Primary) => self.command(&Cmd("sidebar"), w, cx),
             Action::Hide(Part::Panel) => self.command(&Cmd("panel"), w, cx),
             Action::Hide(_) => self.set_secondary(false, w, cx),
-            Action::Menus => self.focus_menus(w, cx),
+            Action::Menus => {
+                self.focus_menus(w, cx);
+            }
+            Action::Title => self.focus_title_bar(w, cx),
             Action::Navigate(side) => self.navigate_part(side, w, cx),
             Action::Switch { part, back } => self.switch_view(part, back, w, cx),
             Action::Item(step) => {

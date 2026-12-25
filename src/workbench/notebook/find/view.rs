@@ -3,7 +3,7 @@ use super::*;
 pub(super) use crate::workbench::view::selection_layer::Found;
 use crate::workbench::{
     locale::Input,
-    view::{find_widget, icon, tool_button, webview_cutout},
+    view::{find_widget, icon, roles::Spoken, tool_button, webview_cutout},
 };
 use gpui::{Div, Focusable, Stateful, div, rgb};
 use gpui_kit::component::{
@@ -53,6 +53,11 @@ impl Owner {
         true
     }
 
+    /// What tells the buttons of this box from those of others.
+    fn key(&self, id: &str) -> String {
+        format!("notebook-find-{}-{id}", self.0)
+    }
+
     fn run(
         &self,
         button: Stateful<Div>,
@@ -83,19 +88,22 @@ impl Workbench {
     ) -> Stateful<Div> {
         let colors = crate::theme::palette(cx);
         if !enabled {
-            return row()
+            let button = row()
                 .id(id)
+                .named(gpui::Role::Button, title)
                 .size(px(22.))
                 .flex_shrink_0()
                 .justify_center()
                 .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
                 .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
                 .child(self.find_picture(name, glyph, colors.dim).opacity(0.5));
+            return self.resting(owner.key(id), button, cx);
         }
         let button = tool_button(id, title, cx)
             .size(px(22.))
             .child(self.find_picture(name, glyph, colors.text));
-        owner.run(button, id, cx)
+        let button = owner.run(button, id, cx);
+        self.in_header_as(owner.key(id), button, cx)
     }
 
     /// A button that stays pressed while its option is on.
@@ -108,6 +116,7 @@ impl Workbench {
     ) -> Stateful<Div> {
         let colors = crate::theme::palette(cx);
         tool_button(id, title, cx)
+            .aria_toggled(on.into())
             .size(px(20.))
             .border_1()
             .border_color(gpui::transparent_black())
@@ -124,21 +133,6 @@ impl Workbench {
         options: Vec<Stateful<Div>>,
         cx: &mut Context<Self>,
     ) -> Div {
-        let other = match field {
-            Field::Query => Field::Replacement,
-            _ => Field::Query,
-        };
-        let other = find.replacing.then(|| find.field(other).clone());
-        let switch = move |w: &mut Window, cx: &mut Context<Self>| {
-            cx.stop_propagation();
-            if let Some(other) = &other {
-                other.update(cx, |state, cx| {
-                    state.focus(w, cx);
-                    state.select_all(w, cx);
-                });
-            }
-        };
-        let back = switch.clone();
         let is_bad = find.invalid && field == Field::Query;
         let red = crate::theme::tint(cx, "inputValidation.errorBorder", 0xbe1100, 0xbe1100);
         div()
@@ -147,8 +141,14 @@ impl Workbench {
             .capture_action(cx.listener(move |app, key: &Enter, w, cx| {
                 app.enter_find(field, key.shift, w, cx);
             }))
-            .capture_action(cx.listener(move |_, _: &IndentInline, w, cx| switch(w, cx)))
-            .capture_action(cx.listener(move |_, _: &OutdentInline, w, cx| back(w, cx)))
+            .capture_action(cx.listener(|_, _: &IndentInline, w, cx| {
+                cx.stop_propagation();
+                w.focus_next(cx);
+            }))
+            .capture_action(cx.listener(|_, _: &OutdentInline, w, cx| {
+                cx.stop_propagation();
+                w.focus_prev(cx);
+            }))
             .child(
                 Input::new(find.field(field))
                     .small()
@@ -170,7 +170,7 @@ impl Workbench {
             let menu = if index == 2 { menu.separator() } else { menu };
             menu.menu_with_check(name, on, Box::new(Filter(index)))
         });
-        menu.show(w.mouse_position(), w, cx);
+        self.open_menu("notebook-find-filters", menu, w, cx);
     }
 
     pub(in crate::workbench::notebook) fn filter_find(
@@ -216,16 +216,17 @@ impl Workbench {
         ];
         let option = |(id, title, name, glyph, on), cx: &mut Context<Self>| {
             let button = self.find_option((id, title), (name, glyph), on, cx);
-            owner.run(button, id, cx)
+            let button = owner.run(button, id, cx);
+            self.in_header_as(owner.key(id), button, cx)
         };
         let mut toggles: Vec<_> = options.map(|row| option(row, cx)).into();
         let names = ("find-filters", "Find Filters");
         let filtered = find.filters != find.usual;
         let menu = owner.clone();
-        toggles.push(
-            self.find_option(names, ("find-filter", '\u{eaf1}'), filtered, cx)
-                .on_click(cx.listener(move |app, _, w, cx| app.find_menu(&menu, w, cx))),
-        );
+        let filter = self
+            .find_option(names, ("find-filter", '\u{eaf1}'), filtered, cx)
+            .on_click(cx.listener(move |app, _, w, cx| app.find_menu(&menu, w, cx)));
+        toggles.push(self.in_header_as(owner.key(names.0), filter, cx));
         let keep = (
             finder::KEEP_CASE,
             "Preserve Case",
@@ -251,6 +252,7 @@ impl Workbench {
         let scoped = find.scope.is_some();
         let scope = self.find_option(names, ("find-selection", '\u{eb85}'), scoped, cx);
         let scope = owner.run(scope.size(px(22.)), finder::SCOPE, cx);
+        let scope = self.in_header_as(owner.key(finder::SCOPE), scope, cx);
         let button = |names, art, enabled, cx: &mut Context<Self>| {
             self.find_button(&owner, names, art, enabled, cx)
         };
@@ -307,6 +309,7 @@ impl Workbench {
         };
         let toggle = owner.clone();
         let chevron = tool_button("find-replace", "Toggle Replace", cx)
+            .aria_expanded(find.replacing)
             .w(px(18.))
             .h_full()
             .child(self.find_picture(name, glyph, colors.text))
@@ -315,6 +318,7 @@ impl Workbench {
                     app.change_find(cx, |find| find.replacing = !find.replacing);
                 }
             }));
+        let chevron = self.in_header_as(owner.key("replace"), chevron, cx);
         let error = find.invalid.then(|| {
             let ink = |key, dark, light| rgb(crate::theme::tint(cx, key, dark, light));
             div()
@@ -332,6 +336,7 @@ impl Workbench {
         });
         let widget = find_widget::frame("notebook-find", cx)
             .key_context("NotebookFind")
+            .track_focus(&find.area)
             .w(px(WIDTH.min(width - 64.).max(240.)))
             .h(px(height(find)))
             .p(px(2.))

@@ -24,9 +24,13 @@ F3 also works while the box is closed. **Go to Match…** in the Command Palette
 
 ## Replace
 
-Press **Tab** to go from one field to the other. In the second one, **Enter** replaces the match that is selected and goes to the next. **Ctrl+Alt+Enter**, or **⌘Enter** on macOS, replaces all of them. One undo takes that back.
+Press **Tab** to go from the first field to the second one, and **Shift+Tab** to go back. In the second one, **Enter** replaces the match that is selected and goes to the next. **Ctrl+Alt+Enter**, or **⌘Enter** on macOS, replaces all of them. One undo takes that back.
 
 **Alt+P**, or **⌥⌘P** on macOS, keeps the case of the replaced text. `foo`, `Foo` and `FOO` then become `dog`, `Dog` and `DOG`.
+
+## Use the buttons with the keyboard
+
+**Tab** goes on from the fields to the options and the buttons: **Match Case**, **Match Whole Word**, **Use Regular Expression**, **Preserve Case**, the arrows, **Find in Selection** and **Close**, then **Replace** and **Replace All**. After the last one it goes to the text. **Shift+Tab** goes back, and from the first field to the arrow that opens the second one. **Enter** or **Space** presses a button, and the keyboard stays there. The other keys of the box work there, too.
 
 ## Regular expressions
 

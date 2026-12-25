@@ -90,12 +90,31 @@ impl Drawing<'_> {
             let app = cx.entity();
             cx.defer(move |cx| app.update(cx, |_, cx| cx.notify()));
         }
-        item.key_context(CONTEXT).on_key_down(|event, _, cx| {
-            let key = &event.keystroke;
-            if !key.modifiers.modified() && matches!(&*key.key, "enter" | "space") {
-                cx.stop_propagation();
-            }
-        })
+        holds_presses(item.key_context(CONTEXT))
+    }
+}
+
+/// What is around `item` gets no Enter and no Space from its buttons.
+pub(in crate::workbench) fn holds_presses<E: InteractiveElement>(item: E) -> E {
+    item.on_key_down(|event, _, cx| {
+        let key = &event.keystroke;
+        if !key.modifiers.modified() && matches!(&*key.key, "enter" | "space") {
+            cx.stop_propagation();
+        }
+    })
+}
+
+/// A toolbar in what is also drawn where no keyboard goes.
+pub(in crate::workbench) fn tool_row_in(
+    app: Option<&Workbench>,
+    name: String,
+    about: &str,
+    cx: &mut Context<Workbench>,
+    build: impl FnOnce(&mut Context<Workbench>) -> Div,
+) -> Stateful<Div> {
+    match app {
+        Some(app) => app.tool_row(name, about, cx, build),
+        None => build(cx).id(name),
     }
 }
 
@@ -208,6 +227,20 @@ impl Bars {
 
 #[cfg(feature = "smoke")]
 impl Bars {
+    /// The toolbar whose name begins like this, and its buttons.
+    pub fn like(&self, start: &str) -> Vec<(String, Vec<String>)> {
+        let all = self.all.borrow();
+        let bars = all.iter().filter(|(name, bar)| {
+            // Those that are not drawn any more have an older turn.
+            name.starts_with(start) && !bar.ids.is_empty()
+        });
+        let newest = bars.max_by_key(|(_, bar)| bar.turn);
+        let ids = |bar: &Bar| bar.ids.iter().map(ToString::to_string).collect();
+        (newest.into_iter())
+            .map(|(name, bar)| (name.to_string(), ids(bar)))
+            .collect()
+    }
+
     pub fn ids(&self, name: &str) -> Vec<String> {
         let all = self.all.borrow();
         let ids = all.get(name).into_iter().flat_map(|bar| &bar.ids);

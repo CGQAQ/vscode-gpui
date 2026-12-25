@@ -2,6 +2,7 @@
 //! comparison can attach a local review and turn one into an index operation.
 use super::*;
 use crate::theme::Marks as _;
+use crate::workbench::parts::{ByKey, tool_row_in};
 use crate::workbench::view::roles::Spoken;
 use anyhow::{Result, ensure};
 use gpui::Role;
@@ -177,6 +178,7 @@ impl DiffEditor {
         &self,
         colors: Palette,
         key: usize,
+        app: Option<&Workbench>,
         cx: &mut Context<Workbench>,
     ) -> Div {
         let version = self.version;
@@ -185,7 +187,7 @@ impl DiffEditor {
         let shown = self.state.selection(selected).unwrap();
         let is_long = selected && shown.is_long();
         let label = |one, more| if is_long { more } else { one };
-        let mut bar = row()
+        let bar = row()
             .h(px(28.))
             .flex_shrink_0()
             .px(px(8.))
@@ -210,32 +212,38 @@ impl DiffEditor {
                 .on_click(
                     cx.listener(move |app, _, w, cx| app.partial_command(id, Some(version), w, cx)),
                 )
+                .by_key_in(app, cx)
         };
-        if staged {
-            bar = bar.child(command("Unstage Hunk", "git.unstageChange", cx));
-            if selected {
-                let label = label("Unstage Line", "Unstage Lines");
-                bar = bar.child(command(label, "git.unstageSelectedRanges", cx));
-            }
-        } else {
-            bar = bar
-                .child(command("Stage Hunk", "git.stageChange", cx))
-                .child(command("Revert Hunk…", "git.revertChange", cx));
-            if selected {
-                let stage = label("Stage Line", "Stage Lines");
-                let revert = label("Revert Line…", "Revert Lines…");
-                bar = bar
-                    .child(command(stage, "git.stageSelectedRanges", cx))
-                    .child(command(revert, "git.revertSelectedRanges", cx));
-            }
+        let mut commands = match staged {
+            true => vec![("Unstage Hunk", "git.unstageChange")],
+            false => vec![
+                ("Stage Hunk", "git.stageChange"),
+                ("Revert Hunk…", "git.revertChange"),
+            ],
+        };
+        if selected && staged {
+            let unstage = label("Unstage Line", "Unstage Lines");
+            commands.push((unstage, "git.unstageSelectedRanges"));
+        } else if selected {
+            let stage = label("Stage Line", "Stage Lines");
+            let revert = label("Revert Line…", "Revert Lines…");
+            commands.push((stage, "git.stageSelectedRanges"));
+            commands.push((revert, "git.revertSelectedRanges"));
         }
+        let name = format!("change-{key}");
+        let commands = tool_row_in(app, name, "Change", cx, |cx| {
+            let commands = commands.into_iter();
+            let commands = commands.map(|(label, id)| command(label, id, cx));
+            row().flex_shrink_0().gap(px(4.)).children(commands)
+        });
         let label = shown.description(staged);
         let caption = if selected {
             label
         } else {
             format!("{label} · Click a line or use ↑ ↓")
         };
-        bar.child(div().min_w_0().truncate().pl(px(6.)).child(caption))
+        bar.child(commands)
+            .child(div().min_w_0().truncate().pl(px(6.)).child(caption))
     }
 }
 

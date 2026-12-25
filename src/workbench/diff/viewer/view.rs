@@ -1,7 +1,13 @@
 //! How the viewer looks. In a tab it scrolls by itself, and in a list of files
 //! the list scrolls it.
 use super::*;
-use crate::{theme::Marks as _, workbench::view::roles::Spoken};
+use crate::{
+    theme::Marks as _,
+    workbench::{
+        parts::{ByKey, holds_presses},
+        view::roles::Spoken,
+    },
+};
 use gpui::{AnyElement, MouseButton, Role, ScrollEvent, Stateful, WeakEntity, rgba};
 
 const CLOSE: char = '\u{ea76}';
@@ -121,7 +127,7 @@ impl DiffEditor {
         &self,
         key: usize,
         (lines, page): (impl IntoElement, &Page),
-        top: f32,
+        (top, app): (f32, &Workbench),
         cx: &mut Context<Workbench>,
     ) -> Option<Stateful<Div>> {
         let focus = self.state.viewer.focus()?;
@@ -139,15 +145,18 @@ impl DiffEditor {
             colors.editor,
         );
         let close = toolbar::button(("diff-viewer-close", key), "Close", CLOSE, 20., colors)
-            .absolute()
-            .top(px(top + 2.))
-            .right(px(16.))
             .bg(rgb(back))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |app, _, w, cx| {
                 cx.stop_propagation();
                 app.close_diff_viewer(version, false, w, cx);
-            }));
+            }))
+            .by_key(app, cx);
+        let close = div()
+            .absolute()
+            .top(px(top + 2.))
+            .right(px(16.))
+            .child(close);
         let frame = div()
             .id(("diff-viewer", key))
             .relative()
@@ -174,7 +183,7 @@ impl DiffEditor {
                 }
             }))
             .child(lines)
-            .child(close);
+            .child(holds_presses(close));
         Some(frame)
     }
 
@@ -183,6 +192,7 @@ impl DiffEditor {
         &self,
         key: usize,
         here: bool,
+        app: &Workbench,
         cx: &mut Context<Workbench>,
     ) -> Option<Stateful<Div>> {
         let lines = self.viewer_lines(here, cx)?;
@@ -194,7 +204,7 @@ impl DiffEditor {
         });
         let mut list = list.track_scroll(&self.state.viewer.scroll).size_full();
         list.style().restrict_scroll_to_axis = Some(true);
-        let frame = self.viewer_frame(key, (list, &page), 0., cx)?;
+        let frame = self.viewer_frame(key, (list, &page), (0., app), cx)?;
         let body = div()
             .id(("diff-viewer-body", key))
             .relative()
@@ -216,6 +226,7 @@ impl DiffEditor {
         key: usize,
         here: bool,
         view: Range<f32>,
+        app: &Workbench,
         cx: &mut Context<Workbench>,
     ) -> Option<Stateful<Div>> {
         let lines = self.viewer_lines(here, cx)?;
@@ -231,7 +242,8 @@ impl DiffEditor {
             .top(px(first as f32 * tall))
             .children(shown.map(|index| lines.element(index)));
         let last = (count - 1) as f32 * tall;
-        let frame = self.viewer_frame(key, (rows, &page), view.start.min(last), cx)?;
+        let top = view.start.min(last);
+        let frame = self.viewer_frame(key, (rows, &page), (top, app), cx)?;
         Some(frame.w_full().h(px(count as f32 * tall)))
     }
 }

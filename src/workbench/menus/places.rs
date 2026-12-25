@@ -333,7 +333,7 @@ impl Workbench {
                 build(key, &mut sections.overflow.into_iter())
             }
         };
-        menu.show(w.mouse_position(), w, cx);
+        self.open_menu("place", menu, w, cx);
     }
 
     pub(in crate::workbench) fn run_place_command(

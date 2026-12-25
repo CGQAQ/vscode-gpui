@@ -460,12 +460,19 @@ impl Workbench {
         cx.notify();
     }
 
-    /// Select the first menu, as pressing Alt does.
-    pub(in crate::workbench) fn focus_menus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.menu_bar.menus.is_empty() && self.menu_bar.mode != Mode::Hidden {
+    /// Select the first menu, as pressing Alt does. Without menus in the window
+    /// this does nothing.
+    pub(in crate::workbench) fn focus_menus(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let shown = !self.menu_bar.menus.is_empty() && self.menu_bar.mode != Mode::Hidden;
+        if shown {
             self.menu_bar.letters = true;
             self.select_menu(Trail::default(), w, cx);
         }
+        shown
     }
 
     pub(in crate::workbench) fn leave_menus(&mut self, w: &mut Window, cx: &mut Context<Self>) {

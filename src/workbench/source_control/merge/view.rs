@@ -1,7 +1,12 @@
 use super::{paint::Pane, sizes::Axis, *};
 use crate::{
     theme,
-    workbench::{icons, menus::MenuSpot, view::roles::Spoken},
+    workbench::{
+        icons,
+        menus::MenuSpot,
+        parts::{ByKey, holds_presses},
+        view::roles::Spoken,
+    },
 };
 use gpui::{
     ClickEvent, Div, FontWeight, Role, Stateful, canvas, div, prelude::*, px, relative, rgb, svg,
@@ -127,7 +132,7 @@ impl MergeEditor {
     }
 
     /// Questions about the file itself and not about its lines.
-    fn bars(&self, key: u64, cx: &mut Context<Workbench>) -> Vec<Div> {
+    fn bars(&self, key: u64, app: &Workbench, cx: &mut Context<Workbench>) -> Vec<Div> {
         let Some(git) = self.review.git() else {
             return Vec::new();
         };
@@ -143,6 +148,16 @@ impl MergeEditor {
                 .text_color(rgb(colors.dim))
                 .border_b_1()
                 .border_color(rgb(colors.border))
+        };
+        let choices = |two: [(&'static str, &'static str, bool); 2],
+                       cx: &mut Context<Workbench>| {
+            app.tool_row(format!("merge-choice-{key}"), "File", cx, |cx| {
+                let two = two.map(|(id, title, on)| {
+                    let choice = button(key, id, title, on, cx);
+                    choice.by_key(app, cx)
+                });
+                row().flex_shrink_0().gap(px(5.)).children(two)
+            })
         };
         let mut bars = Vec::new();
         if let Some(rename) = &git.rename {
@@ -165,8 +180,10 @@ impl MergeEditor {
                         Side::Current => "Deleted in Current",
                         Side::Incoming => "Deleted in Incoming",
                     })
-                    .child(button(key, KEEP, keep, kept, cx))
-                    .child(button(key, DELETE, "Delete File", self.deleting(), cx)),
+                    .child(choices(
+                        [(KEEP, keep, kept), (DELETE, "Delete File", self.deleting())],
+                        cx,
+                    )),
             );
         } else if git.needs_choice() {
             let executable = git.side(Side::Current) == Resolution::Keep { executable: true };
@@ -177,12 +194,13 @@ impl MergeEditor {
             };
             let [current, incoming] = [Side::Current, Side::Incoming];
             let on = |side| self.choice == Some(side);
-            bars.push(
-                bar()
-                    .child("File Mode")
-                    .child(button(key, CURRENT_MODE, titles[0], on(current), cx))
-                    .child(button(key, INCOMING_MODE, titles[1], on(incoming), cx)),
-            );
+            bars.push(bar().child("File Mode").child(choices(
+                [
+                    (CURRENT_MODE, titles[0], on(current)),
+                    (INCOMING_MODE, titles[1], on(incoming)),
+                ],
+                cx,
+            )));
         }
         bars
     }
@@ -192,7 +210,7 @@ impl MergeEditor {
         &self,
         key: u64,
         path: String,
-        added: Vec<Stateful<Div>>,
+        (app, added): (&Workbench, MenuSpot),
         cx: &mut Context<Workbench>,
     ) -> Div {
         let colors = theme::palette(cx);
@@ -243,28 +261,28 @@ impl MergeEditor {
                 s.cursor_pointer()
                     .hover(move |s| s.text_color(rgb(colors.link)))
                     .on_click(on_command(key, NEXT_OPEN, cx))
+                    .by_key(app, cx)
             })
             .child(state);
-        self.header("Result", &path, cx)
-            .child(state)
-            .child(tool(
-                key,
-                PREVIOUS_OPEN,
-                "Go to Previous Unhandled Conflict",
-                UP,
-                cx,
-            ))
-            .child(tool(
-                key,
-                NEXT_OPEN,
-                "Go to Next Unhandled Conflict",
-                DOWN,
-                cx,
-            ))
-            .child(tool(key, OPEN_RESULT, "Open File", GO_TO_FILE, cx))
-            .child(tool(key, RESET, "Reset", DISCARD, cx))
-            .children(added)
-            .child(button(key, ABORT, "Abort…", false, cx))
+        let tools = [
+            (PREVIOUS_OPEN, "Go to Previous Unhandled Conflict", UP),
+            (NEXT_OPEN, "Go to Next Unhandled Conflict", DOWN),
+            (OPEN_RESULT, "Open File", GO_TO_FILE),
+            (RESET, "Reset", DISCARD),
+        ];
+        let tools = app.tool_row(format!("merge-result-{key}"), "Result", cx, |cx| {
+            let tools = tools.map(|(id, title, glyph)| {
+                let tool = tool(key, id, title, glyph, cx);
+                tool.by_key(app, cx)
+            });
+            row()
+                .flex_shrink_0()
+                .gap(px(6.))
+                .children(tools)
+                .children(app.spot_title(&added, cx))
+                .child(button(key, ABORT, "Abort…", false, cx).by_key(app, cx))
+        });
+        self.header("Result", &path, cx).child(state).child(tools)
     }
 }
 
@@ -336,10 +354,19 @@ impl Workbench {
                 COMPARE_RIGHT,
             ),
         };
-        let header = merge
-            .header(&merge.titles[ix], &merge.details[ix], cx)
-            .child(tool(key, all, title, CHECK_ALL, cx))
-            .child(tool(key, compare, "Compare With Base", COMPARE_ICON, cx));
+        let own = &merge.titles[ix];
+        let tools = self.tool_row(format!("merge-side-{ix}-{key}"), own, cx, |cx| {
+            let tools = [
+                (all, title, CHECK_ALL),
+                (compare, "Compare With Base", COMPARE_ICON),
+            ];
+            let tools = tools.map(|(id, title, glyph)| {
+                let tool = tool(key, id, title, glyph, cx);
+                tool.by_key(self, cx)
+            });
+            row().flex_shrink_0().gap(px(6.)).children(tools)
+        });
+        let header = merge.header(own, &merge.details[ix], cx).child(tools);
         col().child(header).child(self.merge_pane(merge, ix, cx))
     }
 
@@ -384,23 +411,23 @@ impl Workbench {
             } else {
                 "Complete Merge"
             };
-            div()
+            let button = button(key, ACCEPT, title, true, cx).h(px(26.)).shadow_md();
+            holds_presses(div())
                 .absolute()
                 .right(px(28.))
                 .bottom(px(16.))
                 .occlude()
-                .child(button(key, ACCEPT, title, true, cx).h(px(26.)).shadow_md())
+                .child(button.by_key(self, cx))
         });
         let added = MenuSpot::new("mergeEditor/result/title", Some(0), json!({}));
-        let added = self.spot_title(&added, cx);
         let result = col()
             .relative()
-            .child(merge.result_header(key, path, added, cx))
+            .child(merge.result_header(key, path, (self, added), cx))
             .child(result)
             .children(complete);
         let top = layout.show_base && (layout.columns || layout.base_at_top);
         let mut area = col().flex_1().key_context("MergeEditor");
-        for bar in merge.bars(key, cx) {
+        for bar in merge.bars(key, self, cx) {
             area = area.child(bar);
         }
         // The sides, with the result or the base between them.
