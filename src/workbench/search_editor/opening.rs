@@ -7,6 +7,7 @@ const LINES: &str = "search.searchEditor.defaultNumberOfContextLines";
 const REUSE: &str = "search.searchEditor.reusePriorSearchConfiguration";
 const FOCUS_RESULTS: &str = "search.searchEditor.focusResultsOnSearch";
 pub(super) const DOUBLE_CLICK: &str = "search.searchEditor.doubleClickBehaviour";
+pub(super) const SINGLE_CLICK: &str = "search.searchEditor.singleClickBehaviour";
 
 /// How the last search in a Search Editor was set up, without its text.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

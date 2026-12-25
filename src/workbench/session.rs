@@ -42,6 +42,9 @@ struct Draft {
 struct Entry {
     #[serde(default)]
     search: bool,
+    /// A search without a file, or one with a text that is not saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    searched: Option<search_editor::Kept>,
     /// The file is shown as a picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     image: Option<media::zoom::View>,
@@ -519,6 +522,7 @@ impl Store {
         let entries = snapshot.iter().flat_map(|all| all.panes.iter().flatten());
         let drafts = (entries.filter(|entry| entry.is_unsaved())).map(|entry| match &entry.path {
             Some(path) => (path.display().to_string(), "files"),
+            None if entry.search => ("Search".to_owned(), "untitled"),
             None => ("Untitled".to_owned(), "untitled"),
         });
         let custom = self.custom_drafts().unwrap_or_default();
@@ -1266,6 +1270,7 @@ impl Workbench {
         self.session.is_some()
             && self.dirty_models().all(|tab| {
                 tab.doc().is_some()
+                    || matches!(tab, Tab::Search(_))
                     || tab.is_kept()
                     || self.takes_draft(tab)
                     || tab.binary().is_some_and(|editor| editor.backed_up)
@@ -1819,6 +1824,7 @@ mod tests {
     fn draft(path: Option<PathBuf>) -> Entry {
         Entry {
             search: false,
+            searched: None,
             path,
             notebook: false,
             place: None,

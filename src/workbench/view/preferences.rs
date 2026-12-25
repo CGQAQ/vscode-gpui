@@ -750,6 +750,12 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "search.searchEditor.singleClickBehaviour",
+        title: "Search · Search Editor: Single Click Behaviour",
+        help: "A click on a result or a file name puts the cursor there. It can also show the file below the line.",
+        values: &["default", "peekDefinition"],
+    },
+    Setting {
         key: "search.searchEditor.doubleClickBehaviour",
         title: "Search · Search Editor: Double Click Behaviour",
         help: "A double-click on a result opens it, opens it to the side or only selects it.",

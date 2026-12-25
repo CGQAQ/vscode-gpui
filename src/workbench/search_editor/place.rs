@@ -165,6 +165,35 @@ impl Workbench {
         inside.then(|| state.index_for_mouse_position(at).0)
     }
 
+    /// A click can show the file below the line.
+    pub(in crate::workbench) fn results_clicked(
+        &mut self,
+        at: gpui::Point<gpui::Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selects = |tab: &Tab| {
+            let editor = tab.editor();
+            editor.is_some_and(|editor| !editor.read(cx).selected_range().is_empty())
+        };
+        if self.settings.get(opening::SINGLE_CLICK, "") != "peekDefinition"
+            || self.tabs.get(self.active).is_some_and(selects)
+        {
+            return;
+        }
+        let Some(offset) = self.offset_in_results(at, cx) else {
+            return;
+        };
+        if let Some(place) = self.place_in_results(offset) {
+            self.set_cursor_in_results(offset, cx);
+            let places = match place {
+                Place::File(_, places) => places,
+                Place::Line(to) => vec![to],
+            };
+            self.peek_results(places, w, cx);
+        }
+    }
+
     /// A double click leads to the file, unless it only selects the word.
     pub(in crate::workbench) fn results_double_clicked(
         &mut self,

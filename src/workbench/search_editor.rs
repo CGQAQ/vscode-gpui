@@ -2,7 +2,9 @@
 //! document of the language `search-result` like any other one.
 use super::*;
 mod arguments;
+mod colors;
 mod format;
+mod kept;
 mod opening;
 mod place;
 mod results;
@@ -11,6 +13,7 @@ use crate::workspace::search::{EditorOptions, Match, Query, Results, SourceLine}
 use search::Search;
 use std::{ops::Range, rc::Rc};
 
+pub(super) use kept::Kept;
 pub(super) use opening::{Prior, opens};
 pub(super) use results::{ALL, CLEAN, REMOVE};
 
@@ -113,7 +116,13 @@ pub(super) struct Editor {
     pub dirty: bool,
     /// The text on disk.
     saved: Option<document::FileContents>,
+    /// The file could not be written, so only the user tries it again.
+    pub stuck: bool,
+    /// The search as a file has it.
+    header: String,
     prior_context: usize,
+    colored: Option<colors::Colored>,
+    coloring: Option<Task<()>>,
     /// A search writes the text right now.
     filling: bool,
     /// The current search ends in the results.
@@ -282,6 +291,7 @@ impl Workbench {
         let path = query.editor.as_ref().and_then(|editor| editor.path.clone());
         let title = title(&query.term, path.as_deref());
         let file_name = file_name(&query.term);
+        let header = format::header(&query);
         let search = Search::from_query(query, w, cx);
         let id = search.id();
         let text = SharedString::from(text);
@@ -301,6 +311,14 @@ impl Workbench {
             }
         });
         doc._subscriptions.push(focused);
+        for field in [&search.query, &search.include, &search.exclude] {
+            let left = cx.on_blur(&field.focus_handle(cx), w, move |app, w, cx| {
+                if let Some(ix) = app.search_editor_index(id) {
+                    app.auto_save(ix, saving::Reason::Blur, w, cx);
+                }
+            });
+            doc._subscriptions.push(left);
+        }
         Editor {
             title,
             file_name,
@@ -311,7 +329,11 @@ impl Workbench {
             cancelled: false,
             dirty: false,
             saved: None,
+            stuck: false,
+            header,
             prior_context: 1,
+            colored: None,
+            coloring: None,
             filling: false,
             to_results: false,
             resets: false,
@@ -344,6 +366,29 @@ impl Workbench {
         id
     }
 
+    /// The same search with the same text in a tab of its own.
+    pub(super) fn copy_search_editor(
+        &mut self,
+        ix: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let Some(Tab::Search(page)) = self.tabs.get(ix) else {
+            return None;
+        };
+        let mut query = page.search.settings(cx);
+        if let Some(options) = &mut query.editor {
+            options.path = None;
+        }
+        let (text, marks) = (page.doc.text.to_string(), page.marks.clone());
+        let (dirty, filters) = (page.dirty, page.search.filters);
+        let mut copy = self.new_search_page(query, text, w, cx);
+        (copy.marks, copy.dirty) = (marks, dirty);
+        copy.search.filters = filters;
+        self.tabs.push(Tab::Search(Box::new(copy)));
+        Some(self.tabs.len() - 1)
+    }
+
     pub(super) fn search_editor_changed(
         &mut self,
         id: u64,
@@ -364,6 +409,7 @@ impl Workbench {
         let Some(page) = self.search_editor_mut(id) else {
             return;
         };
+        page.note(cx);
         let query = page.search.query.read(cx).value();
         page.file_name = file_name(&query);
         let title = title(&query, page.path());
@@ -376,9 +422,33 @@ impl Workbench {
     fn start_search(&mut self, id: u64, typed: bool, cx: &mut Context<Self>) {
         if let Some(page) = self.search_editor_mut(id) {
             page.cancelled = false;
+            page.note(cx);
             let query = page.search.settings(cx);
             self.start_query(id, query, typed, cx);
         }
+    }
+
+    /// Go from the query through the files to the results. Back from the
+    /// query is the results, too.
+    fn next_search_field(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(Tab::Search(page)) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let focused = |field: &Entity<InputState>| field.focus_handle(cx).is_focused(w);
+        let from = match (focused(&page.search.include), focused(&page.search.exclude)) {
+            (true, _) => INCLUDE,
+            (_, true) => EXCLUDE,
+            _ => FOCUS,
+        };
+        let to = match (from, back) {
+            (FOCUS, false) if page.search.filters => INCLUDE,
+            (INCLUDE, false) => EXCLUDE,
+            (INCLUDE, true) => FOCUS,
+            (EXCLUDE, true) => INCLUDE,
+            _ => return w.focus(&page.doc.editor.focus_handle(cx), cx),
+        };
+        page.focus_input(to, w, cx);
+        cx.notify();
     }
 
     pub(super) fn recent_search_editor(&self) -> Option<usize> {
@@ -424,6 +494,11 @@ impl Workbench {
             "escape" if plain && in_text => self.search_editor_command(FOCUS, w, cx),
             "f4" if plain || modifiers == gpui::Modifiers::shift() => {
                 return self.step_search_editor(modifiers.shift, w, cx);
+            }
+            key @ ("up" | "down")
+                if modifiers == gpui::Modifiers::secondary_key(cx) && in_field =>
+            {
+                self.next_search_field(key == "up", w, cx);
             }
             key @ ("up" | "down") if plain && in_field => {
                 return self.step_search_editor(key == "up", w, cx);

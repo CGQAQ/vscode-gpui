@@ -9,6 +9,7 @@ import { changeTokens, tokenBaselines } from './token-baselines.mjs';
 import { createTokenStyles } from './token-styles.mjs';
 import { documentSettings } from './settings.mjs';
 import { resourceOf } from './texts.mjs';
+import { partOfResults } from './search-result.mjs';
 
 const api = new Set([
   '_provideDocumentSemanticTokensLegend', '_provideDocumentSemanticTokens',
@@ -191,11 +192,13 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
         positions.offset(range.startLineNumber, range.startColumn);
         positions.offset(range.endLineNumber, range.endColumn);
       } catch { return; }
-      const [result, rows] = await Promise.all([
+      const part = doc.languageId === 'search-result' ? partOfResults(doc.text, start.line, end.line) : undefined;
+      const [result, found] = await Promise.all([
         enabled(doc) ? query(doc, range, token, { editor: true }) : undefined,
-        grammars.tokenize(doc.languageId, doc.text, token,
+        grammars.tokenize(doc.languageId, part?.text ?? doc.text, token,
           documentSettings(configuration, doc).getValue('editor.maxTokenizationLineLength')),
       ]);
+      const rows = part ? part.rows(found) : found;
       if (!token.isCancellationRequested && fresh(doc)) {
         return combineTokens(rows, result && nativeTokens(result, positions, range, look(doc)), range);
       }

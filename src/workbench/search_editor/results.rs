@@ -111,6 +111,7 @@ impl Workbench {
         }
         if page.dirty {
             self.keep_preview(ix, cx);
+            self.auto_save(ix, saving::Reason::Delay, w, cx);
         }
         if focus {
             self.focus_found(id, w, cx);

@@ -82,6 +82,7 @@ A line with `:` after its number has a match. The others are lines around it. In
 | Ctrl+Shift+L | Select all matches |
 | Ctrl+Shift+Backspace | Take all results of a file out of the text |
 | Escape | Go from the results to the query, or stop a search |
+| Ctrl+↓ and Ctrl+↑ in a field | Go to the next field or the results, or back |
 | ↑ and ↓ in a field | Go to the previous or next match |
 | Alt+L | Show or hide the lines around the matches |
 | Alt+= and Alt+- | Show more or fewer of them |
@@ -93,6 +94,10 @@ All keys and commands of the text editor work in the results too. Find looks onl
 
 A `.code-search` file has the query and its options in the first lines, then an empty line and the text. You can also change it in another program. If that happens while it is open, choose **Revert File** to read it again, or **Save As** to keep both.
 
+You don't have to save a search. If you changed its results, they come back at the next start of the window. Of other searches without a file, only the fields come back. Search again to fill in the results. [Auto Save](saving.md) writes a search that has a file, also after a new search. If another program has changed this file, Auto Save waits until you save it yourself.
+
+When you split a search without a file, the other group gets a copy with a text of its own.
+
 One search shows up to 16 MiB of text and 250,000 lines. After that, a line at the top says that this is only a part.
 
 ## Set up Search Editors
@@ -101,6 +106,7 @@ The settings of Search Editors begin with `search.searchEditor`.
 
 | Setting | Effect |
 | --- | --- |
+| `singleClickBehaviour` | `peekDefinition` shows the file of a result, or all results of a file name, below the line you click |
 | `doubleClickBehaviour` | Open a result, open it to the side with `openLocationToSide`, or only select the word with `selectWord` |
 | `focusResultsOnSearch` | Go to the results after a search. Without results, you stay in the field |
 | `reusePriorSearchConfiguration` | Start a new Search Editor with the files, options and flags of the last search in one |

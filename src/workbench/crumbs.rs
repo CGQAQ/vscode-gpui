@@ -362,6 +362,15 @@ impl Workbench {
                 };
                 return Some((ix, subject));
             }
+            Tab::Search(page) => {
+                let subject = Subject {
+                    path: page.path()?.to_owned(),
+                    language: String::new(),
+                    version: 0,
+                    book: false,
+                };
+                return Some((ix, subject));
+            }
             _ => return None,
         };
         let is_new = document::scheme(doc.key()?) == Some("untitled");
@@ -419,7 +428,9 @@ impl Workbench {
             let options = *pane.options.get_or_insert_with(|| {
                 Options::read(&self.settings, &pane.path, &pane.language, book)
             });
-            let wanted = options.enabled && options.symbols != Shown::Nothing;
+            // Its outline belongs to the text and not to the file.
+            let search = matches!(self.tabs[ix], Tab::Search(_));
+            let wanted = options.enabled && options.symbols != Shown::Nothing && !search;
             if !wanted {
                 pane.version = None;
                 pane.task = None;

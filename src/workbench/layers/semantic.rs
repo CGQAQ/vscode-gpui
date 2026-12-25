@@ -235,6 +235,9 @@ impl DocumentRangeSemanticTokensProvider for Provider {
         _: &mut Window,
         cx: &mut App,
     ) -> Task<anyhow::Result<SemanticTokens>> {
+        let owner = &self.owner;
+        let part = owner.update(cx, |app, cx| app.part_to_color(self.editor, cx));
+        let range = part.ok().flatten().unwrap_or(range);
         let range = Some((Pos::at(text, range.start), Pos::at(text, range.end)));
         let is_large = self.owner.upgrade().is_some_and(|owner| {
             let doc = owner.read(cx).text_behind(self.editor);

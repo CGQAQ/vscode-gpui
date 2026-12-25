@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.689.0
+
+**Search Editors without a file come back** at the next start of the window. If you changed their results, these come back too, with the marks of the matches. So the window closes without a question about them.
+
+**A click can peek.** With `search.searchEditor.singleClickBehaviour` set to `peekDefinition`, a click on a result shows its file below the line. A click on the name of a file shows all of its results.
+
+- Ctrl+↓ and Ctrl+↑ lead through the fields of a Search Editor to the results and back.
+- Splitting a search without a file gives the other group a copy with a text of its own.
+- Auto Save writes a search that has a file. If another program has changed the file, it waits until you save.
+- The path of a saved search is above it, as with other files.
+- Long results have the colors of their code. The lines on the screen get them first.
+
 ## 0.688.0
 
 **The side bars, the panel and the editors can be cards** with round corners and gaps between them, as in the new look of VS Code. Set `workbench.experimental.modernUI` to `true`. Drag a gap to change the sizes beside it.

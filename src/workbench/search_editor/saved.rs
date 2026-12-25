@@ -107,11 +107,12 @@ impl Workbench {
         let previous = page.saved.as_ref().cloned().unwrap_or_default();
         // Use the same atomic no-clobber and byte-for-byte conflict checks
         // as text documents. No tab state changes until persistence succeeds.
-        let saved = document::save(&path, &contents, &previous, renamed)?;
+        let saved = document::save(&path, &contents, &previous, renamed);
         let Tab::Search(page) = &mut self.tabs[ix] else {
             unreachable!()
         };
-        page.saved = Some(saved);
+        page.stuck = saved.is_err();
+        page.saved = Some(saved?);
         page.search.editor.as_mut().unwrap().path = Some(path.clone());
         page.title = title("", Some(&path));
         page.dirty = false;
@@ -122,6 +123,69 @@ impl Workbench {
         self.title(w);
         cx.notify();
         Ok(())
+    }
+
+    /// The Auto Save mode of a search. Only the user makes new files.
+    fn auto_mode_of_search(&self, page: &Editor) -> &str {
+        match page.path() {
+            Some(path) if !page.stuck => self.auto_mode_at(Some(path), LANGUAGE),
+            _ => "off",
+        }
+    }
+
+    /// A window that goes does not wait for the delay.
+    pub(in crate::workbench) fn save_searches(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        for ix in 0..self.tabs.len() {
+            if let Tab::Search(page) = &self.tabs[ix]
+                && page.dirty
+                && self.auto_mode_of_search(page) != "off"
+            {
+                self.request_save(ix, saving::Reason::Delay, w, cx);
+            }
+        }
+    }
+
+    /// Auto Save writes a search that has a file.
+    pub(in crate::workbench) fn auto_save_search(
+        &mut self,
+        ix: usize,
+        reason: saving::Reason,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use saving::Reason::{Blur, Delay, Window};
+        let Some(Tab::Search(page)) = self.tabs.get(ix) else {
+            return;
+        };
+        if !page.dirty {
+            return;
+        }
+        let (id, version) = (page.id(), page.doc.version);
+        match (reason, self.auto_mode_of_search(page)) {
+            // A field of this search is no other editor.
+            (Blur, "onFocusChange") if page.focused(w, cx) => {}
+            (Blur, "onFocusChange") | (Window, "onWindowChange" | "onFocusChange") => {
+                self.request_save(ix, reason, w, cx);
+            }
+            (Delay, "afterDelay") => {
+                let delay = self.auto_save_delay_at(page.path(), LANGUAGE);
+                cx.spawn_in(w, async move |this, cx| {
+                    let delay = std::time::Duration::from_millis(delay);
+                    cx.background_executor().timer(delay).await;
+                    let _ = this.update_here(cx, |app, w, cx| {
+                        let ix = app.tabs.iter().position(|tab| {
+                            matches!(tab, Tab::Search(page)
+                                if page.id() == id && page.dirty && page.doc.version == version)
+                        });
+                        if let Some(ix) = ix {
+                            app.request_save(ix, reason, w, cx);
+                        }
+                    });
+                })
+                .detach();
+            }
+            _ => {}
+        }
     }
 
     pub(in crate::workbench) fn prompt_search_file(
@@ -173,6 +237,7 @@ impl Workbench {
                         page.search.cancel();
                         page.show(query, None, w, cx);
                         page.saved = Some(disk);
+                        page.stuck = false;
                         app.show_results(id, text, vec![], w, cx);
                         if let Some(page) = app.search_editor_mut(id) {
                             page.dirty = false;

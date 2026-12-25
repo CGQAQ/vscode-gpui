@@ -10,6 +10,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.save_searches(w, cx);
         let files: Vec<_> = (self.tabs.iter().enumerate())
             .filter_map(|(ix, tab)| {
                 let doc = tab.doc()?;

@@ -226,12 +226,16 @@ impl Workbench {
             .text_area(editor, doc, false, text, cx)
             .pl(px(10.))
             .capture_any_mouse_up(cx.listener(move |_, event: &MouseUpEvent, w, cx| {
-                if event.button != MouseButton::Left || event.click_count != 2 {
+                if event.button != MouseButton::Left || event.modifiers != Default::default() {
                     return;
                 }
-                let at = event.position;
+                let (at, count) = (event.position, event.click_count);
                 // The editor selects the word first.
-                cx.defer_here(w, move |app, w, cx| app.results_double_clicked(at, w, cx));
+                cx.defer_here(w, move |app, w, cx| match count {
+                    1 => app.results_clicked(at, w, cx),
+                    2 => app.results_double_clicked(at, w, cx),
+                    _ => {}
+                });
             }))
             .children(self.floating_tools(ix, aside, cx));
         Some(self.with_finder(editor, (width, aside), text, cx))

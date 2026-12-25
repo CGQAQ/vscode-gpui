@@ -519,7 +519,7 @@ test('reports about the app go to its own repository, unless the user names othe
 });
 
 test('Search Editors have the settings and commands of VS Code', async t => {
-  const expected = { doubleClickBehaviour: 'goToLocation', focusResultsOnSearch: false,
+  const expected = { singleClickBehaviour: 'default', doubleClickBehaviour: 'goToLocation', focusResultsOnSearch: false,
     reusePriorSearchConfiguration: false, defaultNumberOfContextLines: 1 };
   const p = project(t);
   mkdirSync(join(p.root, '.vscode'));

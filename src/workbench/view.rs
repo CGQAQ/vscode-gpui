@@ -1655,7 +1655,12 @@ impl Workbench {
                 let ix = self.groups.selected(group);
                 area.child(whole.children(ix.and_then(|ix| self.floating_tools(ix, 0., cx))))
             }
-            Tab::Search(page) => area.child(self.search_editor_view(page, width, cx)),
+            Tab::Search(page) => {
+                let place = page.path().map(name);
+                let place = place.and_then(|name| self.crumbs_view(group, &name, vec![], cx));
+                area.children(place)
+                    .child(self.search_editor_view(page, width, cx))
+            }
             Tab::Settings(page) => area.child(self.preferences_view(page, width, cx)),
             Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
             Tab::Profiles(page) => area.child(self.profiles_view(page, width, cx)),
@@ -3038,7 +3043,7 @@ impl Workbench {
                             .on_children_prepainted(cx.processor(
                                 |app, _: Vec<gpui::Bounds<gpui::Pixels>>, window, cx| {
                                     app.observe_sticky(window, cx);
-                                    app.sync_editor_viewports(cx);
+                                    app.sync_editor_viewports(window, cx);
                                     app.sync_more_editors(window, cx);
                                 },
                             ))

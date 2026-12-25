@@ -560,6 +560,8 @@ impl Workbench {
     pub(super) fn can_duplicate(&self, ix: usize) -> bool {
         match self.tabs.get(ix) {
             Some(Tab::Image(_)) => true,
+            // One file belongs to one tab.
+            Some(Tab::Search(page)) => page.path().is_none(),
             Some(Tab::Custom(page)) => !page.single && self.host.is_some(),
             Some(Tab::Notebook(book) | Tab::Twin(book)) => book.can_have_twins(),
             _ => self.model_index(ix).is_some(),
@@ -572,6 +574,9 @@ impl Workbench {
         }
         if self.tabs[ix].book().is_some() {
             return self.add_twin(ix, w, cx);
+        }
+        if let Some(copy) = self.copy_search_editor(ix, w, cx) {
+            return copy;
         }
         let Tab::Image(page) = &self.tabs[ix] else {
             let copy = self.add_linked_view(ix, w, cx);

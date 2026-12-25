@@ -91,7 +91,7 @@ impl Workbench {
             .on_children_prepainted(cx.processor(
                 |app, _: Vec<gpui::Bounds<gpui::Pixels>>, window, cx| {
                     app.observe_sticky(window, cx);
-                    app.sync_editor_viewports(cx);
+                    app.sync_editor_viewports(window, cx);
                 },
             ))
             .id("modal-editor")

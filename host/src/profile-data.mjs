@@ -411,6 +411,7 @@ const variants = new Map([
   ['problems.defaultViewMode', ['tree', 'table']], ['problems.sortOrder', ['severity', 'position']],
   ['search.mode', ['view', 'reuseEditor', 'newEditor']],
   ['search.quickOpen.history.filterSortOrder', ['default', 'recency']],
+  ['search.searchEditor.singleClickBehaviour', ['default', 'peekDefinition']],
   ['search.searchEditor.doubleClickBehaviour', ['selectWord', 'goToLocation', 'openLocationToSide']],
   ['search.sortOrder', ['default', 'fileNames', 'type', 'modified', 'countDescending', 'countAscending']],
   ['search.defaultViewMode', ['list', 'tree']],

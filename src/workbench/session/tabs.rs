@@ -101,12 +101,11 @@ impl Workbench {
         if discard && tab.is_dirty_window() {
             return None;
         }
-        // Only an explicitly saved search's path is persisted. Never store
-        // query text or matching source lines here. What is not saved in a
-        // notebook has files of its own.
-        let search = matches!(tab, Tab::Search(_));
+        if let Tab::Search(page) = tab {
+            return self.saved_search(page, discard);
+        }
+        // What is not saved in a notebook has files of its own.
         let path = match tab {
-            Tab::Search(page) => Some(page.path()?),
             Tab::Twin(_) => self.tabs[self.own_index(ix)?].notebook_path(),
             tab => tab.notebook_path(),
         };
@@ -116,8 +115,7 @@ impl Workbench {
             }
             return Some(Entry {
                 path: Some(path.to_owned()),
-                search,
-                notebook: !search,
+                notebook: true,
                 place: tab.last_place(),
                 preview: true,
                 ..Default::default()
@@ -217,6 +215,73 @@ impl Workbench {
         })
     }
 
+    /// A search with a file is read again. Without one, its results stay only
+    /// if someone changed them.
+    fn saved_search(&self, page: &search_editor::Editor, discard: bool) -> Option<Entry> {
+        let path = page.path();
+        if discard && path.is_none() {
+            return None;
+        }
+        let is_unsaved = page.dirty && !discard;
+        let draft = is_unsaved.then(|| {
+            let saved = page.saved();
+            Draft {
+                crlf: None,
+                original: saved.original,
+                encoding: saved.encoding,
+                output_encoding: None,
+                text: page.doc.text.clone(),
+                binary: false,
+            }
+        });
+        Some(Entry {
+            path: path.map(Path::to_owned),
+            search: true,
+            searched: (is_unsaved || path.is_none()).then(|| page.kept()),
+            draft,
+            selection: page.doc.selection,
+            secondary: page.doc.secondary.clone(),
+            preview: true,
+            ..Default::default()
+        })
+    }
+
+    /// Open a search again, with a text that was not saved. Tells whether its
+    /// file has changed since then.
+    fn recall_search_tab(
+        &mut self,
+        entry: &Entry,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(usize, bool)> {
+        let path = entry.path.as_deref();
+        // A text that is not saved needs no file.
+        let missing = |path: &Path| match entry.draft {
+            Some(_) => !path.is_absolute(),
+            None => workspace::canonicalize(path).as_deref().ok() != Some(path),
+        };
+        if path.is_some_and(|path| missing(path) || self.search_file_index(path).is_some()) {
+            return None;
+        }
+        let Some(kept) = &entry.searched else {
+            return Some((self.add_search_file(path?, w, cx).ok()?, false));
+        };
+        let Some(draft) = &entry.draft else {
+            let ix = self.recall_search_editor(path, kept, None, w, cx)?;
+            return Some((ix, false));
+        };
+        // Compare the file with all that a save would write.
+        let mut whole = entry.clone();
+        whole.draft.as_mut()?.text = format!("{}{}", kept.header, draft.text).into();
+        let (base, conflict) = whole.contents().ok()?;
+        let text = Some((draft.text.to_string(), base));
+        let ix = self.recall_search_editor(path, kept, text, w, cx)?;
+        let doc = self.tabs[ix].text_mut()?;
+        crate::workbench::multi_cursor::set(&doc.editor, entry.selection, &entry.secondary, cx);
+        doc.capture_selections(cx);
+        Some((ix, conflict))
+    }
+
     /// Open the tabs of a group again. A tab that can't be opened leaves a hole.
     pub(super) fn recall_group(
         &mut self,
@@ -287,14 +352,9 @@ impl Workbench {
         } else if entry.compared.is_some() && entry.draft.is_none() {
             return None;
         } else if entry.search {
-            let path = path?;
-            if entry.draft.is_some()
-                || entry.linked.is_some()
-                || workspace::canonicalize(path).as_deref().ok() != Some(path)
-            {
-                return None;
-            }
-            let ix = self.add_search_file(path, w, cx).ok()?;
+            let (ix, conflict) = self.recall_search_tab(&entry, w, cx)?;
+            recall.recovered += usize::from(entry.draft.is_some());
+            recall.conflicts += usize::from(conflict);
             (ix, ix)
         } else if let Some(shell) = entry.terminal {
             let ix = self.recall_terminal_editor(shell)?;

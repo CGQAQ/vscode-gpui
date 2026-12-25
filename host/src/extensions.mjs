@@ -496,7 +496,7 @@ export async function setup(workspace, roots, report, mode) {
     'decorations.colors': true, 'decorations.badges': true, 'seedWithNearestWord': false, 'seedOnFocus': false,
     'quickOpen.includeHistory': true, 'quickOpen.includeSymbols': false,
     'quickOpen.history.filterSortOrder': 'default', 'quickAccess.preserveInput': false,
-    'searchEditor.doubleClickBehaviour': 'goToLocation', 'searchEditor.focusResultsOnSearch': false,
+    'searchEditor.singleClickBehaviour': 'default', 'searchEditor.doubleClickBehaviour': 'goToLocation', 'searchEditor.focusResultsOnSearch': false,
     'searchEditor.reusePriorSearchConfiguration': false, 'searchEditor.defaultNumberOfContextLines': 1,
     'ripgrep.maxThreads': 0, 'experimental.useIgnoreFilesInFindFiles': false, ...(mac ? { 'globalFindClipboard': false } : {}),
   };

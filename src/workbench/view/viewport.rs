@@ -1,7 +1,6 @@
 //! Read the viewport after GPUI lays out the text. The editor's buffered row
 //! range includes overscan, soft wraps and the interiors of collapsed folds.
 use super::*;
-use gpui::App;
 use std::ops::Range;
 
 // Delay UTF-16 conversion until the visible endpoints actually change.
@@ -83,7 +82,8 @@ pub(in crate::workbench) fn visible_bytes(editor: &EditorState) -> Vec<Range<usi
 }
 
 impl Workbench {
-    pub(super) fn sync_editor_viewports(&mut self, cx: &App) {
+    pub(super) fn sync_editor_viewports(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.color_results(w, cx);
         let Some(host) = &self.host else { return };
         for group in 0..self.groups.len() {
             let Some(tab) = self.groups.showing(group).and_then(|ix| self.tabs.get(ix)) else {

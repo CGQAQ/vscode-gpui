@@ -402,7 +402,7 @@ impl Workbench {
         self.auto_mode_at(doc.path.as_deref(), doc.language())
     }
 
-    fn auto_mode_at(&self, path: Option<&Path>, language: &str) -> &str {
+    pub(super) fn auto_mode_at(&self, path: Option<&Path>, language: &str) -> &str {
         let elsewhere = path.is_none_or(|p| self.workspace.project.folder(p).is_none());
         if elsewhere && self.auto_save_skips_other_files(path, language) {
             return "off";
@@ -448,7 +448,7 @@ impl Workbench {
         self.auto_save_delay_at(doc.path.as_deref(), doc.language())
     }
 
-    fn auto_save_delay_at(&self, path: Option<&Path>, language: &str) -> u64 {
+    pub(super) fn auto_save_delay_at(&self, path: Option<&Path>, language: &str) -> u64 {
         self.settings
             .at(path, "files.autoSaveDelay", language)
             .as_u64()
@@ -536,6 +536,10 @@ impl Workbench {
     ) {
         if matches!(self.tabs.get(ix), Some(Tab::Virtual(_))) {
             self.auto_save_virtual(ix, reason, w, cx);
+            return;
+        }
+        if matches!(self.tabs.get(ix), Some(Tab::Search(_))) {
+            self.auto_save_search(ix, reason, w, cx);
             return;
         }
         // The cells of a notebook come here when the cursor leaves them.
