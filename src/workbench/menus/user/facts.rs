@@ -189,6 +189,8 @@ impl Workbench {
             .map(|(name, value)| (*name, Cow::Borrowed(*value)))
             .chain(flags.map(|(name, on)| (name, if on { "true" } else { "false" }.into())))
             .chain(texts.map(|(name, text)| (name, text.into())))
+            .chain(self.view_facts(w, cx))
+            .chain(self.page_facts(cx))
             .chain(self.window_facts())
             .chain(self.editor_facts(self.active, cx))
             .collect()

@@ -31,7 +31,9 @@ const NAMES: &str = "\
     notebookCellHasErrorDiagnostics \
     notebookCellHasOutputs notebookCellInputIsCollapsed notebookCellLineNumbers \
     notebookCellListFocused notebookCellMarkdownEditMode notebookCellOutputIsCollapsed \
-    notebookCellType notebookEditable notebookEditorFocused notebookHasOutputs \
+    notebookCellToolbarLocation notebookCellType notebookEditable notebookEditorCursorAtBoundary \
+    notebookEditorCursorAtLineBoundary notebookEditorFocused notebookHasOutputs \
+    notebookLastCellFailed notebookUseConsolidatedOutputButton \
     notebookHasRunningCell notebookHasSomethingRunning notebookInterruptibleKernel \
     notebookKernelSelected notebookMultiSelectCursorState isNotebookMultiSelect notebookType notebookVariableViewEnabled panelAlignment panelFocus panelMaximized \
     panelPosition panelVisible pasteWidgetVisible problemsViewMode \

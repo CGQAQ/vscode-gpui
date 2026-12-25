@@ -135,6 +135,19 @@ impl Layout {
         }
     }
 
+    /// The group in the upper right corner.
+    fn corner(&self) -> usize {
+        match self {
+            Self::Leaf => 0,
+            Self::Split {
+                stacked: true,
+                children,
+                ..
+            } => children[0].corner(),
+            Self::Split { children, .. } => children[0].count() + children[1].corner(),
+        }
+    }
+
     pub fn divide(&mut self, index: usize, stacked: bool) {
         match self {
             Self::Leaf => {
@@ -351,6 +364,10 @@ impl Groups {
 
     pub(super) fn focused(&self) -> usize {
         self.focused
+    }
+
+    pub(super) fn is_in_corner(&self) -> bool {
+        self.focused == self.layout.corner()
     }
 
     pub(super) fn selected(&self, group: usize) -> Option<usize> {
@@ -1212,6 +1229,18 @@ mod tests {
         groups.place_column(3, i32::MAX, false);
         assert_eq!(groups.group_of(3), Some(2));
         assert_eq!(groups.len(), 4);
+    }
+
+    #[test]
+    fn the_corner_is_above_and_to_the_right() {
+        let mut layout = Layout::Leaf;
+        assert_eq!(layout.corner(), 0);
+        layout.divide(0, false);
+        assert_eq!(layout.corner(), 1);
+        layout.divide(1, true);
+        assert_eq!(layout.corner(), 1);
+        layout.divide(1, false);
+        assert_eq!(layout.corner(), 2);
     }
 
     #[test]

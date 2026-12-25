@@ -6,6 +6,8 @@ use host::conditions::Condition;
 use std::{borrow::Cow, collections::HashMap};
 mod facts;
 mod names;
+mod pages;
+mod views;
 mod window;
 pub(super) use facts::Asked;
 pub(in crate::workbench) mod shortcuts;
@@ -577,7 +579,7 @@ impl Keys {
     }
 
     /// What a name stands for in the condition of an extension.
-    pub(super) fn value(&self, key: &str) -> Option<Cow<'_, str>> {
+    pub(in crate::workbench) fn value(&self, key: &str) -> Option<Cow<'_, str>> {
         let value = self.get(key)?;
         Some(match value.contains("_dot_") {
             true => value.replace("_dot_", ".").into(),

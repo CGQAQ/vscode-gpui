@@ -255,7 +255,7 @@ impl Workbench {
     }
 
     /// A folder of the window can have a name of its own.
-    pub(super) fn repository_name(&self, root: &Path) -> String {
+    pub(in crate::workbench) fn repository_name(&self, root: &Path) -> String {
         let mut folders = self.workspace.project.folders.iter();
         let named = folders.find(|folder| folder.path == root);
         named.map_or_else(|| name(root), |folder| folder.name.clone())

@@ -5,7 +5,7 @@ use super::{
 };
 
 /// Whether something can find the places that these names speak of.
-pub(in crate::workbench) const PLACES: [&str; 8] = [
+pub(in crate::workbench) const PLACES: [&str; 14] = [
     "editorHasDefinitionProvider",
     "editorHasDeclarationProvider",
     "editorHasTypeDefinitionProvider",
@@ -14,6 +14,12 @@ pub(in crate::workbench) const PLACES: [&str; 8] = [
     "editorHasRenameProvider",
     "editorHasCallHierarchyProvider",
     "editorHasTypeHierarchyProvider",
+    "editorHasCompletionItemProvider",
+    "editorHasCodeLensProvider",
+    "editorHasDocumentHighlightProvider",
+    "editorHasDocumentSymbolProvider",
+    "editorHasInlayHintsProvider",
+    "editorHasSignatureHelpProvider",
 ];
 
 /// Views that are always there, wherever the user has put them.

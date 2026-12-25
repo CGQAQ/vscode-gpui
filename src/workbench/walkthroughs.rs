@@ -186,6 +186,11 @@ impl Guides {
         self.memory.news(guide, now())
     }
 
+    /// Whether the user has hidden every one of them.
+    pub fn all_hidden(&self) -> bool {
+        self.all().all(|guide| self.memory.is_hidden(&guide.id))
+    }
+
     /// The walkthroughs for the start page, the most useful ones first.
     pub fn list(&self) -> Vec<&Guide> {
         let now = now();

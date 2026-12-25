@@ -38,6 +38,7 @@ import { createInlayHints } from './inlay-hints.mjs';
 import { createSelectionRanges } from './selection-ranges.mjs';
 import { createDocumentSymbols } from './document-symbols.mjs';
 import { createSignatures } from './signatures.mjs';
+import { createOffers } from './offers.mjs';
 import { createInlineCompletions } from './inline-completions.mjs';
 import { createCompletions } from './completions.mjs';
 import { absoluteTabstops, asWritten, expandFragments, expandSnippet } from './snippets.mjs';
@@ -1172,11 +1173,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return (await request({ type: 'workspaceEdit', title, changes })).ok;
   }
 
+  const offers = createOffers(providers);
   const {
     language, cancelLookup, stopLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, cellValues, api, runApi,
     actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts, foundNames,
   } = createLanguage({
-    ...context, request, execute, readDocument, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read, tokenKinds,
+    ...context, request, execute, readDocument, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read, tokenKinds, offers,
   });
   const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
   queries.push(apiQueries, transfers, renameSuggestions, codeActions, editorFeatures);
@@ -1359,7 +1361,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         },
         $tryApplyWorkspaceEditSequence: ({ value }) => applySequence(value),
       },
-      MainThreadLanguageFeatures: {
+      MainThreadLanguageFeatures: offers.watch({
         ...services,
         ...transfers.services,
         ...documentSymbols.services,
@@ -1384,7 +1386,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
           workspaceSymbols.unregister(handle);
           unregister(handle);
         },
-      },
+      }),
     },
   };
 }

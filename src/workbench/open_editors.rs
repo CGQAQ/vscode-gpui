@@ -111,7 +111,7 @@ impl Workbench {
     }
 
     /// The row still means the same group or editor.
-    fn row_of(&self, key: &Key) -> Option<Row> {
+    pub(super) fn row_of(&self, key: &Key) -> Option<Row> {
         match key {
             Key::Group(id) => self.groups.with_id(*id).map(Row::Group),
             Key::Editor(id) => {

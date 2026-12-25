@@ -116,6 +116,25 @@ impl Inline {
         self.current.as_ref().is_some_and(shows)
     }
 
+    /// How wide the space is that the suggestion starts with, if the cursor is
+    /// in the space before a line.
+    pub(super) fn indent(&self, size: usize, cx: &App) -> Option<usize> {
+        let r = self.current.as_ref().filter(|_| self.shown())?;
+        let state = r.editor.read(cx);
+        let at = state.text().offset_to_point(r.offset);
+        let line = state.text().slice_line(at.row).to_string();
+        if !line.get(..at.column)?.trim_start().is_empty() {
+            return None;
+        }
+        let first = r.items.get(r.index)?.text.lines().next()?;
+        let space = first.chars().take_while(|c| c.is_whitespace());
+        let width = space.fold(0, |width, c| match c {
+            '\t' => (width / size + 1) * size,
+            _ => width + 1,
+        });
+        (width > 0).then_some(width)
+    }
+
     /// The lines that the suggestions would make, and which one is shown.
     pub(super) fn offers(&self, cx: &App) -> Option<(Vec<String>, usize)> {
         let current = self.current.as_ref();

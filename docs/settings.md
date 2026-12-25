@@ -144,6 +144,17 @@ A shortcut with `when` only works while its condition is true:
 | `in`, `not in` | The value is in a list or object that an extension sets |
 | `!`, `&&`, `\|\|`, `( )` | Not, and, or, groups |
 
+The app knows the names that VS Code has for its views, lists and editors. These are some of them:
+
+| Name | When it is true |
+| --- | --- |
+| `cursorInIndentation` | Only spaces and tabs are before the cursor |
+| `editorHasCompletionItemProvider` | An extension has suggestions for this file. There are such names for other features, too |
+| `isTopRightEditorGroup` | The editor is in the upper right corner |
+| `searchResultListFocused` | You are in the list of results in Search |
+| `openEditorsSelectedFileOrUntitled` | A file is selected in **Open Editors** |
+| `outlineFollowsCursor` | **Follow Cursor** is on in **Outline** |
+
 Names that extensions set work, too. To see the names for a place in the window, run [**Developer: Inspect Context Keys**](developer-tools.md). Settings, names of extensions, numbers, `=~` and `in` need the extension host. While it starts, shortcuts with them do nothing.
 
 A minus before the command takes the key away from it. Extensions can do the same with the default shortcuts and with those of other extensions, but not with yours.

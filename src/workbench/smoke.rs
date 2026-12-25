@@ -814,6 +814,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = conditions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CONDITION_NAMES_PROBE").is_some() {
+        let launch = condition_names_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_MENU_PLACES_PROBE").is_some() {
         let launch = menu_places_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2553,6 +2557,8 @@ mod wrap_column_probe;
 pub(super) use menu_key_probe::{keep_items, keeps as keeps_menu, opened as opened_menus};
 #[path = "smoke/closed_cells.rs"]
 mod closed_cells;
+#[path = "smoke/condition_names.rs"]
+mod condition_names_probe;
 #[path = "smoke/conditions.rs"]
 mod conditions_probe;
 #[path = "smoke/default_keys.rs"]
@@ -3929,6 +3935,10 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_CONDITIONS_PROBE").is_some() {
         let click = |cx: &mut gpui::AsyncApp, x, y, held| modified_click(cx, x, y, 1, held);
         conditions_probe::exercise(handle, &view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CONDITION_NAMES_PROBE").is_some() {
+        condition_names_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_MENU_PLACES_PROBE").is_some() {

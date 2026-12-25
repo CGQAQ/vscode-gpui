@@ -1,5 +1,14 @@
 # Milestones
 
+## 0.643.0
+
+A `when` in `keybindings.json`, or in the menus and shortcuts of an extension, can ask for about 200 more names of VS Code. **Developer: Inspect Context Keys** shows all of them.
+
+- Lists and views: what is selected in **Open Editors**, the results and fields of Search, the filters of the Extensions view, the settings of Outline, Timeline and Comments, and the row in the list of breakpoints.
+- Texts: whether the cursor is in the indentation, which features extensions offer for a file, such as `editorHasCompletionItemProvider`, and how far a suggestion while typing goes in.
+- Notebooks: whether the cursor is at the edge of a cell, whether the last cell failed, and where the buttons of a cell are.
+- Tests: whether extensions with tests are there, whether they can look for tests again, and whether they do so now.
+
 ## 0.642.0
 
 Tab takes an edit that an extension suggests also when a setting changes or the extension has news at that moment. The text gets the change, or the editor asks again.

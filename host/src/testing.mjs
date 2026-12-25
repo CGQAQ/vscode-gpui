@@ -17,6 +17,7 @@ import { Range } from 'vs/editor/common/core/range.js';
 import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
 import { maxPriority } from 'vs/workbench/contrib/testing/common/testingStates.js';
 import { TestResultState as State, TestDiffOpType as Op, TestItemExpandState as Expand, TestRunProfileBitset as Group,
+  TestControllerCapability as Can,
   testResultStateToContextValues } from 'vs/workbench/contrib/testing/common/testTypes.js';
 
 const text = value => typeof value === 'string' ? value : value?.value ?? '';
@@ -36,6 +37,13 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
   let lastContinuous;
   let lastAvailable;
   let hidden;
+  let refreshing = false;
+  // What conditions ask about the extensions with tests.
+  function tell() {
+    menus.setContext('testing.providerCount', controllers.size);
+    menus.setContext('testing.canRefresh', [...controllers.values()].some(({ capabilities }) => capabilities & Can.Refresh));
+    menus.setContext('testing.isRefreshing', refreshing);
+  }
   const history = testHistory({ api, dispatch, request, changed });
   const editor = editorCoverage({ api, send, controllers, history });
   const continuous = continuousTesting({ api, controllers, nodes, request, changed, dispatch,
@@ -306,7 +314,13 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
         await api.$expandTest(id, 0);
       }
     } else if (op === 'refresh') {
-      await Promise.all([...controllers.keys()].map(root => api.$refreshTests(root, CancellationToken.None)));
+      refreshing = true;
+      tell();
+      try { await Promise.all([...controllers.keys()].map(root => api.$refreshTests(root, CancellationToken.None))); }
+      finally {
+        refreshing = false;
+        tell();
+      }
     } else if (groups.has(op) && args?.[0]?.file) {
       const { file, line, column, under } = args[0], group = groups.get(op);
       const tests = (await testsIn(resourceOf(file), api, nodes, under))
@@ -336,17 +350,20 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     ...runProfiles.service,
     $registerTestController(id, label, capabilities) {
       controllers.set(id, { label, capabilities, profiles: new Map() });
+      tell();
       expanded.add(id);
       if (opened) dispatch(api.$expandTest(id, 0));
     },
     $updateController(id, patch) {
       if (controllers.has(id)) Object.assign(controllers.get(id), patch);
+      tell();
       if (patch.label && nodes.has(id)) nodes.get(id).item.label = patch.label;
       changed();
     },
     $unregisterTestController(id) {
       continuous.stop(id);
       controllers.delete(id);
+      tell();
       clear(id, true);
       if (observing) dispatch(api.$acceptDiff([{ op: Op.Remove, itemId: id }]));
       runProfiles.invalidate();

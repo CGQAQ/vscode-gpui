@@ -81,14 +81,10 @@ pub(super) async fn exercise(
     assert_eq!(
         lost,
         [
-            "dirtyEditorFocusedInOpenEditors",
             "explorerResourceAvailableEditorIds",
             "explorerResourceReadonly",
-            "groupFocusedInOpenEditors",
             "listDoubleSelection",
             "mergeEditorLayout",
-            "openEditorsSelectedFileOrUntitled",
-            "readonlyEditorFocusedInOpenEditors",
         ]
     );
 

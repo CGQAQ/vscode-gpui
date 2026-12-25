@@ -50,7 +50,7 @@ const placeKeys = {
 
 export function createLanguage({
   ext, docs, activate, send, request, execute, readDocument, applyEdits, providers, background,
-  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk, snippetFiles, opens, readText, tokenKinds,
+  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk, snippetFiles, opens, readText, tokenKinds, offers,
 }) {
   const api = new Map(providerCommands);
   for (const name of ['Hover', 'Definition', 'Declaration', 'TypeDefinition', 'Implementation', 'Reference']) {
@@ -207,7 +207,7 @@ export function createLanguage({
       supportedCodeAction: actions.flatMap(handle => actionKinds.get(handle) ?? []).join(' '),
     };
     const places = Object.entries(placeKeys).map(([name, key]) => [key, !!doc && providers(registries[name], doc).length > 0]);
-    const all = { ...contexts, ...Object.fromEntries(places), ...hierarchies.contexts(doc) };
+    const all = { ...contexts, ...Object.fromEntries(places), ...hierarchies.contexts(doc), ...offers.contexts(doc) };
     supported = { key, contexts: all };
     const changed = Object.keys(all).filter(name => all[name] !== (previous[name] ?? (name === 'supportedCodeAction' ? '' : false)));
     if (!changed.length) return;
@@ -221,6 +221,7 @@ export function createLanguage({
     changes++;
     setTimeout(publish).unref();
   }
+  offers.onChange(featuresChanged);
   const editorFeatures = { invalidate: publish, cancel() {}, unregister: featuresChanged };
   registries.codeAction.set(snippetActions.handle, snippetActions.selector);
   actionKinds.set(snippetActions.handle, snippetActions.kinds);

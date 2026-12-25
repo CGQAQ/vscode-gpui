@@ -38,6 +38,15 @@ pub(in crate::workbench) struct State {
     /// Whether text is selected, or at more than one place.
     pub selection: bool,
     pub cursors: bool,
+    /// Whether the last cell that ran has failed.
+    pub failed: bool,
+    /// Whether the cell has one button for all of its outputs.
+    pub one_button: bool,
+    /// Where the buttons of a cell are.
+    pub tools: &'static str,
+    /// Whether the cursor is at the start or the end of its line.
+    pub line_start: bool,
+    pub line_end: bool,
     /// Whether the cursor is in the first or last row, and at its end.
     pub first_row: bool,
     pub last_row: bool,
@@ -117,6 +126,15 @@ impl State {
                     None => "inherit",
                 });
             }
+            "notebookCellToolbarLocation" => return Some(s.tools),
+            "notebookEditorCursorAtBoundary" => {
+                return Some(edges(s.text, s.first_row, s.last_row, ["top", "bottom"]));
+            }
+            "notebookEditorCursorAtLineBoundary" => {
+                return Some(edges(s.text, s.line_start, s.line_end, ["start", "end"]));
+            }
+            "notebookLastCellFailed" => s.failed,
+            "notebookUseConsolidatedOutputButton" => s.one_button,
             "notebookEditorFocused" => s.list || s.text || s.in_box || s.in_output,
             "notebookOutputFocused" => s.in_output,
             "notebookFindWidgetFocused" => s.in_box,
@@ -137,6 +155,16 @@ impl State {
             _ => return None,
         };
         Some(if yes { "true" } else { "false" })
+    }
+}
+
+/// The name of the end that a cursor has reached.
+fn edges(typing: bool, first: bool, last: bool, names: [&'static str; 2]) -> &'static str {
+    match (typing && first, typing && last) {
+        (true, true) => "both",
+        (true, _) => names[0],
+        (_, true) => names[1],
+        _ => "none",
     }
 }
 
@@ -183,6 +211,14 @@ impl Workbench {
             interactive: book.is_interactive(),
             repl: book.is_repl(),
             with_shift: self.settings.get(interactive::WITH_SHIFT, "") == true,
+            failed: (book.last_failed)
+                .is_some_and(|failed| book.cells.iter().any(|cell| cell.handle == failed)),
+            one_button: options.output_button,
+            tools: match options.cell_tools {
+                options::Side::Left => "left",
+                options::Side::Right => "right",
+                options::Side::Hidden => "hidden",
+            },
             suggests: self.completion.menu().is_some(),
             ..Default::default()
         };
@@ -222,6 +258,9 @@ impl State {
         let (at, len) = (editor.cursor(), editor.text().len());
         self.at_start = at == 0;
         self.at_end = at == len;
+        let line = editor.text().offset_to_point(at).row;
+        self.line_start = at == editor.text().line_start_offset(line);
+        self.line_end = at == editor.text().line_end_offset(line);
         // Long lines of Markdown take several rows.
         let row = |at: usize| Some(editor.range_to_bounds(&(at..at))?.origin.y);
         let same = |other: usize| match (row(at), row(other)) {
