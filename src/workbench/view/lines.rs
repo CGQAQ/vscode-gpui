@@ -133,14 +133,14 @@ impl Lines {
     }
 
     /// The lines of a cell, which has its own choice for the numbers.
-    pub(in crate::workbench) fn in_cell(self, numbers: bool) -> Self {
+    pub(in crate::workbench) fn in_cell(self, numbers: bool, folds: bool) -> Self {
         Self {
             numbers: if numbers {
                 LineNumbers::On
             } else {
                 LineNumbers::Off
             },
-            folding: false,
+            folding: self.folding && folds,
             underline: true,
             ..self
         }

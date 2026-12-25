@@ -1,7 +1,7 @@
 use super::*;
 use crate::workbench::view::{
-    control_layer, cursor_layer, decoration_layer, guide_layer, hover_card, lines, notebook_button,
-    pointer, roles::Spoken, selection_layer,
+    control_layer, cursor_layer, decoration_layer, fold_tips, guide_layer, hover_card, lines,
+    notebook_button, pointer, roles::Spoken, selection_layer,
 };
 use gpui::{Div, Role, Stateful, div, px, rgb};
 use gpui_kit::component::{
@@ -531,15 +531,18 @@ impl Notebook {
         let metrics = app.metrics(path, &cell.language);
         let least = if self.is_interactive() { 1 } else { 2 };
         let lines = cell.editor.read(cx).text().lines_len() + app.spacer_rows(&cell.editor);
-        let rows = cell.extent.rows(lines, least);
         let numbers = cell.look.has_lines(options);
         let look = app.settings.lines(path, &cell.language, false);
-        let look = look.in_cell(numbers);
+        let look = look.in_cell(numbers, self.can_fold(cell));
+        let has_column = numbers || look.folding;
         let cursor = app.cursor_shape(path, &cell.language, None);
         let cursor = cursor.at_rest(cell.editor.read(cx));
         let letters = app.letters(path, &cell.language, cx);
         let space = app.settings.space(path, &cell.language);
         let space = space.wrapping(cell.doc.wraps).in_cell();
+        let known = (&space, metrics.height, lines);
+        (cell.extent).measure(&cell.editor, known, &app.motion, cx);
+        let rows = cell.extent.rows(lines, least);
         let letter = letters.column(cx);
         let wrap_column = space
             .column
@@ -622,6 +625,11 @@ impl Notebook {
                         .then(|| control_layer::under(&cell.editor, letters.clone())),
                 )
                 .child(pointer::before(&app.pointer, &cell.editor, mouse))
+                .child(crate::workbench::folding::keep(
+                    &cell.editor,
+                    app.fold_source(&cell.editor, cx),
+                    cx,
+                ))
                 .child(scrolling::prepare(
                     &cell.editor,
                     space,
@@ -646,13 +654,13 @@ impl Notebook {
                         .font(letters.font.clone())
                         .text_size(letters.size)
                         .line_height(px(metrics.height))
-                        .when(numbers, |editor| {
+                        .when(has_column, |editor| {
                             let count = cell.editor.read(cx).text().lines_len();
                             editor.gutter_style(lines::gutter(&look, count, letters.size))
                         })
                         .text_color(rgb(colors.text)),
                 )
-                .when(numbers, |area| {
+                .when(has_column, |area| {
                     area.child(lines::over(&cell.editor, look, letters.clone()))
                 })
                 .children(drawn.map(|drawn| {
@@ -668,6 +676,7 @@ impl Notebook {
                 .child(decorations::hints::clicks(target, cx.weak_entity()))
                 .child(typing::layer(&cell.editor, cx.weak_entity()))
                 .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
+                .children(fold_tips::layer(&cell.editor, look))
                 .children(app.lightbulb_layer(&cell.editor, cx))
                 .children(
                     (app.control_letters.is_shown(cell.editor.entity_id()))

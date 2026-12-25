@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.744.0
+
+Code in the cells of notebooks folds like code in a file: with the arrows beside the lines, with keys such as Ctrl+Shift+[ and with all commands that fold. The cell gets as small as what is left of its text, and searches, links and symbols open the lines that they lead to. A notebook remembers what was folded, and a second editor of it has folds of its own.
+
+Python, YAML and other languages where nothing closes a block fold by their indentation, as in VS Code. The arrow beside a loop folds only the loop and no longer the lines after it.
+
+An editor that you split off starts with the same folds as the one beside it.
+
 ## 0.743.0
 
 Editors in the cells of notebooks follow all `editor.*` settings, also those for one language and those of the folder that the notebook is in.

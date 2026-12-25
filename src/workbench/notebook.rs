@@ -360,6 +360,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> arrange::Face {
         let kept = home.kept.borrow_mut().remove(&handle);
+        let place = settings::cells::place(home.path.as_deref());
         let (editor, history) = kept.unwrap_or_else(|| {
             let editor = cx.new(|cx| {
                 EditorState::new(window, cx)
@@ -385,7 +386,7 @@ impl Workbench {
         let title = home.title.clone();
         let mut doc = self.new_text(None, title, language, saved, editor.clone(), window, cx);
         doc.address = home.key(handle);
-        doc.place = Some(settings::cells::place(home.path.as_deref()));
+        doc.place = Some(place);
         doc.eol_history = history;
         doc.mode = Some(language.to_owned());
         // Settings of the folder that the notebook is in count.

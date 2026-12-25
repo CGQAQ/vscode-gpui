@@ -5,7 +5,6 @@ use gpui::{
     AnyElement, AvailableSpace, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
     LayoutId, Pixels, Style, point, px, relative,
 };
-#[cfg(feature = "smoke")]
 use gpui_kit::component::input::RopeExt as _;
 use std::rc::Rc;
 
@@ -24,8 +23,9 @@ struct Known {
     /// In how many more frames to lay it out. The component takes a moment to
     /// follow another width.
     left: u8,
-    /// Rows besides those of the lines, because long lines go on below.
-    more: usize,
+    /// Rows besides those of the lines, because long lines go on below. Less
+    /// than none if lines are folded.
+    more: isize,
     /// How much taller this made the cell since the page looked last.
     grew: f32,
     #[cfg(feature = "smoke")]
@@ -42,7 +42,31 @@ pub(super) struct Extent(Rc<std::cell::Cell<Known>>);
 impl Extent {
     /// How many rows to give a text with this many lines.
     pub(super) fn rows(&self, lines: usize, least: usize) -> usize {
-        (lines + self.0.get().more).clamp(least, MOST)
+        let rows = lines.saturating_add_signed(self.0.get().more);
+        rows.clamp(least, MOST)
+    }
+
+    /// Look how many rows the lines of a text need now.
+    pub(super) fn measure(
+        &self,
+        editor: &Entity<EditorState>,
+        (space, line, lines): (&scrolling::Space, f32, usize),
+        motion: &scrolling::Motion,
+        cx: &App,
+    ) {
+        let map = editor.read(cx).display_map();
+        let after = space.rows(0., line, motion.is_wide(editor));
+        let shown = map.display_row_count();
+        // The rows of lenses are only known after a layout.
+        let shown = match map.folded_ranges() {
+            [] => shown.max(lines),
+            _ => shown,
+        };
+        let more = (shown + after) as isize - lines as isize;
+        let mut known = self.0.get();
+        known.grew += (more - known.more) as f32 * line;
+        known.more = more;
+        self.0.set(known);
     }
 
     /// The cell has another editor now, which nobody laid out yet.
@@ -83,14 +107,6 @@ impl Area {
             motion: motion.clone(),
             inside: inside.into_any_element(),
         }
-    }
-
-    fn more(&self, cx: &App) -> usize {
-        let map = self.editor.read(cx).display_map();
-        let after = self.motion.is_wide(&self.editor);
-        let after = self.space.rows(0., self.line, after);
-        let shown = map.display_row_count().max(self.lines);
-        shown + after - self.lines
     }
 }
 
@@ -150,10 +166,9 @@ impl Element for Area {
         }
         #[cfg(feature = "smoke")]
         (known.drawn = shows);
-        let more = self.more(cx);
-        known.grew += (more as f32 - known.more as f32) * self.line;
-        known.more = more;
         self.extent.0.set(known);
+        let rows = (&self.space, self.line, self.lines);
+        (self.extent).measure(&self.editor, rows, &self.motion, cx);
         shows
     }
 
@@ -309,7 +324,23 @@ impl Notebook {
         }
         let state = cell.editor.read(cx);
         let at = wanted.at.unwrap_or_else(|| state.cursor());
-        let row = scrolling::row(state, at.min(state.text().len()));
+        let at = at.min(state.text().len());
+        let line = state.text().offset_to_point(at).row;
+        let hides = |cx: &App| {
+            let map = cell.editor.read(cx).display_map();
+            map.is_buffer_line_hidden(line)
+        };
+        if hides(cx) {
+            let line = lsp_types::Position::new(line as u32, 0);
+            (cell.editor).update(cx, |state, cx| state.unfold_at(line, cx));
+            if !hides(cx) {
+                // The cell gets its height first.
+                self.follow.wanted = Some(wanted);
+                return true;
+            }
+        }
+        let state = cell.editor.read(cx);
+        let row = scrolling::row(state, at);
         let top = f32::from(known.area.top()) + state.scroll_y_f64() as f32;
         let top = top + row as f32 * known.line;
         let view = (f32::from(view.top()), f32::from(view.bottom()));
@@ -343,7 +374,7 @@ impl Notebook {
         let cell = &self.cells[index];
         let known = cell.extent.0.get();
         Rows {
-            count: cell.editor.read(cx).text().lines_len() + known.more,
+            count: cell.extent.rows(cell.editor.read(cx).text().lines_len(), 1),
             height: known.area.size.height.into(),
             page: self.scroll.bounds().size.height.into(),
             line: known.line,
@@ -397,5 +428,11 @@ mod tests {
             ..Default::default()
         });
         assert_eq!([extent.rows(1, 2), extent.rows(5000, 2)], [6, MOST]);
+        // Some of its lines are folded.
+        extent.0.set(Known {
+            more: -5,
+            ..Default::default()
+        });
+        assert_eq!([extent.rows(30, 2), extent.rows(6, 2)], [25, 2]);
     }
 }

@@ -40,7 +40,7 @@ pub(super) mod file_drop;
 mod file_marks;
 mod find_row;
 pub(super) mod find_widget;
-mod fold_tips;
+pub(super) mod fold_tips;
 mod free_space;
 mod gallery;
 pub(super) mod grips;

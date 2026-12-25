@@ -267,6 +267,7 @@ impl Workbench {
     fn twin_cell(&self, own: &Cell, shown: &Cell, w: &mut Window, cx: &mut Context<Self>) -> Cell {
         let doc = &own.doc;
         let start = shown.position(cx);
+        let folds = tracked::Folds::capture(shown.editor.read(cx));
         let icons = self.settings.has_icon_column(doc.place(), doc.language());
         let points = self.debug.markers(doc.path.as_deref(), icons, cx);
         let editor = cx.new(|cx| {
@@ -280,6 +281,7 @@ impl Workbench {
                 .tab_size(doc.indent.editor())
                 .default_value(doc.text.clone());
             state.set_readonly(true, cx);
+            folds.restore(&mut state, &document::Tracked::default(), None, cx);
             start.clone().restore(&mut state, cx);
             state
         });
@@ -618,6 +620,8 @@ impl Workbench {
             if let Some(source) = &mut other.source {
                 source.start = old.clone();
             }
+            self.folding.exchange(&cell.editor, &other.editor);
+            linked::exchange_folds(&cell.editor, &other.editor, cx);
             if old != next {
                 cell.editor.update(cx, |state, cx| next.restore(state, cx));
                 other.editor.update(cx, |state, cx| old.restore(state, cx));

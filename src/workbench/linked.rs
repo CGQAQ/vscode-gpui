@@ -280,6 +280,7 @@ impl Workbench {
         // cursor and scroll, even when the writable editor is elsewhere.
         let shown = self.tabs[source].editor().unwrap_or(&doc.editor);
         let position = Position::capture(shown.read(cx));
+        let folds = tracked::Folds::capture(shown.read(cx));
         let path = doc.path.as_deref();
         let icons = self.settings.has_icon_column(path, doc.language());
         let points = self.debug.markers(path, icons, cx);
@@ -292,6 +293,7 @@ impl Workbench {
                 .tab_size(doc.indent.editor())
                 .default_value(doc.text.clone());
             state.set_readonly(true, cx);
+            folds.restore(&mut state, &document::Tracked::default(), None, cx);
             position.clone().restore(&mut state, cx);
             state
         });

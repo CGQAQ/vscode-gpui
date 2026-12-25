@@ -65,7 +65,8 @@ export function createFolding({ ext, providers, configuration, docs, activate, s
     // replace its syntax folds with an unrelated provider's fallback.
     if (native && !matching(doc).length) return null;
     const settings = documentSettings(configuration, doc);
-    if (settings.getValue('editor.folding') === false) return [];
+    // The window has asked already, and cells have their own settings.
+    if (!native && settings.getValue('editor.folding') === false) return [];
     const lines = doc.text.split(/\r\n|\r|\n/);
     const max = settings.getValue('editor.foldingMaximumRegions');
     const limit = Number.isInteger(max) ? Math.min(MAX_FOLDING_REGIONS, Math.max(1, max)) : 5000;

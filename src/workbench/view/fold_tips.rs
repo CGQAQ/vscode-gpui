@@ -6,7 +6,7 @@ const EXPAND: &str = "Click to expand the range.";
 const COLLAPSE: &str = "Click to collapse the range.";
 
 /// Place this over the editor.
-pub(super) fn layer(
+pub(in crate::workbench) fn layer(
     state: &Entity<EditorState>,
     lines: lines::Lines,
 ) -> Option<impl IntoElement + use<>> {

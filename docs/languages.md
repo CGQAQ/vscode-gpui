@@ -58,7 +58,7 @@ Set `files.defaultLanguage` to start all new files with one language, such as `m
 
 ## Fold code
 
-Move the mouse beside the lines for arrows that fold a part. The languages that the window colors itself (see below) fold by their syntax. The others fold by their indentation, and between the markers for regions that many of them have:
+Move the mouse beside the lines for arrows that fold a part. Most languages that the window colors itself (see below) fold by their syntax. Those where nothing closes a block, such as Python and YAML, and all others fold by their indentation, and between the markers for regions that many of them have:
 
 ```sql
 -- #region Tables

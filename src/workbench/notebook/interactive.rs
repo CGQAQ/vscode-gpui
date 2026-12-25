@@ -224,6 +224,19 @@ impl Notebook {
         (self.prompt.as_ref()).is_some_and(|prompt| prompt.cell.handle != cell.handle)
     }
 
+    /// Whether the lines of a cell can fold. Those of the box can't.
+    pub(super) fn can_fold(&self, cell: &Cell) -> bool {
+        (self.prompt.as_ref()).is_none_or(|prompt| prompt.cell.handle != cell.handle)
+    }
+
+    /// The texts with lines to fold: those on the page, and the one with the
+    /// cursor.
+    pub(in crate::workbench) fn folding_texts(&self) -> impl Iterator<Item = &Document> {
+        let prompt = self.prompt.as_ref().map(|prompt| &prompt.cell.editor);
+        let texts = self.shown_texts().chain(self.text());
+        texts.filter(move |doc| Some(&doc.editor) != prompt)
+    }
+
     /// Whether the user writes in the box and not in a cell.
     pub(in crate::workbench) fn asks(&self) -> bool {
         self.in_text && self.prompt.as_ref().is_some_and(|prompt| prompt.asks)

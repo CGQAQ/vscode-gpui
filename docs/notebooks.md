@@ -97,7 +97,7 @@ Each editor has these for itself:
 
 - the selected cells and the cursors in their texts
 - the place in the list
-- folded sections, collapsed inputs and outputs, and line numbers
+- folded sections, folded lines, collapsed inputs and outputs, and line numbers
 - Markdown cells that are open for editing
 - **Find**
 - the web pages of outputs. What you fill in on such a page stays in that editor.
@@ -209,6 +209,12 @@ A cell is as tall as its text, and the notebook scrolls. The page follows the cu
 
 Long lines have a scroll bar below the text. Press **Alt+Z** (**View: Toggle Word Wrap**) in a cell to continue its lines in the next row, or use the setting `editor.wordWrap` for all cells, also with [a column](line-display.md#long-lines). `"[python]": { "editor.wordWrap": "on" }` is for the cells and files in one language.
 
+### Fold lines in a cell
+
+Code in a cell [folds like code in a file](languages.md#fold-code): with the arrows that appear while the mouse is beside the text, and with the commands that fold and unfold lines while the cursor is in the cell. The cell gets as small as what is left of its text. When a search, a link or a symbol leads to a folded line, it opens.
+
+A second editor of the notebook starts with the same folds and then has its own. They are still there when you open the notebook again. The box of an interactive window doesn't fold, and with `"editor.folding": false` in `notebook.editorOptionsCustomizations` no cell does.
+
 ### Settings for the editors in cells
 
 Cells follow the `editor.*` settings like files, also those for one language and those of the folder that the notebook is in. To have something else only in cells, put it into `notebook.editorOptionsCustomizations`. It comes before all other settings:
@@ -296,7 +302,7 @@ Cells have the features of their language, like files. You see problems, colors,
 - References open in a list instead of a view below the line.
 - JavaScript, TypeScript, CSS, HTML and JSON work without an extension. Each cell stands alone for them: a name from another cell is unknown, and **Problems** has only mistakes in the syntax of JavaScript and TypeScript. Extensions for a notebook language can connect the cells.
 
-Commands that move, sort, join or comment lines work in the text of a cell, and so does **Ctrl+D** to select the next occurrence. Cells don't fold.
+Commands that move, sort, join or comment lines work in the text of a cell, and so does **Ctrl+D** to select the next occurrence.
 
 ## Format cells
 

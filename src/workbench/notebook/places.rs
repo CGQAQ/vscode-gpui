@@ -2,12 +2,25 @@
 //! place in the list, the cursors, and what is folded or collapsed. The next
 //! editor of the notebook in the same group starts there, also after a restart.
 use super::*;
+use crate::workbench::folding::Own;
 use gpui::px;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
 /// Outputs can take so long until they have their height.
 const SETTLES: Duration = Duration::from_secs(3);
+
+/// The folded lines of a cell.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Folded {
+    folds: tracked::Folds,
+    /// The lines that the user made foldable.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    own: Vec<(usize, usize)>,
+    /// They fit only a text of this length.
+    size: usize,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -21,6 +34,8 @@ struct CellPlace {
     scrolls: Option<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     cursors: Vec<(Pos, Pos)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lines_folded: Option<Folded>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -67,8 +82,15 @@ impl Cell {
 }
 
 impl CellPlace {
-    fn of(index: usize, cell: &Cell, folded: bool, cx: &App) -> Self {
+    fn of(index: usize, cell: &Cell, folded: bool, own: Own, cx: &App) -> Self {
         let look = &cell.look;
+        let state = cell.editor.read(cx);
+        let folds = Folded {
+            folds: tracked::Folds::capture(state),
+            own: own.of(&cell.editor, cx),
+            size: state.text().len(),
+        };
+        let any = !folds.own.is_empty() || !state.display_map().folded_ranges().is_empty();
         Self {
             index,
             folded,
@@ -78,6 +100,7 @@ impl CellPlace {
             lines: look.lines,
             scrolls: look.scrolls,
             cursors: cell.cursors(cx),
+            lines_folded: any.then_some(folds),
         }
     }
 
@@ -91,7 +114,7 @@ impl CellPlace {
 }
 
 impl Notebook {
-    pub(in crate::workbench) fn place_now(&self, cx: &App) -> Place {
+    fn place_now(&self, own: Own, cx: &App) -> Place {
         let first = self.scroll.top_item();
         let top = match (&self.going, self.scroll.bounds_for_item(first)) {
             (Some(going), _) => (going.cell, going.top),
@@ -104,7 +127,7 @@ impl Notebook {
         let cells = self.cells.iter().enumerate();
         let cells = cells.map(|(index, cell)| {
             let folded = self.folded.contains(&cell.handle);
-            CellPlace::of(index, cell, folded, cx)
+            CellPlace::of(index, cell, folded, own, cx)
         });
         let asks = self.prompt.as_ref().map(|prompt| prompt.cell.cursors(cx));
         Place {
@@ -136,6 +159,16 @@ impl Notebook {
         self.folded.clear();
         for cell in &mut self.cells {
             cell.look = look::Look::default();
+            // It can be a copy of another editor.
+            if !cell
+                .editor
+                .read(cx)
+                .display_map()
+                .folded_ranges()
+                .is_empty()
+            {
+                cell.editor.update(cx, |state, cx| state.unfold_all(cx));
+            }
         }
         for kept in place.cells {
             let Some(cell) = self.cells.get_mut(kept.index) else {
@@ -153,6 +186,14 @@ impl Notebook {
                 self.folded.insert(cell.handle);
             }
             cell.set_cursors(&kept.cursors, cx);
+            if let Some(kept) = kept.lines_folded {
+                cell.editor.update(cx, |state, cx| {
+                    if kept.size == state.text().len() {
+                        let same = document::Tracked::default();
+                        kept.folds.restore(state, &same, None, cx);
+                    }
+                });
+            }
         }
         self.unfold_to(self.selection.focus);
         self.last_place = None;
@@ -220,7 +261,13 @@ impl Workbench {
         if book.arrive() || grew || followed {
             cx.defer_here(w, |_, _, cx| cx.notify());
         }
-        book.last_place = Some(book.place_now(cx));
+        let Some(ix) = self.notebook_view(view) else {
+            return;
+        };
+        let place = (self.tabs[ix].book()).map(|book| book.place_now(self.folds_of_users(), cx));
+        if let Some(book) = self.tabs[ix].book_mut() {
+            book.last_place = place;
+        }
     }
 
     /// The place to remember of an editor that closes.
@@ -231,7 +278,8 @@ impl Workbench {
     ) -> Option<(PathBuf, Place)> {
         let book = self.tabs[ix].book()?;
         let shows = !book.is_interactive() && book.was_drawn();
-        Some((book.path.clone().filter(|_| shows)?, book.place_now(cx)))
+        let place = book.place_now(self.folds_of_users(), cx);
+        Some((book.path.clone().filter(|_| shows)?, place))
     }
 
     /// The page in this tab waits for a notebook that was there.
@@ -257,6 +305,15 @@ impl Workbench {
         let Some(book) = self.tabs[ix].book_mut() else {
             return;
         };
+        for kept in &place.cells {
+            let cell = book.cells.get(kept.index);
+            if let Some((cell, kept)) = cell.zip(kept.lines_folded.as_ref())
+                && let text = cell.editor.read(cx).text()
+                && text.len() == kept.size
+            {
+                (self.folding).set_own(&cell.editor, &kept.own, text);
+            }
+        }
         let selection = book.selection.clone();
         let list = book.list.as_ref().is_some_and(|list| list.is_focused(w));
         book.go_to(place, cx);
@@ -319,7 +376,7 @@ impl Notebook {
     }
 
     pub(in crate::workbench) fn top(&self, cx: &App) -> (usize, f32) {
-        self.place_now(cx).top
+        self.place_now(Own::default(), cx).top
     }
 }
 
@@ -337,6 +394,11 @@ mod tests {
                 index: 1,
                 folded: true,
                 lines: Some(false),
+                lines_folded: Some(Folded {
+                    own: vec![(2, 5)],
+                    size: 90,
+                    ..Default::default()
+                }),
                 ..Default::default()
             }],
             asks: vec![Default::default()],

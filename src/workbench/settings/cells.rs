@@ -21,6 +21,7 @@ static FIXED: LazyLock<Value> = LazyLock::new(|| {
         "editor.renderLineHighlightOnlyWhenFocus": true,
         "editor.lineNumbersMinChars": 3,
         "editor.minimap.enabled": false,
+        "editor.folding": true,
     })
 });
 

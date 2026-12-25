@@ -703,6 +703,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_layout_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_FOLDS_PROBE").is_some() {
+        let launch = notebook_folds_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_TALL_PROBE").is_some() {
         let launch = notebook_tall_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2898,6 +2902,8 @@ mod notebook_editors_probe;
 mod notebook_files_probe;
 #[path = "smoke/notebook_find.rs"]
 mod notebook_find_probe;
+#[path = "smoke/notebook_folds.rs"]
+mod notebook_folds_probe;
 #[path = "smoke/notebook_format.rs"]
 mod notebook_format_probe;
 #[path = "smoke/notebook_layout.rs"]
@@ -4177,6 +4183,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_LAYOUT_PROBE").is_some() {
         notebook_layout_probe::exercise(handle, &view, cx, &root, draw, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_FOLDS_PROBE").is_some() {
+        notebook_folds_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_TALL_PROBE").is_some() {
