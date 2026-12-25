@@ -50,6 +50,20 @@ test('multi-select trees resize a range around the anchor and report original el
   await h.stop();
 });
 
+test('rows that a search hides are not selected with others', async t => {
+  const { h, tree, click, next } = await fixture(t);
+  const handles = (...rows) => rows.map(i => tree.rows[i].handle);
+  const a = await click(tree, 0);
+  const wide = await click(a, 3, { ...range, hidden: handles(1) });
+  assert.deepEqual(wide.selection, handles(0, 2, 3));
+  // The row where the selection began is hidden now. The focused one counts.
+  const rest = await click(wide, 2, { ...range, hidden: handles(0) });
+  assert.deepEqual(rest.selection, handles(2, 3));
+  h.send({ type: 'treeAction', id: rest.id, action: 'selectAll', version: rest.version, hidden: handles(0, 3) });
+  assert.deepEqual((await next()).selection, handles(1, 2));
+  await h.stop();
+});
+
 test('context menus intersect heterogeneous rows, ignore stale selections and forward arguments only for members', async t => {
   const { h, tree, click, invoke } = await fixture(t);
   const a = await click(tree, 0);

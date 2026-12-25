@@ -27,6 +27,15 @@ impl Debugger {
 
     /// The rows for the breakpoints of files.
     pub(in crate::workbench) fn file_rows(&self) -> Vec<Row> {
+        self.file_rows_with(false)
+    }
+
+    /// The same as if all files were open.
+    pub(super) fn all_file_rows(&self) -> Vec<Row> {
+        self.file_rows_with(true)
+    }
+
+    fn file_rows_with(&self, all: bool) -> Vec<Row> {
         let mut rows = vec![];
         let mut last = None;
         for point in &self.points {
@@ -34,7 +43,7 @@ impl Debugger {
                 last = Some(&point.path);
                 rows.push(Row::File(point.path.clone()));
             }
-            if !self.is_tree || self.is_open(&point.path) {
+            if !self.is_tree || all || self.is_open(&point.path) {
                 rows.push(Row::Source(point.id.clone()));
             }
         }

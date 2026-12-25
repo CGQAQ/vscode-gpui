@@ -215,6 +215,14 @@ pub(super) async fn exercise(
     });
     click(cx, x + 44., y, 1, plain);
     draw(cx, "");
+    for name in ["f3", "m", "a", "i"] {
+        key(cx, name);
+    }
+    draw(cx, "refactor-search");
+    key(cx, "escape");
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.refactor.live.as_ref().unwrap().at(), Some(2));
+    });
 
     // The accepted changes are made and saved. All else is as before.
     key(cx, "secondary-enter");

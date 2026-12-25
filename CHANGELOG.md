@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.696.0
+
+**Find a name in every tree.** F3 or Ctrl+Alt+F opens a field above Source Control, the graph of commits, Timeline, breadcrumbs, references, Refactor Preview, Test Coverage, the changed files of a comparison, all lists of Run and Debug, and the trees of extensions, as in Explorer and Outline. The letters that match have a color, ↑ and ↓ go from match to match, and **Filter** hides the rest.
+
+**Type to go to a row** works in the same trees. `workbench.list.typeNavigationMode` counts for all of them.
+
+- **Outline beside a comparison** shows the symbols of the changed text and goes to them there.
+- Drag a symbol from Outline to an editor to open its file there with the symbol selected. With Shift, the text gets the path of the file.
+- **List: Toggle Find Mode** and **List: Toggle Find Match Type** change the search of the tree that has the keyboard.
+- With a file in two editors, a click on a symbol in Outline goes there in the editor used last, and dropped files open in each of them.
+
 ## 0.695.0
 
 **Both sides of a merge and its base are editors for extensions.** Extensions see them among the visible editors, can mark words there, select text and read their documents.

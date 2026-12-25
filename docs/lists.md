@@ -23,7 +23,9 @@ Click a row or move to the list with F6 first. On macOS, use Cmd where this tabl
 | Ctrl+↑ and Ctrl+↓ | Scroll without moving to another row. In Explorer these keys move without selecting |
 | Alt+↑, Alt+↓, Alt+Home and Alt+End | Go to rows that a search in the list does not match, too |
 
-You can select several rows in Explorer, Search and Timeline, and in trees of extensions that allow it. In Explorer, Open Editors, Outline and the trees of extensions, type the first letters of a name to go to it.
+You can select several rows in Explorer, Search and Timeline, and in trees of extensions that allow it.
+
+In Open Editors, Testing and every tree with a [search field](#find-a-name-in-a-tree), type the first letters of a name to go to it. Set `workbench.list.typeNavigationMode` to `trigger` to do that only after **List: Trigger Type Navigation**.
 
 The menu keys also work for changes, repositories and commits in Source Control, test results, the list of terminals, forwarded ports, extensions, the cells of a notebook, the Debug Console, and variables, watched values, breakpoints and the call stack in Run and Debug. In Explorer without a selected file, they open the menu of the folder.
 
@@ -51,6 +53,41 @@ Every key above belongs to a command whose name starts with `list.`, such as `li
 | `list.resizeColumn` | Set how wide a column of the [table of problems](problems.md) is |
 
 Extensions can run these commands too. They apply to the list that has the keyboard.
+
+## Find a name in a tree
+
+Press **F3** or **Ctrl+Alt+F** (⌥⌘F on macOS) in a tree and type a part of a name. The keyboard goes to the first match, and the letters that match are colored. The field looks through the rows that the tree has, and Explorer also through [folders that are closed](explorer.md#search-for-a-name).
+
+| Key | Action |
+| --- | --- |
+| Enter or ↓ | Go from the field to the tree |
+| ↑ and ↓ in the tree | Go to the previous or next match |
+| Escape | Close the field and show all rows |
+
+The field has three buttons. **Filter** hides all rows without a match, except the ones around a match. **Fuzzy Match** also finds letters with others between them. **Close** does the same as Escape. The field keeps its text, so the next search starts with it.
+
+While rows are hidden, Ctrl+A and Shift select only the rows that you see.
+
+| Tree | What the search looks at |
+| --- | --- |
+| Explorer, Outline, breadcrumbs, trees of extensions | Names |
+| Source Control | Names of groups, folders and files. In a list, also the path of a file |
+| [Graph of commits](graph.md) | The message and the author of a commit, and the names of its files |
+| Timeline | The title of a row |
+| Refactor Preview | Names of files and groups |
+| Variables, Watch, Call Stack, Breakpoints, Loaded Scripts | The text of a row, such as `count: 3` or `main.js:12` |
+| Test Coverage | Names of folders, files and functions |
+| [References](definitions.md) | Names of files, and the lines with a reference |
+| [Changed files](comparisons.md#the-list-of-files) in one tab | Names |
+
+As in VS Code, Search, Problems, Test Results, calls and types have no such field. Testing has a [filter](testing.md#filter-tests) and the Debug Console a [search](debugging.md#find-text) of their own.
+
+| Setting | Effect |
+| --- | --- |
+| `workbench.list.defaultFindMode` | `highlight` keeps all rows. `filter` hides rows without a match. |
+| `workbench.list.defaultFindMatchType` | `fuzzy` allows letters between the ones you type. `contiguous` does not. |
+
+A button counts for its own tree until you close the window. **List: Toggle Find Mode** and **List: Toggle Find Match Type** can have keys of their own in **Preferences: Open Keyboard Shortcuts**, as `list.toggleFindMode` and `list.toggleFindMatchType`.
 
 ## Keep folders in view
 

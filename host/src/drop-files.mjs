@@ -12,14 +12,15 @@ const maxBytes = 16 * 1024 * 1024;
 
 // Paths come from a drop or an approved native paste. An extension can
 // resolve bytes only for a file in this gesture, never by sending a path.
-export async function transferFiles(paths, folders) {
+// `part` is the place of a symbol that was dragged out of Outline.
+export async function transferFiles(paths, folders, part) {
   if (!Array.isArray(paths) || !paths.length || paths.length > 64 ||
       paths.some(path => typeof path !== 'string' || !isAbsolute(path))) return;
   paths = [...new Set(paths)];
   const entries = await Promise.all(paths.map(async path => ({
     path, uri: URI.file(path), stat: await lstat(path), folder: containingFolder(folders, path),
   })));
-  const uriListData = entries.map(e => e.uri);
+  const uriListData = entries.map(e => part ? e.uri.with({ fragment: part }) : e.uri);
   const items = [['text/uri-list', { id: randomUUID(), uriListData, asString: UriList.create(uriListData) }]];
   const files = new Map();
   let remaining = maxBytes;

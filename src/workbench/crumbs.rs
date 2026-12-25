@@ -4,7 +4,7 @@ use super::*;
 use gpui::{App, KeyDownEvent, Keystroke, OperatingSystem, ScrollHandle};
 use outline::model::{Sort, Tree, View};
 use std::collections::HashSet;
-use type_ahead::TypeAhead;
+use tree_find::{Names, Query};
 use workspace::{Project, beside};
 
 pub(super) const TOGGLE: &str = "breadcrumbs.toggle";
@@ -263,7 +263,8 @@ pub(super) struct List {
     shown: Option<usize>,
     /// Where the editor was before it showed a row.
     before: Option<Before>,
-    typed: TypeAhead,
+    /// What rows need to have, while a search hides the others.
+    wanted: Option<Query>,
     pub scroll: UniformListScrollHandle,
 }
 
@@ -539,7 +540,8 @@ impl Workbench {
         let pane = self.crumbs.pane(group).filter(|pane| pane.shown());
         let parts = pane.map_or(0, |pane| pane.parts.len());
         let path = pane.map(|pane| pane.path.clone());
-        let focused = self.crumbs.focus.is_focused(w);
+        let list = list_commands::List::Crumbs;
+        let focused = self.crumbs.focus.is_focused(w) || self.search_focused(list, w, cx);
         if let Some(list) = &self.crumbs.list
             && (!focused
                 || list.group != group
@@ -629,16 +631,57 @@ impl Workbench {
         cx.notify();
     }
 
-    fn crumb_rows(&self, pane: &Pane, rows: &mut Rows) {
+    pub(super) fn sift_crumbs(&mut self, wanted: Option<Query>) {
+        let Some(mut list) = self.crumbs.list.take() else {
+            return;
+        };
+        if let Some(pane) = self.crumbs.pane(list.group) {
+            let ids = |rows: &Rows| -> Vec<String> {
+                match rows {
+                    Rows::Files { rows, .. } => {
+                        let rows = rows.iter();
+                        rows.map(|row| row.path.to_string_lossy().into_owned())
+                            .collect()
+                    }
+                    Rows::Symbols { rows, .. } => {
+                        let rows = rows.iter();
+                        rows.map(|row| pane.tree.id(row.item).to_owned()).collect()
+                    }
+                }
+            };
+            let before = ids(&list.rows);
+            list.wanted = wanted;
+            self.crumb_rows(pane, &mut list.rows, list.wanted.as_ref());
+            // The same row stays selected, and the editor does not move.
+            let after = ids(&list.rows);
+            let place = |row: Option<usize>| {
+                let id = before.get(row?)?;
+                after.iter().position(|other| other == id)
+            };
+            list.shown = place(list.shown);
+            list.selected = place(list.selected);
+        }
+        self.crumbs.list = Some(list);
+    }
+
+    /// Fill the list. A search hides the rows that do not fit.
+    fn crumb_rows(&self, pane: &Pane, rows: &mut Rows, wanted: Option<&Query>) {
         match rows {
             Rows::Files { folder, open, rows } => {
                 let files = &self.workspace;
                 *rows = beside::rows(&files.project, &files.excludes, folder.as_deref(), open);
+                if let Some(query) = wanted {
+                    let all = std::mem::take(rows);
+                    let names = |row: &beside::Row| vec![name(&row.path)];
+                    *rows = query.sift(all, |row| row.depth, names);
+                }
             }
             Rows::Symbols { open, rows } => {
                 let Some(options) = pane.options else {
                     return;
                 };
+                // A search looks into closed symbols, too.
+                let none = HashSet::new();
                 *rows = pane.tree.rows(&View {
                     sort: options.sort,
                     query: "",
@@ -648,9 +691,19 @@ impl Workbench {
                         Some(cells) => cells.hides(kind),
                         None => options.hides(kind),
                     },
-                    turned: open,
-                    start_open: false,
+                    turned: if wanted.is_some() { &none } else { open },
+                    start_open: wanted.is_some(),
                 });
+                if let Some(query) = wanted {
+                    type Row = outline::model::Row;
+                    let name = |row: &Row| vec![pane.tree.item(row.item).symbol.name.clone()];
+                    let mut found = query.sift(std::mem::take(rows), |row| row.depth, name);
+                    for row in found.iter_mut().filter(|row| row.open.is_some()) {
+                        row.open = Some(open.contains(pane.tree.id(row.item)));
+                    }
+                    let closed = |row: &Row| row.open == Some(false);
+                    *rows = tree_find::fold(found, |row| row.depth, closed);
+                }
             }
         }
     }
@@ -707,7 +760,7 @@ impl Workbench {
                 Rows::Symbols { open, rows: vec![] }
             }
         };
-        self.crumb_rows(pane, &mut rows);
+        self.crumb_rows(pane, &mut rows, None);
         let selected = match (&rows, &wanted) {
             (Rows::Files { rows, .. }, Part::Folder { path, .. } | Part::File(path)) => {
                 rows.iter().position(|row| row.path == *path)
@@ -730,10 +783,11 @@ impl Workbench {
             selected,
             shown: None,
             before: None,
-            typed: Default::default(),
+            wanted: None,
             scroll,
         });
         self.crumbs.at = Some(part);
+        self.forget_search(list_commands::List::Crumbs);
         w.focus(&self.crumbs.focus, cx);
         cx.notify();
     }
@@ -762,7 +816,7 @@ impl Workbench {
                 }
             }
         }
-        self.crumb_rows(pane, &mut list.rows);
+        self.crumb_rows(pane, &mut list.rows, list.wanted.as_ref());
         // The rows below have moved.
         list.selected = Some(row);
         list.shown = Some(row);
@@ -1051,7 +1105,8 @@ impl Workbench {
         if event.keystroke.modifiers.modified() && event.keystroke.key_char.is_none() {
             return false;
         }
-        let freely = self.types_freely();
+        let kind = list_commands::List::Crumbs;
+        let (typing, stops) = (self.seeks_in(kind), self.stops(kind));
         let Some(list) = &mut self.crumbs.list else {
             return false;
         };
@@ -1059,7 +1114,7 @@ impl Workbench {
         let at = list.selected;
         match key {
             "up" | "down" | "home" | "end" | "pageup" | "pagedown" => {
-                if let Some(row) = tree_find::step(vec![], list.len(), at, key) {
+                if let Some(row) = tree_find::step(stops, list.len(), at, key) {
                     list.select(row);
                 }
             }
@@ -1076,7 +1131,7 @@ impl Workbench {
                     self.choose_crumb_row(row, false, true, w, cx);
                 }
             }
-            "space" if !list.typed.started() => {
+            "space" if !typing => {
                 let Some(row) = at else {
                     return true;
                 };
@@ -1085,34 +1140,25 @@ impl Workbench {
                     _ => self.choose_crumb_row(row, false, false, w, cx),
                 }
             }
-            _ => {
-                let names = self.crumb_names();
-                let Some(list) = &mut self.crumbs.list else {
-                    return false;
-                };
-                match list.typed.go(event, &names, at, freely) {
-                    Some(Some(row)) => list.select(row),
-                    Some(None) => {}
-                    None => return false,
-                }
-            }
+            _ => return self.type_to(kind, event, cx),
         }
         cx.notify();
         true
     }
 
-    fn crumb_names(&self) -> Vec<String> {
+    /// The texts of the rows that a search looks at.
+    pub(super) fn crumb_names(&self) -> Vec<Names> {
         let Some(list) = &self.crumbs.list else {
             return vec![];
         };
         match &list.rows {
-            Rows::Files { rows, .. } => rows.iter().map(|row| name(&row.path)).collect(),
+            Rows::Files { rows, .. } => rows.iter().map(|row| vec![name(&row.path)]).collect(),
             Rows::Symbols { rows, .. } => {
                 let Some(pane) = self.crumbs.pane(list.group) else {
                     return vec![];
                 };
                 let name = |row: &outline::model::Row| pane.tree.item(row.item).symbol.name.clone();
-                rows.iter().map(name).collect()
+                rows.iter().map(|row| vec![name(row)]).collect()
             }
         }
     }

@@ -62,7 +62,17 @@ impl Workbench {
                 self.testing.items.get(row)?;
                 Some(self.test_row(row, cx))
             }
-            List::Editors | List::Timeline | List::Calls | List::Extensions(_) => None,
+            List::Editors
+            | List::Timeline
+            | List::Calls
+            | List::Extensions(_)
+            | List::Graph
+            | List::Coverage
+            | List::References
+            | List::Values(_)
+            | List::Stack
+            | List::Points
+            | List::Scripts => None,
         }
     }
 

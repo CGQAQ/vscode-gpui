@@ -1,5 +1,8 @@
 //! The picture and the name in a row of an extension's tree.
-use super::*;
+use super::{
+    find_row::{Runs, mark_color},
+    *,
+};
 use crate::workbench::list_commands::List;
 use gpui::{AnyElement, App, HighlightStyle, StyledText};
 use host::{TreeIcon, TreeRow};
@@ -44,20 +47,15 @@ fn spans(text: &str, ranges: &[[usize; 2]]) -> Vec<Range<usize>> {
     spans
 }
 
-pub(super) fn name(item: &TreeRow, cx: &App) -> StyledText {
-    let text = StyledText::new(SharedString::from(item.label.clone()));
-    if item.highlights.is_empty() {
-        return text;
-    }
-    let colors = theme::palette(cx);
-    let color = theme::named_color(cx, "list.highlightForeground", colors.sidebar);
+/// The parts of a name that an extension sets apart.
+fn highlights(item: &TreeRow, cx: &App) -> Runs {
     let style = HighlightStyle {
-        color: Some(rgb(color.unwrap_or(colors.link)).into()),
+        color: Some(rgb(mark_color(cx)).into()),
         font_weight: Some(FontWeight::SEMIBOLD),
         ..Default::default()
     };
     let spans = spans(&item.label, &item.highlights).into_iter();
-    text.with_highlights(spans.map(|span| (span, style)))
+    spans.map(|span| (span, style)).collect()
 }
 
 /// The dim text after a name. It gives up its room before the name does.
@@ -141,6 +139,12 @@ impl Workbench {
             true => self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
             false => (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT),
         };
+        // What an extension sets apart goes before the marks of a search.
+        let runs = match item.highlights.is_empty() {
+            true => self.found_runs(list, &item.label, cx),
+            false => highlights(item, cx),
+        };
+        let name = StyledText::new(SharedString::from(item.label.clone())).with_highlights(runs);
         let branch = div().id(("branch", row)).w(px(16.)).flex_shrink_0();
         let branch = branch.when(item.branch, |s| {
             s.child(icon(arrow, 16., colors.sidebar_text))
@@ -170,7 +174,7 @@ impl Workbench {
                 )))
             })
             .children(self.tree_picture(item, cx))
-            .child(div().truncate().child(name(item, cx)))
+            .child(div().truncate().child(name))
             .when_some(item.description.clone(), |s, text| {
                 s.child(beside(text, cx))
             })

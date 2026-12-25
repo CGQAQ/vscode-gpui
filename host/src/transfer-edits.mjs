@@ -145,7 +145,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
       const clipboard = drop ? undefined : automatic ?? await readClipboard();
       if (!current()) return;
       const paths = drop?.paths ?? clipboard?.paths;
-      const files = paths ? await transferFiles(paths, folders) : clipboard?.image && clipboardImage(clipboard.image);
+      const files = paths ? await transferFiles(paths, folders, drop?.part) : clipboard?.image && clipboardImage(clipboard.image);
       const value = clipboard?.text;
       if (!current() || (!files && !value)) return;
       const only = typeof args?.kind === 'string' ? args.kind : undefined;

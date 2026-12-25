@@ -20,6 +20,11 @@ impl Coverage {
         (self.tree).rebuild(&self.files, &self.rows, filtered, self.order);
     }
 
+    pub fn look_for(&mut self, wanted: Option<tree_find::Query>) {
+        self.tree.wanted = wanted;
+        self.list_rows();
+    }
+
     pub fn function(&self, file: usize, function: usize) -> Option<&tree::Function> {
         match self.tree.functions.get(&self.files.get(file)?.file.id)? {
             Functions::Known(list) => list.get(function),
@@ -239,23 +244,26 @@ impl Workbench {
     /// Move the selection. Left and right close and open rows.
     pub(in crate::workbench) fn coverage_key(
         &mut self,
-        key: &gpui::Keystroke,
+        event: &gpui::KeyDownEvent,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let list = list_commands::List::Coverage;
+        let key = &event.keystroke;
+        let stops = self.stops(list);
         let rows = &self.coverage.tree.rows;
         let Some(last) = rows.len().checked_sub(1) else {
             return false;
         };
-        if key.modifiers.modified() {
-            return false;
-        }
         let at = self.coverage.tree.position();
         let next = match key.key.as_str() {
-            "down" => at.map_or(0, |at| (at + 1).min(last)),
-            "up" => at.map_or(0, |at| at.saturating_sub(1)),
-            "home" => 0,
-            "end" => last,
+            _ if key.modifiers.modified() => return false,
+            key @ ("down" | "up" | "home" | "end" | "pageup" | "pagedown") => {
+                match tree_find::step(stops, rows.len(), at, key) {
+                    Some(row) => row,
+                    None => return false,
+                }
+            }
             "left" | "right" => {
                 let Some(at) = at else { return true };
                 let open = key.key == "right";
@@ -279,12 +287,26 @@ impl Workbench {
                 }
                 return true;
             }
-            _ => return false,
+            "space" if !self.seeks_in(list) => {
+                if let Some(at) = at {
+                    match rows[at].open {
+                        Some(_) => self.toggle_coverage_row(at, cx),
+                        None => self.pick_coverage_row(at, w, cx),
+                    }
+                }
+                return true;
+            }
+            _ => return self.type_to(list, event, cx),
         };
-        self.coverage.tree.selected = Some(rows[next].key.clone());
-        (self.coverage.scroll).scroll_to_item(next, gpui::ScrollStrategy::Nearest);
+        self.go_in_coverage(next);
         cx.notify();
         true
+    }
+
+    pub(in crate::workbench) fn go_in_coverage(&mut self, row: usize) {
+        let tree = &mut self.coverage.tree;
+        tree.selected = tree.rows.get(row).map(|row| row.key.clone());
+        (self.coverage.scroll).scroll_to_item(row, gpui::ScrollStrategy::Nearest);
     }
 }
 

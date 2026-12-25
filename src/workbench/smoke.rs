@@ -395,6 +395,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = lists_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TREE_FINDING_PROBE").is_some() {
+        let launch = tree_finding_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_CRUMBS_PROBE").is_some() {
         let launch = crumbs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2675,6 +2679,8 @@ mod search_text_probe;
 mod sites_probe;
 #[path = "smoke/toolbars.rs"]
 mod toolbars_probe;
+#[path = "smoke/tree_finding.rs"]
+mod tree_finding_probe;
 #[path = "smoke/wrap_column.rs"]
 mod wrap_column_probe;
 pub(super) use every_menu_probe::marked;
@@ -3649,6 +3655,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LISTS_PROBE").is_some() {
         lists_probe::exercise(&view, cx, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TREE_FINDING_PROBE").is_some() {
+        tree_finding_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_CRUMBS_PROBE").is_some() {

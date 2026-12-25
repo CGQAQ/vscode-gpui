@@ -44,6 +44,8 @@ export const probes = [
     'Verified the bars, the panel and the editors as cards in both densities, with both styles of tabs, own sizes and the bars at the right.'],
   ['layout', 'LISTS', 'smoke/lists.rs',
     'Verified list commands in Explorer, Problems, Search and the tree of an extension, and what one click, two clicks and a modifier do.'],
+  ['layout', 'TREE_FINDING', 'smoke/tree_finding.rs',
+    'Verified the search field above the trees of extensions, changes, commits, Timeline, breadcrumbs, references and compared files, its keys and settings, letters that go to a row, and Outline beside comparisons with symbols that are dragged.'],
   ['layout', 'STICKY_TREES', 'smoke/sticky_trees.rs',
     'Verified rows that stay at the top of the Explorer, an extension\'s tree, Outline, Problems, Comments, Refactor Preview, Search, changes and breadcrumbs, with clicks and keys, long rows and the text of a row.'],
   ['layout', 'TREES', 'smoke/trees.rs',

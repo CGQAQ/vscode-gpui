@@ -10,7 +10,7 @@ pub(super) use model::{Model, Row, Snippet};
 pub(super) use review::is_preview;
 use search::list::Opening;
 use std::collections::HashSet;
-use type_ahead::TypeAhead;
+use tree_find::{Names, Query};
 
 pub(super) const APPLY: &str = "refactorPreview.apply";
 pub(super) const DISCARD: &str = "refactorPreview.discard";
@@ -33,7 +33,6 @@ pub(super) struct Refactor {
     pub live: Option<Live>,
     /// The next refactoring with more than one type begins like this.
     pub by_type: bool,
-    typed: TypeAhead,
     #[cfg(feature = "smoke")]
     pub bounds: Vec<gpui::Bounds<gpui::Pixels>>,
 }
@@ -52,6 +51,8 @@ pub(super) struct Live {
     panel: (Bottom, bool),
     focus: Option<WeakFocusHandle>,
     opening: Option<Task<()>>,
+    /// What rows need to have, while a search hides the others.
+    wanted: Option<Query>,
 }
 
 impl Refactor {
@@ -61,7 +62,6 @@ impl Refactor {
             scroll: UniformListScrollHandle::new(),
             live: None,
             by_type: false,
-            typed: TypeAhead::default(),
             #[cfg(feature = "smoke")]
             bounds: vec![],
         }
@@ -77,6 +77,10 @@ impl Refactor {
 impl Live {
     fn arrange(&mut self) {
         self.rows = (self.model).rows(!self.by_type, |row| self.open.contains(&row));
+        if let Some(query) = &self.wanted {
+            let rows = std::mem::take(&mut self.rows);
+            self.rows = query.sift(rows, |row| self.depth(*row), |row| self.names(*row));
+        }
         self.generation += 1;
         if self.at().is_none() {
             let cursor = self.cursor();
@@ -91,6 +95,20 @@ impl Live {
                 Some(Row::File(Some(category), _)) => Some(Row::Category(category)),
                 _ => None,
             };
+        }
+    }
+
+    pub fn look_for(&mut self, wanted: Option<Query>) {
+        self.wanted = wanted;
+        self.arrange();
+    }
+
+    /// The texts of a row that a search looks at. It does not look at edits.
+    pub fn names(&self, row: Row) -> Names {
+        match row {
+            Row::Category(ix) => vec![Model::title(&self.model.categories[ix].label).into()],
+            Row::File(_, file) => vec![self.model.files[file].name()],
+            Row::Text(..) => vec![],
         }
     }
 
@@ -257,10 +275,12 @@ impl Workbench {
             panel: (self.bottom, self.bottom_visible),
             focus: w.focused(cx).map(|focus| focus.downgrade()),
             opening: None,
+            wanted: None,
         };
         live.open_first();
         live.arrange();
         self.refactor.live = Some(live);
+        self.sift_tree(list_commands::List::Refactor);
         self.refactor.scroll = UniformListScrollHandle::new();
         self.show_bottom(Bottom::RefactorPreview, w, cx);
     }
@@ -352,6 +372,8 @@ impl Workbench {
         if !self.refactor_focused(w) || self.picker.is_some() {
             return false;
         }
+        let list = list_commands::List::Refactor;
+        let (typing, stops) = (self.seeks_in(list), self.stops(list));
         let Some(live) = &mut self.refactor.live else {
             return false;
         };
@@ -367,12 +389,10 @@ impl Workbench {
                 };
                 self.open_refactored(how, w, cx);
             }
-            "space" if plain && !self.refactor.typed.started() => {
-                self.refactor_command(TOGGLE, w, cx)
-            }
+            "space" if plain && !typing => self.refactor_command(TOGGLE, w, cx),
             "escape" if plain => self.focus_editor(w, cx),
             name @ ("up" | "down" | "home" | "end" | "pageup" | "pagedown") if plain => {
-                if let Some(row) = tree_find::step(vec![], live.rows.len(), at, name) {
+                if let Some(row) = tree_find::step(stops, live.rows.len(), at, name) {
                     self.go_in_refactoring(row);
                     self.open_refactored_soon(w, cx);
                 }
@@ -397,18 +417,7 @@ impl Workbench {
                     is_held: false,
                     prefer_character_input: false,
                 };
-                let names: Vec<_> = live
-                    .rows
-                    .iter()
-                    .map(|row| match *row {
-                        Row::Category(ix) => Model::title(&live.model.categories[ix].label).into(),
-                        Row::File(_, file) => live.model.files[file].name(),
-                        Row::Text(..) => String::new(),
-                    })
-                    .collect();
-                let freely =
-                    self.settings.get("workbench.list.typeNavigationMode", "") != "trigger";
-                match self.refactor.typed.go(&event, &names, at, freely) {
+                match self.type_in(list, &event) {
                     None => return false,
                     Some(None) => {}
                     Some(Some(row)) => {

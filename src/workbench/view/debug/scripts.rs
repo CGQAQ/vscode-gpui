@@ -1,7 +1,7 @@
 //! The section with all scripts that the running programs have loaded.
 use super::*;
 use crate::workbench::debug::scripts::{COLLAPSE, Kind, MOST, SECTION, ScriptRow};
-use crate::workbench::list_commands::ROW;
+use crate::workbench::list_commands::{List, ROW};
 use gpui::ClickEvent;
 
 impl Workbench {
@@ -39,7 +39,7 @@ impl Workbench {
             return Some(body);
         }
         let colors = theme::palette(cx);
-        let rows = self.debug.scripts.rows();
+        let rows = self.debug.scripts.found();
         let more = rows.len().saturating_sub(MOST);
         let note = |text: String| {
             div()
@@ -58,38 +58,36 @@ impl Workbench {
         let at = &self.debug.scripts.list.chosen;
         let at = (rows.iter()).position(|row| Some(&row.key) == at.as_ref());
         let lines = self.tree_guides(11., depths, at);
-        Some(
-            body.child(
-                col()
-                    .id("loaded-scripts")
-                    .rows("Loaded Scripts", rows.len())
-                    .group(tree_lines::GROUP)
-                    .relative()
-                    .w_full()
-                    .flex_shrink_0()
-                    .key_context("LoadedScripts")
-                    .on_key_down(cx.listener(|app, event, w, cx| app.script_key(event, w, cx)))
-                    .when_some(self.debug.scripts.list.focus.as_ref(), |s, focus| {
-                        s.track_focus(focus)
-                    })
-                    .when(rows.is_empty(), |s| {
-                        s.child(note(match self.debug.scripts.sessions.is_empty() {
-                            true => "Loading…".into(),
-                            false => "No scripts are loaded.".into(),
-                        }))
-                    })
-                    .children(list)
-                    .children(
-                        lines
-                            .map(|lines| lines.draw(0..MOST, px(ROW), cx))
-                            .into_iter()
-                            .flatten(),
-                    )
-                    .when(more > 0, |s| {
-                        s.child(note(format!("{more} more. Search finds all of them.")))
-                    }),
-            ),
-        )
+        let searches = self.debug.scripts.list.wanted.is_some();
+        let list = col()
+            .id("loaded-scripts")
+            .rows("Loaded Scripts", rows.len())
+            .group(tree_lines::GROUP)
+            .relative()
+            .w_full()
+            .flex_shrink_0()
+            .key_context("LoadedScripts")
+            .on_key_down(cx.listener(|app, event, w, cx| app.script_key(event, w, cx)))
+            .when_some(self.debug.scripts.list.focus.as_ref(), |s, focus| {
+                s.track_focus(focus)
+            })
+            .when(rows.is_empty() && !searches, |s| {
+                s.child(note(match self.debug.scripts.sessions.is_empty() {
+                    true => "Loading…".into(),
+                    false => "No scripts are loaded.".into(),
+                }))
+            })
+            .children(list)
+            .children(
+                lines
+                    .map(|lines| lines.draw(0..MOST, px(ROW), cx))
+                    .into_iter()
+                    .flatten(),
+            )
+            .when(more > 0, |s| {
+                s.child(note(format!("{more} more. Search finds all of them.")))
+            });
+        Some(body.child(self.with_field(List::Scripts, list, cx)))
     }
 
     fn script_row(&self, index: usize, line: &ScriptRow, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -136,7 +134,11 @@ impl Workbench {
                     }),
             )
             .children(image)
-            .child(div().min_w_0().truncate().child(line.label.clone()))
+            .child(div().min_w_0().truncate().child(self.found_text(
+                List::Scripts,
+                &line.label,
+                cx,
+            )))
             .when_some(line.script, |s, (_, script)| {
                 let place = script.path.clone();
                 s.tooltip(move |w, cx| Tooltip::new(place.clone()).build(w, cx))

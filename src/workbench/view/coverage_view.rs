@@ -7,6 +7,7 @@ use crate::workbench::coverage::{
 use fonts::Letters;
 use gpui::{Bounds, ContentMask, canvas, fill, pattern_slash, point, rgba, size};
 use host::testing::CoverageCount;
+use list_commands::List;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -189,6 +190,7 @@ impl Workbench {
         view.flex_1()
             .min_h_0()
             .children(self.coverage_filter_row(cx))
+            .children(self.search_field(List::Coverage, cx))
             .when(self.coverage.rows.is_empty(), |body| {
                 body.child(
                     div()
@@ -216,7 +218,7 @@ impl Workbench {
                         s.track_focus(focus)
                     })
                     .on_key_down(cx.listener(|app, event: &gpui::KeyDownEvent, w, cx| {
-                        if app.coverage_key(&event.keystroke, w, cx) {
+                        if app.coverage_key(event, w, cx) {
                             cx.stop_propagation();
                         }
                     }))
@@ -369,7 +371,7 @@ impl Workbench {
                             .truncate()
                             .when(faint, |s| s.opacity(0.7))
                             .when(note, |s| s.text_color(rgb(colors.dim)))
-                            .child(label.clone()),
+                            .child(self.found_text(List::Coverage, label, cx)),
                     )
                     .children(detail.map(|detail| {
                         div()

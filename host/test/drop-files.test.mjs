@@ -29,6 +29,21 @@ test('a file drop exposes URI lists, binary bytes and a UTF-16 position, then re
   assert(!h.pendingTypes().includes('transferChoices'));
 });
 
+test('a symbol tells extensions its place, and its file becomes the path', async t => {
+  const { doc, h, drop } = await setup(t, 'first.png');
+  const symbol = { ...drop, part: '3,1-5,2' };
+  h.send({ ...symbol, preferences: ['uri.path.relative'] });
+  const path = await h.next('edit');
+  assert.equal(path.text, '😀first.pngx');
+  h.result(path);
+  h.send({ ...doc, version: 2 });
+  h.send({ ...symbol, version: 2 });
+  const edit = await h.next('edit');
+  assert.equal(edit.text, '// dropped\n😀[2] first.png:128,3,1-5,2x');
+  h.result(edit);
+  await h.stop();
+});
+
 test('a drop follows the preferences, and then takes the other ways', async t => {
   const { doc, h, drop } = await setup(t, 'first.png');
   h.send({ ...drop, chooses: true, preferences: ['missing', 'uri.path.relative'] });

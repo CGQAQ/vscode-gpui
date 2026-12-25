@@ -34,6 +34,7 @@ These keys work in a list:
 | ↑, ↓, Page Up, Page Down, Home and End | Go to another row |
 | ← and → | Close or open a row |
 | Letters | Go to the row whose name starts with them |
+| F3 or Ctrl+Alt+F | [Find a part of a name](lists.md#find-a-name-in-a-tree) in the rows |
 | Enter | Open the row and close the list |
 | Ctrl+Enter | Open the row to the side |
 | Ctrl+← and Ctrl+→ | Open the list of the previous or next part. On macOS, use Option |

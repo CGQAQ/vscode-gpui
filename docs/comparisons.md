@@ -184,7 +184,7 @@ Pictures and other data have a button that opens a comparison of their own. The 
 The files stand in a list beside their changes, each with the letter of what happened to it. The changes have the same order, and the list marks the file that you see.
 
 - Click a file to go to its changes. A double click also puts the cursor there.
-- **Multi Diff Editor: Focus File List** goes to the list with the keyboard. The arrow keys, **Home**, **End** and typed letters choose a file. **Space** shows its changes, and **Enter** goes to them.
+- **Multi Diff Editor: Focus File List** goes to the list with the keyboard. The arrow keys, **Home**, **End** and typed letters choose a file, and **F3** [finds a part of a name](lists.md#find-a-name-in-a-tree). **Space** shows its changes, and **Enter** goes to them.
 - **Alt+F1** in the list opens its help.
 - **Toggle Files** at the end of the toolbar hides the list or shows it again. The arrow beside it has a menu to choose **View as List** or **View as Tree**, which shows the folders, and **Left** or **Right**.
 - Drag the edge of the list to change its width. A double click on the edge takes the usual one.

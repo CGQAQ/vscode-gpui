@@ -1,7 +1,6 @@
 //! The call stack: the chosen row, its keys and its text.
 use super::*;
 use gpui::KeyDownEvent;
-use list::step;
 
 const COPY: &str = "debug.copyStackTrace";
 pub(crate) const COLLAPSE: &str = "callStack.collapse";
@@ -43,6 +42,15 @@ pub(super) fn is_part(id: &str) -> bool {
 
 impl Debugger {
     pub(in crate::workbench) fn stack_rows(&self) -> Vec<StackRow> {
+        self.stack_rows_with(|thread| self.shows_frames(thread))
+    }
+
+    /// The same with the frames of a closed thread.
+    pub(super) fn all_stack_rows(&self) -> Vec<StackRow> {
+        self.stack_rows_with(|thread| self.thread_id == Some(thread))
+    }
+
+    fn stack_rows_with(&self, is_open: impl Fn(i64) -> bool) -> Vec<StackRow> {
         let frames = || {
             let frames = self.frame_parts().into_iter().map(|part| match part {
                 FramePart::One(ix) => StackRow::Frame(self.frames[ix].id),
@@ -56,7 +64,7 @@ impl Debugger {
         let mut rows = vec![];
         for thread in &self.threads {
             rows.push(StackRow::Thread(thread.id));
-            if self.shows_frames(thread.id) {
+            if is_open(thread.id) {
                 rows.extend(frames());
             }
         }
@@ -69,7 +77,7 @@ impl Debugger {
     }
 
     /// Close or open the thread that has the frames. False if it was so.
-    fn close_thread(&mut self, close: bool) -> bool {
+    pub(super) fn close_thread(&mut self, close: bool) -> bool {
         let closed = self.thread_id.filter(|_| close && self.threads.len() > 1);
         let changed = closed != self.closed_thread;
         self.closed_thread = closed;
@@ -84,16 +92,18 @@ impl Debugger {
 
     /// One line for each frame, like Code - OSS writes them.
     fn stack_text(&self) -> String {
-        let lines = self.frames.iter().map(|frame| {
-            let source = match (&frame.path, &frame.source_name) {
-                (Some(path), _) => path.display().to_string(),
-                (None, Some(name)) => name.clone(),
-                (None, None) => return frame.name.clone(),
-            };
-            format!("{} ({source}:{})", frame.name, frame.line)
-        });
+        let lines = self.frames.iter().map(|frame| self.frame_text(frame));
         let end = if cfg!(windows) { "\r\n" } else { "\n" };
         lines.collect::<Vec<_>>().join(end)
+    }
+
+    pub(super) fn frame_text(&self, frame: &Frame) -> String {
+        let source = match (&frame.path, &frame.source_name) {
+            (Some(path), _) => path.display().to_string(),
+            (None, Some(name)) => name.clone(),
+            (None, None) => return frame.name.clone(),
+        };
+        format!("{} ({source}:{})", frame.name, frame.line)
     }
 
     /// The view that has the focus, by the name that extensions know.
@@ -200,21 +210,29 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.debug.stack.is_focused(window) || event.keystroke.modifiers != Default::default() {
+        if !self.debug.stack.is_focused(window) {
             return;
         }
-        let rows = self.debug.stack_rows();
+        let list = list_commands::List::Stack;
+        if event.keystroke.modifiers != Default::default() {
+            if self.type_to(list, event, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        let typing = self.seeks_in(list);
+        let rows = self.debug.shown_stack();
         let chosen = self.debug.stack.chosen.as_ref();
         let at = rows.iter().position(|row| Some(row) == chosen);
         let key = event.keystroke.key.as_str();
         let is_open = |id: &i64| self.debug.shows_frames(*id);
         if let Some(StackRow::Thread(id)) = self.debug.stack.chosen
-            && (key == "space"
+            && ((key == "space" && !typing)
                 || (key == "right" && !is_open(&id))
                 || (key == "left" && is_open(&id)))
         {
             self.toggle_thread(id, window, cx);
-        } else if matches!(key, "enter" | "space") {
+        } else if key == "enter" || key == "space" && !typing {
             if let Some(at) = at {
                 self.open_stack_row(&rows[at], window, cx);
             }
@@ -232,11 +250,12 @@ impl Workbench {
                 self.debug.stack.reveal.set(true);
                 cx.notify();
             }
-        } else if let Some(next) = step(rows.len(), at, key) {
-            self.debug.stack.chosen = Some(rows[next].clone());
-            self.debug.stack.reveal.set(true);
-            cx.notify();
-        } else {
+        } else if tree_find::moves(key) {
+            if let Some(next) = tree_find::step(self.stops(list), rows.len(), at, key) {
+                self.debug.go_in(list, next);
+                cx.notify();
+            }
+        } else if !self.type_to(list, event, cx) {
             return;
         }
         cx.stop_propagation();
@@ -278,16 +297,20 @@ impl Workbench {
                     0 => values::Pane::Variables,
                     _ => values::Pane::Watch,
                 };
-                if self.debug.chosen_value(pane).is_none() {
-                    let first = self.debug.value_rows(pane).into_iter().next();
-                    let first = first.map(|row| row.trail);
+                let rows = self.debug.shown_values(pane).into_iter();
+                let mut trails = rows.map(|row| row.trail);
+                let chosen = &self.debug.tree(pane).list.chosen;
+                let first = trails.next();
+                let is_known =
+                    first == *chosen || trails.any(|trail| Some(&trail) == chosen.as_ref());
+                if !is_known {
                     self.debug.tree_mut(pane).list.chosen = first;
                 }
                 self.debug.last_pane = pane;
                 self.debug.tree(pane).list.reveal.set(true);
             }
             1 => {
-                let rows = self.debug.stack_rows();
+                let rows = self.debug.shown_stack();
                 let list = &mut self.debug.stack;
                 if !list.chosen.as_ref().is_some_and(|row| rows.contains(row)) {
                     list.chosen = rows.into_iter().next();
@@ -295,7 +318,7 @@ impl Workbench {
                 list.reveal.set(true);
             }
             scripts::SECTION => {
-                let rows = self.debug.scripts.rows();
+                let rows = self.debug.scripts.shown();
                 let mut keys = rows.into_iter().map(|row| row.key);
                 let chosen = self.debug.scripts.list.chosen.clone();
                 let first = keys.next();
@@ -306,7 +329,7 @@ impl Workbench {
             }
             welcome::SECTION => {}
             _ => {
-                let rows = self.debug.rows();
+                let rows = self.debug.shown_points();
                 let list = &mut self.debug.list;
                 if !list.chosen.as_ref().is_some_and(|row| rows.contains(row)) {
                     list.chosen = rows.into_iter().next();

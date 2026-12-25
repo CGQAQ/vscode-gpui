@@ -2,6 +2,7 @@
 use super::*;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
+use tree_find::{Names, Query};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +58,16 @@ pub(in crate::workbench) struct Row {
     pub open: Option<bool>,
     /// None while the list shows only what one test ran.
     pub sums: Option<Sums>,
+}
+
+impl Row {
+    /// The texts that a search looks at.
+    pub fn names(&self) -> Names {
+        match self.kind {
+            Kind::Note => vec![],
+            _ => vec![self.label.clone()],
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,6 +159,8 @@ pub(in crate::workbench) struct Tree {
     toggled: HashSet<String>,
     /// Whether the names of tasks tell two rows of a file apart.
     pub several_tasks: bool,
+    /// What rows need to have, while a search hides the others.
+    pub wanted: Option<Query>,
     /// Totals of all files and of the folders around them.
     sums: HashMap<PathBuf, Sums>,
 }
@@ -215,7 +228,21 @@ impl Tree {
             let label = name(&path);
             builder.folder(folder, path, label, 0);
         }
-        self.rows = builder.rows;
+        let rows = builder.rows;
+        self.rows = match &self.wanted {
+            Some(query) => {
+                let mut rows = query.sift(rows, |row| row.depth, Row::names);
+                for row in rows.iter_mut().filter(|row| row.open.is_some()) {
+                    row.open = Some(self.is_open(&row.kind, &row.key));
+                }
+                tree_find::fold(rows, |row| row.depth, |row| row.open == Some(false))
+            }
+            None => rows,
+        };
+    }
+
+    fn is_open(&self, kind: &Kind, key: &str) -> bool {
+        Self::usual(kind) != self.toggled.contains(key)
     }
 
     fn usual(kind: &Kind) -> bool {
@@ -250,8 +277,13 @@ impl Tree {
 }
 
 impl Builder<'_> {
+    /// A search looks into closed rows, too, as far as they are known.
     fn open(&self, kind: &Kind, key: &str) -> bool {
-        Tree::usual(kind) != self.tree.toggled.contains(key)
+        let known = || match kind {
+            Kind::File(_) => matches!(self.tree.functions.get(key), Some(Functions::Known(_))),
+            _ => true,
+        };
+        self.tree.wanted.is_some() && known() || self.tree.is_open(kind, key)
     }
 
     fn folder(&mut self, folder: &Folder, path: PathBuf, label: String, depth: usize) {

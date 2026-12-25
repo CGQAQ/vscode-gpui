@@ -941,6 +941,7 @@ impl Workbench {
             .min_h_0()
             .map(|s| tree_drag::target(s, tree, None, cx))
             .children(self.tree_message(&tree.id, cx))
+            .children(self.search_field(list_commands::List::Tree(ix), cx))
             .child(self.dress(list_commands::List::Tree(ix), rows, cx))
     }
 

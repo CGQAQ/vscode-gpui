@@ -1,6 +1,7 @@
 //! The rows of changes in Source Control: groups with files, or with folders
 //! and the files in them.
 use super::super::repositories::Id;
+use crate::workbench::tree_find::{Names, Query, fold};
 use crate::workspace::tree::{NameKey, file_key, path_key};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -187,6 +188,23 @@ fn folders(root: &Path, path: &Path) -> Vec<String> {
         part => Some(part.as_os_str().to_string_lossy().into_owned()),
     });
     names.collect()
+}
+
+/// What is left of the rows while someone looks for some of them. All of them
+/// are open at first, so that closed ones stay for what is in them.
+pub fn found(
+    rows: Vec<Row>,
+    query: &Query,
+    closed: &BTreeSet<Key>,
+    names: impl Fn(&Row) -> Names,
+) -> Vec<Row> {
+    let mut rows = query.sift(rows, |row| row.depth, names);
+    for row in &mut rows {
+        if closed.contains(&row.key) {
+            row.open = Some(false);
+        }
+    }
+    fold(rows, |row| row.depth, |row| row.open == Some(false))
 }
 
 pub fn rows(

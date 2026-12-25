@@ -1,6 +1,6 @@
 //! Drop a tab or files on an editor. The middle uses that group, and an edge
 //! splits it.
-use super::file_drop::FileDrag;
+use super::file_drop::{FileDrag, Part};
 use super::tab_drag::TabDrag;
 use super::terminal_drag::TerminalDrag;
 use super::*;
@@ -106,11 +106,11 @@ impl Workbench {
                 })
                 .when(files, |s| {
                     s.on_drop(cx.listener(move |app, drag: &FileDrag, w, cx| {
-                        app.drop_files(drag.paths(), w, cx);
+                        app.drop_files(drag.paths(), drag.part, w, cx);
                     }))
                     .on_drop(cx.listener(
                         move |app, paths: &ExternalPaths, w, cx| {
-                            app.drop_files(paths.paths(), w, cx);
+                            app.drop_files(paths.paths(), None, w, cx);
                         },
                     ))
                 })
@@ -294,9 +294,17 @@ impl Workbench {
         self.drop_tab(drag, group, slot, w, cx);
     }
 
-    fn drop_files(&mut self, paths: &[PathBuf], w: &mut Window, cx: &mut Context<Self>) {
+    fn drop_files(
+        &mut self,
+        paths: &[PathBuf],
+        part: Option<Part>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let files = paths.to_vec();
-        if self.in_main(true, w, cx, move |app, w, cx| app.drop_files(&files, w, cx)) {
+        if self.in_main(true, w, cx, move |app, w, cx| {
+            app.drop_files(&files, part, w, cx)
+        }) {
             return;
         }
         let Some(Target { mut group, side }) = self.drop_target.take() else {
@@ -327,7 +335,8 @@ impl Workbench {
                     preview: Some(false),
                     ..Default::default()
                 };
-                app.open_file_as(&path, None, true, placement, w, cx);
+                app.open_file_as(&path, part.map(|part| part.0), true, placement, w, cx);
+                app.select_part(&path, part, cx);
             }
         });
     }

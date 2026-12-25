@@ -1,10 +1,14 @@
 //! The graph of commits below the changes.
-use super::*;
+use super::{
+    find_row::{mark_color, marked},
+    *,
+};
+use crate::workbench::list_commands::List;
 use crate::workbench::source_control::graph::{
     self, Changed, Drag, Place, RefKind, Row,
     lanes::{self, Color, HEIGHT, Kind, Lane, Node, Step, WIDTH},
 };
-use gpui::{Bounds, PathBuilder, Pixels, Point, canvas, fill, point, rgba, size};
+use gpui::{Bounds, PathBuilder, Pixels, Point, StyledText, canvas, fill, point, rgba, size};
 use std::f32::consts::FRAC_1_SQRT_2;
 
 const HEADER: f32 = 25.;
@@ -297,6 +301,11 @@ impl Workbench {
         };
         if let Some(error) = &state.error {
             return body.child(note(error.clone()));
+        }
+        let field = self.search_field(List::Graph, cx);
+        let body = body.children(field);
+        if state.rows.is_empty() && state.wanted.is_some() {
+            return body;
         }
         if state.rows.is_empty() {
             return body.child(note(if state.loading() {
@@ -676,6 +685,17 @@ impl Workbench {
                 .child(icon(glyph, 12., front >> 8))
                 .children(title.map(|title| div().max_w(px(100.)).truncate().child(title)))
         });
+        let mut author = StyledText::new(commit.author.clone());
+        let mut subject = StyledText::new(commit.subject.clone());
+        if let Some(query) = self.query(List::Graph) {
+            let color = mark_color(cx);
+            // Who wrote it only counts without a match in the text.
+            if let Some(hits) = query.hits(&commit.subject) {
+                subject = marked(&commit.subject, &hits, color);
+            } else if let Some(hits) = query.hits(&commit.author) {
+                author = marked(&commit.author, &hits, color);
+            }
+        }
         line.says(commit_words(node))
             .pl(px(START + node.width()))
             .child(Drawing::commit(node, found.open == Some(true), behind, cx).element())
@@ -699,7 +719,7 @@ impl Workbench {
                     .when(node.kind == Kind::Head, |s| {
                         s.font_weight(gpui::FontWeight::SEMIBOLD)
                     })
-                    .child(commit.subject.clone()),
+                    .child(subject),
             )
             .child(
                 div()
@@ -708,7 +728,7 @@ impl Workbench {
                     .truncate()
                     .text_size(px(11.))
                     .text_color(rgb(colors.dim))
-                    .child(commit.author.clone()),
+                    .child(author),
             )
             .children(badges)
     }
@@ -785,7 +805,12 @@ impl Workbench {
         line.says(row.names.clone())
             .child(self.chevron(row.open, cx))
             .children(self.file_icons.folder(path, false, open, cx))
-            .child(div().min_w_0().truncate().child(row.names.clone()))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.found_text(List::Graph, &row.names, cx)),
+            )
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
     }
@@ -805,12 +830,18 @@ impl Workbench {
             format!("{} → {}", inside(&file.before), inside(path))
         };
         let color = theme::git(cx, &file.status, colors.sidebar).unwrap_or(colors.modified);
-        let spoken = roles::words([&*name(path), &folder, state_word(&file.status)]);
+        let title = name(path);
+        let spoken = roles::words([&*title, &folder, state_word(&file.status)]);
         line.says(spoken)
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
             .child(self.file_icons.file(path, document::language(path), cx))
-            .child(div().min_w_0().truncate().child(name(path)))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.found_text(List::Graph, &title, cx)),
+            )
             .child(
                 div()
                     .flex_1()

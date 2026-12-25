@@ -134,7 +134,7 @@ The buttons above the tests run only those that the filter finds. **Test: Run Al
 
 Run tests with coverage to open **Test Coverage** below the tests. It lists the folders and files of the report. Each row shows how much of the code ran, in percent, and a bar each for statements, functions and branches. Rest the mouse on a row to read the numbers.
 
-Open a file with its arrow to see its functions. The ones that never ran are faint. Click a file or a function to go to it. The arrow keys, **Home**, **End** and **Enter** work here too.
+Open a file with its arrow to see its functions. The ones that never ran are faint. Click a file or a function to go to it. The arrow keys, **Home**, **End** and **Enter** work here too, and **F3** [finds a name](lists.md#find-a-name-in-a-tree).
 
 The buttons above the list show the files of one test, sort by location, by coverage or by name, and close all rows. The order is kept with the window. To close the coverage, use the last button, or **Close Test Coverage** in Test Results. **View Test Coverage** at the same place brings it back until you run tests again.
 

@@ -133,6 +133,8 @@ impl Workbench {
                         cx.listener(|app, _, w, cx| app.refactor_command(refactor::DISCARD, w, cx)),
                     ),
                 );
+        let field = self.search_field(List::Refactor, cx);
+        let list = col().flex_1().min_h_0().children(field).child(list);
         let body = panel.child(list).child(buttons);
         #[cfg(feature = "smoke")]
         let body = body.on_children_prepainted(cx.processor(|app, bounds, _, _| {
@@ -291,7 +293,12 @@ impl Workbench {
         let line = line
             .says(roles::words([title, &description]))
             .children(glyph.or(plain))
-            .child(div().min_w_0().truncate().child(title.to_owned()))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.found_text(List::Refactor, title, cx)),
+            )
             .child(
                 div()
                     .min_w_0()
@@ -336,6 +343,11 @@ impl Workbench {
                 (file.name(), folder)
             }
         };
+        // A search looks at the name of the file alone.
+        let marked = match target {
+            Some(_) => StyledText::new(title.clone()),
+            None => self.found_text(List::Refactor, &title, cx),
+        };
         let path = file.place.path.clone().unwrap_or_default();
         let place = folder.as_deref().unwrap_or_default();
         let line = self.mark_file(line, &path, (In::Preview, false), cx);
@@ -347,7 +359,7 @@ impl Workbench {
                     .min_w_0()
                     .truncate()
                     .when(struck, |s| s.line_through())
-                    .child(title),
+                    .child(marked),
             )
             .children(folder.filter(|text| !text.is_empty()).map(|text| {
                 div()

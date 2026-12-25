@@ -8,7 +8,7 @@ use gpui::{AnyWindowHandle, AsyncApp, MouseMoveEvent, PlatformInput, point};
 use host::debug::Status;
 
 fn rows(app: &Workbench, pane: Pane) -> Vec<String> {
-    let rows = app.debug.value_rows(pane).into_iter();
+    let rows = app.debug.shown_values(pane).into_iter();
     rows.map(|row| format!("{}={}", row.trail.join("."), row.item.value))
         .collect()
 }
@@ -109,6 +109,25 @@ pub(super) async fn exercise(
         app.apply_settings(cx);
     });
     draw(cx, "debug-value-types");
+
+    // The search looks at names and values, and hides the other rows.
+    for name in ["f3", "a", "d", "d"] {
+        press(cx, name);
+    }
+    assert_eq!(at(cx, Pane::Variables), "Locals.program.next");
+    draw(cx, "debug-values-search");
+    command(cx, tree_find::MODE);
+    assert_eq!(
+        view.read_with(cx, |app, _| rows(app, Pane::Variables)),
+        ["Locals=", "Locals.program={…}", "Locals.program.next=add 2"]
+    );
+    draw(cx, "debug-values-filter");
+    press(cx, "escape");
+    assert_eq!(
+        view.read_with(cx, |app, _| rows(app, Pane::Variables))
+            .len(),
+        5
+    );
 
     // Copies and Watch take the name of a value in the program.
     command(cx, "debug.copyEvaluatePath");
@@ -214,6 +233,11 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         assert_eq!(app.debug.stack.chosen, Some(StackRow::Frame(7)));
     });
+    for name in ["f3", "d", "e", "m", "o"] {
+        press(cx, name);
+    }
+    draw(cx, "debug-stack-search");
+    press(cx, "escape");
     command(cx, "debug.copyStackTrace");
     let text = view.read_with(cx, |app, cx| app.clipboard_text(cx).unwrap());
     assert!(

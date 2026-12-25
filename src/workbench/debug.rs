@@ -7,6 +7,7 @@ pub(crate) mod disassembly;
 pub(crate) mod edit;
 pub(crate) mod exception_box;
 mod exceptions;
+mod find;
 mod follow;
 mod frames;
 mod functions;

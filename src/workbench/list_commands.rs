@@ -1,9 +1,11 @@
 //! Commands for the list that has the keyboard, and what clicks do in lists.
 use super::*;
 use comment_threads::list::{Pick, Row as Entry};
+use debug::values::Pane;
 use explorer::sections::Section;
 use gpui::{App, ClickEvent, KeyDownEvent, Keystroke, Modifiers, OperatingSystem, px};
 use std::ops::Range;
+use view_locations::Inner;
 
 const OPEN: &str = "workbench.list.openMode";
 const EXPAND: &str = "workbench.tree.expandMode";
@@ -117,6 +119,33 @@ pub(super) enum List {
     Changes,
     /// The files beside their changes, in the tab with this number.
     Listed(u64),
+    /// The commits in Source Control.
+    Graph,
+    Coverage,
+    /// The places beside the preview of references.
+    References,
+    /// Variables or Watch.
+    Values(Pane),
+    /// The call stack.
+    Stack,
+    /// The breakpoints.
+    Points,
+    /// The loaded scripts.
+    Scripts,
+}
+
+impl List {
+    /// Whether its rows can show their text for the keyboard.
+    pub fn has_tips(self) -> bool {
+        !self.in_debugger() && !matches!(self, List::Graph | List::Coverage | List::References)
+    }
+
+    fn in_debugger(self) -> bool {
+        matches!(
+            self,
+            List::Values(_) | List::Stack | List::Points | List::Scripts
+        )
+    }
 }
 
 /// A row, whatever it shows.
@@ -125,6 +154,12 @@ pub(super) struct Line {
     pub depth: usize,
     /// `None` without anything inside.
     open: Option<bool>,
+}
+
+impl Line {
+    pub fn is_closed(&self) -> bool {
+        self.open == Some(false)
+    }
 }
 
 fn problem_depth(row: &problems::Row) -> usize {
@@ -218,7 +253,7 @@ impl Workbench {
         }
     }
 
-    fn focused_list(&self, w: &Window) -> Option<List> {
+    pub(super) fn focused_list(&self, w: &Window) -> Option<List> {
         let calls = self.hierarchy.as_ref();
         if self.explorer.focus.is_focused(w) && self.side_visible(Sidebar::Explorer) {
             Some(List::Files)
@@ -250,8 +285,15 @@ impl Workbench {
             Some(List::Changes)
         } else if let Some(page) = self.focused_contents(w) {
             Some(List::Listed(page.id))
+        } else if self.graph.focus.is_focused(w) && self.inner_open(Inner::Graph) {
+            Some(List::Graph)
+        } else if (self.coverage.focus.as_ref()).is_some_and(|focus| focus.is_focused(w)) {
+            Some(List::Coverage)
+        } else if (self.peek.as_ref()).is_some_and(|peek| peek.focus.is_focused(w)) {
+            Some(List::References)
         } else {
-            self.focused_tree(w).map(List::Tree)
+            let tree = self.focused_tree(w).map(List::Tree);
+            tree.or_else(|| self.debug.focused_list(w))
         }
     }
 
@@ -301,6 +343,12 @@ impl Workbench {
             List::Listed(page) => self.multi_diff(page)?.contents.focus.clone(),
             List::Extensions(shelf) => self.gallery.shelves.focus(shelf).body.clone(),
             List::Tests => self.test_tree.focus.clone(),
+            List::Graph => self.graph.focus.clone(),
+            List::Coverage => self.coverage.focus.clone()?,
+            List::References => self.peek.as_ref()?.focus.clone(),
+            List::Values(_) | List::Stack | List::Points | List::Scripts => {
+                self.debug.focus_in(list)?
+            }
         })
     }
 
@@ -321,6 +369,11 @@ impl Workbench {
             List::Listed(page) => (self.multi_diff(page))
                 .and_then(|page| self.contents_rows(page).get(row).map(|row| row.depth)),
             List::Tests => self.testing.items.get(row).map(|item| item.depth),
+            List::Graph => self.graph.rows.get(row).map(|row| row.depth),
+            List::Coverage => self.coverage.tree.rows.get(row).map(|row| row.depth),
+            List::References | List::Values(_) | List::Stack | List::Points | List::Scripts => {
+                self.lines(list).0.get(row).map(|line| line.depth)
+            }
             List::Editors | List::Timeline | List::Calls | List::Extensions(_) => None,
         };
         depth.unwrap_or(0)
@@ -436,6 +489,24 @@ impl Workbench {
                 let lines = lines.into_iter().map(|(depth, open)| line(depth, open));
                 (lines.collect(), at)
             }
+            List::Graph => {
+                let lines = self.graph.rows.iter();
+                let lines = lines.map(|row| line(row.depth, row.open));
+                (lines.collect(), self.graph.position())
+            }
+            List::Coverage => {
+                let tree = &self.coverage.tree;
+                let lines = tree.rows.iter().map(|row| line(row.depth, row.open));
+                (lines.collect(), tree.position())
+            }
+            List::References | List::Values(_) | List::Stack | List::Points | List::Scripts => {
+                let (lines, at) = match (list, &self.peek) {
+                    (List::References, Some(peek)) => peek.lines(),
+                    _ => self.debug.lines_of(list),
+                };
+                let lines = lines.into_iter().map(|(depth, open)| line(depth, open));
+                (lines.collect(), at)
+            }
         }
     }
 
@@ -456,6 +527,11 @@ impl Workbench {
             List::Changes => &self.changes.scroll,
             List::Listed(page) => &self.multi_diff(page)?.contents.scroll,
             List::Tests => &self.test_tree.scroll,
+            List::Graph => &self.graph.scroll,
+            List::Coverage => &self.coverage.scroll,
+            List::References => &self.peek.as_ref()?.scroll,
+            // These draw all of their rows and find the chosen one themselves.
+            List::Values(_) | List::Stack | List::Points | List::Scripts => return None,
         })
     }
 
@@ -493,6 +569,24 @@ impl Workbench {
             List::Tests => self.select_test(row),
             List::Changes => self.changes.select(row),
             List::Listed(page) => self.go_in_contents(page, row),
+            List::Graph => self.graph.select(row, ScrollStrategy::Nearest),
+            List::Coverage => self.go_in_coverage(row),
+            List::References => {
+                if let Some(peek) = &mut self.peek {
+                    peek.go_to(row);
+                }
+            }
+            List::Values(_) | List::Stack | List::Points | List::Scripts => {
+                self.debug.go_in(list, row);
+            }
+        }
+        self.show_line(list, row);
+    }
+
+    /// Scroll to a row.
+    pub(super) fn show_line(&mut self, list: List, row: usize) {
+        if list.in_debugger() {
+            self.debug.go_in(list, row);
         }
         if let Some(scroll) = self.scroll_of(list) {
             scroll.scroll_to_item(row, ScrollStrategy::Nearest);
@@ -536,6 +630,16 @@ impl Workbench {
                 }
                 List::Changes => self.turn_changes(row, cx),
                 List::Listed(page) => self.turn_contents(page, row, cx),
+                List::Graph => self.turn_graph(row, cx),
+                List::Coverage => self.toggle_coverage_row(row, cx),
+                List::References => {
+                    if let Some(peek) = &mut self.peek {
+                        peek.close(row);
+                    }
+                }
+                List::Values(_) | List::Stack | List::Points | List::Scripts => {
+                    self.debug.close_in(list, row);
+                }
                 _ => {}
             }
         }
@@ -605,6 +709,25 @@ impl Workbench {
             List::Listed(_) => self.contents_key(&event, w, cx),
             List::Timeline => {
                 self.timeline_key(&event, w, cx);
+                true
+            }
+            List::Graph => self.graph_key(&event, w, cx),
+            List::Coverage => self.coverage_key(&event, w, cx),
+            List::References => self.peek_list_key(&event.keystroke, w, cx),
+            List::Values(pane) => {
+                self.value_list_key(pane, &event, w, cx);
+                true
+            }
+            List::Stack => {
+                self.stack_key(&event, w, cx);
+                true
+            }
+            List::Points => {
+                self.point_list_key(&event, w, cx);
+                true
+            }
+            List::Scripts => {
+                self.script_key(&event, w, cx);
                 true
             }
         }
@@ -706,7 +829,7 @@ impl Workbench {
         }
         // These also stop at rows that a search does not match.
         if let Some(key) = find(&SHORTCUTS).and_then(|keys| keys.strip_prefix("alt-")) {
-            if !matches!(list, List::Files | List::Outline) {
+            if !matches!(list, List::Files | List::Outline) && !self.is_searching(list) {
                 return self.press_in_list(list, key, w, cx);
             }
             let (lines, at) = self.lines(list);
@@ -809,9 +932,11 @@ impl Workbench {
     }
 
     /// What the conditions of shortcuts can ask about the list.
-    pub(super) fn list_context(&self, w: &Window) -> Vec<(&'static str, bool)> {
+    pub(super) fn list_context(&self, w: &Window, cx: &App) -> Vec<(&'static str, bool)> {
         let pins = self.focused_pins(w);
-        let Some(list) = pins.or_else(|| self.focused_list(w)) else {
+        // The field above a tree is a part of it.
+        let list = pins.or_else(|| self.focused_list(w));
+        let Some(list) = list.or_else(|| self.focused_tree_field(w, cx)) else {
             return vec![];
         };
         let (lines, at) = self.lines(list);
@@ -827,11 +952,6 @@ impl Workbench {
             }
             _ => (false, false),
         };
-        let (finds, finding) = match list {
-            List::Files => (true, self.explorer.find.open),
-            List::Outline => (true, self.outline.find.open),
-            _ => (false, false),
-        };
         let child = at.is_some_and(|at| branch(&lines, at).len() > 1);
         let (top, bottom) = self.scroll_of(list).map_or((true, true), ends);
         vec![
@@ -842,8 +962,10 @@ impl Workbench {
             ("listSupportsMultiselect", many),
             ("listMultiSelection", several),
             ("listHasSelectionOrFocus", at.is_some()),
-            ("listSupportsFind", finds),
-            ("treeFindOpen", finding),
+            ("listSupportsFind", tree_find::supports(list)),
+            ("listSupportsTypeNavigation", true),
+            ("listSupportsKeyboardNavigation", true),
+            ("treeFindOpen", self.is_searching(list)),
             ("treeElementCanCollapse", open == Some(true)),
             ("treeElementCanExpand", open == Some(false)),
             ("treeElementHasChild", child),

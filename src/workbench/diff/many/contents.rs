@@ -4,8 +4,8 @@ use super::*;
 use crate::workbench::{
     list_commands::List as Lists,
     source_control::changes::rows::{self, Item, Key, Look, Row, Sort},
-    tree_find, tree_keys,
-    type_ahead::TypeAhead,
+    tree_find::{self, Names, Query},
+    tree_keys,
 };
 use anyhow::Result;
 use gpui::{ClickEvent, Global, KeyDownEvent};
@@ -94,6 +94,8 @@ struct State {
     /// shown, and how many folders are open in the window.
     made: Option<(u64, Mode, usize)>,
     closed: BTreeSet<Key>,
+    /// What rows need to have, while a search hides the others.
+    wanted: Option<Query>,
     cursor: Option<Place>,
     /// The file that the user looks at, in this order of the files.
     current: Option<(u64, Mode, Option<u64>)>,
@@ -106,7 +108,6 @@ pub(in crate::workbench) struct Contents {
     /// Whether the tab shows it.
     pub shown: Cell<bool>,
     state: RefCell<State>,
-    typed: TypeAhead,
 }
 
 /// How a row of a file looks.
@@ -203,7 +204,6 @@ impl Contents {
             scroll: UniformListScrollHandle::new(),
             shown: Cell::new(false),
             state: RefCell::default(),
-            typed: TypeAhead::default(),
         }
     }
 }
@@ -307,10 +307,24 @@ impl Workbench {
             let common = common(&paths);
             let root = self.workspace.project.folder(&common);
             let root = root.map_or(&*common, |root| &*root.path);
-            state.rows = Rc::new(rows_of(&paths, root, list.mode, &state.closed));
+            state.rows = Rc::new(match &state.wanted {
+                Some(query) => {
+                    let rows = rows_of(&paths, root, list.mode, &BTreeSet::new());
+                    let names = |row: &Row| self.contents_names(page, row);
+                    rows::found(rows, query, &state.closed, names)
+                }
+                None => rows_of(&paths, root, list.mode, &state.closed),
+            });
             state.made = Some(made);
         }
         state.rows.clone()
+    }
+
+    pub(in crate::workbench) fn sift_contents(&self, page: u64, wanted: Option<Query>) {
+        if let Some(page) = self.multi_diff(page) {
+            let mut state = page.contents.state.borrow_mut();
+            (state.wanted, state.made) = (wanted, None);
+        }
     }
 
     /// The rows with their depth and whether they are open, and the cursor.
@@ -493,7 +507,7 @@ impl Workbench {
         let place = at.and_then(|at| page.place_of(&rows[at]));
         match (event.keystroke.key.as_str(), place) {
             (key @ ("up" | "down" | "home" | "end" | "pageup" | "pagedown"), _) => {
-                if let Some(row) = tree_find::step(vec![], rows.len(), at, key) {
+                if let Some(row) = tree_find::step(self.stops(list), rows.len(), at, key) {
                     self.go_to_line(list, row);
                 }
             }
@@ -513,29 +527,20 @@ impl Workbench {
                     self.turn_contents(id, at.unwrap_or_default(), cx);
                 }
             }
-            ("space", place) if !page.contents.typed.started() => match place {
+            ("space", place) if !self.seeks_in(list) => match place {
                 Some(Place::File(file)) => self.open_contents(id, file, false, w, cx),
                 Some(_) => self.turn_contents(id, at.unwrap_or_default(), cx),
                 None => {}
             },
-            _ => {
-                let freely = self.types_freely();
-                let names: Vec<_> = rows
-                    .iter()
-                    .map(|row| self.contents_name(page, row))
-                    .collect();
-                let Some(page) = self.multi_diff_mut(id) else {
-                    return false;
-                };
-                match page.contents.typed.go(event, &names, at, freely) {
-                    None => return false,
-                    Some(None) => {}
-                    Some(Some(row)) => self.go_to_line(list, row),
-                }
-            }
+            _ => return self.type_to(list, event, cx),
         }
         cx.notify();
         true
+    }
+
+    /// The texts of a row that a search looks at.
+    pub(in crate::workbench) fn contents_names(&self, page: &Page, row: &Row) -> Names {
+        vec![self.contents_name(page, row)]
     }
 
     fn contents_name(&self, page: &Page, row: &Row) -> String {

@@ -4,8 +4,8 @@ use crate::workbench::debug::{
     memory as bytes,
     values::{Pane, Trail, ValueRow},
 };
-use crate::workbench::list_commands::ROW;
-use gpui::ClickEvent;
+use crate::workbench::list_commands::{List, ROW};
+use gpui::{ClickEvent, StyledText};
 
 static EYE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea70}').unwrap());
 static BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eae8}').unwrap());
@@ -62,16 +62,13 @@ fn is_number(text: &str) -> bool {
 }
 
 impl Workbench {
-    pub(in crate::workbench::view) fn value_list(
-        &self,
-        pane: Pane,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    pub(in crate::workbench::view) fn value_list(&self, pane: Pane, cx: &mut Context<Self>) -> Div {
+        let list = List::Values(pane);
         let (id, context) = match pane {
             Pane::Variables => ("variable-list", "Variables"),
             Pane::Watch => ("watch-list", "Watch"),
         };
-        let rows = self.debug.value_rows(pane);
+        let rows = self.debug.shown_values(pane);
         let count = rows.len();
         let depths = rows.iter().map(|row| row.trail.len() - 1).collect();
         let chosen = self.debug.tree(pane).list.chosen.as_ref();
@@ -82,7 +79,7 @@ impl Workbench {
         let rows: Vec<_> = rows
             .map(|(index, row)| self.value_row(pane, index, &row, cx))
             .collect();
-        col()
+        let rows = col()
             .id(id)
             .rows(context, count)
             .group(tree_lines::GROUP)
@@ -97,7 +94,8 @@ impl Workbench {
                 s.track_focus(focus)
             })
             .children(rows)
-            .children(lines.into_iter().flatten())
+            .children(lines.into_iter().flatten());
+        self.with_field(list, rows, cx)
     }
 
     pub(in crate::workbench::view) fn shows_types(&self) -> bool {
@@ -108,6 +106,7 @@ impl Workbench {
     pub(in crate::workbench::view) fn value_text(
         &self,
         item: &host::debug::Variable,
+        list: Option<List>,
         surface: u32,
         cx: &gpui::App,
     ) -> [Stateful<Div>; 3] {
@@ -115,6 +114,21 @@ impl Workbench {
         let kind = item.kind.as_ref().filter(|_| shows_type);
         let part = |id: &'static str| div().id(id).min_w_0().truncate();
         let color = |name| rgb(theme::named(cx, name, surface));
+        // A search looks at the name and the value together.
+        let said = item.label();
+        let marks = |start, text: &str| {
+            list.map(|list| self.part_runs(list, &said, start, text, cx))
+                .unwrap_or_default()
+        };
+        let name = match kind {
+            _ if item.name.is_empty() || item.value.is_empty() => item.name.clone(),
+            Some(_) => format!("{}:", item.name),
+            None => format!("{} =", item.name),
+        };
+        let after = match item.name.chars().count() {
+            0 => 0,
+            count => count + 2,
+        };
         let look = match item.failed {
             true => "debugTokenExpression.error",
             false => color_of(item.kind.as_deref(), &item.value),
@@ -124,17 +138,13 @@ impl Workbench {
                 .flex_shrink_0()
                 .max_w(gpui::relative(0.6))
                 .text_color(color("debugTokenExpression.name"))
-                .child(match kind {
-                    _ if item.name.is_empty() || item.value.is_empty() => item.name.clone(),
-                    Some(_) => format!("{}:", item.name),
-                    None => format!("{} =", item.name),
-                }),
+                .child(StyledText::new(name).with_highlights(marks(0, &item.name))),
             part("type")
                 .text_color(color("debugTokenExpression.type"))
                 .when_some(kind, |s, kind| s.child(format!("{kind} ="))),
-            part("value")
-                .text_color(color(look))
-                .child(item.value.clone()),
+            part("value").text_color(color(look)).child(
+                StyledText::new(item.value.clone()).with_highlights(marks(after, &item.value)),
+            ),
         ]
     }
 
@@ -167,7 +177,8 @@ impl Workbench {
             Pane::Watch => Inner::Watch,
         });
         let is_chosen = list.chosen.as_ref() == Some(trail);
-        let [name, kind, value] = self.value_text(item, colors.sidebar, cx);
+        let [name, kind, value] =
+            self.value_text(item, Some(List::Values(pane)), colors.sidebar, cx);
         let value = value.font_family(fonts::mono(cx)).text_size(px(12.));
         let has_kind = item.kind.is_some() && self.shows_types();
         let click = trail.clone();

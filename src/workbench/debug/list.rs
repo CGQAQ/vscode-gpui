@@ -56,6 +56,8 @@ pub(in crate::workbench) struct List<T> {
     pub reveal: Rc<Cell<bool>>,
     /// Where the chosen row was drawn.
     pub place: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// What rows need to have, while a search hides the others.
+    pub wanted: Option<tree_find::Query>,
 }
 
 impl<T> Default for List<T> {
@@ -65,6 +67,7 @@ impl<T> Default for List<T> {
             chosen: None,
             reveal: Rc::default(),
             place: Rc::default(),
+            wanted: None,
         }
     }
 }
@@ -109,6 +112,15 @@ impl Debugger {
     }
 
     pub(in crate::workbench) fn rows(&self) -> Vec<Row> {
+        self.rows_with(self.file_rows())
+    }
+
+    /// The same with the breakpoints of closed files.
+    pub(super) fn all_rows(&self) -> Vec<Row> {
+        self.rows_with(self.all_file_rows())
+    }
+
+    fn rows_with(&self, files: Vec<Row>) -> Vec<Row> {
         let exceptions = self.exceptions.iter();
         let functions = self.functions.iter();
         let data = self.data.iter();
@@ -119,7 +131,7 @@ impl Debugger {
             .chain(functions.map(|point| Row::Function(point.id.clone())))
             .chain(data.map(|point| Row::Data(point.id.clone())))
             .chain(generated.map(|point| Row::Generated(point.id.clone())))
-            .chain(self.file_rows())
+            .chain(files)
             .chain(instructions.map(|point| Row::Instruction(point.id.clone())))
             .collect()
     }
@@ -158,10 +170,17 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.points_focused(window) || event.keystroke.modifiers != Default::default() {
+        if !self.points_focused(window) {
             return;
         }
-        let rows = self.debug.rows();
+        let list = list_commands::List::Points;
+        if event.keystroke.modifiers != Default::default() {
+            if self.type_to(list, event, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        let rows = self.debug.shown_points();
         let chosen = self.debug.list.chosen.as_ref();
         let at = rows.iter().position(|row| Some(row) == chosen);
         let key = event.keystroke.key.as_str();
@@ -179,11 +198,12 @@ impl Workbench {
             self.debug.list.chosen = path.map(Row::File);
             self.debug.list.reveal.set(true);
             cx.notify();
-        } else if let Some(next) = step(rows.len(), at, key) {
-            self.debug.list.chosen = Some(rows[next].clone());
-            self.debug.list.reveal.set(true);
-            cx.notify();
-        } else {
+        } else if tree_find::moves(key) {
+            if let Some(next) = tree_find::step(self.stops(list), rows.len(), at, key) {
+                self.debug.go_in(list, next);
+                cx.notify();
+            }
+        } else if !self.type_to(list, event, cx) {
             return;
         }
         cx.stop_propagation();

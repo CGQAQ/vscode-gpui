@@ -300,8 +300,13 @@ impl Workbench {
         let tip = group.map_or_else(|| self.change_tip(change), |g| g.detail());
         let tip = self.tip_with_marks(tip, path);
         let title = group.map_or_else(|| name(path), |g| g.label(self.git_root()));
-        line.says(roles::words([&*title, &dir, changes::word(change)]))
-            .group("change")
+        let line = line.says(roles::words([&*title, &dir, changes::word(change)]));
+        let folder = match group {
+            None if !self.changes.is_tree() => &*dir,
+            _ => "",
+        };
+        let [title, folder] = self.found_path(List::Changes, &title, folder, cx);
+        line.group("change")
             .child(self.file_icons.file(path, document::language(path), cx))
             .child(
                 row()
@@ -319,7 +324,7 @@ impl Workbench {
                             .truncate()
                             .text_size(px(11.))
                             .text_color(rgb(colors.dim))
-                            .when(group.is_none() && !self.changes.is_tree(), |s| s.child(dir)),
+                            .child(folder),
                     ),
             )
             .when(opens && (compares || change.status != "D"), |s| {

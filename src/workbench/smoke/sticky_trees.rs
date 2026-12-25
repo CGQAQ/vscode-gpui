@@ -217,7 +217,7 @@ pub(super) async fn exercise(
     draw(cx, "pins-explorer-keys");
     let context = view
         .downgrade()
-        .update_in(cx, |app, w, _| app.list_context(w))
+        .update_in(cx, |app, w, cx| app.list_context(w, cx))
         .unwrap();
     assert!(
         context.contains(&("treestickyScrollFocused", true)),

@@ -57,6 +57,7 @@ impl Timeline {
         let until = git.max(self.provider_until);
         until.is_some_and(|until| row.timestamp() < until)
             || row.source().is_some_and(|source| !self.shows(source))
+            || (self.wanted.as_ref()).is_some_and(|query| query.hits(row.title()).is_none())
     }
 }
 

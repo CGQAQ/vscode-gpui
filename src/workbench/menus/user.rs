@@ -467,7 +467,7 @@ impl Keys {
                 .chain(wb.peek_context(window, cx))
                 .chain(wb.point_context(window))
                 .chain(wb.message_context(window, cx))
-                .chain(wb.list_context(window))
+                .chain(wb.list_context(window, cx))
                 .chain(wb.merge_context())
                 .chain(wb.multi_diff_context(window, cx))
                 .chain(wb.crumb_context(window))

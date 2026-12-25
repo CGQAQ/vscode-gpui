@@ -4,7 +4,6 @@ use crate::workbench::{
     explorer::sections::{ROW, Section},
     list_commands::List as Rows,
     outline::{self, Status},
-    tree_find::Place,
 };
 use crate::{host, workbench::notebook::SectionAction};
 
@@ -121,7 +120,7 @@ impl Workbench {
         let find = &self.outline.find;
         let filter = self.outline.memory.filter_on_type;
         let fuzzy = self.finds_fuzzy(find.fuzzy);
-        (find.open).then(|| self.find_row(Place::Outline, &find.input, filter, fuzzy, cx))
+        (find.open).then(|| self.find_row(Rows::Outline, &find.input, filter, fuzzy, cx))
     }
 
     pub(super) fn outline_body(&self, cx: &mut Context<Self>) -> Div {
@@ -337,6 +336,12 @@ impl Workbench {
                 )
                 .children(badge)
                 .children(tools)
+                .map(|s| match state.file() {
+                    Some(path) if path.is_absolute() && state.book().is_none() && !is_provider => {
+                        file_drop::symbol(s, path, &symbol.name, symbol.extent(), cx)
+                    }
+                    _ => s,
+                })
                 .map(|s| self.tip(s, (Rows::Outline, index), tip, cx))
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     if app.takes_pinned(Rows::Outline, index, event, w, cx) {

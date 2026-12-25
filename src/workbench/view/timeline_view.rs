@@ -54,13 +54,12 @@ impl Workbench {
             .when(tools, |s| {
                 s.child(self.section_toolbar(Inner::Timeline, cx))
             });
-        let [list, status] = match self.sections.open(section) {
+        let parts = match self.sections.open(section) {
             true => self.timeline_rows((!self.section_fills(section)).then_some(height), cx),
-            false => [None, None],
+            false => [None, None, None],
         };
-        let section = (self.section_box(section, cx).child(header))
-            .children(list)
-            .children(status);
+        let section = self.section_box(section, cx).child(header);
+        let section = section.children(parts.into_iter().flatten());
         #[cfg(feature = "smoke")]
         let section = section.on_children_prepainted(cx.processor(|app, bounds, _, _| {
             app.timeline.bounds = bounds;
@@ -104,13 +103,16 @@ impl Workbench {
             .collect()
     }
 
-    /// The rows, and a line below them. Without a height they fill the room.
+    /// The field of a search, the rows, and a line below them. Without a height
+    /// they fill the room.
     pub(super) fn timeline_rows(
         &self,
         height: Option<f32>,
         cx: &mut Context<Self>,
-    ) -> [Option<gpui::AnyElement>; 2] {
+    ) -> [Option<gpui::AnyElement>; 3] {
         let state = &self.timeline;
+        let field = self.search_field(List::Timeline, cx);
+        let field = field.map(IntoElement::into_any_element);
         let colors = theme::palette(cx);
         let count = state.rows.len();
         let list = (count > 0).then(|| {
@@ -136,8 +138,9 @@ impl Workbench {
             .track_scroll(&state.scroll)
             .into_any_element()
         });
-        if !state.loading() && !state.more() && count > 0 {
-            return [list, None];
+        let searched = field.is_some() || count > 0;
+        if !state.loading() && !state.more() && searched {
+            return [field, list, None];
         }
         let status = row()
             .id("timeline-more")
@@ -154,7 +157,7 @@ impl Workbench {
                 .cursor_pointer()
                 .hover(|s| s.hovered(colors))
                 .on_click(cx.listener(|app, _, _, cx| app.refresh_timeline(true, cx)))
-        } else if count > 0 {
+        } else if searched {
             status.child("Loading...")
         } else {
             let text = div().flex_1().min_w_0().whitespace_normal();
@@ -163,7 +166,7 @@ impl Workbench {
                 .py(px(3.))
                 .child(text.child(self.timeline_message()))
         };
-        [list, Some(status.into_any_element())]
+        [field, list, Some(status.into_any_element())]
     }
 
     pub(super) fn timeline_width(&self) -> f32 {
@@ -268,7 +271,11 @@ impl Workbench {
             .text_color(rgb(colors.row_text(selected, colors.sidebar_text)))
             .when(!clickable, |s| s.cursor_default())
             .child(icon(glyph, 15., colors.dim))
-            .child(div().min_w_0().flex_1().truncate().child(title.clone()))
+            .child((div().min_w_0().flex_1().truncate()).child(self.found_text(
+                List::Timeline,
+                title,
+                cx,
+            )))
             .when(!detail.is_empty() && self.timeline_width() >= 285., |r| {
                 r.child(
                     div()

@@ -117,8 +117,22 @@ pub(super) async fn exercise(
     });
     draw(cx, "coverage-view");
 
-    // The functions of a file are below it, also those inside each other.
+    // The search hides the rows without a match.
     command(cx, coverage::VIEW);
+    for name in ["f3", "w", "o", "r"] {
+        key(cx, name);
+    }
+    draw(cx, "");
+    command(cx, tree_find::MODE);
+    draw(cx, "coverage-view-search");
+    view.read_with(cx, |app, _| {
+        let found = ["src 53%", "  text 38%", "    words.js 17%"];
+        assert_eq!(rows(app), found);
+    });
+    key(cx, "escape");
+    view.read_with(cx, |app, _| assert_eq!(rows(app), all));
+
+    // The functions of a file are below it, also those inside each other.
     go_to(cx, "divide.js");
     key(cx, "right");
     wait_for!(|app: &Workbench, _: &App| rows(app).contains(&"    half".to_owned()));

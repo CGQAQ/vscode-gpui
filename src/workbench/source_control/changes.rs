@@ -11,6 +11,7 @@ pub(super) use rows::{Look, Mode, Sort, parts, rows};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use together::beside_fields;
+use tree_find::{Names, Query};
 
 mod messages;
 pub(in crate::workbench) mod rows;
@@ -109,7 +110,8 @@ pub(in crate::workbench) struct Changes {
     pub selected: Option<Key>,
     pub scroll: UniformListScrollHandle,
     pub focus: FocusHandle,
-    typed: type_ahead::TypeAhead,
+    /// What rows need to have, while a search hides the others.
+    pub wanted: Option<Query>,
     /// The file in the active editor, once the list followed it.
     followed: Option<Option<(PathBuf, bool)>>,
 }
@@ -131,7 +133,7 @@ impl Changes {
             selected: None,
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle().tab_stop(true),
-            typed: Default::default(),
+            wanted: None,
             followed: None,
         }
     }
@@ -287,6 +289,14 @@ impl Workbench {
         let none = BTreeSet::new();
         let closed = self.changes.closed.get(&self.shown_repository());
         let closed = closed.unwrap_or(&none);
+        if let Some(query) = &self.changes.wanted {
+            let rows = self.change_rows_with(&none);
+            return rows::found(rows, query, closed, |row| self.change_names(row));
+        }
+        self.change_rows_with(closed)
+    }
+
+    fn change_rows_with(&self, closed: &BTreeSet<Key>) -> Vec<Row> {
         let look = self.changes.look;
         let Some(handle) = self.scm.active else {
             let changes = &self.git.changes;
@@ -356,7 +366,7 @@ impl Workbench {
         }
     }
 
-    fn build_changes(&mut self) {
+    pub(in crate::workbench) fn build_changes(&mut self) {
         self.changes.rows = if self.changes.together.on {
             self.all_rows()
         } else {
@@ -622,7 +632,8 @@ impl Workbench {
         }
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
-        let freely = self.types_freely();
+        let typing = self.seeks_in(list_commands::List::Changes);
+        let stops = self.stops(list_commands::List::Changes);
         let list = &mut self.changes;
         let current = list.position();
         match key {
@@ -633,11 +644,11 @@ impl Workbench {
                 }
             }
             "up" | "down" | "pageup" | "pagedown" | "home" | "end" => {
-                if let Some(row) = list.step(current, key) {
+                if let Some(row) = list.step(stops, current, key) {
                     list.select(row);
                 }
             }
-            "space" if !list.typed.started() => {
+            "space" if !typing => {
                 if let Some(row) = current {
                     self.turn_changes(row, cx);
                 }
@@ -663,18 +674,7 @@ impl Workbench {
                     list.select(next);
                 }
             }
-            _ => {
-                let names: Vec<_> = (0..self.changes.rows.len())
-                    .map(|row| self.change_name(row))
-                    .collect();
-                let list = &mut self.changes;
-                let Some(found) = list.typed.go(event, &names, current, freely) else {
-                    return false;
-                };
-                if let Some(row) = found {
-                    list.select(row);
-                }
-            }
+            _ => return self.type_to(list_commands::List::Changes, event, cx),
         }
         cx.notify();
         true
@@ -690,6 +690,38 @@ impl Workbench {
             Key::Repository | Key::Folder(..) => row.names.clone(),
             Key::Message(_) => String::new(),
             Key::File(_, path) => name(path),
+        }
+    }
+
+    /// The texts of a row that a search looks at. A list finds files by their
+    /// folders, too.
+    pub(in crate::workbench) fn change_names(&self, row: &Row) -> Names {
+        match &row.key {
+            Key::Repository | Key::Message(_) => vec![],
+            Key::Group(group) => {
+                let owner = row.repo.or(self.shown_repository());
+                vec![self.group_title(owner, *group)]
+            }
+            Key::Folder(..) => vec![row.names.clone()],
+            Key::File(_, path) => {
+                let name = name(path);
+                if self.changes.is_tree() {
+                    return vec![name];
+                }
+                let root = match row.repo.or(self.shown_repository()) {
+                    Some(Id::Provider(handle)) => {
+                        let entry = self.scm.entries.get(&handle);
+                        entry.and_then(|entry| entry.model.root.as_deref())
+                    }
+                    Some(Id::Git(id)) => {
+                        let known = self.repositories.get(id);
+                        known.map(|known| &*known.place.root)
+                    }
+                    None => Some(self.git_root()),
+                };
+                let whole = root.and_then(|root| path.strip_prefix(root).ok());
+                vec![name, whole.unwrap_or(path).display().to_string()]
+            }
         }
     }
 
@@ -887,10 +919,9 @@ impl Workbench {
             return;
         };
         let owner = self.shown_repository();
-        // Folders in closed folders have no row, so open them all first.
-        let closed = self.changes.closed.entry(owner).or_default();
-        closed.retain(|key| !matches!(key, Key::Folder(other, _) if *other == group));
-        let rows = self.change_rows().into_iter().map(|row| row.key);
+        // Folders in closed folders have no row, and a search hides others.
+        let rows = self.change_rows_with(&BTreeSet::new());
+        let rows = rows.into_iter().map(|row| row.key);
         let folders = rows.filter(|key| matches!(key, Key::Folder(other, _) if *other == group));
         let folders: Vec<_> = folders.collect();
         let closed = self.changes.closed.entry(owner).or_default();

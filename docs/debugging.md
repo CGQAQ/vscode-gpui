@@ -111,6 +111,8 @@ They are part of Run and Debug and have values while the program is paused. What
 | Ctrl+Alt+C | Copy a watch expression |
 | Delete, or ⌘⌫ on macOS | Remove a watch expression |
 
+Press F3 in one of these lists, in **Breakpoints** or in **Loaded Scripts** to [find a row](lists.md#find-a-name-in-a-tree), or type the start of its text.
+
 A double click also changes a value. Right-click it for **Copy as Expression**, which copies how to reach the value in the program, and for **Add to Watch**. If the debugger allows it, **Copy Value** has the whole value, even where the list shows a short form.
 
 Some values run code when they are read. They show an eye. Click it to see the value.

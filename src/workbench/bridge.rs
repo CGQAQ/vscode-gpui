@@ -840,6 +840,7 @@ impl Workbench {
                     self.trees.push((tree, Default::default()));
                     self.trees.len() - 1
                 };
+                self.sift_tree(list_commands::List::Tree(ix));
                 if show {
                     self.view_arrived(&id, preserve, window, cx);
                 }

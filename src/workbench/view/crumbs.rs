@@ -5,6 +5,8 @@ use crate::workbench::crumbs::{List, Pane, Part, Rows};
 use crate::workbench::list_commands::List as Lists;
 
 const ROW: f32 = 22.;
+/// The field of a search above the rows.
+const FIELD: f32 = 37.;
 
 /// `text` is for the part below the pointer, `bright` for the one with the
 /// keyboard.
@@ -269,7 +271,11 @@ impl Workbench {
         let wide = f32::from(room.width) - 8.;
         let width = (wide / 4.17).max(240.).min(wide);
         let most = (f32::from(room.height) * 0.7).min(300.) - 16.;
-        let height = (list.len() as f32 * ROW + 4.).min(most);
+        let field = self.search_field(Lists::Crumbs, cx);
+        // The list keeps room for some rows while a search hides them.
+        let count = list.len().max(if field.is_some() { 3 } else { 0 });
+        let more = if field.is_some() { FIELD } else { 0. };
+        let height = (count as f32 * ROW + 4. + more).min(most);
         div().absolute().left_0().top(relative(1.)).child(
             gpui::deferred(
                 gpui::anchored().snap_to_window_with_margin(px(4.)).child(
@@ -295,7 +301,10 @@ impl Workbench {
                         .text_size(px(13.))
                         .text_color(rgb(colors.sidebar_text))
                         .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
-                        .child(rows),
+                        .flex()
+                        .flex_col()
+                        .children(field)
+                        .child(div().flex_1().min_h_0().child(rows)),
                 ),
             )
             .with_priority(2),
@@ -335,6 +344,9 @@ impl Workbench {
                 }))
         };
         let text = |text: String| div().min_w_0().truncate().child(text);
+        let found = |text: &str, cx: &gpui::App| {
+            (div().min_w_0().truncate()).child(self.found_text(Lists::Crumbs, text, cx))
+        };
         Some(match &list.rows {
             Rows::Files { rows, folder, .. } => {
                 let row = rows.get(index)?;
@@ -357,7 +369,7 @@ impl Workbench {
                 line(row.depth, row.open, cx)
                     .says(title.clone())
                     .children(image)
-                    .child(text(title).flex_1())
+                    .child(found(&title, cx).flex_1())
                     .map(|s| self.mark_file(s, &row.path, (In::Explorer, held), cx))
                     .map(|s| self.tip(s, (Lists::Crumbs, index), self.path_tip(&row.path), cx))
             }
@@ -373,7 +385,7 @@ impl Workbench {
                     .when(icons && !symbol.is_provider(), |s| {
                         s.child(icon(glyph, 16., symbol.color(colors.sidebar_text, cx)))
                     })
-                    .child(text(symbol.name.clone()).when(symbol.deprecated, |s| s.line_through()))
+                    .child(found(&symbol.name, cx).when(symbol.deprecated, |s| s.line_through()))
                     .child(
                         text(symbol.detail.clone().unwrap_or_default())
                             .flex_1()

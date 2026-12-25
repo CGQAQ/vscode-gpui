@@ -114,8 +114,17 @@ impl Workbench {
                 false => list.border_l_1(),
             })
             .track_focus(&page.contents.focus)
-            .child(self.dress(Lists::Listed(id), rows, cx))
-            .vertical_scrollbar(&page.contents.scroll)
+            .flex()
+            .flex_col()
+            .children(self.search_field(Lists::Listed(id), cx))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.dress(Lists::Listed(id), rows, cx))
+                    .vertical_scrollbar(&page.contents.scroll),
+            )
     }
 
     pub(in crate::workbench) fn contents_row(
@@ -164,7 +173,9 @@ impl Workbench {
                             .on_click(fold),
                     )
                     .children(self.file_icons.folder(path, false, open, cx))
-                    .child(div().min_w_0().truncate().child(row.names.clone()));
+                    .child(
+                        (div().min_w_0().truncate()).child(self.found_text(at.0, &row.names, cx)),
+                    );
                 self.tip(line, at, path.display().to_string(), cx)
             }
             Place::File(_) => {
@@ -182,7 +193,7 @@ impl Workbench {
                             .min_w_0()
                             .truncate()
                             .when(label.gone, |name| name.line_through())
-                            .child(name),
+                            .child(self.found_text(at.0, &name, cx)),
                     )
                     .child(
                         div()

@@ -2,7 +2,7 @@
 //! search has, whether there are suggestions, and what goes into a call.
 use super::*;
 use crate::workbench::{
-    completions::State as Suggestions, finder::matches, tree_find::Place, view::hints,
+    completions::State as Suggestions, finder::matches, list_commands::List, view::hints,
 };
 
 /// What was said last.
@@ -118,26 +118,22 @@ impl Workbench {
 
     /// The matches of the field above a tree, while someone types in it.
     fn tree_count(&self, w: &Window, cx: &App) -> Option<(String, String)> {
-        let (place, field) = [
-            (Place::Files, &self.explorer.find.input),
-            (Place::Outline, &self.outline.find.input),
-        ]
-        .into_iter()
-        .find(|(_, field)| field.focus_handle(cx).is_focused(w))?;
-        let term = field.read(cx).value().trim().to_owned();
+        let list = self.focused_tree_field(w, cx)?;
+        let term = self.field_of(list)?.read(cx).value().trim().to_owned();
         if term.is_empty() {
             return None;
         }
-        let words = match place {
-            Place::Files => {
+        let words = match list {
+            List::Files => {
                 let find = &self.explorer.find;
                 let found = find.found.as_ref().filter(|_| !find.searching())?;
                 results(found.len(), found.more)
             }
-            Place::Outline => {
+            List::Outline => {
                 let rows = self.outline.rows.iter();
                 results(rows.filter(|row| !row.hits.is_empty()).count(), false)
             }
+            list => results(self.stops(list).len(), false),
         };
         Some((term, words))
     }

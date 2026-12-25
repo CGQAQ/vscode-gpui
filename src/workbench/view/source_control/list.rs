@@ -16,7 +16,7 @@ impl Workbench {
                 && self.changes.together.holds(self.shown_repository()))
     }
 
-    pub(super) fn change_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn change_list(&self, cx: &mut Context<Self>) -> Div {
         let rows = uniform_list(
             "changes",
             self.changes.rows.len(),
@@ -28,7 +28,7 @@ impl Workbench {
         )
         .size_full()
         .track_scroll(&self.changes.scroll);
-        div()
+        let rows = div()
             .id("change-list")
             .rows("Changes", self.changes.rows.len())
             .flex_1()
@@ -41,7 +41,9 @@ impl Workbench {
                     app.view_and_sort().show(event.position, w, cx);
                 }),
             )
-            .child(self.dress(List::Changes, rows, cx))
+            .child(self.dress(List::Changes, rows, cx));
+        let field = self.search_field(List::Changes, cx);
+        col().flex_1().min_h_0().children(field).child(rows)
     }
 
     /// A row of the repository that commands are about.
@@ -215,7 +217,11 @@ impl Workbench {
             .pl(px(4. + self.indent_of(row.depth)))
             .child(self.fold_mark((List::Changes, ix), self.chevron(row.open, cx), cx))
             .children(self.file_icons.folder(path, false, open, cx))
-            .child(div().min_w_0().truncate().child(row.names.clone()));
+            .child(div().min_w_0().truncate().child(self.found_text(
+                List::Changes,
+                &row.names,
+                cx,
+            )));
         self.tip(line, (List::Changes, ix), tip, cx)
     }
 
@@ -240,6 +246,8 @@ impl Workbench {
         });
         let tree = self.changes.is_tree();
         let line = line.says(roles::words([&*resource.name, &resource.folder, &tip]));
+        let folder = if tree { "" } else { &resource.folder };
+        let [title, folder] = self.found_path(List::Changes, &resource.name, folder, cx);
         self.tip(line, (List::Changes, ix), tip, cx)
             .when(resource.faded, |s| s.opacity(0.65))
             .child(self.file_icons.file(path, document::language(path), cx))
@@ -248,7 +256,7 @@ impl Workbench {
                     .min_w_0()
                     .truncate()
                     .when(resource.strike, |s| s.line_through())
-                    .child(resource.name.clone()),
+                    .child(title),
             )
             .child(
                 div()
@@ -257,7 +265,7 @@ impl Workbench {
                     .truncate()
                     .text_size(px(11.))
                     .text_color(rgb(colors.dim))
-                    .when(!tree, |s| s.child(resource.folder.clone())),
+                    .when(!tree, |s| s.child(folder)),
             )
             .map(|s| self.scm_row_actions(s, target, self.shows_actions(Some(key)), cx))
             .map(|s| match look {

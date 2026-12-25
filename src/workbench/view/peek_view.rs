@@ -1,6 +1,7 @@
 //! The view that peeks at other places, drawn over rows that the editor
 //! leaves empty below a line.
 use super::*;
+use crate::workbench::list_commands::List;
 use gpui::{
     AnyElement, AvailableSpace, HighlightStyle, PathBuilder, Pixels, StyledText, canvas, point,
     rgba, size,
@@ -398,7 +399,10 @@ impl Workbench {
             .rows("Places", count)
             .track_focus(&peek.focus)
             .size_full()
+            .flex()
+            .flex_col()
             .bg(rgb(result_background(cx)))
+            .children(self.search_field(List::References, cx))
             .child(
                 gpui::uniform_list(
                     "peek-rows",
@@ -416,7 +420,9 @@ impl Workbench {
                     }),
                 )
                 .track_scroll(&peek.scroll)
-                .size_full(),
+                .w_full()
+                .flex_1()
+                .min_h_0(),
             )
     }
 
@@ -502,7 +508,11 @@ impl Workbench {
                 line.pl(px(4.))
                     .child(icon(glyph, 16., colors.text))
                     .child(self.file_icons.file(path, self.key_language(path), cx))
-                    .child(div().min_w_0().truncate().child(self.text_name(path)))
+                    .child((div().min_w_0().truncate()).child(self.found_text(
+                        List::References,
+                        &self.text_name(path),
+                        cx,
+                    )))
                     .child(
                         div()
                             .flex_1()
@@ -531,7 +541,9 @@ impl Workbench {
                             ..Default::default()
                         };
                         let marked = (!marked.is_empty()).then_some((marked, style));
-                        StyledText::new(text).with_highlights(marked)
+                        let found = self.found_runs(List::References, &text, cx);
+                        let runs = gpui::combine_highlights(marked, found).collect::<Vec<_>>();
+                        StyledText::new(text).with_highlights(runs)
                     }
                     None => StyledText::new(self.spot_name(&place.path, place.start)),
                 };

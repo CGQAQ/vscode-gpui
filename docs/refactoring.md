@@ -19,6 +19,7 @@ Take the check off a file or a change to leave it out. A change that an extensio
 | Space | Check a row or take its check off |
 | Enter | Compare and go to the comparison |
 | Ctrl+Enter | Apply the checked changes |
+| F3 or Ctrl+Alt+F | [Find a file or a group](lists.md#find-a-name-in-a-tree) |
 | Escape | Back to the editor |
 
 **Apply** makes the checked changes. **Discard** changes nothing. Both close the comparison and bring the panel back to how it was.

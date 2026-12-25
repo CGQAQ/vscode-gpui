@@ -782,7 +782,10 @@ impl Workbench {
     }
 
     /// The modified text of a comparison, also if it is in an editor.
-    pub(super) fn modified_doc<'a>(&'a self, diff: &'a DiffEditor) -> Option<&'a Document> {
+    pub(in crate::workbench) fn modified_doc<'a>(
+        &'a self,
+        diff: &'a DiffEditor,
+    ) -> Option<&'a Document> {
         let Some(right) = &diff.right else {
             return diff.text(Side::New);
         };

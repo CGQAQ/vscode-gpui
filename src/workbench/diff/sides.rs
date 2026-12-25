@@ -867,6 +867,27 @@ impl Workbench {
         true
     }
 
+    /// The same for a selection.
+    pub(in crate::workbench) fn select_modified(
+        &mut self,
+        start: Pos,
+        end: Pos,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.reveal_modified(start, cx) || start == end {
+            return;
+        }
+        let Some(Tab::Diff(diff, _)) = self.front_tab() else {
+            return;
+        };
+        if let Some(editor) = self.modified_doc(diff).map(|doc| doc.editor.clone()) {
+            editor.update(cx, |state, cx| {
+                let [start, end] = [start, end].map(|at| at.byte(state.text()));
+                state.set_selected_range_with_direction(start..end, false, cx);
+            });
+        }
+    }
+
     /// The titles and commands of the menu for the text of a side, in groups.
     pub(in crate::workbench) fn compared_text_menu(
         &self,

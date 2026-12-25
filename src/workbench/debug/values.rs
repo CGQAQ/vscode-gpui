@@ -2,7 +2,7 @@
 //! change with every pause, so a row is known by the names that lead to it.
 use super::*;
 use gpui::KeyDownEvent;
-use list::{List, step};
+use list::List;
 use std::collections::HashSet;
 
 /// The names from the top of a list down to a value.
@@ -57,6 +57,14 @@ impl Variable {
         match self.name.as_str() {
             "" => self.value.clone(),
             name => format!("{name}: {}", self.value),
+        }
+    }
+
+    /// What a search looks at.
+    pub(in crate::workbench) fn label(&self) -> String {
+        match self.value.as_str() {
+            "" => self.name.clone(),
+            _ => self.said(),
         }
     }
 
@@ -178,7 +186,7 @@ impl Debugger {
     }
 
     /// Open or close a value. The answer is the one to ask the debugger for.
-    fn toggle(&mut self, pane: Pane, trail: &Trail) -> Option<i64> {
+    pub(super) fn toggle(&mut self, pane: Pane, trail: &Trail) -> Option<i64> {
         let row = self.value_row(pane, trail).filter(|r| r.item.expands())?;
         let (id, is_open) = (row.item.reference, row.is_open);
         let tree = self.tree_mut(pane);
@@ -267,17 +275,26 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.values_focused(pane, window) || event.keystroke.modifiers != Default::default() {
+        if !self.values_focused(pane, window) {
             return;
         }
         self.debug.last_pane = pane;
-        let rows = self.debug.value_rows(pane);
+        let list = list_commands::List::Values(pane);
+        if event.keystroke.modifiers != Default::default() {
+            if self.type_to(list, event, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        let typing = self.seeks_in(list);
+        let rows = self.debug.shown_values(pane);
         let chosen = self.debug.tree(pane).list.chosen.as_ref();
         let at = rows.iter().position(|row| Some(&row.trail) == chosen);
         let row = at.map(|at| &rows[at]);
         let key = event.keystroke.key.as_str();
         let toggles = row.is_some_and(|row| match key {
-            "enter" | "space" => true,
+            "enter" => true,
+            "space" => !typing,
             "right" => row.item.expands() && !row.is_open,
             "left" => row.is_open,
             _ => false,
@@ -290,10 +307,13 @@ impl Workbench {
                 let above = &row.trail[..row.trail.len() - 1];
                 rows.iter().position(|other| other.trail == above)
             }
-            _ => match step(rows.len(), at, key) {
-                Some(next) => Some(next),
-                None => return,
-            },
+            _ if tree_find::moves(key) => tree_find::step(self.stops(list), rows.len(), at, key),
+            _ => {
+                if self.type_to(list, event, cx) {
+                    cx.stop_propagation();
+                }
+                return;
+            }
         };
         let next = next
             .and_then(|next| rows.get(next))

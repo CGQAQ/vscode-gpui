@@ -90,8 +90,6 @@ impl Workbench {
             ("hasSymbols", self.has_symbols()),
         ]
         .into_iter()
-        // Nothing is known about other lists.
-        .chain((part == Some(Part::List)).then_some(("listFocus", true)))
     }
 
     pub(in crate::workbench) fn peek_key(

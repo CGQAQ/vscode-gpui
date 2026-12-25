@@ -18,6 +18,7 @@ const WIDE: &str = "workbench.list.horizontalScrolling";
 #[derive(Default)]
 pub(super) struct Lists {
     pub pins: tree_pins::Pins,
+    pub searches: tree_find::Searches,
     /// The row that shows its text without the mouse.
     hover: Option<(List, usize)>,
 }
@@ -183,6 +184,9 @@ impl Workbench {
     }
 
     pub(super) fn show_list_hover(&mut self, list: List, cx: &mut Context<Self>) -> bool {
+        if !list.has_tips() {
+            return false;
+        }
         let row = self.lines(list).1;
         self.lists.hover = row.map(|row| (list, row));
         if let Some(at) = self.lists.hover {

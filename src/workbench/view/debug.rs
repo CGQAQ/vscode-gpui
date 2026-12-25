@@ -12,13 +12,12 @@ use super::*;
 use crate::workbench::debug::{
     DataEdit, DataField, FramePart, FunctionEdit, FunctionField, Tone, Toolbar, data_menu,
     disassembly::OPEN as OPEN_DISASSEMBLY,
-    function_menu,
-    list::List,
-    session_menu,
+    function_menu, list, session_menu,
     stack::{COLLAPSE as COLLAPSE_STACK, StackRow},
     values::Pane,
     welcome,
 };
+use crate::workbench::list_commands::List;
 use crate::workbench::locale::NativeMenu;
 use crate::workbench::menus::{MenuSpot, between};
 use gpui::{AnyElement, ScrollHandle, canvas};
@@ -91,7 +90,7 @@ fn heading(title: impl Into<SharedString>, collapsed: bool, side: Side, cx: &gpu
 
 /// In the chosen row of a list: scrolls it into view once after a key, and
 /// notes where it is.
-fn in_view<T>(list: &List<T>, scroll: &ScrollHandle) -> impl IntoElement + use<T> {
+fn in_view<T>(list: &list::List<T>, scroll: &ScrollHandle) -> impl IntoElement + use<T> {
     let (reveal, place) = (list.reveal.clone(), list.place.clone());
     let scroll = scroll.clone();
     canvas(
@@ -295,13 +294,11 @@ impl Workbench {
                 )
             })
             .when(!thread.paused, |s| s.child(div().w(px(13.))))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(thread.name.clone()),
-            )
+            .child(div().flex_1().min_w_0().truncate().child(self.frame_title(
+                &StackRow::Thread(id),
+                &thread.name,
+                cx,
+            )))
             .child(
                 div()
                     .min_w_0()
@@ -393,7 +390,7 @@ impl Workbench {
                 ))
             })
             .text_color(rgb(colors.link))
-            .child(name)
+            .child(self.frame_title(&row, &name, cx))
             .on_click(cx.listener(move |app, _, w, cx| {
                 app.choose_stack_row(row.clone(), w, cx);
                 app.open_stack_row(&row, w, cx);
@@ -405,6 +402,7 @@ impl Workbench {
         &self,
         mut body: Stateful<Div>,
         indent: f32,
+        hides: &dyn Fn(&StackRow) -> bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
@@ -412,6 +410,9 @@ impl Workbench {
             let i = match part {
                 FramePart::One(ix) => ix,
                 FramePart::Quiet(group) => {
+                    if hides(&StackRow::Quiet(self.debug.frames[group.start].id)) {
+                        continue;
+                    }
                     let row = self.quiet_frames(group, indent, cx);
                     body = body.child(row);
                     continue;
@@ -419,6 +420,9 @@ impl Workbench {
             };
             let frame = &self.debug.frames[i];
             let id = frame.id;
+            if hides(&StackRow::Frame(id)) {
+                continue;
+            }
             let is_chosen = self.debug.stack.chosen == Some(StackRow::Frame(id));
             let is_selected = Some(id) == self.debug.selected;
             let restart = self.debug.restart_target(frame);
@@ -449,7 +453,11 @@ impl Workbench {
                 })
                 .when(is_dim, |s| s.text_color(rgb(colors.dim)))
                 .when(frame.label, |s| s.italic())
-                .child(div().truncate().child(frame.name.clone()))
+                .child(div().truncate().child(self.frame_title(
+                    &StackRow::Frame(id),
+                    &frame.name,
+                    cx,
+                )))
                 .child(spacer())
                 .child(
                     div()
@@ -510,7 +518,7 @@ impl Workbench {
                 }));
             body = body.child(bar.close(line, cx));
         }
-        body.when(self.debug.more_frames, |s| {
+        body.when(self.debug.more_frames && !hides(&StackRow::More), |s| {
             let context = self.debug.context.clone();
             let is_chosen = self.debug.stack.chosen == Some(StackRow::More);
             s.child(
@@ -1008,7 +1016,16 @@ impl Workbench {
             })
     }
 
-    pub(super) fn stack_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The name at the start of a row, with what a search found in it.
+    fn frame_title(&self, row: &StackRow, name: &str, cx: &gpui::App) -> gpui::StyledText {
+        let whole = self.debug.stack_names(row).concat();
+        let marks = self.part_runs(List::Stack, &whole, 0, name, cx);
+        gpui::StyledText::new(SharedString::from(name.to_owned())).with_highlights(marks)
+    }
+
+    pub(super) fn stack_list(&self, cx: &mut Context<Self>) -> Div {
+        let shown = (self.debug.stack.wanted.as_ref()).map(|_| self.debug.shown_stack());
+        let hides = |row: &StackRow| shown.as_ref().is_some_and(|rows| !rows.contains(row));
         let mut stack = col()
             .id("call-stack")
             .rows("Call Stack", self.debug.frames.len())
@@ -1020,16 +1037,20 @@ impl Workbench {
                 s.track_focus(focus)
             });
         if self.debug.threads.len() < 2 {
-            return self.frame_rows(stack, 18., cx);
+            let stack = self.frame_rows(stack, 18., &hides, cx);
+            return self.with_field(List::Stack, stack, cx);
         }
         for (index, thread) in self.debug.threads.iter().enumerate() {
+            if hides(&StackRow::Thread(thread.id)) {
+                continue;
+            }
             let selected = self.debug.thread_id == Some(thread.id);
             stack = stack.child(self.thread_row(index, thread, selected, cx));
             if self.debug.shows_frames(thread.id) {
-                stack = self.frame_rows(stack, 33., cx);
+                stack = self.frame_rows(stack, 33., &hides, cx);
             }
         }
-        stack
+        self.with_field(List::Stack, stack, cx)
     }
 
     fn debug_header(&self, inner: Inner, closed: bool, cx: &mut Context<Self>) -> Stateful<Div> {

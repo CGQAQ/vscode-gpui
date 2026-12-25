@@ -57,9 +57,7 @@ impl Find {
 
 impl Workbench {
     pub(in crate::workbench) fn filters_files(&self) -> bool {
-        let setting = "workbench.list.defaultFindMode";
-        let chosen = self.explorer.find.filter;
-        chosen.unwrap_or_else(|| self.settings.get(setting, "") == "filter")
+        self.hides_rest(self.explorer.find.filter)
     }
 
     pub(in crate::workbench) fn files_fuzzy(&self) -> bool {

@@ -2,7 +2,7 @@
 
 Open Explorer and select a file. Click the **Timeline** header to open the view. It lists the commits of the file, its [local history](local-history.md) and rows of extensions. Commits need a trusted workspace. While you use it, the header can show extension buttons beside Pin and Refresh. Use **More Timeline Actions** (…) for additional commands. Hover over an extension entry to reveal its inline actions or right-click for its context menu. An entry can have menu actions even when clicking the entry itself does nothing.
 
-Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual rows without opening them. Shift-click to extend a range from the last anchor. **View: Focus on Timeline** also supports Shift with the arrow keys, Home and End. Commands on a row outside the selection apply to that row alone. With two rows, **Compare Selected** in the context menu or **Timeline: Compare Selected** shows the older one on the left. Rows of extensions need a resource for this.
+Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual rows without opening them. Shift-click to extend a range from the last anchor. Press F3 to [find a row](lists.md#find-a-name-in-a-tree) by its title. **View: Focus on Timeline** also supports Shift with the arrow keys, Home and End. Commands on a row outside the selection apply to that row alone. With two rows, **Compare Selected** in the context menu or **Timeline: Compare Selected** shows the older one on the left. Rows of extensions need a resource for this.
 
 ## Choose the sources
 

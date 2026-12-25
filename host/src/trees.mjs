@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import { extendSelection, restoreSelection, selectAll, selectRow, topOf } from './tree-selection.mjs';
+import { extendSelection, restoreSelection, selectAll, selectRow, topOf, unhidden } from './tree-selection.mjs';
 import { treeMenus } from './tree-menus.mjs';
 import { treeDragOptions, treeDrags } from './tree-drag.mjs';
 import { treeItems } from './tree-items.mjs';
@@ -59,7 +59,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     return rebuild(tree);
   }
   // Keys that only change what is focused, selected or open.
-  async function press(tree, { action, handle, extend, open }) {
+  async function press(tree, { action, handle, extend, open, hidden }) {
     const { rows } = tree;
     if (action === 'focus') {
       if (!tree.items.has(handle)) return;
@@ -69,7 +69,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
       }
       await select(tree, extendSelection(tree, handle));
     } else if (action === 'selectAll') {
-      if (tree.canSelectMany) await select(tree, { selection: selectAll(tree) });
+      if (tree.canSelectMany) await select(tree, { selection: selectAll(unhidden(tree, hidden)) });
     } else if (action === 'clear') {
       await select(tree, { selection: [], anchor: undefined });
     } else if (action === 'collapseAll') {
@@ -244,7 +244,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
       return publish(tree);
     }
     const modify = tree.canSelectMany && (event.range || event.toggle);
-    await select(tree, selectRow(tree, handle, modify ? event : {}));
+    await select(tree, selectRow(unhidden(tree, event.hidden), handle, modify ? event : {}));
     if (modify) return publish(tree);
     if (row.branch && (action === 'toggle' || (!item.command && event.expand !== false))) {
       tree.expanded.set(handle, !row.expanded);

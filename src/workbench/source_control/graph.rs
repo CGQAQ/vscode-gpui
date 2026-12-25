@@ -124,7 +124,8 @@ pub(in crate::workbench) struct Graph {
     loading: Option<Task<()>>,
     pub scroll: UniformListScrollHandle,
     pub focus: FocusHandle,
-    typed: type_ahead::TypeAhead,
+    /// What rows need to have, while a search hides the others.
+    pub wanted: Option<tree_find::Query>,
 }
 
 impl Graph {
@@ -150,7 +151,7 @@ impl Graph {
             loading: None,
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle().tab_stop(true),
-            typed: Default::default(),
+            wanted: None,
         }
     }
 
@@ -270,26 +271,47 @@ impl Graph {
         self.fill();
     }
 
-    fn fill(&mut self) {
-        self.rows = rows(
+    pub(in crate::workbench) fn fill(&mut self) {
+        let none = BTreeSet::new();
+        // A search looks into closed folders, too.
+        let closed = match self.wanted {
+            Some(_) => &none,
+            None => &self.closed,
+        };
+        let mut rows = rows(
             &self.nodes,
             &self.open,
-            &self.closed,
+            closed,
             &self.look.refs.repo,
             self.files_look,
         );
         if self.more() {
-            self.rows
-                .push(Row::new(self.nodes.len() - 1, Place::More, 0));
+            rows.push(Row::new(self.nodes.len() - 1, Place::More, 0));
         }
+        if let Some(query) = &self.wanted {
+            rows = query.sift(rows, |row| row.depth, |row| self.names(row));
+            for row in &mut rows {
+                if let Place::Folder(path) = &row.place {
+                    let key = (self.id(row).clone(), path.clone());
+                    row.open = Some(!self.closed.contains(&key));
+                }
+            }
+            let closed = |row: &Row| row.open == Some(false);
+            rows = tree_find::fold(rows, |row| row.depth, closed);
+        }
+        self.rows = rows;
     }
 
-    fn name(&self, row: &Row) -> String {
+    /// The texts of a row that a search looks at.
+    pub(in crate::workbench) fn names(&self, row: &Row) -> tree_find::Names {
         match &row.place {
-            Place::Commit => self.nodes[row.node].commit.subject.clone(),
-            Place::Folder(_) => row.names.clone(),
-            Place::File(path) => name(path),
-            Place::Note(_) | Place::More => String::new(),
+            Place::Commit => {
+                let commit = &self.nodes[row.node].commit;
+                vec![commit.subject.clone(), commit.author.clone()]
+            }
+            Place::Folder(_) => vec![row.names.clone()],
+            Place::File(path) => vec![name(path)],
+            Place::Note(_) | Place::More => vec![String::new()],
         }
     }
 }
@@ -392,6 +414,7 @@ impl Workbench {
                 visible,
                 files_look: files,
                 focus: self.graph.focus.clone(),
+                wanted: self.graph.wanted.take(),
                 ..Graph::new(cx)
             };
             (self.graph.look.incoming, self.graph.look.outgoing) = (incoming, outgoing);
@@ -625,7 +648,7 @@ impl Workbench {
     }
 
     /// Open or close a commit or a folder.
-    fn turn_graph(&mut self, row: usize, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn turn_graph(&mut self, row: usize, cx: &mut Context<Self>) {
         let graph = &mut self.graph;
         let Some(found) = graph.rows.get(row) else {
             return;
@@ -711,7 +734,8 @@ impl Workbench {
             cx.notify();
             return opens;
         }
-        let freely = self.types_freely();
+        let typing = self.seeks_in(list_commands::List::Graph);
+        let stops = self.stops(list_commands::List::Graph);
         let graph = &mut self.graph;
         let current = graph.position();
         match key {
@@ -721,11 +745,11 @@ impl Workbench {
                 }
             }
             "up" | "down" | "pageup" | "pagedown" | "home" | "end" => {
-                if let Some(row) = tree_find::step(vec![], graph.rows.len(), current, key) {
+                if let Some(row) = tree_find::step(stops, graph.rows.len(), current, key) {
                     graph.select(row, ScrollStrategy::Nearest);
                 }
             }
-            "space" if !graph.typed.started() => {
+            "space" if !typing => {
                 if let Some(row) = current {
                     self.turn_graph(row, cx);
                 }
@@ -752,15 +776,7 @@ impl Workbench {
                     graph.select(next, ScrollStrategy::Nearest);
                 }
             }
-            _ => {
-                let names: Vec<_> = graph.rows.iter().map(|row| graph.name(row)).collect();
-                let Some(found) = graph.typed.go(event, &names, current, freely) else {
-                    return false;
-                };
-                if let Some(row) = found {
-                    graph.select(row, ScrollStrategy::Nearest);
-                }
-            }
+            _ => return self.type_to(list_commands::List::Graph, event, cx),
         }
         cx.notify();
         true

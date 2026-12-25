@@ -21,6 +21,7 @@ const COMMENT_FILTER: &str = "commentsFilterFocus";
 const RESULT: &str = "fileMatchOrMatchFocus && searchViewletVisible";
 const SEARCH_EDITOR: &str = "inSearchEditor";
 const SEARCH_FIELD: &str = "inSearchEditor && searchInputBoxFocus";
+const TREE: &str = "listFocus && listSupportsFind";
 const FILES: &str = "filesExplorerFocus && !inputFocus";
 const FILE: &str = "filesExplorerFocus && !explorerResourceIsFolder && !inputFocus";
 const PART_ABOVE: &str = "filesExplorerFocus && explorerViewletCompressedFocus \
@@ -201,6 +202,8 @@ const VIEWS: &[Entry] = &[
 
 /// Commands that get their key here.
 const RUNS: &[Entry] = &[
+    key(tree_find::FIND, "cmd-alt-f", TREE),
+    key(tree_find::FIND, "f3", TREE),
     key(
         "debug.clearConsole",
         "",

@@ -228,7 +228,7 @@ pub(super) async fn exercise(
     draw(cx, "lists-tree-focus");
     let context = view
         .downgrade()
-        .update_in(cx, |app, w, _| app.list_context(w))
+        .update_in(cx, |app, w, cx| app.list_context(w, cx))
         .unwrap();
     for name in [
         "listFocus",

@@ -1,6 +1,7 @@
 //! The breakpoints in Run and Debug.
 use super::*;
 use crate::workbench::debug::{glyph, list, list::Row, memory_range, tree};
+use crate::workbench::list_commands::List;
 use gpui::ClickEvent;
 use view_locations::Builtin;
 
@@ -137,7 +138,9 @@ impl Workbench {
         (first.chain(rest).chain([hidden])).flatten().collect()
     }
 
-    pub(in crate::workbench::view) fn point_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(in crate::workbench::view) fn point_list(&self, cx: &mut Context<Self>) -> Div {
+        let shown = (self.debug.list.wanted.as_ref()).map(|_| self.debug.shown_points());
+        let hides = |row: &Row| shown.as_ref().is_some_and(|rows| !rows.contains(row));
         let mut list = col()
             .id("breakpoint-list")
             .rows("Breakpoints", self.debug.rows().len())
@@ -168,6 +171,9 @@ impl Workbench {
         };
         for (i, point) in self.debug.exceptions.iter().enumerate() {
             let row = Row::Exception(point.filter.clone());
+            if hides(&row) {
+                continue;
+            }
             let mode = self.debug.mode_label(point.mode.as_deref());
             let name = spoken_point(&point.label, mode.unwrap_or_default(), point.enabled);
             let bar = buttons(&row);
@@ -176,6 +182,9 @@ impl Workbench {
         }
         for (i, point) in self.debug.functions.iter().enumerate() {
             let row = Row::Function(point.id.clone());
+            if hides(&row) {
+                continue;
+            }
             let bar = buttons(&row);
             let inner = self.function_row(i, point, self.debug.is_inactive, cx);
             let name = spoken_point(&point.function_name, "", point.enabled);
@@ -183,6 +192,9 @@ impl Workbench {
         }
         for (i, point) in self.debug.data.iter().enumerate() {
             let row = Row::Data(point.id.clone());
+            if hides(&row) {
+                continue;
+            }
             let bar = buttons(&row);
             let inner = self.data_row(i, point, self.debug.is_inactive, cx);
             let name = spoken_point(&point.label, "", point.enabled);
@@ -190,6 +202,9 @@ impl Workbench {
         }
         for point in &self.debug.generated {
             let row = Row::Generated(point.id.clone());
+            if hides(&row) {
+                continue;
+            }
             let binding = &point.binding;
             let words = binding.words();
             let mut summary = words.summary();
@@ -219,6 +234,9 @@ impl Workbench {
             list = add(list, row, name, bar.close(inner, cx), cx);
         }
         for row in self.debug.file_rows() {
+            if hides(&row) {
+                continue;
+            }
             let point = match &row {
                 Row::File(path) => {
                     let bar = buttons(&row);
@@ -276,6 +294,9 @@ impl Workbench {
         }
         for point in &self.debug.instructions {
             let row = Row::Instruction(point.id.clone());
+            if hides(&row) {
+                continue;
+            }
             let bar = buttons(&row);
             let inner = self.instruction_point(point, cx);
             let place = format!("Instruction at {}", point.address);
@@ -283,7 +304,7 @@ impl Workbench {
             let name = spoken_point(&place, more, point.enabled);
             list = add(list, row, name, bar.close(inner, cx), cx);
         }
-        list
+        self.with_field(List::Points, list, cx)
     }
 
     /// "a.rs, 2 breakpoints, disabled, src"

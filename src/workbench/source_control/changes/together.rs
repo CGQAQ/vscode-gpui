@@ -139,9 +139,15 @@ pub(super) fn beside_fields(rows: &[Row], mut row: usize, back: bool) -> Option<
 }
 
 impl Changes {
-    /// Where a key leads. It passes the fields for messages.
-    pub(super) fn step(&self, current: Option<usize>, key: &str) -> Option<usize> {
-        let next = tree_find::step(vec![], self.rows.len(), current, key)?;
+    /// Where a key leads. It passes the fields for messages, and stops at the
+    /// matches of a search only.
+    pub(super) fn step(
+        &self,
+        stops: Vec<usize>,
+        current: Option<usize>,
+        key: &str,
+    ) -> Option<usize> {
+        let next = tree_find::step(stops, self.rows.len(), current, key)?;
         let back = matches!(key, "up" | "pageup" | "end");
         beside_fields(&self.rows, next, back)
     }

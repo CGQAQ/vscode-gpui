@@ -196,9 +196,6 @@ pub(crate) fn late(os: OperatingSystem, commands: Commands) -> Vec<Key> {
     for (id, key, context) in workbench::debug::keys(os).chain(workbench::search_keys(os)) {
         list.add(key, id, Some(context));
     }
-    for key in ["f3", "secondary-alt-f"] {
-        list.add(key, "list.find", Some("Outline || Explorer"));
-    }
     let id = "editor.action.cancelSelectionAnchor";
     list.add("escape", id, Some("SelectionAnchor > Input"));
     let (stop, place) = (workbench::line_hints::STOP, workbench::line_hints::CONTEXT);

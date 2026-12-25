@@ -49,6 +49,16 @@ impl Row {
         }
     }
 
+    /// What it is called in the list.
+    pub fn title(&self) -> &str {
+        match self {
+            Self::Commit(c) => &c.subject,
+            Self::Open(open) => open.title(),
+            Self::Provider(p) => &p.label,
+            Self::Local(entry) => entry.label(),
+        }
+    }
+
     fn id(&self) -> Id {
         match self {
             Self::Commit(c) => Id::Commit(c.hash.clone()),
@@ -94,6 +104,8 @@ pub(super) struct Timeline {
     pub rows: Vec<Row>,
     /// Rows that wait for the ones between them, or are left out.
     waiting: Vec<Row>,
+    /// What rows need to have, while a search hides the others.
+    wanted: Option<tree_find::Query>,
     pub scroll: UniformListScrollHandle,
     pub selection: actions::Selection,
     pub menus: Option<Box<host::TimelineMenus>>,
@@ -132,6 +144,7 @@ impl Timeline {
             at_end: None,
             rows: Vec::new(),
             waiting: Vec::new(),
+            wanted: None,
             scroll: UniformListScrollHandle::new(),
             selection: Default::default(),
             menus: None,
@@ -194,6 +207,13 @@ impl Timeline {
             self.rows.iter().position(|row| row.id() == *id)
         };
         self.selection = self.selection.map(place);
+    }
+
+    pub fn look_for(&mut self, wanted: Option<tree_find::Query>) {
+        if self.wanted != wanted {
+            self.wanted = wanted;
+            self.change(|_| ());
+        }
     }
 
     pub fn receive(&mut self, page: host::TimelinePage) {
@@ -596,8 +616,9 @@ impl Workbench {
             return;
         }
         let open = self.section_open(Section::Timeline);
+        let list = list_commands::List::Timeline;
+        let stops = self.stops(list);
         let state = &mut self.timeline;
-        let last = state.rows.len().saturating_sub(1);
         match event.keystroke.key.as_str() {
             "left" | "right" if self.view_locations.away(Inner::Timeline) => return,
             "left" => self.sections.collapse(Section::Timeline, true),
@@ -609,18 +630,17 @@ impl Workbench {
                     self.open_timeline_item(version, index, w, cx);
                 }
             }
-            "home" | "end" | "up" | "down" if !state.rows.is_empty() => {
-                let index = match event.keystroke.key.as_str() {
-                    "home" => 0,
-                    "end" => last,
-                    "up" => state.selection.focus.unwrap_or(0).saturating_sub(1),
-                    _ => state.selection.focus.map_or(0, |x| (x + 1).min(last)),
+            key @ ("home" | "end" | "up" | "down" | "pageup" | "pagedown") => {
+                let (count, at) = (state.rows.len(), state.selection.focus);
+                let Some(index) = tree_find::step(stops, count, at, key) else {
+                    return;
                 };
                 state
                     .selection
                     .select(index, false, event.keystroke.modifiers.shift);
                 state.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
             }
+            _ if open && self.type_to(list, event, cx) => {}
             _ => return,
         }
         cx.stop_propagation();

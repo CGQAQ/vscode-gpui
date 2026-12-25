@@ -1302,6 +1302,9 @@ pub struct Tree {
     #[serde(default)]
     pub empty: bool,
     pub rows: Vec<TreeRow>,
+    /// Rows that a search hides, with their places among all of them.
+    #[serde(skip)]
+    pub hidden: Vec<(usize, TreeRow)>,
     #[serde(default)]
     pub selection: std::collections::HashSet<String>,
     /// The row that the keyboard is on.

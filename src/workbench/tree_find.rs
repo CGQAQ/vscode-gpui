@@ -1,7 +1,16 @@
-//! The search field above a tree: the files in Explorer, or the Outline. The
-//! tree keeps its rows and marks the matches, or shows nothing else.
+//! The search field above a tree. The tree keeps its rows and marks the
+//! matches, or shows nothing else. Explorer and Outline have their own search,
+//! all others share one.
 use super::*;
+use debug::values::Pane;
 use explorer::sections::Section;
+use gpui::App;
+use list_commands::List;
+
+mod query;
+mod search;
+pub(super) use query::{Names, Query, fold, kept};
+pub(super) use search::{Searches, supports};
 
 pub(super) const FIND: &str = "list.find";
 pub(super) const CLOSE: &str = "list.closeFind";
@@ -14,10 +23,9 @@ pub(super) fn handles(id: &str) -> bool {
     matches!(id, FIND | CLOSE | MODE | MATCH | TYPE)
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Place {
-    Files,
-    Outline,
+/// Whether `step` knows the key.
+pub(super) fn moves(key: &str) -> bool {
+    matches!(key, "up" | "down" | "home" | "end" | "pageup" | "pagedown")
 }
 
 /// The row that a key goes to. The keyboard passes over all rows but these
@@ -59,6 +67,12 @@ impl Workbench {
         chosen.unwrap_or_else(|| self.settings.get(setting, "") != "contiguous")
     }
 
+    /// Whether a search shows nothing but its matches.
+    pub(super) fn hides_rest(&self, chosen: Option<bool>) -> bool {
+        let setting = "workbench.list.defaultFindMode";
+        chosen.unwrap_or_else(|| self.settings.get(setting, "") == "filter")
+    }
+
     /// Whether letters go to a row without a command in front of them.
     pub(super) fn types_freely(&self) -> bool {
         self.settings.get("workbench.list.typeNavigationMode", "") != "trigger"
@@ -66,37 +80,33 @@ impl Workbench {
 
     /// Runs in the tree that has the keyboard.
     pub(super) fn find_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        let focused = |tree: &FocusHandle, input: &Entity<InputState>| {
-            tree.is_focused(w) || input.focus_handle(cx).is_focused(w)
-        };
-        let place = if focused(&self.explorer.focus, &self.explorer.find.input) {
-            Place::Files
-        } else if focused(&self.outline.focus, &self.outline.find.input) {
-            Place::Outline
-        } else {
-            if id == TYPE && self.open_editors.focus.is_focused(w) {
-                self.open_editors.typed.arm();
-            }
-            return;
-        };
-        self.find_in(place, id, w, cx);
+        let field = self.focused_tree_field(w, cx);
+        if let Some(list) = self.focused_list(w).or(field) {
+            self.find_in(list, id, w, cx);
+        }
     }
 
-    pub(super) fn find_in(
-        &mut self,
-        place: Place,
-        id: &str,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match (place, id) {
-            (Place::Files, TYPE) => self.explorer.typed.arm(),
-            (Place::Outline, TYPE) => self.outline.typed.arm(),
-            (Place::Files, _) => self.find_in_files_tree(id, w, cx),
-            (Place::Outline, _) if self.section_open(Section::Outline) => {
+    pub(super) fn find_in(&mut self, list: List, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        match (list, id) {
+            (List::Files, TYPE) => self.explorer.typed.arm(),
+            (List::Outline, TYPE) => self.outline.typed.arm(),
+            (List::Editors, TYPE) => self.open_editors.typed.arm(),
+            (_, TYPE) => self.arm_typing(list),
+            (List::Files, _) => self.find_in_files_tree(id, w, cx),
+            (List::Outline, _) if self.section_open(Section::Outline) => {
                 self.outline_command(id, w, cx)
             }
-            _ => {}
+            (List::Outline, _) => {}
+            _ => self.find_in_tree(list, id, w, cx),
+        }
+        if matches!(id, FIND | MODE)
+            && let Some(field) = self.field_of(list).cloned()
+        {
+            let hint = match self.search_modes(list).0 {
+                true => "Type to filter",
+                false => "Type to search",
+            };
+            field.update(cx, |field, cx| field.set_placeholder(hint, w, cx));
         }
     }
 }

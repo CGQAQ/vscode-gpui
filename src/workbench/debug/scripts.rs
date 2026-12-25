@@ -82,10 +82,40 @@ impl Scripts {
 
     /// All rows that open folders show. One program alone needs no row.
     pub(in crate::workbench) fn rows(&self) -> Vec<ScriptRow<'_>> {
+        self.rows_with(false)
+    }
+
+    /// The rows that a search leaves, and no more than can be drawn.
+    pub(in crate::workbench) fn shown(&self) -> Vec<ScriptRow<'_>> {
+        let mut rows = self.found();
+        rows.truncate(MOST);
+        rows
+    }
+
+    /// The same with all that do not fit.
+    pub(in crate::workbench) fn found(&self) -> Vec<ScriptRow<'_>> {
+        let Some(query) = &self.list.wanted else {
+            return self.rows();
+        };
+        // It looks into closed folders, too.
+        let names = |row: &ScriptRow| vec![row.label.clone()];
+        let mut rows = query.sift(self.rows_with(true), |row| row.depth, names);
+        for row in &mut rows {
+            row.is_open = match row.kind {
+                Kind::Session => !self.changed.contains(&row.key),
+                Kind::Folder => self.changed.contains(&row.key),
+                Kind::File => false,
+            };
+        }
+        let closed = |row: &ScriptRow| row.kind != Kind::File && !row.is_open;
+        tree_find::fold(rows, |row| row.depth, closed)
+    }
+
+    fn rows_with(&self, all: bool) -> Vec<ScriptRow<'_>> {
         let mut rows = vec![];
         let has_many = self.sessions.len() > 1;
         for session in &self.sessions {
-            let is_open = !self.changed.contains(&session.id);
+            let is_open = all || !self.changed.contains(&session.id);
             if has_many {
                 rows.push(ScriptRow {
                     kind: Kind::Session,
@@ -104,6 +134,7 @@ impl Scripts {
                     (&root, true),
                     &session.id,
                     has_many as usize,
+                    all,
                 );
             }
         }
@@ -117,6 +148,7 @@ impl Scripts {
         (folder, is_root): (&Folder<'a>, bool),
         above: &str,
         depth: usize,
+        all: bool,
     ) {
         enum Item<'f, 'a> {
             Folder(&'f Folder<'a>),
@@ -155,7 +187,7 @@ impl Scripts {
                         place = format!("{place}\n{name}");
                         folder = only;
                     }
-                    let is_open = self.changed.contains(&key);
+                    let is_open = all || self.changed.contains(&key);
                     rows.push(ScriptRow {
                         kind: Kind::Folder,
                         key,
@@ -165,14 +197,14 @@ impl Scripts {
                         script: None,
                     });
                     if is_open {
-                        self.add(rows, session, (folder, false), &place, depth + 1);
+                        self.add(rows, session, (folder, false), &place, depth + 1, all);
                     }
                 }
             }
         }
     }
 
-    fn toggle(&mut self, key: &str) {
+    pub(super) fn toggle(&mut self, key: &str) {
         if !self.changed.remove(key) {
             self.changed.insert(key.to_owned());
         }
@@ -290,24 +322,35 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let list = &self.debug.scripts.list;
-        if !list.is_focused(window) || event.keystroke.modifiers != Default::default() {
+        if !self.debug.scripts.list.is_focused(window) {
             return;
         }
-        let mut rows = self.debug.scripts.rows();
-        rows.truncate(MOST);
+        let kind = list_commands::List::Scripts;
+        let (typing, stops) = (self.seeks_in(kind), self.stops(kind));
+        let list = &self.debug.scripts.list;
+        let rows = self.debug.scripts.shown();
         let at = rows
             .iter()
             .position(|row| Some(&row.key) == list.chosen.as_ref());
         let key = event.keystroke.key.as_str();
-        let Some(act) = act(&rows, at, key) else {
+        let act = match key {
+            _ if event.keystroke.modifiers != Default::default() => None,
+            "space" if typing => None,
+            key if tree_find::moves(key) => {
+                tree_find::step(stops, rows.len(), at, key).map(Act::Go)
+            }
+            key => act(&rows, at, key),
+        };
+        let Some(act) = act else {
+            if self.type_to(kind, event, cx) {
+                cx.stop_propagation();
+            }
             return;
         };
         cx.stop_propagation();
         match act {
             Act::Go(at) => {
-                self.debug.scripts.list.chosen = Some(rows[at].key.clone());
-                self.debug.scripts.list.reveal.set(true);
+                self.debug.go_in(kind, at);
                 cx.notify();
             }
             Act::Toggle(at) | Act::Open(at) => {

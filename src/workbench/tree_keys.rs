@@ -3,11 +3,11 @@
 use super::*;
 use gpui::{ClickEvent, KeyDownEvent, Modifiers};
 use host::Tree;
-use type_ahead::TypeAhead;
+use list_commands::List;
+use tree_find::Query;
 
 #[derive(Default)]
 pub(super) struct TreeKeys {
-    pub typed: TypeAhead,
     serial: u64,
 }
 
@@ -44,6 +44,34 @@ impl Tree {
             (row.depth as usize, open)
         };
         self.rows.iter().map(line).collect()
+    }
+
+    /// Show the rows that a search finds, or all of them.
+    pub(super) fn look_for(&mut self, wanted: Option<&Query>) {
+        if wanted.is_none() && self.hidden.is_empty() {
+            return;
+        }
+        let mut hidden = std::mem::take(&mut self.hidden).into_iter().peekable();
+        let mut shown = std::mem::take(&mut self.rows).into_iter();
+        let mut rows = vec![];
+        while let Some(row) = match hidden.next_if(|(at, _)| *at == rows.len()) {
+            Some((_, row)) => Some(row),
+            None => shown.next(),
+        } {
+            rows.push(row);
+        }
+        let Some(query) = wanted else {
+            self.rows = rows;
+            return;
+        };
+        let depth = |row: &host::TreeRow| row.depth as usize;
+        let kept = tree_find::kept(&rows, depth, |row| query.hits(&row.label).is_some());
+        for (at, (row, kept)) in rows.into_iter().zip(kept).enumerate() {
+            match kept {
+                true => self.rows.push(row),
+                false => self.hidden.push((at, row)),
+            }
+        }
     }
 
     /// The row with the focus.
@@ -108,6 +136,11 @@ impl Workbench {
             .find(|(tree, _)| Some(&*tree.id) == id)
         {
             tree.serial = serial;
+            // Several rows at once are only the ones that a search shows.
+            if !tree.hidden.is_empty() {
+                let hidden = tree.hidden.iter().map(|(_, row)| row.handle.clone());
+                event["hidden"] = hidden.collect();
+            }
             if let Some(handle) = event["handle"].as_str().filter(|h| tree.row(h).is_some()) {
                 tree.focused = Some(handle.to_owned());
             }
@@ -151,7 +184,7 @@ impl Workbench {
         let mods = event.keystroke.modifiers;
         let primary = mods == Modifiers::secondary_key(cx);
         let shift = mods == Modifiers::shift();
-        let freely = self.types_freely();
+        let typing = self.seeks_in(List::Tree(ix));
         let tree = &self.trees[ix].0;
         let at = tree.at();
         let key = match event.keystroke.key.as_str() {
@@ -169,11 +202,12 @@ impl Workbench {
                 if shift && !(tree.many && matches!(key, "up" | "down")) {
                     return false;
                 }
-                if let Some(row) = tree_find::step(vec![], tree.rows.len(), at, key) {
+                let stops = self.stops(List::Tree(ix));
+                if let Some(row) = tree_find::step(stops, tree.rows.len(), at, key) {
                     self.go_in_tree(ix, row, shift);
                 }
                 // The next space is not a part of a name.
-                self.tree_keys.typed = TypeAhead::default();
+                self.stop_typing();
             }
             "left" | "right" if !shift => {
                 let Some(row) = at else {
@@ -192,7 +226,7 @@ impl Workbench {
                     self.act_on_tree(ix, at, "open", json!({}));
                 }
             }
-            "space" if !shift && !self.tree_keys.typed.started() => match at {
+            "space" if !shift && !typing => match at {
                 Some(row) if tree.rows[row].branch => {
                     let open = !tree.rows[row].expanded;
                     self.act_on_tree(ix, at, "fold", json!({"open":open}));
@@ -204,14 +238,7 @@ impl Workbench {
                 self.act_on_tree(ix, None, "clear", json!({}));
             }
             "escape" => self.focus_editor(w, cx),
-            _ => {
-                let names: Vec<_> = tree.rows.iter().map(|row| row.label.clone()).collect();
-                match self.tree_keys.typed.go(event, &names, at, freely) {
-                    Some(Some(row)) => self.go_in_tree(ix, row, false),
-                    Some(None) => {}
-                    None => return false,
-                }
-            }
+            _ => return self.type_to(List::Tree(ix), event, cx),
         }
         true
     }
@@ -257,6 +284,32 @@ mod tests {
         ] {
             assert_eq!(sideways(&rows, at, right), step, "{at} {right}");
         }
+    }
+
+    #[test]
+    fn a_search_hides_rows_and_brings_them_back() {
+        let rows = [
+            ("src", 0, Some(true)),
+            ("main", 1, None),
+            ("test", 1, None),
+            ("docs", 0, Some(true)),
+            ("maintain", 1, None),
+            ("end", 0, None),
+        ];
+        let mut tree = tree(0, "test", &rows);
+        let names = |tree: &Tree| -> Vec<_> { tree.rows.iter().map(|r| r.label.clone()).collect() };
+        let query = |text| Query::new(text, false, true);
+        tree.look_for(query("main").as_ref());
+        assert_eq!(names(&tree), ["src", "main", "docs", "maintain"]);
+        assert_eq!((tree.at(), tree.hidden.len()), (None, 2));
+        tree.look_for(query("test").as_ref());
+        assert_eq!(names(&tree), ["src", "test"]);
+        assert_eq!(tree.at(), Some(1));
+        tree.look_for(query("nothing").as_ref());
+        assert!(tree.rows.is_empty());
+        tree.look_for(None);
+        assert_eq!(names(&tree), rows.map(|row| row.0));
+        assert!(tree.hidden.is_empty());
     }
 
     #[test]

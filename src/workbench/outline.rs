@@ -1,6 +1,7 @@
 //! The Outline view in Explorer: the symbols of the active editor as a tree.
 pub(super) mod model;
 use super::*;
+use diff::sides::subject;
 use explorer::sections::Section;
 use model::{Row, Sort, Tree, View};
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,12 @@ pub(super) fn handles(id: &str) -> bool {
         id,
         FOCUS | COLLAPSE | EXPAND | FOLLOW | FILTER | BY_POSITION | BY_NAME | BY_CATEGORY
     )
+}
+
+/// Whether these are the keys of one text. A comparison that loads again gives
+/// its texts another number.
+fn is_same(a: &Path, b: &Path) -> bool {
+    a == b || subject(a) != a && subject(b) != b && subject(a) == subject(b)
 }
 
 /// The setting that shows each kind of symbol, in the order of the protocol.
@@ -263,8 +270,9 @@ impl Outline {
         let Some(target) = self.target.take() else {
             return;
         };
-        self.states.retain(|(path, _)| *path != target.path);
-        self.states.insert(0, (target.path, state));
+        let path = subject(&target.path).to_owned();
+        self.states.retain(|(known, _)| *known != path);
+        self.states.insert(0, (path, state));
         self.states.truncate(REMEMBERED);
         self.tree = Tree::default();
         self.rows.clear();
@@ -272,7 +280,7 @@ impl Outline {
     }
 
     fn enter(&mut self, path: &Path) {
-        let known = self.states.iter().find(|(known, _)| known == path);
+        let known = self.states.iter().find(|(known, _)| known == subject(path));
         self.state = known.map(|(_, state)| state.clone()).unwrap_or_default();
         self.scroll = UniformListScrollHandle::new();
         self.followed = None;
@@ -343,6 +351,8 @@ impl Workbench {
             Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) | Tab::Search(_) => {
                 self.text_of(self.active)?
             }
+            // A comparison shows the symbols of its changed side.
+            Tab::Diff(diff, _) => self.modified_doc(diff)?,
             Tab::Notebook(book) => {
                 return Some(Target {
                     path: book.outline_path(),
@@ -371,9 +381,8 @@ impl Workbench {
         let fuzzy = self.finds_fuzzy(self.outline.find.fuzzy);
         let view = &mut self.outline;
         if view.target != target || view.host != host {
-            let same = view.host == host
-                && view.file().is_some()
-                && view.file() == target.as_ref().map(|target| target.path.as_path());
+            let both = view.file().zip(target.as_ref());
+            let same = view.host == host && both.is_some_and(|(a, b)| is_same(a, &b.path));
             view.host = host;
             view.options = None;
             if !same {
@@ -512,10 +521,16 @@ impl Workbench {
     fn follow_cursor(&mut self, cx: &mut Context<Self>) {
         let at = match self.tabs.get(self.active) {
             Some(Tab::Notebook(book)) => Some(book.outline_position()),
-            tab => tab.and_then(Tab::editor).map(|editor| {
-                let editor = editor.read(cx);
-                Pos::at(editor.text(), editor.cursor())
-            }),
+            tab => {
+                let editor = match tab {
+                    Some(Tab::Diff(diff, _)) => self.modified_doc(diff).map(|doc| &doc.editor),
+                    tab => tab.and_then(Tab::editor),
+                };
+                editor.map(|editor| {
+                    let editor = editor.read(cx);
+                    Pos::at(editor.text(), editor.cursor())
+                })
+            }
         };
         let (true, Some(at)) = (self.outline.memory.follow_cursor, at) else {
             self.outline.followed = None;
@@ -641,7 +656,9 @@ impl Workbench {
             self.keep_preview(self.active, cx);
             self.focus_editor(w, cx);
         }
-        if self.active_key() == Some(path.as_path()) {
+        if matches!(self.tabs.get(self.active), Some(Tab::Diff(..))) {
+            self.select_modified(start, end, cx);
+        } else if self.text_of(self.active).and_then(|doc| doc.key()) == Some(&path) {
             self.jump(start, end, cx);
             if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) {
                 Self::reveal_editor(editor, start, start, 2, cx);
@@ -755,5 +772,20 @@ impl Workbench {
         let menu = sort(menu, "Sort By: Position", Sort::Position, BY_POSITION);
         let menu = sort(menu, "Sort By: Name", Sort::Name, BY_NAME);
         sort(menu, "Sort By: Category", Sort::Category, BY_CATEGORY).show(position, w, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_comparison_keeps_its_symbols_when_it_loads_again() {
+        let same = |a: &str, b: &str| is_same(Path::new(a), Path::new(b));
+        assert!(same("/a.rs", "/a.rs"));
+        assert!(same("comparison:3:new:/a.rs", "comparison:4:new:/a.rs"));
+        assert!(!same("comparison:3:new:/a.rs", "comparison:4:new:/b.rs"));
+        // The file itself can have another text.
+        assert!(!same("comparison:3:new:/a.rs", "/a.rs"));
     }
 }

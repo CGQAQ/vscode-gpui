@@ -1,3 +1,11 @@
+// The tree without the rows that a search hides.
+export function unhidden(tree, hidden) {
+  if (!Array.isArray(hidden) || !hidden.length) return tree;
+  const rows = tree.rows.filter(row => !hidden.includes(row.handle));
+  const known = handle => rows.some(row => row.handle === handle) ? handle : undefined;
+  return { ...tree, rows, focused: known(tree.focused), anchor: known(tree.anchor) };
+}
+
 // Keep focus independent of selection. A Cmd/Ctrl click can remove the
 // focused row from the selection while leaving it as the next Shift anchor.
 export function selectRow(tree, handle, { range, toggle }) {

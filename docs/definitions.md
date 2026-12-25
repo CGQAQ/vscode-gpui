@@ -24,6 +24,7 @@ With more than one place, a view opens below the line. It shows a file on the le
 | Enter, or a double-click | Go to the place |
 | Ctrl+Enter, or Ctrl+click | Open it to the side |
 | F4 and Shift+F4 | Go to the next or previous place and take the view along |
+| F3 or Ctrl+Alt+F in the list | [Find a file or a line](lists.md#find-a-name-in-a-tree) |
 | Ctrl+K F2 | Switch between the list and the text on the left |
 | Esc | Close the view |
 

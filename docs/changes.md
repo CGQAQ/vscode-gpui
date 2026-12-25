@@ -1,6 +1,6 @@
 # The list of changes
 
-Source Control shows every changed file. Click one to compare it, or move with the arrow keys and press Enter. Type the first letters of a name to jump to it. The file in the editor is selected in the list.
+Source Control shows every changed file. Click one to compare it, or move with the arrow keys and press Enter. Type the first letters of a name to jump to it, or press F3 to [find a part of a name](lists.md#find-a-name-in-a-tree). The file in the editor is selected in the list.
 
 ## List or tree
 

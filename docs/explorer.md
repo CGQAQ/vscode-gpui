@@ -46,7 +46,7 @@ With the keyboard in the tree, type the first letters of a name to go to it. Set
 
 ### Search for a name
 
-Press **F3** or **Ctrl+Alt+F** in the tree and type part of a file or folder name. A search covers closed folders too. The number next to a closed folder counts the matches inside.
+Press **F3** or **Ctrl+Alt+F** in the tree and type part of a file or folder name. [Other trees](lists.md#find-a-name-in-a-tree) have the same field. A search covers closed folders too. The number next to a closed folder counts the matches inside.
 
 | Key | Action |
 | --- | --- |
@@ -81,7 +81,9 @@ The buttons in a header appear while you point at the view or use it with the ke
 
 ### Outline
 
-**Outline** lists the symbols of the active editor. A language extension has to provide them. Click a symbol to go to it, double-click to select all of it, or hold Ctrl (⌘ on macOS) to open it to the side. If several extensions provide symbols, each has a row with its name around them.
+**Outline** lists the symbols of the active editor. A language extension has to provide them. Click a symbol to go to it, double-click to select all of it, or hold Ctrl (⌘ on macOS) to open it to the side. If several extensions provide symbols, each has a row with its name around them. In a [comparison](comparisons.md), Outline lists the symbols of the modified side and goes to them there.
+
+Drag a symbol to an editor or to the edge of one to open its file there, with the symbol selected. Hold Shift to drop the path of the file into the text instead.
 
 | Key | Action |
 | --- | --- |
@@ -178,7 +180,3 @@ Right-click a file, a folder or a tab, or use these shortcuts. Outside of Explor
 - `explorer.copyPathSeparator` and `explorer.copyRelativePathSeparator` choose between `/` and `\` in copied paths.
 
 Commands that extensions add stand in the same groups and order as in VS Code. Extensions can also call these commands with a file of their own.
-
-## Not available yet
-
-Extension views, Source Control and other trees have no search field for names. **Outline** does not show comparisons, and symbols cannot be dragged out of it.

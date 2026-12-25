@@ -64,7 +64,7 @@ impl Workbench {
         let words = match &value {
             None => self.console_text(id, line, cx),
             Some(value) => {
-                let [name, kind, text] = self.value_text(value.item, colors.panel, cx);
+                let [name, kind, text] = self.value_text(value.item, None, colors.panel, cx);
                 let shows_kind = value.item.kind.is_some() && self.shows_types();
                 let parts = row().gap(px(4.)).child(name);
                 let parts = parts.when(shows_kind, |s| s.child(kind)).child(text);

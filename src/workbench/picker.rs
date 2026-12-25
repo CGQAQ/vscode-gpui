@@ -1369,6 +1369,7 @@ impl Workbench {
         } else if self.sticky_key(event, window, cx)
             || self.crumb_key(event, window, cx)
             || self.list_shortcut(event, window, cx)
+            || self.field_key(event, window, cx)
             || self.hierarchy_key(event, window, cx)
             || self.explorer_key(event, window, cx)
             || self.history_key(event, window, cx)

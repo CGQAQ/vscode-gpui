@@ -14,6 +14,7 @@ use std::{
     ops::Range,
     rc::Rc,
 };
+use tree_find::{Names, Query, fold};
 
 mod keys;
 mod layout;
@@ -57,6 +58,8 @@ pub(super) struct Peek {
     pub focus: FocusHandle,
     pub scroll: UniformListScrollHandle,
     texts: HashMap<PathBuf, SharedString>,
+    /// What rows need to have, while a search hides the others.
+    pub wanted: Option<Query>,
     /// Scroll the editor so that all of the view can be seen.
     pub reveal: Rc<Cell<bool>>,
     /// Where the view was drawn last.
@@ -65,7 +68,68 @@ pub(super) struct Peek {
 
 impl Peek {
     pub(super) fn rows(&self) -> Vec<Row> {
-        rows(&self.places, &self.open)
+        let Some(query) = &self.wanted else {
+            return rows(&self.places, &self.open);
+        };
+        // A search looks into closed files, as far as their texts are known.
+        let files = self.places.files();
+        let known = files.iter().enumerate().filter(|(ix, file)| {
+            self.is_open(*ix) || self.texts.contains_key(&self.places.list[file.start].path)
+        });
+        let known = known.map(|(ix, _)| ix).collect();
+        let depth = |row: &Row| usize::from(matches!(row, Row::Place(_)) && files.len() > 1);
+        let rows = rows(&self.places, &known);
+        let rows = query.sift(rows, depth, |row| self.names(*row, &files));
+        let closed = |row: &Row| matches!(row, Row::File(file) if !self.is_open(*file));
+        fold(rows, depth, closed)
+    }
+
+    /// The rows with their depth and whether they are open, and the selected
+    /// one.
+    pub(super) fn lines(&self) -> (Vec<(usize, Option<bool>)>, Option<usize>) {
+        let rows = self.rows();
+        let several = rows.iter().any(|row| matches!(row, Row::File(_)));
+        let lines = rows.iter().map(|row| match row {
+            Row::File(file) => (0, Some(self.is_open(*file))),
+            Row::Place(_) => (usize::from(several), None),
+        });
+        let at = rows.iter().position(|row| *row == self.selected);
+        (lines.collect(), at)
+    }
+
+    pub(super) fn go_to(&mut self, row: usize) {
+        if let Some(row) = self.rows().get(row) {
+            self.selected = *row;
+        }
+    }
+
+    pub(super) fn close(&mut self, row: usize) {
+        if let Some(Row::File(file)) = self.rows().get(row) {
+            self.open.remove(file);
+        }
+    }
+
+    pub(super) fn all_names(&self) -> Vec<Names> {
+        let files = self.places.files();
+        let rows = self.rows();
+        rows.iter().map(|row| self.names(*row, &files)).collect()
+    }
+
+    /// The texts of a row that a search looks at.
+    fn names(&self, row: Row, files: &[Range<usize>]) -> Names {
+        vec![
+            match row {
+                Row::File(file) => {
+                    let place = files.get(file).map(|file| file.start);
+                    place.map(|ix| name(&self.places.list[ix].path))
+                }
+                Row::Place(ix) => self.line(ix).map(|(text, _)| text).or_else(|| {
+                    let place = self.places.list.get(ix)?;
+                    Some(name(&place.path))
+                }),
+            }
+            .unwrap_or_default(),
+        ]
     }
 
     pub(super) fn is_open(&self, file: usize) -> bool {
@@ -263,9 +327,11 @@ impl Workbench {
             focus: focus.clone(),
             scroll: UniformListScrollHandle::new(),
             texts: HashMap::new(),
+            wanted: None,
             reveal: Rc::new(Cell::new(true)),
             area: Default::default(),
         });
+        self.forget_search(list_commands::List::References);
         self.select_reference(nearest, w, cx);
         let key = "editor.peekWidgetDefaultFocus";
         let doc = self.tabs[self.active].text().unwrap();
@@ -684,33 +750,55 @@ impl Workbench {
     }
 
     /// The keys that move in the list.
-    fn peek_list_key(&mut self, key: &Keystroke, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn peek_list_key(
+        &mut self,
+        key: &Keystroke,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         const ROW: f32 = 23.;
         let Some(peek) = &self.peek else {
             return false;
         };
-        if key.modifiers != gpui::Modifiers::default() {
-            return false;
+        let list = list_commands::List::References;
+        let event = gpui::KeyDownEvent {
+            keystroke: key.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        };
+        if key.modifiers != gpui::Modifiers::default() || key.key == "space" && self.seeks_in(list)
+        {
+            return self.type_to(list, &event, cx);
         }
         let height = f32::from(peek.scroll.0.borrow().base_handle.bounds().size.height);
         let page = ((height / ROW) as usize).max(2) - 1;
         let rows = peek.rows();
-        match step(
-            &rows,
-            &peek.places,
-            &peek.open,
-            peek.selected,
-            &key.key,
-            page,
-        ) {
+        let stops = self.stops(list);
+        // The keyboard passes over all rows that a search does not match.
+        let stops = Some(stops).filter(|stops| stops.len() > 1 && tree_find::moves(&key.key));
+        let next = match stops {
+            Some(stops) => {
+                let at = rows.iter().position(|row| *row == peek.selected);
+                let next = tree_find::step(stops, rows.len(), at, &key.key);
+                next.map(|row| Step::Select(rows[row]))
+            }
+            None => step(
+                &rows,
+                &peek.places,
+                &peek.open,
+                peek.selected,
+                &key.key,
+                page,
+            ),
+        };
+        match next {
             Some(Step::Select(Row::Place(ix))) => self.select_reference(ix, w, cx),
             Some(Step::Select(row)) => self.select_peek_row(row, cx),
             Some(Step::Toggle(file)) => self.toggle_peek_file(file, cx),
             None => {
-                return matches!(
-                    key.key.as_str(),
-                    "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
-                );
+                return tree_find::moves(&key.key)
+                    || matches!(key.key.as_str(), "left" | "right")
+                    || self.type_to(list, &event, cx);
             }
         }
         true
