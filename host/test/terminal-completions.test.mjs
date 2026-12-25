@@ -132,9 +132,9 @@ test('the suggestions of VS Code know commands, flags and folders', async t => {
   const { event } = await h.next('terminal');
   assert.ok(event.characters.includes('/'), JSON.stringify(event));
   let session = 0;
-  const ask = async commandLine => {
+  const ask = async (commandLine, env) => {
     h.send({ type: 'terminal', op: 'completeShell', id: 1, session: ++session, commandLine, cursorIndex: commandLine.length,
-      explicit: true, shell, name: 'bash', cwd: p.root });
+      explicit: true, shell, name: 'bash', cwd: p.root, env });
     const { event } = await h.next('terminal');
     assert.equal(event.session, session);
     return new Map(event.items.map(item => [item.label, item]));
@@ -143,6 +143,13 @@ test('the suggestions of VS Code know commands, flags and folders', async t => {
   const own = [...folders.values()].find(item => /^\.[/\\]+src[/\\]+$/.test(item.label));
   assert.equal(own?.kind, 1, [...folders.keys()].join());
   assert.ok([...folders.values()].some(item => item.detail === 'CDPATH' && item.label.includes('shared')), JSON.stringify([...folders.values()]));
+  // The shell can have changed its variables.
+  mkdirSync(join(p.dir, 'changed/later'), { recursive: true });
+  const env = { PATH: process.env.PATH, CDPATH: join(p.dir, 'changed'), HOME: elsewhere, USERPROFILE: elsewhere };
+  const changed = [...(await ask('cd ', env)).values()];
+  assert.deepEqual(changed.filter(item => item.detail === 'CDPATH').map(item => /later/.test(item.label)), [true], JSON.stringify(changed));
+  const home = [...(await ask('cd ~/', env)).values()];
+  assert.ok(home.some(item => item.label.includes('shared')), JSON.stringify(home));
   // A folder without a dot counts from the folder of the shell as well.
   mkdirSync(join(p.root, 'src', 'src'));
   writeFileSync(join(p.root, 'src', 'main.js'), '');

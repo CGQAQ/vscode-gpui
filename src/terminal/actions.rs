@@ -403,9 +403,11 @@ impl Terminal {
 
     /// Where the shell is now, if it or the system tells.
     pub fn current_folder(&self) -> Option<PathBuf> {
+        let is_here = |folder: &PathBuf| folder.is_absolute() && folder.is_dir();
         let told = self.buffer().marks().folder().map(PathBuf::from);
-        let folder = told.or_else(|| children::folder(self.pid()?))?;
-        (folder.is_absolute() && folder.is_dir()).then_some(folder)
+        // Another computer can tell its folders too.
+        let told = told.filter(is_here);
+        told.or_else(|| children::folder(self.pid()?).filter(is_here))
     }
 
     /// Only the workbench knows how to start this shell again.

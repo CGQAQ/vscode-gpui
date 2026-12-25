@@ -164,7 +164,7 @@ These settings start with `terminal.integrated.suggest`:
 | `insertTrailingSpace` | `false` | Type a blank after a suggestion |
 | `upArrowNavigatesHistory` | `true` | Turn it off to go to the last row with Up |
 | `inlineSuggestion` | `alwaysOnTop` | Where the grey text of the shell is in the list. `alwaysOnTopExceptExactMatch` lets an exact match come first, `off` leaves it out |
-| `cdPath` | `absolute` | Suggest the folders in the variable `CDPATH` too, as whole or `relative` paths, or not at all with `off` |
+| `cdPath` | `absolute` | Suggest the folders in the variable `CDPATH` of the shell too, as whole or `relative` paths, or not at all with `off` |
 | `providers` | none | Turn extensions off by their ID, such as `"vscode.terminal-suggest": false` |
 | `windowsExecutableExtensions` | none | Other ends of file names that are programs on Windows, such as `".rb": true` |
 | `showStatusBar` | `true` | The buttons below the list |
@@ -253,7 +253,7 @@ On macOS and Linux, programs that start from the desktop don't get the variables
 
 With `terminal.integrated.inheritEnv` off, your shells get only what Code GPUI itself got when it started. Tasks and debugging still get the variables of your shell. Windows has no such files, so the setting does nothing there. It has to be in your user settings.
 
-Terminals only show UTF-8. If the variable `LANG` doesn't say so, Code GPUI sets it to `en_US.UTF-8`.
+Terminals only show UTF-8. If the variable `LANG` doesn't say so, Code GPUI sets it to the language of its own texts, such as `en_US.UTF-8` or `de_DE.UTF-8`.
 
 In Restricted Mode, terminals start the shell of the system and ignore your profiles.
 
@@ -368,7 +368,7 @@ A new shell needs a moment for its first prompt. **Run Active File In Active Ter
 
 With `terminal.integrated.shellIntegration.environmentReporting`, new shells also tell some of their variables at each prompt, such as `PATH`. The [suggestions](#suggestions-while-you-type) and extensions then know what you set in the shell. Prompts can take longer. Git Bash doesn't do it.
 
-The script is left out if the profile starts the shell with arguments of its own. Arguments for a login shell, `-NoLogo` and `-NoProfile` are fine. On Windows, PowerShell loads scripts only if its execution policy allows them. You can also add a script to the start file of your shell: the marks of VS Code (`OSC 633`), the older `OSC 133` and the folder in `OSC 9;9` work. Set `terminal.integrated.shellIntegration.enabled` to `false` to start shells without the script. Without the marks, **Run Recent Command** still shows the history file of Bash, Zsh, Fish and PowerShell.
+The script is left out if the profile starts the shell with arguments of its own. Arguments for a login shell, `-NoLogo` and `-NoProfile` are fine. On Windows, PowerShell loads scripts only if its execution policy allows them. You can also add a script to the start file of your shell: the marks of VS Code (`OSC 633`), the older `OSC 133` and the folder in `OSC 7`, `OSC 9;9` or `OSC 1337;CurrentDir=` work. Set `terminal.integrated.shellIntegration.enabled` to `false` to start shells without the script. Without the marks, **Run Recent Command** still shows the history file of Bash, Zsh, Fish and PowerShell.
 
 ## What extensions do in terminals
 

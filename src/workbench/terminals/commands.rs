@@ -239,6 +239,22 @@ fn one_line(text: &str) -> String {
     out
 }
 
+/// A folder below the one of the user begins with `~`.
+fn near_home(folder: &str) -> String {
+    let home = std::env::home_dir();
+    let rest = home.and_then(|home| Some(Path::new(folder).strip_prefix(home).ok()?.to_owned()));
+    rest.map_or_else(
+        || folder.to_owned(),
+        |rest| format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+    )
+}
+
+/// Shells of Windows do not always write a folder in the same way.
+fn same_folder(one: &str, other: &str) -> bool {
+    let plain = |text: &str| text.replace('\\', "/").to_lowercase();
+    one == other || cfg!(windows) && plain(one) == plain(other)
+}
+
 /// The rows for commands: this session, earlier ones, then what the shell
 /// keeps. Every command is in the list once.
 fn command_rows(
@@ -270,7 +286,7 @@ fn command_rows(
         group = None;
     }
     for command in commands.iter().rev() {
-        let mut detail = command.folder.clone().unwrap_or_default();
+        let mut detail = command.folder.as_deref().map_or(String::new(), near_home);
         match command.code {
             Some(-1) => detail.push_str(" failed"),
             Some(code) if code != 0 => detail += &format!(" exitCode: {code}"),
@@ -301,7 +317,7 @@ fn folder_rows(current: Vec<String>, earlier: Vec<String>) -> Vec<Row> {
     for (texts, name) in [(current, "current session"), (earlier, "previous session")] {
         let mut group = Some(name.to_owned());
         for text in texts {
-            if rows.iter().any(|row| row.text == text) {
+            if rows.iter().any(|row| same_folder(&row.text, &text)) {
                 continue;
             }
             rows.push(Row {

@@ -115,7 +115,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
       for (const { label } of items) names.add(label);
       if (list.resourceOptions) {
         const base = term.own ? term.cwd : term.reports?.folder();
-        const found = await resources(list.resourceOptions, context, provider.id, term.shell, base);
+        const found = await resources(list.resourceOptions, context, provider.id, term.shell, base, term.env);
         append(found?.filter(item => !names.has(item.label)));
       }
     } catch (error) {

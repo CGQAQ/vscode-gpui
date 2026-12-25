@@ -4,6 +4,7 @@ import { Schemas } from 'vs/base/common/network.js';
 import { isAbsolute } from 'node:path';
 import { extUriBiasedIgnorePathCase } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
+import { TerminalCapability } from 'vs/platform/terminal/common/capabilities/capabilities.js';
 import { TerminalCompletionService } from 'vs/workbench/contrib/terminalContrib/suggest/browser/terminalCompletionService.js';
 
 /** Files that only a shell in a big folder would ever list. */
@@ -60,8 +61,9 @@ function start(cwd, typed, base) {
 export function terminalResources(setting) {
   const service = new TerminalCompletionService(
     { getValue: setting }, files, { getUriLabel: uri => label(uri.fsPath) }, { trace() {} });
-  const capabilities = { get() {} };
-  return (options, { commandLine, cursorIndex }, provider, shell, base) => {
+  return (options, { commandLine, cursorIndex }, provider, shell, base, env) => {
+    // HOME and CDPATH of the shell count, if it tells them.
+    const capabilities = { get: kind => kind === TerminalCapability.ShellEnvDetection && env ? { env: { value: env } } : undefined };
     const cwd = start(options.cwd, commandLine.slice(0, cursorIndex), base);
     return service.resolveResources({ ...options, cwd }, commandLine, cursorIndex, provider, capabilities, shell);
   };

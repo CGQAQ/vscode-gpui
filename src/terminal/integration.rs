@@ -18,6 +18,9 @@ pub struct Scripts {
 }
 
 const SECRET: &str = "VSCODE_NONCE";
+/// What extensions put in front of the PATH. The files of a login shell and
+/// fish put other folders there, so the scripts do it again.
+pub const PATH_PREFIX: &str = "VSCODE_PATH_PREFIX";
 const REPORTS: &str = "VSCODE_SHELL_ENV_REPORTING";
 
 /// Arguments and environment of a shell.
@@ -46,7 +49,6 @@ fn load(shell: Shell, args: &[String], dir: &str, windows: bool) -> Option<Start
             .collect::<Vec<_>>()
     };
     let mut env = vec![("VSCODE_INJECTION", "1".to_owned())];
-    let lasts = args.is_empty() || login(args, &["-login", "-l"]);
     // The script makes the shell interactive anyway.
     let main = args
         .iter()
@@ -57,7 +59,11 @@ fn load(shell: Shell, args: &[String], dir: &str, windows: bool) -> Option<Start
         ["-nologo", "-nol", "-noprofile", "-nop"].contains(&arg.to_lowercase().as_str())
     };
     let args = match shell {
-        Shell::Pwsh if lasts || args.iter().all(quiet) => {
+        Shell::Pwsh => {
+            let (quiet, main): (Vec<_>, Vec<_>) = args.iter().cloned().partition(quiet);
+            if !main.is_empty() && !login(&main, &["-login", "-l"]) {
+                return None;
+            }
             let line = if windows {
                 format!("try {{ . \"{dir}\\shellIntegration.ps1\" }} catch {{}}")
             } else {
@@ -65,7 +71,8 @@ fn load(shell: Shell, args: &[String], dir: &str, windows: bool) -> Option<Start
             };
             env.push(("VSCODE_A11Y_MODE", "0".to_owned()));
             env.push(("VSCODE_STABLE", "1".to_owned()));
-            let mut args = args.to_vec();
+            // PowerShell only takes the one for a login in front.
+            let mut args = [main, quiet].concat();
             args.extend(own(&["-noexit", "-command", &line]));
             args
         }
@@ -78,12 +85,12 @@ fn load(shell: Shell, args: &[String], dir: &str, windows: bool) -> Option<Start
             env.push(("VSCODE_STABLE", "1".to_owned()));
             own(&["--init-file", &format!("{dir}/shellIntegration-bash.sh")])
         }
-        Shell::Fish if lasts || login(args, &["--login"]) => {
+        Shell::Fish if main.is_empty() || login(&main, &["--login", "-l"]) => {
             let mut loads = own(&[
                 "--init-command",
                 &format!("source \"{dir}/shellIntegration.fish\""),
             ]);
-            if !args.is_empty() {
+            if !main.is_empty() {
                 loads.insert(0, "-l".to_owned());
             }
             loads
@@ -134,6 +141,8 @@ pub(super) fn integrate(
     // The app can have them from a terminal of VS Code.
     command.env_remove(REPORTS);
     command.env_remove(SECRET);
+    let prefix = command.get_env(PATH_PREFIX).map(ToOwned::to_owned);
+    command.env_remove(PATH_PREFIX);
     let Some((dir, scripts)) = scripts.and_then(|own| Some((own.dir.to_str()?, own))) else {
         return (command, false);
     };
@@ -156,6 +165,12 @@ pub(super) fn integrate(
     // The console of Windows is not fit for the reports of Git Bash.
     if scripts.reports && shell != Shell::GitBash {
         command.env(REPORTS, NAMES);
+    }
+    let logs_in = env.iter().any(|(name, _)| *name == "VSCODE_SHELL_LOGIN")
+        || shell == Shell::Zsh && args.iter().any(|arg| arg == "-il");
+    let again = shell == Shell::Fish || cfg!(target_os = "macos") && logs_in;
+    if let Some(prefix) = prefix.filter(|_| again) {
+        command.env(PATH_PREFIX, prefix);
     }
     let argv = command.get_argv_mut();
     argv.truncate(1);
@@ -191,14 +206,18 @@ mod tests {
             "-l -noexit -command . \"/dir/shellIntegration.ps1\""
         );
         assert_eq!(args(Shell::Pwsh, &["-Command", "ls"], true), None);
-        assert_eq!(args(Shell::Pwsh, &["-l", "-NoLogo"], true), None);
+        assert_eq!(
+            args(Shell::Pwsh, &["-NoLogo", "-l"], true).unwrap(),
+            format!("-l -NoLogo {line}")
+        );
+        assert_eq!(args(Shell::Pwsh, &["-l", "-login"], true), None);
         let bash = "--init-file /dir/shellIntegration-bash.sh";
         for own in [&[][..], &["-i"], &["--login", "-i"], &["-l"]] {
             assert_eq!(args(Shell::GitBash, own, true).unwrap(), bash);
         }
         assert_eq!(args(Shell::Bash, &["-c", "ls"], false), None);
         assert_eq!(
-            args(Shell::Fish, &["--login"], false).unwrap(),
+            args(Shell::Fish, &["-i", "--login"], false).unwrap(),
             "-l --init-command source \"/dir/shellIntegration.fish\""
         );
         assert_eq!(args(Shell::Zsh, &["-l"], false).unwrap(), "-il");
@@ -242,6 +261,20 @@ mod tests {
             let (loaded, done) = integrate(bash, Some(&scripts), Some("secret"));
             assert!(done && loaded.get_env(REPORTS).is_none());
         }
+        command.env(PATH_PREFIX, "/venv/bin:");
+        let (loaded, _) = integrate(command.clone(), Some(&scripts), None);
+        assert_eq!(loaded.get_env(PATH_PREFIX).unwrap(), "/venv/bin:");
+        let mut zsh = CommandBuilder::new("/bin/zsh");
+        zsh.env(PATH_PREFIX, "/venv/bin:");
+        let prefix = |command| {
+            integrate(command, Some(&scripts), None)
+                .0
+                .get_env(PATH_PREFIX)
+                .is_some()
+        };
+        assert!(!prefix(zsh.clone()));
+        zsh.arg("-l");
+        assert_eq!(prefix(zsh), cfg!(target_os = "macos"));
         // Without scripts, nothing of another terminal stays.
         command.env(SECRET, "other");
         let (same, done) = integrate(command, None, Some("secret"));

@@ -5,6 +5,8 @@ mod actions;
 mod answers;
 mod buffer;
 mod children;
+#[cfg(test)]
+pub mod conform;
 mod contrast;
 mod cursor;
 mod debug;
@@ -49,6 +51,7 @@ pub use ending::End;
 pub use extension::{Selected, TerminalEvent};
 pub use fixed::count as fixed_count;
 pub use fixes::Fix;
+pub use integration::PATH_PREFIX;
 pub use links::Listed;
 pub use look::Look;
 pub use marks::Command;

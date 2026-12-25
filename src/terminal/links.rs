@@ -68,6 +68,8 @@ impl Text {
         }
         let end = this.text.trim_end_matches(' ').len();
         this.text.truncate(end);
+        // Behind the last change of the look is no name, only its end.
+        this.parts.pop();
         for part in &mut this.parts {
             part.end = part.end.min(end);
         }
@@ -750,7 +752,7 @@ mod tests {
             .iter()
             .map(|part| &line.text[part.clone()])
             .collect();
-        assert_eq!(parts, ["a ", "b c", " d"]);
+        assert_eq!(parts, ["a ", "b c"]);
         assert_eq!(Text::read(&mut buffer, 1), None);
     }
 

@@ -4,7 +4,7 @@ pub mod nesting;
 mod order;
 pub use nesting::Nesting;
 pub use order::{
-    Letters, NameKey, Order, PathKey, file_key, name_key, path_key, plain_key, type_key,
+    Letters, NameKey, Order, PathKey, file_key, loose_key, name_key, path_key, plain_key, type_key,
 };
 
 use super::{Excludes, Project, names::Shown};

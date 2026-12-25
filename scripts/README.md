@@ -147,6 +147,7 @@ CODE_GPUI_CONFORM_CASES=target/words.json CODE_GPUI_CONFORM_PROBE=1 target/debug
 | Group | What it has |
 | --- | --- |
 | `names` | The order of files, short labels, patterns such as `**/*.ts`, the text that replaces a match, and which files the fields of a search mean ([names.json](../src/workspace/conform/names.json)) |
+| `terminal` | Links and words of a line in a terminal with the places that they open, and the order of suggestions, on Windows and elsewhere ([terminal.json](../src/terminal/conform/terminal.json)) |
 
 ```sh
 node scripts/conform-functions.mjs names

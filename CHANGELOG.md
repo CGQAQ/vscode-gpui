@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.657.0
+
+Links, words and suggestions of the terminal were compared with VS Code's own code, with more than 150,000 examples.
+
+More ways to write a line and a column are links now, and ranges such as `a.ts:3:1-5:2` get selected. A click on a word without a link looks for the same text as in VS Code. Suggestions whose names only differ in signs or case come in VS Code's order.
+
+**Run Recent Command** and **Go to Recent Directory** show folders below your home folder with `~`. A shell can also tell its folder with `OSC 7` and `OSC 1337`. If that folder is on another computer, new terminals start in the folder where the shell itself is.
+
+`LANG` gets the language of the app. What extensions put in front of the `PATH` stays in front in fish, and on macOS in login shells. PowerShell and fish get shell integration with more arguments.
+
 ## 0.656.0
 
 When an extension changes texts, cells of notebooks and whole folders in one edit, a single Undo takes back all of it, in Explorer and in every editor that it changed. Redo does it again. If a text has changed since then, Undo says so and leaves that text as it is.

@@ -257,6 +257,19 @@ pub fn plain_key(name: &str) -> NameKey {
     NameKey(Name::Text(0, key, 0, name.to_owned()))
 }
 
+/// The same without blanks, dots, dashes and other punctuation.
+pub fn loose_key(name: &str) -> NameKey {
+    let marks = SIGNS[0].split('`').next().unwrap_or_default();
+    let kept = |c: &char| !c.is_whitespace() && !marks.contains(*c);
+    let kept: String = name.chars().filter(kept).collect();
+    NameKey(Name::Text(
+        0,
+        Collation::new(&kept, false),
+        0,
+        String::new(),
+    ))
+}
+
 impl Name {
     fn plain(text: &str) -> Self {
         let letters = Collation::new(text, true).letters;

@@ -139,10 +139,7 @@ impl Ask {
             };
             (found.get(1)?.range(), place)
         };
-        match self.resolve(above, look)? {
-            Target::File(path, _) => Some((range, Target::File(path, Some(place)))),
-            _ => None,
-        }
+        Some((range, self.resolve(above, look)?.at(Some(place))))
     }
 
     fn local(&self, look: &impl Fn(&Path) -> Option<bool>) -> Vec<Hit> {
@@ -268,10 +265,21 @@ impl Ask {
     pub fn resolve(&self, text: &str, look: &impl Fn(&Path) -> Option<bool>) -> Option<Target> {
         let (path, _) = split_place(text);
         if path.starts_with("file:") {
-            let mut address = url::Url::parse(path).ok()?;
             // `ls` writes the name of the computer.
-            let _ = address.set_host(None);
-            return found(address.to_file_path().ok()?, look);
+            let mut inside = url::Url::parse(path).ok()?.path().to_owned();
+            // A drive alone is the folder where a program is on it.
+            if inside.ends_with(':') {
+                inside.push('/');
+            }
+            let address = url::Url::parse(&format!("file://{inside}")).ok()?;
+            let path = address.to_file_path().ok();
+            // Without a drive, it is the one where the shell started.
+            let path = path.or_else(|| {
+                let path = percent_encoding::percent_decode_str(&inside);
+                let path = path.decode_utf8().ok().filter(|_| self.windows)?;
+                self.windows_path(&path)
+            });
+            return found(path?, look);
         }
         // Questions are no part of a path, but of some forms on Windows.
         let from = if path.starts_with(r"\\?\") { 4 } else { 0 };
@@ -311,6 +319,9 @@ impl Ask {
         if drive(path).is_some() {
             return Some(PathBuf::from(path));
         }
+        if path.len() == 2 && path.ends_with(':') {
+            return None;
+        }
         let mut slashes = path.chars().take_while(|ch| SLASHES.contains(ch));
         if slashes.by_ref().nth(1).is_some() {
             // A look at another computer would sign in there.
@@ -318,7 +329,8 @@ impl Ask {
             let linux = linux.starts_with("wsl$") || linux.starts_with("wsl.localhost");
             return linux.then(|| PathBuf::from(path.replace('/', "\\")));
         }
-        Some(self.start.as_ref()?.join(path))
+        // One backslash at the start does not make a path whole.
+        Some(self.start.as_ref()?.join(path.trim_start_matches('\\')))
     }
 }
 

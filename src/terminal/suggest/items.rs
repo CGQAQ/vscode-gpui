@@ -5,6 +5,7 @@ use crate::{
     host::terminals::Completion,
     terminal::Shell,
     workbench::completions::score::{Score, Scorer, Word},
+    workspace::tree::{NameKey, loose_key},
 };
 use std::cmp::Ordering;
 
@@ -26,12 +27,13 @@ pub(super) struct Item {
     /// Where the text begins that it replaces, in bytes.
     pub start: usize,
     word: Word,
-    low: String,
     /// Without the end of a file name.
     stem: String,
     end: String,
     /// With one kind of separator, and none at the end.
     path: String,
+    /// As people sort the whole name and the stem: dots and dashes don't count.
+    order: [NameKey; 2],
     penalty: bool,
 }
 
@@ -74,8 +76,8 @@ impl Item {
         Self {
             data,
             start,
+            order: [loose_key(&low), loose_key(&stem)],
             word,
-            low,
             stem,
             end,
             path,
@@ -133,25 +135,6 @@ fn rank(end: &str) -> i32 {
     }
 }
 
-/// As people sort: dots and dashes don't count, signs come before digits and
-/// those before letters.
-fn alphabet(a: &str, b: &str) -> Ordering {
-    let key = |text: &str| {
-        let chars = text
-            .chars()
-            .filter(|ch| !ch.is_whitespace() && !"!\"#%&'()*,-./:;?@[\\]_{}".contains(*ch));
-        chars
-            .map(|ch| {
-                (
-                    u8::from(ch.is_numeric()) + 2 * u8::from(ch.is_alphabetic()),
-                    ch,
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    key(a).cmp(&key(b))
-}
-
 fn compare(line: &str, (a, a_score): (&Item, i32), (b, b_score): (&Item, i32)) -> Ordering {
     let (x, y) = (&a.data, &b.data);
     let is = |kind: u8| (x.kind == Some(kind), y.kind == Some(kind));
@@ -162,7 +145,7 @@ fn compare(line: &str, (a, a_score): (&Item, i32), (b, b_score): (&Item, i32)) -
         .then(first(is(INLINE)))
         .then(a.penalty.cmp(&b.penalty));
     if order.is_eq() && both(FILE) && !line.contains(' ') {
-        order = alphabet(&a.stem, &b.stem)
+        order = (a.order[1].cmp(&b.order[1]))
             .then(a.stem.len().cmp(&b.stem.len()))
             .then(rank(&b.end).cmp(&rank(&a.end)))
             .then(a.end.len().cmp(&b.end.len()));
@@ -201,7 +184,7 @@ fn compare(line: &str, (a, a_score): (&Item, i32), (b, b_score): (&Item, i32)) -
             .then(first(is(ARGUMENT)))
             .then(a.resource().cmp(&b.resource()));
     }
-    order.then_with(|| alphabet(&a.low, &b.low))
+    order.then_with(|| a.order[0].cmp(&b.order[0]))
 }
 
 /// Merge sort, because the rules above can contradict each other. The sorting
@@ -278,19 +261,40 @@ mod tests {
     }
 
     fn sorted(typed: &str, start: usize, all: Vec<Completion>) -> Vec<String> {
+        placed(typed, start, all, '\\')
+    }
+
+    fn placed(typed: &str, start: usize, all: Vec<Completion>, separator: char) -> Vec<String> {
         let folder = all.iter().any(|data| data.kind == Some(FOLDER));
         let items: Vec<_> = (all.into_iter())
-            .map(|data| Item::new(data, start, Some('\\')))
+            .map(|data| Item::new(data, start, Some(separator)))
             .collect();
         let line = Line {
             text: typed.into(),
             cursor: typed.len(),
             ..Default::default()
         };
-        filter(&items, &line, folder.then_some('\\'))
+        filter(&items, &line, folder.then_some(separator))
             .into_iter()
             .map(|row| items[row.item].data.label.clone())
             .collect()
+    }
+
+    #[test]
+    fn suggestions_have_the_same_order_as_in_vs_code() {
+        use crate::terminal::conform::{SYSTEM, examples};
+        type Row = (String, usize, Vec<Vec<serde_json::Value>>, Vec<String>);
+        for (typed, start, items, expected) in examples::<Row>(&format!("orders {SYSTEM}")) {
+            let items = items.iter().map(|row| Completion {
+                note: row.get(2).and_then(|note| note.as_str()).map(str::to_owned),
+                ..item(row[0].as_str().unwrap(), row[1].as_u64().unwrap() as u8)
+            });
+            assert_eq!(
+                placed(&typed, start, items.collect(), '/'),
+                expected,
+                "{typed:?}"
+            );
+        }
     }
 
     #[test]

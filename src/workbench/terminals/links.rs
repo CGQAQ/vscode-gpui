@@ -4,6 +4,8 @@ use super::{
     *,
 };
 use crate::terminal::{Listed, Place, Target};
+use regex::Regex;
+use std::sync::LazyLock;
 
 /// The most rows that a list gets.
 const MOST: usize = 2000;
@@ -79,47 +81,79 @@ fn rows(links: Vec<Listed>, short: impl Fn(&Path) -> String) -> (Vec<Row>, Vec<L
     (rows, all)
 }
 
-/// What a search for a word gets to see. Programs write more than names into
-/// one word, such as `./src/a.rb:12:in`.
-fn wanted(text: &str, line: &str) -> String {
-    let mut text = text.to_owned();
-    for start in ["file:///", "file://"] {
-        if let Some(rest) = text.strip_prefix(start) {
-            text = rest.to_owned();
+const SLASHES: [char; 2] = ['/', '\\'];
+
+/// A path without the parts that lead nowhere, such as `./` and `a/../`.
+fn normal(path: &str) -> String {
+    if path.starts_with("\\\\") {
+        return path.to_owned();
+    }
+    let slashes = if cfg!(windows) { &SLASHES[..] } else { &['/'] };
+    let slash = path.chars().find(|ch| slashes.contains(ch));
+    let Some(slash) = slash.map(String::from) else {
+        return path.to_owned();
+    };
+    let mut parts: Vec<&str> = vec![];
+    let is_drive = |part: &str| cfg!(windows) && part.len() == 2 && part.ends_with(':');
+    let whole = path.starts_with(slashes);
+    for part in path.split(slashes) {
+        match (part, parts.last()) {
+            ("" | ".", _) => {}
+            ("..", Some(last)) if is_drive(last) => {}
+            ("..", Some(last)) if *last != ".." => {
+                parts.pop();
+            }
+            ("..", None) if whole => {}
+            _ => parts.push(part),
         }
     }
-    let slashes = ['/', '\\'];
-    let dots = |text: &str| {
-        let rest = text.trim_start_matches('.');
-        (rest.len() < text.len())
-            .then(|| rest.strip_prefix(slashes))
-            .flatten()
-            .map(str::to_owned)
+    let ends = match parts[..] {
+        [] => false,
+        [drive] if is_drive(drive) => true,
+        _ => path.ends_with(slashes),
     };
-    while let Some(rest) = dots(&text) {
+    let root = if whole { &*slash } else { "" };
+    let end = if ends { &*slash } else { "" };
+    format!("{root}{}{end}", parts.join(&slash))
+}
+
+/// A path without `file://` and without the dots that lead out of a folder.
+fn inside(text: &str) -> &str {
+    let mut text = text.strip_prefix("file://").unwrap_or(text);
+    while let Some(rest) =
+        (text.strip_prefix('.')).and_then(|rest| rest.trim_start_matches('.').strip_prefix(SLASHES))
+    {
         text = rest;
     }
     // Nobody wants to visit another computer with a click on its name.
-    if text.starts_with("\\\\") || text.starts_with("//") {
-        text = text.trim_start_matches(slashes).to_owned();
+    let other = text.starts_with("\\\\") || text.starts_with("//");
+    if other && !text.starts_with(r"\\?\") {
+        text = text.trim_start_matches(SLASHES);
     }
-    if let Some((path, place)) = Place::in_line(line, &text) {
-        text = path
-            + &number(&Place {
-                end_line: None,
-                end_column: None,
-                ..place
-            });
-    }
+    text
+}
+
+/// What a click on a word looks for. Programs write more than names into one
+/// word, such as `./src/a.rb:12:in`.
+fn wanted(text: &str, line: &str) -> String {
+    static TIME: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("(?-u::\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}\\.[a-z]+)").unwrap());
     // A colon and words behind a name are no part of it.
-    if let Some((name, rest)) = text.rsplit_once(':')
-        && !rest.is_empty()
-        && !rest.contains(slashes)
-        && !rest.contains(|ch: char| ch.is_ascii_digit())
+    static WORDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r":[^\\/0-9][^0-9]*$").unwrap());
+    let short = text.strip_prefix("file:///").unwrap_or(text);
+    let mut found = inside(&normal(inside(short))).to_owned();
+    if !TIME.is_match(text)
+        && let Some((path, place)) = Place::in_line(line, text)
     {
-        text = name.to_owned();
+        let place = Place {
+            end_line: None,
+            end_column: None,
+            ..place
+        };
+        found = path + &number(&place);
     }
-    text.strip_suffix('.').unwrap_or(&text).to_owned()
+    let found = WORDS.replace(&found, "");
+    found.strip_suffix('.').unwrap_or(&found).to_owned()
 }
 
 /// The one file that ends like a word, or nothing if there are several.
@@ -179,7 +213,8 @@ impl Workbench {
         if let (Some(place), Some(start)) = (place, start)
             && (place.end_line.is_some() || place.end_column.is_some())
         {
-            let end = pos(place.end_line.unwrap_or(place.line), place.end_column);
+            let column = place.end_column.or(place.column);
+            let end = pos(place.end_line.unwrap_or(place.line), column);
             self.set_selection(self.active, start, end.max(start), cx);
         }
     }
@@ -276,14 +311,14 @@ impl Workbench {
                 return here;
             }
             let files = workspace::list_files(&project, &excludes);
-            only(files, &path).map(|path| Target::File(path, None))
+            only(files, inside(&path)).map(|path| Target::File(path, None))
         });
         cx.spawn_in(w, async move |this, cx| {
             let found = look.await;
             let _ = this.update_here(cx, |app, w, cx| match found {
                 Some(Target::File(path, _)) => app.open_printed(&path, place, w, cx),
                 Some(target) => app.open_link_target(id, target, w, cx),
-                None => app.quick_open(&text, w, cx),
+                None => app.quick_open(inside(&text), w, cx),
             });
         })
         .detach();
@@ -387,6 +422,16 @@ impl Workbench {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_click_on_a_word_looks_for_the_same_as_in_vs_code() {
+        type Row = (String, Vec<(String, String)>);
+        for (line, words) in crate::terminal::conform::examples::<Row>("words") {
+            for (word, expected) in words {
+                assert_eq!(wanted(&word, &line), expected, "{word:?} in {line:?}");
+            }
+        }
+    }
+
     fn listed(text: &str, target: Target) -> Listed {
         Listed {
             text: text.into(),
@@ -438,6 +483,11 @@ mod tests {
             ("Test.tsx:12.", "", "Test.tsx:12"),
             ("foo", "\"foo\", line 10, column 2", "foo:10:2"),
             ("C:/a/b", "", "C:/a/b"),
+            ("../a.rs", "../a.rs(3,4)", "../a.rs:3:4"),
+            ("./x/../y//a.rs/", "", "y/a.rs/"),
+            ("/../a.rs", "", "/a.rs"),
+            ("a:10:20+01:00.x", "a:10:20+01:00.x", "a:10:20+01:00.x"),
+            ("a.ts:in>/b/c", "", "a.ts"),
             ("\\\\server\\x", "", "server\\x"),
             (".gitignore", "", ".gitignore"),
         ] {

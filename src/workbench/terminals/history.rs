@@ -116,9 +116,10 @@ pub(super) fn of_shell(shell: Shell) -> Option<(String, Vec<String>)> {
         // This one can be half a command.
         commands.remove(0);
     }
-    commands.reverse();
+    // One that came again stays where it was first, as in VS Code.
     let mut seen = HashSet::new();
     commands.retain(|command| seen.insert(command.clone()));
+    commands.reverse();
     Some((label.to_owned(), commands))
 }
 
@@ -187,7 +188,7 @@ fn read(shell: Shell, text: &str) -> Vec<String> {
         }
         Shell::Fish => (text.split('\n'))
             .filter_map(|line| line.strip_prefix("- cmd:"))
-            .map(|command| command.replace("\\n", "\n").replace("\\\\", "\\"))
+            .map(plain)
             .collect(),
         _ => vec![],
     };
@@ -196,6 +197,20 @@ fn read(shell: Shell, text: &str) -> Vec<String> {
         .filter(|command| !command.is_empty())
         .map(str::to_owned)
         .collect()
+}
+
+/// What fish writes with a backslash: line breaks and other backslashes.
+fn plain(command: &str) -> String {
+    let mut out = String::new();
+    let mut rest = command;
+    while let Some((before, after)) = rest.split_once('\\') {
+        out += before;
+        (out, rest) = match after.strip_prefix('n') {
+            Some(after) => (out + "\n", after),
+            None => (out + "\\", after.strip_prefix('\\').unwrap_or(after)),
+        };
+    }
+    out + rest
 }
 
 /// The command after the time and duration that zsh can write.
@@ -263,9 +278,9 @@ mod tests {
         assert_eq!(
             all(
                 Shell::Fish,
-                "- cmd: ls\n  when: 1\n- cmd: a\\nb\n  when: 2\n"
+                "- cmd: ls\n  when: 1\n- cmd: a\\nb\n  when: 2\n- cmd: printf '\\\\n\\x'\n"
             ),
-            ["ls", "a\nb"]
+            ["ls", "a\nb", "printf '\\n\\x'"]
         );
         assert!(all(Shell::Prompt, "ls\n").is_empty());
     }

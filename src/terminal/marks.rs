@@ -158,9 +158,20 @@ impl Marks {
                     self.enter(folder.to_owned());
                 }
             }
+            // As other terminals have it.
+            [b"1337", property, ..] => {
+                if let Some(folder) = property.strip_prefix(b"CurrentDir=") {
+                    self.enter(String::from_utf8_lossy(folder).into_owned());
+                }
+            }
+            [b"7", address, ..] => {
+                if let Some(folder) = addressed(address) {
+                    self.enter(folder);
+                }
+            }
             [b"9", b"9", folder @ ..] => {
                 let folder = String::from_utf8_lossy(&folder.join(&b';')).into_owned();
-                self.enter(folder.trim_matches('"').to_owned());
+                self.enter(folder);
             }
             _ => {}
         }
@@ -188,7 +199,9 @@ impl Marks {
         now.output.get_or_insert(line);
         now.code = code
             .and_then(|code| std::str::from_utf8(code).ok())
-            .and_then(|code| code.parse().ok());
+            .and_then(|code| code.parse::<i64>().ok())
+            // Windows has numbers such as 0xC000013A.
+            .map(|code| code as i32);
         now.took = now.began.and_then(|began| began.elapsed().ok());
         if !now.text().trim().is_empty() {
             self.news.commands.push(now.text().to_owned());
@@ -199,6 +212,7 @@ impl Marks {
     }
 
     fn enter(&mut self, folder: String) {
+        let folder = tidy(folder);
         if folder.is_empty() || self.folder.as_ref() == Some(&folder) {
             return;
         }
@@ -336,6 +350,32 @@ impl Marks {
     pub fn news(&mut self) -> News {
         std::mem::take(&mut self.news)
     }
+}
+
+/// The folder in an address such as `file://computer/home/me`.
+fn addressed(address: &[u8]) -> Option<String> {
+    let address = std::str::from_utf8(address).ok()?;
+    let (_, path) = address.strip_prefix("file://")?.split_once('/')?;
+    let path = path.split(['?', '#']).next()?;
+    let path = percent_encoding::percent_decode_str(path).decode_utf8_lossy();
+    let drive = cfg!(windows) && path.as_bytes().get(1) == Some(&b':');
+    Some(if drive {
+        path.into()
+    } else {
+        format!("/{path}")
+    })
+}
+
+/// Some shells put quotes around a folder, and write a drive in lower case.
+fn tidy(mut folder: String) -> String {
+    let quotes = ['\'', '"'];
+    if folder.len() > 1 && folder.starts_with(quotes) && folder.ends_with(quotes) {
+        folder = folder[1..folder.len() - 1].to_owned();
+    }
+    if cfg!(windows) && folder.as_bytes().get(1) == Some(&b':') {
+        folder[..1].make_ascii_uppercase();
+    }
+    folder
 }
 
 /// What a command printed.
@@ -599,6 +639,25 @@ mod tests {
         // Without a report it comes from the screen.
         b.process(b"\x1b]633;A\x07$ \x1b]633;B\x07id\r\n\x1b]633;C\x07\x1b]633;D;0\x07");
         assert!(!b.marks().commands().last().unwrap().trusted);
+    }
+
+    #[test]
+    fn folders_come_in_several_ways() {
+        let mut b = buffer(4);
+        let mut told = |text: &str| {
+            b.process(format!("\x1b]{text}\x07").as_bytes());
+            b.marks().folder().map(str::to_owned).unwrap_or_default()
+        };
+        assert_eq!(told("7;file://computer/home/me/a%20b"), "/home/me/a b");
+        assert_eq!(told("7;file:///tmp"), "/tmp");
+        assert_eq!(told("7;kitty-shell-cwd://x/y"), "/tmp");
+        assert_eq!(told("1337;CurrentDir=/x"), "/x");
+        assert_eq!(told("1337;ShellIntegrationVersion=1"), "/x");
+        assert_eq!(told("633;P;Cwd='/y z'"), "/y z");
+        if cfg!(windows) {
+            assert_eq!(told("7;file:///c:/a"), "C:/a");
+            assert_eq!(told("9;9;c:\\b"), "C:\\b");
+        }
     }
 
     #[test]

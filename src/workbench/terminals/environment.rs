@@ -2,7 +2,10 @@
 //! them when it starts, so one that nobody has used yet starts again when they
 //! change. All others say that they are out of date.
 use super::*;
-use crate::host::terminals::{Change, Contribution};
+use crate::{
+    host::terminals::{Change, Contribution},
+    terminal::PATH_PREFIX,
+};
 use portable_pty::CommandBuilder;
 use std::collections::BTreeSet;
 
@@ -35,6 +38,10 @@ fn apply(command: &mut CommandBuilder, changes: &[Change]) {
         if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
             continue;
         }
+        if name == "PATH" && change.kind == PREPEND {
+            let all = get(command, PATH_PREFIX) + value;
+            command.env(PATH_PREFIX, all);
+        }
         if change.create {
             let value = match change.kind {
                 APPEND => get(command, name) + value,
@@ -61,17 +68,35 @@ fn apply(command: &mut CommandBuilder, changes: &[Change]) {
     }
 }
 
+/// The usual country of a language, for shells that need one.
+const COUNTRIES: &str = "af_ZA am_ET be_BY bg_BG ca_ES cs_CZ da_DK de_DE el_GR en_US es_ES et_EE \
+    eu_ES fi_FI fr_FR he_IL hr_HR hu_HU hy_AM is_IS it_IT ja_JP kk_KZ ko_KR lt_LT nl_NL no_NO \
+    pl_PL pt_BR ro_RO ru_RU sk_SK sl_SI sr_YU sv_SE tr_TR uk_UA zh_CN";
+
+/// A language such as `de` or `zh-cn` as shells write it.
+fn shown(locale: &str) -> String {
+    let mut parts: Vec<_> = locale.split('-').map(str::to_owned).collect();
+    if let Some(country) = parts.get_mut(1) {
+        *country = country.to_uppercase();
+        return parts.join("_") + ".UTF-8";
+    }
+    let known = COUNTRIES
+        .split(' ')
+        .find(|known| known.split('_').next() == Some(locale));
+    known.unwrap_or(locale).to_owned() + ".UTF-8"
+}
+
 /// The value for `LANG`, if a shell needs one. Many programs write UTF-8, the
 /// only thing that terminals show, only if it says so.
-fn language(now: Option<&str>, detect: &Value) -> Option<&'static str> {
-    let fits =
-        |lang: &str| lang.ends_with(".UTF-8") || lang.ends_with(".utf8") || lang.contains(".euc");
+fn language(now: Option<&str>, detect: &Value) -> Option<String> {
+    let euc = |lang: &str| (lang.split_once(".euc")).is_some_and(|(_, kind)| !kind.is_empty());
+    let fits = |lang: &str| lang.ends_with(".UTF-8") || lang.ends_with(".utf8") || euc(lang);
     let wanted = match detect.as_str() {
         Some("on") => true,
         Some("off") => false,
         _ => !now.is_some_and(fits),
     };
-    wanted.then_some("en_US.UTF-8")
+    wanted.then(|| shown(&locale::current()))
 }
 
 /// The extensions that want something else now.
@@ -118,6 +143,7 @@ impl Workbench {
         if let Some(lang) = language(now, self.terminal_setting("detectLocale")) {
             command.env("LANG", lang);
         }
+        command.env_remove(PATH_PREFIX);
         apply(command, &changes);
         Added {
             changes,
@@ -135,7 +161,7 @@ impl Workbench {
             None => std::env::var("LANG").ok(),
         };
         if let Some(lang) = language(now.as_deref(), self.terminal_setting("detectLocale")) {
-            config.env.insert("LANG".into(), Some(lang.into()));
+            config.env.insert("LANG".into(), Some(lang));
         }
     }
 
@@ -237,6 +263,24 @@ mod tests {
         assert_eq!(get("GPUI_A"), Some("start middle end"));
         assert_eq!(get("GPUI_B"), Some("new"));
         assert_eq!(get("GPUI_C"), None);
+        assert_eq!(get(PATH_PREFIX), None);
+        let path = |value: &str| change("x.y", PREPEND, "PATH", value);
+        apply(&mut command, &[path("/a:"), path("/b:")]);
+        let get = |name: &str| command.get_env(name).and_then(|value| value.to_str());
+        assert_eq!(get(PATH_PREFIX), Some("/a:/b:"));
+    }
+
+    #[test]
+    fn a_language_gets_its_country() {
+        for (locale, expected) in [
+            ("en", "en_US"),
+            ("de", "de_DE"),
+            ("zh-cn", "zh_CN"),
+            ("pt-br", "pt_BR"),
+            ("xx", "xx"),
+        ] {
+            assert_eq!(shown(locale), format!("{expected}.UTF-8"));
+        }
     }
 
     #[test]
@@ -260,6 +304,7 @@ mod tests {
         assert!(get(Some("de_DE"), "auto"));
         assert!(!get(Some("de_DE.UTF-8"), "auto"));
         assert!(!get(Some("ja_JP.eucJP"), "auto"));
+        assert!(get(Some("ja_JP.euc"), "auto"));
         assert!(get(Some("de_DE.UTF-8"), "on"));
         assert!(!get(None, "off"));
         assert!(language(None, &Value::Null).is_some());

@@ -127,9 +127,9 @@ fn placed(line: &str) -> Vec<Found> {
         };
         add(start, quotes);
         // A bracket can be a part of the path, or in front of it.
-        for (at, ch) in path.char_indices() {
+        for (at, _) in path.match_indices(['[', '(']) {
             let next = path[at + 1..].chars().next();
-            if matches!(ch, '[' | '(') && !matches!(next, None | Some(']' | ')')) {
+            if !matches!(next, None | Some(']' | ')')) {
                 add(start + at + 1, 0);
             }
         }
@@ -172,15 +172,38 @@ fn plain(line: &str, windows: bool) -> Vec<Found> {
 
 pub(super) fn paths(line: &str, windows: bool) -> Vec<Found> {
     let mut found = placed(line);
+    if found.is_empty() {
+        return plain(line, windows);
+    }
     for path in plain(line, windows) {
-        let apart =
-            |other: &Found| path.path.end < other.path.start || other.path.end < path.path.start;
-        if found.iter().all(apart) {
-            found.push(path);
+        if let Some(at) = free(&found, &path.path) {
+            found.insert(at, path);
         }
     }
-    found.sort_by_key(|found| found.path.start);
     found
+}
+
+/// Where a path belongs, unless it touches another. Behind the start of the
+/// last one it always has a place, since what comes before it may not exist.
+fn free(all: &[Found], path: &Range<usize>) -> Option<usize> {
+    let (mut low, mut high) = (0, all.len());
+    while low <= high {
+        let mid = (low + high) / 2;
+        let Some(next) = all.get(mid) else {
+            return Some(mid);
+        };
+        let last = mid.checked_sub(1).map(|at| &all[at].path);
+        if path.start < next.path.start && last.is_none_or(|last| last.start < path.start) {
+            let apart = path.end < next.path.start && last.is_none_or(|last| last.end < path.start);
+            return apart.then_some(mid);
+        }
+        if path.start > next.path.start {
+            low = mid + 1;
+        } else {
+            high = mid.checked_sub(1)?;
+        }
+    }
+    None
 }
 
 /// Addresses that begin with `http://`, `https://` or `file://`, found like in

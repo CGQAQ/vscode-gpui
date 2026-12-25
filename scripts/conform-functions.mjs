@@ -10,14 +10,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..'), host = join(root, 'host');
-const groups = { names: 'src/workspace/conform/names.json' };
+const groups = { names: 'src/workspace/conform/names.json', terminal: 'src/terminal/conform/terminal.json' };
 const notice = 'Results of functions of Code - OSS, Copyright (c) Microsoft Corporation, MIT License. See host/CODE-OSS-LICENSE.txt.';
 const require = createRequire(import.meta.url);
 const [first, ...rest] = process.argv.slice(2);
 const temp = mkdtempSync(join(tmpdir(), 'conform-'));
 
-/** The modules that a group names, for Node. */
-async function load(group) {
+/** The modules that a group names, for Node. Some look at the system when they start. */
+async function load(group, system) {
   const { modules, examples, many } = require(`./conform/${group}.cjs`);
   const name = readdirSync(join(host, '.cache')).find(name => /^microsoft-vscode-\w+$/.test(name));
   if (!name) throw Error('Run "npm run build" in host first.');
@@ -28,7 +28,22 @@ async function load(group) {
     tsconfigRaw: { compilerOptions: { experimentalDecorators: true, useDefineForClassFields: false } },
     loader: { '.css': 'empty', '.svg': 'empty', '.ttf': 'empty' }, packages: 'external',
   });
+  page();
+  if (system) Object.defineProperty(process, 'platform', { value: system });
+  delete require.cache[require.resolve(out)];
   return { code: require(out), examples, many };
+}
+
+/** A page for the modules that want one. */
+function page() {
+  const element = () => ({ style: {}, setAttribute() {}, appendChild() {} });
+  globalThis.window ??= globalThis;
+  globalThis.addEventListener ??= () => {};
+  globalThis.location ??= { href: '' };
+  globalThis.HTMLElement ??= class {};
+  globalThis.customElements ??= { get() {}, define() {} };
+  globalThis.document ??= { createElement: element, createTextNode: element, addEventListener() {}, body: element(), head: element(), documentElement: {} };
+  globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 }
 
 /** Numbers that are the same each time. */
@@ -57,8 +72,13 @@ try {
     const [group, count, seed, out] = rest, { code, many } = await load(group);
     write(resolve(out), many(code, +count, numbers(+seed)));
   } else for (const group of first ? [first, ...rest] : Object.keys(groups)) {
-    const { code, examples } = await load(group);
-    write(join(root, groups[group]), examples(code));
+    const { systems = [undefined] } = require(`./conform/${group}.cjs`), sections = {}, own = process.platform;
+    for (const system of systems) {
+      const { code, examples } = await load(group, system);
+      for (const [name, list] of Object.entries(await examples(code))) if (list.length) sections[name] = list;
+      Object.defineProperty(process, 'platform', { value: own });
+    }
+    write(join(root, groups[group]), sections);
   }
 } finally {
   rmSync(temp, { recursive: true, force: true });

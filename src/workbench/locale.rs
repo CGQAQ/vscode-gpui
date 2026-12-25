@@ -26,7 +26,7 @@ const ENGLISH: &str = "en";
 /// The language that the texts have now.
 static CURRENT: Mutex<Option<String>> = Mutex::new(None);
 
-fn current() -> String {
+pub(super) fn current() -> String {
     let current = CURRENT.lock().unwrap_or_else(|error| error.into_inner());
     current.clone().unwrap_or_else(|| ENGLISH.to_owned())
 }
