@@ -120,7 +120,9 @@ impl Workbench {
             Some(_) => vec![],
             None => self.test_rows(target),
         };
-        let icons = match drawn.is_some() || !tests.is_empty() {
+        // The texts of a merge have no column for icons.
+        let has_icons = drawn.is_some() && self.merge_with(target).is_none();
+        let icons = match has_icons || !tests.is_empty() {
             true => {
                 let text = state.read(cx).text();
                 self.decoration_lane(drawn.as_ref(), &tests, text, path, language)

@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.694.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.695.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.695** · Extensions work in both sides of a [merge](docs/merging.md).
 - [x] **0.694** · [Breakpoints](docs/debugging.md) and code lenses in every editor of a file.
 - [x] **0.693** · Colors and letters of [files](docs/explorer.md) in every list.
 - [x] **0.692** · [Extensions](docs/remote.md) that you install on another computer.

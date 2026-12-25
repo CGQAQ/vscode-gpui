@@ -1,6 +1,6 @@
 // Works with every editor on the screen, whatever is in it: it marks a word,
 // and says which editors there are and what happens in them.
-const { commands, DecorationRangeBehavior, Hover, languages, Location, Position, Range, Selection, SnippetString, TextEditorSelectionChangeKind, Uri, window, workspace } = require('vscode');
+const { commands, DecorationRangeBehavior, Hover, InlayHint, languages, Location, Position, Range, Selection, SnippetString, TextEditorSelectionChangeKind, Uri, window, workspace } = require('vscode');
 
 const last = path => path.split('/').at(-1);
 /** Versions from Git say which ones they are. */
@@ -46,6 +46,8 @@ exports.activate = context => {
     snippet: (text, value) => editor(text).insertSnippet(new SnippetString(value), new Position(0, 0)),
     hovers: () => { context.subscriptions.push(languages.registerHoverProvider('*', { provideHover: (document, at) =>
       new Hover(['**' + document.languageId + '**', name(document.uri) + ' ' + document.getText(document.getWordRangeAtPosition(at))]) })); },
+    hints: () => { context.subscriptions.push(languages.registerInlayHintsProvider('*', { provideInlayHints: ({ uri }) =>
+      [new InlayHint(new Position(0, 1), ' in ' + name(uri))] })); },
     write: value => channel.append(value),
     clear: () => channel.clear(),
     show: () => channel.show(true),

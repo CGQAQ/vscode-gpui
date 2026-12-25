@@ -90,6 +90,36 @@ test('languages answer for editors without a tab', async t => {
   await h.stop();
 });
 
+test('the texts of a merge are editors, and languages answer about them', async t => {
+  const { h, run, path, tabs, more } = await open(t);
+  tabs();
+  const input = (name, number) => ({ id: `more:merge ${name} ${number}`, version: 0, languageId: 'plaintext', ranges: lines(0, 1),
+    uri: fileUri(path('a.txt')).replace('file:', `code-gpui-merge-${name}:`) });
+  const [left, right] = [input('left', 7), input('right', 8)];
+  more([left, right], [{ id: left.id, version: 0, text: 'a #3366cc\n' }, { id: right.id, version: 0, text: 'word\n' }], right.id);
+  assert.deepEqual(await run('list'), [['git:a.txt@:2', 'plaintext', null], ['git:a.txt@:3', 'plaintext', null]]);
+  assert.equal(await run('active'), 'git:a.txt@:3');
+  assert.equal(await run('insert', 'git:a.txt@:3', 'x'), false);
+  await run('hints');
+  let session = 0;
+  const ask = async (type, id, more) => {
+    h.send({ type, session: ++session, path: id, version: 0, view: 7, ...more });
+    const reply = await h.next(type);
+    assert.deepEqual([reply.session, reply.path, reply.version], [session, id, 0]);
+    return reply.items;
+  };
+  const colors = await ask('documentColors', left.id);
+  assert.deepEqual(colors.map(({ range }) => [range.start.character, range.end.character]), [[2, 9]]);
+  assert.deepEqual(await ask('documentColors', right.id), []);
+  const [hint] = await ask('inlayHints', right.id, { start: at(0, 0), end: at(1, 0) });
+  assert.equal(hint.label, ' in git:a.txt@:3');
+  // Nobody asks about a merge that is gone.
+  more([]);
+  await run('list');
+  assert.deepEqual(await ask('documentColors', left.id), []);
+  await h.stop();
+});
+
 test('both sides of a comparison are editors, also with versions from Git', async t => {
   const { h, run, path, tabs, more } = await open(t);
   const original = fileUri(path('a.txt')).replace('file:', 'code-gpui-head:');

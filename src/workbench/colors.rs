@@ -7,6 +7,7 @@ use gpui::{App, Bounds, EntityId, FocusHandle, Keystroke, Pixels, Point};
 use gpui_kit::component::input::{Rope, RopeExt};
 use host::colors::{Edit, Format, Found};
 use lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position};
+use source_control::merge::MergeEditor;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -192,17 +193,49 @@ fn in_order(mut edits: Vec<(Range<usize>, String)>) -> Option<Vec<(Range<usize>,
     (!edits.windows(2).any(meets)).then_some(edits)
 }
 
+/// A text that can have boxes, in one of its editors.
+pub(super) struct Colored<'a> {
+    editor: &'a Entity<EditorState>,
+    /// What the host calls it.
+    key: Option<&'a Path>,
+    pub version: u64,
+    path: Option<&'a Path>,
+    language: &'a str,
+}
+
+impl<'a> Colored<'a> {
+    fn new(doc: &'a Document, editor: &'a Entity<EditorState>) -> Self {
+        Self {
+            editor,
+            key: doc.path.as_deref(),
+            version: doc.version,
+            path: doc.path.as_deref(),
+            language: doc.language(),
+        }
+    }
+}
+
 impl Workbench {
-    /// The text of an editor that can have boxes, and this editor.
-    pub(super) fn colored(&self, editor: EntityId) -> Option<(&Document, &Entity<EditorState>)> {
+    /// The text of an editor that can have boxes.
+    pub(super) fn colored(&self, id: EntityId) -> Option<Colored<'_>> {
         let docs = || self.tabs.iter().filter_map(Tab::own_text);
-        if let Some(doc) = docs().find(|doc| doc.editor.entity_id() == editor) {
-            return Some((doc, &doc.editor));
+        if let Some(doc) = docs().find(|doc| doc.editor.entity_id() == id) {
+            return Some(Colored::new(doc, &doc.editor));
         }
         let mut views = self.linked_views();
-        let view = views.find(|view| view.editor.entity_id() == editor)?;
-        let doc = docs().find(|doc| doc.editor == view.owner)?;
-        Some((doc, &view.editor))
+        if let Some(view) = views.find(|view| view.editor.entity_id() == id) {
+            let doc = docs().find(|doc| doc.editor == view.owner)?;
+            return Some(Colored::new(doc, &view.editor));
+        }
+        let merge = self.merge_with(id)?;
+        let (key, version) = self.more.input(id)?;
+        Some(Colored {
+            editor: merge.input(id)?,
+            key: Some(key),
+            version,
+            path: Some(merge.path()),
+            language: document::language(merge.path()),
+        })
     }
 
     pub(super) fn refresh_colors(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -222,7 +255,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let shown = self.colored(editor);
-        let Some((_, editor)) = shown.filter(|(doc, _)| doc.version == version) else {
+        let Some(Colored { editor, .. }) = shown.filter(|text| text.version == version) else {
             return;
         };
         let editor = editor.clone();
@@ -266,10 +299,10 @@ impl Workbench {
 
     /// How many spaces are as wide as a box.
     pub(super) fn swatch_spaces(&self, editor: EntityId, w: &Window, cx: &App) -> usize {
-        let Some((doc, editor)) = self.colored(editor) else {
+        let Some(text) = self.colored(editor) else {
             return 0;
         };
-        let (_, letters) = self.look_of(editor, doc.path.as_deref(), doc.language(), cx);
+        let (_, letters) = self.look_of(text.editor, text.path, text.language, cx);
         let space = letters.width(' ', w).max(gpui::px(1.));
         (letters.size * ROOM / space).round().max(1.) as usize
     }
@@ -283,7 +316,7 @@ impl Workbench {
     ) -> Vec<InlayHint> {
         let Some(text) = self
             .colored(editor)
-            .map(|(_, editor)| editor.read(cx).text().clone())
+            .map(|shown| shown.editor.read(cx).text().clone())
         else {
             return vec![];
         };
@@ -321,11 +354,11 @@ impl Workbench {
     /// Whether the mouse opens the picker by resting on a color, and by a click
     /// on its box.
     fn color_triggers(&self, editor: EntityId) -> (bool, bool) {
-        let Some((doc, _)) = self.colored(editor) else {
+        let Some(text) = self.colored(editor) else {
             return (false, false);
         };
         let key = "editor.colorDecoratorsActivatedOn";
-        let value = self.settings.at(doc.path.as_deref(), key, doc.language());
+        let value = self.settings.at(text.path, key, text.language);
         (value != "click", value != "hover")
     }
 
@@ -359,8 +392,12 @@ impl Workbench {
     pub(super) fn hits_swatch(&self, at: Point<Pixels>) -> bool {
         let mut visible = (0..self.groups.len()).filter_map(|group| self.groups.showing(group));
         visible.any(|ix| {
-            let editor = self.tabs.get(ix).and_then(Tab::editor);
-            editor.is_some_and(|editor| self.swatch_at(editor, at).is_some())
+            let tab = self.tabs.get(ix);
+            let merge = tab.and_then(Tab::doc).and_then(|doc| self.merge_for(doc));
+            let inputs = merge.into_iter().flat_map(MergeEditor::inputs);
+            let own = tab.and_then(Tab::editor).into_iter();
+            let mut editors = own.chain(inputs.map(|(.., editor)| editor));
+            editors.any(|editor| self.swatch_at(editor, at).is_some())
         })
     }
 
@@ -430,8 +467,8 @@ impl Workbench {
             "range":{"start":start,"end":end},
             "color":[color.red, color.green, color.blue, color.alpha],
         });
-        if let Some((doc, _)) = self.colored(state.editor.entity_id()) {
-            (event["path"], event["version"]) = (json!(doc.path), json!(doc.version));
+        if let Some(text) = self.colored(state.editor.entity_id()) {
+            (event["path"], event["version"]) = (json!(text.key), json!(text.version));
         }
         event["id"] = json!(self.next_color_question(asked));
         self.send(event);

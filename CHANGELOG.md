@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.695.0
+
+**Both sides of a merge and its base are editors for extensions.** Extensions see them among the visible editors, can mark words there, select text and read their documents.
+
+- Hovers, color boxes and inlay hints work in both sides and in the base, if the language or the extension knows their text.
+- While the keyboard is in one of them, it is the active editor for extensions.
+
 ## 0.694.0
 
 **Each editor of a file shows its breakpoints**, side by side, in both halves of a split tab and in other windows: beside the lines, inside of them and beside the scroll bar. A click works in the editor under the mouse.

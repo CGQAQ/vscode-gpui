@@ -289,6 +289,8 @@ export const probes = [
     'Verified three-way conflict review, acceptance, abort, manual editing and confirmed single-file completion.'],
   ['git', 'MERGE_EDITOR', 'smoke/merge_editor.rs',
     'Verified layouts of the merge editor, aligned lines, common scrolling, actions at conflicts, their commands and keys, undo, both algorithms, the base and the file in editors, closing and completing with conflicts.'],
+  ['git', 'MERGE_MARKS', 'smoke/merge_marks.rs',
+    'Verified the texts of a merge as editors for extensions: marks, hovers, boxes for colors, hints, the active editor, selections, the base, and a merge behind another tab.'],
   ['git', 'MERGE_SIDES', 'smoke/merge_sides.rs',
     'Verified sizes of the editors of a merge, lines that wrap beside each other, Find in every text of it, undo of Ignore, a merge after a restart and a file with conflicts in an editor of its own.'],
   ['git', 'GIT_MERGE_DELETE', 'smoke/git_merge.rs',

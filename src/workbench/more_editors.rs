@@ -1,11 +1,12 @@
 //! Extensions have an editor for each text on the screen, as in VS Code:
-//! besides those of the tabs also for the output, the file in a peek and both
-//! sides of comparisons. The extension host hears about them here, and gets
-//! back what extensions do with them.
+//! besides those of the tabs also for the output, the file in a peek, both
+//! sides of comparisons and the texts that a merge starts from. The extension
+//! host hears about them here, and gets back what extensions do with them.
 use super::{decorations::Update, *};
-use gpui::App;
+use gpui::{App, EntityId};
 use gpui_kit::component::input::Rope;
 use serde::Serialize;
+use source_control::merge::MergeEditor;
 use std::{
     collections::HashMap,
     ops::Range,
@@ -21,7 +22,12 @@ const MOST: usize = 16 * 1024 * 1024;
 enum Place {
     Output,
     Peek,
-    Side { version: u64, is_new: bool },
+    Side {
+        version: u64,
+        is_new: bool,
+    },
+    /// The left or right side of a merge, or its base.
+    Input(EntityId),
 }
 
 /// What an editor has.
@@ -102,6 +108,14 @@ impl MoreEditors {
         self.told.iter().find(|more| more.seen.id == id)
     }
 
+    /// What the host calls a text of a merge, and its version. Nothing if the
+    /// host doesn't know it yet.
+    pub(super) fn input(&self, editor: EntityId) -> Option<(&Path, u64)> {
+        let mut told = self.told.iter();
+        let more = told.find(|more| more.place == Place::Input(editor))?;
+        Some((Path::new(&more.seen.id), more.seen.version))
+    }
+
     pub(super) fn has(&self, id: &Path) -> bool {
         id.to_str().is_some_and(|id| self.find(id).is_some())
     }
@@ -177,6 +191,27 @@ fn side_name(tab: &str, file: Option<&str>, is_new: bool) -> String {
     }
 }
 
+/// The texts of a merge. Its result is known when it is saved.
+fn shown_inputs(merge: &MergeEditor, cx: &App) -> Vec<More> {
+    let language = document::language(merge.path());
+    let inputs = merge.inputs().map(|(name, uri, editor)| {
+        let (id, state) = (editor.entity_id(), editor.read(cx));
+        More {
+            place: Place::Input(id),
+            known: uri.starts_with("file:"),
+            seen: Seen {
+                id: format!("{PREFIX}merge {name} {}", id.as_u64()),
+                // They never change.
+                version: 0,
+                content: Content::text(uri, Some(language)),
+                selections: selections(state),
+                ranges: shown(state),
+            },
+        }
+    });
+    inputs.collect()
+}
+
 impl Workbench {
     /// Tell the host about these editors when something in them has changed.
     pub(super) fn sync_more_editors(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -213,6 +248,12 @@ impl Workbench {
         {
             return;
         }
+        // They ask for colors as soon as the host can answer.
+        let inputs = list.iter().filter(|more| {
+            matches!(more.place, Place::Input(_)) && self.more.find(&more.seen.id).is_none()
+        });
+        let inputs = inputs.filter_map(|more| self.editor_there(more.place).cloned());
+        let inputs: Vec<_> = inputs.collect();
         // An editor that comes back is another one, without the old marks.
         for old in std::mem::take(&mut self.more.told) {
             if !list.iter().any(|more| more.seen.id == old.seen.id) {
@@ -256,6 +297,9 @@ impl Workbench {
         self.send(json!({"type":"moreEditors", "active":front, "editors":editors, "texts":texts}));
         self.more.told = list;
         self.more.front = front;
+        for editor in inputs {
+            editor.update(cx, |state, cx| state.refresh(cx));
+        }
     }
 
     fn more_editors(&self, cx: &App) -> Vec<More> {
@@ -270,6 +314,10 @@ impl Workbench {
                 continue;
             };
             match tab {
+                Tab::Doc(doc) => {
+                    let merge = self.merge_for(doc);
+                    list.extend(merge.into_iter().flat_map(|merge| shown_inputs(merge, cx)));
+                }
                 Tab::Diff(diff, _) => list.extend(self.shown_sides(&tab.tab_id(), None, diff, cx)),
                 Tab::Changes(page) => {
                     for (file, diff, _) in page.shown_texts() {
@@ -382,7 +430,9 @@ impl Workbench {
             let editor = self.editor_there(place);
             editor.is_some_and(|editor| editor.focus_handle(cx).is_focused(w))
         };
-        for place in [Place::Output, Place::Peek] {
+        let inputs = list.iter().map(|more| more.place);
+        let inputs = inputs.filter(|place| matches!(place, Place::Input(_)));
+        for place in [Place::Output, Place::Peek].into_iter().chain(inputs) {
             if has_keyboard(place) {
                 return at(place);
             }
@@ -417,6 +467,7 @@ impl Workbench {
             Place::Output => self.channels.editor.as_ref(),
             Place::Peek => Some(&self.peek.as_ref()?.preview.as_ref()?.editor),
             Place::Side { version, is_new } => self.comparison(version)?.editor_of(is_new),
+            Place::Input(id) => self.merge_with(id)?.input(id),
         }
     }
 
@@ -440,6 +491,7 @@ impl Workbench {
                 self.comparison_language(uri).0,
                 self.comparison(version)?.document_of(is_new),
             ),
+            Place::Input(id) => (Some(self.merge_with(id)?.path().to_owned()), None),
         };
         Some(Elsewhere {
             id: &more.seen.id,
@@ -563,7 +615,7 @@ impl Workbench {
         let more = self.more.find(id.to_str()?)?;
         let now = match more.place {
             Place::Output => self.channels.version,
-            Place::Peek | Place::Side { .. } => more.seen.version,
+            Place::Peek | Place::Side { .. } | Place::Input(_) => more.seen.version,
         };
         if matches!(more.place, Place::Side { .. }) && version != now {
             return None;
@@ -583,7 +635,7 @@ impl Workbench {
             return;
         };
         match place {
-            Place::Output | Place::Peek => {
+            Place::Output | Place::Peek | Place::Input(_) => {
                 if let Some(editor) = self.editor_there(place) {
                     Self::reveal_editor(editor, start, end, kind, cx);
                 }
@@ -653,16 +705,21 @@ impl Workbench {
     /// that extensions put between them.
     pub(super) fn more_letters(
         &self,
-        editor: gpui::EntityId,
+        editor: EntityId,
         cx: &App,
     ) -> Option<(fonts::Letters, gpui::Pixels)> {
         let is_it = |place| self.editor_there(place).map(Entity::entity_id) == Some(editor);
         if is_it(Place::Output) {
             return Some(output::letters(cx));
         }
-        let preview = self.peek.as_ref()?.preview.as_ref();
-        let preview = preview.filter(|_| is_it(Place::Peek))?;
-        let (path, language) = (Some(preview.path.as_path()), preview.language.as_str());
+        let (path, language) = if let Some(merge) = self.merge_with(editor) {
+            (merge.path(), document::language(merge.path()))
+        } else {
+            let preview = self.peek.as_ref()?.preview.as_ref();
+            let preview = preview.filter(|_| is_it(Place::Peek))?;
+            (preview.path.as_path(), preview.language.as_str())
+        };
+        let path = Some(path);
         let height = gpui::px(self.metrics(path, language).height);
         Some((self.letters(path, language, cx), height))
     }

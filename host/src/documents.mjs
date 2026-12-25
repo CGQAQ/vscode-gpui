@@ -21,6 +21,7 @@ import { farFile, isThere } from './remote/authorities.mjs';
 import { createDiffDocuments } from './diff-documents.mjs';
 import { createQuietDocuments } from './quiet-documents.mjs';
 import { createDecorations } from './decorations.mjs';
+import { createMergeTexts } from './merge-texts.mjs';
 import { createMoreEditors } from './more-editors.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { describedChanges, trackedSpans } from './tracked-edits.mjs';
@@ -299,7 +300,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const editorKey = id => id?.startsWith('virtual:') ? id.slice(8) : id;
   const virtualEditor = id => id ? virtual.get(editorKey(id)) : undefined;
   const activeDocument = () => isCell(active) ? undefined : docs.get(active) ?? virtualEditor(active);
-  const texts = createTexts(docs, virtual, diffDocuments.side);
+  const mergeText = createMergeTexts({ has: id => more.has(id), get: id => more.get(id), ids: () => more.ids(), document: id => more.document(id), target: id => more.target(id) });
+  const texts = createTexts(docs, virtual, key => diffDocuments.side(key) ?? mergeText(key));
   const diffId = (tabId, modified) => 'diff:' + JSON.stringify([tabId, modified]);
   const cells = createCellTexts({ docs, added: known, changed(last, next) {
     completions.changed(next.path, () => modelChanges(last, next));

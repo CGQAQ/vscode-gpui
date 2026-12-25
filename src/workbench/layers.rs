@@ -173,8 +173,8 @@ impl DocumentColorProvider for Provider {
     ) -> Task<anyhow::Result<Vec<ColorInformation>>> {
         let (owner, editor) = (self.owner.clone(), self.editor);
         let version = owner.update(cx, |wb, _| {
-            let (doc, _) = wb.colored(editor)?;
-            (!wb.colors.knows(editor, doc.version)).then_some(doc.version)
+            let version = wb.colored(editor)?.version;
+            (!wb.colors.knows(editor, version)).then_some(version)
         });
         let Ok(Some(version)) = version else {
             return Task::ready(Ok(vec![]));
@@ -268,15 +268,18 @@ impl Workbench {
         let shown = self.source_behind(editor).unwrap_or(editor);
         let host = self.host.as_ref()?;
         let pressed = self.layers.shows_other_hints;
+        let input = self.more.input(editor);
         let queries = layer(&mut self.layers);
         if !queries.enabled {
             return None;
         }
         // Not a method, which would borrow the queries too.
         let mut texts = self.tabs.iter().flat_map(Tab::texts);
-        let doc = texts.find(|doc| doc.editor.entity_id() == shown)?;
-        let path = doc.key()?;
-        let version = doc.version;
+        let doc = texts.find(|doc| doc.editor.entity_id() == shown);
+        let (path, version) = match doc {
+            Some(doc) => (doc.key()?, doc.version),
+            None => input?,
+        };
         let asker = (path.to_owned(), (!apart).then_some(editor));
         queries.dismiss(|other| *other == asker, Some(host));
         queries.sequence += 1;
@@ -377,7 +380,9 @@ impl Workbench {
         }
         let views = self.linked_views().map(|view| &view.editor);
         let twins = self.twin_texts().map(|(_, doc)| &doc.editor);
-        for editor in views.chain(twins) {
+        let merges = self.git_merges.values();
+        let inputs = merges.flat_map(|merge| merge.inputs().map(|(.., editor)| editor));
+        for editor in views.chain(twins).chain(inputs) {
             editor.update(cx, |state, cx| state.refresh(cx));
         }
     }
@@ -403,7 +408,8 @@ impl Workbench {
                 .debug_context
                 .as_deref()
                 .is_none_or(|context| self.debug.local_frame_context(path) == Some(context))
-            && self.text_at(path).is_some_and(|doc| doc.version == version)
+            && (self.text_at(path))
+                .map_or_else(|| self.more.has(path), |doc| doc.version == version)
         {
             let _ = request.tx.try_send(items.clone());
             let known = &mut layer(&mut self.layers).known;

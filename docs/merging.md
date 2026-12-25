@@ -12,6 +12,8 @@ The result starts with every change that only one side made. Where both sides ch
 
 A border marks each conflict. It is orange until you have handled the conflict. The scroll bars mark conflicts, too. The three editors scroll together, and the same lines of both sides are at the same height.
 
+Both sides and the base have hovers, [color boxes](colors.md), inlay hints and the marks of extensions if the language or the extension knows their text. The result has all of this after you save it and open the file.
+
 The result is a draft. Your file changes only when you complete the merge, or when you close it and choose to save.
 
 ## Resolve a conflict

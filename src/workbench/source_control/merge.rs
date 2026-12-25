@@ -32,6 +32,7 @@ use align::{BASE as BASE_PANE, RESULT};
 pub(in crate::workbench) use closing::Leaving;
 pub(crate) use commands::key_context;
 pub(in crate::workbench) use commands::*;
+use gpui::EntityId;
 use gpui_kit::component::input::RopeExt;
 use layout::Layout;
 use model::{Model, SIDES, State};
@@ -221,6 +222,35 @@ impl MergeEditor {
         Some([base?, left?, right?, result])
     }
 
+    /// Its editors on the screen that only show a text: the name and the
+    /// address of each one.
+    pub(in crate::workbench) fn inputs(
+        &self,
+    ) -> impl Iterator<Item = (&'static str, String, &Entity<EditorState>)> {
+        let [first, second, _, base] = &self.panes.editors;
+        let addresses = self.addresses();
+        let texts = addresses.map(|[own, left, right, _]| {
+            let own = self.layout.show_base.then_some(("base", own, base));
+            [
+                Some(("left", left, first)),
+                Some(("right", right, second)),
+                own,
+            ]
+        });
+        texts.into_iter().flatten().flatten()
+    }
+
+    /// The editor with this number, unless it has the result.
+    pub(in crate::workbench) fn input(&self, id: EntityId) -> Option<&Entity<EditorState>> {
+        let [first, second, _, base] = &self.panes.editors;
+        let mut inputs = [first, second, base].into_iter();
+        inputs.find(|editor| editor.entity_id() == id)
+    }
+
+    pub(in crate::workbench) fn path(&self) -> &Path {
+        self.review.path()
+    }
+
     /// The place that commands work with.
     fn active(&self) -> Option<usize> {
         let count = self.model().blocks.len();
@@ -247,6 +277,12 @@ impl Workbench {
             return None;
         }
         self.git_merges.get(&doc.editor.entity_id().as_u64())
+    }
+
+    /// The merge that has this editor for one of its texts, not the result.
+    pub(in crate::workbench) fn merge_with(&self, editor: EntityId) -> Option<&MergeEditor> {
+        let mut merges = self.git_merges.values();
+        merges.find(|merge| merge.input(editor).is_some())
     }
 
     /// What one of the texts of a merge is: "Incoming, main.rs"
@@ -430,6 +466,9 @@ impl Workbench {
         let left = pane(model.inputs[0].raw(), w, cx);
         let right = pane(model.inputs[1].raw(), w, cx);
         let base = pane(model.base.raw(), w, cx);
+        for editor in [&left, &right, &base] {
+            self.attach_layers(editor, cx);
+        }
         let layout = Layout::load();
         let conflicts = || model.blocks.iter().enumerate();
         let first = (conflicts().find(|(ix, _)| !model.done(*ix)))

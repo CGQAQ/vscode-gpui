@@ -799,7 +799,8 @@ impl Workbench {
         own.or_else(|| {
             let views = self.linked_views().map(|view| &view.editor);
             let mut others = views.chain(self.twin_texts().map(|(_, doc)| &doc.editor));
-            others.find(|editor| editor.entity_id() == id)
+            let other = others.find(|editor| editor.entity_id() == id);
+            other.or_else(|| self.merge_with(id)?.input(id))
         })
     }
 
@@ -816,8 +817,13 @@ impl Workbench {
         let Some((letters, height)) = self.letters_of(editor, cx) else {
             return;
         };
-        let style = self.text_behind(editor).map(|doc| {
-            let (path, language) = (doc.path.as_deref(), doc.language());
+        let text_of = |doc: &'_ Document| (doc.path.clone(), doc.language().to_owned());
+        let about = self.text_behind(editor).map(text_of).or_else(|| {
+            let path = self.merge_with(editor)?.path();
+            Some((Some(path.to_owned()), document::language(path).to_owned()))
+        });
+        let style = about.map(|(path, language)| {
+            let (path, language) = (path.as_deref(), &*language);
             let get = |key: &str| self.settings.at(path, key, language).clone();
             hints::Style::new(get, letters.size.into())
         });
