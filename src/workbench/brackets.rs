@@ -514,7 +514,8 @@ impl Workbench {
                 }
                 Tab::Notebook(book) | Tab::Twin(book) => {
                     for doc in book.texts() {
-                        add(&doc.editor, None, doc.language(), doc.indent.tab_size);
+                        let size = doc.indent.tab_size;
+                        add(&doc.editor, doc.place(), doc.language(), size);
                     }
                 }
                 _ => {

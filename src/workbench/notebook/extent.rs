@@ -331,6 +331,8 @@ pub(in crate::workbench) struct Rows {
     pub count: usize,
     pub height: f32,
     pub page: f32,
+    /// The height of a row.
+    pub line: f32,
     pub drawn: bool,
 }
 
@@ -344,6 +346,7 @@ impl Notebook {
             count: cell.editor.read(cx).text().lines_len() + known.more,
             height: known.area.size.height.into(),
             page: self.scroll.bounds().size.height.into(),
+            line: known.line,
             drawn: known.drawn,
         }
     }

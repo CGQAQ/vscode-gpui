@@ -201,6 +201,7 @@ impl Notebook {
     }
 
     /// The text of each cell and its language.
+    #[cfg(feature = "smoke")]
     pub(super) fn code(&self) -> impl Iterator<Item = (&Entity<EditorState>, &str)> {
         self.faces()
             .map(|cell| (&cell.editor, cell.language.as_str()))
@@ -384,6 +385,7 @@ impl Workbench {
         let title = home.title.clone();
         let mut doc = self.new_text(None, title, language, saved, editor.clone(), window, cx);
         doc.address = home.key(handle);
+        doc.place = Some(settings::cells::place(home.path.as_deref()));
         doc.eol_history = history;
         doc.mode = Some(language.to_owned());
         // Settings of the folder that the notebook is in count.

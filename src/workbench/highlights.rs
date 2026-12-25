@@ -188,7 +188,7 @@ impl Workbench {
         let doc = self.symbol_text()?;
         let compared = doc.key().map(diff::sides::subject);
         let compared = compared.filter(|path| path.is_absolute());
-        let path = doc.path.as_deref().or(compared);
+        let path = doc.place().or(compared);
         Some(self.settings.at(path, name, doc.language()))
     }
 

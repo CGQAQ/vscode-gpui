@@ -75,6 +75,8 @@ pub struct Document {
     pub path: Option<PathBuf>,
     /// How the extension host names a text that is not a file.
     pub address: Option<PathBuf>,
+    /// Where its settings are, if not at its path.
+    pub place: Option<PathBuf>,
     // A model loaded by openTextDocument has no show options until first reveal.
     pub preloaded: bool,
     pub title: String,
@@ -197,6 +199,11 @@ impl Document {
         })
     }
 
+    /// Where to look for its settings.
+    pub fn place(&self) -> Option<&Path> {
+        self.place.as_deref().or(self.path.as_deref())
+    }
+
     /// The same text in another editor, which nothing listens to.
     pub fn shadow(
         &self,
@@ -207,6 +214,7 @@ impl Document {
             view_id: editor.entity_id().as_u64(),
             path: self.path.clone(),
             address: self.address.clone(),
+            place: self.place.clone(),
             preloaded: false,
             title: self.title.clone(),
             editor,

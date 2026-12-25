@@ -148,9 +148,9 @@ impl Workbench {
         let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
             return true;
         };
-        let language = book.cells.get(book.selection.focus);
-        let language = language.map_or("", |cell| cell.language.as_str());
-        let line = self.metrics(book.path.as_deref(), language).height;
+        let cell = book.cells.get(book.selection.focus);
+        let (path, language) = cell.map_or((None, ""), |cell| (cell.doc.place(), &*cell.language));
+        let line = self.metrics(path, language).height;
         let height = f32::from(book.scroll.bounds().size.height);
         let args = json!({"pageSize": page(height, line)});
         self.move_cursor(name, &args, false, w, cx);

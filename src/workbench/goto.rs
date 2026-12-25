@@ -337,7 +337,7 @@ impl Workbench {
             return;
         };
         let key = "editor.definitionLinkOpensInPeek";
-        let peek = !side && self.settings.at(doc.path.as_deref(), key, doc.language()) == true;
+        let peek = !side && self.settings.at(doc.place(), key, doc.language()) == true;
         let at = Pos::at(doc.editor.read(cx).text(), offset);
         let way = Way {
             id: "",
@@ -440,7 +440,7 @@ impl Workbench {
             way, mut before, ..
         } = asked;
         let kind = way.kind;
-        let setting = |key| self.settings.at(doc.path.as_deref(), key, doc.language());
+        let setting = |key| self.settings.at(doc.place(), key, doc.language());
         let (several, other) = kind.settings();
         let several = Several::parse(setting(several).as_str());
         let other = self::way(setting(other).as_str().unwrap_or(kind.other()));

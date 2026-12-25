@@ -135,10 +135,11 @@ impl Workbench {
             || paste.support.language_id.as_deref() != Some(doc.language())
             || doc.editor.entity_id() != target
             || !doc.editor.focus_handle(cx).is_focused(window)
-            || self
-                .settings
-                .at(Some(path), "editor.pasteAs.enabled", doc.language())
-                == false
+            || self.settings.at(
+                doc.place().or(Some(path)),
+                "editor.pasteAs.enabled",
+                doc.language(),
+            ) == false
         {
             return None;
         }

@@ -242,7 +242,7 @@ impl Workbench {
             // The second one is an older name of the first.
             ["editor.linkedEditing", "editor.renameOnType"]
                 .into_iter()
-                .any(|key| self.settings.at(doc.path.as_deref(), key, doc.language()) == true)
+                .any(|key| self.settings.at(doc.place(), key, doc.language()) == true)
         })
     }
 

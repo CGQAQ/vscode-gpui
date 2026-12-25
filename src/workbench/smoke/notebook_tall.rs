@@ -238,7 +238,20 @@ pub(super) async fn exercise(
     assert_eq!(rows(cx, 1).count, narrow);
     set(cx, "editor.wordWrap", json!("off"));
     assert_eq!(rows(cx, 1).count, 2);
+
+    // Cells can have other settings than files, and one language, too.
+    let usual = rows(cx, 1).line;
+    let own = json!({ "editor.lineHeight": 40, "editor.wordWrap": "on" });
+    set(cx, "notebook.editorOptionsCustomizations", own);
+    set(cx, "[python]", json!({ "editor.lineHeight": 30 }));
+    let custom = rows(cx, 1);
+    assert_eq!((custom.line, custom.count), (40., wrapped));
+    draw(cx, "tall-cell-settings");
+    set(cx, "notebook.editorOptionsCustomizations", json!({}));
+    let python = rows(cx, 1);
+    assert_eq!((python.line, python.count), (30., 2));
+    assert_ne!(usual, 30.);
     println!(
-        "Verified tall cells: all lines, the cursor, the wheel, keys that bring the page back, selecting with the mouse, searching, and long lines."
+        "Verified tall cells: all lines, the cursor, the wheel, keys that bring the page back, selecting with the mouse, searching, long lines, and settings for cells."
     );
 }

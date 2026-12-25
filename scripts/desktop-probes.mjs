@@ -951,7 +951,7 @@ export const probes = [
   ['extensions', 'NOTEBOOK_CURSORS', 'smoke/notebook_cursors.rs',
     'Verified cursors in several cells: matches one by one and all at once, typing, deleting, pasting, an input method, the find box, and undo in one step.'],
   ['extensions', 'NOTEBOOK_TALL', 'smoke/notebook_tall.rs',
-    'Verified tall cells: all lines, the cursor, the wheel, keys that bring the page back, selecting with the mouse, searching, and long lines.'],
+    'Verified tall cells: all lines, the cursor, the wheel, keys that bring the page back, selecting with the mouse, searching, long lines, and settings for cells.'],
   ['extensions', 'NOTEBOOK_UNDO', 'smoke/notebook_undo.rs',
     'Verified undo in notebooks: steps for each cell, one list for all of them, from a text and from the list of cells, in formatted text, and metadata from extensions.'],
   ['extensions', 'NOTEBOOK_OUTLINE', 'smoke/notebook_outline.rs',

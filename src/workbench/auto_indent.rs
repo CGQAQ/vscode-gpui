@@ -340,6 +340,7 @@ fn lines_of(model: &Model, range: &Range<usize>) -> Range<usize> {
 
 /// The document an editor shows, as far as typing depends on it.
 pub(super) struct Target {
+    /// Where its settings are.
     pub(super) path: Option<PathBuf>,
     pub(super) language: String,
     pub(super) indent: Indent,
@@ -358,7 +359,7 @@ impl Workbench {
 
     pub(super) fn shown_target(&self, editor: &Entity<EditorState>) -> Option<Target> {
         let doc = |doc: &Document| Target {
-            path: doc.path.clone(),
+            path: doc.place().map(Path::to_owned),
             language: doc.language().to_owned(),
             indent: doc.indent,
         };
@@ -367,12 +368,7 @@ impl Workbench {
             Tab::Virtual(d) if d.editor == *editor => Some(doc(d)),
             Tab::Search(page) if page.doc.editor == *editor => Some(doc(&page.doc)),
             Tab::Notebook(book) | Tab::Twin(book) => {
-                let doc = book.texts().find(|doc| doc.editor == *editor)?;
-                Some(Target {
-                    path: book.path.clone(),
-                    indent: doc.indent,
-                    language: doc.language().to_owned(),
-                })
+                book.texts().find(|doc| doc.editor == *editor).map(doc)
             }
             _ => None,
         })

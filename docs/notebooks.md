@@ -209,6 +209,19 @@ A cell is as tall as its text, and the notebook scrolls. The page follows the cu
 
 Long lines have a scroll bar below the text. Press **Alt+Z** (**View: Toggle Word Wrap**) in a cell to continue its lines in the next row, or use the setting `editor.wordWrap` for all cells, also with [a column](line-display.md#long-lines). `"[python]": { "editor.wordWrap": "on" }` is for the cells and files in one language.
 
+### Settings for the editors in cells
+
+Cells follow the `editor.*` settings like files, also those for one language and those of the folder that the notebook is in. To have something else only in cells, put it into `notebook.editorOptionsCustomizations`. It comes before all other settings:
+
+```json
+"notebook.editorOptionsCustomizations": {
+  "editor.fontSize": 14,
+  "editor.wordWrap": "on"
+}
+```
+
+As in VS Code, cells have some fixed values unless you change them there: the line with the cursor is marked only in the cell where you type, and the scroll bars have their usual size.
+
 ### Use the buttons without a mouse
 
 The toolbar of a notebook is [one stop for **Tab**](window.md), and the arrow keys go from button to button. The next **Tab** goes to the list of cells. From there **Tab** goes to what belongs to the chosen cell, one after the other:
@@ -370,7 +383,7 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | `notebook.diff.ignoreOutputs` | `false` | Leave out changes of outputs there |
 | `notebook.diff.experimental.toggleInline` | `false` | Offer **Toggle Inline View**, which shows both versions of a cell in one column |
 | `notebook.insertFinalNewline` | `false` | End the text of code cells with a line break when a notebook is saved |
-| `notebook.editorOptionsCustomizations` | `{}` | The indentation of cells: `editor.tabSize`, `editor.indentSize` and `editor.insertSpaces`. Other options have no effect here. |
+| `notebook.editorOptionsCustomizations` | `{}` | [Settings for the editors in cells](#settings-for-the-editors-in-cells) |
 
 A longer text shows its first and last lines, with links to scroll through all of it or to open it as a file.
 

@@ -401,7 +401,7 @@ impl Workbench {
     ) -> Option<impl IntoElement + use<>> {
         let (id, rows) = self.lenses_of(doc)?;
         let owner = cx.weak_entity();
-        let (path, language) = (doc.path.as_deref(), doc.language());
+        let (path, language) = (doc.place(), doc.language());
         let fit = self.fit_of(editor);
         let own_size = |fit: &diff::right::Fit| fit.size;
         let editor_size =

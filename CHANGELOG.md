@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.743.0
+
+Editors in the cells of notebooks follow all `editor.*` settings, also those for one language and those of the folder that the notebook is in.
+
+`notebook.editorOptionsCustomizations` takes every `editor.*` setting, for example `"editor.fontSize": 14` or `"editor.wordWrap": "on"`. These count only in cells and come before all other settings.
+
 ## 0.742.0
 
 Cells of notebooks are as tall as their text. Before the cursor leaves the page, the notebook scrolls to it, also while you select text with the mouse. Searching, **Go to Symbol**, breadcrumbs and links show the line itself, in the middle of the page. Only texts with more than 1,000 rows still scroll in their cell.

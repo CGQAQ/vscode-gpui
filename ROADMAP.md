@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.742.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.743.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.743** · Editors in [notebooks](docs/notebooks.md#settings-for-the-editors-in-cells) follow all settings for editors, and have settings of their own.
 - [x] **0.742** · Cells of [notebooks](docs/notebooks.md#long-cells) are as tall as their text, the page follows the cursor, and long lines can wrap.
 - [x] **0.741** · **Undo** takes back [metadata that extensions change](docs/notebooks.md#extension-edits) in notebooks.
 - [x] **0.740** · [Color boxes](docs/colors.md) in texts without a name.

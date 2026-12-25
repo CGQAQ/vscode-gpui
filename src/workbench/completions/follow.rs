@@ -165,7 +165,7 @@ impl Workbench {
         let Some(doc) = self.suggestion_editor(window, cx) else {
             return;
         };
-        let (path, language) = (doc.path.as_deref(), doc.language());
+        let (path, language) = (doc.place(), doc.language());
         let wanted = (self.settings).whole(path, "editor.quickSuggestions", language);
         let options = QuickOptions::parse(&wanted);
         let prevented = "editor.suggest.snippetsPreventQuickSuggestions";

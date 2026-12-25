@@ -67,13 +67,14 @@ impl Tab {
 
     /// The text with the file whose settings it follows.
     pub(super) fn placed_text(&self) -> Option<(&Document, Option<&Path>)> {
+        let doc = self.text()?;
         let path = match self {
-            Self::Notebook(book) => book.path.as_deref(),
+            Self::Notebook(_) => doc.place(),
             Self::Search(page) => page.path(),
             Self::Virtual(_) => None,
             tab => tab.path(),
         };
-        Some((self.text()?, path))
+        Some((doc, path))
     }
 
     /// Whether commands may change the text.

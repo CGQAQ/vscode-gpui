@@ -26,13 +26,11 @@ impl Workbench {
         let text = editor.text();
         let cursor = text.offset_to_point(bulb.at.min(text.len()));
         let line = |row: usize| text.slice_line(row).to_string();
-        let (_, letters) = self.look_of(&bulb.editor, doc.path.as_deref(), doc.language(), cx);
+        let (_, letters) = self.look_of(&bulb.editor, doc.place(), doc.language(), cx);
         let system = w.text_system();
         let face = system.resolve_font(&letters.font);
         let space = system.advance(face, letters.size, ' ').ok()?.width;
-        let icons = self
-            .settings
-            .has_icon_column(doc.path.as_deref(), doc.language());
+        let icons = self.settings.has_icon_column(doc.place(), doc.language());
         let Spot {
             row,
             column,

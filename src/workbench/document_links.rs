@@ -98,7 +98,7 @@ impl Workbench {
         let views = views.chain(self.shown_twin_texts());
         let shown = self.shown_texts().chain(self.compared_on_screen());
         for doc in shown.chain(views) {
-            let path = doc.path.as_deref();
+            let path = doc.place();
             if doc.key().is_none()
                 || self.settings.at(path, "editor.links", doc.language()) == false
             {
@@ -346,7 +346,7 @@ impl Workbench {
             && !event.modifiers.shift
             && let Some(doc) = self.tabs.get(self.active).and_then(Tab::open_text)
             && (event.modifiers.alt || self.pointer.is_replaying() || {
-                let (path, language) = (doc.path.as_deref(), doc.language());
+                let (path, language) = (doc.place(), doc.language());
                 !self.settings.adds_with_secondary(path, language)
             })
             && let Some(byte) = letter(doc.editor.read(cx), event.position)

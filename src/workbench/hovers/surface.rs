@@ -35,7 +35,7 @@ impl Workbench {
             return Some(Subject {
                 key: doc.key()?.to_owned(),
                 version: doc.version,
-                options: self.settings.hovering(doc.path.as_deref(), doc.language()),
+                options: self.settings.hovering(doc.place(), doc.language()),
                 visible: self.groups.visible(ix),
                 doc: Some(doc),
             });

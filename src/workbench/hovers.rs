@@ -963,7 +963,7 @@ impl Workbench {
         let key = "editor.hover.showLongLineWarning";
         let row = text.offset_to_point(anchor.start).row;
         let long = text.slice_line(row).len() > LONG_LINE;
-        let wanted = || self.settings.at(doc.path.as_deref(), key, doc.language()) != false;
+        let wanted = || self.settings.at(doc.place(), key, doc.language()) != false;
         (long && wanted()).then(|| Hover {
             contents: vec![HoverText {
                 value: format!(

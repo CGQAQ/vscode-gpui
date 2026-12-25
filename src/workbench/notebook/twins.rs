@@ -267,9 +267,7 @@ impl Workbench {
     fn twin_cell(&self, own: &Cell, shown: &Cell, w: &mut Window, cx: &mut Context<Self>) -> Cell {
         let doc = &own.doc;
         let start = shown.position(cx);
-        let icons = self
-            .settings
-            .has_icon_column(doc.path.as_deref(), doc.language());
+        let icons = self.settings.has_icon_column(doc.place(), doc.language());
         let points = self.debug.markers(doc.path.as_deref(), icons, cx);
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)

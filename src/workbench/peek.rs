@@ -331,7 +331,7 @@ impl Workbench {
         self.select_reference(nearest, w, cx);
         let key = "editor.peekWidgetDefaultFocus";
         let doc = self.tabs[self.active].text().unwrap();
-        let in_text = self.settings.at(doc.path.as_deref(), key, doc.language()) == "editor";
+        let in_text = self.settings.at(doc.place(), key, doc.language()) == "editor";
         match self.peek.as_ref().and_then(|peek| peek.preview.as_ref()) {
             Some(preview) if in_text => w.focus(&preview.editor.focus_handle(cx), cx),
             _ => w.focus(&focus, cx),

@@ -319,7 +319,7 @@ impl Workbench {
 
     fn shows_places(&self, doc: &Document) -> bool {
         let key = "debug.showInlineBreakpointCandidates";
-        self.settings.at(doc.path.as_deref(), key, doc.language()) != false
+        self.settings.at(doc.place(), key, doc.language()) != false
     }
 
     fn marked(&self, editor: EntityId) -> Option<&Document> {

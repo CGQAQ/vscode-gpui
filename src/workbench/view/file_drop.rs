@@ -358,9 +358,9 @@ impl Workbench {
         if !self.groups.visible(ix) {
             return;
         }
-        let option = |key| self.settings.at(doc.path.as_deref(), key, doc.language());
+        let option = |key| self.settings.at(doc.place(), key, doc.language());
         let preferences = option(PREFERENCES).clone();
-        let chooses = self.offers_choices(true, doc.path.as_deref(), doc.language());
+        let chooses = self.offers_choices(true, doc.place(), doc.language());
         if !window.modifiers().shift || option(ENABLED) == false {
             if ix != self.active {
                 self.activate(ix, window, cx);

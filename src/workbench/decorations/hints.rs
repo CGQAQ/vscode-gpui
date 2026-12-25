@@ -358,7 +358,7 @@ impl Workbench {
         self.layers.shows_other_hints = now;
         let key = "editor.inlayHints.enabled";
         let docs = self.tabs.iter().flat_map(Tab::texts);
-        let docs = docs.map(|doc| (doc.path.as_deref(), doc.language(), &doc.editor));
+        let docs = docs.map(|doc| (doc.place(), doc.language(), &doc.editor));
         let views = self.linked_views();
         let views = views.map(|view| (view.path.as_deref(), &*view.language, &view.editor));
         for (path, language, editor) in docs.chain(views) {

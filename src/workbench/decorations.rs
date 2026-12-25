@@ -928,7 +928,7 @@ impl Workbench {
         let Some(doc) = self.text_behind(editor) else {
             return self.more_letters(editor, cx);
         };
-        let (path, language) = (doc.path.as_deref(), doc.language());
+        let (path, language) = (doc.place(), doc.language());
         let height = px(self.metrics(path, language).height);
         Some((self.letters(path, language, cx), height))
     }

@@ -194,12 +194,9 @@ impl Workbench {
             return;
         };
         let (language, version) = (doc.language(), doc.version);
-        let Some(options) = Options::read(
-            &self.settings,
-            doc.path.as_deref(),
-            language,
-            doc.indent.tab_size,
-        ) else {
+        let Some(options) =
+            Options::read(&self.settings, doc.place(), language, doc.indent.tab_size)
+        else {
             return;
         };
         if let Some(index) = old.iter().position(|pane| {

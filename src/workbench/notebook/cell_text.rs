@@ -173,7 +173,9 @@ impl Notebook {
         cx: &mut Context<Workbench>,
     ) {
         let path = self.path.clone();
+        let place = settings::cells::place(path.as_deref());
         for cell in self.faces_mut() {
+            cell.doc.place = Some(place.clone());
             let indent = settings.cell_indentation(path.as_deref(), &cell.language);
             cell.doc.configure_indent(indent, host, cx);
         }

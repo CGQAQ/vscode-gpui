@@ -46,6 +46,10 @@ impl Workbench {
             Tab::Search(page) if page.doc.editor == *editor => {
                 Some((page.path(), page.doc.language()))
             }
+            Tab::Notebook(book) | Tab::Twin(book) => {
+                let doc = book.texts().find(|doc| doc.editor == *editor)?;
+                Some((doc.place(), doc.language()))
+            }
             _ => None,
         })
     }

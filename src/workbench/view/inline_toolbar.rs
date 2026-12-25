@@ -110,7 +110,7 @@ impl Workbench {
             .text_editor_index(&editor)
             .and_then(|ix| self.tabs[ix].text());
         let letters = match doc {
-            Some(doc) => self.letters(doc.path.as_deref(), doc.language(), cx),
+            Some(doc) => self.letters(doc.place(), doc.language(), cx),
             None => self.letters(None, "", cx),
         };
         let font = system.resolve_font(&letters.font);

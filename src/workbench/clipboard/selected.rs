@@ -151,7 +151,7 @@ impl Workbench {
             return;
         };
         let doc = self.text_in(editor.entity_id());
-        let (path, language) = doc.map_or((None, ""), |doc| (doc.path.as_deref(), doc.language()));
+        let (path, language) = doc.map_or((None, ""), |doc| (doc.place(), doc.language()));
         if self.settings.at(path, SETTING, language) == false {
             return;
         }

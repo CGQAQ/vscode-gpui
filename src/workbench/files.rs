@@ -732,6 +732,7 @@ impl Workbench {
         Document {
             view_id: editor.entity_id().as_u64(),
             address: path.is_none().then(|| texts::untitled_key(&title)),
+            place: None,
             path,
             preloaded: false,
             title,
@@ -886,7 +887,7 @@ impl Workbench {
         let Some(doc) = self.tabs[ix].text() else {
             return;
         };
-        let (path, language) = (doc.path.as_deref(), doc.language());
+        let (path, language) = (doc.place(), doc.language());
         let limit = self.settings.most_cursors(path, language);
         if doc.secondary.len() >= limit {
             self.limit_cursors(editor, limit, cx);

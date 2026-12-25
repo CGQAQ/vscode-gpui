@@ -269,6 +269,10 @@ impl Settings {
         if let Some(value) = self.policies.get(key) {
             return value;
         }
+        if let Some(book) = path.and_then(cells::book) {
+            let own = cells::own(&self.layers(book, ""), key);
+            return own.unwrap_or_else(|| self.at(book, key, language));
+        }
         language::resolve(&self.layers(path, language), key, language)
             .map_or(&Value::Null, |(_, _, value)| value)
     }
@@ -301,6 +305,10 @@ impl Settings {
         if let Some(value) = self.policies.get(key) {
             return value.clone();
         }
+        if let Some(book) = path.and_then(cells::book) {
+            let own = cells::own(&self.layers(book, ""), key).cloned();
+            return own.unwrap_or_else(|| self.whole(book, key, language));
+        }
         language::joined(&self.layers(path, language), key, language).unwrap_or_default()
     }
 
@@ -316,6 +324,7 @@ impl Settings {
     }
 }
 
+pub(super) mod cells;
 mod checks;
 pub(super) mod collection;
 pub(super) mod commands;

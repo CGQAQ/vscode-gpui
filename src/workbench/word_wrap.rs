@@ -40,7 +40,7 @@ impl Workbench {
         if let Some(Tab::Notebook(book)) = self.tabs.get(ix) {
             // Each cell has its own choice.
             let doc = book.text()?;
-            let usual = || self.settings.wraps(book.path.as_deref(), doc.language());
+            let usual = || self.settings.wraps(doc.place(), doc.language());
             return Some(doc.wraps.unwrap_or_else(usual));
         }
         if let Some(Tab::Virtual(doc)) = self.tabs.get(ix) {

@@ -386,7 +386,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         }, Preference {
             key: "notebook.editorOptionsCustomizations".into(),
             title: "Notebook · Editor Options Customizations".into(),
-            help: "Another indentation for cells than for files: editor.tabSize, editor.indentSize and editor.insertSpaces. Other options have no effect here.".into(),
+            help: "Settings for the editors in cells, such as editor.fontSize or editor.wordWrap. They come before all other settings for editors.".into(),
             default: json!({}),
             kind: "object".into(),
             scope: "window".into(),

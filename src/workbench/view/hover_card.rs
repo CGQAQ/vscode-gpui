@@ -237,7 +237,7 @@ impl Workbench {
             return self.metrics(text.path.as_deref(), text.language);
         }
         let language = doc.map_or("plaintext", Document::language);
-        self.metrics(doc.and_then(|doc| doc.path.as_deref()), language)
+        self.metrics(doc.and_then(|doc| doc.place()), language)
     }
 
     /// The actions below the problems.

@@ -220,6 +220,7 @@ impl Notebook {
                 };
                 let stop = if multiple { running } else { cell.running };
                 let handle = cell.handle;
+                // Outputs don't follow the settings for the texts of cells.
                 let path = self.path.as_deref();
                 let metrics = app.metrics(path, &cell.language);
                 let printed = app.settings.output_font(metrics, cx);
@@ -526,7 +527,7 @@ impl Notebook {
         let colors = crate::theme::palette(cx);
         let find = self.find.as_deref();
         let follows = self.follows_cursors(cell.handle);
-        let path = self.path.as_deref();
+        let path = cell.doc.place();
         let metrics = app.metrics(path, &cell.language);
         let least = if self.is_interactive() { 1 } else { 2 };
         let lines = cell.editor.read(cx).text().lines_len() + app.spacer_rows(&cell.editor);

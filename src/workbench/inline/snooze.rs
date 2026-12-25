@@ -154,7 +154,7 @@ impl Workbench {
 
     fn toggle_inline(&mut self, key: &str, next: fn(&Value) -> Value, cx: &mut Context<Self>) {
         let doc = self.tabs.get(self.active).and_then(Tab::text);
-        let (path, language) = doc.map_or((None, ""), |doc| (doc.path.as_deref(), doc.language()));
+        let (path, language) = doc.map_or((None, ""), |doc| (doc.place(), doc.language()));
         let value = next(self.settings.at(path, key, language));
         if let Err(error) = self.write_preference(false, key, value, cx) {
             let text = format!("Could not change {key}. {error:#}");
@@ -168,11 +168,7 @@ impl Workbench {
 
     /// Whether a field of a snippet, if there is one, can have a suggestion.
     pub(in crate::workbench) fn inline_in_snippet(&self, doc: &Document) -> bool {
-        doc.snippet.is_none()
-            || self
-                .settings
-                .at(doc.path.as_deref(), SNIPPET_KEY, doc.language())
-                == false
+        doc.snippet.is_none() || self.settings.at(doc.place(), SNIPPET_KEY, doc.language()) == false
     }
 }
 

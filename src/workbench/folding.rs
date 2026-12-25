@@ -46,7 +46,7 @@ struct Options {
 
 impl Options {
     fn for_doc(doc: &Document, settings: &settings::Settings) -> Self {
-        let get = |key| settings.at(doc.path.as_deref(), key, doc.language());
+        let get = |key| settings.at(doc.place(), key, doc.language());
         Self {
             enabled: get("editor.folding") != false && !doc.large,
             indent: get("editor.foldingStrategy") == "indentation",
@@ -431,7 +431,7 @@ impl Workbench {
             session.ranges = Some(Rc::new(ranges));
             session.enforce(&self.folding.own, cx);
             let wanted = self.settings.at(
-                doc.path.as_deref(),
+                doc.place(),
                 "editor.foldingImportsByDefault",
                 doc.language(),
             );

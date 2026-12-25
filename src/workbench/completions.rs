@@ -380,7 +380,7 @@ impl Workbench {
     }
 
     pub(super) fn suggest_setting(&self, doc: &Document, key: &str) -> &Value {
-        self.settings.at(doc.path.as_deref(), key, doc.language())
+        self.settings.at(doc.place(), key, doc.language())
     }
 
     pub(super) fn typed(
@@ -416,7 +416,7 @@ impl Workbench {
         }
         if self
             .settings
-            .at(doc.path.as_deref(), "editor.formatOnType", doc.language())
+            .at(doc.place(), "editor.formatOnType", doc.language())
             == true
         {
             self.send(

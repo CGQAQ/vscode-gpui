@@ -132,7 +132,7 @@ impl Lines {
         }
     }
 
-    /// What VS Code always uses in the cells of a notebook.
+    /// The lines of a cell, which has its own choice for the numbers.
     pub(in crate::workbench) fn in_cell(self, numbers: bool) -> Self {
         Self {
             numbers: if numbers {
@@ -140,9 +140,7 @@ impl Lines {
             } else {
                 LineNumbers::Off
             },
-            least: 3,
             folding: false,
-            only_focused: true,
             underline: true,
             ..self
         }

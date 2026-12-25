@@ -267,7 +267,7 @@ impl Workbench {
             let old: &str = &cell.sent;
             let whole = |range: Range<usize>| vec![(range, false)];
             let step = cell.doc.indent.step();
-            let about = (cell.language.as_str(), book.path.as_deref(), step);
+            let about = (cell.language.as_str(), cell.doc.place(), step);
             let (next, _) = line_commands::toggle_comment(self, about, old, &whole(0..old.len()))?;
             let edits = Tracked::between(old, &next);
             (next != old).then_some((cell.handle, next, edits))

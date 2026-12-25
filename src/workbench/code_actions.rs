@@ -268,9 +268,10 @@ impl Workbench {
     fn lightbulb_place(&self, w: &Window, cx: &App) -> Option<Seen> {
         let doc = self.tabs.get(self.active)?.text()?;
         let path = doc.key()?;
+        let place = doc.place().or(Some(path));
         let mode = self
             .settings
-            .at(Some(path), "editor.lightbulb.enabled", doc.language());
+            .at(place, "editor.lightbulb.enabled", doc.language());
         let mode = match mode {
             Value::Bool(false) => return None,
             Value::String(mode) if mode == "off" => return None,
