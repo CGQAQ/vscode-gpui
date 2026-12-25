@@ -1,8 +1,8 @@
 //! The keys and commands of an editor that work in the texts of a comparison:
 //! they move its cursor, select, copy and scroll.
 use super::*;
-use crate::workbench::{clipboard, cursor_motion, editor_commands, finder, menus};
-use gpui::{Focusable, KeyDownEvent, Window};
+use crate::workbench::{clipboard, cursor_motion, editor_commands, finder, menus, multi_cursor};
+use gpui::{Focusable, KeyDownEvent, OperatingSystem, Window};
 use serde_json::Value;
 
 pub(in crate::workbench) const COPY: &str = "editor.action.clipboardCopyAction";
@@ -10,12 +10,24 @@ const SELECT_ALL: &str = "editor.action.selectAll";
 const CANCEL: &str = "cancelSelection";
 const WHOLE_LINES: &str = "expandLineSelection";
 /// Keys that others have only while an editor has the keyboard.
-const KEYS: [(&str, &str); 4] = [
+const KEYS: [(&str, &str); 7] = [
     (CANCEL, "escape"),
     (WHOLE_LINES, "cmd-l"),
     ("cursorPageUpSelect", "shift-pageup"),
     ("cursorPageDownSelect", "shift-pagedown"),
+    (multi_cursor::NEXT, "cmd-d"),
+    (multi_cursor::ALL, "cmd-shift-l"),
+    (multi_cursor::ENDS, "alt-shift-i"),
 ];
+
+/// Keys that editors have without a command.
+fn cursor_keys(os: OperatingSystem) -> [(&'static str, &'static str); 2] {
+    let (above, below) = match os {
+        OperatingSystem::Linux => ("alt-shift-up", "alt-shift-down"),
+        _ => ("cmd-alt-up", "cmd-alt-down"),
+    };
+    [(multi_cursor::ABOVE, above), (multi_cursor::BELOW, below)]
+}
 
 /// How far a command scrolls, in lines or in pages.
 fn scrolls(id: &str) -> Option<(f32, f32)> {
@@ -35,6 +47,7 @@ fn reads(id: &str) -> bool {
     matches!(id, COPY | SELECT_ALL | CANCEL | WHOLE_LINES)
         || scrolls(id).is_some()
         || cursor_motion::handles(id)
+        || multi_cursor::only_selects(id)
 }
 
 /// Whole lines from the start of each selection to the line after it.
@@ -51,7 +64,7 @@ impl DiffEditor {
     /// The lines that fit into the view.
     fn page(&self) -> usize {
         let height = self.state.select.frame.get().size.height;
-        ((f32::from(height) / LINE) as usize)
+        ((f32::from(height) / self.state.tall()) as usize)
             .saturating_sub(1)
             .max(1)
     }
@@ -106,7 +119,7 @@ impl Workbench {
         }
         if let Some((lines, pages)) = scrolls(id) {
             let by = lines + pages * diff.page() as f32;
-            self.scroll_comparison(version, by * LINE);
+            self.scroll_comparison(version, by * diff.state.tall());
             cx.notify();
             return true;
         }
@@ -117,11 +130,31 @@ impl Workbench {
         let Some(doc) = diff.text(side) else {
             return false;
         };
+        if multi_cursor::is_command(id) {
+            let editor = doc.editor.clone();
+            let scope = (
+                doc.key().map(sides::subject),
+                doc.language(),
+                doc.indent.tab_size,
+            );
+            let text = editor.read(cx).value();
+            if let Some(next) = self.next_cursors(id, &editor, &text, scope, cx) {
+                self.put_cursors(&editor, next, cx);
+            }
+            let diff = self.comparison(version);
+            if let Some((side, at)) = diff.and_then(|diff| diff.follow_cursor(cx)) {
+                self.bring_cursor(version, side, at);
+            }
+            cx.notify();
+            return true;
+        }
         let text = doc.editor.read(cx).text().clone();
         let before = diff.selections(side, cx);
         let next = match id {
             SELECT_ALL => vec![(0..text.len(), false)],
             WHOLE_LINES => whole_lines(&text, &before),
+            // First only one of them is left, and then its cursor.
+            CANCEL if before.len() > 1 => vec![self.oldest_selection(&doc.editor, cx)],
             CANCEL => {
                 let head = before.first().map_or(0, |first| ends(first).1);
                 let next = vec![(head..head, false)];
@@ -230,6 +263,7 @@ impl Workbench {
         let scrolling = editor_commands::keys(os);
         let ids = finds
             .chain(KEYS)
+            .chain(cursor_keys(os))
             .chain(menus::text_keys(os))
             .chain(scrolling);
         let ids = ids.filter(|(_, keys)| menus::is_key(&event.keystroke, keys, os));
@@ -276,12 +310,15 @@ mod tests {
             "cursorTop",
             "scrollLineUp",
             "expandLineSelection",
+            multi_cursor::NEXT,
+            multi_cursor::BELOW,
         ] {
             assert!(reads(id), "{id}");
         }
         for id in [
             "undo",
             "deleteLeft",
+            "editor.action.changeAll",
             "tab",
             "editor.action.clipboardCutAction",
             "quick",
@@ -299,7 +336,8 @@ mod tests {
         let last = whole_lines(&text, &vec![(9..10, true)]);
         assert_eq!(last, [(8..13, false)]);
         assert_eq!(whole_lines(&text, &last), last);
-        assert!(KEYS.iter().all(|(id, _)| reads(id)));
+        let more = cursor_keys(OperatingSystem::Linux);
+        assert!(KEYS.iter().chain(&more).all(|(id, _)| reads(id)));
     }
 
     #[test]

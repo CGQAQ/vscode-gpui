@@ -175,13 +175,12 @@ impl Workbench {
                 self.letters(path, language, cx),
             );
         };
-        use gpui_kit::component::Theme;
         let metrics = Metrics {
             font: fit.size,
             height: fit.line,
         };
         let letters = fonts::Letters {
-            font: gpui::font(Theme::global(cx).mono_font_family.clone()),
+            font: fit.font,
             size: gpui::px(fit.size),
         };
         (metrics, letters)

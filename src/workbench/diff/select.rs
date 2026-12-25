@@ -2,7 +2,7 @@
 //! commands that also work in texts that nobody can change.
 use super::*;
 use crate::document::Document;
-use crate::workbench::cursor_motion::Reader;
+use crate::workbench::cursor_motion::{Reader, column_select, columns};
 use crate::workbench::view::selection_layer::{MOST_ECHOES, Needle};
 use gpui::{App, Bounds, MouseMoveEvent, MouseUpEvent, canvas, point};
 use gpui_kit::component::input::{Rope, RopeExt};
@@ -51,6 +51,7 @@ impl Selecting {
             from,
             by: Unit::Line,
             at,
+            grows: Grows::Beside(Vec::new()),
         }));
     }
 
@@ -91,6 +92,41 @@ struct Drag {
     from: Range<usize>,
     by: Unit,
     at: Point<Pixels>,
+    grows: Grows,
+}
+
+/// What a selection does with the others while it grows.
+#[derive(Clone)]
+enum Grows {
+    /// These stay as they are.
+    Beside(Ranges),
+    /// It becomes one selection in each line, with the same columns.
+    Columns,
+}
+
+/// What a click in a text does besides moving the cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Click {
+    Plain,
+    /// Adds a cursor, or takes the one away that is there.
+    Adds,
+    /// Selects the same columns in all lines down or up to this one.
+    Columns,
+}
+
+impl Click {
+    /// `swapped` is whether Ctrl or Cmd adds cursors and Alt opens links.
+    pub fn of(held: gpui::Modifiers, swapped: bool, cx: &App) -> Self {
+        let (own, other) = match swapped {
+            true => (held.secondary(cx), held.alt),
+            false => (held.alt, held.secondary(cx)),
+        };
+        match (own && !other, held.shift) {
+            (true, false) => Self::Adds,
+            (true, true) => Self::Columns,
+            _ => Self::Plain,
+        }
+    }
 }
 
 impl Unit {
@@ -148,6 +184,39 @@ fn word(line: &str, at: usize, separators: &str) -> Range<usize> {
 pub(super) fn joined(from: &Range<usize>, to: &Range<usize>) -> (Range<usize>, bool) {
     let range = from.start.min(to.start)..from.end.max(to.end);
     (range, to.start < from.start)
+}
+
+/// Whether a cursor at this place is a part of a selection.
+fn touches(range: &Range<usize>, at: usize) -> bool {
+    (range.start..=range.end).contains(&at)
+}
+
+/// The same columns in each line between two places. The line that the mouse is
+/// in comes first.
+fn columns_between(text: &Rope, from: usize, to: usize, tab: usize) -> Ranges {
+    let place = |at: usize| {
+        let row = text.offset_to_point(at).row;
+        let before = text.slice(text.line_start_offset(row)..at).to_string();
+        (row, columns::visible(&before, tab))
+    };
+    let ((first, left), (last, right)) = (place(from), place(to));
+    let rows: Vec<_> = match first <= last {
+        true => (first..=last).rev().collect(),
+        false => (last..=first).collect(),
+    };
+    let line = |&row: &usize| text.slice_line(row).to_string();
+    let lines: Vec<_> = rows.iter().map(line).collect();
+    let lines: Vec<_> = lines.iter().map(String::as_str).collect();
+    let picked = column_select::select(&lines, left, right, tab);
+    let picked = rows.into_iter().zip(picked).filter_map(|(row, columns)| {
+        let (start, end) = columns?;
+        let line = text.line_start_offset(row);
+        Some(joined(
+            &(line + start..line + start),
+            &(line + end..line + end),
+        ))
+    });
+    picked.collect()
 }
 
 /// The first and the last line of a selection.
@@ -300,7 +369,7 @@ impl DiffEditor {
         &self,
         (side, at): (Side, usize),
         event: &gpui::MouseDownEvent,
-        whole_line: bool,
+        (whole_line, click): (bool, Click),
         separators: &str,
         cx: &mut App,
     ) {
@@ -310,6 +379,19 @@ impl DiffEditor {
         let text = doc.editor.read(cx).text().clone();
         let before = self.selections(side, cx);
         let extends = event.modifiers.shift && !before.is_empty();
+        if click == Click::Columns && extends && !whole_line {
+            let (anchor, _) = ends(&before[0]);
+            select.drag.replace(Some(Drag {
+                side,
+                from: anchor..anchor,
+                by: Unit::Letter,
+                at: event.position,
+                grows: Grows::Columns,
+            }));
+            let tab = self.state.options.get().tab;
+            self.select(side, columns_between(&text, anchor, at, tab), cx);
+            return self.note_cursor(side, cx);
+        }
         let by = match whole_line {
             true => Unit::Line,
             false => Unit::of(event.click_count),
@@ -321,7 +403,24 @@ impl DiffEditor {
             from = anchor..anchor;
         }
         let range = joined(&from, &to);
-        self.select(side, vec![range], cx);
+        let mut others = match click {
+            Click::Adds if !extends && by != Unit::All => before,
+            _ => Vec::new(),
+        };
+        if event.click_count > 1 && !others.is_empty() {
+            // The first click has added it.
+            others.remove(0);
+        } else if by == Unit::Letter
+            && others.len() > 1
+            && let Some(there) = others.iter().position(|(range, _)| touches(range, at))
+        {
+            others.remove(there);
+            self.select(side, others, cx);
+            return self.note_cursor(side, cx);
+        }
+        let mut ranges = vec![range];
+        ranges.extend(others.iter().cloned());
+        self.select(side, ranges, cx);
         self.note_cursor(side, cx);
         if by != Unit::All {
             select.drag.replace(Some(Drag {
@@ -329,6 +428,7 @@ impl DiffEditor {
                 from,
                 by,
                 at: event.position,
+                grows: Grows::Beside(others),
             }));
         }
     }
@@ -352,13 +452,21 @@ impl DiffEditor {
             return false;
         }
         let offset = text.line_start_offset(line) + byte;
-        let range = joined(&drag.from, &drag.by.around(&text, offset, separators));
-        let before = self.selections(side, cx);
-        if before.as_slice() == [range.clone()] {
+        let next = match &drag.grows {
+            Grows::Columns => {
+                let tab = state.options.get().tab;
+                columns_between(&text, drag.from.start, offset, tab)
+            }
+            Grows::Beside(others) => {
+                let range = joined(&drag.from, &drag.by.around(&text, offset, separators));
+                [&[range], others.as_slice()].concat()
+            }
+        };
+        if self.selections(side, cx) == next {
             return false;
         }
         state.select.moved.set(true);
-        self.select(side, vec![range], cx);
+        self.select(side, next, cx);
         self.note_cursor(side, cx);
         true
     }
@@ -587,8 +695,9 @@ impl Workbench {
                         state.select.ticks.set(false);
                         return false;
                     };
-                    let lines = (by / LINE).abs().ceil().min(8.) * by.signum();
-                    app.scroll_comparison(version, lines * LINE);
+                    let tall = state.tall();
+                    let lines = (by / tall).abs().ceil().min(8.) * by.signum();
+                    app.scroll_comparison(version, lines * tall);
                     app.drag_selection(version, at, cx);
                     cx.notify();
                     true
@@ -683,6 +792,26 @@ mod tests {
         assert_eq!(joined(&(4..7), &(5..5)), (4..7, false));
         assert_eq!(ends(&(4..7, false)), (4, 7));
         assert_eq!(ends(&(4..7, true)), (7, 4));
+    }
+
+    #[test]
+    fn the_mouse_selects_columns_in_all_lines() {
+        let text = Rope::from("one two\n\nthree\n\tfour");
+        let at = |from, to| columns_between(&text, from, to, 4);
+        // From "ne" in the first line to "hr" in the third one.
+        assert_eq!(at(1, 12), [(10..12, false), (1..3, false)]);
+        assert_eq!(at(12, 1), [(1..3, true), (10..12, true)]);
+        // A cursor in each line, and the tab is four columns wide.
+        assert_eq!(
+            at(4, 16),
+            [
+                (16..16, false),
+                (13..13, false),
+                (8..8, false),
+                (4..4, false)
+            ]
+        );
+        assert_eq!(at(8, 8), [(8..8, false)]);
     }
 
     #[test]

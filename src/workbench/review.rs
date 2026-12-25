@@ -10,8 +10,8 @@ pub(super) const CLIPBOARD: &str = "workbench.files.action.compareWithClipboard"
 
 fn check_source(text: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
-        text.len() <= 16 * 1024 * 1024 && text.matches('\n').count() < 100_000,
-        "Diff sources are limited to 16 MiB and 100,000 lines per side"
+        text.len() <= document::MOST && text.matches('\n').count() < diff::LINE_LIMIT,
+        "Diff sources are limited to 50 MiB and 1,000,000 lines per side"
     );
     Ok(())
 }
@@ -356,7 +356,7 @@ mod cli_tests {
         assert_eq!(text, "unsaved");
         assert_eq!(encoding, document::TextEncoding::default());
         assert_eq!(std::fs::read(&path)?, bytes);
-        std::fs::write(&path, "\n".repeat(100_000))?;
+        std::fs::write(&path, "\n".repeat(diff::LINE_LIMIT))?;
         assert!(source(None).read().is_err());
         std::fs::write(&path, b"\0binary")?;
         assert!(source(None).read().is_err());

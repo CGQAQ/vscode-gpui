@@ -145,7 +145,7 @@ impl Workbench {
             true => space.as_high_as_the_text(),
             false => space,
         };
-        let space = fit.map_or(space, |fit| space.beside(fit.wrap));
+        let space = fit.as_ref().map_or(space, |fit| space.beside(fit.wrap));
         let letter = letters.column(cx);
         let width = space
             .column

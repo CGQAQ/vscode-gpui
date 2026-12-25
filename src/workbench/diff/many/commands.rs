@@ -371,15 +371,15 @@ impl Workbench {
             return;
         };
         let y = f32::from(at.y - view.origin.y) - *y as f32 - look.head;
-        let rows = state.rows.borrow();
-        let before = file.height.get().unwrap_or(0.) - rows.len() as f32 * LINE;
+        let (rows, tall) = (state.rows.borrow(), state.tall());
+        let before = file.height.get().unwrap_or(0.) - rows.len() as f32 * tall;
         // The header covers the lines below it.
         if y < before || at.y - view.origin.y < px(look.head) && list.track.place().file == ix {
             return;
         }
         let model = state.model();
         let layout = state.layout();
-        let index = (((y - before) / LINE) as usize).min(rows.len().saturating_sub(1));
+        let index = (((y - before) / tall) as usize).min(rows.len().saturating_sub(1));
         let row = rows.source(index..index + 1).start;
         let row = row.min(model.rows(layout).saturating_sub(1));
         file.row.set(Some((row, layout)));
@@ -437,7 +437,7 @@ impl Workbench {
         let list = &page.list;
         let track = &list.track;
         let room = f64::from(f32::from(track.view.get().size.height));
-        let line = f64::from(LINE);
+        let line = f64::from(list.tall());
         let whole = held.secondary(cx) && held.number_of_modifiers() == 1;
         match key.key.as_str() {
             _ if held.modified() && !whole => return,

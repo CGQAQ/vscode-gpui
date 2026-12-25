@@ -12,6 +12,7 @@ pub(in crate::workbench) struct Shown {
     pub original_side: bool,
     pub advanced: bool,
     pub too_large: bool,
+    pub limited: bool,
     pub timed_out: bool,
     pub whitespace: bool,
     pub busy: bool,
@@ -68,6 +69,7 @@ impl DiffEditor {
             original_side: state.side.get() == Side::Old,
             advanced: model.rules.advanced,
             too_large: model.too_large,
+            limited: model.limited,
             timed_out: model.timed_out,
             whitespace: model.whitespace,
             busy: state.wanted.get().is_some(),
@@ -106,7 +108,7 @@ impl DiffEditor {
         })?;
         let middle = f32::from(state.middle());
         let x = match spot {
-            Spot::Fold(_) => middle + f32::from(model.gutter()) + 10.,
+            Spot::Fold(_) => middle + f32::from(model.gutter(options::USUAL)) + 10.,
             Spot::Revert(_) if layout == Layout::Split => middle - self.lanes() - 12.,
             Spot::CompareMove(_, old) => self.compare_button(old),
             Spot::Moved(_, old) => self.compare_button(old) + 40.,
@@ -117,7 +119,7 @@ impl DiffEditor {
             _ => middle + 90.,
         };
         let scroll = state.scroll.0.borrow();
-        let y = scroll.base_handle.offset().y + px(LINE * (index as f32 + 0.5));
+        let y = scroll.base_handle.offset().y + px(self.state.tall() * (index as f32 + 0.5));
         (y > px(0.) && y < scroll.base_handle.bounds().size.height)
             .then(|| (f32::from(origin.x) + x, f32::from(origin.y + y)))
     }
@@ -127,7 +129,7 @@ impl DiffEditor {
     /// Where the line between the sides is in the window.
     pub(in crate::workbench) fn split_line(&self) -> Point<Pixels> {
         let middle = self.state.middle() + px(0.5);
-        self.state.origin.get() + gpui::point(middle, px(LINE * 1.5))
+        self.state.origin.get() + gpui::point(middle, px(self.state.tall() * 1.5))
     }
 
     /// The widths of both sides.
@@ -153,7 +155,7 @@ impl DiffEditor {
     /// Where the button in such a label is, from the left of the comparison.
     pub(in crate::workbench) fn compare_button(&self, old: bool) -> f32 {
         let state = &self.state;
-        let numbers = f32::from(state.model().gutter()) + line::SIGN + 9.;
+        let numbers = f32::from(state.model().gutter(options::USUAL)) + line::SIGN + 9.;
         let left = if old {
             0.
         } else {
@@ -192,6 +194,39 @@ impl DiffEditor {
         places.into_iter().map(|at| text[at].to_owned()).collect()
     }
 
+    /// The size of the letters, the height of a line and the width of a tab.
+    pub(in crate::workbench) fn look(&self) -> (f32, f32, usize) {
+        let options = self.state.options.get();
+        (options.size, options.tall, options.tab)
+    }
+
+    /// How many brackets of a line have a color, and which ones have a frame.
+    pub(in crate::workbench) fn brackets(
+        &self,
+        old: bool,
+        line: usize,
+        cx: &gpui::App,
+    ) -> (usize, Vec<Range<usize>>) {
+        let side = usize::from(!old);
+        let doc = self.texts().nth(side).unwrap();
+        let editor = doc.editor.read(cx);
+        let range = colors::line_range(editor.text(), line).unwrap();
+        let known = self.state.brackets[side].borrow();
+        let Some(brackets) = known.as_ref() else {
+            return Default::default();
+        };
+        let colors = crate::workbench::brackets::Colors::read(cx);
+        let pairs = brackets.at_cursors(&editor.selections()).into_iter();
+        let inside = pairs
+            .filter(|at| old == (self.state.side.get() == Side::Old) && range.contains(&at.start));
+        (
+            brackets.styles(&range, &colors).len(),
+            inside
+                .map(|at| at.start - range.start..at.end - range.start)
+                .collect(),
+        )
+    }
+
     /// Whether languages answer about the texts.
     pub(in crate::workbench) fn known(&self) -> [bool; 2] {
         self.known.each_ref().map(Option::is_some)
@@ -209,7 +244,7 @@ impl DiffEditor {
         let end = self.state.place(side, line, byte + 1)?;
         Some(gpui::point(
             (start.x + end.x.max(start.x)) / 2.,
-            start.y + px(LINE / 2.),
+            start.y + px(self.state.tall() / 2.),
         ))
     }
 

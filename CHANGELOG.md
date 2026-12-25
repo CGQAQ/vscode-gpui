@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.659.0
+
+Both sides of a comparison have the font, the letter size, the line height, the tab size and the colors of brackets that the settings of the language ask for, in tabs, in lists of several files and in notebooks.
+
+A side that you can only read takes several cursors, to copy text from many places: `Alt` and a click, `Ctrl+Alt+Up` and `Ctrl+Alt+Down`, `Ctrl+D`, `Ctrl+Shift+L` and a drag with `Shift+Alt` work there.
+
+The first lines can be scrolled out from under **Find**. In a list of several files, `Ctrl+F` searches in the side of the file that you clicked, also when you can only read it.
+
+Files up to 50 MB and 1,000,000 lines can be compared. A double click at the end of a word selects that word.
+
 ## 0.658.0
 
 Breakpoints stay with their line when you add or delete lines above it, also with Undo and when another program changes the file. They are there again when you open the folder the next time, with their conditions and messages.

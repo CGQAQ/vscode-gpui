@@ -35,7 +35,8 @@ impl DiffEditor {
         let Some(app) = place.map(|place| place.workbench) else {
             return Lenses::default();
         };
-        if !self.state.options.get().lenses {
+        let options = self.state.options.get();
+        if !options.lenses {
             return Lenses::default();
         }
         let Some(doc) = app.modified_doc(self) else {
@@ -45,9 +46,9 @@ impl DiffEditor {
         let sides = docs.map(|doc| app.lenses_of(doc?));
         let lines = docs.map(|doc| app.lens_lines_of(doc?));
         let path = doc.key().map(sides::subject);
-        let (font, size) = (app.settings).lens_font(path, doc.language(), line::TEXT, cx);
+        let (font, size) = (app.settings).lens_font(path, doc.language(), options.size, cx);
         // They have one row, which is as high as the others.
-        let size = size.min((LINE / 1.1).floor());
+        let size = size.min((options.tall / 1.1).floor());
         Lenses {
             sides,
             lines,
@@ -115,7 +116,7 @@ impl Style {
             pane.child(div().w(gutter + px(line::SIGN)).flex_shrink_0())
                 .child(body.child(content.relative().left(-self.x).flex_shrink_0()))
         };
-        let row = div().flex().w_full().h(px(LINE)).whitespace_nowrap();
+        let row = div().flex().w_full().h(px(self.tall)).whitespace_nowrap();
         let [old, new] = sides;
         match self.layout {
             Layout::Split => self.columns(row, pane(old, self.gutter), pane(new, self.gutter)),

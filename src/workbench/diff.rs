@@ -22,6 +22,7 @@ pub(super) mod many;
 mod model;
 mod moves;
 pub(super) mod options;
+mod over;
 mod partial;
 mod plain;
 #[cfg(feature = "smoke")]
@@ -42,12 +43,14 @@ mod toolbar;
 pub(super) mod viewer;
 pub(super) use advanced::{Hunk, Mark, Spot};
 pub(super) use line::listed;
-pub(super) use model::Rules;
+pub(super) use model::{LINE_LIMIT, Rules};
 pub(super) use partial::Selection;
 use std::{path::Path, sync::Arc};
 
 use super::{
-    Workbench, icons, notebook,
+    Workbench,
+    brackets::still::Still,
+    icons, notebook,
     view::{
         roles::{Spoken as _, words},
         viewport::clip,
@@ -57,8 +60,8 @@ use crate::document::Pos;
 use crate::theme::{self, Palette};
 use crate::workbench::locale::Tooltip;
 use gpui::{
-    Context, Div, Pixels, Point, Role, ScrollStrategy, UniformListScrollHandle, div, prelude::*,
-    px, rgb, svg, uniform_list,
+    Context, Div, Font, Pixels, Point, Role, ScrollStrategy, UniformListScrollHandle, div,
+    prelude::*, px, rgb, svg, uniform_list,
 };
 use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement};
 use inks::{Ink, Inks};
@@ -88,8 +91,6 @@ pub(super) fn hunks(before: &[&str], after: &[&str], advanced: bool) -> Vec<Hunk
         legacy::compare(before, after, false, 0).hunks
     }
 }
-
-const LINE: f32 = 20.;
 
 /// Compute matches off the UI thread, before attaching GPUI scroll state.
 pub(super) struct Prepared(Model);
@@ -160,6 +161,8 @@ struct State {
     // The rules of a comparison that is not done yet.
     wanted: Cell<Option<Rules>>,
     options: Cell<Options>,
+    /// The letters of the code, whose size is one of the options.
+    font: RefCell<Font>,
     regions: RefCell<Regions>,
     selected: Cell<Option<usize>>,
     scroll: UniformListScrollHandle,
@@ -189,10 +192,15 @@ struct State {
     /// Where the cursor is in each text, also for the comparison that follows.
     cursors: [Cell<Option<Pos>>; 2],
     colors: [RefCell<colors::Colors>; 2],
+    brackets: [RefCell<Option<Rc<Still>>>; 2],
     /// The texts on the screen, from the last frame.
     strips: RefCell<Vec<strips::Strip>>,
     viewer: viewer::Viewer,
     lenses: RefCell<lenses::Lenses>,
+    /// Empty rows above the first line, for the widget of Find.
+    find_rows: Cell<usize>,
+    /// The first line moves down for them, but the text stays.
+    find_keeps: Cell<bool>,
     select: select::Selecting,
     moving: moves::Moving,
     /// Somebody can type in the modified side, though it is not an editor yet.
@@ -325,6 +333,7 @@ impl DiffEditor {
                 model: RefCell::new(model),
                 wanted: Cell::new(None),
                 options: Cell::new(Options::FIXED),
+                font: RefCell::new(gpui::font(".SystemUIFont")),
                 regions: Default::default(),
                 selected: Cell::new(None),
                 scroll,
@@ -345,9 +354,12 @@ impl DiffEditor {
                 height: Cell::new(px(0.)),
                 cursors: Default::default(),
                 colors: Default::default(),
+                brackets: Default::default(),
                 strips: Default::default(),
                 viewer: Default::default(),
                 lenses: Default::default(),
+                find_rows: Default::default(),
+                find_keeps: Default::default(),
                 select: Default::default(),
                 moving: Default::default(),
                 open: Cell::new(false),
@@ -421,6 +433,8 @@ impl DiffEditor {
 
     /// A comparison inside another view.
     pub(super) fn render(&self, hide_line_numbers: bool, cx: &mut Context<Workbench>) -> Div {
+        let family = cx.theme().mono_font_family.clone();
+        self.state.font.replace(gpui::font(family));
         self.show(hide_line_numbers, None, None, cx)
     }
 
@@ -445,13 +459,19 @@ impl DiffEditor {
             right.settle(state, cx);
         }
         if let Some(place) = &place {
-            state.options.set(self.fitting(place.options));
+            let font = place.workbench.compared_font(&self.modified, cx);
+            if state.set_look(self.fitting(place.options), font).is_some()
+                && let Some(right) = right
+            {
+                right.follow_list();
+            }
             state
                 .split
                 .set(place.workbench.splits.get((place.group, false)));
             if !state.measured.get() && place.width > 0. {
                 state.width.set(px(place.width));
             }
+            self.note_find(cx);
             let held = place.workbench.resizing.is_some();
             state.steady.borrow().hold(held);
             state.settle();
@@ -488,7 +508,7 @@ impl DiffEditor {
             .overflow_hidden()
             .bg(rgb(colors.editor));
         area = if in_cell {
-            area.flex_shrink_0().min_h(px(LINE))
+            area.flex_shrink_0().min_h(px(style.tall))
         } else {
             area.flex_1()
                 .min_h_0()
@@ -511,17 +531,17 @@ impl DiffEditor {
         }
         let revert = place.is_some() && self.reverts() && options.reverts(layout);
         let pan = Rc::clone(state);
-        let family = cx.theme().mono_font_family.clone();
+        let letters = state.letters();
         let lenses = self.lenses(place.as_ref(), cx);
         state.lenses.replace(lenses.clone());
-        let (rows, overlay) = self.inset_rows(place.as_ref(), style, &family, cx);
+        let (rows, overlay) = self.inset_rows(place.as_ref(), style, cx);
         let text = place.as_ref().and_then(|place| {
             self.fit_right(&rows, &style, cx);
             self.right_layer(place.workbench, false, &style, cx)
         });
         let sticky =
             (place.as_ref()).and_then(|place| self.sticky_numbers(place.workbench, style, cx));
-        let controls = right.map(|_| hiding::layer(state, &rows, style, &family, cx));
+        let controls = right.map(|_| hiding::layer(state, &rows, style, cx));
         let tests = (right.zip(place.as_ref())).and_then(|(right, place)| {
             tests_beside::layer(place.workbench, state, &rows, right, style, cx)
         });
@@ -529,7 +549,7 @@ impl DiffEditor {
         let moved = moves::layer(state, &model, &rows, style, true);
         let widths = style.text_widths(state.width.get());
         let mut list = uniform_list(("diff-lines", key), count, {
-            let family = family.clone();
+            let letters = letters.clone();
             let lines = Lines {
                 state: Rc::clone(state),
                 rows: rows.clone(),
@@ -545,7 +565,9 @@ impl DiffEditor {
             };
             move |range, w, cx| {
                 let is_read = w.is_a11y_active();
-                let mut wrapper = style.wrap.then(|| Wrapper::new(family.clone(), widths, cx));
+                let mut wrapper = style
+                    .wrap
+                    .then(|| Wrapper::new(letters.clone(), widths, cx));
                 range
                     .map(|index| lines.element(index, wrapper.as_mut(), is_read, cx))
                     .collect()
@@ -555,12 +577,12 @@ impl DiffEditor {
         .flex_1()
         .min_h_0()
         .w_full()
-        .font_family(family)
+        .font(letters.font)
         .text_color(rgb(colors.editor_text))
-        .text_size(px(line::TEXT))
-        .line_height(px(LINE))
+        .text_size(letters.size)
+        .line_height(px(style.tall))
         .on_scroll(cx.listener(move |_, event: &gpui::ScrollEvent, _, cx| {
-            let delta = event.delta.pixel_delta(px(LINE));
+            let delta = event.delta.pixel_delta(px(style.tall));
             if delta.x.abs() > delta.y.abs() {
                 let x = (pan.horizontal.get() - delta.x).clamp(px(0.), style.max_x(&pan));
                 pan.horizontal.set(x);
@@ -582,7 +604,7 @@ impl DiffEditor {
             .min_h_0()
             .min_w_0()
             .map(|body| match in_cell {
-                true => body.h(cell::height(count)),
+                true => body.h(cell::height(count, style.tall)),
                 false => body.flex_1(),
             })
             .when(place.is_some(), |body| {
@@ -610,7 +632,11 @@ impl DiffEditor {
                 let tab = format!("diff:{}", place.tab);
                 self.button_layer(place.workbench, (&tab, ""), cx)
             }))
-            .children(place.as_ref().and_then(|place| self.find_widget(place, cx)))
+            .children(
+                place
+                    .as_ref()
+                    .and_then(|place| self.find_widget(place.workbench, cx)),
+            )
             .vertical_scrollbar(&state.scroll);
         let tab = place.is_some();
         area.child(body)
@@ -622,11 +648,11 @@ impl DiffEditor {
                 let width = size.width;
                 resize.height.set(size.height);
                 resize.select.frame.set(*body);
-                let top = -resize.scroll.0.borrow().base_handle.offset().y / px(LINE);
+                let top = -resize.scroll.0.borrow().base_handle.offset().y / px(style.tall);
                 resize
                     .viewport
                     .set((width > px(0.) && size.height > px(0.)).then(|| {
-                        let shown = clip(top, top + size.height / px(LINE), count);
+                        let shown = clip(top, top + size.height / px(style.tall), count);
                         let first = if shown.is_empty() {
                             (top as usize).min(count - 1)
                         } else {

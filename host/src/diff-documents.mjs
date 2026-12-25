@@ -33,7 +33,7 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
   let shared = [];
 
   function snapshot(side, address, text, { version, encoding, languageId }) {
-    if (typeof address !== 'string' || !address || typeof text !== 'string' || Buffer.byteLength(text) > 16 * 1024 * 1024
+    if (typeof address !== 'string' || !address || typeof text !== 'string' || Buffer.byteLength(text) > 50 * 1024 * 1024
       || !text.isWellFormed() || text.includes('\0')) return;
     if (address.startsWith('file:') && (!address.startsWith('file:///') || /[?#]|%2f/i.test(address))) return;
     let uri;

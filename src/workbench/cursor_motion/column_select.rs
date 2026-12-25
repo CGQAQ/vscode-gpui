@@ -54,7 +54,12 @@ pub(in crate::workbench) struct Memory {
 
 /// One caret or selection per row, or a caret at the end of every row when
 /// all of them are too short to reach the box.
-fn select(rows: &[&str], from: usize, to: usize, tab: usize) -> Vec<Option<(usize, usize)>> {
+pub(in crate::workbench) fn select(
+    rows: &[&str],
+    from: usize,
+    to: usize,
+    tab: usize,
+) -> Vec<Option<(usize, usize)>> {
     let result = rows
         .iter()
         .map(|text| {

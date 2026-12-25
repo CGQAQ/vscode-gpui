@@ -346,7 +346,7 @@ impl DiffEditor {
         cx: &mut Context<Workbench>,
     ) -> Option<Div> {
         let text = if model.limited {
-            "Preview limited to the first 100,000 lines of each file.".to_owned()
+            "Preview limited to the first 1,000,000 lines of each file.".to_owned()
         } else if model.too_large {
             "These files are larger than the setting diffEditor.maxFileSize allows, so their changes are shown as one.".to_owned()
         } else if model.simplified {
@@ -440,11 +440,11 @@ pub(super) fn hidden(
         .id(("diff-hidden", index))
         .named(Role::ListItem, words.clone())
         .w_full()
-        .h(px(LINE))
+        .h(px(style.tall))
         .pl(px(6.))
         .gap(px(4.))
         .bg(gpui::rgba(style.inks.hidden))
-        .text_size(px(12.))
+        .text_size(style.small())
         .text_color(gpui::rgba(style.inks.hidden_text))
         .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
         .on_click(move |event, _, cx| {
@@ -603,7 +603,7 @@ fn moved_label(
     let link = div()
         .id(("diff-moved", key))
         .cursor_pointer()
-        .text_size(px(12.))
+        .text_size(style.small())
         .text_color(rgb(colors.link))
         .link(label.clone(), cx)
         .child(label)

@@ -133,10 +133,13 @@ impl Workbench {
         let (path, language) = self.comparison_language(uri);
         let options = self.diff_options(uri);
         let options = options.compact(&self.settings, path.as_deref(), language);
-        state.options.set(diff.fitting(options));
+        let font = self.compared_font(uri, cx);
+        let grown = state.set_look(diff.fitting(options), font);
+        let tall = options.tall;
         let width = f32::from(list.track.view.get().size.width);
         state.width.set(px(width - look.beside()));
         state.split.set(file.split.get());
+        diff.note_find(cx);
         state.steady.replace(list.steady.clone());
         state.settle();
         diff.compare_again(cx);
@@ -176,31 +179,42 @@ impl Workbench {
         style.current = row.filter(|&row| model.changes.iter().any(|h| h.start(layout) == row));
         let notice = model.limited || model.too_large || model.simplified || model.timed_out;
         let before = if notice { NOTICE } else { 0. };
-        let family = cx.theme().mono_font_family.clone();
+        if let Some(ratio) = grown {
+            // The same line stays at the top.
+            let place = list.track.place();
+            let inside = place.down - f64::from(before);
+            if place.file == ix && inside > 0. {
+                let down = inside * f64::from(ratio) + f64::from(before);
+                list.track.set_place(Top { file: ix, down });
+            }
+            if let Some(right) = &diff.right {
+                right.follow_list();
+            }
+        }
         let right = diff.right.as_deref();
         let leads = right.is_some_and(Right::leads);
-        if let Some(next) = state.next_rows(Vec::new(), right, &style, &family, cx) {
+        if let Some(next) = state.next_rows(Vec::new(), right, &style, cx) {
             let next = Rc::new(next);
             let last = state.rows.replace(next.clone());
             let place = list.track.place();
             let inside = place.down - f64::from(before);
             if place.file == ix && inside > 0. && file.height.get().is_some() && !leads {
-                let first = (inside / f64::from(LINE)) as usize;
-                let rest = inside - first as f64 * f64::from(LINE);
+                let first = (inside / f64::from(tall)) as usize;
+                let rest = inside - first as f64 * f64::from(tall);
                 let first = last.anchor(&next, first.min(last.len().saturating_sub(1)));
                 list.track.set_place(Top {
                     file: ix,
-                    down: first as f64 * f64::from(LINE) + rest + f64::from(before),
+                    down: first as f64 * f64::from(tall) + rest + f64::from(before),
                 });
             }
         }
         let rows = state.rows.borrow().clone();
-        file.height.set(Some(before + rows.len() as f32 * LINE));
+        file.height.set(Some(before + rows.len() as f32 * tall));
         list.track.resize(ix, look.height(file));
         if let Some((row, from)) = state.goal.take() {
             list.goal.take();
             let at = rows.target(&rows, row, from);
-            self.reveal_row(list, ix, before + at as f32 * LINE, LINE, look);
+            self.reveal_row(list, ix, before + at as f32 * tall, tall, look);
         }
         diff.fit_right(&rows, &style, cx);
         let revert = diff.reverts() && options.reverts(layout);
@@ -254,7 +268,8 @@ impl Workbench {
         list.goal.set(None);
         let viewer = file.text().and_then(|diff| diff.state.viewer_place());
         if let Some((line, _)) = viewer {
-            return self.reveal_row(list, ix, line as f32 * LINE, LINE, look);
+            let tall = file.text().map_or(0., |diff| diff.state.tall());
+            return self.reveal_row(list, ix, line as f32 * tall, tall, look);
         }
         let Some(Drawn { lines, before }) = drawn else {
             return self.reveal_row(list, ix, 0., file.body_height(), look);
@@ -321,8 +336,9 @@ impl Workbench {
         file.row.set(Some((first, layout)));
         let from = lines.rows.display(first);
         let to = lines.rows.display(first + count - 1) + 1;
-        let y = before + from as f32 * LINE;
-        self.reveal_row(list, ix, y, (to - from) as f32 * LINE, look);
+        let tall = lines.style.tall;
+        let y = before + from as f32 * tall;
+        self.reveal_row(list, ix, y, (to - from) as f32 * tall, look);
     }
 
     pub(in crate::workbench) fn multi_diff_view(
@@ -406,7 +422,10 @@ impl Workbench {
             let style = state.style(&state.model(), false, cx);
             let layer = diff.right_layer(self, true, &style, cx)?;
             let edge = look.edge();
-            let place = div().absolute().top(px(-4. * LINE)).h(px(2. * LINE));
+            let place = div()
+                .absolute()
+                .top(px(-4. * style.tall))
+                .h(px(2. * style.tall));
             let place = place.left(px(look.left + edge));
             Some(place.right(px(look.right + edge)).child(layer))
         });
@@ -726,14 +745,14 @@ impl Workbench {
                 }
             };
         };
-        let first_y = start + before;
+        let (first_y, tall) = (start + before, lines.style.tall);
         let count = lines.rows.len();
-        let row = |y: f32| ((y - first_y) / LINE).max(0.);
+        let row = |y: f32| ((y - first_y) / tall).max(0.);
         let from = (row(top) as usize).min(count);
         let to = (row(end).ceil() as usize).min(count).max(from);
         let view = page.list.track.view.get();
         let corner = point(px(look.left + look.edge()), px(first_y));
-        let whole = super::super::clip(row(top), (end - first_y) / LINE, count);
+        let whole = super::super::clip(row(top), (end - first_y) / tall, count);
         lines.state.sight.set((!whole.is_empty()).then(|| {
             let shown = lines.rows.source(whole);
             Viewport {
@@ -745,10 +764,10 @@ impl Workbench {
         lines.state.origin.set(view.origin + corner);
         lines.state.select.frame.set(view);
         let tracks = file.text().map(|diff| diff.track_drag(cx));
-        let family = cx.theme().mono_font_family.clone();
+        let letters = lines.state.letters();
         let style = lines.style;
         let widths = style.text_widths(lines.state.width.get());
-        let mut wrapper = (style.wrap).then(|| Wrapper::new(family.clone(), widths, cx));
+        let mut wrapper = (style.wrap).then(|| Wrapper::new(letters.clone(), widths, cx));
         let is_read = self.reading.asked();
         let shown = (from..to)
             .map(|index| lines.element(index, wrapper.as_mut(), is_read, cx))
@@ -760,11 +779,11 @@ impl Workbench {
         let group = (page.list.group.get(), true);
         let sash = file.text().and_then(|diff| {
             let sash = self.compared_sash(diff, &style, group, cx)?;
-            Some(sash.top(px(before)).h(px(count as f32 * LINE)))
+            Some(sash.top(px(before)).h(px(count as f32 * tall)))
         });
         let state = &lines.state;
         let first = first_y.max(below);
-        let height = (first_y + count as f32 * LINE).min(end) - first;
+        let height = (first_y + count as f32 * tall).min(end) - first;
         let live = file.text().filter(|diff| diff.is_live() && height >= 1.);
         let live = live.and_then(|diff| {
             let track = page.list.track.clone();
@@ -774,7 +793,7 @@ impl Workbench {
             }));
             diff.right.as_ref()?.parked.set(false);
             let layer = diff.right_layer(self, true, &style, cx)?;
-            let controls = hiding::layer(state, &lines.rows, style, &family, cx);
+            let controls = hiding::layer(state, &lines.rows, style, cx);
             let place = div().absolute().left_0().w_full();
             let place = place.top(px(first - start)).h(px(height));
             let wheel = self.list_wheel(page.id, cx);
@@ -787,9 +806,13 @@ impl Workbench {
             let place = div().absolute().left_0().w_full();
             place.top(px(first - start)).h(px(height)).children(buttons)
         });
+        let finder = file.text().filter(|_| height >= 1.).and_then(|diff| {
+            let widget = diff.find_widget(self, cx)?;
+            Some(widget.top(px(first - start)).h(px(height)))
+        });
         let moved = moves::layer(state, &lines.model, &lines.rows, style, false);
-        let moved = moved.map(|layer| layer.top(px(before)).h(px(count as f32 * LINE)));
-        body.h(px(before + count as f32 * LINE))
+        let moved = moved.map(|layer| layer.top(px(before)).h(px(count as f32 * tall)));
+        body.h(px(before + count as f32 * tall))
             .when_some(notice, |body, notice| {
                 body.child(notice.h(px(NOTICE)).overflow_hidden())
             })
@@ -798,10 +821,10 @@ impl Workbench {
                     .absolute()
                     .left_0()
                     .w_full()
-                    .top(px(before + from as f32 * LINE))
-                    .font_family(family)
-                    .text_size(px(line::TEXT))
-                    .line_height(px(LINE))
+                    .top(px(before + from as f32 * tall))
+                    .font(letters.font)
+                    .text_size(letters.size)
+                    .line_height(px(tall))
                     .children(shown),
             )
             .children(live)
@@ -809,6 +832,7 @@ impl Workbench {
             .children(buttons)
             .children(sash)
             .children(tracks)
+            .children(finder)
             .on_children_prepainted({
                 let (state, owner) = (lines.state.clone(), cx.weak_entity());
                 move |_, w, _| {
@@ -1107,8 +1131,14 @@ impl Drawn {
 }
 
 impl List {
+    /// How far a line scrolls.
+    pub(super) fn tall(&self) -> f32 {
+        let usual = Options::FIXED.tall;
+        self.chosen().map_or(usual, |diff| diff.state.tall())
+    }
+
     fn wheel(&self, event: &gpui::ScrollEvent) {
-        let delta = event.delta.pixel_delta(px(LINE));
+        let delta = event.delta.pixel_delta(px(self.tall()));
         if delta.x.abs() <= delta.y.abs() {
             return self.track.scroll(f64::from(-f32::from(delta.y)));
         }

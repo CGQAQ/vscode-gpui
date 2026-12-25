@@ -1,10 +1,12 @@
 //! One row of a comparison: line numbers, signs, and text with its changes.
 use super::{
-    Ink, Inks, LINE, Layout, Model, State,
+    Ink, Inks, Layout, Model, State,
     colors::{Colored, line_range, merge, within},
-    extras::{self, Extras},
+    extras::{self, Extras, Frame},
     inline::Lost,
     model::{Row, Side, Source},
+    options::{Options, USUAL},
+    over::{self, Bar},
     row,
     sides::Marks,
     strips::{self, Strip},
@@ -12,19 +14,20 @@ use super::{
 use crate::{
     theme::Palette,
     workbench::{
+        brackets,
         decorations::{self, Drawn, look::Content},
+        fonts::Letters,
         view::roles::words,
     },
 };
 use gpui::{
     AnyElement, App, Div, FontId, HighlightStyle, Hsla, LineFragment, LineWrapper,
-    LineWrapperHandle, Pixels, SharedString, StrikethroughStyle, StyledText, TextLayout,
-    UnderlineStyle, div, font, pattern_slash, prelude::*, px, rgb, rgba,
+    LineWrapperHandle, Pixels, StrikethroughStyle, StyledText, TextLayout, UnderlineStyle, div,
+    pattern_slash, prelude::*, px, rgb, rgba,
 };
-use gpui_kit::component::{highlighter::HighlightTheme, input::Rope};
+use gpui_kit::component::{ActiveTheme as _, highlighter::HighlightTheme, input::Rope};
 use std::{ops::Range, rc::Rc, sync::Arc};
 
-pub(super) const TEXT: f32 = 13.;
 pub(super) const SIGN: f32 = 20.;
 
 /// A part of a wrapped line and how far it is indented.
@@ -69,13 +72,12 @@ pub(super) struct Wrapper {
 }
 
 impl Wrapper {
-    pub fn new(family: SharedString, widths: [Pixels; 2], cx: &App) -> Self {
-        let font = font(family);
+    pub fn new(Letters { font, size }: Letters, widths: [Pixels; 2], cx: &App) -> Self {
         let system = cx.text_system();
         let id: FontId = system.resolve_font(&font);
-        let cell = system.layout_width(id, px(TEXT), 'm');
+        let cell = system.layout_width(id, size, 'm');
         Self {
-            lines: system.line_wrapper(font, px(TEXT)),
+            lines: system.line_wrapper(font, size),
             widths: widths.map(|width| width.max(cell * 8.)),
             cell,
         }
@@ -126,6 +128,7 @@ pub(super) struct Paint {
     pub theme: Arc<HighlightTheme>,
     pub hover: Hsla,
     pub tones: Tones,
+    pub brackets: brackets::Colors,
     /// The color of the cursor while the comparison has the focus.
     pub cursor: Option<Hsla>,
     /// An editor shows the modified text.
@@ -177,7 +180,7 @@ impl Paint {
         range.end = range.start + source.shown_len(line);
         let extras = marks.drawn.as_ref().map(|drawn| {
             let inks = crate::workbench::decorations::look::Inks::new(cx);
-            extras::line(drawn, &marks.text, &range, &inks)
+            extras::line(drawn, &marks.text, &range, &inks, &self.state.options.get())
         });
         let mut extras = extras.unwrap_or_default();
         let shown = |at: usize| source.display_offset(line, at);
@@ -194,6 +197,9 @@ impl Paint {
                 .line(line, range.clone(), &self.theme)
                 .to_vec(),
         ];
+        if let Some(brackets) = &marks.brackets {
+            layers.push(within(brackets.styles(&range, &self.brackets), &range));
+        }
         let link = HighlightStyle {
             underline: Some(UnderlineStyle {
                 thickness: px(1.),
@@ -207,6 +213,23 @@ impl Paint {
         // Problems can be inside of each other.
         let problems = marks.problems.iter().cloned();
         layers.extend(problems.map(|problem| within(vec![problem], &range)));
+        let pairs = match self.cursor {
+            Some(_) => near(&marks.pairs, &range),
+            None => &[],
+        };
+        let frame = Frame {
+            widths: gpui::Edges::all(px(1.)),
+            radius: px(0.),
+            color: rgba(self.brackets.border).into(),
+            dashed: false,
+        };
+        for pair in pairs {
+            let at = pair.start.max(range.start)..pair.end.min(range.end);
+            if !at.is_empty() {
+                let at = shown(at.start - range.start)..shown(at.end - range.start);
+                extras.frames.push((at, frame));
+            }
+        }
         let tinted = |ranges: &[Range<usize>], color| {
             let styles = ranges.iter().map(|at| (at.clone(), behind(color)));
             within(styles.collect(), &range)
@@ -215,6 +238,7 @@ impl Paint {
         let mut over = vec![
             tinted(same, marks.same.1),
             tinted(near(&marks.found, &range), self.tones.found),
+            tinted(pairs, rgba(self.brackets.fill).into()),
         ];
         // Several cursors can select parts in any order.
         let selected = marks.selected.iter();
@@ -324,6 +348,9 @@ struct Shown {
 
 #[derive(Clone, Copy)]
 pub(super) struct Style {
+    /// The size of the letters, and how high a line is.
+    pub size: f32,
+    pub tall: f32,
     pub colors: Palette,
     pub inks: Inks,
     pub removed: u32,
@@ -369,8 +396,18 @@ impl Style {
         let lost = self.lost_columns(&model);
         // Both sides go together, so the one with less space decides.
         let [old, new] = [(&model.old, spaces[0]), (&model.new, spaces[1])]
-            .map(|(text, space)| px(8. * (text.columns + lost) as f32 + 40.) - space);
+            .map(|(text, space)| px(self.cell() * (text.columns() + lost) as f32 + 40.) - space);
         old.max(new).max(px(0.)).max(state.reach.get())
+    }
+
+    /// The size of line numbers and of labels between the lines.
+    pub fn small(&self) -> Pixels {
+        px(12. * self.size / USUAL)
+    }
+
+    /// The room for a letter.
+    fn cell(&self) -> f32 {
+        8. * self.size / USUAL
     }
 
     fn lost_columns(&self, model: &Model) -> usize {
@@ -533,7 +570,8 @@ impl Style {
             })
         };
         let (old, new) = (shown(Side::Old, old), shown(Side::New, new));
-        let line = row().relative().w_full().h(px(LINE)).whitespace_nowrap();
+        let line = row().relative().w_full();
+        let line = line.h(px(self.tall)).whitespace_nowrap();
         let old_no =
             |number: Option<usize>, gutter| self.number(number.filter(|_| part == 0), gutter);
         let line = if self.layout == Layout::Split {
@@ -576,7 +614,7 @@ impl Style {
     pub fn tail(&self, model: &Model, first: bool) -> Div {
         let number = |source: &Source| (first && source.ends_line()).then(|| source.len());
         let (old, new) = (number(&model.old), number(&model.new));
-        let line = row().w_full().h(px(LINE));
+        let line = row().w_full().h(px(self.tall));
         if self.layout == Layout::Unified {
             return line
                 .child(self.number(None, self.old_gutter))
@@ -601,7 +639,7 @@ impl Style {
             .flex_shrink_0()
             .pr(px(4.))
             .text_right()
-            .text_size(px(12.))
+            .text_size(self.small())
             .text_color(rgb(self.colors.line_number))
             .when_some(number, |el, i| el.child((i + 1).to_string()))
     }
@@ -642,19 +680,23 @@ impl Style {
         let caret = paint.and_then(|paint| paint.cursor).unwrap_or_default();
         let strike = strike(self.inks.removed);
         let struck = shown.struck.into_iter().map(|at| (at, strike)).collect();
-        let chip = |content: &_| extras::chip(content, cx);
+        let letters = paint.map(|paint| paint.state.letters());
+        let chip = |content: &_| match &letters {
+            Some(letters) => extras::chip(content, letters, self.tall, cx),
+            None => div().into_any_element(),
+        };
         let (code, pieces) = code(
             shown.text,
             shown.marks,
             struck,
             shown.look,
             ink,
-            caret,
+            (caret, self.tall),
             chip,
         );
         let margin = margin
             .relative()
-            .children(icon.map(|icon| extras::icon(&icon, before_icon)));
+            .children(icon.map(|icon| extras::icon(&icon, before_icon, self.tall)));
         let layers = behind.into_iter();
         let layers = layers.map(|color| div().absolute().inset_0().bg(color));
         let body = body.relative().children(layers);
@@ -672,6 +714,7 @@ impl Style {
         };
         let state = paint.state.clone();
         let (side, line, x) = (shown.side, shown.line, self.x);
+        let tall = px(self.tall);
         let ((part, indent), lost) = (shown.part, shown.lost);
         let pieces = std::cell::Cell::new(pieces);
         pane.on_children_prepainted(move |bounds, _, _| {
@@ -682,7 +725,7 @@ impl Style {
                 part: part.clone(),
                 lost: lost.clone(),
                 indent,
-                area: strips::area(*text),
+                area: strips::area(*text, tall),
                 left: text.left() - x,
                 pieces: pieces.take(),
             });
@@ -700,7 +743,11 @@ impl Style {
                 .child(div().w(self.gutter + px(SIGN)).flex_shrink_0())
                 .child(label)
         });
-        self.columns(row().w_full().h(px(LINE)).whitespace_nowrap(), old, new)
+        self.columns(
+            row().w_full().h(px(self.tall)).whitespace_nowrap(),
+            old,
+            new,
+        )
     }
 }
 
@@ -736,15 +783,15 @@ fn strike(ink: Ink) -> HighlightStyle {
     }
 }
 
-// A mark without characters is a thin line between two pieces of text, and so
-// is the cursor.
+// Only notes take room between two pieces of the text. Frames, cursors and marks
+// without characters lie over it.
 fn code(
     mut text: String,
     marks: Vec<Range<usize>>,
     struck: Vec<Colored>,
     look: Look,
     ink: Ink,
-    caret: Hsla,
+    (caret, tall): (Hsla, f32),
     chip: impl Fn(&Content) -> AnyElement,
 ) -> (Vec<AnyElement>, Vec<(usize, TextLayout)>) {
     let strong = HighlightStyle {
@@ -764,29 +811,30 @@ fn code(
         over.push((text.len()..text.len() + 1, behind(color)));
     }
     let styles = merge(&[look.styles, changes, both, struck, over]);
-    let thin = |bar: Div| {
-        let line = div().relative().flex_shrink_0().w(px(0.)).h(px(LINE - 4.));
-        Some(line.child(bar).into_any_element())
+    // One at a note belongs before or after it.
+    let thin = |bar: Bar| {
+        let line = div().relative().flex_shrink_0().w(px(0.)).h(px(tall));
+        let bar = over::layer(vec![], vec![], vec![(0, bar)], tall);
+        line.child(bar).into_any_element()
     };
     let Extras { notes, frames, .. } = look.extras;
     let length = text.len();
+    let empty = marks.iter().filter(|mark| mark.is_empty());
+    let empty = empty.map(|at| (at.start, Bar::Mark(mark(ink))));
+    let cursors = look.cursors.iter();
+    let cursors = cursors.map(|at| (*at.min(&length), Bar::Cursor(caret)));
+    let (beside, bars): (Vec<_>, Vec<_>) = empty
+        .chain(cursors)
+        .partition(|(at, _)| notes.iter().any(|note| note.at.min(length) == *at));
     let chip = &chip;
     let notes = |after| {
         let notes = notes.iter().filter(move |note| note.after == after);
-        notes.map(move |note| (note.at.min(length), Some(chip(&note.content))))
+        notes.map(move |note| (note.at.min(length), chip(&note.content)))
     };
-    let edges = frames
-        .iter()
-        .flat_map(|(at, _)| [(at.start, None), (at.end, None)]);
     let mut ends: Vec<_> = notes(false)
-        .chain(
-            (marks.iter())
-                .filter(|mark| mark.is_empty())
-                .map(|at| (at.start, thin(mark(ink)))),
-        )
-        .chain((look.cursors.iter()).map(|at| (*at.min(&length), thin(cursor(caret)))))
+        .chain(beside.into_iter().map(|(at, bar)| (at, thin(bar))))
         .chain(notes(true))
-        .chain(edges)
+        .map(|(at, element)| (at, Some(element)))
         .collect();
     ends.sort_by_key(|(at, _)| *at);
     if look.tail.is_some() {
@@ -794,21 +842,18 @@ fn code(
     }
     let (mut elements, mut pieces) = (Vec::new(), Vec::new());
     let mut start = 0;
-    for (stop, bar) in ends.into_iter().chain([(text.len(), None)]) {
+    for (stop, element) in ends.into_iter().chain([(text.len(), None)]) {
         if stop > start {
             let piece = StyledText::new(text[start..stop].to_owned())
                 .with_highlights(within(styles.clone(), &(start..stop)));
             pieces.push((start, piece.layout().clone()));
-            let mut piece = piece.into_any_element();
-            for (at, frame) in &frames {
-                if at.start <= start && stop <= at.end {
-                    piece = frame.around(piece, at.start == start, at.end == stop);
-                }
-            }
-            elements.push(piece);
+            elements.push(piece.into_any_element());
         }
-        elements.extend(bar);
+        elements.extend(element);
         start = stop;
+    }
+    if !frames.is_empty() || !bars.is_empty() {
+        elements.push(over::layer(pieces.clone(), frames, bars, tall));
     }
     (elements, pieces)
 }
@@ -824,7 +869,18 @@ pub(in crate::workbench) fn listed(
     found: Vec<Colored>,
     cx: &App,
 ) -> (Vec<Hsla>, Vec<AnyElement>) {
-    let mut extras = extras::line(drawn, source, line, &decorations::look::Inks::new(cx));
+    let options = Options::FIXED;
+    let letters = Letters {
+        font: gpui::font(cx.theme().mono_font_family.clone()),
+        size: px(options.size),
+    };
+    let mut extras = extras::line(
+        drawn,
+        source,
+        line,
+        &decorations::look::Inks::new(cx),
+        &options,
+    );
     let (shown, start) = at;
     let place = |byte: usize| {
         let byte = byte.clamp(shown.start, shown.end) - shown.start + start;
@@ -854,35 +910,21 @@ pub(in crate::workbench) fn listed(
         extras,
         ..Default::default()
     };
-    let chip = |content: &_| extras::chip(content, cx);
+    let chip = |content: &_| extras::chip(content, &letters, options.tall, cx);
     let (elements, _) = code(
         text,
         vec![],
         vec![],
         look,
         Ink::default(),
-        Hsla::default(),
+        (Hsla::default(), options.tall),
         chip,
     );
     (behind, elements)
 }
 
-fn cursor(color: Hsla) -> Div {
-    div()
-        .absolute()
-        .top(px(-1.))
-        .w(px(2.))
-        .h(px(LINE - 2.))
-        .bg(color)
-}
-
-fn mark(ink: Ink) -> Div {
-    div()
-        .absolute()
-        .left(px(-1.))
-        .w(px(3.))
-        .h_full()
-        .bg(rgba(if ink.text == 0 { ink.edge } else { ink.text }))
+fn mark(ink: Ink) -> Hsla {
+    rgba(if ink.text == 0 { ink.edge } else { ink.text }).into()
 }
 
 #[cfg(test)]
@@ -925,12 +967,13 @@ mod tests {
     }
 
     #[test]
-    fn empty_marks_split_the_text_without_changing_it() {
-        let code = |text: &str, marks: Vec<Range<usize>>, cursor| {
-            let look = Look {
+    fn only_notes_cut_the_text() {
+        let code = |text: &str, marks: Vec<Range<usize>>, cursor, note| {
+            let mut look = Look {
                 cursors: Vec::from_iter(cursor),
                 ..Default::default()
             };
+            look.extras.notes.extend(note);
             let ink = Ink::default();
             let (elements, pieces) = code(
                 text.into(),
@@ -938,22 +981,31 @@ mod tests {
                 vec![],
                 look,
                 ink,
-                gpui::black(),
-                |_| unreachable!(),
+                (gpui::black(), 20.),
+                |_| div().into_any_element(),
             );
             let starts: Vec<_> = pieces.into_iter().map(|(start, _)| start).collect();
             (elements.len(), starts)
         };
-        assert_eq!(code("call(a)", vec![0..4, 6..6], None), (3, vec![0, 6]));
+        // What lies over the text is one element.
+        let both = vec![0..4, 6..6];
+        assert_eq!(code("call(a)", both.clone(), None, None), (2, vec![0]));
+        assert_eq!(code("call(a)", both, Some(2), None), (2, vec![0]));
         let one = |mark: Range<usize>| Vec::from([mark]);
-        assert_eq!(code("call(a)", one(0..4), None), (1, vec![0]));
-        assert_eq!(code("", one(0..0), None), (1, vec![]));
-        // The cursor does the same.
-        assert_eq!(
-            code("call(a)", vec![0..4, 6..6], Some(2)),
-            (5, vec![0, 2, 6])
-        );
-        assert_eq!(code("", vec![], Some(0)), (1, vec![]));
+        assert_eq!(code("call(a)", one(0..4), None, None), (1, vec![0]));
+        assert_eq!(code("", one(0..0), None, None), (1, vec![]));
+        assert_eq!(code("", vec![], Some(0), None), (1, vec![]));
+        let note = |at| {
+            Some(extras::Note {
+                at,
+                after: false,
+                content: Arc::default(),
+            })
+        };
+        assert_eq!(code("call(a)", vec![], None, note(4)), (3, vec![0, 4]));
+        // A cursor beside it is between the pieces, too.
+        assert_eq!(code("call(a)", vec![], Some(4), note(4)), (4, vec![0, 4]));
+        assert_eq!(code("call(a)", vec![], Some(2), note(4)), (4, vec![0, 4]));
     }
 
     #[test]
@@ -1003,7 +1055,7 @@ mod tests {
                 vec![],
                 look(tail),
                 ink,
-                gpui::black(),
+                (gpui::black(), 20.),
                 |_| unreachable!(),
             )
             .0

@@ -444,12 +444,12 @@ test('Invalid UTF-8, NULs, oversized inputs and rejected diff requests leave no 
   writeFileSync(p.path, 'a\0b');
   command(h, path);
   assert.match((await h.next('error')).text, /UTF-8/);
-  writeFileSync(p.path, '\n'.repeat(100_000));
+  writeFileSync(p.path, '\n'.repeat(1_000_000));
   command(h, path);
-  assert.match((await h.next('error')).text, /100,000 lines/);
-  truncateSync(p.path, 16 * 1024 * 1024 + 1);
+  assert.match((await h.next('error')).text, /1,000,000 lines/);
+  truncateSync(p.path, 50 * 1024 * 1024 + 1);
   command(h, path);
-  assert.match((await h.next('error')).text, /16 MiB/);
+  assert.match((await h.next('error')).text, /50 MiB/);
   command(h);
   h.result(await h.next('diff'), undefined, false);
   assert.match((await h.next('error')).text, /Could not open/);

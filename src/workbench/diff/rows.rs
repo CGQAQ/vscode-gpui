@@ -1,7 +1,8 @@
 //! Which source line, control or webview is in a row of the list. All rows are
 //! equally high, so a wrapped line and a webview take several of them.
 use super::{Layout, Model, lenses::LensLines, model::Side};
-use gpui::{Pixels, SharedString};
+use crate::workbench::fonts::Letters;
+use gpui::Pixels;
 use std::{collections::BTreeMap, ops::Range, rc::Rc, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -47,12 +48,16 @@ struct Gap {
 /// What besides the comparison itself decides the rows.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub(super) struct Extra {
-    pub wrap: Option<(SharedString, [Pixels; 2])>,
+    pub wrap: Option<(Letters, [Pixels; 2])>,
+    /// The columns between the stops of tabs, if lines are wrapped.
+    pub tab: usize,
     /// Regions with their hidden lines of the modified text.
     pub hidden: Vec<(usize, Range<usize>)>,
     /// Webviews with the line above them and their height, in their order.
     pub insets: Vec<(u64, usize, usize)>,
     pub lenses: LensLines,
+    /// Empty rows above everything.
+    pub top: usize,
     /// Lines of the modified text with rows below them in its editor.
     pub spaces: Vec<(usize, usize)>,
     /// Rows of the empty line at the end.
@@ -103,6 +108,9 @@ impl Rows {
             count > 0 && row < hidden[count - 1].row + hidden[count - 1].rows
         };
         let mut gaps = Vec::new();
+        if extra.top > 0 {
+            gaps.push(gap(Kind::Space, 0, 0, extra.top));
+        }
         for &(handle, line, height) in &extra.insets {
             if let Some(row) = model.modified_row(line, layout)
                 && !covers(row)
@@ -168,6 +176,11 @@ impl Rows {
             extra,
             gaps,
         }
+    }
+
+    /// Whether there are more empty rows for the widget of Find than here.
+    pub fn grows(&self, next: &Self) -> bool {
+        next.extra.top > self.extra.top
     }
 
     /// Whether nothing changed since these rows were made.
@@ -414,6 +427,13 @@ mod tests {
         Item::Line { row, part: 0 }
     }
 
+    fn mono() -> Letters {
+        Letters {
+            font: gpui::font("mono"),
+            size: gpui::px(13.),
+        }
+    }
+
     #[test]
     fn stacked_and_tall_webviews_keep_lines_ranges_and_the_place_after_a_resize() {
         let model = model();
@@ -458,10 +478,7 @@ mod tests {
         for layout in LAYOUTS {
             for (wrap, heights) in [
                 (None, [1; 8]),
-                (
-                    Some(("mono".into(), [gpui::px(80.); 2])),
-                    [1, 3, 1, 1, 2, 1, 1, 1],
-                ),
+                (Some((mono(), [gpui::px(80.); 2])), [1, 3, 1, 1, 2, 1, 1, 1]),
             ] {
                 let extra = Extra {
                     wrap,
@@ -550,7 +567,7 @@ mod tests {
             "a\nb\nc\nx\nd\ne\nf\n".into(),
             "a\nb\nc\ny\nd\ne\nf\n".into(),
         ));
-        let wrap = Some(("mono".into(), [gpui::px(80.); 2]));
+        let wrap = Some((mono(), [gpui::px(80.); 2]));
         for layout in LAYOUTS {
             for (wrap, first) in [(None, 1), (wrap.clone(), 3)] {
                 let extra = Extra {
@@ -625,7 +642,7 @@ mod tests {
     #[test]
     fn wrapped_lines_take_a_row_for_each_part() {
         let model = model();
-        let wrap = Some(("mono".into(), [gpui::px(80.); 2]));
+        let wrap = Some((mono(), [gpui::px(80.); 2]));
         for layout in LAYOUTS {
             let extra = Extra {
                 wrap: wrap.clone(),

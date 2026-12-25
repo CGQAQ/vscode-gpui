@@ -18,6 +18,7 @@ pub(super) fn layer(
         return None;
     }
     let (state, rows, owner) = (state.clone(), rows.clone(), cx.entity());
+    let tall = px(style.tall);
     let before = match style.layout {
         Layout::Split => px(0.),
         Layout::Unified => style.old_gutter,
@@ -29,19 +30,19 @@ pub(super) fn layer(
             let top = state.top();
             let place = |line: usize| {
                 let row = rows.display(model.modified_row(line, layout)?);
-                Some(area.top() + px(LINE) * (row as f32 - top))
+                Some(area.top() + tall * (row as f32 - top))
             };
             let folded = rows.folded();
             let mut shown: Vec<_> = (marks.iter().map(|placed| placed.row))
                 .filter(|line| !folded.iter().any(|lines| lines.contains(line)))
                 .filter_map(|line| Some((line, place(line)?)))
-                .filter(|(_, top)| *top + px(LINE) > area.top() && *top < area.bottom())
+                .filter(|(_, top)| *top + tall > area.top() && *top < area.bottom())
                 .collect();
             shown.dedup();
             let lane = Lane {
                 left,
                 wide: extras::ICONS,
-                height: px(LINE),
+                height: tall,
                 area: Bounds::new(point(left, area.top()), area.size),
                 rows: shown,
             };

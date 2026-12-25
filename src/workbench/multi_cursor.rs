@@ -4,17 +4,18 @@
 //! so these commands remember where the oldest and the newest one are.
 use super::*;
 use cursor_motion::words::{DEFAULT_SEPARATORS, Kind, classify};
+use gpui::App;
 use gpui_kit::component::input::{Rope, RopeExt};
 use std::{ops::Range, rc::Rc};
 use view::selection_layer::Needle;
 
 type Ranges = Vec<(Range<usize>, bool)>;
-const NEXT: &str = "editor.action.addSelectionToNextFindMatch";
+pub(super) const NEXT: &str = "editor.action.addSelectionToNextFindMatch";
 const PREVIOUS: &str = "editor.action.addSelectionToPreviousFindMatch";
-const ALL: &str = "editor.action.selectHighlights";
-const ENDS: &str = "editor.action.insertCursorAtEndOfEachLineSelected";
-const ABOVE: &str = "editor.action.insertCursorAbove";
-const BELOW: &str = "editor.action.insertCursorBelow";
+pub(super) const ALL: &str = "editor.action.selectHighlights";
+pub(super) const ENDS: &str = "editor.action.insertCursorAtEndOfEachLineSelected";
+pub(super) const ABOVE: &str = "editor.action.insertCursorAbove";
+pub(super) const BELOW: &str = "editor.action.insertCursorBelow";
 const SINGLE: &str = "removeSecondaryCursors";
 const MOVE_NEXT: &str = "editor.action.moveSelectionToNextFindMatch";
 const MOVE_PREVIOUS: &str = "editor.action.moveSelectionToPreviousFindMatch";
@@ -23,6 +24,12 @@ const BOTTOM: &str = "editor.action.addCursorsToBottom";
 const TOP: &str = "editor.action.addCursorsToTop";
 const FOCUS_NEXT: &str = "editor.action.focusNextCursor";
 const FOCUS_PREVIOUS: &str = "editor.action.focusPreviousCursor";
+
+/// Commands for a text that nobody can change. The others select what
+/// somebody wants to type over.
+pub(super) fn only_selects(cmd: &str) -> bool {
+    is_command(cmd) && cmd != CHANGE_ALL
+}
 
 pub(super) fn is_command(cmd: &str) -> bool {
     matches!(
@@ -175,7 +182,7 @@ impl Cursors {
 
 /// The selections after a command.
 #[derive(Debug)]
-struct Next {
+pub(super) struct Next {
     /// The oldest one is the first.
     list: Ranges,
     newest: Range<usize>,
@@ -491,7 +498,7 @@ impl Workbench {
     pub(super) fn oldest_selection(
         &self,
         editor: &Entity<EditorState>,
-        cx: &gpui::App,
+        cx: &App,
     ) -> (Range<usize>, bool) {
         let made = self.echoes.made(editor.entity_id());
         let cursors = Cursors::new(editor.read(cx).selections(), made.as_ref());
@@ -520,21 +527,16 @@ impl Workbench {
             && self.multi_cursor(SINGLE, window, cx)
     }
 
-    pub(super) fn multi_cursor(
-        &mut self,
+    /// The cursors that a command puts into an editor, and how many may be there.
+    pub(super) fn next_cursors(
+        &self,
         cmd: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let tab = self.tabs.get(self.active);
-        let Some((doc, path)) = tab.and_then(Tab::placed_text) else {
-            return false;
-        };
-        let (editor, text, language) = (&doc.editor, &doc.text, doc.language());
+        editor: &Entity<EditorState>,
+        text: &str,
+        (path, language, tab): (Option<&Path>, &str, usize),
+        cx: &App,
+    ) -> Option<(Next, usize)> {
         let state = editor.read(cx);
-        if !is_command(cmd) || state.is_composing() || state.value() != *text {
-            return false;
-        }
         let separators = self.settings.at(path, "editor.wordSeparators", language);
         let case = self.settings.matches_case(path, language);
         let rule = Rule {
@@ -543,17 +545,26 @@ impl Workbench {
             case: case.unwrap_or_else(|| finder::matches_case(editor, cx)),
             separators: separators.as_str().unwrap_or(DEFAULT_SEPARATORS).into(),
             most: self.settings.most_cursors(path, language),
-            tab: doc.indent.tab_size,
+            tab,
         };
         let old = state.selections();
         let made = self.echoes.made(editor.entity_id());
         let cursors = Cursors::new(old.clone(), made.as_ref());
         let needle = made.as_ref().and_then(|made| made.needle(&old));
-        let Some(mut next) = update(state.text(), text, &cursors, cmd, &rule, needle) else {
-            return true;
-        };
-        let is_limited = next.list.len() > rule.most;
-        next.list.truncate(rule.most);
+        let next = update(state.text(), text, &cursors, cmd, &rule, needle)?;
+        Some((next, rule.most))
+    }
+
+    pub(super) fn put_cursors(
+        &mut self,
+        editor: &Entity<EditorState>,
+        next: (Next, usize),
+        cx: &mut Context<Self>,
+    ) {
+        let (mut next, most) = next;
+        let is_limited = next.list.len() > most;
+        next.list.truncate(most);
+        let old = editor.read(cx).selections();
         // The newest one may be one too many.
         let find =
             |range: &Range<usize>| next.list.iter().position(|selection| selection.0 == *range);
@@ -561,7 +572,6 @@ impl Workbench {
         let oldest = next.list[0].0.clone();
         let active = next.list.remove(at.unwrap_or(0));
         next.list.insert(0, active);
-        let editor = editor.clone();
         editor.update(cx, |state, cx| {
             if state.selections() != next.list {
                 state.set_selections(next.list, cx);
@@ -582,10 +592,33 @@ impl Workbench {
             needle: next.needle,
         };
         self.echoes.keep(editor.entity_id(), made);
-        window.focus(&editor.focus_handle(cx), cx);
         if is_limited {
-            self.message("info", selecting::limited(rule.most), cx);
+            self.message("info", selecting::limited(most), cx);
         }
+    }
+
+    pub(super) fn multi_cursor(
+        &mut self,
+        cmd: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let tab = self.tabs.get(self.active);
+        let Some((doc, path)) = tab.and_then(Tab::placed_text) else {
+            return false;
+        };
+        let (editor, text, language) = (&doc.editor, &doc.text, doc.language());
+        let state = editor.read(cx);
+        if !is_command(cmd) || state.is_composing() || state.value() != *text {
+            return false;
+        }
+        let scope = (path, language, doc.indent.tab_size);
+        let Some(next) = self.next_cursors(cmd, editor, text, scope, cx) else {
+            return true;
+        };
+        let editor = editor.clone();
+        self.put_cursors(&editor, next, cx);
+        window.focus(&editor.focus_handle(cx), cx);
         // A command invoked by an extension may inspect its new selections
         // as soon as the native reply arrives. Publish the changes first.
         match &mut self.tabs[self.active] {

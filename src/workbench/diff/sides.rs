@@ -6,7 +6,10 @@ use crate::workbench::locale::NativeMenu;
 use crate::{
     document::{Document, FileContents},
     host::{self, Problem},
-    workbench::{COMMANDS, Cmd, EditorState, Tab, decorations::Drawn, layers::Spans, menu_key},
+    workbench::{
+        COMMANDS, Cmd, EditorState, Tab, brackets, decorations::Drawn, finder, layers::Spans,
+        menu_key,
+    },
 };
 use gpui::{
     App, Bounds, Entity, Focusable, HighlightStyle, MouseButton, MouseDownEvent, UnderlineStyle,
@@ -49,6 +52,9 @@ pub(super) struct Marks {
     pub current: Option<Range<usize>>,
     /// What extensions draw.
     pub drawn: Option<Drawn>,
+    pub brackets: Option<Rc<Still>>,
+    /// The brackets of the pairs at the cursors.
+    pub pairs: Vec<Range<usize>>,
 }
 
 /// One side of a comparison in place of an editor.
@@ -85,7 +91,7 @@ impl Pane<'_> {
     }
 
     pub(in crate::workbench) fn line_height(&self) -> Pixels {
-        px(LINE)
+        px(self.diff.state.tall())
     }
 
     /// Changes whenever the text moves on the screen.
@@ -206,18 +212,35 @@ impl DiffEditor {
             self.state.place(side, at.row, at.column)
         });
         match place {
-            Some(at) => at + point(px(0.), px(LINE)),
+            Some(at) => at + point(px(0.), px(self.state.tall())),
             None => self.state.area(side).origin + point(px(8.), px(8.)),
         }
     }
 
+    /// Make room for the rows that the widget of Find covers.
+    pub(super) fn note_find(&self, cx: &App) {
+        let live = self.right.iter().map(|right| &right.editor);
+        let mut editors = self.texts().map(|doc| &doc.editor).chain(live);
+        let finder = editors.find_map(|editor| finder::of(editor.entity_id(), cx));
+        let (rows, keeps) = finder.map_or((0, true), |finder| {
+            let finder = finder.read(cx);
+            (finder.rows_above(cx), finder.keeps_place)
+        });
+        self.state.find_rows.set(rows);
+        self.state.find_keeps.set(keeps);
+    }
+
     /// The widget of Find over the side that it searches.
-    pub(super) fn find_widget(&self, place: &Place, cx: &mut Context<Workbench>) -> Option<Div> {
+    pub(super) fn find_widget(
+        &self,
+        workbench: &Workbench,
+        cx: &mut Context<Workbench>,
+    ) -> Option<Div> {
         let doc = self.searched_text()?;
         let area = self.state.area(self.state.side.get());
         let left = area.left() - self.state.origin.get().x;
         let room = (f32::from(area.size.width), 0.);
-        let widget = place.workbench.finder_over(&doc.editor, room, cx)?;
+        let widget = workbench.finder_over(&doc.editor, room, cx)?;
         let frame = div().absolute().top_0().bottom_0();
         Some(frame.left(left).w(area.size.width).child(widget))
     }
@@ -244,6 +267,7 @@ impl DiffEditor {
             theme: cx.theme().highlight_theme.clone(),
             hover: rgba(hover).into(),
             tones: tones(cx),
+            brackets: brackets::Colors::read(cx),
             cursor: focused.then(|| cx.theme().caret),
             live: self.is_live(),
         }
@@ -456,14 +480,24 @@ impl Workbench {
     /// The colors of a file in a list, by its grammar.
     pub(super) fn color_listed(&self, diff: &DiffEditor, cx: &mut Context<Self>) {
         for (side, uri) in Side::BOTH.into_iter().zip([&diff.original, &diff.modified]) {
-            let (_, language) = self.comparison_language(uri);
+            let (path, language) = self.comparison_language(uri);
             let text = diff.state.text(side);
             read_code(diff, side, language, &text, cx);
+            let brackets = &diff.state.brackets[side.index()];
+            self.find_still(brackets, path.as_deref(), language, &text, cx);
         }
     }
 
     /// Read the code of a side, and ask extensions about its colors.
     fn color_side(&mut self, version: u64, side: Side, cx: &mut Context<Self>) {
+        if let Some(diff) = self.comparison(version)
+            && let Some(doc) = diff.text(side)
+        {
+            let text = doc.editor.read(cx).text().clone();
+            let (path, language) = (doc.key().map(subject), doc.language());
+            let brackets = &diff.state.brackets[side.index()];
+            self.find_still(brackets, path, language, &text, cx);
+        }
         let round = self.layers.tokens.round;
         let Some(diff) = self.comparison_mut(version) else {
             return;
@@ -532,6 +566,7 @@ impl Workbench {
             }
             return Marks {
                 text: diff.state.text(side),
+                brackets: diff.state.brackets[side.index()].borrow().clone(),
                 ..Default::default()
             };
         };
@@ -549,10 +584,15 @@ impl Workbench {
             drawn: self.decorations.drawn(doc.editor.entity_id(), cx),
             ..Default::default()
         };
+        if let Some(brackets) = &*diff.state.brackets[side.index()].borrow() {
+            marks.brackets = Some(brackets.clone());
+            if focused {
+                marks.pairs = brackets.at_cursors(&selections);
+            }
+        }
         let selected = selections.into_iter().map(|(range, _)| range);
         marks.selected = selected.filter(|range| !range.is_empty()).collect();
-        let finder = crate::workbench::finder::of(doc.editor.entity_id(), cx);
-        if let Some(finder) = finder {
+        if let Some(finder) = finder::of(doc.editor.entity_id(), cx) {
             let (found, current) = finder.read(cx).found();
             marks.found = found.to_vec();
             marks.current = current.cloned();
@@ -673,9 +713,12 @@ impl Workbench {
         };
         let (offset, editor) = (start + byte, doc.editor.clone());
         state.side.set(side);
+        let swapped = self.adds_with_secondary();
+        let click = select::Click::of(event.modifiers, swapped, cx);
         if event.button == MouseButton::Left {
             let separators = self.compared_separators(diff);
-            diff.start_selecting((side, offset), event, hit.is_none(), &separators, cx);
+            let line = (hit.is_none(), click);
+            diff.start_selecting((side, offset), event, line, &separators, cx);
         } else if !diff.has_selected(side, offset, cx) {
             diff.set_cursor(side, offset, cx);
         }
@@ -684,8 +727,12 @@ impl Workbench {
             return;
         };
         let modifiers = event.modifiers;
+        let (opens, beside) = match swapped {
+            true => (modifiers.alt, modifiers.secondary(cx)),
+            false => (modifiers.secondary(cx), modifiers.alt),
+        };
         if event.button == MouseButton::Left
-            && modifiers.secondary(cx)
+            && opens
             && !modifiers.shift
             && let Some(letter) = letter
         {
@@ -693,7 +740,6 @@ impl Workbench {
             if let Some(diff) = self.comparison(version) {
                 diff.state.select.stop();
             }
-            let beside = modifiers.alt;
             let at = start + letter.start;
             if !self.open_link_at(&editor, at, beside, w, cx) {
                 self.go_to_name(offset, beside, cx);

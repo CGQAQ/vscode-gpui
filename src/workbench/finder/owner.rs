@@ -84,15 +84,19 @@ impl Workbench {
             return Some((editor, rules));
         }
         // An editor inside of a comparison is one of its sides.
-        if let Some(Tab::Diff(diff, _)) = self.tabs.get(self.groups.outer(ix)) {
-            if let Some(doc) = diff.searched_text() {
-                let path = doc.path.as_deref();
-                let rules = Rules::read(&self.settings, path, doc.language(), 20.);
-                return Some((&doc.editor, rules));
-            }
-            if diff.covered() {
-                return None;
-            }
+        let outer = self.tabs.get(self.groups.outer(ix));
+        let compared = match outer {
+            Some(Tab::Diff(diff, _)) => diff.searched_text().map(|doc| (&**diff, doc)),
+            Some(Tab::Changes(page)) => page.searched_text(),
+            _ => None,
+        };
+        if let Some((diff, doc)) = compared {
+            let path = doc.path.as_deref();
+            let rules = Rules::read(&self.settings, path, doc.language(), diff.line_height());
+            return Some((&doc.editor, rules));
+        }
+        if matches!(outer, Some(Tab::Diff(diff, _)) if diff.covered()) {
+            return None;
         }
         Some((self.tabs.get(ix)?.editor()?, self.find_rules(ix)?))
     }

@@ -33,7 +33,7 @@ impl Workbench {
         let bounds = handle.bounds();
         let (x, y) = match line {
             Some(line) => {
-                let y = handle.offset().y + px(LINE * (line as f32 + 0.5));
+                let y = handle.offset().y + px(state.tall() * (line as f32 + 0.5));
                 (bounds.left() + px(200.), bounds.top() + y)
             }
             None => (bounds.right() - px(26.), bounds.top() + px(12.)),

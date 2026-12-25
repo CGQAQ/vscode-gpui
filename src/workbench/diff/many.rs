@@ -446,6 +446,13 @@ impl Page {
         }
     }
 
+    /// The text with the cursor for Find, unless it has an editor.
+    pub fn searched_text(&self) -> Option<(&DiffEditor, &document::Document)> {
+        let file = self.list.active().filter(|_| self.list.in_text())?;
+        let diff = file.text().filter(|_| !file.collapsed.get())?;
+        Some((diff, diff.searched_text()?))
+    }
+
     /// The files in sight, by the address of their right side.
     pub fn shown_files(&self) -> impl Iterator<Item = &str> {
         let shown = self.list.track.shown().into_iter();

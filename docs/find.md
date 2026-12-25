@@ -61,4 +61,4 @@ Extensions and [keyboard shortcuts](../README.md#keyboard-shortcuts) can run `ed
 
 - The box counts and marks up to 19,999 matches. **Replace All** covers the rest, too. **Select All Matches** stops at the number of cursors in `editor.multiCursorLimit`.
 - A search ends after two seconds if a regular expression takes that long. **Replace All** then changes nothing and says so.
-- In a comparison, Find looks through [the side with the cursor](comparisons.md#select-copy-and-find-text). It does not work in a list of several files. Output and notebook cells have a simpler find box.
+- In a [comparison](comparisons.md#select-copy-and-find-text), Find looks through the side with the cursor. Output and notebook cells have a simpler find box.

@@ -237,7 +237,7 @@ impl State {
             // A second step before the next frame knows the first place.
             let hold = self.moving.hold.get().unwrap_or_else(|| {
                 let rows = self.rows.borrow();
-                let page = self.height.get() / px(LINE);
+                let page = self.height.get() / px(self.tall());
                 let row = self.model().row_on(side, line);
                 let below = row.map(|row| rows.display(row) as f32 - self.top());
                 let below = below.filter(|below| (0. ..page - 1.).contains(below));
@@ -272,7 +272,7 @@ impl State {
 
     /// How many rows are above the view.
     pub(super) fn top(&self) -> f32 {
-        self.down() as f32 / LINE
+        self.down() as f32 / self.tall()
     }
 
     /// Scroll so that the line is where it was. Returns whether there is one.
@@ -285,7 +285,7 @@ impl State {
         };
         let top = (rows.display(row) as f32 - hold.below).max(0.);
         let handle = &self.scroll.0.borrow().base_handle;
-        handle.set_offset(point(handle.offset().x, px(-top * LINE)));
+        handle.set_offset(point(handle.offset().x, px(-top * self.tall())));
         true
     }
 }
@@ -302,7 +302,7 @@ impl Painter {
     /// The top and the bottom of a block below the first row.
     fn span(&self, block: &Move, side: Side) -> Option<(Pixels, Pixels)> {
         let (first, last) = self.model.block(block, side)?;
-        let y = |row: usize| px(LINE) * row as f32;
+        let y = |row: usize| px(self.style.tall) * row as f32;
         Some((y(self.rows.display(first)), y(self.rows.below(last))))
     }
 
@@ -395,7 +395,7 @@ pub(super) fn layer(
             // The header is above it.
             let mask = ContentMask { bounds: area };
             w.with_content_mask(Some(mask), |w| {
-                painter.paint(area, area.top() - px(LINE) * above, w);
+                painter.paint(area, area.top() - px(style.tall) * above, w);
             });
         },
     );

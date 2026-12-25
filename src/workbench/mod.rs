@@ -7926,7 +7926,9 @@ impl Workbench {
                 }
             }
             id if multi_cursor::is_command(id) => {
-                self.multi_cursor(id, window, cx);
+                if !self.read_comparison(id, &Value::Null, window, cx) {
+                    self.multi_cursor(id, window, cx);
+                }
             }
             id if finder::handles(id) => {
                 if !self.find_in_editor(id, &Value::Null, window, cx) {

@@ -2,16 +2,23 @@
 //! of a pair.
 mod colors;
 pub(super) mod find;
+pub(super) mod still;
 pub(super) mod text_kinds;
 use super::*;
-use colors::Colors;
+pub(super) use colors::Colors;
 use find::{Bracket, Found, Language, Languages, Pair};
 use gpui::{App, EntityId, HighlightStyle, Subscription, WeakEntity, rgba};
 use gpui_kit::component::input::{
     InputEditsEvent, OverviewRulerDecoration, RangeDecoration, RangeDecorationCollection,
     RangeDecorationStyle, Rope, TextDecoration, TextDecorationCollection,
 };
-use std::{cell::Cell, collections::HashMap, ops::Range, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    ops::Range,
+    rc::Rc,
+    sync::Arc,
+};
 use text_watch::Doubt;
 
 /// The brackets of a longer text are only read in the background.
@@ -297,25 +304,13 @@ impl Brackets {
         }
     }
 
-    fn color_of(&self, level: usize, own_level: usize) -> Option<u32> {
-        let level = match self.setup.separate {
-            true => own_level,
-            false => level,
-        };
-        let colors = &self.colors.levels;
-        colors.get(level % colors.len().max(1)).copied()
-    }
-
     fn paint(&self, cx: &mut App) {
         let brackets: &[Bracket] = match self.setup.colored {
             true => &self.found.brackets,
             false => &[],
         };
         let decorations = brackets.iter().filter_map(|item| {
-            let color = match item.alone {
-                true => self.colors.alone,
-                false => self.color_of(item.level, item.own_level)?,
-            };
+            let color = self.colors.of(item, self.setup.separate)?;
             Some(TextDecoration::new(item.range.clone(), ink(color)))
         });
         self.layers.colors.set(decorations.collect(), cx);
@@ -324,26 +319,7 @@ impl Brackets {
     /// Both brackets of each cursor's pair, and whether the cursor touches
     /// one of them.
     fn pairs_at_cursors(&self, editor: &EditorState) -> Vec<(Range<usize>, bool)> {
-        let matching = self.setup.matching;
-        let cursors = editor.selections();
-        if matching == Matching::Never || cursors.len() > MOST_CURSORS {
-            return vec![];
-        }
-        let mut marks = vec![];
-        for (range, _) in cursors.iter().filter(|(range, _)| range.is_empty()) {
-            let near = self.found.touching(range.start);
-            let around = || match matching {
-                Matching::Always => self.found.enclosing(range.start),
-                _ => None,
-            };
-            if let Some(pair) = near.or_else(around) {
-                marks.push((pair.open.clone(), near.is_some()));
-                marks.extend(pair.close.clone().map(|close| (close, near.is_some())));
-            }
-        }
-        marks.sort_unstable_by_key(|(range, near)| (range.start, !near));
-        marks.dedup_by(|next, last| next.0 == last.0);
-        marks
+        pairs_at(&self.found, self.setup.matching, &editor.selections())
     }
 
     fn mark(&self, cx: &mut App) {
@@ -382,6 +358,31 @@ impl Brackets {
         let [idle, active] = colors.get(level % colors.len().max(1))?;
         Some(if is_active { *active } else { *idle })
     }
+}
+
+fn pairs_at(
+    found: &Found,
+    matching: Matching,
+    cursors: &[(Range<usize>, bool)],
+) -> Vec<(Range<usize>, bool)> {
+    if matching == Matching::Never || cursors.len() > MOST_CURSORS {
+        return vec![];
+    }
+    let mut marks = vec![];
+    for (range, _) in cursors.iter().filter(|(range, _)| range.is_empty()) {
+        let near = found.touching(range.start);
+        let around = || match matching {
+            Matching::Always => found.enclosing(range.start),
+            _ => None,
+        };
+        if let Some(pair) = near.or_else(around) {
+            marks.push((pair.open.clone(), near.is_some()));
+            marks.extend(pair.close.clone().map(|close| (close, near.is_some())));
+        }
+    }
+    marks.sort_unstable_by_key(|(range, near)| (range.start, !near));
+    marks.dedup_by(|next, last| next.0 == last.0);
+    marks
 }
 
 fn ink(color: u32) -> HighlightStyle {

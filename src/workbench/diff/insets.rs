@@ -3,7 +3,7 @@
 //! become a Git action or contribute to the modified document's viewport.
 use super::{rows::Extra, *};
 use crate::host::insets::View;
-use gpui::{AnyElement, App, Bounds, SharedString, point, size};
+use gpui::{AnyElement, App, Bounds, point, size};
 
 impl State {
     pub(super) fn scroll_to(&self, row: usize, strategy: ScrollStrategy) {
@@ -19,14 +19,18 @@ impl State {
         insets: Vec<(u64, usize, usize)>,
         right: Option<&Right>,
         style: &Style,
-        family: &SharedString,
         cx: &App,
     ) -> Option<Rows> {
         let model = self.model();
         let layout = style.layout;
         let widths = style.text_widths(self.width.get());
         let extra = Extra {
-            wrap: style.wrap.then(|| (family.clone(), widths)),
+            wrap: style.wrap.then(|| (self.letters(), widths)),
+            tab: if style.wrap {
+                self.options.get().tab
+            } else {
+                0
+            },
             hidden: self
                 .regions
                 .borrow()
@@ -37,6 +41,7 @@ impl State {
                 .collect(),
             insets,
             lenses: self.lenses.borrow().lines(),
+            top: self.find_rows.get(),
             ..Default::default()
         };
         let extra = match right {
@@ -50,7 +55,7 @@ impl State {
         if self.rows.borrow().current(&model, layout, &extra) {
             return None;
         }
-        let mut wrapper = style.wrap.then(|| Wrapper::new(family.clone(), widths, cx));
+        let mut wrapper = style.wrap.then(|| Wrapper::new(self.letters(), widths, cx));
         let heights = extra.heights.clone();
         Some(Rows::new(model.clone(), layout, extra, |row| {
             wrapper.as_mut().map_or(1, |wrapper| {
@@ -65,11 +70,10 @@ impl State {
         insets: Vec<(u64, usize, usize)>,
         right: Option<&Right>,
         style: &Style,
-        family: &SharedString,
         cx: &App,
     ) -> Rc<Rows> {
         let goal = self.goal.take();
-        let next = self.next_rows(insets, right, style, family, cx);
+        let next = self.next_rows(insets, right, style, cx);
         let mut current = self.rows.borrow_mut();
         let Some(next) = next else {
             return current.clone();
@@ -81,7 +85,7 @@ impl State {
         }
         // Preserve the top source line when the number of rows above changes.
         let scroll = self.scroll.0.borrow();
-        let top = -scroll.base_handle.offset().y / px(LINE);
+        let top = -scroll.base_handle.offset().y / px(style.tall);
         let pending = scroll.deferred_scroll_to_item;
         drop(scroll);
         if self.keep_line(&next) {
@@ -96,7 +100,7 @@ impl State {
             } else {
                 self.scroll.scroll_to_item(row, target.strategy);
             }
-        } else if top > 0. {
+        } else if top > 0. || self.find_keeps.get() && current.grows(&next) {
             let first = top as usize;
             let row = current.anchor(&next, first);
             if row != first {
@@ -121,7 +125,6 @@ impl DiffEditor {
         &self,
         place: Option<&Place>,
         style: Style,
-        family: &SharedString,
         cx: &App,
     ) -> (Rc<Rows>, Option<AnyElement>) {
         let state = &self.state;
@@ -131,7 +134,7 @@ impl DiffEditor {
             .collect::<Vec<_>>();
         insets.sort_unstable_by_key(|&(handle, line, _)| (line, handle));
         let right = self.right.as_deref().filter(|_| place.is_some());
-        let rows = state.update_rows(insets, right, &style, family, cx);
+        let rows = state.update_rows(insets, right, &style, cx);
         let scroll = state.scroll.clone();
         let overlay = place.and_then(|place| {
             place
@@ -154,10 +157,13 @@ fn inset_bounds(
     // Keep horizontal scrolling independent of the anchored webview.
     // In split mode one divider pixel separates the panes.
     let x = body.left() + style.modified_left(body.size.width) + px(line::SIGN);
-    let y = body.top() + px(LINE) * rows.start as f32 + offset;
+    let y = body.top() + px(style.tall) * rows.start as f32 + offset;
     Bounds::new(
         point(x, y),
-        size(body.right() - x - px(12.), px(LINE) * rows.len() as f32),
+        size(
+            body.right() - x - px(12.),
+            px(style.tall) * rows.len() as f32,
+        ),
     )
 }
 #[cfg(test)]
@@ -242,6 +248,8 @@ mod tests {
     fn placement_respects_modified_pane_gutters_and_scroll() {
         let body = Bounds::new(point(px(10.), px(40.)), size(px(801.), px(200.)));
         let mut style = Style {
+            size: options::USUAL,
+            tall: 20.,
             colors: Palette::default(),
             inks: Default::default(),
             removed: 0,

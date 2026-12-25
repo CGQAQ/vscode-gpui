@@ -1,4 +1,5 @@
 //! What a theme says about brackets.
+use super::find::Bracket;
 use crate::theme;
 use gpui::App;
 
@@ -21,6 +22,16 @@ fn seen(color: u32) -> Option<u32> {
 }
 
 impl Colors {
+    /// The color of a bracket. Each kind of them can have its own depth.
+    pub fn of(&self, item: &Bracket, separate: bool) -> Option<u32> {
+        let level = match separate {
+            _ if item.alone => return Some(self.alone),
+            true => item.own_level,
+            false => item.level,
+        };
+        self.levels.get(level % self.levels.len().max(1)).copied()
+    }
+
     pub fn read(cx: &App) -> Self {
         let kind = &cx.global::<theme::Active>().kind;
         let is_light = matches!(kind.as_str(), "light" | "hcLight");

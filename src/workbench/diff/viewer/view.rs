@@ -17,6 +17,8 @@ struct Lines {
     /// The line around the chosen one.
     ring: u32,
     x: Pixels,
+    size: f32,
+    tall: f32,
     version: u64,
     owner: WeakEntity<Workbench>,
 }
@@ -25,7 +27,7 @@ impl Lines {
     fn element(&self, index: usize) -> AnyElement {
         let (page, colors) = (&self.page, self.colors);
         let line = page.lines[index];
-        let gutter = page.model.gutter();
+        let gutter = page.model.gutter(self.size);
         let (ink, sign, tint) = match line {
             Line::Removed { .. } => (self.inks.removed, "−", self.removed),
             Line::Added { .. } => (self.inks.added, "+", colors.added),
@@ -38,7 +40,7 @@ impl Lines {
                 .flex_shrink_0()
                 .pr(px(10.))
                 .text_right()
-                .text_size(px(12.))
+                .text_size(px(12. * self.size / options::USUAL))
                 .text_color(rgb(colors.line_number))
                 .bg(rgba(ink.text))
                 .children(number.map(|line| (line + 1).to_string()))
@@ -59,7 +61,7 @@ impl Lines {
             .aria_size_of_set(page.lines.len())
             .when(chosen, |s| s.aria_active_descendant().lined(self.ring))
             .w_full()
-            .h(px(LINE))
+            .h(px(self.tall))
             .whitespace_nowrap()
             .bg(rgba(ink.line))
             .map(|s| match line {
@@ -92,6 +94,7 @@ impl DiffEditor {
     /// keyboard.
     fn viewer_lines(&self, here: bool, cx: &Context<Workbench>) -> Option<Lines> {
         let page = self.state.page()?;
+        let options = self.state.options.get();
         let ring = theme::ink(cx, "focusBorder", 0x007f_d4ff, 0x0090_f1ff);
         Some(Lines {
             chosen: self.state.viewer.line.get(),
@@ -104,6 +107,8 @@ impl DiffEditor {
             },
             ring: if here { ring } else { 0 },
             x: self.state.viewer.x.get(),
+            size: options.size,
+            tall: options.tall,
             version: self.version,
             owner: cx.weak_entity(),
             page,
@@ -121,8 +126,9 @@ impl DiffEditor {
     ) -> Option<Stateful<Div>> {
         let focus = self.state.viewer.focus()?;
         let state = self.state.clone();
-        let sides = 2. * (page.model.gutter() + px(6.)) + px(line::SIGN);
-        let longest = px(8. * page.columns as f32 + 40.);
+        let (options, letters) = (state.options.get(), state.letters());
+        let sides = 2. * (page.model.gutter(options.size) + px(6.)) + px(line::SIGN);
+        let longest = px(8. * options.size / options::USUAL * page.columns as f32 + 40.);
         let colors = theme::palette(cx);
         let version = self.version;
         let name = "Accessible Diff Viewer. Use arrow up and down to navigate.";
@@ -150,15 +156,15 @@ impl DiffEditor {
             .named(Role::List, phrase(name).into_owned())
             .bg(rgb(colors.editor))
             .text_color(rgb(colors.editor_text))
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_size(px(line::TEXT))
-            .line_height(px(LINE))
+            .font(letters.font)
+            .text_size(letters.size)
+            .line_height(px(options.tall))
             .on_key_down(cx.listener(move |app, event, w, cx| {
                 app.viewer_key(version, event, w, cx);
             }))
             // To the side for long lines. Down is up to what is around.
             .on_scroll(cx.listener(move |_, event: &ScrollEvent, _, cx| {
-                let delta = event.delta.pixel_delta(px(LINE));
+                let delta = event.delta.pixel_delta(px(options.tall));
                 if delta.x.abs() > delta.y.abs() {
                     let most = (longest - (state.width.get() - sides)).max(px(0.));
                     let x = &state.viewer.x;
@@ -215,17 +221,18 @@ impl DiffEditor {
         let lines = self.viewer_lines(here, cx)?;
         let page = lines.page.clone();
         let count = page.lines.len();
-        let first = ((view.start / LINE) as usize).min(count - 1);
-        let shown = first..((view.end / LINE).ceil() as usize).clamp(first, count);
+        let tall = lines.tall;
+        let first = ((view.start / tall) as usize).min(count - 1);
+        let shown = first..((view.end / tall).ceil() as usize).clamp(first, count);
         let rows = div()
             .absolute()
             .left_0()
             .w_full()
-            .top(px(first as f32 * LINE))
+            .top(px(first as f32 * tall))
             .children(shown.map(|index| lines.element(index)));
-        let last = (count - 1) as f32 * LINE;
+        let last = (count - 1) as f32 * tall;
         let frame = self.viewer_frame(key, (rows, &page), view.start.min(last), cx)?;
-        Some(frame.w_full().h(px(count as f32 * LINE)))
+        Some(frame.w_full().h(px(count as f32 * tall)))
     }
 }
 
@@ -233,6 +240,6 @@ impl State {
     /// How far a file in a list goes below its header while the viewer
     /// covers it.
     pub(in crate::workbench::diff) fn viewer_height(&self) -> Option<f32> {
-        Some(self.viewer_place()?.1 as f32 * LINE)
+        Some(self.viewer_place()?.1 as f32 * self.tall())
     }
 }

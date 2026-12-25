@@ -97,6 +97,6 @@ An image is not shown when its file is larger than 256 MB, when a side is longer
 - AVIF images need Windows with the AV1 Video Extension from the Microsoft Store. Animated ones show their first frame.
 - Color profiles in images are ignored.
 - A version from Git or from an extension can have 64 MB at most in a comparison.
-- Comparisons can't show one image above the other, and custom editors of extensions don't take part in them.
+- Custom editors of extensions don't take part in comparisons.
 - **Open in Images Preview** opens a tab, not a window above the editor. It leaves AVIF images out. The arrows beside a video always show.
 - The mouse pointer does not change to a magnifying glass.

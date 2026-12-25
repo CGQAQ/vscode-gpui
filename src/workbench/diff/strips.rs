@@ -1,7 +1,7 @@
 //! Where the text of a comparison is in the window. Each row of the list notes
 //! the text of its panes when it is placed, and the mouse finds it there.
 use super::{
-    LINE, Layout, State,
+    Layout, State,
     inline::Lost,
     model::{Side, Source},
 };
@@ -43,8 +43,7 @@ impl Strip {
     /// The same for the line with its lost texts.
     fn at(&self, joined: usize) -> Option<Pixels> {
         let at = joined.checked_sub(self.part.start)? + self.indent;
-        let (start, layout) = self.pieces.iter().rev().find(|(start, _)| *start <= at)?;
-        Some(layout.position_for_index((at - start).min(layout.len()))?.x)
+        x_of(&self.pieces, at)
     }
 
     /// The byte of the displayed line at a horizontal place.
@@ -54,7 +53,13 @@ impl Strip {
             let bounds = layout.bounds();
             bounds.left() <= x && x < bounds.right()
         })?;
-        let index = layout.index_for_position(point(x, y)).ok()?;
+        let is_last = self.pieces.last().is_some_and(|(last, _)| last == start);
+        let index = match layout.index_for_position(point(x, y)) {
+            Ok(index) => index,
+            // Its width is rounded up, so the next one begins a bit later.
+            Err(end) if !is_last => end,
+            Err(_) => return None,
+        };
         let at = (start + index).checked_sub(self.indent)?;
         Some(self.lost.split(self.part.start + at))
     }
@@ -89,6 +94,18 @@ impl Strip {
         let at = self.lost.joined(display);
         self.part.contains(&at) || is_last && at == self.part.end
     }
+}
+
+/// Where a letter begins, with the room of a note before it.
+pub(super) fn x_of(pieces: &[(usize, TextLayout)], at: usize) -> Option<Pixels> {
+    let (start, layout) = pieces.iter().rev().find(|(start, _)| *start <= at)?;
+    Some(layout.position_for_index((at - start).min(layout.len()))?.x)
+}
+
+/// Where the letter before this place ends.
+pub(super) fn end_of(pieces: &[(usize, TextLayout)], at: usize) -> Option<Pixels> {
+    let (start, layout) = pieces.iter().rev().find(|(start, _)| *start < at)?;
+    Some(layout.position_for_index((at - start).min(layout.len()))?.x)
 }
 
 impl State {
@@ -148,25 +165,9 @@ impl State {
     }
 }
 
-impl Source {
-    /// The letter that has this byte of the displayed line.
-    fn letter(&self, line: usize, display: usize) -> Option<Range<usize>> {
-        if line >= self.len() {
-            return None;
-        }
-        let text = &self.line(line).0[..self.shown_len(line)];
-        let mut at = 0;
-        text.char_indices().find_map(|(start, c)| {
-            at += if c == '\t' { 4 } else { c.len_utf8() };
-            (display < at).then(|| start..start + c.len_utf8())
-        })
-    }
-}
-
 /// The row that a pane is in, whatever its text needs.
-pub(super) fn area(pane: Bounds<Pixels>) -> Bounds<Pixels> {
+pub(super) fn area(pane: Bounds<Pixels>, height: Pixels) -> Bounds<Pixels> {
     // Text without letters has no height of its own.
-    let height = px(LINE);
     let top = pane.top() + (pane.size.height - height) / 2.;
     Bounds::new(point(pane.left(), top), size(pane.size.width, height))
 }
@@ -188,5 +189,35 @@ mod tests {
         assert_eq!(letter(10), None);
         assert_eq!(source.letter(1, 0), None);
         assert_eq!(source.letter(2, 0), None);
+    }
+
+    #[test]
+    fn tabs_end_at_the_same_columns_as_in_an_editor() {
+        let source = Source::new("ab\tc\t\té\td\n".into());
+        let shown = |line: &str| line.replace('.', " ");
+        assert_eq!(source.display(0, false), shown("ab..c.......é...d"));
+        source.set_tab(2);
+        assert_eq!(source.display(0, false), shown("ab..c...é.d"));
+        source.set_tab(8);
+        assert_eq!(
+            source.display(0, false),
+            shown("ab......c...............é.......d")
+        );
+        for tab in [1, 2, 3, 4, 8, 12, 32] {
+            source.set_tab(tab);
+            let text = source.display(0, false);
+            assert!(text.chars().count() <= source.columns(), "{tab}");
+            assert_eq!(source.display_offset(0, usize::MAX), text.len());
+            for (byte, letter) in source.line(0).0.char_indices() {
+                let range = byte..byte + letter.len_utf8();
+                let (from, to) = (
+                    source.display_offset(0, byte),
+                    source.display_offset(0, range.end),
+                );
+                assert_eq!(source.letter(0, from), Some(range.clone()), "{tab}");
+                assert_eq!(source.letter(0, to - 1), Some(range), "{tab}");
+            }
+            assert_eq!(source.letter(0, text.len()), None);
+        }
     }
 }

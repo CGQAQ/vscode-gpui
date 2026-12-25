@@ -2,6 +2,8 @@
 
 A comparison shows an original text and a modified one. It opens when you click a change in Source Control, compare a file with its saved version, choose **Compare Selected** in Explorer, or open an entry of the timeline.
 
+Both sides have the letters, line height, tab size and bracket colors of the [text editors](fonts.md) for this language.
+
 Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl** and **⌥** for **Alt**. The settings are also in Settings and can differ for each language of the modified file.
 
 ## Choose one or two columns
@@ -50,7 +52,9 @@ Drag over the text of one side to select it. A double-click selects a word, a th
 
 The keys of an editor move the cursor and select in the side that you clicked: arrows, **Home**, **End**, **Page Up** and **Page Down**, with **Ctrl** for words and with **Shift** to select. **Ctrl+A** selects everything there. **Ctrl+C** copies the selection, or the line with the cursor if nothing is selected. **Escape** ends a selection.
 
-**Ctrl+F** searches in the side with the cursor. **F3** and **Shift+F3** go to the next and the previous match.
+A side that you can only read has several cursors, too, to copy from many places. **Alt** and a click add a cursor, or take one away. **Ctrl+Alt+Up** and **Ctrl+Alt+Down** add one in the line above or below. **Ctrl+D** also selects the next place with the same text, and **Ctrl+Shift+L** selects all of them. **Shift+Alt** and a drag select the same columns in all lines. **Escape** leaves only one cursor. `editor.multiCursorModifier` and `editor.multiCursorLimit` count here as well.
+
+**Ctrl+F** searches in the side with the cursor. **F3** and **Shift+F3** go to the next and the previous match. You can scroll the first lines out from under the box, unless `editor.find.addExtraSpaceOnTop` is off.
 
 In a comparison of Git, the lines with selected text are the ones that **Stage Lines**, **Unstage Lines** and **Revert Lines** work with, also if they belong to several changes. Without a selection these buttons work with the line that you clicked. There **Up** and **Down** alone go from one changed line to the next, unless the cursor is in a side where you can type.
 
@@ -144,7 +148,8 @@ Files are read when they come into sight, so a list can have thousands of them. 
 - Click a header, or press **Enter**, to close or open a file. **Collapse All Diffs** and **Expand All Diffs** do it for all of them.
 - A click on the name in the header, or on the button at its right end, opens the file.
 - Click a line to [select and copy text](#select-copy-and-find-text) there. The keys go to the text until you click a header.
-- Click the modified side to type in it, if it is a file on your computer. It becomes [an editor](#edit-the-modified-side), and you can go on in another file with another click. Staged changes, commits and stashes can only be read. **Ctrl+F** works where you can type.
+- Click the modified side to type in it, if it is a file on your computer. It becomes [an editor](#edit-the-modified-side), and you can go on in another file with another click. Staged changes, commits and stashes can only be read.
+- **Ctrl+F** searches in the side of the file that you clicked.
 - A file with unsaved changes gets a tab beside the list after a moment. So the list closes without a question, and the changes are still there after a restart.
 - The arrow between the columns takes a change back, as in other comparisons.
 - Drag the line between the columns to move it in all files. Choose **Resize All Diffs Together** in the **…** menu to give each file a line of its own.
@@ -174,9 +179,7 @@ An extension opens such a tab with the command `vscode.changes`, also for docume
 ## Limits
 
 - You cannot type in the original side, or in a side that is not a file. Open the document to edit it.
-- A side that you cannot type in does not have several cursors, inlay hints or colored brackets. Lists of several files do not have code lenses.
-- The modified side keeps the font of the comparison, whatever the settings of the editor say.
-- The box of Find can cover the first two lines.
-- Each side can have up to 16 MB and 100,000 lines, whatever `diffEditor.maxFileSize` says.
+- A side that you cannot type in does not have inlay hints. Lists of several files do not have code lenses.
+- Each side can have up to 50 MB and 1,000,000 lines, whatever `diffEditor.maxFileSize` says. A text from an extension can have 16 MB.
 - Git can stage single hunks and lines only while the file is saved.
 - The [merge editor](merging.md) and comparisons inside other views do not use these settings.

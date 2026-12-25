@@ -2,7 +2,7 @@
 use super::{Layout, Rules};
 use crate::{
     host::Preference,
-    workbench::{fonts, settings::Settings},
+    workbench::{fonts, settings::Settings, typography::Metrics},
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -29,6 +29,10 @@ const EMPTY: &str = "diffEditor.experimental.showEmptyDecorations";
 const INLINE: &str = "diffEditor.experimental.useTrueInlineView";
 const LENSES: &str = "diffEditor.codeLens";
 
+/// The size of letters that everything beside them was made for.
+pub(super) const USUAL: f32 = 13.;
+pub(super) const TAB: usize = 4;
+
 /// Unchanged lines that are left out, and how many stay around changes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct Hide {
@@ -39,6 +43,11 @@ pub(super) struct Hide {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(in crate::workbench) struct Options {
+    /// The size of the letters, and how high a line is.
+    pub size: f32,
+    pub tall: f32,
+    /// The columns between the stops of tabs.
+    pub tab: usize,
     pub side_by_side: bool,
     pub automatic: bool,
     pub breakpoint: f32,
@@ -71,6 +80,9 @@ impl Hide {
 impl Options {
     /// Comparisons inside other views do not follow the settings.
     pub const FIXED: Self = Self {
+        size: USUAL,
+        tall: 20.,
+        tab: TAB,
         side_by_side: true,
         automatic: true,
         breakpoint: 619.,
@@ -93,7 +105,11 @@ impl Options {
         let number = |key, usual: f64| get(key).as_f64().unwrap_or(usual).max(0.);
         let count = |key, usual: f64| number(key, usual) as usize;
         let reveal = count(REVEAL, 20.);
+        let Metrics { font, height } = settings.metrics(path, language, 0);
         Self {
+            size: font,
+            tall: height,
+            tab: TAB,
             side_by_side: on(SIDE_BY_SIDE, true),
             automatic: on(AUTOMATIC, true),
             breakpoint: number(BREAKPOINT, 900.) as f32,
@@ -120,6 +136,16 @@ impl Options {
                 moves: on(MOVES, false),
                 inline: on(INLINE, false),
             },
+        }
+    }
+
+    /// With letters as large and tabs as wide as in an editor of this file.
+    pub(in crate::workbench) fn sized(self, metrics: Metrics, tab: usize) -> Self {
+        Self {
+            size: metrics.font,
+            tall: metrics.height,
+            tab,
+            ..self
         }
     }
 

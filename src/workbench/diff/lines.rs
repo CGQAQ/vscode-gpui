@@ -1,6 +1,6 @@
 //! The rows of a comparison as elements, with the buttons in them.
 use super::{rows::Item, *};
-use crate::workbench::view::roles::Spoken;
+use crate::workbench::{fonts::Letters, view::roles::Spoken};
 use gpui::{AnyElement, App, Role, WeakEntity};
 
 pub(super) struct Lines {
@@ -21,17 +21,50 @@ pub(super) struct Lines {
 }
 
 impl State {
+    /// How the code looks from now on. Its first line stays at the top. Returns
+    /// how much higher the lines are than before, if they are.
+    pub(super) fn set_look(&self, options: Options, font: Font) -> Option<f32> {
+        self.font.replace(font);
+        let model = self.model();
+        for text in [&self.old, &self.new, &model.old, &model.new] {
+            text.set_tab(options.tab);
+        }
+        let last = self.options.replace(options).tall;
+        if last == options.tall {
+            return None;
+        }
+        let ratio = options.tall / last;
+        let handle = &self.scroll.0.borrow().base_handle;
+        let at = handle.offset();
+        handle.set_offset(gpui::point(at.x, at.y * ratio));
+        Some(ratio)
+    }
+
+    /// The height of a line.
+    pub(super) fn tall(&self) -> f32 {
+        self.options.get().tall
+    }
+
+    pub(super) fn letters(&self) -> Letters {
+        Letters {
+            font: self.font.borrow().clone(),
+            size: px(self.options.get().size),
+        }
+    }
+
     pub(super) fn style(&self, model: &Arc<Model>, hide_line_numbers: bool, cx: &App) -> Style {
         let options = self.options.get();
         let layout = self.layout();
         let gutter = if hide_line_numbers {
             px(0.)
         } else if self.icons.get() {
-            model.gutter() + extras::ICONS
+            model.gutter(options.size) + extras::ICONS
         } else {
-            model.gutter()
+            model.gutter(options.size)
         };
         let mut style = Style {
+            size: options.size,
+            tall: options.tall,
             inks: Inks::new(cx),
             colors: theme::palette(cx),
             layout,
@@ -49,7 +82,7 @@ impl State {
             old_gutter: if options.hide_original_numbers {
                 px(0.)
             } else {
-                gutter.min(model.gutter())
+                gutter.min(model.gutter(options.size))
             },
             indicators: options.indicators,
             empty_marks: options.empty_marks,
@@ -62,6 +95,12 @@ impl State {
         style.x = style.x.min(style.max_x(self));
         self.horizontal.set(style.x);
         style
+    }
+}
+
+impl DiffEditor {
+    pub(in crate::workbench) fn line_height(&self) -> f32 {
+        self.state.tall()
     }
 }
 
@@ -83,8 +122,8 @@ impl Lines {
         let (style, layout) = (*style, style.layout);
         let (i, part) = match self.rows.item(index) {
             Item::Line { row, part } => (row, part),
-            Item::Hidden(_) if self.live => return div().h(px(LINE)).into_any_element(),
-            Item::Inset => return div().h(px(LINE)).w_full().into_any_element(),
+            Item::Hidden(_) if self.live => return div().h(px(style.tall)).into_any_element(),
+            Item::Inset => return div().h(px(style.tall)).w_full().into_any_element(),
             Item::Lenses(lines) => return self.lens_row(lines),
             Item::Hidden(region) => return toolbar::hidden(state, region, index, style, owner),
             Item::Tail(row) => return style.tail(model, row == 0).into_any_element(),

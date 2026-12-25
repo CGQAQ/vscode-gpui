@@ -12,6 +12,15 @@ impl DiffEditor {
         (side == Side::Old, parts.collect::<Vec<_>>().join("|"))
     }
 
+    /// The cursors as lines and bytes, the first one before the others.
+    pub(in crate::workbench) fn carets(&self, cx: &App) -> Vec<(usize, usize)> {
+        let text = self.chosen_text().expect("texts").editor.read(cx).text();
+        let selections = self.selections(self.state.side.get(), cx);
+        let heads = selections.iter().map(|selection| ends(selection).1);
+        let places = heads.map(|at| text.offset_to_point(at));
+        places.map(|at| (at.row, at.column)).collect()
+    }
+
     /// The middle of the number of a line in sight.
     pub(in crate::workbench) fn number(&self, old: bool, line: usize) -> Option<Point<Pixels>> {
         let side = if old { Side::Old } else { Side::New };

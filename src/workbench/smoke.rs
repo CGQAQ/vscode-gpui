@@ -440,6 +440,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = diff_selection_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_COMPARED_SIDES_PROBE").is_some() {
+        let launch = compared_sides_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DIFF_MOVES_PROBE").is_some() {
         let launch = diff_moves_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2327,6 +2331,8 @@ mod colored_copy_probe;
 mod colors_probe;
 #[path = "smoke/comments_view.rs"]
 mod comments_view_probe;
+#[path = "smoke/compared_sides.rs"]
+mod compared_sides_probe;
 #[path = "smoke/comparison_editing.rs"]
 mod comparison_editing_probe;
 #[path = "smoke/comparison_hiding.rs"]
@@ -3563,6 +3569,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DIFF_SELECTION_PROBE").is_some() {
         diff_selection_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COMPARED_SIDES_PROBE").is_some() {
+        compared_sides_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DIFF_MOVES_PROBE").is_some() {

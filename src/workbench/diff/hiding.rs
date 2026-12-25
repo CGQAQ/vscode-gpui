@@ -3,7 +3,7 @@
 //! of a text, and nothing but a control can cover that one.
 use super::{rows::Extra, *};
 use crate::workbench::EditorState;
-use gpui::{App, AvailableSpace, Entity, SharedString, Window, canvas, point, size};
+use gpui::{App, AvailableSpace, Entity, Window, canvas, point, size};
 use gpui_kit::{
     base::actions::{SelectLeft, SelectRight, SelectUp},
     component::input::{FoldRange, MoveLeft, MovePageUp, MoveRight, MoveUp, RopeExt},
@@ -105,19 +105,19 @@ pub(super) fn layer(
     state: &Rc<State>,
     rows: &Rc<Rows>,
     style: Style,
-    family: &SharedString,
     cx: &mut Context<Workbench>,
 ) -> Div {
     let (state, rows, owner) = (state.clone(), rows.clone(), cx.weak_entity());
+    let (letters, tall) = (state.letters(), px(style.tall));
     let layer = canvas(
         move |area, w, cx| {
             let top = state.top();
-            let bottom = top + area.size.height / px(LINE);
+            let bottom = top + area.size.height / tall;
             let seen = (rows.controls())
                 .filter(|(_, at)| (at.start as f32) < bottom && at.end as f32 > top)
                 .map(|(region, at)| {
-                    let origin = area.origin + point(px(0.), px(LINE) * (at.start as f32 - top));
-                    let room = size(area.size.width, px(LINE) * at.len() as f32);
+                    let origin = area.origin + point(px(0.), tall * (at.start as f32 - top));
+                    let room = size(area.size.width, tall * at.len() as f32);
                     let mut control = div()
                         .size_full()
                         .bg(rgb(style.colors.editor))
@@ -139,7 +139,7 @@ pub(super) fn layer(
         .absolute()
         .inset_0()
         .overflow_hidden()
-        .font_family(family.clone())
+        .font(letters.font)
         .child(layer.size_full())
 }
 

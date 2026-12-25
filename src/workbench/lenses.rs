@@ -4,10 +4,7 @@ use super::*;
 use crate::workbench::locale::Tooltip;
 use crate::workbench::view::roles::Spoken;
 use gpui::{AnyElement, App, AvailableSpace, MouseButton, Role, canvas, div, point, px, rgb, size};
-use gpui_kit::component::{
-    ActiveTheme as _,
-    input::{RopeExt, Spacer, SpacerProvider},
-};
+use gpui_kit::component::input::{RopeExt, Spacer, SpacerProvider};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -381,14 +378,15 @@ impl Workbench {
         let owner = cx.weak_entity();
         let (path, language) = (doc.path.as_deref(), doc.language());
         let fit = self.fit_of(editor);
-        let editor_size = fit.map_or_else(|| self.metrics(path, language).font, |fit| fit.size);
+        let own_size = |fit: &diff::right::Fit| fit.size;
+        let editor_size =
+            (fit.as_ref()).map_or_else(|| self.metrics(path, language).font, own_size);
         let (mut font, mut text_size) = (self.settings).lens_font(path, language, editor_size, cx);
         let rows_needed = match fit {
             // They have one row there, which is as high as the others, and look
             // like those of the other side.
             Some(fit) if fit.lenses => {
-                let mono = cx.theme().mono_font_family.clone();
-                font = font.or_else(|| Some(gpui::font(mono)));
+                font = font.or(Some(fit.font));
                 text_size = text_size.min((fit.line / 1.1).floor());
                 1.
             }

@@ -151,7 +151,7 @@ impl Page {
         let row = |row: usize| {
             let state = &self.list.files[ix].text()?.state;
             let rows = state.rows.borrow();
-            Some(y + look.head + (rows.display(row) as f32 + 0.5) * LINE)
+            Some(y + look.head + (rows.display(row) as f32 + 0.5) * state.tall())
         };
         let middle = (left + right) / 2.;
         let half = || {
@@ -167,12 +167,18 @@ impl Page {
             Spot::Act(at) => (right - 20. - 28. * (at + 1) as f32, header),
             Spot::Header => (right - 90., header),
             Spot::Row(at) => (half()? + 90., row(at)?),
-            Spot::Viewer(at) => (middle, y + look.head + (at as f32 + 0.5) * LINE),
+            Spot::Viewer(at) => (
+                middle,
+                y + look.head + (at as f32 + 0.5) * self.list.files[ix].text()?.state.tall(),
+            ),
             Spot::CompareMove(block, old) => {
                 let diff = self.list.files[ix].text()?;
                 let row = diff.label_row(block, old)? as f32 + 0.5;
                 let left = f32::from(diff.state.origin.get().x - view.origin.x);
-                (left + diff.compare_button(old), y + look.head + row * LINE)
+                (
+                    left + diff.compare_button(old),
+                    y + look.head + row * diff.state.tall(),
+                )
             }
             Spot::Revert(change) => {
                 let model = self.list.files[ix].text()?.state.model();

@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn refuses_to_guess_when_the_line_diff_is_truncated() {
-        let mut text = "a\n".repeat(100_001);
+        let mut text = "a\n".repeat(crate::workbench::diff::LINE_LIMIT + 1);
         let before = text.clone();
         text.insert_str(0, "b\n");
         assert!(map_line(&before, &text, 1, false).is_err());

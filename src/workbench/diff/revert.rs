@@ -55,6 +55,7 @@ impl DiffEditor {
         let next = State {
             viewport: Cell::new(state.viewport.get()),
             sight: Cell::new(state.sight.get()),
+            font: state.font.clone(),
             rows: RefCell::new(state.rows.borrow().clone()),
             old: model.old.clone(),
             new: model.new.clone(),
@@ -81,9 +82,12 @@ impl DiffEditor {
             height: state.height.clone(),
             cursors: state.cursors.clone(),
             colors: Default::default(),
+            brackets: Default::default(),
             strips: Default::default(),
             viewer: state.viewer.next(),
             lenses: Default::default(),
+            find_rows: Cell::new(state.find_rows.get()),
+            find_keeps: Default::default(),
             select: Default::default(),
             moving: Default::default(),
             open: Default::default(),
@@ -253,7 +257,7 @@ mod tests {
         assert!(!diff.writable());
         diff.modified = "file://server/a.txt".into();
         assert!(!diff.writable());
-        let long = editor("a\n", &"b\n".repeat(100_001));
+        let long = editor("a\n", &"b\n".repeat(LINE_LIMIT + 1));
         assert!(long.writable() && !long.reverts());
     }
 }

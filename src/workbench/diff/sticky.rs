@@ -28,7 +28,7 @@ impl DiffEditor {
         let pane = panes.find(|pane| pane.editor == editor)?;
         let (session, frame) = (pane.session, pane.frame.clone());
         let (state, owner) = (self.state.clone(), cx.weak_entity());
-        let family = cx.theme().mono_font_family.clone();
+        let letters = state.letters();
         let numbers = canvas(
             move |_, w, cx| {
                 let rows = frame.borrow().rows.clone();
@@ -44,14 +44,14 @@ impl DiffEditor {
                 let back = theme::color(cx, "editorStickyScroll.background", back, back);
                 let gutter = theme::color(cx, "editorStickyScrollGutter.background", back, back);
                 let column = div().relative().size_full().overflow_hidden();
-                let column = column.bg(rgb(gutter)).text_size(px(line::TEXT));
-                let column = column.line_height(px(LINE)).font_family(family);
+                let column = column.bg(rgb(gutter)).text_size(letters.size);
+                let column = column.line_height(px(style.tall)).font(letters.font);
                 let column = column.children(rows.iter().map(|row| {
                     let (line, shown) = (row.start, row.bounds.size.height);
                     let owner = owner.clone();
                     // The last one goes out at the top of its place.
                     let number = style.number(Some(line), style.gutter);
-                    let number = number.absolute().left(before).top(shown - px(LINE));
+                    let number = number.absolute().left(before).top(shown - px(style.tall));
                     div()
                         .absolute()
                         .left_0()

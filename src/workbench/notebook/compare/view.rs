@@ -481,14 +481,19 @@ impl Workbench {
         let path = path_of(&diff.modified);
         let mut options =
             diff::options::Options::new(&self.settings, path.as_deref(), language, false);
+        let metrics = self.metrics(path.as_deref(), language);
+        let indent = self.settings.indentation(path.as_deref(), language).style;
+        options = options.sized(metrics, indent.editor().tab_size);
+        let font = (self.settings).editor_font(path.as_deref(), language, cx);
         options.side_by_side = !frame.inline;
         options.automatic = false;
         options.wrap = false;
-        div().py(px(6.)).child(
-            texts
-                .diff
-                .cell(options, frame.width, (language, &texts.code), cx),
-        )
+        div().py(px(6.)).child(texts.diff.cell(
+            (options, font),
+            frame.width,
+            (language, &texts.code),
+            cx,
+        ))
     }
 
     fn compared_outputs(

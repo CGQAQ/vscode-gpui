@@ -532,8 +532,8 @@ impl Repository {
 
 fn text(raw: Vec<u8>, fallback: Encoding) -> Result<(String, TextEncoding)> {
     ensure!(
-        raw.len() <= LIMIT,
-        "File exceeds the 16 MiB limit for comparisons"
+        raw.len() <= document::MOST,
+        "File exceeds the 50 MiB limit for comparisons"
     );
     let (mut raw, codec) = document::decode_as(raw, None, fallback)?;
     let bom = codec.unicode() && raw.starts_with('\u{feff}');
@@ -559,8 +559,11 @@ fn read_encoded_blob(
         matches!(blob.mode.as_str(), "100644" | "100755"),
         "Unsupported Git object type"
     );
-    let bytes = output(git(repo).args(["cat-file", "blob", &blob.oid]), LIMIT)
-        .context("Cannot read local Git object (16 MiB limit)")?;
+    let bytes = output(
+        git(repo).args(["cat-file", "blob", &blob.oid]),
+        document::MOST,
+    )
+    .context("Cannot read local Git object (50 MiB limit)")?;
     text(bytes, fallback)
 }
 
@@ -654,7 +657,7 @@ impl Change {
         }
         let (after, encoding) = if let Some((text, encoding)) = buffer {
             ensure!(
-                text.len() <= LIMIT && !text.contains('\0'),
+                text.len() <= document::MOST && !text.contains('\0'),
                 "Unsupported editor content"
             );
             (text, encoding)
@@ -678,7 +681,9 @@ impl Change {
                 );
             }
             let mut raw = Vec::new();
-            file.by_ref().take(LIMIT as u64 + 1).read_to_end(&mut raw)?;
+            file.by_ref()
+                .take(document::MOST as u64 + 1)
+                .read_to_end(&mut raw)?;
             text(raw, fallback)?
         };
         Ok((indexed, after, encoding))
@@ -1185,7 +1190,7 @@ mod tests {
         let f = Fixture::new();
         f.write("binary", "data\0");
         let file = File::create(f.root.join("large"))?;
-        file.set_len(LIMIT as u64 + 1)?;
+        file.set_len(document::MOST as u64 + 1)?;
         f.write("filtered", "raw");
         f.commit("base");
         f.write("filtered", "different");

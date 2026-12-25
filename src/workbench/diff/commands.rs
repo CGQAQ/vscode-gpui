@@ -5,7 +5,7 @@ use crate::{
     document,
     workbench::{Tab, notebook, signals::Signal},
 };
-use gpui::Window;
+use gpui::{App, Window};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -185,7 +185,18 @@ impl Workbench {
         let (path, language) = self.comparison_language(modified);
         // The key for wrapping changes what the setting says.
         let wraps = self.settings.wraps(path.as_deref(), language) != self.wrap;
+        let usual = || self.settings.indentation(path.as_deref(), language).style;
+        let open =
+            (path.as_deref().and_then(|path| self.index(path))).and_then(|ix| self.tabs[ix].doc());
+        let indent = open.map_or_else(usual, |doc| doc.indent);
+        let tab = indent.editor().tab_size;
         Options::new(&self.settings, path.as_deref(), language, wraps)
+            .sized(self.metrics(path.as_deref(), language), tab)
+    }
+
+    pub(super) fn compared_font(&self, modified: &str, cx: &App) -> Font {
+        let (path, language) = self.comparison_language(modified);
+        self.settings.editor_font(path.as_deref(), language, cx)
     }
 
     /// Whether all files of a list have the line between their sides at one place.

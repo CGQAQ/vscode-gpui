@@ -87,8 +87,9 @@ pub(in crate::workbench) struct Rights(
 );
 
 /// How the editor looks, so that its lines fit to those of the list.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(in crate::workbench) struct Fit {
+    pub font: gpui::Font,
     pub size: f32,
     pub line: f32,
     pub wrap: bool,
@@ -488,7 +489,7 @@ impl State {
 
     fn index_at(&self, y: Pixels) -> f32 {
         let scrolled = self.scroll.0.borrow().base_handle.offset().y;
-        ((y - self.origin.get().y - scrolled) / px(LINE)).floor()
+        ((y - self.origin.get().y - scrolled) / px(self.tall())).floor()
     }
 
     /// The last line of the modified text down to this place, or the first one.
@@ -530,6 +531,7 @@ impl DiffEditor {
         next.known = std::mem::take(&mut self.known);
         next.texts = self.texts.take();
         next.state.colors[0].swap(&self.state.colors[0]);
+        next.state.brackets[0].swap(&self.state.brackets[0]);
         right.estimate(None);
         right.lines.set(None);
         right.leads.set(true);
@@ -789,10 +791,12 @@ impl Workbench {
 
     /// How an editor inside of a comparison has to look.
     pub(in crate::workbench) fn fit_of(&self, editor: &Entity<EditorState>) -> Option<Fit> {
-        let options = self.around(editor)?.state.options.get();
+        let state = &self.around(editor)?.state;
+        let options = state.options.get();
         Some(Fit {
-            size: line::TEXT,
-            line: LINE,
+            font: state.font.borrow().clone(),
+            size: options.size,
+            line: options.tall,
             wrap: options.wrap,
             lenses: options.lenses,
         })

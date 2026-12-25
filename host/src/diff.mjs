@@ -7,9 +7,9 @@ import { documentSettings } from './settings.mjs';
 import { targetColumn } from './tabs.mjs';
 import { decodeText } from './text-encoding.mjs';
 
-const limit = 16 * 1024 * 1024;
+const limit = 50 * 1024 * 1024;
 const imageLimit = 64 * 1024 * 1024;
-const tooLarge = () => new Error('Diff sources are limited to 16 MiB and 100,000 lines per side');
+const tooLarge = () => new Error('Diff sources are limited to 50 MiB and 1,000,000 lines per side');
 const binary = () => Object.assign(
   new Error('Diff requires UTF-8, BOM-marked Unicode or text matching files.encoding on both sides'), { binary: true });
 
@@ -29,7 +29,7 @@ function text(data, fallback, encoding) {
   if (Buffer.byteLength(value) > limit) throw tooLarge();
   if (value.includes('\0') || !value.isWellFormed()) throw binary();
   let lines = 1;
-  for (const _ of value.matchAll(/\r\n|\r|\n/g)) if (++lines > 100_000) throw tooLarge();
+  for (const _ of value.matchAll(/\r\n|\r|\n/g)) if (++lines > 1_000_000) throw tooLarge();
   return { text: value, encoding };
 }
 

@@ -10,8 +10,8 @@ use crate::workbench::{
     hovers::art,
 };
 use gpui::{
-    AnyElement, App, HighlightStyle, Hsla, ObjectFit, Rgba, SharedString, StyledImage, StyledText,
-    img,
+    AnyElement, App, BorderStyle, Bounds, HighlightStyle, Hsla, ObjectFit, PaintQuad, Rgba,
+    SharedString, StyledImage, StyledText, img, quad,
 };
 use gpui_kit::component::input::Rope;
 
@@ -49,11 +49,11 @@ pub(super) struct Frame {
 }
 
 impl Frame {
-    fn of(skin: &Skin, inks: &Inks) -> Option<Self> {
+    fn of(skin: &Skin, inks: &Inks, options: &Options) -> Option<Self> {
         let scale = Scale {
-            em: px(line::TEXT),
-            letter: px(line::TEXT) * 0.6,
-            whole: px(LINE),
+            em: px(options.size),
+            letter: px(options.size) * 0.6,
+            whole: px(options.tall),
         };
         let outline = || {
             // An outline takes no space elsewhere. Here it is a border.
@@ -73,28 +73,24 @@ impl Frame {
         })
     }
 
-    /// Put it around a part of its letters, which is the first one, the last
-    /// one or something between them.
-    pub fn around(&self, part: AnyElement, first: bool, last: bool) -> AnyElement {
-        let side = |on: bool, width: Pixels| if on { width } else { px(0.) };
-        let frame = div()
-            .absolute()
-            .inset_0()
-            .border_t(self.widths.top)
-            .border_b(self.widths.bottom)
-            .border_l(side(first, self.widths.left))
-            .border_r(side(last, self.widths.right))
-            .rounded_l(side(first, self.radius))
-            .rounded_r(side(last, self.radius))
-            .border_color(self.color)
-            .when(self.dashed, |frame| frame.border_dashed());
-        let part = div().relative().flex_shrink_0().child(part);
-        part.child(frame).into_any_element()
+    pub fn quad(&self, area: Bounds<Pixels>) -> PaintQuad {
+        let style = match self.dashed {
+            true => BorderStyle::Dashed,
+            false => BorderStyle::Solid,
+        };
+        let clear = gpui::transparent_black();
+        quad(area, self.radius, clear, self.widths, self.color, style)
     }
 }
 
 /// Everything in a line of the text, with places from its start.
-pub(super) fn line(drawn: &Drawn, text: &Rope, line: &Range<usize>, inks: &Inks) -> Extras {
+pub(super) fn line(
+    drawn: &Drawn,
+    text: &Rope,
+    line: &Range<usize>,
+    inks: &Inks,
+    options: &Options,
+) -> Extras {
     let mut extras = Extras::default();
     let mut first = None;
     for kind in drawn.kinds.iter() {
@@ -104,7 +100,7 @@ pub(super) fn line(drawn: &Drawn, text: &Rope, line: &Range<usize>, inks: &Inks)
             background_color: background.filter(|_| !kind.whole),
             ..skin.highlight(None, inks)
         };
-        let frame = Frame::of(skin, inks).filter(|_| !kind.whole);
+        let frame = Frame::of(skin, inks, options).filter(|_| !kind.whole);
         let mut letters = vec![];
         for span in kind.spans.within(line.clone()) {
             let range = match kind.whole {
@@ -180,29 +176,25 @@ pub(super) fn over(styles: &[Colored], changes: &[Colored]) -> Vec<Colored> {
 }
 
 /// A picture beside the number of a line, after the numbers of the other text.
-pub(super) fn icon(picture: &SharedString, after: Pixels) -> AnyElement {
+pub(super) fn icon(picture: &SharedString, after: Pixels, tall: f32) -> AnyElement {
     img(art::stored(Some(picture.clone())))
         .object_fit(ObjectFit::Contain)
         .absolute()
         .left(after + px(1.))
-        .top((px(LINE) - ICONS) / 2.)
+        .top((px(tall) - ICONS) / 2.)
         .size(ICONS - px(1.))
         .into_any_element()
 }
 
 /// A text or a picture between the letters.
-pub(super) fn chip(content: &Content, cx: &App) -> AnyElement {
+pub(super) fn chip(content: &Content, around: &Letters, tall: f32, cx: &App) -> AnyElement {
     let inks = Inks::new(cx);
-    let around = Letters {
-        font: gpui::font(cx.theme().mono_font_family.clone()),
-        size: px(line::TEXT),
-    };
-    let letters = content.letters(&around, cx);
+    let letters = content.letters(around, cx);
     let system = cx.text_system();
     let scale = Scale {
         em: letters.size,
         letter: system.layout_width(system.resolve_font(&letters.font), letters.size, '0'),
-        whole: px(LINE),
+        whole: px(tall),
     };
     let get = |length: Length| scale.get(length);
     let skin = &content.skin;
@@ -248,7 +240,7 @@ pub(super) fn chip(content: &Content, cx: &App) -> AnyElement {
         let all = 0..text.len();
         chip = chip.child(StyledText::new(text).with_highlights([(all, style)]));
     } else if let Some(icon) = &content.icon {
-        chip = chip.child(img(art::stored(Some(icon.clone()))).max_h(px(LINE)));
+        chip = chip.child(img(art::stored(Some(icon.clone()))).max_h(px(tall)));
     }
     if !content.floats {
         return chip.into_any_element();
@@ -259,7 +251,7 @@ pub(super) fn chip(content: &Content, cx: &App) -> AnyElement {
         .relative()
         .flex_shrink_0()
         .w(px(0.))
-        .h(px(LINE))
+        .h(px(tall))
         .child(chip)
         .into_any_element()
 }
@@ -331,7 +323,7 @@ mod tests {
         };
         let colors = Default::default();
         let inks = Inks::with(&colors, gpui::white());
-        let of = |range| line(&drawn, &text, &range, &inks);
+        let of = |range| line(&drawn, &text, &range, &inks, &Options::FIXED);
         let second = of(4..13);
         assert_eq!(second.behind.len(), 1);
         assert_eq!(second.icon.as_deref(), Some("b.svg"));

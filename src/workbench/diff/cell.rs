@@ -7,8 +7,8 @@ use gpui_kit::component::input::Rope;
 /// Longer texts scroll inside of the cell.
 const LINES: usize = 100;
 
-pub(super) fn height(rows: usize) -> Pixels {
-    px(LINE * rows.min(LINES) as f32)
+pub(super) fn height(rows: usize, tall: f32) -> Pixels {
+    px(tall * rows.min(LINES) as f32)
 }
 
 /// A text for `cell`.
@@ -20,13 +20,13 @@ impl DiffEditor {
     /// `code` has the same texts as the comparison.
     pub(in crate::workbench) fn cell(
         &self,
-        options: Options,
+        (options, font): (Options, Font),
         width: f32,
         (language, code): (&str, &[Rope; 2]),
         cx: &mut Context<Workbench>,
     ) -> Div {
         let state = &self.state;
-        state.options.set(options);
+        state.set_look(options, font);
         if !state.measured.get() {
             state.width.set(px(width));
         }
@@ -52,6 +52,7 @@ impl DiffEditor {
             theme: cx.theme().highlight_theme.clone(),
             hover: Hsla::default(),
             tones: super::sides::tones(cx),
+            brackets: Default::default(),
             cursor: None,
             live: false,
         };

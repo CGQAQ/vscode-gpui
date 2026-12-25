@@ -60,8 +60,11 @@ impl Version {
             matches!(blob.mode.as_str(), "100644" | "100755"),
             "Unsupported Git object type"
         );
-        let bytes = output(git(&repo).args(["cat-file", "blob", &blob.oid]), LIMIT)
-            .context("Cannot read local Git object (16 MiB limit)")?;
+        let bytes = output(
+            git(&repo).args(["cat-file", "blob", &blob.oid]),
+            document::MOST,
+        )
+        .context("Cannot read local Git object (50 MiB limit)")?;
         let is_data = bytes[..bytes.len().min(8192)].contains(&0);
         match text(bytes, fallback) {
             Ok((text, encoding)) => Ok(Content::Text(text, encoding)),

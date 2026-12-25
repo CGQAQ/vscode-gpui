@@ -2,10 +2,19 @@
 use super::advanced::{self, Mark, Spot, moves::Move};
 use super::legacy;
 use crate::document::Pos;
-use std::{collections::HashMap, ops::Range, sync::Arc};
+use crate::workbench::cursor_motion::columns;
+use std::{
+    collections::HashMap,
+    ops::Range,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
-const LINE_LIMIT: usize = 100_000;
-const MATCH_LIMIT: usize = 250_000;
+/// Comparisons show this many lines of each text.
+pub(in crate::workbench) const LINE_LIMIT: usize = 1_000_000;
+const MATCH_LIMIT: usize = 1_000_000;
 const DISPLAY_BYTES: usize = 4096;
 /// Lines in which the exact comparison looks for the changed part at once.
 const MOST_PAIRS: usize = 5_000;
@@ -50,14 +59,17 @@ pub(super) struct Source {
     pub(super) text: String,
     ends: Vec<usize>,
     long_line_lengths: HashMap<usize, usize>,
-    pub columns: usize,
+    /// The most that a line has with tabs of one column, of two and so on.
+    widest: [usize; 8],
+    /// How many columns there are from one stop of a tab to the next.
+    tab: AtomicUsize,
 }
 
 impl Source {
     pub(super) fn new(text: String) -> Self {
         let mut ends = vec![0];
         let mut long_line_lengths = HashMap::new();
-        let mut columns = 0;
+        let mut widest = [0; 8];
         let mut end = 0;
         // Keep the wire snapshot intact. The extension host treats CR, LF
         // and CRLF as one line ending each, including in mixed files.
@@ -74,7 +86,9 @@ impl Source {
             }
             let bytes = &line.as_bytes()[..line.len().min(DISPLAY_BYTES)];
             let tabs = bytes.iter().filter(|&&c| c == b'\t').count();
-            columns = columns.max(bytes.len() + tabs * 3);
+            for (more, most) in widest.iter_mut().enumerate() {
+                *most = (*most).max(bytes.len() + tabs * more);
+            }
             end += line.len();
             ends.push(end);
         }
@@ -82,8 +96,55 @@ impl Source {
             text,
             ends,
             long_line_lengths,
-            columns,
+            widest,
+            tab: AtomicUsize::new(super::options::TAB),
         }
+    }
+
+    /// Tabs have the same stops as in an editor of this file.
+    pub(super) fn set_tab(&self, columns: usize) {
+        self.tab.store(columns.max(1), Ordering::Relaxed);
+    }
+
+    fn tab(&self) -> usize {
+        self.tab.load(Ordering::Relaxed)
+    }
+
+    /// No less than what the longest line has.
+    pub(super) fn columns(&self) -> usize {
+        let more = self.tab() - 1;
+        let known = self.widest.get(more).copied();
+        known.unwrap_or_else(|| self.widest[7] * more.div_ceil(7))
+    }
+
+    /// Where a line has tabs, and how many spaces are in their place.
+    fn tabs(&self, line: &str) -> impl Iterator<Item = (usize, usize)> {
+        let size = self.tab();
+        let (mut from, mut column) = (0, 0);
+        line.match_indices('\t').map(move |(at, _)| {
+            column += columns::visible(&line[from..at], size);
+            let spaces = size - column % size;
+            (from, column) = (at + 1, column + spaces);
+            (at, spaces)
+        })
+    }
+
+    /// The letter that has this byte of the displayed line.
+    pub(super) fn letter(&self, i: usize, display: usize) -> Option<Range<usize>> {
+        let text = &self.line(Some(i).filter(|&i| i < self.len())?).0[..self.shown_len(i)];
+        let mut more = 0;
+        for (at, spaces) in self.tabs(text) {
+            if display < at + more {
+                break;
+            }
+            if display < at + more + spaces {
+                return Some(at..at + 1);
+            }
+            more += spaces - 1;
+        }
+        let start = text.floor_char_boundary(display - more);
+        let letter = text[start..].chars().next()?;
+        Some(start..start + letter.len_utf8())
     }
 
     pub fn len(&self) -> usize {
@@ -123,10 +184,8 @@ impl Source {
     pub(super) fn display_offset(&self, i: usize, byte: usize) -> usize {
         let line = self.line(i).0;
         let end = line.floor_char_boundary(byte.min(DISPLAY_BYTES));
-        end + 3 * line.as_bytes()[..end]
-            .iter()
-            .filter(|&&c| c == b'\t')
-            .count()
+        let more = self.tabs(&line[..end]).map(|(_, spaces)| spaces - 1);
+        end + more.sum::<usize>()
     }
 
     /// The bytes of a line that are displayed.
@@ -146,7 +205,14 @@ impl Source {
     pub fn display(&self, i: usize, changed: bool) -> String {
         let (line, terminated) = self.line(i);
         let end = line.floor_char_boundary(DISPLAY_BYTES);
-        let mut text = line[..end].replace('\t', "    ");
+        let mut text = String::with_capacity(end);
+        let mut from = 0;
+        for (at, spaces) in self.tabs(&line[..end]) {
+            text.push_str(&line[from..at]);
+            text.extend(std::iter::repeat_n(' ', spaces));
+            from = at + 1;
+        }
+        text.push_str(&line[from..end]);
         if end < line.len() {
             text.push('…');
         }
@@ -363,10 +429,11 @@ impl Model {
         Some(model)
     }
 
-    /// Space for the longest line number.
-    pub(super) fn gutter(&self) -> gpui::Pixels {
+    /// Space for the longest line number beside letters of a size.
+    pub(super) fn gutter(&self, size: f32) -> gpui::Pixels {
         let lines = self.old.len().max(self.new.len()).max(100);
-        gpui::px(12. + 8. * (lines.ilog10() + 1) as f32)
+        let digits = (lines.ilog10() + 1) as f32;
+        gpui::px((12. + 8. * digits * size / super::options::USUAL).ceil())
     }
 
     fn compare(&mut self) {
