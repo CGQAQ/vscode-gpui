@@ -211,7 +211,10 @@ const hosts = createHosts({ rpc, places, events: init.extensions.activationEvent
   quiet: () => runtime.quiet(message.stack),
   checkpoint: () => answerBackup(message, reply).catch(report),
   decision: () => decide(message),
-})[message.type]?.(), ended: host => runtime.ended(host, () => execute('workbench.action.restartExtensionHost')),
+})[message.type]?.(), ended(host) {
+  if (host.adapters.length) debug.lost(host.adapters);
+  return runtime.ended(host, () => execute('workbench.action.restartExtensionHost'));
+},
   far: { authority: mode.remote, address: () => authority.place(), language: hostLanguage(), logger, limit: (name, service) => withOwnAddresses(name, gate.there(name, service.there ?? service)) } });
 const ext = hosts.ext;
 const gate = createGate(mode, { ext, send });
@@ -410,11 +413,14 @@ terminalRows(rowPlaces, terminals.number);
 const inputs = createInputResolver({ request, execute, send,
   answers: lastAnswers(join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'inputs.json')) });
 const shellThere = usualShellThere();
-const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: workspaceThere(mode) ?? init.workspace, terminals,
+// What starts programs has the folder of the other computer.
+const programWorkspace = workspaceThere(mode) ?? init.workspace;
+const activeFile = mode.remote === undefined ? docs.activeFile : () => docs.activeDocument()?.path;
+const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: programWorkspace, terminals,
   extensions: gate.isOpen('MainThreadTask') ? init.extensions.allExtensions : [],
   authority: mode.remote, files: () => docs.files, usualShell: shellThere.wait,
   diagnostics: ui.problems, isOpen: docs.has,
-  activeFile: mode.remote === undefined ? docs.activeFile : () => docs.activeDocument()?.path, userFile: userTasks(dataDir), send, request, report, dispatch, ui,
+  activeFile, userFile: userTasks(dataDir), send, request, report, dispatch, ui,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),
   ownSetting: key => configuration.userLocal.getValue(key),
   openFile: (path, options) => docs.showTextDocument(typeof path === 'string' ? URI.file(path) : path, options),
@@ -426,10 +432,11 @@ const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve,
 
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
 const scm = createScm({ ext, activate, execute, send, dispatch, menus, places: rowPlaces, docs, diff, multiDiff, request, watchEditors });
-const testing = createTesting({ ext, activate, send, dispatch, request, menus, places: rowPlaces, storage, execute, choose: ui.choose, openTexts: docs.openTexts,
+const testing = createTesting({ ext, activate, send, dispatch, request, menus, places: rowPlaces, storage, execute, choose: ui.choose, openTexts: docs.openTexts, files: () => docs.files,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key), saveAll: () => saves.$saveAll(false) });
 const debug = createDebug({
-  ext, init: { ...init, extensions: { ...init.extensions, allExtensions: starters } }, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus, places: rowPlaces,
+  ext, extensions: gate.isOpen('MainThreadDebugService') ? init.extensions.allExtensions : [], configuration, docs, request, send, report, workspace: programWorkspace,
+  computer: tasks.computer, activeFile, activate, dispatch, menus, places: rowPlaces,
   resolveInputs: inputs.resolve, resolveVariables: tasks.resolveVariables, runDebugTask: tasks.runDebugTask, execute,
   testRuns: testing.debugged,
   saveAll: () => saves.$saveAll(false),
@@ -1022,7 +1029,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   dataChannels.refresh();
   notebooks.settingsChanged();
   tunnels.settingsChanged();
-  if (!gate.restricted) debug.settingsChanged();
+  if (gate.isOpen('MainThreadDebugService')) debug.settingsChanged();
   terminals.refreshCompletions();
   menus.refresh();
   themes.refresh();
@@ -1067,7 +1074,7 @@ menus.refresh();
 tellEditorTypes();
 ui.start();
 walkthroughs.start().catch(report);
-if (!gate.restricted) debug.refreshLanguages();
+if (gate.isOpen('MainThreadDebugService')) debug.refreshLanguages();
 themes.publish();
 typing.publish();
 
@@ -1344,12 +1351,12 @@ for await (const line of input) {
     }
     if (['document', 'tabs', 'close', 'blur', 'save', 'panelFocus'].includes(event.type)) custom.invalidate();
     if (['document', 'tabs', 'close', 'blur', 'save'].includes(event.type)) scm.quick.info.schedule();
-    if (event.type === 'save' && !gate.restricted) debug.saved(event.path);
+    if (event.type === 'save' && gate.isOpen('MainThreadDebugService')) debug.saved(event.path);
     speech.observe();
     share.observe();
     reviews.observe();
     menus.changed();
-    if (!gate.restricted) debug.refreshLanguages();
+    if (gate.isOpen('MainThreadDebugService')) debug.refreshLanguages();
   } catch (error) { report(error); }
 }
 // Commands already dispatched may finish without a client, but outstanding

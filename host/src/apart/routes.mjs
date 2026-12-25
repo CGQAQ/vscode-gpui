@@ -12,6 +12,7 @@ export function createOwners() {
     /** Another host may have the name by now. */
     drop(kind, name, host) { if (names(kind).get(name) === host) names(kind).delete(name); },
     has: (kind, name) => names(kind).has(name),
+    of: (kind, host) => [...names(kind)].filter(([, owner]) => owner === host).map(([name]) => name),
     leave(host) { for (const map of kinds.values()) for (const [name, owner] of map) if (owner === host) map.delete(name); },
   };
 }

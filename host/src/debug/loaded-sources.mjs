@@ -1,4 +1,4 @@
-import { basename, isAbsolute } from 'node:path';
+import { isAbsolute, posix } from 'node:path';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { placeOf } from './script-place.mjs';
@@ -22,13 +22,16 @@ export function loadedSources({ session, docs, send, request, load, sourceInfo, 
       const info = sourceInfo(source, session.id);
       return { ...info, key: ref, detail: [info.uri.path, 'Reference ' + ref].filter(Boolean).join(' · ') };
     }
-    const path = source?.path;
-    const uri = typeof path === 'string' ? isAbsolute(path) && URI.file(path)
-      : path?.scheme === 'file' && URI.revive(path);
+    const path = source?.path, { computer } = session;
     // Never interpret a relative or remote path against the host process cwd.
-    if (!uri || uri.authority || !isAbsolute(uri.fsPath) || uri.fsPath.includes('\0')) return;
+    const uri = typeof path === 'string' ? !computer.far && isAbsolute(path) && URI.file(path) : path && URI.revive(path);
+    if (!uri) return;
+    const isThere = computer.far && computer.has(uri);
+    if (!isThere && (uri.scheme !== 'file' || uri.authority || !isAbsolute(uri.fsPath))) return;
+    const detail = isThere ? computer.path(uri) : uri.fsPath;
+    if (detail.includes('\0')) return;
     const title = typeof source.name === 'string' ? source.name.trim() : '';
-    return { key: uri.toString(), source, uri, title: title || basename(uri.fsPath), detail: uri.fsPath };
+    return { key: uri.toString(), source, uri, title: title || posix.basename(uri.path), detail };
   }
 
   function cancel() {
@@ -88,8 +91,8 @@ export function loadedSources({ session, docs, send, request, load, sourceInfo, 
 
   function rows() {
     return [...entries].map(([key, { source, uri, title, detail }]) => {
-      const path = uri.scheme === 'file' ? uri.fsPath : typeof source.path === 'string' && source.path ? source.path : title;
-      return { id: String(key), path: detail, ...placeOf(path, folders()) };
+      const path = uri.scheme !== 'debug' ? detail : typeof source.path === 'string' && source.path ? source.path : title;
+      return { id: String(key), path: detail, ...placeOf(path, folders(), session.computer) };
     });
   }
 
@@ -131,7 +134,7 @@ export function loadedSources({ session, docs, send, request, load, sourceInfo, 
   }
 
   async function show(info, current, options) {
-    if (info.uri.scheme === 'file') return docs.open(info.uri, true, options);
+    if (info.uri.scheme !== 'debug') return docs.open(info.uri, true, options);
     const document = await load(session, info);
     if (!current()) return;
     session.generated.remember(session, info);

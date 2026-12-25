@@ -2,7 +2,7 @@ import { raceCancellation, raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { StandardTokenType } from 'vs/editor/common/encodedTokenAttributes.js';
-import { URI } from 'vs/base/common/uri.js';
+import { fileUri } from '../texts.mjs';
 
 // Bound extension data and automatic DAP work independently of regular
 // language inlays. A provider can return the same expression on many lines.
@@ -143,7 +143,7 @@ export async function inlineHints({ doc, range, positions, frame, parent, handle
       if (!scopes.length || token.isCancellationRequested) return [];
       return onlyCode(fallback(positions, range, frame, scopes), kinds);
     }
-    const uri = URI.file(doc.path);
+    const uri = fileUri(doc.path);
     // DebugEditorContribution converts the frame columns to this API's
     // stoppedLocation by adding one before the extension-host conversion.
     const context = {

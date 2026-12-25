@@ -11,7 +11,7 @@ import { outermost, testsAt } from './tests-here.mjs';
 import { testMarks } from './test-marks.mjs';
 import { keptResults } from './testing-kept.mjs';
 import { iconText } from './item-icons.mjs';
-import { resourceOf } from './texts.mjs';
+import { fileKey, resourceOf } from './texts.mjs';
 import { randomUUID } from 'node:crypto';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
@@ -29,7 +29,7 @@ import { TestResultState as State, TestDiffOpType as Op, TestItemExpandState as 
 const text = value => typeof value === 'string' ? value : value?.value ?? '';
 const under = (root, id) => root === id || TestId.isChild(root, id);
 
-export function createTesting({ ext, activate, send, dispatch, request, menus, places, storage, execute, choose, openTexts, setting, saveAll }) {
+export function createTesting({ ext, activate, send, dispatch, request, menus, places, storage, execute, choose, openTexts, files, setting, saveAll }) {
   const api = ext.ExtHostTesting;
   const controllers = new Map();
   const nodes = new Map();
@@ -68,7 +68,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
   const runProfiles = testingProfiles({ api, controllers, storage, dispatch, request, menus,
     changed() { continuous.reconcile(); editor.reconcile(); changed(); } });
   const profilesOf = id => [...controllers.get(id)?.profiles.values() ?? []].sort(byDefault);
-  const own = testCommands({ api, nodes, execute, request, send, choose,
+  const own = testCommands({ api, files, nodes, execute, request, send, choose,
     profiles: () => [...controllers].map(([controllerId, { label }]) => ({ controllerId, label, profiles: profilesOf(controllerId) })),
     async runTargets(targets, group) {
       history.live();
@@ -147,7 +147,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
           expanded: open.has(id), runnable: !past && defaultProfiles(id).length > 0,
           debugs: !past && defaultProfiles(id, Group.Debug).length > 0, covers: !past && defaultProfiles(id, Group.Coverage).length > 0, error: text(item.error),
           refreshes: !past && TestId.isRoot(id) && !!(controllers.get(id)?.capabilities & Can.Refresh),
-          path: uri?.scheme === 'file' ? uri.fsPath : undefined,
+          path: uri && fileKey(uri),
           line: (item.range?.startLineNumber ?? 1) - 1, column: (item.range?.startColumn ?? 1) - 1,
           state, duration: times.get(id) });
         if (open.has(id)) visit(listed.get(id), depth + 1);

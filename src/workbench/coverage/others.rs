@@ -102,7 +102,7 @@ impl Workbench {
     }
 
     pub(super) fn covered_doc(&self, doc: &Document) -> Option<&Report> {
-        if doc.dirty() || doc.disk_warning || !self.trust.trusted {
+        if doc.dirty() || doc.disk_warning || !self.is_trusted() {
             return None;
         }
         self.covered_file(doc.path.as_deref()?, Some(doc.saved.stamp?))
@@ -110,7 +110,7 @@ impl Workbench {
 
     fn covered_places(&self) -> Places {
         let mut places = Places::default();
-        if !self.trust.trusted || !self.coverage.is_open() {
+        if !self.is_trusted() || !self.coverage.is_open() {
             return places;
         }
         let active = (self.coverage.selection.as_ref()).map(|own| own.editor.clone());

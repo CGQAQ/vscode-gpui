@@ -95,7 +95,7 @@ impl Workbench {
             (None, None) => return,
         };
         let trace = info.details.first().and_then(|d| d.stack_trace.clone());
-        let links = self.debug_links(trace.as_deref().unwrap_or_default());
+        let (links, _) = self.debug_links(trace.as_deref().unwrap_or_default());
         self.debug.exception_box = Some(ExceptionBox {
             source,
             line: frame.line.saturating_sub(1),
@@ -109,6 +109,17 @@ impl Workbench {
             areas: Rc::default(),
             rows: Rc::default(),
         });
+    }
+
+    /// Files that the trace names are known by now.
+    pub(super) fn link_exception(&mut self) {
+        let shown = self.debug.exception_box.as_ref();
+        if let Some(trace) = shown.and_then(|shown| shown.trace.clone()) {
+            let (links, _) = self.debug_links(&trace);
+            if let Some(shown) = &mut self.debug.exception_box {
+                shown.links = Rc::new(links);
+            }
+        }
     }
 
     /// The box, if this editor has its line.

@@ -1,9 +1,9 @@
 // Breakpoints as the window asks for them: which ones wait for another one,
 // whether any are active, and where on a line a debugger can stop.
 import { randomUUID } from 'node:crypto';
-import { basename } from 'node:path';
-import { URI } from 'vs/base/common/uri.js';
+import { fileUri } from '../texts.mjs';
 import { isHit } from './hits.mjs';
+import { fileSource } from './source.mjs';
 
 /** What the extension host knows of a breakpoint. */
 export function plain({ path, generated, ...dto }) {
@@ -13,7 +13,7 @@ export function plain({ path, generated, ...dto }) {
 
 /** The window counts lines and columns from 1. A breakpoint in the first column has the whole line. */
 export function sourcePoint({ id, path, line, column, enabled = true, condition, hitCondition, logMessage, mode, triggeredBy },
-  uri = URI.file(path)) {
+  uri = fileUri(path)) {
   return {
     id: id || randomUUID(), type: 'source', uri, line: line - 1, character: column > 1 ? column - 1 : 0,
     enabled, condition, hitCondition, logMessage, mode, triggeredBy,
@@ -102,7 +102,7 @@ export function windowPoints({ breakpoints, contributions, debuggers = [], menus
     // The window asks once for each line, maybe just before an adapter is ready.
     await session.settled;
     if (session !== active() || !session.supportsLocations) return;
-    const source = session.localSource(path) ?? { name: basename(path), path: URI.file(path) };
+    const source = session.localSource(path) ?? fileSource(path);
     await Promise.all(lines.map(async line => {
       // An adapter that fails here has nothing to show. The breakpoints still work.
       const result = await session.request('breakpointLocations', { source, line }).catch(() => undefined);

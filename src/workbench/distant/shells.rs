@@ -173,6 +173,16 @@ impl Workbench {
         format!("This window isn't connected to {place}.")
     }
 
+    /// Whether a program can start where the folder is. The window says why
+    /// it can't.
+    pub(in crate::workbench) fn can_start_there(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.authority().is_some() && self.distant.reach() == Reach::Lost {
+            self.message("error", self.unconnected(), cx);
+            return false;
+        }
+        self.require_trust_there(cx)
+    }
+
     /// Everything about starting a program over there, except the program.
     pub(in crate::workbench) fn start_there(
         &self,

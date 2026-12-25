@@ -5,11 +5,35 @@ import { posix } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { loadedSources } from './loaded-sources.mjs';
 import { detectMode } from '../modes.mjs';
+import { fileUri, isAnyFile, keyOf } from '../texts.mjs';
 
-/** The upstream bridge turns paths in some answers into URIs. */
-export function sourcePath(path) {
-  if (typeof path === 'string') return path;
-  return path?.scheme === 'file' ? URI.revive(path).fsPath : undefined;
+/** How a debugger hears of a file that the window names. */
+export function fileSource(key) {
+  const uri = fileUri(key);
+  return { name: posix.basename(uri.path), path: uri };
+}
+
+/**
+ * The upstream bridge turns paths in some answers into URIs. What stays a text
+ * is no complete path. It would be one of this computer, so with a folder of
+ * another one it names nothing.
+ */
+export function sourcePath(path, computer) {
+  if (typeof path === 'string') return computer.far ? undefined : path;
+  const uri = path && URI.revive(path);
+  return uri && (uri.scheme === 'file' || computer.has(uri)) ? keyOf(uri) : undefined;
+}
+
+/** The same if the window can open it. */
+export function sourceFile(path, computer) {
+  const key = sourcePath(path, computer);
+  return isAnyFile(key) ? key : undefined;
+}
+
+/** What to call a source without a name, even if it is no file. */
+export function sourceName(path, computer) {
+  const text = typeof path === 'string' ? path.replaceAll('\\', '/') : sourcePath(path, computer) && path.path;
+  return text ? posix.basename(text) : undefined;
 }
 
 export function sourceInfo(source, session) {
@@ -42,9 +66,9 @@ const mimes = new Map(Object.entries({
   'application/json': 'json', 'text/html': 'html', 'text/css': 'css', 'text/xml': 'xml',
 }));
 
-export function debugSources({ docs, send, request, init, sessions, setting }) {
+export function debugSources({ docs, send, request, extensions, folders, sessions, setting }) {
   const modes = new Map(mimes);
-  for (const extension of init.extensions.allExtensions) {
+  for (const extension of extensions) {
     for (const mode of extension.contributes?.languages ?? []) {
       if (typeof mode?.id !== 'string' || !Array.isArray(mode.mimetypes)) continue;
       for (const mime of mode.mimetypes) if (typeof mime === 'string') modes.set(mime.toLowerCase(), mode.id);
@@ -120,7 +144,6 @@ export function debugSources({ docs, send, request, init, sessions, setting }) {
 
   return {
     revealSource, openPrinted,
-    createLoadedSources: session => loadedSources({ session, docs, send, request, load, sourceInfo,
-      folders: () => init.workspace.folders }),
+    createLoadedSources: session => loadedSources({ session, docs, send, request, load, sourceInfo, folders }),
   };
 }

@@ -89,7 +89,8 @@ impl Workbench {
         let text = &self.results.memory.filter;
         let uri = |tab: &Tab| {
             let path = tab.path()?;
-            Some(url::Url::from_file_path(path).ok()?.to_string())
+            let there = crate::remote::uri(path);
+            there.or_else(|| Some(url::Url::from_file_path(path).ok()?.to_string()))
         };
         // Files matter only to these, so that others don't change with them.
         let file = has(text, "@doc")
@@ -101,7 +102,7 @@ impl Workbench {
     }
 
     fn send_test_filter(&mut self, cx: &mut Context<Self>) {
-        if self.host.is_none() || !self.trust.trusted {
+        if self.host.is_none() || !self.is_trusted() {
             return;
         }
         let wanted = self.wanted_filter();

@@ -681,7 +681,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   }
 
   return {
-    closed: matchers.closed, choose, runsNoneThere: systems.runsNone, runDebugTask, resolveVariables: systems.resolveVariables,
+    closed: matchers.closed, choose, runsNoneThere: systems.runsNone, runDebugTask, resolveVariables: systems.resolveVariables, computer,
     /** The button in the status bar while a program waits for its task. */
     cancelProgress(id) {
       if (!slow || slow.id !== id) return false;

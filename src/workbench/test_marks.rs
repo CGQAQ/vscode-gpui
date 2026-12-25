@@ -485,7 +485,7 @@ impl Workbench {
     }
 
     fn run_marks(&mut self, group: &str, tests: &[String], cx: &mut Context<Self>) {
-        if self.host.is_some() && self.require_trust(cx) {
+        if self.host.is_some() && self.can_start_there(cx) {
             self.coverage.clear(cx);
             self.send(json!({"type":"testing","op":"runTests","args":[group, tests]}));
         }

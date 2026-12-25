@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.709.0
+
+**Run and Debug works in a folder on another computer.** The debugger, your program and the tasks before and after it run there, with the `launch.json` and the variables of that computer. Breakpoints, the call stack, loaded scripts, instructions and links in the Debug Console open the files over there.
+
+**Tests of such a folder run there, too.** You can debug them, and coverage colors the files over there.
+
+- With `"console": "integratedTerminal"`, the program runs in a terminal of the other computer. The review before that names the computer.
+- A link to `localhost` in the Debug Console forwards its port first, and so does `serverReadyAction`.
+- If the connection is lost for good, the sessions end. A start then says that the window isn't connected.
+- If the debugger names a file without its folder, the call stack shows the name of the file.
+
 ## 0.708.0
 
 **Tasks run on the other computer** in a window for a folder over there: those of its `tasks.json`, your own tasks and those of extensions. The review before a task names the computer, and errors in the output open the files over there.

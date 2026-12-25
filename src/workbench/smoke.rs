@@ -732,6 +732,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = remote_ports_probe::launch(cx);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REMOTE_DEBUG_PROBE").is_some() {
+        let launch = remote_debug_probe::launch(&root, cx);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REMOTE_TASKS_PROBE").is_some() {
         let launch = remote_tasks_probe::launch(&root, cx);
         return open_probe(project, root, file, launch, cx);
@@ -2892,6 +2896,8 @@ mod refactor_preview;
 mod references_view_probe;
 #[path = "smoke/remote_connection.rs"]
 mod remote_connection_probe;
+#[path = "smoke/remote_debug.rs"]
+mod remote_debug_probe;
 #[path = "smoke/remote_extension_shells.rs"]
 mod remote_extension_shells_probe;
 #[path = "smoke/remote_extensions.rs"]
@@ -4074,6 +4080,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REMOTE_PORTS_PROBE").is_some() {
         remote_ports_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REMOTE_DEBUG_PROBE").is_some() {
+        remote_debug_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REMOTE_TASKS_PROBE").is_some() {

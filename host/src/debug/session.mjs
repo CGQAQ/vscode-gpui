@@ -11,7 +11,7 @@ import { Threads } from './threads.mjs';
 import { inlineScopes } from './inline-values.mjs';
 import { hoverMarkdown } from './hover.mjs';
 import { describe, isReadOnly, resolveLazy, visibleValues } from './values.mjs';
-import { sourceInfo, sourcePath } from './source.mjs';
+import { sourceInfo, sourceName, sourcePath } from './source.mjs';
 import { cursorLocation, RunToCursor } from './cursor.mjs';
 import { pickDebugTarget } from './step-target.mjs';
 
@@ -106,8 +106,10 @@ export class Session {
   /** The epoch from which on the console evaluates at the same place. */
   #place = 0;
 
-  constructor({ api, send, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, send, computer, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
     this.api = api;
+    // The one that the program runs on.
+    this.computer = computer;
     this.menus = menus;
     this.terminals = terminals;
     this.generated = generated;
@@ -563,14 +565,14 @@ export class Session {
       seen.add(frame.id);
       const source = sourceInfo(frame.source, this.id);
       if (source) this.#sources.set(frame.id, source);
-      const path = source ? undefined : sourcePath(frame.source?.path);
+      const path = source ? undefined : sourcePath(frame.source?.path, this.computer);
       if (path) this.#localSources.set(path, frame.source);
       const hint = frame.presentationHint, label = hint === 'label';
       const quiet = ['deemphasize', 'subtle'].includes(hint ?? frame.source?.presentationHint);
       this.#frames.push({
         id: frame.id, name: frame.name, skip: label || quiet, quiet, label,
         canRestart: frame.canRestart !== false && !label && hint !== 'subtle',
-        path, place: words(frame.source?.name), origin: words(frame.source?.origin), hasColumn: frame.column > 0,
+        path, place: words(frame.source?.name) ?? (path || source ? undefined : words(sourceName(frame.source?.path, this.computer))), origin: words(frame.source?.origin), hasColumn: frame.column > 0,
         uri: source?.uri.toString(), sourceName: source?.title,
         line: Math.max(1, frame.line || 1), column: Math.max(1, frame.column || 1),
         endLine: frame.endLine || undefined, endColumn: frame.endColumn || undefined,
@@ -942,7 +944,7 @@ export class Session {
         const raw = this.localSource(path);
         // The upstream bridge converts stackTrace paths to URIs but does
         // not convert evaluate arguments back to DAP's native path format.
-        if (raw) Object.assign(args, { source: { ...raw, path }, line: range.startLineNumber, column: range.startColumn });
+        if (raw) Object.assign(args, { source: { ...raw, path: this.computer.fileOf(path) ?? path }, line: range.startLineNumber, column: range.startColumn });
         const result = this.request('evaluate', args);
         const seq = this.#seq;
         cancellation = source.token.onCancellationRequested(() => this.#cancelRequest(seq));

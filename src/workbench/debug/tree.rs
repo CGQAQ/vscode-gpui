@@ -103,6 +103,15 @@ impl Workbench {
                 (at < text.lines_len()).then(|| text.slice_line(at).to_string())
             }
             None => {
+                let there = crate::remote::is(path);
+                if there {
+                    let lines = self.debug.known.borrow_mut().text(path).ok_or("")?;
+                    let missing = match lines.is_empty() {
+                        true => "(cannot load line)",
+                        false => "(line not found)",
+                    };
+                    return lines.get(at).cloned().ok_or(missing);
+                }
                 let mut texts = self.debug.texts.borrow_mut();
                 let lines = texts.entry(path.to_owned()).or_insert_with(|| {
                     let small = std::fs::metadata(path).is_ok_and(|file| file.len() < 1 << 20);

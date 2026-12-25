@@ -1,14 +1,13 @@
 // Open launch.json. Without the file, write one with what a debugger suggests.
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { raceTimeout } from 'vs/base/common/async.js';
 import { findNodeAtLocation, parseTree } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
-import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
+import { fileUri } from '../texts.mjs';
 import { launchPath } from './choices.mjs';
 
 const HINTS = [
@@ -57,7 +56,8 @@ export function difference(before, after) {
   return { start, end: before.length - end, text: after.slice(start, after.length - end) };
 }
 
-export function launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting, menus, execute, written }) {
+/** `files` reads and writes, also on another computer. */
+export function launchFiles({ workspace, computer, files, contributions, providers, activate, api, request, docs, send, setting, menus, execute, written }) {
   async function choose(title, items) {
     const { ok, value } = await request({ type: 'pick', title, items: items.map((label, handle) => ({ label, handle })) });
     return ok ? value : undefined;
@@ -77,10 +77,10 @@ export function launchFiles({ workspace, contributions, providers, activate, api
   /** Show the file. Without it, write one first. */
   async function show(folder, name) {
     const path = launchPath(folder);
-    const exists = existsSync(path);
-    const text = exists ? await readFile(path, 'utf8') : await create(path, folder);
+    const known = await files.read(path), exists = known !== undefined;
+    const text = known ?? await create(path, folder);
     if (text === undefined) return {};
-    const id = await docs.showTextDocument(URI.file(path), { selection: placeOf(text, name), pinned: exists ? undefined : true });
+    const id = await docs.showTextDocument(fileUri(path), { selection: placeOf(text, name), pinned: exists ? undefined : true });
     return { id, exists };
   }
 
@@ -141,9 +141,12 @@ export function launchFiles({ workspace, contributions, providers, activate, api
     }
     const { insertSpaces, tabSize } = indentation();
     const spaces = insertSpaces ? ' '.repeat(tabSize) : '\t';
-    const text = launchText(configurations, { indent: spaces, eol: process.platform === 'win32' ? '\r\n' : '\n' });
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, text, { flag: 'wx' });
+    const text = launchText(configurations, { indent: spaces, eol: computer.platform === 'win32' ? '\r\n' : '\n' });
+    if (computer.far) await files.write(path, text);
+    else {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, text, { flag: 'wx' });
+    }
     written();
     return text;
   }

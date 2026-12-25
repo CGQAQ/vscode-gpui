@@ -38,7 +38,7 @@ impl Debugger {
 
 impl Workbench {
     pub(super) fn edit_mode(&mut self, row: &Row, cx: &mut Context<Self>) {
-        if !self.debug.has_modes(row) || !self.require_trust(cx) {
+        if !self.debug.has_modes(row) || !self.require_trust_there(cx) {
             return;
         }
         match row {

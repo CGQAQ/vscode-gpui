@@ -162,7 +162,8 @@ fn unreadable() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Unreadable answer")
 }
 
-async fn look_there(path: &Path) -> io::Result<Meta> {
+/// The same as `metadata` for a file of another computer.
+pub async fn look(path: &Path) -> io::Result<Meta> {
     let answer = ask(path, "stat", Value::Null, None).await?;
     Meta::there(&answer.value).ok_or_else(unreadable)
 }
@@ -179,7 +180,7 @@ pub async fn load(path: PathBuf, limit: u64) -> Loaded {
 /// The file, if it isn't the one that somebody has seen. Nobody knows that
 /// while there is no connection.
 pub async fn newer(path: PathBuf, seen: Option<crate::document::Stamp>) -> Option<Loaded> {
-    match look_there(&path).await {
+    match look(&path).await {
         Ok(meta) if seen.is_some() && crate::document::Stamp::there(&meta) == seen => None,
         Ok(_) => {
             let file = load(path, crate::document::MOST as u64).await;
@@ -209,7 +210,7 @@ pub fn metadata(path: &Path) -> io::Result<Meta> {
         return Ok(found?.meta);
     }
     may_wait()?;
-    wait(look_there(path))
+    wait(look(path))
 }
 
 /// A file of another computer that was loaded, or comes now.
@@ -330,7 +331,7 @@ pub mod there {
         before: &[u8],
         replace: Replace,
     ) -> Result<Meta> {
-        match look_there(path).await {
+        match look(path).await {
             Ok(meta) => {
                 ensure!(meta.file, "Expected a regular file");
                 let same = seen.is_some() && crate::document::Stamp::there(&meta) == seen;

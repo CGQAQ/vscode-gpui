@@ -121,7 +121,6 @@ fn lacks(id: &str) -> Option<&'static str> {
         id if local_history::handles(id) => "Local history",
         tasks::MANAGE => "Tasks that run when a folder opens",
         tasks::DEFAULT_BUILD | tasks::DEFAULT_TEST => "A dialog for the default task",
-        _ if starts(&["workbench.action.debug.", "debug.", "editor.debug."]) => "A debugger",
         _ if starts(&["git."]) => "Git",
         _ if starts(&[
             "search.",
@@ -131,7 +130,6 @@ fn lacks(id: &str) -> Option<&'static str> {
         {
             "Search"
         }
-        _ if starts(&["testing."]) => "Testing",
         _ => return None,
     })
 }
@@ -419,7 +417,6 @@ mod tests {
             (file_commands::REVEAL, file_commands::REVEAL_TITLE),
             (file_commands::CONSOLE, "A window with another terminal app"),
             (tasks::DEFAULT_BUILD, "A dialog for the default task"),
-            ("debug.start", "A debugger"),
             ("workbench.action.findInFiles", "Search"),
         ] {
             assert_eq!(lacks(id), Some(what), "{id}");
@@ -431,6 +428,8 @@ mod tests {
             "new",
             "terminalNew",
             "runTask",
+            "debug.start",
+            "testing.runAll",
             FORWARD_PORT,
             tasks::CONFIGURE,
             file_commands::SHELL,

@@ -34,6 +34,9 @@ pub struct DebugRequest {
     pub env: BTreeMap<String, Option<String>>,
     /// Outside of the app.
     pub external: bool,
+    /// On the other computer of the window.
+    #[serde(default)]
+    pub far: bool,
 }
 
 impl std::fmt::Debug for DebugRequest {

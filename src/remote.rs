@@ -288,7 +288,8 @@ pub fn from_host<T: DeserializeOwned>(mut value: Value) -> serde_json::Result<T>
                 }
             }
             Value::Array(items) => items.iter_mut().for_each(mark),
-            _ => {}
+            // Files can have more than a path.
+            other => visit(other),
         }
     }
     fn visit(value: &mut Value) {
@@ -482,5 +483,8 @@ mod tests {
         let wanted = json!({"type": "open", "path": file, "text": uri,
             "edits": [{"paths": [file, Path::new("/b")]}]});
         assert_eq!(message, wanted);
+        let covered = json!({"files": [{"path": uri, "id": uri}, uri]});
+        let covered: Value = from_host(covered).unwrap();
+        assert_eq!(covered, json!({"files": [{"path": file, "id": uri}, file]}));
     }
 }

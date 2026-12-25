@@ -3,15 +3,16 @@
 // input, output or environment through the extension terminal APIs.
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
-import { isAbsolute, sep } from 'node:path';
 
 const valid = value => typeof value === 'string' && value.length <= 32768
   && value.isWellFormed() && !value.includes('\0');
 
-function proposal(session, params, workspace) {
+function proposal(session, params, workspace, computer) {
   if (!params || !['integrated', 'external', undefined].includes(params.kind)) {
     return { message: 'This kind of debug terminal is not supported.' };
   }
+  // Nobody would see its window.
+  if (params.kind === 'external' && computer.far) return { message: 'A program on another computer can only run in the integrated terminal.' };
   if (params.argsCanBeInterpretedByShell !== undefined && params.argsCanBeInterpretedByShell !== false) {
     return { message: 'The debug terminal requires literal arguments.' };
   }
@@ -29,16 +30,17 @@ function proposal(session, params, workspace) {
   const folder = URI.revive(session.dto.folderUri) ??
     (workspace.folders.length === 1 ? workspace.folders[0].uri : undefined);
   let dir = cwd;
-  if (!isAbsolute(dir)) {
-    if (folder?.scheme !== 'file' || folder.authority) return;
+  if (!computer.paths.isAbsolute(dir)) {
+    if (!folder || !computer.has(folder) || (!computer.far && folder.authority)) return;
     // Preserve symlink/.. semantics for the native filesystem check.
-    dir = dir ? folder.fsPath + sep + dir : folder.fsPath;
+    const root = computer.path(folder);
+    dir = dir ? root + computer.paths.sep + dir : root;
   }
-  return { config: { args, cwd: dir, title, env: Object.fromEntries(variables),
+  return { config: { args, cwd: dir, far: computer.far || undefined, title, env: Object.fromEntries(variables),
     adapter: session.dto.type, session: session.label, external: params.kind === 'external' } };
 }
 
-export function debugTerminals({ send, request, workspace }) {
+export function debugTerminals({ send, request, workspace, computer }) {
   const owners = new Map();
   const close = reviewId => send({ type: 'closeDebugTerminal', reviewId });
   function dispose(session) {
@@ -50,7 +52,7 @@ export function debugTerminals({ send, request, workspace }) {
   }
   async function run(session, params) {
     if (session.stopping) return { message: 'Debug session ended.' };
-    const result = proposal(session, params, workspace);
+    const result = proposal(session, params, workspace, computer);
     if (!result?.config) return result ?? { message: 'Invalid debug terminal arguments.' };
     const owner = owners.get(session) ?? { running: new Set() };
     if (owner.pending || owner.running.size >= 32) return { message: 'Another terminal is pending or the session limit was reached.' };
@@ -70,6 +72,7 @@ export function debugTerminals({ send, request, workspace }) {
       const start = await request({ type: 'startDebugTerminal', reviewId }, source.token);
       // A window of another program has no process ID, and nobody here closes it.
       if (result.config.external && active() && start.ok) return { body: {} };
+      if (active() && !start.ok && typeof start.value === 'string') return { message: start.value };
       if (!active() || !start.ok || !Number.isSafeInteger(start.value) || start.value <= 0 || start.value > 0x7fffffff) {
         return { message: 'Could not launch the reviewed debug terminal.' };
       }

@@ -1,11 +1,11 @@
 // Live coverage in the editor is scoped to one completed run. Keep the
 // extension's coverage IDs private and resolve just the selected file/task.
 import { randomUUID } from 'node:crypto';
-import { isAbsolute } from 'node:path';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
 import { DetailType } from 'vs/workbench/contrib/testing/common/testTypes.js';
+import { isAnyFile, keyOf } from './texts.mjs';
 
 function hits(count) {
   if (typeof count === 'boolean') return Number(count);
@@ -137,10 +137,11 @@ export function editorCoverage({ api, send, controllers, history }) {
   function report(id, task, coverage, name) {
     if (run?.id !== id || run.published) return;
     const uri = URI.revive(coverage.uri);
-    if (uri?.scheme !== 'file' || uri.authority || uri.query || uri.fragment) return;
-    const path = uri.fsPath;
+    const isThere = uri?.scheme === 'vscode-remote';
+    if (!(isThere || (uri?.scheme === 'file' && !uri.authority)) || uri.query || uri.fragment) return;
+    const path = keyOf(uri);
     const statements = sums(coverage.statement);
-    if (!isAbsolute(path) || /[\x00-\x1f]/.test(path) || path.length > 4096 || !statements) return;
+    if (!isAnyFile(path) || /[\x00-\x1f]/.test(uri.path) || path.length > 4096 || !statements) return;
     const key = JSON.stringify([task, path]);
     const previous = run.reports.get(key);
     if (!previous && (run.reports.size >= 4096 || run.bytes + path.length > 512_000)) return;

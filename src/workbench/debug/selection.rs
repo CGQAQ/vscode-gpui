@@ -55,7 +55,7 @@ impl Workbench {
     }
 
     pub(super) fn watch_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.require_trust(cx) {
+        if self.require_trust_there(cx) {
             self.bring_inner(Inner::Watch, window, cx);
             self.add_watch(text, cx);
         }

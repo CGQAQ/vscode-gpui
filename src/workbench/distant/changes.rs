@@ -97,6 +97,7 @@ impl Workbench {
         if self.authority().is_none() {
             return;
         }
+        self.look_for_debugger(cx);
         self.distant.watching = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(LOOK).await;
@@ -152,6 +153,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.look_at_pictures(&which, cx);
+        self.debug.known.get_mut().forget(&which);
         let paths = self.tabs.iter().filter_map(Tab::path);
         let paths = paths.filter(|path| remote::is(path) && which(path));
         let paths: std::collections::BTreeSet<_> = paths.map(Path::to_owned).collect();

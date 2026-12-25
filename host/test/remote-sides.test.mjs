@@ -121,10 +121,12 @@ test('extensions of both sides work together', async t => {
   h.send({ type: 'webviewFile', id, request: 1, url: source });
   assert.equal(Buffer.from((await h.next('webviewFile')).data, 'base64').toString(), code);
 
-  // Nothing of these may start on the wrong side.
+  // Both can ask for a debugger, and nothing starts without the user.
   for (const side of ['near', 'far']) {
     h.command(`test.${side}.debug`);
-    assert.match((await h.told()).text, /can't start debugging in a folder of another computer yet/);
+    const pick = await h.next('pick');
+    assert.deepEqual([pick.title, pick.items.map(({ label }) => label)], ['Run and Debug', ['x']]);
+    h.result(pick, null, false);
     assert.equal(await h.message(), false);
   }
   assert.deepEqual(await ask('test.far.models'), [[], 0]);

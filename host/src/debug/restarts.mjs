@@ -7,7 +7,7 @@ const PAUSE = 300;
 
 /** The configuration as the file has it now, if it is another one than before. */
 async function current({ launch, event: { file } }, { pick, noDebug }, token) {
-  if (!launch.isChanged()) return launch;
+  if (!await raceCancellation(launch.isChanged(), token)) return launch;
   const plan = await raceCancellation(pick({ ...launch.source, file, noDebug }, token), token);
   return plan?.launches[0];
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import nodePath, { join, resolve, win32 } from 'node:path';
 import { placeOf } from '../src/debug/script-place.mjs';
 import { fileUri, launch, project } from './helpers.mjs';
 
@@ -307,10 +307,11 @@ test('values that the debugger invalidates are read again at the same place', as
 const paths = parts => parts.map(part => part.replaceAll('/', process.platform === 'win32' ? '\\' : '/'));
 const base = process.platform === 'win32' ? 'c:' : '';
 const folder = (name, path) => ({ name, uri: { fsPath: paths([base + path])[0] } });
+const here = { platform: process.platform, paths: nodePath, path: uri => uri.fsPath };
 
 test('a script has the folders that a person knows', () => {
   const app = folder('App', '/work/app'), lib = folder('Lib', '/work/app/lib');
-  const at = (path, folders = [app], home = folder('', '/home/me').uri.fsPath) => placeOf(path.startsWith('/') ? paths([base + path])[0] : path, folders, home);
+  const at = (path, folders = [app], home = folder('', '/home/me').uri.fsPath) => placeOf(path.startsWith('/') ? paths([base + path])[0] : path, folders, here, home);
   assert.deepEqual(at('/work/app/src/a.js'), { parts: ['src', 'a.js'], rank: 999 });
   assert.deepEqual(at('/work/app/src/a.js', [app, lib]), { parts: ['App', 'src', 'a.js'], rank: 0 });
   assert.deepEqual(at('/work/app/lib/a.js', [app, lib]), { parts: ['Lib', 'a.js'], rank: 1 });
@@ -321,4 +322,9 @@ test('a script has the folders that a person knows', () => {
   assert.deepEqual(at('eval.js'), { parts: ['eval.js'], rank: 999 });
   if (process.platform === 'win32') assert.equal(at('/other/a.js').parts[0], 'C:');
   else assert.deepEqual(at('/home/me/a.js').parts, ['~', 'a.js']);
+  // Another computer has paths of its own, and nobody knows the home there.
+  const far = { far: true, platform: 'win32', paths: win32, path: uri => uri.there };
+  const there = path => placeOf(path, [{ name: 'App', uri: { there: 'd:\\work' } }], far);
+  assert.deepEqual(there('d:\\work\\src\\a.js'), { parts: ['src', 'a.js'], rank: 999 });
+  assert.deepEqual(there('c:\\lib\\a.js').parts, ['C:', 'lib', 'a.js']);
 });

@@ -71,6 +71,22 @@ A shell task runs in the usual shell of the other computer, or in the one that `
 
 **Tasks: Configure Task** opens `.vscode/tasks.json` there, or creates it with an example. These two don't work there yet: tasks that run when a folder opens, and the dialogs that choose a default task. Set `"group": { "kind": "build", "isDefault": true }` in the file instead.
 
+## Debugging
+
+[Run and Debug](debugging.md) starts your program on the other computer, with a debugger that is installed there. The configurations come from `.vscode/launch.json` and the settings over there, and values such as `${workspaceFolder}` and `${env:PATH}` are those of that computer. Tasks before and after a program run there, too.
+
+Breakpoints, the call stack, loaded scripts and links in the Debug Console open the files over there. A link such as `http://localhost:3000` forwards its port first.
+
+With `"console": "integratedTerminal"`, the program runs in a terminal of the other computer. The review before that names the computer. `"externalTerminal"` doesn't work there, because no window can open over there. The debugger gets an error then.
+
+A debugger of your own computer only runs if its author allows that for its extension.
+
+If the connection is lost for good, or if the extensions over there end, your programs stop being debugged. A start then says that the window isn't connected.
+
+## Testing
+
+[Tests](testing.md) run on the other computer, with the extensions there. Messages, call stacks and coverage belong to the files over there. **Debug Tests** works as well.
+
 ## Ports
 
 A program of the other computer that listens on a port, such as a development server, can be reached at an address of your own computer. The **Ports** view in the panel lists these addresses, and the status bar counts them. **Forward a Port** adds one: a number such as `3000`, or an address that the other computer can reach, such as `10.10.10.10:2000`. If the number is free here, the address has the same one.
@@ -114,7 +130,7 @@ Open files and unsaved text come back at the next start, as soon as the computer
 
 These parts say in the window that they don't work there yet:
 
-- Debugging, testing and Git
+- Git
 - Suggestions in terminals, from extensions and from the history of a shell, and terminals that go on without their window
 - Search, and files by name in Quick Open
 - Sound, videos, PDF files and other files that are no text

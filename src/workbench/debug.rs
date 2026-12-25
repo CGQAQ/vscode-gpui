@@ -26,6 +26,7 @@ mod selection;
 mod session;
 mod spoken;
 pub(crate) mod stack;
+pub(super) mod there;
 pub(crate) mod tree;
 mod value_commands;
 pub(crate) mod values;
@@ -128,6 +129,7 @@ pub(super) struct Debugger {
     pub is_tree: bool,
     closed_files: HashSet<PathBuf>,
     texts: tree::Texts,
+    pub known: std::cell::RefCell<there::Known>,
     pub values: values::Tree,
     pub watch: values::Tree,
     /// The list of values that a command without a target means.
@@ -778,7 +780,7 @@ impl Workbench {
                     && !stays
                     && frame.uri.is_none()
                     && let Some(path) = &frame.path
-                    && path.is_absolute()
+                    && (path.is_absolute() || crate::remote::is(path))
                 {
                     let pos = Pos {
                         line: frame.line.saturating_sub(1),
@@ -893,7 +895,7 @@ impl Workbench {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.require_trust(cx)
+        if self.require_trust_there(cx)
             && self.debug.supports_restart
             && self.debug.context.as_ref() == Some(&target.context)
             && self
@@ -971,7 +973,8 @@ impl Workbench {
                     );
                 }
             }
-            _ if !self.require_trust(cx) => {}
+            "start" | "run" | "restart" | "selectAndStart" if !self.can_start_there(cx) => {}
+            _ if !self.require_trust_there(cx) => {}
             _ if self.host.is_none() => {
                 self.show_side(Sidebar::Debug, window, cx);
                 self.message(

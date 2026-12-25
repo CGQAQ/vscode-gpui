@@ -10,7 +10,7 @@ impl Workbench {
         match inner.home() {
             Builtin::Explorer => {}
             Builtin::Git if !self.trust.trusted => return self.restricted_panel("Git", cx),
-            _ if !self.trust.trusted => return self.restricted_panel("Debugging", cx),
+            _ if !self.is_trusted() => return self.restricted_panel("Debugging", cx),
             _ => {}
         }
         let note = |text: &'static str| {

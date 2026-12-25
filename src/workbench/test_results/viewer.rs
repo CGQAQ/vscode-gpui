@@ -230,11 +230,50 @@ impl Workbench {
         if let Some(doc) = self.index(&path).and_then(|ix| self.tabs[ix].doc()) {
             return Some(doc.editor.read(cx).text().to_string());
         }
+        if crate::remote::is(&path) {
+            return Some(self.debug.known.borrow_mut().text(&path)?.join("\n"));
+        }
         let size = std::fs::metadata(&path).ok()?.len();
         if size > 4 << 20 {
             return None;
         }
         std::fs::read_to_string(&path).ok()
+    }
+
+    /// The places of a message, each with the lines around it.
+    fn result_frames(&self, failure: &Failure, spot: Spot, cx: &App) -> Vec<Snippet> {
+        // The peek is at the place of the message already.
+        let own = failure.location.as_ref().filter(|_| spot == Spot::Peek);
+        let known = |frame: &&host::testing::Frame| {
+            (own.zip(frame.at.as_ref()))
+                .is_some_and(|(own, at)| own.uri == at.uri && own.start.line == at.start.line)
+        };
+        let skip = usize::from(failure.stack.first().is_some_and(|frame| known(&frame)));
+        (failure.stack.iter().skip(skip))
+            .map(|frame| {
+                let text = frame.at.as_ref().and_then(|at| self.source_text(at, cx));
+                snippet(frame, text.as_deref())
+            })
+            .collect()
+    }
+
+    /// The lines of files on another computer come later.
+    pub(in crate::workbench) fn fill_result_frames(&mut self, cx: &App) {
+        for spot in [Spot::Panel, Spot::Peek] {
+            let subject = self.results.view(spot).and_then(|(viewer, ..)| {
+                let some = viewer.frames.iter().any(|frame| frame.lines.is_empty());
+                viewer.subject.clone().filter(|_| some)
+            });
+            let failure = subject.and_then(|subject| self.results.runs.failure(&subject));
+            let Some(new) = failure.map(|failure| self.result_frames(failure, spot, cx)) else {
+                continue;
+            };
+            if let Some((viewer, ..)) = self.results.view_mut(spot) {
+                for (frame, new) in viewer.frames.iter_mut().zip(new) {
+                    frame.lines = new.lines;
+                }
+            }
+        }
     }
 
     pub(super) fn build_viewer(
@@ -246,19 +285,7 @@ impl Workbench {
     ) -> Viewer {
         let mut frames = Vec::new();
         let body = if let Some(failure) = self.results.runs.failure(&subject) {
-            // The peek is at the place of the message already.
-            let own = failure.location.as_ref().filter(|_| spot == Spot::Peek);
-            let known = |frame: &&host::testing::Frame| {
-                (own.zip(frame.at.as_ref()))
-                    .is_some_and(|(own, at)| own.uri == at.uri && own.start.line == at.start.line)
-            };
-            let skip = usize::from(failure.stack.first().is_some_and(|frame| known(&frame)));
-            frames = (failure.stack.iter().skip(skip))
-                .map(|frame| {
-                    let text = frame.at.as_ref().and_then(|at| self.source_text(at, cx));
-                    snippet(frame, text.as_deref())
-                })
-                .collect();
+            frames = self.result_frames(failure, spot, cx);
             match (&failure.expected, &failure.actual) {
                 (Some(expected), Some(actual)) => {
                     let editor = compare(&subject, expected.clone(), actual.clone());

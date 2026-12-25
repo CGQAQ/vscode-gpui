@@ -166,7 +166,7 @@ impl Workbench {
         }
         let open = match (inner, inner.section(), inner.list()) {
             (_, Some(section), _) => self.sections.open(section),
-            (_, _, Some(list)) => self.trust.trusted && !self.debug.collapsed[list],
+            (_, _, Some(list)) => self.is_trusted() && !self.debug.collapsed[list],
             (Graph, ..) => self.shows_graph() && !self.graph.memory.closed,
             _ => self.trust.trusted && !self.listed_repositories().is_empty(),
         };
@@ -304,7 +304,12 @@ impl Workbench {
 
     /// Give the rows of a view the keyboard.
     pub(super) fn focus_inner(&mut self, inner: Inner, w: &mut Window, cx: &mut Context<Self>) {
-        if inner.home() != Builtin::Explorer && !self.trust.trusted {
+        let waits = match inner.home() {
+            Builtin::Explorer => false,
+            Builtin::Git => !self.trust.trusted,
+            _ => !self.is_trusted(),
+        };
+        if waits {
             return;
         }
         if inner == Run {

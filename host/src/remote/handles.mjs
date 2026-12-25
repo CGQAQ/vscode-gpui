@@ -16,6 +16,11 @@ const calls = {
   TunnelService: { $registerPortsAttributesProvider: [1], $setRemoteTunnelService: [], $setCandidatePortSource: [] },
   // The workbench counts who asks a provider for the look of a link.
   DataChannels: { $acceptLinkPresentationProviderData: [] },
+  // The first one belongs to a running debugger, and the workbench counts those.
+  DebugService: {
+    $registerDebugConfigurationProvider: [5], $registerDebugAdapterDescriptorFactory: [1],
+    $acceptDAMessage: [], $acceptDAError: [], $acceptDAExit: [],
+  },
 };
 const plain = ['Comments', 'Decorations', 'DocumentContentProviders', 'EditorInsets', 'FileSystem', 'LabelService',
   'Languages', 'Progress', 'QuickDiff', 'QuickOpen', 'Search', 'Share', 'Task', 'Urls'];
@@ -28,6 +33,7 @@ const answers = {
   // An item is known by its place in the list.
   QuickOpen: { $onItemSelected: [] },
   Workspace: { $handleTextSearchResult: [1], $onWillCreateEditSessionIdentity: [] },
+  DebugService: { $startDASession: [], $sendDAMessage: [], $stopDASession: [], $getVisualizerTreeItemChildren: [1] },
 };
 
 /** Where a service of the protocol has handles in a call. */
@@ -43,7 +49,11 @@ const names = {
   MainThreadTextEditors: { $registerTextEditorDecorationType: 1, $removeTextEditorDecorationType: 0, $trySetDecorations: 1, $trySetDecorationsFast: 1 },
 };
 // Calls with a list of them.
-const several = { ExtHostTunnelService: { $providePortAttributes: 0 } };
+const several = { ExtHostTunnelService: { $providePortAttributes: 0 }, ExtHostDebugService: { $disposeDebugVisualizers: 0 } };
+// Calls whose answer has things that the workbench asks for by their number.
+const told = {
+  ExtHostDebugService: ['$provideDebugVisualizers', '$getVisualizerTreeItem', '$getVisualizerTreeItemChildren', '$editVisualizerTreeItem'],
+};
 const numbered = /^((?:_generated_diagnostic_collection_name_#|TextEditorDecorationType)?)(\d+)$/;
 
 /** Changes the handles of what the workbench gives to commands. */
@@ -78,5 +88,11 @@ export function createHandles(first) {
     from: (service, method, args) => change(service, method, args, first),
     /** The arguments of a call to there. */
     to: (service, method, args) => change(service, method, args, -first),
+    /** The answer to such a call, which is still on its way. */
+    answer(service, method, reply) {
+      if (!told[service]?.includes(method)) return reply;
+      const move = item => Number.isInteger(item?.id) ? { ...item, id: item.id + first } : item;
+      return reply.then(value => Array.isArray(value) ? value.map(move) : move(value));
+    },
   };
 }

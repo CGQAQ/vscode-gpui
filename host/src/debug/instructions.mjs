@@ -1,8 +1,7 @@
 // The instructions of a program and the bytes of its memory, for the views
 // that show them. Memory references belong to the debugger, so the window
 // gives them back as it got them.
-import { isAbsolute } from 'node:path';
-import { sourceInfo, sourcePath } from './source.mjs';
+import { sourceFile, sourceInfo } from './source.mjs';
 
 const count = value => Number.isSafeInteger(value) ? value : 0;
 const text = value => typeof value === 'string' && value ? value : undefined;
@@ -12,9 +11,9 @@ export function instructionRows(instructions, first, session) {
   let source;
   return (Array.isArray(instructions) ? instructions : []).filter(Boolean).map((item, i) => {
     if (item.location) {
-      const generated = sourceInfo(item.location, session);
-      const path = sourcePath(item.location.path);
-      source = generated ? { uri: generated.uri.toString() } : path && isAbsolute(path) ? { path } : undefined;
+      const generated = sourceInfo(item.location, session.id);
+      const path = sourceFile(item.location.path, session.computer);
+      source = generated ? { uri: generated.uri.toString() } : path ? { path } : undefined;
     }
     const line = count(item.line) > 0 ? item.line : undefined;
     return {
@@ -34,8 +33,8 @@ export async function disassemble(session, { id, reference, first, count: size }
   try {
     // Fewer instructions than asked for can come before the first one.
     const [reply, base] = await Promise.all([ask(first, size), first < 0 && ask(0, 1).catch(() => {})]);
-    update.items = instructionRows(reply?.instructions, first, session.id);
-    update.base = base ? instructionRows(base.instructions, 0)[0]?.address : update.items.find(item => !item.step)?.address;
+    update.items = instructionRows(reply?.instructions, first, session);
+    update.base = base ? instructionRows(base.instructions, 0, session)[0]?.address : update.items.find(item => !item.step)?.address;
   } catch (error) {
     update.message = error.message;
   }

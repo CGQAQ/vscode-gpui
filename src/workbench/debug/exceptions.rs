@@ -18,7 +18,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) {
+        if !self.require_trust_there(cx) {
             return;
         }
         let Some(point) = self.debug.exceptions.get(index) else {

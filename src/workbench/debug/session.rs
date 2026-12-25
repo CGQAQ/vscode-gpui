@@ -76,7 +76,7 @@ impl Workbench {
         let mut sessions = self.debug.sessions.iter();
         let is_here = self.debug.session_id.as_ref() == Some(session)
             || sessions.any(|other| other.id == *session);
-        if !is_here || !self.require_trust(cx) {
+        if !is_here || !self.require_trust_there(cx) {
             return;
         }
         let revision = self.debug.thread_revision;

@@ -62,7 +62,7 @@ impl Workbench {
 
     /// Start what the title of Run and Debug shows, also next to other programs.
     pub(in crate::workbench) fn start_launch(&mut self, cx: &mut Context<Self>) {
-        if self.require_trust(cx) {
+        if self.can_start_there(cx) {
             self.send(
                 json!({"type":"debug","action":"start","file":self.active_path(),"wanted":self.debug.launch}),
             );
@@ -79,7 +79,7 @@ impl Workbench {
         if self.host.is_none() {
             return self.debug_action("selectAndStart", window, cx);
         }
-        if self.require_trust(cx) {
+        if self.can_start_there(cx) {
             self.send(
                 json!({"type":"debug","action":"start","file":self.active_path(),"browses":true,"query":query}),
             );

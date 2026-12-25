@@ -84,10 +84,12 @@ test('every service is open or closed on purpose, and a new one is closed', asyn
     for (const kind of ['service', 'there']) {
       assert.equal(far[kind]('MainThreadTerminalService', service) === service, granted);
       assert.equal(far[kind]('MainThreadTask', service) === service, granted);
-      assert.notEqual(far[kind]('MainThreadDebugService', service), service);
+      assert.equal(far[kind]('MainThreadDebugService', service) === service, granted);
+      assert.equal(far[kind]('MainThreadTesting', service) === service, granted);
+      assert.notEqual(far[kind]('MainThreadNotebook', service), service);
     }
-    assert.deepEqual([far.drops('terminal'), far.drops('task'), far.drops('debug')], [!granted, !granted, true]);
-    assert.deepEqual([far.closes('terminals'), far.closes('tasks'), far.closes('debug')], [!granted, !granted, true]);
+    assert.deepEqual([far.drops('terminal'), far.drops('task'), far.drops('debug'), far.drops('testing'), far.drops('notebook')], [!granted, !granted, !granted, !granted, true]);
+    assert.deepEqual([far.closes('terminals'), far.closes('tasks'), far.closes('debug'), far.closes('tests'), far.closes('notebooks')], [!granted, !granted, !granted, !granted, true]);
   }
   const open = createGate(readMode(undefined), {});
   assert.equal(open.service('MainThreadTask', service), service);

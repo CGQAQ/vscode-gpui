@@ -99,7 +99,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) {
+        if !self.require_trust_there(cx) {
             return;
         }
         let file = if in_editor {
@@ -129,7 +129,7 @@ impl Workbench {
     }
 
     pub(super) fn set_coverage_test(&mut self, test: Option<usize>, cx: &mut Context<Self>) {
-        if self.coverage.filter == test || (test.is_some() && !self.require_trust(cx)) {
+        if self.coverage.filter == test || (test.is_some() && !self.require_trust_there(cx)) {
             return;
         }
         self.coverage.filter = test;

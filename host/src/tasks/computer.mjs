@@ -35,7 +35,7 @@ export function thereAt(authority) {
     },
     /** The path of a file that the window names. Those of this computer have none. */
     fileOf(key) {
-      const uri = key === undefined ? undefined : fileUri(key);
+      const uri = key ? fileUri(key) : undefined;
       return uri && there.has(uri) ? there.path(uri) : undefined;
     },
   };

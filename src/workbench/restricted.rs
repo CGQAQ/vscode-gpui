@@ -43,6 +43,13 @@ impl Workbench {
                 | Event::TerminalEnvironment { .. }
                 | Event::Task { .. }
                 | Event::TaskConfirm { .. }
+                | Event::Debug { .. }
+                | Event::DebugTerminalReview { .. }
+                | Event::StartDebugTerminal { .. }
+                | Event::Testing { .. }
+                | Event::TestResults { .. }
+                | Event::TestCoverage { .. }
+                | Event::TestCoverageDetails(_)
         );
         let there = there && self.authority().is_some() && self.is_trusted();
         if self.trust.trusted || there {

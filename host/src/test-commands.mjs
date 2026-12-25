@@ -91,7 +91,7 @@ const answered = ({ initial, ...profile }) => ({ ...profile, wasInitiallyDefault
 
 // Tests that an extension just made wait a moment for others. `$syncTests`
 // brings them, so that every command knows all of them.
-export function testCommands({ api, nodes, profiles, execute, request, send, choose, profilesOf, selected, hides, runTargets, unfold, discover, publish, report }) {
+export function testCommands({ api, files, nodes, profiles, execute, request, send, choose, profilesOf, selected, hides, runTargets, unfold, discover, publish, report }) {
   /** Open groups until the test is there. */
   async function find(id) {
     const path = [...TestId.fromString(id).idsFromRoot()].map(String);
@@ -122,7 +122,8 @@ export function testCommands({ api, nodes, profiles, execute, request, send, cho
     const uri = URI.revive(place);
     await show(id, { open: false, focus: false });
     await execute('editor.closeTestPeek');
-    const folder = uri.scheme === 'file' && (await stat(uri.fsPath).catch(() => undefined))?.isDirectory();
+    const folder = uri.scheme === 'file' ? (await stat(uri.fsPath).catch(() => undefined))?.isDirectory()
+      : uri.scheme === 'vscode-remote' && (await files().stat(uri).catch(() => undefined))?.isDirectory;
     if (folder) return void await execute('revealInExplorer', [uri]);
     const selection = range && { startLineNumber: range.startLineNumber, startColumn: range.startColumn,
       endLineNumber: range.startLineNumber, endColumn: range.startColumn };

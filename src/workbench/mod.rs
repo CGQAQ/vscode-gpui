@@ -7830,20 +7830,23 @@ impl Workbench {
     }
 
     fn tell_tests(&mut self, op: &str, id: Option<&str>, args: Value, cx: &mut Context<Self>) {
-        if self.host.is_some() && self.require_trust(cx) {
-            if matches!(
-                op,
-                "run"
-                    | "debug"
-                    | "coverage"
-                    | "cancel"
-                    | "clear"
-                    | "rerun"
-                    | "failed"
-                    | "debugAgain"
-                    | "debugFailed"
-                    | "coverageAgain"
-            ) {
+        let runs = matches!(
+            op,
+            "run"
+                | "debug"
+                | "coverage"
+                | "rerun"
+                | "failed"
+                | "debugAgain"
+                | "debugFailed"
+                | "coverageAgain"
+        );
+        let allowed = match runs || matches!(op, "runUsing" | "watch") {
+            true => Self::can_start_there,
+            false => Self::require_trust_there,
+        };
+        if self.host.is_some() && allowed(self, cx) {
+            if runs || matches!(op, "cancel" | "clear") {
                 self.coverage.clear(cx);
             }
             self.send(json!({"type":"testing","op":op,"id":id,"args":args}));
@@ -7912,8 +7915,7 @@ impl Workbench {
         if tab == Bottom::Output {
             return self.choose_output(self.channels.selected.clone(), false, window, cx);
         }
-        if tab == Bottom::Terminal && self.active_terminal().is_none() && !self.tab_waits_there(tab)
-        {
+        if tab == Bottom::Terminal && self.active_terminal().is_none() {
             return self.new_panel_shell(window, cx);
         }
         self.focus_tab(tab, window, cx);

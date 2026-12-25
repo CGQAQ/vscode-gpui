@@ -30,7 +30,7 @@ impl Workbench {
         };
         let about = match trusted {
             true if self.authority().is_some() => {
-                "Most features can't be used in a folder of another computer yet."
+                "Some features can't be used in a folder of another computer yet."
             }
             true => "All features are enabled because trust has been granted to the workspace.",
             false => "Code GPUI is in a restricted mode intended for safe code browsing.",

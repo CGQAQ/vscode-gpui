@@ -11,6 +11,7 @@ mod chosen;
 mod closing;
 pub(super) mod commands;
 mod debug;
+mod debug_there;
 pub(super) mod editor;
 mod environment;
 mod history;
@@ -83,6 +84,7 @@ pub(super) struct Terminals {
     /// What extensions add to the shells of each folder.
     environment: Vec<host::terminals::Contribution>,
     reviews: BTreeMap<u64, debug::Reservation>,
+    debugged: debug_there::Debugged,
     layout: Layout,
     list: list::List,
     naming: Option<naming::Naming>,
@@ -114,6 +116,7 @@ impl Terminals {
             panes: Default::default(),
             environment: vec![],
             reviews: Default::default(),
+            debugged: Default::default(),
             layout: Default::default(),
             list: list::List::new(cx),
             naming: None,
@@ -649,6 +652,7 @@ impl Workbench {
 
     pub(super) fn drop_extension_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.terminals.reviews.clear();
+        self.terminals.debugged = Default::default();
         self.terminals.later = Default::default();
         let ids: Vec<_> = self
             .terminals

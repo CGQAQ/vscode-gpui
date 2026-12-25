@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { basename } from 'node:path';
 import { launchReviews } from './launches.mjs';
 import { launchFiles } from './launch-file.mjs';
 import { loadedScripts } from './scripts.mjs';
@@ -7,7 +6,9 @@ import { restarts } from './restarts.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { ExecutableDebugAdapter } from 'vs/workbench/contrib/debug/node/debugAdapter.js';
 import { filePath } from '../documents.mjs';
-import { launchChoices, launchPath, targetOf, visible } from './choices.mjs';
+import { here, taskFiles } from '../tasks/computer.mjs';
+import { fileUri, keyOf } from '../texts.mjs';
+import { launchChoices, launchPath, ownLaunch, targetOf, visible } from './choices.mjs';
 import { childConfiguration, launchPicker } from './configuration.mjs';
 import { chooseDataPoint, dataRows, findDataPoint, memoryDataPoint, validDataPoint } from './data.mjs';
 import { exceptionFilters } from './exceptions.mjs';
@@ -19,21 +20,26 @@ import { plain, sourcePoint, windowPoints } from './points.mjs';
 import { debugTerminals } from './terminals.mjs';
 import { Session } from './session.mjs';
 import { GeneratedSource, generatedSources } from './generated.mjs';
-import { debugSources } from './source.mjs';
+import { debugSources, fileSource } from './source.mjs';
 import { debugVisualizers } from './visualizers.mjs';
 
-export function createDebug({ ext, init, configuration, docs, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft, execute, testRuns }) {
+/** Whether an extension of another computer brings a program that debugs. That computer chooses the one for its system. */
+const bringsProgram = (extensions, type) => extensions.some(({ contributes }) => contributes?.debuggers?.some(item =>
+  item?.type === type && [item, item.windows, item.osx, item.linux].some(place => place?.program || place?.runtime)));
+
+/** `computer` is the one with the folder of the window. Its programs and files count for everything here. */
+export function createDebug({ ext, extensions, configuration, docs, computer = here, activeFile = docs.activeFile, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft, execute, testRuns }) {
   const api = ext.ExtHostDebugService;
-  const terminals = debugTerminals({ send, request, workspace });
+  const terminals = debugTerminals({ send, request, workspace, computer });
+  const texts = taskFiles(() => docs.files);
   const providers = new Map();
   const breakpoints = new Map();
   const sessions = new Map();
   const rowMenus = debugMenus(places, sessions);
   const exceptions = exceptionFilters(sessions, update => publish(update));
   const generated = generatedSources({ sessions, docs, breakpoints, change, dispatch, sync, notifyPoints });
-  const sources = debugSources({ docs, send, request, init, sessions, setting });
+  const sources = debugSources({ docs, send, request, extensions, folders: () => workspace.folders, sessions, setting });
   const adapters = new Map();
-  const extensions = init.extensions.allExtensions;
   const visualizers = debugVisualizers({ api, extensions, menus, request, activate, dispatch, send, report });
   const contributions = extensions.flatMap(item => item.contributes?.debuggers || []);
   // The extension host names them a little later, and a program can start before.
@@ -44,7 +50,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   // inline adapters. Asking for a descriptor here would invoke it twice.
   function adapterFor(type) {
     for (const [handle, registered] of factories) if (registered === type) return handle;
-    if (!ExecutableDebugAdapter.platformAdapterExecutable(extensions, type)) {
+    if (!(computer.far ? bringsProgram(extensions, type) : ExecutableDebugAdapter.platformAdapterExecutable(extensions, type))) {
       throw new Error('No debug adapter is registered for ' + type);
     }
   }
@@ -52,14 +58,18 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     rowMenus.flush();
     send({ type: 'debug', update });
   };
-  const launchFile = launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting, menus, execute,
-    written: () => showLaunch() });
-  const choices = launchChoices({ workspace, configuration, contributions, extensions, providers, activate, api, request,
+  const launchFile = launchFiles({ workspace, computer, files: texts, contributions, providers, activate, api, request, docs, send, setting, menus, execute,
+    written: () => dispatch(showLaunch()) });
+  const choices = launchChoices({ workspace, computer, read: texts.read, configuration, contributions, extensions, providers, activate, api, request,
     addConfiguration: folder => folder ? launchFile.add(folder.uri) : launchFile.addToWorkspace() });
-  const ownLaunches = () => JSON.stringify(configuration.userLocal.getValue('launch'));
-  let launches = ownLaunches();
-  const showLaunch = target => publish({ kind: 'launch', launch: choices.current(target) });
-  const pick = launchPicker({ workspace, configuration, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions,
+  const ownLaunches = () => JSON.stringify(ownLaunch(configuration));
+  let launches = ownLaunches(), shown = 0;
+  async function showLaunch(target) {
+    const number = ++shown, launch = await choices.current(target);
+    // The files are read again for each change. Only the last answer counts.
+    if (number === shown) publish({ kind: 'launch', launch });
+  }
+  const pick = launchPicker({ workspace, computer, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions,
     choices, chosen: showLaunch });
   const modes = breakpointModes(publish);
   const scripts = loadedScripts(sessions, publish);
@@ -146,7 +156,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       if (typeof path === 'string' || (path && typeof path === 'object')) {
         // An adapter-owned source uses its original DAP Source as the key.
         // It cannot collide with a local path, even when labels match.
-        const source = typeof path === 'string' ? { name: basename(path), path: URI.file(path) } : path.info.source;
+        const source = typeof path === 'string' ? fileSource(path) : path.info.source;
         const rows = enabled.map(({ line, character, condition, hitCondition, logMessage, mode }) => ({
           line: line + 1, column: character > 0 ? character + 1 : undefined,
           condition, hitCondition, logMessage, mode,
@@ -255,7 +265,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
           bp.generated = generated.resolve(uri);
           if (!bp.generated) throw new Error('Generated source is no longer available.');
           bp.owner = bp.generated.owner;
-        } else bp.path = filePath(uri);
+        } else bp.path = uri.scheme === 'vscode-remote' ? keyOf(uri) : filePath(uri);
       }
       changedGroup(bp);
       breakpoints.set(dto.id, bp);
@@ -576,14 +586,14 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   async function begin(event, group, launches, { destination, replaces } = {}) {
     const members = launches.map(launch => {
       const session = new Session({
-        api, send, menus: rowMenus, visualizers, terminals, generated, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
+        api, send, computer, menus: rowMenus, visualizers, terminals, generated, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
         focused: () => active === session,
         setInlineFrame: frame => {
           if (active === session) docs.inlayHints.setInlineFrame(frame);
         },
         startChild: args => start({
-          requested: childConfiguration(session.dto, args), folderUri: session.dto.folderUri,
-          options: { parentSessionID: session.id }, file: docs.activeFile(),
+          requested: childConfiguration(session.dto, args, computer.platform), folderUri: session.dto.folderUri,
+          options: { parentSessionID: session.id }, file: activeFile(),
         }),
         publish: update => updateSession(session, update),
         breakpointEvent: body => breakpointEvent(session, body),
@@ -839,17 +849,17 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
 
   /** Choose what the title of Run and Debug starts. Something that a debugger finds itself starts at once. */
   async function chooseLaunch({ file }) {
-    const found = await reviews.review(undefined, token => choices.choose(visible(choices.fromFiles(workspace.folders)), {
+    const found = await reviews.review(undefined, async token => choices.choose(visible(await choices.fromFiles(workspace.folders)), {
       browses: true, placeholder: 'Choose the configuration to start next' }, token));
     if (found?.isDynamic) {
       return start({ file, requested: found.config, wanted: targetOf(found), folderUri: found.folder.uri, startedByUser: true });
     }
-    if (found) showLaunch(targetOf(found));
+    if (found) await showLaunch(targetOf(found));
   }
 
   /** `uri` is a launch.json. Without it the one of the last program is the right one. */
   function addConfiguration(uri) {
-    const folder = workspace.folders.find(folder => URI.file(launchPath(folder)).toString() === uri);
+    const folder = workspace.folders.find(folder => fileUri(launchPath(folder)).toString() === uri);
     return launchFile.add(folder?.uri ?? active?.dto.folderUri);
   }
 
@@ -880,12 +890,12 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     });
   }
   const launch = (requested, noDebug, browses) =>
-    start({ file: docs.activeFile(), requested, browses, startedByUser: true, options: { noDebug } });
+    start({ file: activeFile(), requested, browses, startedByUser: true, options: { noDebug } });
   commands.set('workbench.action.debug.start', options => launch(options?.config, options?.noDebug));
   commands.set('workbench.action.debug.run', () => launch(undefined, true));
   commands.set('workbench.action.debug.selectandstart', (_, options) => launch(undefined, options?.noDebug, true));
-  commands.set('debug.startFromConfig', requested => start({ file: docs.activeFile(), requested }));
-  commands.set('workbench.action.debug.selectDebugSession', () => selectSession({ file: docs.activeFile() }));
+  commands.set('debug.startFromConfig', requested => start({ file: activeFile(), requested }));
+  commands.set('workbench.action.debug.selectDebugSession', () => selectSession({ file: activeFile() }));
   commands.set('workbench.action.debug.focusProcess', session =>
     focus(sessions.get(typeof session === 'string' ? session : session?.id)));
   // VS Code passes call stack menu context as the second argument. A stale
@@ -896,7 +906,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   });
   const target = context => typeof context?.sessionId === 'string' ? sessions.get(context.sessionId) : active;
   commands.set('workbench.action.debug.restart', (_, context) => context && !target(context) ? undefined
-    : restart(target(context)?.id, { file: docs.activeFile() }));
+    : restart(target(context)?.id, { file: activeFile() }));
   commands.set('workbench.action.debug.disconnect', (_, context) => disconnect(target(context)));
   commands.set('workbench.action.debug.disconnectAndSuspend', (_, context) => disconnect(target(context), true));
   commands.set('workbench.action.debug.terminateThread', (_, context) => target(context)?.endThread(context?.threadId));
@@ -926,17 +936,21 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     /** The user saved a file. A new configuration shows at once. */
     saved(path) {
       void files.saved(path);
-      if (path === workspace.configuration?.fsPath || workspace.folders.some(folder => launchPath(folder) === path)) showLaunch();
+      if (path === workspace.configuration?.fsPath || workspace.folders.some(folder => launchPath(folder) === path)) dispatch(showLaunch());
     },
     /** The settings of the user can have configurations too. */
     settingsChanged() {
       const now = ownLaunches();
-      if (now !== launches) showLaunch();
+      if (now !== launches) dispatch(showLaunch());
       launches = now;
     },
     isActive: () => !!active,
     addWatch: expression => publish({ kind: 'addWatch', expression }),
     cancelReviews() { reviews.cancel(); terminals.reset(); },
+    /** The extension host with these debuggers has ended. */
+    lost(handles) {
+      for (const handle of handles) this.service.$acceptDAError(handle, 'Error', 'Extension host shut down');
+    },
     shutdown() { reviews.shutdown(); return stopSessions(sessions.values()); },
     service: {
       ...visualizers.service,
@@ -954,7 +968,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         providers.set(handle, { type, initial: trigger === 1 && provide, dynamic: trigger === 2 && provide, resolve, substituted });
       },
       $unregisterDebugConfigurationProvider(handle) { providers.delete(handle); },
-      $startDebugging: (folderUri, requested, options) => start({ folderUri, requested, options, file: docs.activeFile(),
+      $startDebugging: (folderUri, requested, options) => start({ folderUri, requested, options, file: activeFile(),
         saves: typeof options?.suppressSaveBeforeStart === 'boolean' ? !options.suppressSaveBeforeStart : undefined }),
       $stopDebugging: id => stop(id),
       $setDebugSessionName(id, name) {

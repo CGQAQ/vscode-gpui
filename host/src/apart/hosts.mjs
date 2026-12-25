@@ -89,9 +89,10 @@ export function createHosts({ rpc, places, events, log, answer = () => {}, ended
   const owners = createOwners(), filter = createFilter(places.findIndex(({ there }) => there));
   const others = places.slice(1).map((place, i) => {
     const name = hostName(place), left = why => {
+      const adapters = owners.of('debugAdapter', i + 1);
       owners.leave(i + 1);
       filter.leave(i + 1);
-      ended({ name, extensions: place.extensions, ...why });
+      ended({ name, extensions: place.extensions, adapters, ...why });
     };
     return place.there ? startThere(i + 1, place, { ...far, name, log, ended: reason => left({ reason }) })
       : startHost(i + 1, place, { log, answer: (message, reply) => answer(message, reply), ended: code => left({ code }) });

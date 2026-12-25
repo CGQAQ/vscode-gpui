@@ -16,16 +16,16 @@ const READY = 60000;
 /** Calls and answers get the handles that the other side knows. */
 function translate(rpc, handles) {
   const known = new Map();
-  const through = (service, target, change) => new Proxy({}, {
+  const through = (service, target, change, answer = (_service, _method, reply) => reply) => new Proxy({}, {
     get(_, method) {
       const call = target[method];
       if (typeof method !== 'string' || typeof call !== 'function') return call;
-      return (...args) => target[method](...change(service, method, args));
+      return (...args) => answer(service, method, target[method](...change(service, method, args)));
     },
   });
   return {
     getProxy(id) {
-      if (!known.has(id.sid)) known.set(id.sid, through(id.sid, rpc.getProxy(id), handles.to));
+      if (!known.has(id.sid)) known.set(id.sid, through(id.sid, rpc.getProxy(id), handles.to, handles.answer));
       return known.get(id.sid);
     },
     set(id, service) { rpc.set(id, through(id.sid, service, handles.from)); },

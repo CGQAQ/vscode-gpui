@@ -95,8 +95,9 @@ export const OPEN_THERE = new Set([...OPEN].filter(name => !UNNAMED.includes(nam
 
 // Open for all extensions once the user trusts a folder of another computer.
 // The window starts these programs there.
-const PROGRAMS = new Set(['MainThreadTask', 'MainThreadTerminalService', 'MainThreadTerminalShellIntegration', 'MainThreadTunnelService']);
-const PARTS = ['ports', 'tasks', 'terminals'], MESSAGES = ['task', 'cancelInput', 'terminal'];
+const PROGRAMS = new Set(['MainThreadDebugService', 'MainThreadTask', 'MainThreadTerminalService', 'MainThreadTerminalShellIntegration',
+  'MainThreadTesting', 'MainThreadTunnelService']);
+const PARTS = ['debug', 'ports', 'tasks', 'terminals', 'tests'], MESSAGES = ['task', 'cancelInput', 'debug', 'terminal', 'testing'];
 
 // The others are closed. An extension may register something with them, but
 // nobody asks for it. These calls want an answer.

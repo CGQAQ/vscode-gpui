@@ -9,7 +9,7 @@ pub(in crate::workbench) enum Part {
 }
 
 fn slashed(path: &Path) -> String {
-    path.display().to_string().replace('\\', "/")
+    crate::remote::label(path).replace('\\', "/")
 }
 
 /// The end of a path that tells it from others with the same name.

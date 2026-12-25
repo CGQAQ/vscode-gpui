@@ -1,7 +1,6 @@
 // What the Debug Console shows of one session: the output of the program, the
 // answers to what the user typed, and the values inside of both.
-import { basename, isAbsolute } from 'node:path';
-import { sourceInfo, sourcePath } from './source.mjs';
+import { sourceFile, sourceInfo, sourceName } from './source.mjs';
 import { describe, resolveLazy, visibleValues } from './values.mjs';
 
 const STREAMS = ['stderr', 'console'];
@@ -34,11 +33,12 @@ export class ConsoleLines {
   #place({ source, line, column }) {
     if (!source || !line) return;
     const generated = sourceInfo(source, this.#session.id);
-    const path = generated ? undefined : sourcePath(source.path);
+    const { computer } = this.#session;
+    const path = generated ? undefined : sourceFile(source.path, computer);
     const uri = generated?.uri.toString();
     if (uri) this.#sources.set(uri, generated);
-    const name = typeof source.name === 'string' && source.name || generated?.title || path && basename(path);
-    if (name) return { name, uri, path: path && isAbsolute(path) ? path : undefined, line, column: column || 1 };
+    const name = typeof source.name === 'string' && source.name || generated?.title || sourceName(source.path, computer);
+    if (name) return { name, uri, path, line, column: column || 1 };
   }
 
   /** The values inside of another one, or why there are none. */

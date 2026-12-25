@@ -1,6 +1,6 @@
 // Menus of extensions in the call stack, in Variables and in Watch: what their
 // conditions can ask about a row, and what their commands receive.
-import { URI } from 'vs/base/common/uri.js';
+import { fileUri } from '../texts.mjs';
 
 const isReadOnly = hint => !!hint?.attributes?.includes('readOnly') || !!hint?.lazy;
 
@@ -34,7 +34,7 @@ function frameArguments(session, { frame, index, thread, source = { name: 'Unkno
   const { name: frameName, uri, path, line, column, endLine = line, endColumn = column } = frame;
   const threadId = 'thread:' + session.id + ':' + thread;
   const name = source.name || (path ?? uri ?? '').split(/[\\/]/).pop();
-  return [path ? URI.file(path).toString() : source.path || source.sourceReference || name, {
+  return [path ? fileUri(path).toString() : source.path || source.sourceReference || name, {
     sessionId: session.id, threadId, frameId: ['stackframe', threadId, index, name].join(':'), frameName,
     frameLocation: { range: { startLineNumber: line, startColumn: column, endLineNumber: endLine, endColumn }, source },
   }];

@@ -99,9 +99,16 @@ impl Workbench {
             }),
             ..HighlightStyle::default()
         };
-        let links: &Rc<Links> = line.links.get_or_init(|| match line.tone {
-            Tone::Typed | Tone::Note => Rc::default(),
-            _ => Rc::new(self.debug_links(text)),
+        let links = line.links.get().cloned().unwrap_or_else(|| {
+            let (links, all) = match line.tone {
+                Tone::Typed | Tone::Note => (Links::new(), true),
+                _ => self.debug_links(text),
+            };
+            let links = Rc::new(links);
+            if all {
+                let _ = line.links.set(links.clone());
+            }
+            links
         });
         let plain = rgb(color).into();
         let styles = runs

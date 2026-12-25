@@ -9,7 +9,7 @@ import { source } from '../code-oss.mjs';
 import { createHandles, places } from '../src/remote/handles.mjs';
 import { OPEN_THERE } from '../src/restricted.mjs';
 
-const { from, to } = createHandles(5e8);
+const { from, to, answer } = createHandles(5e8);
 
 test('handles get the numbers of their host and lose them again', () => {
   assert.deepEqual(from('MainThreadLanguageFeatures', '$registerCodeLensSupport', [1, [], 2]), [500000001, [], 500000002]);
@@ -31,6 +31,25 @@ test('names that are numbers belong to a host, too', () => {
   assert.deepEqual(name('Diagnostics', '$clear', '_generated_diagnostic_collection_name_#4'), ['_generated_diagnostic_collection_name_#500000004']);
   assert.deepEqual(name('Diagnostics', '$clear', 'lint2'), ['lint2']);
   assert.deepEqual(name('TextEditors', '$trySetDecorations', '3', 'TextEditorDecorationType1', []), ['3', 'TextEditorDecorationType500000001', []]);
+});
+
+test('running debuggers keep the number that the workbench gave them', async () => {
+  const tell = (method, ...args) => from('MainThreadDebugService', method, args), ask = (method, ...args) => to('ExtHostDebugService', method, args);
+  assert.deepEqual(tell('$registerDebugConfigurationProvider', 'a', 1, true, true, false, 0), ['a', 1, true, true, false, 5e8]);
+  assert.deepEqual(tell('$registerDebugAdapterDescriptorFactory', 'a', 2), ['a', 5e8 + 2]);
+  assert.deepEqual(tell('$unregisterDebugConfigurationProvider', 1), [5e8 + 1]);
+  assert.deepEqual(ask('$resolveDebugConfiguration', 5e8 + 1, undefined, {}), [1, undefined, {}]);
+  for (const method of ['$acceptDAMessage', '$acceptDAError', '$acceptDAExit']) assert.deepEqual(tell(method, 3), [3]);
+  for (const method of ['$startDASession', '$sendDAMessage', '$stopDASession']) assert.deepEqual(ask(method, 3), [3]);
+  // The workbench learns these numbers from an answer.
+  const [first] = await answer('ExtHostDebugService', '$provideDebugVisualizers', Promise.resolve([{ id: 4, name: 'Table' }]));
+  assert.deepEqual(first, { id: 5e8 + 4, name: 'Table' });
+  assert.deepEqual(ask('$executeDebugVisualizerCommand', first.id), [4]);
+  assert.deepEqual(ask('$disposeDebugVisualizers', [first.id]), [[4]]);
+  const item = await answer('ExtHostDebugService', '$getVisualizerTreeItem', Promise.resolve({ id: 0, label: 'a' }));
+  assert.deepEqual(ask('$getVisualizerTreeItemChildren', 'tree', item.id), ['tree', 0]);
+  assert.equal(await answer('ExtHostDebugService', '$getVisualizerTreeItem', Promise.resolve(undefined)), undefined);
+  assert.equal(await answer('ExtHostTask', '$resolveTask', 7), 7);
 });
 
 test('commands get things that their host knows', () => {

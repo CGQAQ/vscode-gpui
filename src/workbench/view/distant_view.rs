@@ -63,14 +63,8 @@ impl Workbench {
         Some(match side {
             Sidebar::Search => "SEARCH",
             Sidebar::Git => "SOURCE CONTROL",
-            Sidebar::Debug => "RUN AND DEBUG",
-            Sidebar::Testing => "TESTING",
             _ => return None,
         })
-    }
-
-    pub(in crate::workbench) fn tab_waits_there(&self, tab: Bottom) -> bool {
-        matches!(tab, Bottom::Debug | Bottom::TestResults) && self.authority().is_some()
     }
 
     pub(super) fn not_there(&self, cx: &Context<Self>) -> Div {

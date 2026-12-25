@@ -2111,9 +2111,6 @@ impl Workbench {
     }
 
     fn tab_body(&self, tab: Bottom, height: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
-        if self.tab_waits_there(tab) {
-            return self.not_there(cx).into_any_element();
-        }
         match tab {
             Bottom::Terminal if self.active_terminal().is_none() => row()
                 .id("no-terminal")

@@ -541,7 +541,7 @@ impl Workbench {
             event["value"] = json!(text);
             if Target::current(self).as_ref() == Some(&widget.target)
                 && self.host.is_some()
-                && self.require_trust(cx)
+                && self.require_trust_there(cx)
             {
                 self.send(event);
             }

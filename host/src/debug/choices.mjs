@@ -1,9 +1,9 @@
 // What the user can start: the configurations and compounds of all folders,
 // in the order of Code - OSS. Pickers and the title of Run and Debug show them.
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { parse } from 'vs/base/common/json.js';
+import { URI } from 'vs/base/common/uri.js';
 import { getVisibleAndSorted } from 'vs/workbench/contrib/debug/common/debugUtils.js';
+import { keyOf } from '../texts.mjs';
 
 const DYNAMIC = 'onDebugDynamicConfigurations';
 
@@ -27,17 +27,16 @@ export const launchSection = value => ({
 });
 
 /** The part of a file with configurations and compounds. A mistake loses only what is around it. */
-export function configurations(file, workspaceFile = false) {
-  if (!existsSync(file)) return launchSection();
-  const value = parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''), [], { allowTrailingComma: true });
+export function configurations(text, workspaceFile = false) {
+  if (text === undefined) return launchSection();
+  const value = parse(text.replace(/^\uFEFF/, ''), [], { allowTrailingComma: true });
   return launchSection(workspaceFile ? value?.launch : value);
 }
 
 // Show the effective program and adapter type in the native picker, including
 // platform-specific launch settings.
-export function platformOptions(value) {
-  const platform = process.platform === 'darwin' ? 'osx' : process.platform === 'win32' ? 'windows' : 'linux';
-  const own = value?.[platform];
+export function platformOptions(value, platform) {
+  const own = value?.[{ darwin: 'osx', win32: 'windows' }[platform] ?? 'linux'];
   const config = { ...value, ...own };
   if (own?.presentation) config.presentation = { ...value.presentation, ...own.presentation };
   delete config.osx;
@@ -46,15 +45,16 @@ export function platformOptions(value) {
   return config;
 }
 
-export function optionsOf({ configurations: configs = [], inputs, compounds = [] }, folder, isUser) {
+export function optionsOf({ configurations: configs = [], inputs, compounds = [] }, platform, folder, isUser) {
   return [
     ...configs.filter(item => item && typeof item === 'object')
-      .map(item => ({ config: platformOptions(item), folder, inputs, isUser })),
+      .map(item => ({ config: platformOptions(item, platform), folder, inputs, isUser })),
     ...compounds.map(compound => ({ compound, folder, isUser })),
   ];
 }
 
-export const launchPath = folder => join(folder.uri.fsPath, '.vscode', 'launch.json');
+/** How the window names the file with the configurations of a folder. */
+export const launchPath = folder => keyOf(URI.joinPath(folder.uri, '.vscode', 'launch.json'));
 const nameOf = ({ compound, config }) => compound?.name ?? (config.name || config.type || '');
 const folderOf = ({ folder, isUser }) => isUser ? USER : folder?.uri.toString();
 /** The words by which the window remembers an option. */
@@ -67,36 +67,46 @@ export function visible(options) {
   return getVisibleAndSorted(rows).map(({ option }) => option);
 }
 
-export function launchChoices({ workspace, configuration, contributions, extensions, providers, activate, api, request, addConfiguration }) {
+/** The `launch` in the settings of the user. The other computer can have some of its own. */
+export const ownLaunch = ({ userLocal, userRemote }) => (userRemote ? userLocal.merge(userRemote) : userLocal).getValue('launch');
+
+/** `read` gives the text of a file, or nothing if there is no such file. */
+export function launchChoices({ workspace, configuration, contributions, extensions, providers, activate, api, request, addConfiguration, computer, read }) {
+  const options = (section, folder, isUser) => optionsOf(section, computer.platform, folder, isUser);
+  const inFolder = async folder => configurations(await read(launchPath(folder)));
+  const inWorkspace = async () => configurations(await read(workspace.configuration.fsPath), true);
+
   function scopeLabel(folder, isUser) {
     if (!folder) return !workspace.configuration ? '' : isUser ? 'User Settings' : 'Workspace';
     if (workspace.folders.length === 1 && !workspace.configuration) return '';
     if (workspace.folders.some(other => other !== folder && other.name === folder.name)) {
-      return folder.name + ' (' + folder.uri.fsPath + ')';
+      return folder.name + ' (' + computer.path(folder.uri) + ')';
     }
     return folder.name;
   }
 
   /** What is not in a folder: in the file of the workspace, and in the settings of the user. */
-  function shared() {
-    const inWorkspace = workspace.configuration ? optionsOf(configurations(workspace.configuration.fsPath, true)) : [];
-    return [...inWorkspace, ...optionsOf(launchSection(configuration.userLocal.getValue('launch')), undefined, true)];
+  async function shared() {
+    return [...workspace.configuration ? options(await inWorkspace()) : [], ...options(launchSection(ownLaunch(configuration)), undefined, true)];
   }
 
   /** All that the files of these folders have, and what is in no folder if there is no single one. */
-  function fromFiles(folders, isScoped) {
-    const options = folders.flatMap(folder => optionsOf(configurations(launchPath(folder)), folder));
-    return isScoped ? options : [...options, ...shared()];
+  async function fromFiles(folders, isScoped) {
+    const own = await Promise.all(folders.map(async folder => options(await inFolder(folder), folder)));
+    return [...own.flat(), ...isScoped ? [] : await shared()];
   }
+
+  /** What the place of an option has now. */
+  const again = ({ folder, isUser }) => isUser ? launchSection(ownLaunch(configuration)) : folder ? inFolder(folder) : inWorkspace();
 
   // What the user started or chose last. The window keeps it for the next time.
   let recent;
 
   /** What Run and Debug offers to start: the last choice, or the first configuration. */
-  function current(target) {
+  async function current(target) {
     if (target) recent = target;
-    const options = visible(fromFiles(workspace.folders));
-    const option = options.find(item => isSame(item, recent)) ?? options[0];
+    const all = visible(await fromFiles(workspace.folders));
+    const option = all.find(item => isSame(item, recent)) ?? all[0];
     return option && { ...targetOf(option), type: option.config?.type, scope: scopeLabel(option.folder, option.isUser) || undefined };
   }
 
@@ -116,19 +126,19 @@ export function launchChoices({ workspace, configuration, contributions, extensi
   async function findDynamic(type, token) {
     await activate(DYNAMIC);
     await activate(DYNAMIC + ':' + type);
-    const options = [];
+    const all = [];
     for (const [handle, provider] of providers) {
       if (!provider.dynamic || provider.type !== type) continue;
       for (const folder of workspace.folders) {
         const found = await api.$provideDebugConfigurations(handle, folder.uri, token);
-        options.push(...optionsOf({ configurations: found ?? [] }, folder));
+        all.push(...options({ configurations: found ?? [] }, folder));
       }
       break;
     }
     const { ok, value } = await request({ type: 'pick', title: 'Run and Debug', placeholder: 'Select Launch Configuration',
-      items: options.map((option, handle) => ({ handle, label: nameOf(option), description: scopeLabel(option.folder, option.isUser) })) }, token);
+      items: all.map((option, handle) => ({ handle, label: nameOf(option), description: scopeLabel(option.folder, option.isUser) })) }, token);
     // The files do not have it, so it cannot be found by its name later.
-    return ok && options[value] && { ...options[value], isDynamic: true };
+    return ok && all[value] && { ...all[value], isDynamic: true };
   }
 
   function row(option) {
@@ -156,8 +166,8 @@ export function launchChoices({ workspace, configuration, contributions, extensi
   }
 
   /** The option that the user picks. The last one is ready to be taken again. */
-  async function choose(options, { browses, query, placeholder }, token) {
-    let rows = options.map(row);
+  async function choose(all, { browses, query, placeholder }, token) {
+    let rows = all.map(row);
     if (browses) rows = browse(rows);
     const active = rows.findIndex(({ option }) => option && isSame(option, recent));
     const { ok, value } = await request({
@@ -169,5 +179,5 @@ export function launchChoices({ workspace, configuration, contributions, extensi
     return chosen?.run ? await chosen.run(token) || undefined : chosen?.option;
   }
 
-  return { scopeLabel, shared, fromFiles, current, choose };
+  return { scopeLabel, options, shared, fromFiles, again, current, choose };
 }

@@ -1,5 +1,6 @@
-import { basename, isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
+import { isAnyFile } from '../texts.mjs';
+import { fileSource } from './source.mjs';
 
 // DAP uses one-based positions. A debug: URI must belong to this session's
 // current stack or loaded sources. Never reinterpret an adapter label as a file.
@@ -10,8 +11,8 @@ export function cursorLocation(session, { path, uri, line, column }) {
     const info = session.sourceForUri(uri) ?? session.loaded.forUri(URI.parse(uri));
     const key = info && session.generated.remember(session, info);
     if (key) return { key, source: info.source, uri, line, column };
-  } else if (typeof path === 'string' && isAbsolute(path) && !path.includes('\0')) {
-    const source = session?.localSource(path) ?? { name: basename(path), path: URI.file(path) };
+  } else if (typeof path === 'string' && isAnyFile(path) && !path.includes('\0')) {
+    const source = session?.localSource(path) ?? fileSource(path);
     return { key: path, source, path, line, column };
   }
 }

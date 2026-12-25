@@ -374,7 +374,7 @@ impl Runs {
     }
 
     /// Messages of the newest run, in the order of its tests.
-    fn messages(&self) -> Vec<Subject> {
+    pub(super) fn messages(&self) -> Vec<Subject> {
         let Some(run) = self.newest() else {
             return Vec::new();
         };

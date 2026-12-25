@@ -1,0 +1,14 @@
+{
+  "publisher": "test", "name": "boxed", "version": "1.0.0", "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs", "activationEvents": ["onDebug", "onStartupFinished"],
+  "contributes": {
+    "commands": [{ "command": "boxed.pickProcess", "title": "Pick a Process of the Box" }],
+    "breakpoints": [{ "language": "javascript" }],
+    "debuggers": [{
+      "type": "boxed", "label": "Boxed", "languages": ["javascript"], "runtime": "node", "program": "./adapter.cjs",
+      "variables": { "PickProcess": "boxed.pickProcess" },
+      "initialConfigurations": [{ "type": "boxed", "request": "launch", "name": "Suggested", "program": "${workspaceFolder}/app.js" }],
+      "configurationAttributes": { "launch": { "properties": { "program": { "type": "string" }, "console": { "type": "string" } } } }
+    }]
+  }
+}

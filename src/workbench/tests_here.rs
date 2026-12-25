@@ -71,7 +71,7 @@ impl Workbench {
         let Some(place) = self.tests_place(reach, w, cx) else {
             return;
         };
-        if self.host.is_some() && self.require_trust(cx) {
+        if self.host.is_some() && self.can_start_there(cx) {
             self.coverage.clear(cx);
             self.send(json!({ "type": "testing", "op": op, "args": [place] }));
         }

@@ -488,6 +488,8 @@ export const probes = [
     'Verified terminals of extensions on both sides that run on another computer: the usual shell, a program, one that is missing, one without a program, their ends, and variables for the shells of the user.'],
   ['editor', 'REMOTE_PORTS', 'smoke/remote_ports.rs',
     'Verified ports of another computer: one that the user forwards, one that a program prints, its message, a link that leads to one, and an end.'],
+  ['editor', 'REMOTE_DEBUG', 'smoke/remote_debug.rs',
+    'Verified debugging and testing in a folder on another computer: its configurations, a debugger and a terminal there, breakpoints, links, instructions, tests and coverage of files there.'],
   ['editor', 'REMOTE_TASKS', 'smoke/remote_tasks.rs',
     'Verified tasks of a folder on another computer: its file, the usual shell and a program there, errors in files there, an end by a key, and a new file with tasks.'],
   ['editor', 'REMOTE_TERMINALS', 'smoke/remote_terminals.rs',

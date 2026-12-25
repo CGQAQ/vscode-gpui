@@ -109,6 +109,39 @@ fn program(config: &DebugRequest, cwd: &Path) -> Option<(PathBuf, Identity)> {
     std::env::split_paths(&search).find_map(|dir| candidate(cwd.join(dir).join(requested)))
 }
 
+/// What no program can start with.
+pub(super) fn sound(config: &DebugRequest, windows: bool) -> bool {
+    let mut names = std::collections::BTreeSet::new();
+    let is_new = |name: &String| !windows || names.insert(name.to_uppercase());
+    !config.args.is_empty()
+        && config.args.len() <= 512
+        && !config.args[0].is_empty()
+        && !config.args.iter().any(|arg| arg.contains('\0'))
+        && config.env.len() <= 256
+        && config.env.iter().all(|(name, value)| {
+            !name.is_empty()
+                && !name.contains(['\0', '='])
+                && !value.as_ref().is_some_and(|value| value.contains('\0'))
+        })
+        && config.env.keys().all(is_new)
+}
+
+/// The variables as the review lists them.
+pub(super) fn listed(env: &BTreeMap<String, Option<String>>) -> impl Iterator<Item = String> {
+    env.iter().map(|(key, value)| match value {
+        Some(value) => format!("Set  {key:?} = {value:?}"),
+        None => format!("Remove  {key:?}"),
+    })
+}
+
+/// The name of its terminal.
+pub(super) fn title(config: &DebugRequest) -> String {
+    match config.title.trim() {
+        "" => "Debug".into(),
+        _ => format!("Debug · {:?}", config.title),
+    }
+}
+
 pub(super) struct Reservation {
     config: DebugRequest,
     project: workspace::Project,
@@ -120,17 +153,7 @@ pub(super) struct Reservation {
 
 impl Reservation {
     fn prepare(config: DebugRequest, project: &workspace::Project) -> Option<Self> {
-        if config.args.is_empty()
-            || config.args.len() > 512
-            || config.args[0].is_empty()
-            || config.args.iter().any(|a| a.contains('\0'))
-            || config.env.len() > 256
-            || config.env.iter().any(|(name, value)| {
-                name.is_empty()
-                    || name.contains(['\0', '='])
-                    || value.as_ref().is_some_and(|v| v.contains('\0'))
-            })
-        {
+        if !sound(&config, cfg!(windows)) {
             return None;
         }
         // portable-pty supplies SHELL on Unix even when the builder omits
@@ -138,13 +161,6 @@ impl Reservation {
         #[cfg(unix)]
         if matches!(config.env.get("SHELL"), Some(None)) {
             return None;
-        }
-        #[cfg(windows)]
-        {
-            let mut keys = std::collections::BTreeSet::new();
-            if config.env.keys().any(|k| !keys.insert(k.to_uppercase())) {
-                return None;
-            }
         }
         let directory = Identity::read(&config.cwd, false)?;
         if !project.is_empty() {
@@ -168,10 +184,7 @@ impl Reservation {
         if self.program != self.target.path {
             environment.push(format!("Resolved executable  {:?}", self.target.path));
         }
-        environment.extend(self.config.env.iter().map(|(key, value)| match value {
-            Some(v) => format!("Set  {key:?} = {v:?}"),
-            None => format!("Remove  {key:?}"),
-        }));
+        environment.extend(listed(&self.config.env));
         Box::new(Review {
             debug_terminal: true,
             folder_token: None,
@@ -216,7 +229,7 @@ fn answer(reviews: &mut BTreeMap<u64, Reservation>, id: u64, approved: bool) -> 
 
 impl Terminals {
     pub(in crate::workbench) fn answer_debug(&mut self, id: u64, approved: bool) -> bool {
-        answer(&mut self.reviews, id, approved)
+        self.debugged.answer(id, approved) || answer(&mut self.reviews, id, approved)
     }
 }
 
@@ -228,6 +241,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.authority().is_some() || config.far {
+            return self.review_debugged(id, config, w, cx);
+        }
         if !self.require_trust(cx)
             || self.terminals.reviews.len() >= 32
             || self.terminals.reviews.contains_key(&id)
@@ -252,6 +268,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.authority().is_some() {
+            return self.start_debugged(request, id, w, cx);
+        }
         let Some(plan) = self.terminals.reviews.remove(&id) else {
             self.reply(request, false, Value::Null);
             return;
@@ -288,12 +307,7 @@ impl Workbench {
         };
         self.configure_terminal(&terminal, cx);
         let key = Id::Debug(id);
-        let title = plan.config.title;
-        let name = if title.trim().is_empty() {
-            "Debug".into()
-        } else {
-            format!("Debug · {title:?}")
-        };
+        let name = title(&plan.config);
         let folder = plan
             .project
             .folder(&plan.directory.path)
@@ -354,7 +368,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.terminals.reviews.remove(&id).is_some() {
+        if self.terminals.debugged.forget(id) || self.terminals.reviews.remove(&id).is_some() {
             self.task_event(host::tasks::TaskEvent::InputDone { id, ok: true }, w, cx);
         }
         self.remove_terminal(Id::Debug(id), false, w, cx);

@@ -1,36 +1,38 @@
 import { collectInputs } from '../configuration-inputs.mjs';
 import { homedir } from 'node:os';
-import { basename, dirname, extname, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, relative, sep } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
-import { containingFolder, firstFolder, namedFolder } from '../workspace.mjs';
+import { firstFolder, namedFolder } from '../workspace.mjs';
+import { folderAround, here } from '../tasks/computer.mjs';
 import { programPaths, unresolved } from '../tasks/configuration.mjs';
 import { hostTokens } from '../tasks/inputs.mjs';
-import { configurations, isSame, launchPath, launchSection, optionsOf, platformOptions, targetOf, visible } from './choices.mjs';
+import { isSame, platformOptions, targetOf, visible } from './choices.mjs';
 
 // DAP startDebugging reuses the requesting adapter. Apply platform overrides
 // first so they cannot silently switch the reviewed request or debugger type.
-export function childConfiguration(parent, args) {
+export function childConfiguration(parent, args, platform) {
   const { configuration, request } = args ?? {};
   if (!configuration || typeof configuration !== 'object' || Array.isArray(configuration) ||
       !['launch', 'attach'].includes(request)) throw new Error('Invalid child debug configuration');
-  const config = platformOptions(configuration);
+  const config = platformOptions(configuration, platform);
   return { ...config, request, type: parent.type, name: config.name || parent.name };
 }
 
 const inFolder = /^(workspaceFolder|workspaceRoot|cwd|workspaceFolderBasename|workspaceRootFolderName|relativeFile|relativeFileDirname)(?::(.+))?$/;
 
-/** The variables that only the extension host can tell, such as those of settings and of the selection. */
-function asked(config) {
+/** The variables that only the extension host can tell, such as those of settings and of the selection. The one of another computer tells all. */
+function asked(config, isThere) {
   const texts = [];
   (function visit(value) {
     if (typeof value === 'string') texts.push(value);
     else if (value && typeof value === 'object') Object.values(value).forEach(visit);
   })(config);
+  if (isThere) return hostTokens(texts, true).filter(token => token !== '${defaultBuildTask}');
   return hostTokens(texts).filter(token => !inFolder.test(token.slice(2, -1)) && !/^\$\{file/.test(token));
 }
 
-function substitute(config, workspace, folder, file, inputs) {
-  const fileRoot = file && containingFolder(workspace.folders, file)?.uri.fsPath;
+function substitute(config, workspace, folder, file, inputs, isThere) {
+  const fileRoot = !isThere && file && folderAround(workspace, file, here)?.uri.fsPath;
   const vars = {
     file, fileBasename: file && basename(file), fileDirname: file && dirname(file),
     fileExtname: file && extname(file), fileBasenameNoExtension: file && basename(file, extname(file)),
@@ -40,6 +42,8 @@ function substitute(config, workspace, folder, file, inputs) {
   };
   function variable(_, key) {
     if (inputs.has(key)) return inputs.get(key);
+    // What this computer would say is wrong over there.
+    if (isThere) return unresolved(key, file, workspace.folders.length > 1);
     if (key.startsWith('env:')) return process.env[key.slice(4)] ?? '';
     if (Object.hasOwn(vars, key) && vars[key] != null) return vars[key];
     const scoped = inFolder.exec(key);
@@ -106,16 +110,18 @@ function problemOf({ type, request }, types) {
   if (!types.has(type)) return `Configured debug type '${type}' is not supported.`;
 }
 
-export function launchPicker({ workspace, configuration, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen }) {
-  const { scopeLabel } = choices;
-  return async ({ file, requested, folderUri, noDebug, startedByUser, wanted, browses, query }, token) => {
-    const uri = URI.revive(folderUri);
+export function launchPicker({ workspace, computer, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen }) {
+  const { scopeLabel, options: optionsOf } = choices;
+  return async ({ file: key, requested, folderUri, noDebug, startedByUser, wanted, browses, query }, token) => {
+    // Its extension host says which system it has.
+    if (computer.far) await activate('onDebug');
+    const file = computer.fileOf(key), uri = URI.revive(folderUri);
     const scoped = uri && workspace.folders.find(f => f.uri.toString() === uri.toString());
     if (uri && !scoped) throw new Error('Debug request is outside the workspace');
-    const active = scoped ?? (file && containingFolder(workspace.folders, file)) ?? workspace.folders[0];
+    const active = scoped ?? (file && folderAround(workspace, file, computer)) ?? workspace.folders[0];
     const roots = scoped ? [scoped] : active ? [active, ...workspace.folders.filter(f => f !== active)] : [];
     const options = requested && typeof requested === 'object' ? optionsOf({ configurations: [requested] }, active)
-      : choices.fromFiles(roots, !!scoped);
+      : await choices.fromFiles(roots, !!scoped);
     if (!options.length && !requested) {
       await activate('onDebug');
       await activate('onDebugInitialConfigurations');
@@ -137,7 +143,7 @@ export function launchPicker({ workspace, configuration, contributions, types, a
     const choice = shown.find(item => isSame(item, wanted)) ?? await choices.choose(shown, {
       browses, query, placeholder: 'Choose a trusted configuration to start' }, token);
     if (!choice) return;
-    if (startedByUser && !requested && !choice.isDynamic) chosen(targetOf(choice));
+    if (startedByUser && !requested && !choice.isDynamic) await chosen(targetOf(choice));
     const { compound } = choice;
     if (scoped && Array.isArray(compound?.configurations)) {
       // Explicit extension requests select within their folder. A chosen
@@ -147,9 +153,9 @@ export function launchPicker({ workspace, configuration, contributions, types, a
       const names = new Set(refs.map(ref => ref?.folder));
       for (const folder of workspace.folders) {
         if (folder === scoped || !(outside || names.has(folder.name))) continue;
-        options.push(...optionsOf(configurations(launchPath(folder)), folder));
+        options.push(...await choices.fromFiles([folder], true));
       }
-      if (outside) options.push(...choices.shared());
+      if (outside) options.push(...await choices.shared());
     }
     const selected = compound ? members(choice, options) : [choice];
     if (!selected.length) return;
@@ -215,35 +221,36 @@ export function launchPicker({ workspace, configuration, contributions, types, a
       }
       await activate('onDebugAdapterProtocolTracker');
       await activate('onDebugAdapterProtocolTracker:' + type);
-      const base = folder?.uri.fsPath ?? (workspace.configuration ? dirname(workspace.configuration.fsPath) : homedir());
+      // Without a folder over there the debugger chooses a place.
+      const base = computer.far ? folder && computer.path(folder.uri) : folder?.uri.fsPath ?? (workspace.configuration ? dirname(workspace.configuration.fsPath) : homedir());
       // Extension-supplied configurations can also reference inputs declared
       // by the selected folder. Avoid touching launch.json for unrelated runs.
       if (inputs == null && folder && JSON.stringify(config).includes('${input:')) {
-        inputs = configurations(launchPath(folder)).inputs;
+        ({ inputs } = await choices.again({ folder }));
       }
       const values = new Map(), prompts = [];
       collectInputs(config, {
         kind: 'debug', definitions: inputs, values, prompts,
         aliases: contributions.find(item => item.type === type && item.variables)?.variables,
         review: () => ({
-          name: config.name || type, cwd: base, source: [scopeLabel(folder, isUser), 'Debug configuration'].filter(Boolean).join(' · '),
+          name: config.name || type, cwd: base ?? '', source: [scopeLabel(folder, isUser), 'Debug configuration'].filter(Boolean).join(' · '),
         }),
       });
       // A picker can take the focus, so the selection counts from before.
-      const tokens = asked(config);
+      const tokens = asked(config, computer.far);
       if (tokens.length) {
         const found = await resolveVariables(folder?.uri ?? firstFolder(workspace), tokens);
         for (const [key, value] of found) values.set(key, value);
       }
       if (!await resolveInputs(prompts, token)) return;
-      config = substitute(config, workspace, folder, file, values);
+      config = substitute(config, workspace, folder, file, values, computer.far);
       // A launch such as ${workspaceFolder}/app.js must match native breakpoint paths.
-      if (process.platform === 'win32' && typeof config.program === 'string' && /^[a-z]:[\\/]/i.test(config.program)) {
+      if (computer.platform === 'win32' && typeof config.program === 'string' && /^[a-z]:[\\/]/i.test(config.program)) {
         config.program = config.program.replaceAll('/', '\\');
       }
       // Resolve local working directories without changing the host process cwd.
       if (config.request === 'launch' && config.cwd === undefined) config.cwd = base;
-      else if (typeof config.cwd === 'string') config.cwd = resolve(base, config.cwd);
+      else if (typeof config.cwd === 'string') config.cwd = computer.paths.resolve(base ?? '/', config.cwd);
       const { request: asks } = config;
       for (const wanted of [type, '*']) {
         for (const [handle, provider] of providers) {
@@ -263,12 +270,11 @@ export function launchPicker({ workspace, configuration, contributions, types, a
         config, folderUri: folder?.uri,
         source: { requested: name, folderUri: folder?.uri },
         /** Whether the file has another configuration with this name by now. */
-        isChanged() {
-          const file = folder ? launchPath(folder) : workspace.configuration?.fsPath;
-          if (!name || !(file || isUser) || isDynamic || typeof requested === 'object') return false;
-          const { configurations: items } = isUser ? launchSection(configuration.userLocal.getValue('launch')) : configurations(file, !folder);
+        async isChanged() {
+          if (!name || !(folder || workspace.configuration || isUser) || isDynamic || typeof requested === 'object') return false;
+          const { configurations: items } = await choices.again({ folder, isUser });
           const found = items.find(item => item.name === name);
-          return !!found && JSON.stringify(platformOptions(found)) !== original;
+          return !!found && JSON.stringify(platformOptions(found, computer.platform)) !== original;
         },
         validateAdapter() {
           if (!types.has(type) || adapterFor(type) !== factory) {

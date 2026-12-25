@@ -415,7 +415,7 @@ impl Workbench {
         }
         let folder = self.workspace.project.description();
         let there = format!(
-            "{folder}\n\nTrust allows all extensions and the settings of the folder. Extensions can run code as your user, on this computer and on the other one. Tasks, debugging and Git don't work on another computer yet, so trust doesn't turn them on.\n\nChange this later with Manage Workspace Trust."
+            "{folder}\n\nTrust allows all extensions, tasks, debugging and the settings of the folder. Extensions can run code as your user, on this computer and on the other one. Git doesn't work on another computer yet, so trust doesn't turn it on.\n\nChange this later with Manage Workspace Trust."
         );
         let detail = format!(
             "{folder}\n\nTrust allows all extensions, tasks, debugging, Git and workspace settings. Extensions can run code as your user. Choose Restricted Mode to browse and edit files without running workspace code. Only extensions that say they support it run there.\n\nChange this later with Manage Workspace Trust."

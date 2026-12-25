@@ -8,6 +8,7 @@ mod others;
 mod sums;
 mod tree;
 use super::*;
+use crate::disk;
 pub(super) use commands::{handles, needs_coverage};
 use document::Stamp;
 pub(super) use filter::Menu;
@@ -80,6 +81,8 @@ pub(super) struct Coverage {
     sequence: u64,
 }
 
+const LARGEST: u64 = 16 * 1024 * 1024;
+
 fn local_stamp(path: &Path) -> Option<Stamp> {
     if !path.is_absolute()
         || path
@@ -90,10 +93,19 @@ fn local_stamp(path: &Path) -> Option<Stamp> {
         return None;
     }
     let meta = std::fs::symlink_metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > 16 * 1024 * 1024 {
+    if !meta.is_file() || meta.len() > LARGEST {
         return None;
     }
     Stamp::new(&meta)
+}
+
+async fn stamp(path: &Path) -> Option<Stamp> {
+    if !crate::remote::is(path) {
+        return local_stamp(path);
+    }
+    let meta = disk::look(path).await.ok()?;
+    let fits = meta.file && meta.len <= LARGEST;
+    fits.then(|| Stamp::there(&meta)).flatten()
 }
 
 impl Coverage {
@@ -238,26 +250,28 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.coverage.clear(cx);
-        if files.is_empty() || !self.require_trust(cx) {
+        if files.is_empty() || !self.require_trust_there(cx) {
             return;
         }
         let project = self.workspace.project.clone();
-        let pending = cx.background_spawn(async move {
-            let reports = files
-                .into_iter()
-                .take(4096)
-                .filter_map(|file| {
-                    project.folder(&file.path)?;
-                    let stamp = local_stamp(&file.path)?;
+        let files = files.into_iter().take(4096);
+        let files = files.filter(|file| project.folder(&file.path).is_some());
+        // Another computer can look at many files at once.
+        let pending: Vec<_> = files
+            .map(|file| {
+                cx.background_spawn(async move {
+                    let stamp = stamp(&file.path).await?;
                     Some(Report { file, stamp })
                 })
-                .collect::<Vec<_>>();
-            (reports, project)
-        });
+            })
+            .collect();
         self.coverage.loading = Some(cx.spawn(async move |this, cx| {
-            let (reports, project) = pending.await;
+            let mut reports = vec![];
+            for report in pending {
+                reports.extend(report.await);
+            }
             let _ = this.update(cx, |app, cx| {
-                if app.workspace.project != project || !app.require_trust(cx) {
+                if app.workspace.project != project || !app.require_trust_there(cx) {
                     return;
                 }
                 app.coverage.files = reports;
@@ -365,7 +379,7 @@ impl Workbench {
         let stamp = current.stamp;
         let request = current.request;
         let worker = cx.background_spawn(async move {
-            if local_stamp(&path) != Some(stamp) {
+            if self::stamp(&path).await != Some(stamp) {
                 return Err("File changed. Run coverage again.");
             }
             Hits::from_entries(&text, &details.entries).ok_or("Too many coverage ranges.")
@@ -373,7 +387,7 @@ impl Workbench {
         self.coverage.loading = Some(cx.spawn(async move |this, cx| {
             let hits = worker.await;
             let _ = this.update(cx, |app, cx| {
-                if !app.require_trust(cx) {
+                if !app.require_trust_there(cx) {
                     return;
                 }
                 let Some(current) = &app.coverage.selection else {
@@ -418,23 +432,45 @@ impl Workbench {
     }
 
     pub(super) fn open_coverage(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.require_trust(cx) {
+        if !self.require_trust_there(cx) {
             return;
         }
         let Some(report) = self.coverage.visible().find(|r| r.file.id == id) else {
             return;
         };
-        let path = report.file.path.clone();
-        if self.workspace.project.folder(&path).is_none()
-            || local_stamp(&path) != Some(report.stamp)
-        {
-            self.coverage.invalidate(&path, self.host.as_ref(), cx);
+        let (path, seen) = (report.file.path.clone(), report.stamp);
+        if !crate::remote::is(&path) {
+            let same = local_stamp(&path) == Some(seen);
+            return self.show_coverage(id, &path, same, w, cx);
+        }
+        let id = id.to_owned();
+        cx.spawn_in(w, async move |this, cx| {
+            let same = stamp(&path).await == Some(seen);
+            let _ = this.update_here(cx, |app, w, cx| {
+                if app.coverage.files.iter().any(|report| report.file.id == id) {
+                    app.show_coverage(&id, &path, same, w, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn show_coverage(
+        &mut self,
+        id: &str,
+        path: &Path,
+        same: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.workspace.project.folder(path).is_none() || !same {
+            self.coverage.invalidate(path, self.host.as_ref(), cx);
             return self.message("warn", "File changed. Run coverage again.", cx);
         }
         self.coverage.preferred = Some(id.to_owned());
-        if self.active_path() != Some(&path)
+        if self.active_path() != Some(path)
             && self
-                .open_file_as(&path, None, false, Default::default(), w, cx)
+                .open_file_as(path, None, false, Default::default(), w, cx)
                 .is_none()
         {
             return;

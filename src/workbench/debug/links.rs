@@ -22,16 +22,14 @@ static WEB: LazyLock<Regex> = LazyLock::new(|| {
     .expect("a pattern of this file")
 });
 
-static PATH: LazyLock<Regex> = LazyLock::new(|| {
-    let part = r"[\w\s.@\-()\[\]{}!#$%^&'`~+=]+";
-    let path = if cfg!(windows) {
-        format!(r"(?:[a-zA-Z]:|~|\.+)(?:[\\/]{part})+")
-    } else {
-        format!(r"(?:~|\.+)?(?:/{part})+")
-    };
+static WINDOWS: LazyLock<Regex> = LazyLock::new(|| paths(r"(?:[a-zA-Z]:|~|\.+)(?:[\\/]PART)+"));
+static OTHERS: LazyLock<Regex> = LazyLock::new(|| paths(r"(?:~|\.+)?(?:/PART)+"));
+
+fn paths(path: &str) -> Regex {
+    let path = path.replace("PART", r"[\w\s.@\-()\[\]{}!#$%^&'`~+=]+");
     Regex::new(&format!(r"({path})(?::(?:line\s+)?(\d+))?(?::(\d+))?"))
         .expect("a pattern of this file")
-});
+}
 
 /// The ways to read a match, from the longest one. A path can have spaces and
 /// brackets, and so can the text after it.
@@ -59,11 +57,13 @@ fn absolute(path: &str, folder: Option<&Path>) -> Option<PathBuf> {
     })
 }
 
-pub(in crate::workbench) fn find(
+/// `file` knows the files that there are, by a path as it stands in the text.
+pub(super) fn find(
     text: &str,
-    folder: Option<&Path>,
-    is_file: &dyn Fn(&Path) -> bool,
+    windows: bool,
+    file: &mut dyn FnMut(&str) -> Option<PathBuf>,
 ) -> Links {
+    let paths = if windows { &*WINDOWS } else { &*OTHERS };
     let mut found = Links::new();
     let mut start = 0;
     for line in text.split_inclusive('\n') {
@@ -77,12 +77,9 @@ pub(in crate::workbench) fn find(
                 };
                 found.push((start + hit.start()..start + hit.end(), Target::Web(url)));
             }
-            for hit in PATH.captures_iter(line) {
+            for hit in paths.captures_iter(line) {
                 let (whole, path) = (hit.get(0).unwrap(), hit.get(1).unwrap());
-                let read = readings(path.as_str()).find_map(|part| {
-                    let path = absolute(part, folder)?;
-                    is_file(&path).then_some((part, path))
-                });
+                let read = readings(path.as_str()).find_map(|part| Some((part, file(part)?)));
                 let Some((part, file)) = read else {
                     continue;
                 };
@@ -116,9 +113,15 @@ pub(in crate::workbench) fn find(
 }
 
 impl Workbench {
-    /// Links in a text of the program that runs.
-    pub(in crate::workbench) fn debug_links(&self, text: &str) -> Links {
-        find(text, Some(&self.workspace.root), &|path| path.is_file())
+    /// Links in a text of the program that runs, and whether that are all. On
+    /// another computer some files are not known at first.
+    pub(in crate::workbench) fn debug_links(&self, text: &str) -> (Links, bool) {
+        if self.authority().is_some() {
+            return self.links_there(text);
+        }
+        let root = Some(&*self.workspace.root);
+        let mut file = |text: &str| absolute(text, root).filter(|path| path.is_file());
+        (find(text, cfg!(windows), &mut file), true)
     }
 
     pub(in crate::workbench) fn open_debug_link(
@@ -133,6 +136,9 @@ impl Workbench {
             }
             // Anyone can write an address into a text.
             Target::Web(url) => {
+                if self.opens_port(url, window, cx) {
+                    return;
+                }
                 // One for this computer can have a tab here.
                 let from = sites::From::Elsewhere;
                 self.open_page(url, from, false, window, cx);
@@ -147,8 +153,9 @@ mod tests {
 
     fn named(text: &str, files: &[&str]) -> Vec<(String, Target)> {
         let folder = Path::new(if cfg!(windows) { "C:\\work" } else { "/work" });
-        let is_file = |path: &Path| files.iter().any(|file| path == Path::new(file));
-        find(text, Some(folder), &is_file)
+        let is_file = |path: &PathBuf| files.iter().any(|file| path == Path::new(file));
+        let mut file = |text: &str| absolute(text, Some(folder)).filter(is_file);
+        find(text, cfg!(windows), &mut file)
             .into_iter()
             .map(|(range, target)| (text[range].to_owned(), target))
             .collect()
@@ -201,5 +208,20 @@ mod tests {
             [("./a.js:3".to_owned(), Target::File(near, at(2, 0)))]
         );
         assert_eq!(named("ftp://host/a.js", &[]), []);
+    }
+
+    #[test]
+    fn a_path_follows_the_system_of_its_computer() {
+        let found = |windows| {
+            let mut seen = vec![];
+            find("at C:\\a.js:3 or /b.js:4", windows, &mut |text| {
+                seen.push(text.to_owned());
+                None
+            });
+            seen
+        };
+        assert!(found(true).contains(&"C:\\a.js".to_owned()));
+        assert!(!found(true).contains(&"/b.js".to_owned()));
+        assert!(found(false).contains(&"/b.js".to_owned()));
     }
 }

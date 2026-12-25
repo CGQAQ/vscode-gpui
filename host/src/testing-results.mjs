@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer';
 import { stripIcons } from 'vs/base/common/iconLabels.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
+import { fileKey } from './texts.mjs';
 import { TestResultState as State, testResultStateToContextValues as names } from 'vs/workbench/contrib/testing/common/testTypes.js';
 
 const KEEP = 32;
@@ -12,7 +13,7 @@ function place(location) {
   if (!location?.uri || !location.range) return;
   const uri = URI.revive(location.uri);
   const { startLineNumber, startColumn, endLineNumber, endColumn } = location.range;
-  return { uri: uri.toString(), path: uri.scheme === 'file' ? uri.fsPath : undefined,
+  return { uri: uri.toString(), path: fileKey(uri),
     start: { line: startLineNumber - 1, character: startColumn - 1 },
     end: { line: endLineNumber - 1, character: endColumn - 1 } };
 }
