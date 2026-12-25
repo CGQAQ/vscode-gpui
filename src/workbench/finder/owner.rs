@@ -6,6 +6,10 @@ use gpui_kit::component::input;
 pub(in crate::workbench) struct Finders {
     all: Vec<(u64, Entity<Finder>)>,
     memory: Rc<RefCell<Memory>>,
+    /// The widget whose match gets asked for, if it is not the one of a group.
+    asked: Option<u64>,
+    /// The rows above the text of Output.
+    pub(super) output_room: Option<(EntityId, usize)>,
 }
 
 impl Finders {
@@ -13,7 +17,14 @@ impl Finders {
         Self {
             all: Vec::new(),
             memory: cx.default_global::<Registry>().memory.clone(),
+            asked: None,
+            output_room: None,
         }
+    }
+
+    pub(super) fn with_id(&self, id: u64) -> Option<&Entity<Finder>> {
+        let known = self.all.iter().find(|(own, _)| *own == id);
+        known.map(|(_, finder)| finder)
     }
 
     /// Go on with what an earlier session has kept.
@@ -115,21 +126,34 @@ impl Workbench {
         all.retain(|(id, finder)| {
             let group = self.groups.with_id(*id);
             let shown = group.and_then(|group| self.groups.showing(group));
-            let place = shown.and_then(|ix| self.find_place(ix));
+            let place = match *id {
+                panel::OUTPUT => self.output_place(),
+                _ => shown.and_then(|ix| self.find_place(ix)),
+            };
             finder.update(cx, |finder, cx| match place {
                 Some((editor, rules)) => finder.sync(editor, rules, cx),
                 None => finder.leave(cx),
             });
-            group.is_some()
+            group.is_some() || *id == panel::OUTPUT
         });
         self.finders.all = all;
+        self.fit_output(cx);
     }
 
-    fn finder(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Finder>> {
-        let id = self.groups.id(self.groups.group_of(self.active)?);
-        let known = self.finders.all.iter().find(|(group, _)| *group == id);
-        let known = known.map(|(_, finder)| finder.clone());
-        let (editor, rules) = self.find_place(self.active)?;
+    fn finder(
+        &mut self,
+        in_output: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Finder>> {
+        let (id, place) = if in_output {
+            (panel::OUTPUT, self.output_place())
+        } else {
+            let group = self.groups.group_of(self.active)?;
+            (self.groups.id(group), self.find_place(self.active))
+        };
+        let known = self.finders.with_id(id).cloned();
+        let (editor, rules) = place?;
         let editor = editor.clone();
         if let Some(finder) = known {
             finder.update(cx, |finder, cx| finder.sync(&editor, rules, cx));
@@ -152,18 +176,22 @@ impl Workbench {
         if !handles(id) {
             return false;
         }
-        if self.find_in_notebook(id, w, cx) {
+        let in_output = self.finds_in_output(w, cx);
+        if !in_output && self.find_in_notebook(id, w, cx) {
             return true;
         }
         self.follow_merge_focus(w, cx);
-        let Some(finder) = self.finder(w, cx) else {
+        let Some(finder) = self.finder(in_output, w, cx) else {
             return false;
         };
         let editor = finder.read(cx).editor.clone();
         match finder.update(cx, |finder, cx| finder.run(id, args, w, cx)) {
             Outcome::Other => return false,
             Outcome::Done => {}
-            Outcome::Ask => self.ask_match(w, cx),
+            Outcome::Ask => {
+                self.finders.asked = in_output.then_some(panel::OUTPUT);
+                self.ask_match(w, cx);
+            }
             Outcome::Slow => self.message("warn", SLOW, cx),
             Outcome::Edit(edit) => {
                 if !editor.read(cx).is_composing() {
@@ -177,7 +205,9 @@ impl Workbench {
             Outcome::Select(ranges, limit) => {
                 editor.update(cx, |state, cx| state.set_selections(ranges, cx));
                 w.focus(&editor.focus_handle(cx), cx);
-                self.publish_command(false, w, cx);
+                if !in_output {
+                    self.publish_command(false, w, cx);
+                }
                 if let Some(limit) = limit {
                     self.message("info", selecting::limited(limit), cx);
                 }
@@ -188,7 +218,8 @@ impl Workbench {
     }
 
     fn ask_match(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let count = self.active_finder(cx).map_or(0, Finder::count);
+        let count = self.asked_finder(cx);
+        let count = count.map_or(0, |finder| finder.read(cx).count());
         if count == 0 {
             self.message("warn", "No matches. Try searching for something else.", cx);
             return;
@@ -220,7 +251,7 @@ impl Workbench {
 
     /// Where the match is that a row of the list stands for.
     pub(in crate::workbench) fn match_place(&self, number: usize, cx: &App) -> Option<(Pos, Pos)> {
-        let finder = self.active_finder(cx)?;
+        let finder = self.asked_finder(cx)?.read(cx);
         let (found, _) = finder.found();
         let hit = found.get(number.checked_sub(1)?)?;
         let text = finder.editor.read(cx).text();
@@ -228,10 +259,18 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn go_to_match(&mut self, number: usize, cx: &mut Context<Self>) {
-        let place = self.find_place(self.active);
-        if let Some(finder) = place.and_then(|(editor, _)| of(editor.entity_id(), cx)) {
+        if let Some(finder) = self.asked_finder(cx) {
             finder.update(cx, |finder, cx| finder.go_to(number, cx));
         }
+    }
+
+    /// The widget that the list with a match belongs to.
+    fn asked_finder(&self, cx: &App) -> Option<Entity<Finder>> {
+        let finder = match self.finders.asked {
+            Some(id) => self.finders.with_id(id).cloned(),
+            None => of(self.find_place(self.active)?.0.entity_id(), cx),
+        };
+        finder.filter(|finder| finder.read(cx).visible)
     }
 
     /// The menu asks whatever has the keyboard. An editor leaves it to us.
@@ -244,6 +283,7 @@ impl Workbench {
         let in_editor = self.binding_focus(w, cx) == 0
             || self.find_field(w, cx).is_some()
             || self.in_merge_side(w, cx)
+            || self.finds_in_output(w, cx)
             || self
                 .notebook_state(w, cx)
                 .is_some_and(|s| s.list || s.text || s.in_box)
@@ -330,6 +370,8 @@ mod tests {
         let finders = Finders {
             all: Vec::new(),
             memory: Default::default(),
+            asked: None,
+            output_room: None,
         };
         finders.restore(serde_json::from_value(saved.clone()).unwrap());
         let mut memory = finders.memory.borrow_mut();

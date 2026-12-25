@@ -429,6 +429,8 @@ impl Workbench {
                     .language(language)
                     .soft_wrap(true)
                     .line_number(false)
+                    // It has the find widget of the editors.
+                    .searchable(false)
                     .default_value(content);
                 state.set_readonly(true, cx);
                 state.set_selected_range(len..len, cx);

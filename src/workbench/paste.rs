@@ -319,16 +319,28 @@ impl Workbench {
     }
 
     pub(super) fn clipboard_rules(&self, editor: &Entity<EditorState>) -> clipboard::Rules {
-        let tab = self.tabs.iter().find(|tab| tab.editor() == Some(editor));
-        let (path, language, tab_size) = match tab {
-            Some(Tab::Doc(doc)) => (doc.path.as_deref(), doc.language(), doc.indent.tab_size),
-            Some(Tab::Virtual(doc)) => {
-                let tab_size = self.settings.tab_size(None, &doc.language).tab_size;
-                (None, doc.language.as_str(), tab_size)
-            }
-            _ => (None, "", 4),
+        let mut texts = self.tabs.iter().filter_map(|tab| match tab {
+            Tab::Doc(_) | Tab::Virtual(_) | Tab::Notebook(_) => tab.placed_text(),
+            _ => None,
+        });
+        let Some((doc, path)) = texts.find(|(doc, _)| doc.editor == *editor) else {
+            return self.clipboard(None, "", 4);
         };
-        self.clipboard(path, language, tab_size)
+        self.clipboard(path, doc.language(), doc.indent.tab_size)
+    }
+
+    /// Paste into a cell like into any other text. False if the user works in
+    /// another text.
+    pub(super) fn paste_into(
+        &mut self,
+        editor: &Entity<EditorState>,
+        new: &clipboard::Text,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let text = self.tabs.get(self.active).and_then(Tab::open_text);
+        text.is_some_and(|doc| doc.editor == *editor)
+            && self.editor_command("paste", &new.arguments(), false, w, cx)
     }
 
     /// Indent and format pasted text if the settings ask for it.
@@ -353,12 +365,14 @@ impl Workbench {
             editor_commands::apply(editor, change, w, cx);
             self.publish_command(true, w, cx);
         }
-        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::open_text)
+        let tab = self.tabs.get(self.active);
+        if let Some((doc, place)) = tab.and_then(Tab::placed_text)
+            && tab.and_then(Tab::open_text).is_some()
             && doc.editor == *editor
             && let (Some(path), Some(host)) = (doc.key(), &self.host)
             && self
                 .settings
-                .at(Some(path), "editor.formatOnPaste", doc.language())
+                .at(place, "editor.formatOnPaste", doc.language())
                 == true
         {
             let text = editor.read(cx).text();

@@ -101,6 +101,23 @@ impl settings::Settings {
 }
 
 impl Lines {
+    /// A text with nothing around it, such as that of Output.
+    pub(super) fn plain() -> Self {
+        Self {
+            numbers: LineNumbers::Off,
+            least: 1,
+            ending: Ending::On,
+            text: false,
+            gutter: false,
+            only_focused: false,
+            folding: false,
+            controls: Controls::Never,
+            shade_folds: false,
+            unfold_after_end: false,
+            underline: false,
+        }
+    }
+
     /// Whether there are arrows to fold code.
     pub(super) fn has_controls(&self) -> bool {
         self.folding && self.controls != Controls::Never

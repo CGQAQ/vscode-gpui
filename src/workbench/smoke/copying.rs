@@ -60,7 +60,7 @@ exports.activate = context => context.subscriptions.push(
   }),
   workspace.registerNotebookSerializer('cells', {
     deserializeNotebook: bytes => new NotebookData(
-      [new NotebookCellData(NotebookCellKind.Code, Buffer.from(bytes).toString(), 'python')]),
+      [new NotebookCellData(NotebookCellKind.Code, Buffer.from(bytes).toString(), 'rust')]),
     serializeNotebook: data => Buffer.from(data.cells[0].value),
   }));
 "#,
@@ -244,6 +244,23 @@ pub(super) async fn exercise(
     key(cx, "cmd-v");
     draw(cx, "copying-columns");
     assert_eq!(look(cx), "12 one\n34 two\n5 six\na12b\nc34\nd5 |");
+    // VS Code says it in its own way, and is told in the same way.
+    cx.update(clipboard::from_elsewhere);
+    write(cx, "a|b\nc\nd");
+    key(cx, "cmd-v");
+    draw(cx, "");
+    assert_eq!(look(cx), "a12b\nc34\nd5 |");
+    write(cx, "one\nt|wo");
+    key(cx, "cmd-c");
+    cx.update(clipboard::from_elsewhere);
+    key(cx, "cmd-v");
+    draw(cx, "");
+    assert_eq!(look(cx), "one\ntwo\nt|wo");
+    // A text of a program that says nothing is no line.
+    put(cx, "two\r\n");
+    key(cx, "cmd-v");
+    draw(cx, "");
+    assert_eq!(look(cx), "one\ntwo\nttwo\n|wo");
     write(cx, "|12 one\n34 two\nab");
     let place = |cx: &mut AsyncApp, at: usize| {
         view.read_with(cx, |app, cx| {
@@ -406,6 +423,7 @@ pub(super) async fn exercise(
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| cell(app).is_some());
     draw(cx, "");
+    run(cx, "notebook.cell.edit");
     let cell = view.read_with(cx, |app, _| cell(app).unwrap());
     view.downgrade()
         .update_in(cx, |_, w, cx| {
@@ -434,8 +452,36 @@ pub(super) async fn exercise(
     key(cx, "cmd-x");
     draw(cx, "");
     assert_eq!(read(cx), "one\ntwo|");
+    // The settings for pasted text count there, too.
+    let fill = |cx: &mut AsyncApp, text: &'static str, at: usize| {
+        view.downgrade()
+            .update_in(cx, |_, w, cx| {
+                cell.update(cx, |state, cx| {
+                    state.replace_all(text, w, cx);
+                    state.set_selections(vec![(at..at, false)], cx);
+                });
+            })
+            .unwrap();
+        draw(cx, "");
+        draw(cx, "");
+    };
+    set(cx, "editor.autoIndentOnPaste", json!(true));
+    put(cx, code);
+    fill(cx, "fn one() {\n\n}", 11);
+    key(cx, "cmd-v");
+    draw(cx, "copying-cell-indented");
+    assert_eq!(
+        read(cx),
+        "fn one() {\n    if ready {\n        start();\n    }\n|    \n}"
+    );
+    set(cx, "editor.autoIndentOnPaste", json!(false));
+    set(cx, "editor.formatOnPaste", json!(true));
+    put(cx, "let b=2;");
+    fill(cx, "let a=1;\n", 9);
+    key(cx, "cmd-v");
+    wait_for!(|_: &Workbench, cx: &App| shown(cell.read(cx)) == "let a=1;\nlet b = 2;|");
 
     println!(
-        "Verified copying and cutting lines, pasting for every cursor, columns from keys, mouse and extensions, indentation and formatting of pasted text."
+        "Verified copying and cutting lines, pasting for every cursor, columns from keys, mouse and extensions, indentation and formatting of pasted text, also in cells."
     );
 }

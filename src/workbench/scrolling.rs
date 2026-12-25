@@ -2,8 +2,9 @@
 //! space around the text and the cursor.
 use super::*;
 use gpui::{
-    App, EntityId, HitboxBehavior, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
-    PlatformInput, Point, ScrollDelta, ScrollEvent, Styled, WeakEntity, canvas, point, px,
+    App, EntityId, HitboxBehavior, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent,
+    ParentElement, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, Styled, WeakEntity,
+    canvas, div, point, px,
 };
 use gpui_kit::base::{ScrollbarHandle, input::EditorScrollbarContext};
 use gpui_kit::component::input::{RopeExt, WrappingIndent};
@@ -14,6 +15,7 @@ use std::{
     time::Instant,
 };
 mod bars;
+mod follow;
 mod glide;
 mod preferences;
 pub(super) use preferences::preferences;
@@ -91,11 +93,13 @@ struct Turn {
 /// An editor on its way to another place.
 struct Reach {
     editor: WeakEntity<EditorState>,
-    from: f64,
-    to: f64,
+    from: Point<f64>,
+    to: Point<f64>,
     /// Where the last frame left it.
     last: f64,
     since: Instant,
+    /// A command has just begun it.
+    fresh: bool,
 }
 
 impl Reach {
@@ -113,6 +117,8 @@ struct State {
     turn: RefCell<Option<Turn>>,
     glide: glide::Store,
     reach: RefCell<Option<Reach>>,
+    /// What editors showed in the last frame of their window.
+    seen: RefCell<HashMap<EntityId, follow::Seen>>,
     /// The editor in which the mouse button is down.
     pressed: Cell<Option<EntityId>>,
     /// Editors with lines that are too long for them.
@@ -151,7 +157,15 @@ impl Motion {
 
     /// Place this first in the window. `wheel` is for places without an area.
     pub(super) fn start(&self, wheel: Wheel) -> impl IntoElement + use<> {
-        self.listen(Rc::new(move |motion, _, _, _| motion.0.wheel.set(wheel)))
+        let motion = self.clone();
+        let begin = canvas(move |_, w, _| motion.begin_frame(w), |_, _, _, _| ());
+        let listen = self.listen(Rc::new(move |motion, _, _, _| motion.0.wheel.set(wheel)));
+        let listen = listen.into_any_element();
+        div()
+            .absolute()
+            .size_0()
+            .child(begin.absolute().size_0())
+            .child(listen)
     }
 
     /// Place this last in the window.
@@ -274,20 +288,31 @@ impl Motion {
     pub(super) fn target(&self, editor: &Entity<EditorState>, now: f64) -> Option<f64> {
         let reach = self.0.reach.borrow();
         let reach = reach.as_ref()?;
-        (reach.editor.entity_id() == editor.entity_id() && reach.is_on_its_way(now))
-            .then_some(reach.to)
+        (reach.editor.entity_id() == editor.entity_id() && reach.is_on_its_way(-now))
+            .then_some(-reach.to.y)
     }
 
     /// Scroll an editor to an offset over several frames.
     pub(super) fn reach(&self, editor: &Entity<EditorState>, to: f64, w: &Window, cx: &App) {
+        let state = editor.read(cx);
+        let across = -f64::from(state.scroll_offset().x);
+        let from = point(across, -state.scroll_y_f64());
+        self.set_out(editor, from, point(across, -to), w);
+        if let Some(reach) = &mut *self.0.reach.borrow_mut() {
+            reach.fresh = true;
+        }
+    }
+
+    /// Both places are distances from the first letter.
+    fn set_out(&self, editor: &Entity<EditorState>, from: Point<f64>, to: Point<f64>, w: &Window) {
         let idle = self.0.reach.borrow().is_none();
-        let from = editor.read(cx).scroll_y_f64();
         self.0.reach.replace(Some(Reach {
             editor: editor.downgrade(),
             from,
             to,
-            last: from,
+            last: from.y,
             since: Instant::now(),
+            fresh: false,
         }));
         if idle {
             let motion = self.clone();
@@ -299,17 +324,21 @@ impl Motion {
         let Some(mut reach) = self.0.reach.take() else {
             return;
         };
-        let done = progress(reach.since);
-        let offset = reach.from + (reach.to - reach.from) * f64::from(done);
+        let done = f64::from(progress(reach.since));
+        let on_way = |from: f64, to: f64| from + (to - from) * done;
+        let at = point(
+            on_way(reach.from.x, reach.to.x),
+            on_way(reach.from.y, reach.to.y),
+        );
         let moved = reach.editor.update(cx, |state, cx| {
-            let own = reach.is_on_its_way(state.scroll_y_f64());
+            let own = reach.is_on_its_way(-state.scroll_y_f64());
             if own {
-                state.set_scroll_y_f64(offset, cx);
+                follow::put(state, at, cx);
             }
             own
         });
         if moved.unwrap_or(false) && done < 1. {
-            reach.last = offset;
+            reach.last = at.y;
             self.0.reach.replace(Some(reach));
             w.on_next_frame(move |w, cx| self.approach(w, cx));
         }

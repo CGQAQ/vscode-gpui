@@ -19,6 +19,7 @@ use template::Template;
 
 pub(super) mod matches;
 mod owner;
+pub(super) mod panel;
 mod shared;
 pub(super) mod template;
 
@@ -117,10 +118,11 @@ pub(super) fn replace_box(
 
 /// Where those keys apply. The inputs are the deepest context, so that the
 /// keys of the component do not come first.
-pub(crate) const CONTEXTS: [&str; 3] = [
+pub(crate) const CONTEXTS: [&str; 4] = [
     "CodeTextEditor > Input",
     "MergeSide > Input",
     "EditorFind > Input",
+    "OutputText > Input",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.678.0
+
+**Text pasted into a cell of a notebook is indented and formatted like in a file**, with `editor.autoIndentOnPaste` and `editor.formatOnPaste`.
+
+**Output has the find box of the editors**, with its options, regular expressions, the number of matches and marks in the scroll bar. Ctrl+F, F3 and Shift+F3 work there.
+
+With `editor.smoothScrolling`, the text also glides when the cursor leaves the visible part, for example with Page Down, Go to Definition or the next match. The wheel and Alt over a comparison follow the settings of the editor, for example `editor.mouseWheelScrollSensitivity`.
+
 ## 0.677.0
 
 **One mistake in `settings.json` no longer turns off the whole file.** The mistake only touches what is around it, the other settings still apply, and a message names the file and the mistake. The app and extensions don't write to such a file until you have corrected it.

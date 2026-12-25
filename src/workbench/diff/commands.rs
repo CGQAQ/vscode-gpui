@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     document,
-    workbench::{Tab, notebook, signals::Signal},
+    workbench::{Tab, notebook, scrolling, signals::Signal},
 };
 use gpui::{App, Window};
 use serde_json::{Value, json};
@@ -197,6 +197,12 @@ impl Workbench {
     pub(super) fn compared_font(&self, modified: &str, cx: &App) -> Font {
         let (path, language) = self.comparison_language(modified);
         self.settings.editor_font(path.as_deref(), language, cx)
+    }
+
+    /// The wheel does the same as in an editor with the modified side.
+    pub(in crate::workbench) fn diff_wheel(&self, modified: &str) -> scrolling::Wheel {
+        let (path, language) = self.comparison_language(modified);
+        self.settings.editor_wheel(path.as_deref(), language)
     }
 
     /// Whether all files of a list have the line between their sides at one place.

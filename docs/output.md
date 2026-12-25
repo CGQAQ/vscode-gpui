@@ -10,6 +10,8 @@ The text can be selected and copied but not changed. **Clear Output** in the hea
 
 Type into the filter above the text. Separate alternatives with commas and put `!` before words that you do not want to see. Put a text with a comma in quotes. In a log, a message with several lines stays together. **Escape** clears the filter, and once more goes to the text.
 
+Press **Ctrl+F** in the text, or **⌘F** on macOS, for the [find box](find.md) of the editors. It goes from one match to the next and hides nothing.
+
 The filter button hides messages by level: trace, debug, info, warning or error. Only logs have this button. A window remembers its filter.
 
 ## Stop and go on scrolling

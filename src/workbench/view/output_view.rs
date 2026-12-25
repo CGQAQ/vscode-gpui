@@ -1,11 +1,13 @@
 //! The Output view: the text of a channel below its filter.
 use super::*;
+use crate::workbench::finder::panel::CONTEXT;
 
 impl Workbench {
     pub(super) fn output_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let text = self.channels.editor.as_ref().map(|editor| {
             let (letters, height) = output::letters(cx);
+            let style = self.settings.selection_style(None, "log");
             let text = Editor::new(editor)
                 .context_menu(text_menu(editor))
                 .aria_label(format!("Output, {}", self.channels.label()))
@@ -20,18 +22,32 @@ impl Workbench {
             let drawn = self.decorations.drawn(editor.entity_id(), cx);
             let lines = self.settings.lines(None, "log", true);
             let icons = decorations::Icons::Hidden;
+            let width = f32::from(editor.read(cx).input_bounds().size.width);
+            let width = if width > 0. { width } else { f32::MAX };
+            let finder = self.finder_over(editor, (width, 0.), cx);
             div()
                 .relative()
                 .size_full()
+                .key_context(CONTEXT)
+                .child(lines::under(editor, lines::Lines::plain(), false))
                 .children(
                     (drawn.clone())
                         .map(|drawn| decoration_layer::under(editor, letters.clone(), drawn)),
                 )
+                .child(selection_layer::layer(
+                    editor,
+                    letters.clone(),
+                    style,
+                    &self.echoes,
+                    Default::default(),
+                ))
                 .child(hover_card::listen(editor, cx.weak_entity()))
                 .child(text)
                 .children(drawn.map(|drawn| {
                     decoration_layer::over(editor, letters, lines, icons, vec![], drawn)
                 }))
+                .child(self.motion.area(self.settings.editor_wheel(None, "log")))
+                .children(finder)
         });
         col()
             .id("output-body")

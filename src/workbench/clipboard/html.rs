@@ -87,6 +87,27 @@ pub(crate) fn put_html(page: &str, text: &str, cx: &mut App) -> anyhow::Result<(
     }
 }
 
+/// Give pages of the web more about the text that is there. Linux gives other
+/// programs only text.
+pub(super) fn add_data(data: &[u8]) {
+    #[cfg(windows)]
+    let _ = system::add_data(data);
+    #[cfg(target_os = "macos")]
+    mac::add_data(data);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = data;
+}
+
+/// What pages of the web have put there besides text.
+pub(super) fn data() -> Option<Vec<u8>> {
+    #[cfg(windows)]
+    return system::data();
+    #[cfg(target_os = "macos")]
+    return mac::data();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    None
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
@@ -118,6 +139,32 @@ mod mac {
         }
     }
 
+    const DATA: &str = "org.chromium.web-custom-data";
+
+    pub fn add_data(data: &[u8]) {
+        let kind = NSString::from_str(DATA);
+        // SAFETY: As above. The object has its own copy of the bytes.
+        unsafe {
+            let start = data.as_ptr().cast::<std::ffi::c_void>();
+            let data: Retained<AnyObject> =
+                msg_send![class!(NSData), dataWithBytes: start, length: data.len()];
+            let _: bool = msg_send![&board(), setData: &*data, forType: &*kind];
+        }
+    }
+
+    pub fn data() -> Option<Vec<u8>> {
+        let kind = NSString::from_str(DATA);
+        // SAFETY: As above. The bytes live as long as their object.
+        unsafe {
+            let data: Option<Retained<AnyObject>> = msg_send![&board(), dataForType: &*kind];
+            let data = data?;
+            let length: usize = msg_send![&data, length];
+            let start: *const std::ffi::c_void = msg_send![&data, bytes];
+            (!start.is_null())
+                .then(|| std::slice::from_raw_parts(start.cast::<u8>(), length).to_vec())
+        }
+    }
+
     /// The names that macOS has for the two kinds of text.
     pub fn put(page: &str, text: &str) -> anyhow::Result<()> {
         let page = page_with_encoding(page);
@@ -142,7 +189,7 @@ mod system {
     use super::*;
     use ::windows::{
         Win32::{
-            Foundation::{GlobalFree, HANDLE},
+            Foundation::{GlobalFree, HANDLE, HGLOBAL},
             System::{DataExchange as data, Memory as memory},
         },
         core::w,
@@ -197,8 +244,38 @@ mod system {
         unsafe { data::RegisterClipboardFormatW(w!("HTML Format")) }
     }
 
+    fn of_pages() -> u32 {
+        unsafe { data::RegisterClipboardFormatW(w!("Chromium Web Custom MIME Data Format")) }
+    }
+
     pub fn stamp() -> u64 {
         unsafe { data::GetClipboardSequenceNumber() }.into()
+    }
+
+    pub fn add_data(bytes: &[u8]) -> Result<()> {
+        let open = Open::new()?;
+        add(of_pages(), bytes)?;
+        drop(open);
+        Ok(())
+    }
+
+    pub fn data() -> Option<Vec<u8>> {
+        let format = of_pages();
+        // SAFETY: the memory belongs to the clipboard, which stays open until
+        // the bytes are copied.
+        unsafe {
+            data::IsClipboardFormatAvailable(format).ok()?;
+            let open = Open::new().ok()?;
+            let memory = HGLOBAL(data::GetClipboardData(format).ok()?.0);
+            let start = memory::GlobalLock(memory).cast::<u8>();
+            if start.is_null() {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(start, memory::GlobalSize(memory)).to_vec();
+            let _ = memory::GlobalUnlock(memory);
+            drop(open);
+            Some(bytes)
+        }
     }
 
     pub fn add_page(page: &str, since: u64) -> Result<()> {

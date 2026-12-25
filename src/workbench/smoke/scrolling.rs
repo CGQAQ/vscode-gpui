@@ -1,6 +1,7 @@
 //! The wheel, animation, space around the text and the cursor, and scroll
 //! bars, in editors, lists and terminals.
 use super::*;
+use crate::workbench::hovers::surface::Surface as _;
 use gpui::{
     AsyncApp, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
     ScrollDelta, ScrollEvent, point,
@@ -295,6 +296,58 @@ pub(super) async fn exercise(
     set(cx, "editor.cursorSurroundingLinesStyle", json!("default"));
     set(cx, "editor.cursorSurroundingLines", json!(0));
 
+    // The text follows the cursor over several frames, to the same places.
+    let mut places = Vec::new();
+    for smooth in [false, true] {
+        set(cx, "editor.smoothScrolling", json!(smooth));
+        let mut ends = Vec::new();
+        for pages in [false, true] {
+            run(cx, "scrollEditorTop");
+            wait_for!(|app: &Workbench, cx: &App| near(place(app, cx).1, 0.));
+            caret(cx, 5);
+            assert!(near(spot(cx).1, 0.), "{:?}", spot(cx));
+            if pages {
+                for _ in 0..3 {
+                    key(cx, "pagedown");
+                }
+                draw(cx, "");
+            } else {
+                caret(cx, 120);
+                assert_eq!(spot(cx).1 < 1., smooth, "{:?}", spot(cx));
+            }
+            let end = match places.get(ends.len()) {
+                Some(end) => *end,
+                None => spot(cx).1,
+            };
+            wait_for!(|app: &Workbench, cx: &App| near(place(app, cx).1, end));
+            cx.background_executor()
+                .timer(Duration::from_millis(200))
+                .await;
+            draw(cx, "");
+            assert!(near(spot(cx).1, end), "{end} {:?}", spot(cx));
+            let seen = view.read_with(cx, |app, cx| {
+                let (above, below) = room(app, cx, row(app, cx));
+                above > -0.1 && below > -0.1
+            });
+            assert!(seen, "{smooth} {pages}");
+            ends.push(end);
+        }
+        places = ends;
+    }
+    // One line more is not worth an animation.
+    let before = spot(cx).1;
+    let last = view.read_with(cx, |app, cx| {
+        let (_, below) = room(app, cx, row(app, cx));
+        row(app, cx) + below.floor().max(0.) as usize
+    });
+    caret(cx, last);
+    caret(cx, last + 1);
+    let after = spot(cx).1;
+    assert!(after > before && after <= before + 2., "{before} {after}");
+    set(cx, "editor.smoothScrolling", json!(false));
+    run(cx, "scrollEditorTop");
+    caret(cx, 5);
+
     // A click below the slider jumps there or goes one page on.
     set(cx, "editor.scrollbar.vertical", json!("visible"));
     set(cx, "editor.scrollbar.horizontal", json!("visible"));
@@ -343,6 +396,34 @@ pub(super) async fn exercise(
     assert!((four - one * 4.).abs() < 2., "{one} {four}");
     turn(cx, middle, lines(2.), false);
     assert!(near(spot(cx).1, 2.), "{:?}", spot(cx));
+
+    // A comparison scrolls like an editor and not like a list.
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let long = app.active_path().unwrap().to_owned();
+            app.compare_files(long.with_file_name("file-000.txt"), long, w, cx);
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| matches!(app.front_tab(), Some(Tab::Diff(..))));
+    draw(cx, "");
+    draw(cx, "");
+    let compared = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, _| {
+            let text = app.front_tab().unwrap().texts().next().unwrap();
+            -f32::from(app.pane_of(&text.editor).unwrap().scrolled().1.y)
+        })
+    };
+    turn(cx, middle, lines(-1000.), false);
+    turn(cx, middle, lines(1.), false);
+    let one = compared(cx);
+    assert!(one > 10., "{one}");
+    set(cx, "editor.mouseWheelScrollSensitivity", json!(4));
+    turn(cx, middle, lines(1.), false);
+    let five = compared(cx);
+    assert!((five - one * 5.).abs() < 2., "{one} {five}");
+    set(cx, "editor.mouseWheelScrollSensitivity", json!(1));
+    draw(cx, "scrolling-comparison");
+    run(cx, "close");
 
     run(cx, "terminalNew");
     wait_for!(
@@ -410,6 +491,6 @@ pub(super) async fn exercise(
     assert!(near(moved, 4.), "{moved}");
 
     println!(
-        "Verified scrolling speed, direction and animation, space around text and cursor, and scroll bars in editors, lists and terminals."
+        "Verified scrolling speed, direction and animation, space around text and cursor, and scroll bars in editors, comparisons, lists and terminals."
     );
 }

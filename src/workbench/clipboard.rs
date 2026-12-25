@@ -12,6 +12,7 @@ use view::pointer::Pointer;
 pub(super) mod colored;
 mod html;
 pub(super) mod selected;
+mod web;
 pub(crate) use html::put_html;
 
 const MARK: &str = "code-gpui-copy:";
@@ -222,6 +223,8 @@ struct Fake {
     copies: u64,
     /// The text with its looks.
     page: Option<String>,
+    /// What a page of the web would find.
+    data: Option<Vec<u8>>,
 }
 
 #[cfg(feature = "smoke")]
@@ -234,6 +237,7 @@ pub(crate) fn put(item: ClipboardItem, cx: &mut App) {
         fake.item = Some(item);
         fake.copies += 1;
         fake.page = None;
+        fake.data = None;
         return;
     }
     cx.write_to_clipboard(item);
@@ -253,7 +257,16 @@ pub(super) fn page(cx: &App) -> Option<String> {
     cx.try_global::<Fake>()?.page.clone()
 }
 
+/// Keep only what another program would put there.
+#[cfg(feature = "smoke")]
+pub(super) fn from_elsewhere(cx: &mut App) {
+    let fake = cx.default_global::<Fake>();
+    let text = fake.item.take().and_then(|item| item.text());
+    fake.item = text.map(ClipboardItem::new_string);
+}
+
 pub(super) fn write(text: &str, origin: &Origin, cx: &mut App) {
+    let note = web::Note::new(text, origin);
     // Other programs on Windows expect these line breaks.
     let text = match cfg!(windows) {
         true => text.replace('\n', "\r\n"),
@@ -264,6 +277,9 @@ pub(super) fn write(text: &str, origin: &Origin, cx: &mut App) {
         ClipboardItem::new_string_with_metadata(text, format!("{MARK}{origin}")),
         cx,
     );
+    if let Some(note) = note {
+        web::add(&note, cx);
+    }
 }
 
 pub(super) fn origin_of(item: &ClipboardItem) -> Origin {
@@ -278,7 +294,12 @@ pub(super) fn origin_of(item: &ClipboardItem) -> Origin {
 
 /// The text on the clipboard for an editor with these settings.
 pub(super) fn read(rules: Rules, cx: &App) -> Option<Text> {
-    let mut new = text_of(&get(cx)?)?;
+    let item = get(cx)?;
+    let mut new = text_of(&item)?;
+    let is_own = item.metadata().is_some_and(|text| text.starts_with(MARK));
+    if let Some(note) = (!is_own).then(|| web::read(cx)).flatten() {
+        note.tell(&mut new);
+    }
     new.line &= rules.lines;
     Some(new)
 }
@@ -327,6 +348,7 @@ pub(super) fn actions(
     pointer: &Pointer,
     rules: Rules,
 ) -> Div {
+    let this = owner.clone();
     let copy = {
         let (editor, pointer) = (editor.clone(), pointer.clone());
         move |cuts: bool, w: &mut Window, cx: &mut App| {
@@ -351,6 +373,10 @@ pub(super) fn actions(
         .capture_action(move |_: &Cut, w, cx| cut(true, w, cx))
         .capture_action(move |_: &Paste, w, cx| {
             if let Some(new) = read(rules, cx).filter(|_| is_open(&editor, cx)) {
+                let done = this.update(cx, |app, cx| app.paste_into(&editor, &new, w, cx));
+                if done.is_ok_and(|done| done) {
+                    return cx.stop_propagation();
+                }
                 let state = editor.read(cx);
                 let (text, ranges) = (state.value(), state.selections());
                 apply(&editor, pasted(&text, &ranges, &new, rules), w, cx);

@@ -2,6 +2,7 @@
 use super::*;
 use gpui::AsyncApp;
 use gpui_kit::component::input::RopeExt;
+use std::ops::Range;
 
 pub(super) fn launch(root: &Path, file: &Path) -> Launch {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/output-fixture");
@@ -104,6 +105,46 @@ pub(super) async fn exercise(
     draw(cx, "output-filter");
     key(cx, "escape");
     assert!(shown(cx).contains("odd"));
+
+    // Find has the box of the editors, which searches this text.
+    run(cx, output::FOCUS);
+    let is_mac = cfg!(target_os = "macos");
+    key(cx, if is_mac { "cmd-f" } else { "ctrl-f" });
+    draw(cx, "");
+    for letter in ["w", "e", "l", "l"] {
+        key(cx, letter);
+    }
+    draw(cx, "");
+    let found = |app: &Workbench, cx: &App| {
+        let finder = app.output_finder().map(|finder| finder.read(cx));
+        let finder = finder.filter(|finder| finder.visible)?;
+        let text = finder.editor.read(cx);
+        let (all, current) = finder.found();
+        let text = |at: &Range<usize>| text.text().slice(at.clone()).to_string();
+        Some((all.iter().map(text).collect::<Vec<_>>(), current.is_some()))
+    };
+    wait_for!(|app: &Workbench, cx: &App| found(app, cx) == Some((vec!["well".to_owned()], true)));
+    draw(cx, "output-find");
+    // Another line comes while the box is open, and F3 goes there.
+    view.update(cx, |app, cx| app.message("info", "Still well", cx));
+    draw(cx, "");
+    wait_for!(|app: &Workbench, cx: &App| found(app, cx).is_some_and(|(all, _)| all.len() == 2));
+    let place = |app: &Workbench, cx: &App| {
+        let editor = app.channels.editor.as_ref().unwrap();
+        editor.read(cx).selected_range()
+    };
+    let first = view.read_with(cx, place);
+    key(cx, "f3");
+    draw(cx, "");
+    assert!(view.read_with(cx, place).start > first.start);
+    key(cx, "escape");
+    draw(cx, "");
+    view.read_with(cx, |app, cx| assert_eq!(found(app, cx), None));
+    let focused = view.downgrade().update_in(cx, |app, w, cx| {
+        let editor = app.channels.editor.as_ref().unwrap();
+        editor.focus_handle(cx).is_focused(w)
+    });
+    assert!(focused.unwrap());
 
     // A log is a file as well. It opens, and goes on in the editor.
     invoke(cx, json!([["warn", "First"], ["show", true]]));
@@ -268,6 +309,6 @@ pub(super) async fn exercise(
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| app.text_window().is_none());
     println!(
-        "Verified log files, filters by word and level, levels and their defaults, compound logs, smart scrolling, export, import and the logs of this start."
+        "Verified log files, filters by word and level, the find box, levels and their defaults, compound logs, smart scrolling, export, import and the logs of this start."
     );
 }

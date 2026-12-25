@@ -90,25 +90,28 @@ impl Workbench {
             lines = lines.for_comparison(quick_diff::digits(inline));
         }
         let count = state.read(cx).text().lines_len();
-        let editor = Editor::new(state)
-            .when_some(self.text_words(state, path, language), |s, name| {
-                s.aria_label(name)
-            })
-            .readonly(readonly)
-            .context_menu(move |menu, w, cx| match owner.upgrade() {
-                Some(app) => app.read(cx).text_menu(target, w, cx).in_text(w, cx),
-                None => menu,
-            })
-            .appearance(false)
-            .bordered(false)
-            // Without space of its own above and below the text.
-            .xsmall()
-            .size_full()
-            .text_color(rgb(colors.editor_text))
-            .font(letters.font.clone())
-            .text_size(letters.size)
-            .line_height(px(metrics.height))
-            .gutter_style(lines::gutter(&lines, count, letters.size));
+        let editor = || {
+            let owner = owner.clone();
+            Editor::new(state)
+                .when_some(self.text_words(state, path, language), |s, name| {
+                    s.aria_label(name)
+                })
+                .readonly(readonly)
+                .context_menu(move |menu, w, cx| match owner.upgrade() {
+                    Some(app) => app.read(cx).text_menu(target, w, cx).in_text(w, cx),
+                    None => menu,
+                })
+                .appearance(false)
+                .bordered(false)
+                // Without space of its own above and below the text.
+                .xsmall()
+                .size_full()
+                .text_color(rgb(colors.editor_text))
+                .font(letters.font.clone())
+                .text_size(letters.size)
+                .line_height(px(metrics.height))
+                .gutter_style(lines::gutter(&lines, count, letters.size))
+        };
         let has_controls = self.control_letters.is_shown(target);
         let review = self.comment_gutter(state, cx);
         let drawn = self.decorations.drawn(target, cx);
@@ -150,7 +153,17 @@ impl Workbench {
         let width = space
             .column
             .map(|column| word_wrap::column::width(state.read(cx), column, letter));
-        let editor = editor.when_some(width, |s, width| s.w(width).max_w_full());
+        let wheel = self.settings.editor_wheel(path, language);
+        let editor = if wheel.is_smooth(cx) {
+            let editor = self.motion.follow(state, space, metrics.height, editor);
+            let editor = editor.size_full();
+            let editor = editor.when_some(width, |s, width| s.w(width).max_w_full());
+            editor.into_any_element()
+        } else {
+            let editor = editor();
+            let editor = editor.when_some(width, |s, width| s.w(width).max_w_full());
+            editor.into_any_element()
+        };
         let margin = width.map(|_| word_wrap::column::beside(state, space.bar_width()));
         let bar = width.map(|width| scrolling::bar(state, space, (width, letter), &self.motion));
         let (typed, held) = (state.clone(), state.clone());
@@ -261,7 +274,7 @@ impl Workbench {
                     .children(bar),
             )
             .child(pointer::after(&self.pointer, state, mouse, text))
-            .child(self.motion.area(self.settings.editor_wheel(path, language)))
+            .child(self.motion.area(wheel))
             .child(match compared {
                 Some(inline) if lines.numbers != LineNumbers::Off => {
                     quick_diff::numbers(state, inline, letters.clone()).into_any_element()

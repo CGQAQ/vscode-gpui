@@ -10,7 +10,7 @@ Hold Alt while you turn the wheel to scroll five times as fast. Editors, lists a
 | --- | --- | --- |
 | `editor.mouseWheelScrollSensitivity` | `1` | Multiplies the distance. A negative number reverses the direction. |
 | `editor.fastScrollSensitivity` | `5` | Multiplies it again while you hold Alt |
-| `editor.smoothScrolling` | `false` | Animates the wheel and the scroll commands |
+| `editor.smoothScrolling` | `false` | Animates the wheel, the scroll commands, and the text that follows the cursor |
 
 For lists and trees, the names start with `workbench.list.`. For terminals, they start with `terminal.integrated.`.
 
@@ -58,7 +58,7 @@ To scroll together only for a moment, [choose a shortcut](../README.md#record-a-
 
 ## Limits
 
-- Moving the cursor out of view scrolls at once, also with `editor.smoothScrolling`.
-- Notebook cells and comparisons do not use the settings for space and scroll bars. Over them, the wheel follows the settings for lists.
+- Comparisons do not use the settings for space and scroll bars.
+- A notebook scrolls like a list, so the wheel follows the settings for lists there. Its cells are as high as their text and have no space of their own. VS Code does the same.
 - Web pages that extensions show scroll by themselves.
 - `editor.scrollBeyondLastColumn` has no effect.

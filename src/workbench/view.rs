@@ -1629,19 +1629,22 @@ impl Workbench {
             Tab::Diff(editor, _) if let Some(cells) = &editor.cells => {
                 area.child(self.compared_view(editor, cells, width, cx))
             }
-            Tab::Diff(editor, id) => area.child(editor.render_in_tab(
-                diff::Place {
-                    options: self.diff_options(&editor.modified),
-                    hide_line_numbers: self.zen_option("hideLineNumbers"),
-                    width,
-                    insets: &self.insets,
-                    tab: *id,
-                    group: self.groups.id(group),
-                    focused: self.groups.focused() == group,
-                    workbench: self,
-                },
-                cx,
-            )),
+            Tab::Diff(editor, id) => area
+                .relative()
+                .child(editor.render_in_tab(
+                    diff::Place {
+                        options: self.diff_options(&editor.modified),
+                        hide_line_numbers: self.zen_option("hideLineNumbers"),
+                        width,
+                        insets: &self.insets,
+                        tab: *id,
+                        group: self.groups.id(group),
+                        focused: self.groups.focused() == group,
+                        workbench: self,
+                    },
+                    cx,
+                ))
+                .child(self.motion.area(self.diff_wheel(&editor.modified))),
             Tab::Changes(page) => {
                 let whole = self.multi_diff_view(page, group, width, cx).relative();
                 let ix = self.groups.selected(group);

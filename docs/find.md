@@ -2,7 +2,7 @@
 
 Shortcuts are for Windows and Linux unless noted. To search all files of a folder, see [Search in files](search.md).
 
-Press **Ctrl+F** to find, or **Ctrl+H** to replace. On macOS press **⌘F** or **⌥⌘F**. The find box opens at the top right of the editor. It starts with the text you selected or the word at the cursor, and goes to the first match while you type. It works in files, untitled files and separate windows, and stays open when you switch to another tab.
+Press **Ctrl+F** to find, or **Ctrl+H** to replace. On macOS press **⌘F** or **⌥⌘F**. The find box opens at the top right of the editor. It starts with the text you selected or the word at the cursor, and goes to the first match while you type. It works in files, untitled files, separate windows and Output, and stays open when you switch to another tab.
 
 The box shows which match you are at and how many there are. The scroll bar and the minimap mark all of them.
 
@@ -61,4 +61,4 @@ Extensions and [keyboard shortcuts](../README.md#keyboard-shortcuts) can run `ed
 
 - The box counts and marks up to 19,999 matches. **Replace All** covers the rest, too. **Select All Matches** stops at the number of cursors in `editor.multiCursorLimit`.
 - A search ends after two seconds if a regular expression takes that long. **Replace All** then changes nothing and says so.
-- In a [comparison](comparisons.md#select-copy-and-find-text), Find looks through the side with the cursor. Output and notebook cells have a simpler find box.
+- In a [comparison](comparisons.md#select-copy-and-find-text), Find looks through the side with the cursor. Notebook cells have a simpler find box.
