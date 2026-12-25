@@ -52,7 +52,7 @@ Drag over the text of one side to select it. A double-click selects a word, a th
 
 The keys of an editor move the cursor and select in the side that you clicked: arrows, **Home**, **End**, **Page Up** and **Page Down**, with **Ctrl** for words and with **Shift** to select. **Ctrl+A** selects everything there. **Ctrl+C** copies the selection, or the line with the cursor if nothing is selected. **Escape** ends a selection.
 
-A side that you can only read has several cursors, too, to copy from many places. **Alt** and a click add a cursor, or take one away. **Ctrl+Alt+Up** and **Ctrl+Alt+Down** add one in the line above or below. **Ctrl+D** also selects the next place with the same text, and **Ctrl+Shift+L** selects all of them. **Shift+Alt** and a drag select the same columns in all lines. **Escape** leaves only one cursor. `editor.multiCursorModifier` and `editor.multiCursorLimit` count here as well.
+A side that you can only read has several cursors, too, to copy from many places. **Alt** and a click add a cursor, or take one away. **Ctrl+Alt+Up** and **Ctrl+Alt+Down** add one in the line above or below. **Ctrl+D** also selects the next place with the same text, and **Ctrl+Shift+L** selects all of them. **Shift+Alt** and a drag select the same columns in all lines. With the keyboard, hold **Ctrl+Shift+Alt** and press an arrow, **Page Up** or **Page Down**. In [Column Selection Mode](selecting.md#select-columns) **Shift** is enough, and on Linux only this mode has keys for it. **Escape** leaves only one cursor. `editor.multiCursorModifier` and `editor.multiCursorLimit` count here as well.
 
 **Ctrl+F** searches in the side with the cursor. **F3** and **Shift+F3** go to the next and the previous match. You can scroll the first lines out from under the box, unless `editor.find.addExtraSpaceOnTop` is off.
 
@@ -136,7 +136,29 @@ A label above each frame says where the code came from or where it went. Click t
 
 ## Code lenses
 
-Set `diffEditor.codeLens` to `true` to see code lenses above the lines of a comparison. They come from the same extensions as in an editor, and a click on one does the same. Two columns show them for both files, one column for the modified file. `editor.codeLens` does not count here.
+Set `diffEditor.codeLens` to `true` to see code lenses above the lines of a comparison. They come from the same extensions as in an editor, and a click on one does the same. Two columns show them for both files, one column for the modified file. A [list of several files](#see-the-changes-of-several-files-in-one-tab) has them, too. `editor.codeLens` does not count here.
+
+## Compare in the editor of an extension
+
+Some extensions have an editor of their own for a kind of file. If the extension says that this editor is also for comparisons, both versions open in it side by side. This works for changes in Git, for versions in the **Timeline**, for two files and for comparisons that extensions open. Files that are no text open in such an editor whenever there is one.
+
+- A new or deleted file has only one side.
+- **Ctrl+S** saves the file on the right, whichever side you used last. The tab has a dot until then.
+- You can change what the old side shows if the extension lets you, but this is not saved.
+- If the extension can't show a version, its side says why.
+- The comparison does not open again after a restart, and it stays in the main window.
+- Code GPUI can't show pages on Linux, so it compares the texts there.
+
+`workbench.diffEditorAssociations` chooses another editor. The longest pattern that fits counts, and `default` compares the texts:
+
+```json
+"workbench.diffEditorAssociations": {
+  "*.sheet": "default",
+  "*.plan": "publisher.planEditor"
+}
+```
+
+This setting comes before `workbench.editorAssociations`. An editor that isn't meant for comparisons is only used if `workbench.diffEditorAssociations` names it. Both files need the same editor. Otherwise their texts are compared.
 
 ## See the changes of several files in one tab
 
@@ -179,7 +201,8 @@ An extension opens such a tab with the command `vscode.changes`, also for docume
 ## Limits
 
 - You cannot type in the original side, or in a side that is not a file. Open the document to edit it.
-- A side that you cannot type in does not have inlay hints. Lists of several files do not have code lenses.
+- Inlay hints in a side that you cannot type in only show their text. They have no hover and no links. In one column, the original lines have none.
+- **Reopen Editor With…** does not work in a comparison. Choose the editor in the settings.
 - Each side can have up to 50 MB and 1,000,000 lines, whatever `diffEditor.maxFileSize` says. A text from an extension can have 16 MB.
 - Git can stage single hunks and lines only while the file is saved.
 - The [merge editor](merging.md) and comparisons inside other views do not use these settings.

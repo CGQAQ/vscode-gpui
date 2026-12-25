@@ -3,6 +3,7 @@
 use super::*;
 use anyhow::Context as _;
 use comparing::Side;
+use custom::compared::{Compared, is_binary};
 use diff::{DiffEditor, Prepared};
 use media::{compare::Versions, viewer::Source};
 
@@ -103,6 +104,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let title = format!("{} ↔ {}", left.name(), right.name());
+        let files = matches!((&left, &right), (Side::File(_), Side::File(_)));
+        let compared = (left.uri().zip(right.uri())).filter(|_| files);
+        let compared = compared.map(|(left, right)| Compared::both(title.clone(), [left, right]));
+        if self.sides_in_pages(compared.as_ref(), false, &placement, window, cx) {
+            return;
+        }
         if let (Side::File(before), Side::File(after)) = (&left, &right)
             && self.compares_images(after)
             && let (Some(original), Some(modified)) = (left.uri(), right.uri())
@@ -141,6 +148,12 @@ impl Workbench {
                 let (prepared, encoding) = match result {
                     Ok(value) => value,
                     Err(err) => {
+                        let binary = is_binary(&err);
+                        if binary
+                            && this.sides_in_pages(compared.as_ref(), true, &placement, window, cx)
+                        {
+                            return;
+                        }
                         this.cli_wait = None;
                         return this.message("error", format!("{err:#}"), cx);
                     }
@@ -158,6 +171,24 @@ impl Workbench {
             });
         })
         .detach();
+    }
+
+    fn sides_in_pages(
+        &mut self,
+        compared: Option<&Compared>,
+        binary: bool,
+        placement: &host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let shown = compared.and_then(|compared| {
+            let origin = Default::default();
+            self.compare_in_pages(compared, binary, origin, placement.clone(), w, cx)
+        });
+        if let (Some(ix), Some(wait)) = (shown, &mut self.cli_wait) {
+            wait.diff_opened(&self.tabs[ix]);
+        }
+        shown.is_some()
     }
 
     pub(super) fn diff_uri(&self) -> Option<&str> {

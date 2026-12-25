@@ -31,6 +31,8 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
   let shown = [];
   // What other editors show, like the output.
   let shared = [];
+  // The files of lists on the screen, by the versions of their comparisons.
+  let listed = new Map();
 
   function snapshot(side, address, text, { version, encoding, languageId }) {
     if (typeof address !== 'string' || !address || typeof text !== 'string' || Buffer.byteLength(text) > 50 * 1024 * 1024
@@ -96,6 +98,20 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
     await settle(delta);
   }
 
+  /** The texts of lists as the window has them, by version. */
+  function list(views) {
+    const last = listed;
+    listed = new Map(Object.entries(views).map(([version, texts]) => {
+      const { sides: before = [], told } = last.get(version) ?? {};
+      const sides = ['old', 'new'].map((name, i) => {
+        const text = texts.find(text => text.side === name);
+        return text && (before[i] ?? { ...text, crlf: text.text.includes('\r\n'), encoding: 'utf8' });
+      });
+      return [version, { diffVersion: Number(version), sides, told }];
+    }));
+    refresh();
+  }
+
   async function settle(delta) {
     retained.clear();
     for (const snapshot of [...shared.map(text => text.snapshot), ...shown.flatMap(view => view.sides ?? [])]) {
@@ -126,9 +142,9 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
   // Languages answer about the text that extensions have for an address. That
   // is the text of the comparison, unless its file has changed since then.
   function live(side) {
-    const doc = docs.get(side.path) ?? provided(side.path) ?? models.get(side.path);
+    const doc = docs.get(side.path) ?? provided(side.path) ?? models.get(side.path) ?? quiet.get(side.path);
     const last = side.last;
-    if (last?.doc !== doc || last?.version !== doc?.version) {
+    if (!last || last.doc !== doc || last.version !== doc?.version) {
       side.last = { doc, version: doc?.version, same: !!doc && plain(doc.text) === (side.plain ??= plain(side.text)) };
     }
     return side.last.same ? doc : undefined;
@@ -137,7 +153,7 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
   /** Bring what languages can be asked about in line with the open texts. */
   function refresh() {
     const gone = new Set(sides.keys());
-    for (const view of shown) {
+    for (const view of [...shown, ...listed.values()]) {
       if (!view.sides) continue;
       let changed = !view.told;
       const texts = view.sides.map((side, i) => {
@@ -160,7 +176,7 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
     for (const path of gone) sides.delete(path);
   }
 
-  return { stage, sync, share, restore, take, refresh, get: path => models.get(path), side: path => sides.get(path),
+  return { stage, sync, share, list, restore, take, refresh, get: path => models.get(path), side: path => sides.get(path),
     /** The languages of the sides of a comparison. */
     languages: view => (view?.sides ?? []).flatMap(side => side && live(side)?.languageId || []) };
 }

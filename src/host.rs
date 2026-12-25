@@ -617,6 +617,19 @@ pub struct ImageDiff {
     pub placement: Placement,
 }
 
+/// A comparison in the pages of a custom editor.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomDiff {
+    pub request_id: u64,
+    pub title: String,
+    pub original: String,
+    pub modified: String,
+    pub view_type: String,
+    #[serde(flatten)]
+    pub placement: Placement,
+}
+
 /// The changes of several files in one tab.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1306,7 +1319,17 @@ pub struct Custom {
     pub auto: bool,
     /// The tab that gives its place to the page.
     pub replaces: Option<String>,
+    pub compared: Option<ComparedSide>,
 }
+
+/// The place of a page in a comparison.
+#[derive(Debug, Deserialize)]
+pub struct ComparedSide {
+    pub tab: String,
+    /// 0 for the original file, and 1 for the modified one.
+    pub side: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomDraft {
@@ -1910,6 +1933,9 @@ pub struct EditorType {
     /// It only opens when somebody chooses it.
     #[serde(default)]
     pub optional: bool,
+    /// How much it wants to compare files: 3 is by default, 0 only if it is asked for.
+    #[serde(default)]
+    pub compares: u8,
     #[serde(default)]
     pub notebook: bool,
     pub include: Vec<String>,
@@ -1986,6 +2012,13 @@ pub enum Event {
     Menus(Menus),
     Diff(Box<Diff>),
     ImageDiff(Box<ImageDiff>),
+    CustomDiff(Box<CustomDiff>),
+    /// The page for a side of a comparison did not open.
+    ComparedPage {
+        id: String,
+        side: usize,
+        error: String,
+    },
     MultiDiff(Box<MultiDiff>),
     MultiDiffText(Box<MultiDiffText>),
     /// What a list of an extension has now.

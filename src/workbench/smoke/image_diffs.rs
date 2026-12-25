@@ -312,6 +312,10 @@ pub(super) async fn exercise(
     // Drawings are pictures here too, unless a setting wants their text.
     compare(cx, "shape.svg", false);
     shows!("shape.svg (Working Tree)", [Some((80, 80)); 2]);
+    // A drawing has a size before it is drawn.
+    wait_for!(|app: &Workbench, cx: &App| {
+        side(app, 1, cx).is_some_and(|side| side.shown().is_some())
+    });
     near(color(cx, "image-diffs-drawing", 1), GREEN);
     run(cx, "close");
     set(

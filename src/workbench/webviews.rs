@@ -112,7 +112,7 @@ impl WebPane {
             }
             let shown = |ix: &usize| {
                 let group = app.groups.group_of(*ix);
-                group.is_some_and(|group| app.groups.selected(group) == Some(*ix))
+                group.is_some_and(|group| app.groups.selected(group) == Some(app.groups.outer(*ix)))
             };
             let ix = app.panel_index(&id).filter(shown);
             if let Some(ix) = ix.filter(|ix| *ix != app.active) {

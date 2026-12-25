@@ -1,7 +1,10 @@
 //! The keys and commands of an editor that work in the texts of a comparison:
 //! they move its cursor, select, copy and scroll.
 use super::*;
-use crate::workbench::{clipboard, cursor_motion, editor_commands, finder, menus, multi_cursor};
+use crate::workbench::cursor_motion::column_select::{self, Step};
+use crate::workbench::{
+    clipboard, cursor_motion, editor_commands, finder, menus, multi_cursor, selecting,
+};
 use gpui::{Focusable, KeyDownEvent, OperatingSystem, Window};
 use serde_json::Value;
 
@@ -48,6 +51,7 @@ fn reads(id: &str) -> bool {
         || scrolls(id).is_some()
         || cursor_motion::handles(id)
         || multi_cursor::only_selects(id)
+        || column_select::handles(id)
 }
 
 /// Whole lines from the start of each selection to the line after it.
@@ -62,7 +66,7 @@ fn whole_lines(text: &Rope, ranges: &Ranges) -> Ranges {
 
 impl DiffEditor {
     /// The lines that fit into the view.
-    fn page(&self) -> usize {
+    pub(super) fn page(&self) -> usize {
         let height = self.state.select.frame.get().size.height;
         ((f32::from(height) / self.state.tall()) as usize)
             .saturating_sub(1)
@@ -148,6 +152,13 @@ impl Workbench {
             cx.notify();
             return true;
         }
+        if let Some(step) = Step::parse(id) {
+            if let Some(at) = diff.step_columns(side, step, cx) {
+                self.bring_cursor(version, side, at);
+            }
+            cx.notify();
+            return true;
+        }
         let text = doc.editor.read(cx).text().clone();
         let before = diff.selections(side, cx);
         let next = match id {
@@ -220,6 +231,18 @@ impl Workbench {
         }
     }
 
+    /// Whether Shift and the arrows select columns in the text with the cursor.
+    fn compares_columns(&self) -> bool {
+        self.front_comparison().is_some_and(|diff| {
+            let uri = match diff.state.side.get() {
+                Side::Old => &diff.original,
+                Side::New => &diff.modified,
+            };
+            let (path, language) = self.comparison_language(uri);
+            self.settings.selects_columns(path.as_deref(), language)
+        })
+    }
+
     /// Whether the keyboard is in the texts of the comparison in front.
     pub(in crate::workbench) fn reads_comparison(&self, w: &Window) -> bool {
         match self.active_multi_diff() {
@@ -261,7 +284,10 @@ impl Workbench {
         let os = cx.platform_info().os;
         let finds = finder::keys(os).filter(|(id, _)| finder::needs_widget(id));
         let scrolling = editor_commands::keys(os);
-        let ids = finds
+        let columns = selecting::COLUMN_KEYS.iter().copied();
+        let columns = columns.filter(|_| self.compares_columns());
+        let ids = columns
+            .chain(finds)
             .chain(KEYS)
             .chain(cursor_keys(os))
             .chain(menus::text_keys(os))
@@ -312,6 +338,7 @@ mod tests {
             "expandLineSelection",
             multi_cursor::NEXT,
             multi_cursor::BELOW,
+            "cursorColumnSelectPageDown",
         ] {
             assert!(reads(id), "{id}");
         }

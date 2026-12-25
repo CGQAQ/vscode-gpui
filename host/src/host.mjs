@@ -263,7 +263,7 @@ const languageModelTools = createLanguageModelTools({ ext, activate, extensions:
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 const browsers = createBrowserTabs({ ext, request });
-const diff = createDiff({ docs, request, configuration });
+const diff = createDiff({ docs, request, configuration, editors: customEditors });
 const multiDiff = createMultiDiff({ diff, docs, send, request });
 
 const custom = createCustomEditors({
@@ -1173,6 +1173,7 @@ const events = {
   async guessEncoding({ path }) {
     send({ type: 'guessedEncoding', path, encoding: await encodings.guess(path).catch(() => undefined) });
   },
+  compareCustom(event) { dispatch(custom.compare(event)); },
   // A place that a language found in a text of an extension.
   openText({ uri, line, character, column, preview }) {
     const at = { startLineNumber: line + 1, startColumn: character + 1, endLineNumber: line + 1, endColumn: character + 1 };

@@ -142,6 +142,7 @@ impl Workbench {
         &mut self,
         path: PathBuf,
         versions: [Version; 2],
+        editor: Option<String>,
         short: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -170,7 +171,7 @@ impl Workbench {
                 }
                 match versions {
                     Ok(versions) => {
-                        app.show_images(versions, Default::default(), w, cx);
+                        app.show_versions(versions, editor, Default::default(), w, cx);
                     }
                     Err(err) => app.message("error", format!("{} • {err:#}", name(&path)), cx),
                 }
@@ -257,10 +258,15 @@ impl Workbench {
         if versions.iter().any(by_git) && !self.require_trust(cx) {
             return;
         }
-        let is_text = |version: &Version| !by_git(version);
-        if self.compares_images(&path) && !versions.iter().any(is_text) {
-            return self.compare_pictures_of(path, versions, short, w, cx);
+        let is_text = versions.iter().any(|version| !by_git(version));
+        let editors = match is_text {
+            true => Default::default(),
+            false => self.page_editors(&path),
+        };
+        if editors.usual.is_some() || self.compares_images(&path) && !is_text {
+            return self.compare_pictures_of(path, versions, editors.usual, short, w, cx);
         }
+        let kept = versions.clone();
         let doc = self.index(&path).and_then(|ix| self.tabs[ix].doc());
         let unsaved = doc.filter(|doc| doc.dirty());
         let unsaved = unsaved.map(|doc| (doc.text.to_string(), doc.format()));
@@ -336,6 +342,9 @@ impl Workbench {
                         editor.history = shown.map(Rc::new);
                         editor.timeline_path = Some(path);
                         app.show_diff(editor, Default::default(), w, cx);
+                    }
+                    Err(err) if editors.binary.is_some() && is_binary(&err) => {
+                        app.compare_pictures_of(path, kept, editors.binary, short, w, cx)
                     }
                     Err(err) => app.message("error", format!("{} • {err:#}", name(&path)), cx),
                 }

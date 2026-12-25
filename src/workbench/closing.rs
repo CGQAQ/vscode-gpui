@@ -210,7 +210,7 @@ impl Workbench {
 
     /// These tabs with the editors inside of them, which close too.
     fn with_inner(&self, tabs: Vec<usize>) -> Vec<usize> {
-        let inner = tabs.iter().filter_map(|&ix| self.groups.inner(ix));
+        let inner = tabs.iter().flat_map(|&ix| self.groups.inside(ix));
         let inner = Vec::from_iter(inner);
         tabs.into_iter().chain(inner).collect()
     }

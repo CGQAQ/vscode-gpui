@@ -12,6 +12,7 @@ import { isUntitled, keyOf, resourceOf } from './texts.mjs';
 import { containingFolder } from './workspace.mjs';
 import { localBackup, registerBackupWriter, retireRestored } from './custom-backups.mjs';
 import { createCustomNavigation } from './custom-navigation.mjs';
+import { createCustomComparisons } from './custom-comparisons.mjs';
 
 function fileStamp(path) {
   const info = statSync(path, { bigint: true });
@@ -25,6 +26,17 @@ const rank = ({ priority }) => {
   return kind === 'option' ? 1 : kind === 'explicit' ? 0 : 3;
 };
 
+/** The same for comparisons. A priority without `diffEditor` says nothing about them. */
+export const comparedRank = ({ priority, from }) => {
+  switch (priority?.diffEditor) {
+    case 'default': return 3;
+    // Only the built-in extensions can say this.
+    case 'builtin': return from ? 3 : 2;
+    case 'option': return 1;
+    default: return 0;
+  }
+};
+
 // Native code draws these. An extension's editor for the same files wins.
 const imageEditor = 'imagePreview.previewEditor';
 const nativeEditors = [
@@ -34,7 +46,7 @@ const nativeEditors = [
   { viewType: 'vscode.videoPreview', displayName: 'Video Preview', selector: [{ filenamePattern: '*.{mp4,webm}' }] },
   { viewType: 'vscode.pdfPreview', displayName: 'PDF Preview', selector: [{ filenamePattern: '*.pdf' }] },
 ];
-function matches(path, editor, scheme = 'file') {
+export function matches(path, editor, scheme = 'file') {
   const whole = scheme === 'file' ? path : scheme + ':' + path;
   return editor.selector?.some(({ filenamePattern: pattern }) =>
     typeof pattern === 'string' && match(pattern, pattern.includes('/') ? whole : basename(path), { ignoreCase: true }));
@@ -53,6 +65,9 @@ function associated(settings, key, path, scheme) {
 // Pictures, sounds and videos can be compared, but no PDF files.
 const comparable = nativeEditors.filter(({ viewType }) => viewType !== 'vscode.pdfPreview');
 
+/** Whether an editor of a comparison is one that needs no extension. */
+export const isShown = id => id === 'default' || comparable.some(({ viewType }) => viewType === id);
+
 // Whether a comparison shows pictures, sounds or videos. Must agree with the
 // window, which decides the same for its own comparisons.
 export function comparesImages(settings, path) {
@@ -67,7 +82,7 @@ export function comparesImages(settings, path) {
 // CustomDocument providers own their bytes. Code - OSS retains the undo/redo
 // closures and assigns opaque edit IDs. Discard unreachable IDs after branching.
 // Every page of the document hears what happens to it.
-function customDocument({ api, uri, viewType, pages, send, editable, recovery, request, restored, unsaved, owner, storage, stamp }) {
+function customDocument({ api, uri, viewType, pages, send, editable, fixed, recovery, request, restored, unsaved, owner, storage, stamp }) {
   const path = keyOf(uri);
   let timer, writing, retireBackup, disposed = false;
   function cancel() {
@@ -122,7 +137,8 @@ function customDocument({ api, uri, viewType, pages, send, editable, recovery, r
   }
   const history = [];
   let cursor = 0, saved = restored || unsaved ? -1 : 0, revision = 0, busy = false;
-  const dirty = () => cursor !== saved;
+  // Nobody can save an old version, whatever its page allows.
+  const dirty = () => !fixed && cursor !== saved;
   function publish(by, close = false, savedAs) {
     if (!dirty()) {
       // Code - OSS handles backup deletion on save, revert and undo. Save
@@ -208,7 +224,7 @@ const patterns = list => list.filter(pattern => typeof pattern === 'string' && p
 export function editorTypes(contributions, notebooks) {
   return [
     ...contributions.map(editor => ({
-      id: editor.viewType, label: editor.displayName, from: editor.from, optional: rank(editor) < 3,
+      id: editor.viewType, label: editor.displayName, from: editor.from, optional: rank(editor) < 3, compares: comparedRank(editor),
       include: patterns((editor.selector ?? []).map(({ filenamePattern }) => filenamePattern)),
     })),
     ...notebooks.map(({ type, displayName, selector = [] }) => ({
@@ -229,6 +245,8 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
   const editorOf = (path, viewType) => editors.get(JSON.stringify([path, viewType]));
   const editorsOf = path => [...editors.values()].filter(editor => editor.path === path);
   const pageOwner = id => [...editors.values()].find(editor => editor.pages.has(id));
+  /** The pages that are tabs. The others are in a comparison. */
+  const tabsOf = editor => [...editor?.pages ?? []].filter(id => !editor.compared.has(id));
   // A text can have any number of pages. An extension says it for its documents.
   const several = viewType => !providers.get(viewType)?.single;
 
@@ -247,7 +265,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
   // The window knows its groups: the page of this file in the group where
   // another one would open.
   async function pageThere(path, target) {
-    const ids = editorsOf(path).flatMap(({ pages }) => [...pages]);
+    const ids = editorsOf(path).flatMap(tabsOf);
     if (!ids.length) return;
     const { ok, value } = await request({ type: 'customPlace', ids, ...target });
     return ok && typeof value === 'string' ? value : undefined;
@@ -347,8 +365,9 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const target = placement(showOptions);
     // Opening it again in the same group shows the page there. Another group
     // gets a page of its own, unless the extension can only show one.
-    const same = viewType ? editorOf(path, viewType) : editorsOf(path)[0];
-    if (same && (!viewType || !several(viewType))) return panels.reveal([...same.pages][0], showOptions);
+    const same = viewType ? editorOf(path, viewType) : editorsOf(path).find(editor => tabsOf(editor).length);
+    const [page] = tabsOf(same);
+    if (page && (!viewType || !several(viewType))) return panels.reveal(page, showOptions);
     const there = replaces ? undefined : await pageThere(path, target);
     if (there && same?.pages.has(there)) return panels.reveal(there, showOptions);
     const current = there && pageOwner(there);
@@ -381,35 +400,11 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       if (provider.binary && docs.isDirty(path)) throw new Error('Save changes before switching to a binary editor');
       if (!provider.binary) await docs.open(uri, false, { background: !!target });
       if (current) await panels.dispose(there, true, true);
-      const key = JSON.stringify([path, viewType]);
-      entry = editors.get(key);
-      const fresh = !entry;
-      if (fresh) editors.set(key, entry = { viewType, path, uri, pages: new Set() });
-      entry.pages.add(id);
-      if (fresh && provider.binary) entry.ready = (async () => {
-        // A crash after save, revert or undo can leave an index entry
-        // referencing a backup the provider already removed. Only drop the
-        // exact stale checkpoint the native session still owns.
-        if (restored?.local && !localBackup(restored, storage)) {
-          const reply = await request({ type: 'missingCustomBackup', draft: restored });
-          if (!reply.ok) throw new Error('Cannot clear missing custom editor backup');
-          recovery.delete(path);
-          restored = undefined;
-          send({ type: 'message', level: 'warn', text: 'Backup for ' + basename(path) +
-            ' is missing. Opening the version on disk.' });
-        }
-        const stamp = local ? restored?.stamp ?? fileStamp(path) : undefined;
-        // What a new text file already has goes to the extension.
-        const draft = isUntitled(path) && docs.editorDocument(path)?.text;
-        const { editable } = await api.$createCustomDocument(uri, viewType, restored?.backupId, draft ? VSBuffer.fromString(draft) : undefined, source.token);
-        if (restored && !editable) {
-          await api.$disposeCustomDocument(uri, viewType);
-          throw new Error('The custom editor no longer allows edits');
-        }
-        entry.model = customDocument({ api, uri, viewType, pages: entry.pages, send, editable, request, restored, unsaved: !!draft,
-          recovery: local && containingFolder(folders, path) ? recovery : undefined, owner: provider.owner, storage, stamp });
-      })();
-      await entry.ready;
+      entry = enter({ path, uri, viewType }, id);
+      const fresh = !entry.ready;
+      const ready = entry.ready ??= provider.binary ? start(entry, provider, source.token, { restored }) : Promise.resolve();
+      if (fresh) restored = await ready;
+      else await ready;
       panels.create(id, {
         title, viewType, placement: target, options: {},
         custom: { path, binary: provider.binary, restored: fresh && !!restored, dirty: !!entry.model?.dirty(), single: !!provider.single, auto: !!auto, reopen, replaces },
@@ -446,8 +441,44 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     }
   }
 
+  function enter(place, id) {
+    const key = JSON.stringify([place.path, place.viewType]);
+    const entry = editors.get(key) ?? { ...place, pages: new Set(), compared: new Set() };
+    editors.set(key, entry);
+    entry.pages.add(id);
+    return entry;
+  }
+
+  // The extension opens its document. Returns the draft that it begins with.
+  async function start(entry, provider, token, { restored, fixed }) {
+    const { path, uri, viewType } = entry, local = uri.scheme === 'file';
+    // A crash after save, revert or undo can leave an index entry
+    // referencing a backup the provider already removed. Only drop the
+    // exact stale checkpoint the native session still owns.
+    if (restored?.local && !localBackup(restored, storage)) {
+      const reply = await request({ type: 'missingCustomBackup', draft: restored });
+      if (!reply.ok) throw new Error('Cannot clear missing custom editor backup');
+      recovery.delete(path);
+      restored = undefined;
+      send({ type: 'message', level: 'warn', text: 'Backup for ' + basename(path) +
+        ' is missing. Opening the version on disk.' });
+    }
+    const stamp = local ? restored?.stamp ?? fileStamp(path) : undefined;
+    // What a new text file already has goes to the extension.
+    const draft = isUntitled(path) && docs.editorDocument(path)?.text;
+    const { editable } = await api.$createCustomDocument(uri, viewType, restored?.backupId, draft ? VSBuffer.fromString(draft) : undefined, token);
+    if (restored && !editable) {
+      await api.$disposeCustomDocument(uri, viewType);
+      throw new Error('The custom editor no longer allows edits');
+    }
+    entry.model = customDocument({ api, uri, viewType, pages: entry.pages, send, editable: editable && !fixed, fixed, request, restored, unsaved: !!draft,
+      recovery: local && containingFolder(folders, path) ? recovery : undefined, owner: provider.owner, storage, stamp });
+    return restored;
+  }
+
   // The document goes with its last page.
   function leave(entry, id) {
+    entry?.compared.delete(id);
     if (!entry?.pages.delete(id) || entry.pages.size) return;
     const key = JSON.stringify([entry.path, entry.viewType]);
     if (editors.get(key) === entry) editors.delete(key);
@@ -508,6 +539,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
   const focused = () => pageOwner(panels.focused());
   return {
     offered,
+    compare: createCustomComparisons({ api, activate, docs, panels, providers, send, enter, start, leave }),
     open, restore, saveTarget, usual,
     navigation: navigation.navigate, invalidate: navigation.invalidate,
     symbolTarget: navigation.symbolTarget, shutdown: navigation.shutdown,
@@ -516,6 +548,8 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     focused,
     run(event) {
       const editor = pageOwner(event.id);
+      // The page of a text that nobody can write, like the old side of a change.
+      if (editor && !editor.model) return event.action === 'saveAs' && saveAs(editor, event.id, event, false, event.revision);
       return editor?.model?.run(event.action, { by: event.id, close: event.close, saveCopy: event.action === 'saveAs'
         ? (editable, revision) => saveAs(editor, event.id, event, editable, revision) : undefined });
     },

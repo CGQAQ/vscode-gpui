@@ -454,6 +454,8 @@ export const probes = [
     'Verified sound and videos: their controls, positions, settings, changes on disk, codecs that are missing, broken files, text and another window.'],
   ['editor', 'PLAYER_DIFFS', 'smoke/player_diffs.rs',
     'Verified sounds and videos side by side: changes in Git, the side for the status bar, changes on disk, the line between them, two files, versions of an extension, and the setting for texts.'],
+  ['editor', 'PAGE_DIFFS', 'smoke/page_diffs.rs',
+    'Verified editors of extensions side by side: changes in Git, saving, Undo, new, deleted and broken files, commits, two files, versions of an extension, another extension host and the setting for texts, and in a list of changes inlay hints, code lenses and columns with the keyboard.'],
   ['editor', 'PDF', 'smoke/pdf.rs',
     'Verified PDF files: keys, links that ask, matches of a text, changes on disk, files that are no PDF, a script that does nothing, and pages without a network.'],
   ['editor', 'UNOPENED', 'smoke/unopened.rs',
@@ -967,7 +969,7 @@ export const probes = [
 // Linux has no view for web pages, and these open one.
 const pages = new Set([
   'BROWSER', 'CUSTOM_NAVIGATION', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
-  'MOVE_VIEWS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
+  'MOVE_VIEWS', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
   'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
 ]);
 

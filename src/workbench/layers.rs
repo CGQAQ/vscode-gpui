@@ -258,7 +258,7 @@ impl InlayHintProvider for Provider {
 impl Workbench {
     /// Ask about the text of an editor. A question apart from its own ones does
     /// not take their place.
-    fn ask_layer<T: Clone>(
+    pub(super) fn ask_layer<T: Clone>(
         &mut self,
         editor: EntityId,
         layer: fn(&mut Layers) -> &mut Queries<T>,

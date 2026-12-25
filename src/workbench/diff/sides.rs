@@ -8,7 +8,7 @@ use crate::{
     host::{self, Problem},
     workbench::{
         COMMANDS, Cmd, EditorState, Tab, brackets,
-        decorations::Drawn,
+        decorations::{Drawn, look::Content},
         finder,
         hovers::surface::{Scrolled, Surface},
         layers::Spans,
@@ -56,6 +56,7 @@ pub(super) struct Marks {
     pub current: Option<Range<usize>>,
     /// What extensions draw.
     pub drawn: Option<Drawn>,
+    pub hints: Rc<[(usize, bool, Arc<Content>)]>,
     pub brackets: Option<Rc<Still>>,
     /// The brackets of the pairs at the cursors.
     pub pairs: Vec<Range<usize>>,
@@ -343,10 +344,12 @@ impl Workbench {
             let version = match self.tabs.get(ix) {
                 Some(Tab::Diff(diff, _)) if diff.cells.is_none() => diff.version,
                 Some(Tab::Changes(page)) => {
+                    let id = page.id;
                     let diff = page.list.chosen().filter(|diff| diff.texts.is_some());
                     if let Some(diff) = diff {
                         self.follow_texts(diff.version, w, cx);
                     }
+                    self.read_listed(id, w, cx);
                     continue;
                 }
                 _ => continue,
@@ -354,6 +357,7 @@ impl Workbench {
             self.make_compared_texts(version, w, cx);
             for side in Side::BOTH {
                 self.color_side(version, side, cx);
+                self.hint_side(version, side, cx);
             }
             self.follow_texts(version, w, cx);
         }
@@ -470,10 +474,15 @@ impl Workbench {
 
     /// The host has stopped.
     pub(in crate::workbench) fn forget_compared_texts(&mut self) {
+        let forget = |diff: &mut DiffEditor| {
+            diff.known = [None, None];
+            diff.name_texts();
+        };
         for tab in &mut self.tabs {
-            if let Tab::Diff(diff, _) = tab {
-                diff.known = [None, None];
-                diff.name_texts();
+            match tab {
+                Tab::Diff(diff, _) => forget(diff),
+                Tab::Changes(page) => page.list.comparisons_mut().for_each(forget),
+                _ => {}
             }
         }
     }
@@ -606,6 +615,7 @@ impl Workbench {
             cursors: if focused { heads.collect() } else { Vec::new() },
             same: self.same_text(diff, side, doc, cx),
             drawn: self.decorations.drawn(doc.editor.entity_id(), cx),
+            hints: diff.hints(side),
             ..Default::default()
         };
         if let Some(brackets) = &*diff.state.brackets[side.index()].borrow() {

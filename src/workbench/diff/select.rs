@@ -2,13 +2,15 @@
 //! commands that also work in texts that nobody can change.
 use super::*;
 use crate::document::Document;
-use crate::workbench::cursor_motion::{Reader, column_select, columns};
+use crate::workbench::cursor_motion::{Reader, columns};
 use crate::workbench::view::selection_layer::{MOST_ECHOES, Needle};
 use gpui::{App, Bounds, MouseMoveEvent, MouseUpEvent, canvas, point};
 use gpui_kit::component::input::{Rope, RopeExt};
 use std::time::Duration;
 
+mod boxes;
 mod commands;
+use boxes::Corners;
 pub(in crate::workbench) use commands::COPY;
 #[cfg(feature = "smoke")]
 mod probe;
@@ -32,6 +34,7 @@ pub(super) struct Selecting {
     /// The part of the window where the text scrolls.
     pub frame: Cell<Bounds<Pixels>>,
     reader: RefCell<Reader>,
+    columns: RefCell<Option<boxes::Last>>,
     echoes: [RefCell<Echo>; 2],
 }
 
@@ -193,30 +196,11 @@ fn touches(range: &Range<usize>, at: usize) -> bool {
 
 /// The same columns in each line between two places. The line that the mouse is
 /// in comes first.
-fn columns_between(text: &Rope, from: usize, to: usize, tab: usize) -> Ranges {
-    let place = |at: usize| {
-        let row = text.offset_to_point(at).row;
-        let before = text.slice(text.line_start_offset(row)..at).to_string();
-        (row, columns::visible(&before, tab))
-    };
-    let ((first, left), (last, right)) = (place(from), place(to));
-    let rows: Vec<_> = match first <= last {
-        true => (first..=last).rev().collect(),
-        false => (last..=first).collect(),
-    };
-    let line = |&row: &usize| text.slice_line(row).to_string();
-    let lines: Vec<_> = rows.iter().map(line).collect();
-    let lines: Vec<_> = lines.iter().map(String::as_str).collect();
-    let picked = column_select::select(&lines, left, right, tab);
-    let picked = rows.into_iter().zip(picked).filter_map(|(row, columns)| {
-        let (start, end) = columns?;
-        let line = text.line_start_offset(row);
-        Some(joined(
-            &(line + start..line + start),
-            &(line + end..line + end),
-        ))
-    });
-    picked.collect()
+fn columns_between(text: &Rope, from: usize, to: usize, tab: usize) -> (Corners, Ranges) {
+    let corners = Corners::between(text, from, to, tab);
+    let mut ranges = corners.ranges(text, tab, |_| true);
+    ranges.reverse();
+    (corners, ranges)
 }
 
 /// The first and the last line of a selection.
@@ -389,7 +373,8 @@ impl DiffEditor {
                 grows: Grows::Columns,
             }));
             let tab = self.state.options.get().tab;
-            self.select(side, columns_between(&text, anchor, at, tab), cx);
+            let (corners, ranges) = columns_between(&text, anchor, at, tab);
+            self.select_box(side, corners, ranges, cx);
             return self.note_cursor(side, cx);
         }
         let by = match whole_line {
@@ -452,21 +437,25 @@ impl DiffEditor {
             return false;
         }
         let offset = text.line_start_offset(line) + byte;
-        let next = match &drag.grows {
+        let (corners, next) = match &drag.grows {
             Grows::Columns => {
                 let tab = state.options.get().tab;
-                columns_between(&text, drag.from.start, offset, tab)
+                let (corners, ranges) = columns_between(&text, drag.from.start, offset, tab);
+                (Some(corners), ranges)
             }
             Grows::Beside(others) => {
                 let range = joined(&drag.from, &drag.by.around(&text, offset, separators));
-                [&[range], others.as_slice()].concat()
+                (None, [&[range], others.as_slice()].concat())
             }
         };
         if self.selections(side, cx) == next {
             return false;
         }
         state.select.moved.set(true);
-        self.select(side, next, cx);
+        match corners {
+            Some(corners) => self.select_box(side, corners, next, cx),
+            None => self.select(side, next, cx),
+        }
         self.note_cursor(side, cx);
         true
     }
@@ -797,7 +786,7 @@ mod tests {
     #[test]
     fn the_mouse_selects_columns_in_all_lines() {
         let text = Rope::from("one two\n\nthree\n\tfour");
-        let at = |from, to| columns_between(&text, from, to, 4);
+        let at = |from, to| columns_between(&text, from, to, 4).1;
         // From "ne" in the first line to "hr" in the third one.
         assert_eq!(at(1, 12), [(10..12, false), (1..3, false)]);
         assert_eq!(at(12, 1), [(1..3, true), (10..12, true)]);

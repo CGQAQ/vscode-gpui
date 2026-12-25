@@ -1,5 +1,6 @@
 // Both sides of a comparison are documents that languages can be asked about.
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileUri, launch, project } from './helpers.mjs';
@@ -150,6 +151,40 @@ test('the file that somebody edits in a list is the active editor of extensions'
   assert.deepEqual(await run('visible'), [[fileUri(path), 1]]);
   show();
   assert.equal(await run('active'), null);
+  await h.stop();
+});
+
+test('languages know the files of a list while they are on the screen', async t => {
+  const { h, path, ask, info } = await open(t);
+  writeFileSync(path, after);
+  h.send({ type: 'multiDiffList', version: 1, files: [[fileUri(path), fileUri(path)]] });
+  const list = { id: 'list', kind: 'changes', title: 'Changes', listVersion: 1, source: null };
+  h.send({ type: 'tabs', active: 0, tabs: [list], groups: [{ id: 1, active: 0, indices: [0] }] });
+  const show = (sides, version = 7) => h.send({
+    type: 'moreEditors', texts: sides.map(([side, text]) => ({ id: 'more:list ' + side, version, text })),
+    editors: sides.map(([side]) => ({ id: 'more:list ' + side, side, version, selections: [[pos(0, 0), pos(0, 0)]], ranges: [],
+      uri: side === 'old' ? fileUri(path).replace('file:', 'code-gpui-index:') : fileUri(path) })),
+  });
+  show([['old', before], ['new', after]]);
+  // The file is read from the disk first.
+  let told;
+  do told = await h.next('comparison'); while (!told.texts[1]);
+  assert.equal(told.version, 7);
+  const [old, now] = told.texts.map(text => text.path);
+  assert.deepEqual([old.slice(0, 21), now], ['comparison:7:old:git:', 'comparison:7:new:' + path]);
+  const hints = async key => (await ask('inlayHints', key, undefined, { start: pos(0, 0), end: pos(1, 7) })).items.map(({ label, position }) => [label, position.line]);
+  const lenses = async key => (await ask('codeLenses', key, undefined, { compared: true })).items.map(({ title, line }) => [title, line]);
+  for (const [key, title] of [[old, '2 in git'], [now, '3 in file']]) {
+    assert.deepEqual([await hints(key), await lenses(key)], [[[': note', 0]], [[title, 0]]]);
+  }
+
+  // A text that is not that of the file has no language.
+  show([['old', before], ['new', 'let three\n']], 8);
+  told = await h.next('comparison');
+  assert.deepEqual([told.version, told.texts.map(text => text?.languageId ?? null)], [8, ['notes', null]]);
+  show([]);
+  assert.deepEqual([await hints(old), await lenses(now)], [[], []]);
+  assert.deepEqual((await info()).filter(doc => doc.uri.startsWith('git:')), []);
   await h.stop();
 });
 

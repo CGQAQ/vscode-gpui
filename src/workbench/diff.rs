@@ -11,6 +11,7 @@ pub(super) mod extras;
 mod fixtures;
 mod gutter;
 mod hiding;
+mod hints;
 mod inks;
 mod inline;
 mod insets;
@@ -197,6 +198,7 @@ struct State {
     strips: RefCell<Vec<strips::Strip>>,
     viewer: viewer::Viewer,
     lenses: RefCell<lenses::Lenses>,
+    hints: [RefCell<hints::Hints>; 2],
     /// Empty rows above the first line, for the widget of Find.
     find_rows: Cell<usize>,
     /// The first line moves down for them, but the text stays.
@@ -357,6 +359,7 @@ impl DiffEditor {
                 cursors: Default::default(),
                 colors: Default::default(),
                 brackets: Default::default(),
+                hints: Default::default(),
                 strips: Default::default(),
                 viewer: Default::default(),
                 lenses: Default::default(),
@@ -539,7 +542,7 @@ impl DiffEditor {
         let revert = place.is_some() && self.reverts() && options.reverts(layout);
         let pan = Rc::clone(state);
         let letters = state.letters();
-        let lenses = self.lenses(place.as_ref(), cx);
+        let lenses = self.lenses(place.as_ref().map(|place| place.workbench), cx);
         state.lenses.replace(lenses.clone());
         let (rows, overlay) = self.inset_rows(place.as_ref(), style, cx);
         let text = place.as_ref().and_then(|place| {

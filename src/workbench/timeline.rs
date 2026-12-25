@@ -6,6 +6,7 @@ pub(super) mod git;
 pub(super) mod sources;
 use super::*;
 pub(super) use compare::COMPARE;
+use custom::compared::is_binary;
 use explorer::sections::Section;
 use media::{compare::Versions, pair::Origin};
 use source_control::{Repository, Revision};
@@ -515,14 +516,23 @@ impl Workbench {
         let fallback = self.comparison_encoding(&path);
         let rules = self.diff_rules(&path);
         let pictures = self.compares_images(&path);
+        let editors = self.page_editors(&path);
         let model = cx.background_spawn(async move {
             let revision = load()?;
-            if pictures {
+            if pictures || editors.usual.is_some() {
                 let sources = revision.pictures()?;
-                return anyhow::Ok((revision, Err(sources)));
+                return anyhow::Ok((revision, Err((sources, editors.usual))));
             }
-            let (a, b) = revision.compare_as(fallback)?;
-            Ok((revision, Ok(diff::Prepared::with(a, b, rules))))
+            match revision.compare_as(fallback) {
+                Err(error) if editors.binary.is_some() && is_binary(&error) => {
+                    let sources = revision.pictures()?;
+                    Ok((revision, Err((sources, editors.binary))))
+                }
+                texts => {
+                    let (a, b) = texts?;
+                    Ok((revision, Ok(diff::Prepared::with(a, b, rules))))
+                }
+            }
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
@@ -548,7 +558,7 @@ impl Workbench {
                         };
                         let prepared = match versions {
                             Ok(prepared) => prepared,
-                            Err(sources) => {
+                            Err((sources, editor)) => {
                                 let versions = Versions {
                                     title,
                                     addresses: [before, after],
@@ -558,7 +568,7 @@ impl Workbench {
                                         ..Default::default()
                                     },
                                 };
-                                app.show_images(versions, Default::default(), w, cx);
+                                app.show_versions(versions, editor, Default::default(), w, cx);
                                 return;
                             }
                         };

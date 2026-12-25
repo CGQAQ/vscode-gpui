@@ -263,8 +263,37 @@ fn unsigned(bytes: &[u8]) -> Option<Encoding> {
         .find_map(|(odd, codec)| zeros(odd).then_some(codec))
 }
 
+/// Why contents can't be shown as text.
+#[derive(Debug)]
+pub struct NotText(anyhow::Error);
+
+impl std::fmt::Display for NotText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for NotText {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
+    }
+}
+
 /// Keep the original line endings and any BOM for conflict checking.
 pub(crate) fn decode_as(
+    bytes: Vec<u8>,
+    forced: Option<Encoding>,
+    fallback: Encoding,
+) -> Result<(String, Encoding)> {
+    let (raw, encoding) = decode(bytes, forced, fallback).map_err(NotText)?;
+    ensure!(
+        raw.len() <= super::MOST,
+        "Decoded text exceeds the 50 MiB editor limit"
+    );
+    Ok((raw, encoding))
+}
+
+fn decode(
     bytes: Vec<u8>,
     forced: Option<Encoding>,
     fallback: Encoding,
@@ -303,10 +332,6 @@ pub(crate) fn decode_as(
         }
     };
     ensure!(!raw.contains('\0'), "Binary files aren't supported");
-    ensure!(
-        raw.len() <= super::MOST,
-        "Decoded text exceeds the 50 MiB editor limit"
-    );
     Ok((raw, encoding))
 }
 

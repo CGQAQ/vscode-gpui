@@ -3,6 +3,7 @@ use super::{
     Ink, Inks, Layout, Model, State,
     colors::{Colored, line_range, merge, within},
     extras::{self, Extras, Frame},
+    hints,
     inline::Lost,
     model::{Row, Side, Source},
     options::USUAL,
@@ -178,6 +179,7 @@ impl Paint {
             extras::line(drawn, &marks.text, &range, &inks, &self.state.options.get())
         });
         let mut extras = extras.unwrap_or_default();
+        extras.notes.extend(hints::in_line(&marks.hints, &range));
         let shown = |at: usize| source.display_offset(line, at);
         for note in &mut extras.notes {
             note.at = shown(note.at);

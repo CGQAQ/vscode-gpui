@@ -103,7 +103,7 @@ pub(super) struct ChooseEditor {
 impl Workbench {
     /// What the name of the editor beside the breadcrumbs offers.
     pub(super) fn editor_choice(&self, ix: usize) -> Option<Choice> {
-        let tab = self.tabs.get(ix)?;
+        let tab = self.tabs.get(ix).filter(|_| !self.groups.is_inner(ix))?;
         let current = match tab {
             Tab::Doc(_) | Tab::Linked(_) => TEXT,
             Tab::Image(page) => page.kind.id(),
@@ -190,7 +190,8 @@ impl Workbench {
             }
             _ => false,
         };
-        kind && self.host.is_some() && tab.and_then(Tab::path).is_some()
+        let compared = self.front_tab().is_some_and(|tab| tab.pages().is_some());
+        kind && !compared && self.host.is_some() && tab.and_then(Tab::path).is_some()
     }
 
     pub(super) fn editor_type_command(&self, id: &str) {

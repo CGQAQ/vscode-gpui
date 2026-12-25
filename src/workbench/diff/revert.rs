@@ -91,6 +91,7 @@ impl DiffEditor {
             cursors: state.cursors.clone(),
             colors: Default::default(),
             brackets: Default::default(),
+            hints: Default::default(),
             strips: Default::default(),
             viewer: state.viewer.next(),
             lenses: Default::default(),

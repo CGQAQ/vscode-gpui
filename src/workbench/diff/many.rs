@@ -426,8 +426,11 @@ impl List {
     }
 
     pub fn comparison_mut(&mut self, version: u64) -> Option<&mut DiffEditor> {
-        let mut texts = self.files.iter_mut().filter_map(File::text_mut);
-        texts.find(|diff| diff.version == version)
+        self.comparisons_mut().find(|diff| diff.version == version)
+    }
+
+    pub fn comparisons_mut(&mut self) -> impl Iterator<Item = &mut DiffEditor> {
+        self.files.iter_mut().filter_map(File::text_mut)
     }
 }
 
@@ -478,6 +481,11 @@ impl Page {
                 let is_active = self.list.active.get() == Some(file.id);
                 Some((file.entry.uri(), file.text()?, is_active))
             })
+    }
+
+    /// The comparisons of the files that were read.
+    pub fn comparisons(&self) -> impl Iterator<Item = &DiffEditor> {
+        self.list.files.iter().filter_map(File::text)
     }
 
     /// The address of the file with this comparison.

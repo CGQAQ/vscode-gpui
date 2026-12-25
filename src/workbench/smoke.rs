@@ -582,6 +582,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = image_diffs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PAGE_DIFFS_PROBE").is_some() {
+        let launch = page_diffs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PDF_PROBE").is_some() {
         let launch = pdf_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2720,6 +2724,8 @@ mod npm_scripts_probe;
 mod offline_rollback;
 #[path = "smoke/output_views.rs"]
 mod output_views;
+#[path = "smoke/page_diffs.rs"]
+mod page_diffs_probe;
 #[path = "smoke/page_rights.rs"]
 mod page_rights_probe;
 #[path = "smoke/page_windows.rs"]
@@ -3776,6 +3782,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_JUPYTER_PROBE").is_some() {
         jupyter_probe::exercise(&view, cx, &root, draw, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PAGE_DIFFS_PROBE").is_some() {
+        page_diffs_probe::exercise(&view, cx, &root, draw, key, click_count).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PDF_PROBE").is_some() {

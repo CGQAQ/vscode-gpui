@@ -5,9 +5,9 @@ use super::{
     player::{self, Player},
     viewer::{self, Source, Viewer},
 };
-use crate::theme;
+use crate::{theme, workbench::custom::compared::Pages};
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    AnyElement, App, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement, Pixels, Render, Styled, Subscription, Window, canvas, div, prelude::*, px,
     relative, rgb,
@@ -17,7 +17,7 @@ use std::{cell::Cell, path::PathBuf, rc::Rc};
 /// No side gets smaller than an editor.
 const LEAST: f32 = 220.;
 /// Where the mouse finds the line between the sides.
-const GRIP: f32 = 7.;
+pub const GRIP: f32 = 7.;
 
 /// Where a comparison comes from.
 #[derive(Default)]
@@ -29,7 +29,7 @@ pub struct Origin {
     pub provided: bool,
 }
 
-/// A tab that compares pictures, sounds or videos.
+/// A tab that compares pictures, sounds or videos, or pages of an extension.
 pub struct Pair {
     pub id: u64,
     pub title: String,
@@ -38,6 +38,8 @@ pub struct Pair {
     pub modified: String,
     pub origin: Origin,
     pub sides: Entity<Sides>,
+    /// The pages that are there instead of the sides.
+    pub pages: Option<Pages>,
     pub(super) _follow: [Subscription; 2],
 }
 
@@ -300,44 +302,30 @@ impl Sides {
         .absolute()
         .size_full()
     }
-}
 
-/// The share of the left side when the line is at a place.
-fn share(at: f32, width: f32) -> f32 {
-    if width <= 2. * LEAST {
-        return 0.5;
-    }
-    at.clamp(LEAST, width - LEAST) / width
-}
-
-impl Render for Sides {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Both sides with the line between them. One without the other has all the room.
+    pub fn frame(
+        &self,
+        sides: [Option<AnyElement>; 2],
+        beside: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let colors = theme::palette(cx);
         let root = div().relative().flex().flex_row().size_full();
-        let [Some(before), Some(after)] = &self.sides else {
-            let mut alone = self.sides.iter().flatten();
-            return root.children(alone.next().map(|side| side.shown.element()));
+        let (before, after) = match sides {
+            [Some(before), Some(after)] => (before, after),
+            sides => return root.children(sides.into_iter().flatten().next()),
         };
         let side = || div().h_full().min_w_0().overflow_hidden();
-        // A page would cover the line, so the mouse could not find it.
-        let beside = match (&before.shown, &after.shown) {
-            (Shown::Picture(_), Shown::Picture(_)) => px(0.),
-            _ => px(GRIP / 2.),
-        };
         root.child(self.drag(cx))
-            .child(
-                side()
-                    .w(relative(self.share))
-                    .pr(beside)
-                    .child(before.shown.element()),
-            )
+            .child(side().w(relative(self.share)).pr(beside).child(before))
             .child(
                 side()
                     .flex_1()
                     .border_l_1()
                     .border_color(rgb(colors.border))
                     .pl(beside)
-                    .child(after.shown.element()),
+                    .child(after),
             )
             .child(
                 div()
@@ -354,6 +342,31 @@ impl Render for Sides {
                     .when(self.dragged, |s| s.bg(rgb(colors.accent)))
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::grab)),
             )
+    }
+}
+
+/// The share of the left side when the line is at a place.
+fn share(at: f32, width: f32) -> f32 {
+    if width <= 2. * LEAST {
+        return 0.5;
+    }
+    at.clamp(LEAST, width - LEAST) / width
+}
+
+impl Render for Sides {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A page would cover the line, so the mouse could not find it.
+        let plays = |side: &Option<Side>| {
+            let shown = side.as_ref().map(|side| &side.shown);
+            matches!(shown, Some(Shown::Player(_)))
+        };
+        let beside = match self.sides.iter().any(plays) {
+            true => px(GRIP / 2.),
+            false => px(0.),
+        };
+        let sides = self.sides.each_ref();
+        let sides = sides.map(|side| side.as_ref().map(|side| side.shown.element()));
+        self.frame(sides, beside, cx)
     }
 }
 

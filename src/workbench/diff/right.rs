@@ -727,7 +727,8 @@ impl Workbench {
 
     /// The same without the other files of a list, which stay when it closes.
     pub(in crate::workbench) fn has_own_changes(&self, ix: usize) -> bool {
-        self.tabs[ix].dirty() || self.tabs[self.groups.text_tab(ix)].dirty()
+        let mut inside = self.groups.inside(ix);
+        self.tabs[ix].dirty() || inside.any(|ix| self.tabs[ix].dirty())
     }
 
     /// The text would be gone with its comparison.
@@ -844,7 +845,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> usize {
         let Some(seat) = self.seat(ix) else {
-            return ix;
+            return self.page_entrance(ix).unwrap_or(ix);
         };
         let types = self.types_in(ix);
         self.groups.position_new(ix, self.tabs.len());
@@ -864,6 +865,7 @@ impl Workbench {
         if outer == ix {
             return;
         }
+        self.choose_custom_side(ix);
         if let Some(diff) = self.seated(outer) {
             diff.state.side.set(Side::New);
         }

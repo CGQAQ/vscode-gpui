@@ -449,6 +449,10 @@ impl Workbench {
         if self.git.foreseen {
             return self.compare_soon(change, refresh, keeps_focus, w, cx);
         }
+        if refresh.is_none() && self.change_in_pages(&change, false, keeps_focus, w, cx) {
+            self.git_diff = None;
+            return;
+        }
         if self.compares_images(&change.path) {
             return self.compare_pictures(change, keeps_focus, w, cx);
         }
@@ -483,7 +487,11 @@ impl Workbench {
                 let (prepared, encoding, review) = match result {
                     Ok(ready) => ready,
                     Err(err) => {
-                        app.message("error", format!("{} • {err:#}", name(&change.path)), cx);
+                        let binary = custom::compared::is_binary(&err);
+                        if !binary || !app.change_in_pages(&change, true, keeps_focus, w, cx) {
+                            let text = format!("{} • {err:#}", name(&change.path));
+                            app.message("error", text, cx);
+                        }
                         return;
                     }
                 };

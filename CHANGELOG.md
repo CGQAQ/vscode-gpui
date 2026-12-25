@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.687.0
+
+**Editors of extensions compare files.** If an extension has an editor for comparisons, both versions open in it side by side: changes in Git, versions in the Timeline, two files, and comparisons of extensions. A file that is no text opens in such an editor whenever there is one. `workbench.diffEditorAssociations` chooses another editor or the text. Ctrl+S on either side saves the file.
+
+**Lists of several files** show code lenses with `diffEditor.codeLens`, and a click on one runs its command.
+
+**Sides that you can only read** show inlay hints, alone and in lists of several files. Ctrl+Shift+Alt with an arrow key, Page Up or Page Down selects columns there. In Column Selection Mode, Shift is enough.
+
 ## 0.686.0
 
 **A folder on another computer stays up to date.** The Explorer and open editors follow changes that other programs make there. `files.watcherExclude` and `files.watcherInclude` count for such a folder as well.

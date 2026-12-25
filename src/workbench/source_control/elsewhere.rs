@@ -4,6 +4,7 @@ use crate::{
     document::TextEncoding,
     workbench::{
         comparing::Side,
+        custom::compared::is_binary,
         diff::{DiffEditor, Prepared},
         media::viewer::Source,
     },
@@ -55,21 +56,32 @@ impl Workbench {
             return self.message("error", "Cannot compare these file paths.", cx);
         };
         let pictures = self.compares_images(&change.path);
+        let editors = self.page_editors(&change.path);
         let fallback = self.comparison_encoding(&change.path);
         let rules = self.diff_rules(&change.path);
         let doc = self.index(&change.path).and_then(|ix| self.tabs[ix].doc());
         let unsaved = doc.filter(|doc| !change.staged && doc.dirty());
         let unsaved = unsaved.map(|doc| (doc.text.to_string(), doc.format()));
         // Pictures have no lines to compare.
-        type Read = std::result::Result<(Prepared, TextEncoding), [Option<Source>; 2]>;
+        type Kept = ([Option<Source>; 2], Option<String>);
+        type Read = std::result::Result<(Prepared, TextEncoding), Kept>;
         let read: Task<anyhow::Result<Read>> = cx.background_spawn(async move {
-            if pictures {
+            let kept = |editor| {
                 let [_, after] = change.pictures()?;
-                return Ok(Err([Some(Source::File(main)), after]));
+                anyhow::Ok(Err(([Some(Source::File(main)), after], editor)))
+            };
+            if pictures || editors.usual.is_some() {
+                return kept(editors.usual);
             }
-            let (before, _) = left.read()?;
-            let (_, after, encoding) = change.compare_as(unsaved, fallback)?;
-            Ok(Ok((Prepared::with(before, after, rules), encoding)))
+            let texts = || {
+                let (before, _) = left.read()?;
+                let (_, after, encoding) = change.compare_as(unsaved, fallback)?;
+                anyhow::Ok((Prepared::with(before, after, rules), encoding))
+            };
+            match texts() {
+                Err(error) if editors.binary.is_some() && is_binary(&error) => kept(editors.binary),
+                texts => Ok(Ok(texts?)),
+            }
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = read.await;
@@ -79,14 +91,14 @@ impl Workbench {
                     editor.encoding = encoding;
                     app.show_diff(editor, Default::default(), w, cx);
                 }
-                Ok(Err(sources)) => {
+                Ok(Err((sources, editor))) => {
                     let versions = Versions {
                         title,
                         addresses: [original, modified],
                         sources,
                         origin: Default::default(),
                     };
-                    app.show_images(versions, Default::default(), w, cx);
+                    app.show_versions(versions, editor, Default::default(), w, cx);
                 }
                 Err(error) => app.message("error", format!("{error:#}"), cx),
             });

@@ -65,7 +65,7 @@ SVG files are compared as images too. To compare their text, set:
 "workbench.diffEditorAssociations": { "*.svg": "default" }
 ```
 
-`workbench.diffEditorAssociations` comes before `workbench.editorAssociations`. The file on the right decides. An image with a merge conflict opens as it is on the disk.
+`workbench.diffEditorAssociations` comes before `workbench.editorAssociations`. The file on the right decides. An image with a merge conflict opens as it is on the disk. An extension can have [an editor of its own](comparisons.md#compare-in-the-editor-of-an-extension) for such comparisons.
 
 ## SVG
 
@@ -97,6 +97,5 @@ An image is not shown when its file is larger than 256 MB, when a side is longer
 - AVIF images need Windows with the AV1 Video Extension from the Microsoft Store. Animated ones show their first frame.
 - Color profiles in images are ignored.
 - A version from Git or from an extension can have 64 MB at most in a comparison.
-- Custom editors of extensions don't take part in comparisons.
 - **Open in Images Preview** opens a tab, not a window above the editor. It leaves AVIF images out. The arrows beside a video always show.
 - The mouse pointer does not change to a magnifying glass.

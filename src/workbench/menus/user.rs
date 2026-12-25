@@ -492,8 +492,11 @@ impl Keys {
             read: wb.accessible_provider(),
             diff: wb.diff_uri().is_some(),
             diff_side: wb.compared_side(window, cx),
-            pair: matches!(tab, Some(Tab::Images(_))),
-            custom: tab.and_then(Tab::custom_editor).map(normalized),
+            pair: matches!(wb.front_tab(), Some(Tab::Images(_))),
+            // The pages of a comparison are not the active editor.
+            custom: (tab.filter(|_| !wb.groups.is_inner(wb.active)))
+                .and_then(Tab::custom_editor)
+                .map(normalized),
             conflict: wb.active_conflict().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
             suggest: wb.suggest_context(cx),

@@ -99,7 +99,8 @@ impl Workbench {
         host::BuiltinLanguages {
             git: enabled("git.enabled", "CODE_GPUI_GIT_PROBE")
                 || enabled("git.enabled", "CODE_GPUI_GIT_API_PROBE")
-                || enabled("git.enabled", "CODE_GPUI_GIT_CARDS_PROBE"),
+                || enabled("git.enabled", "CODE_GPUI_GIT_CARDS_PROBE")
+                || enabled("git.enabled", "CODE_GPUI_PAGE_DIFFS_PROBE"),
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE")
                 || enabled(
                     "codeGPUI.typescript.enabled",
@@ -530,6 +531,7 @@ impl Workbench {
         self.channels.host_stopped();
         self.frame.variables.clear();
         self.reset_multi_diffs();
+        self.release_all_pages(window, cx);
         for i in (0..self.tabs.len()).rev() {
             if let Tab::Virtual(doc) = &self.tabs[i]
                 && doc.dirty()
@@ -552,7 +554,7 @@ impl Workbench {
             } else if matches!(&self.tabs[i], Tab::Web(_))
                 || matches!(&self.tabs[i], Tab::Virtual(doc) if doc.history.is_none() && doc.page.is_none())
                 || matches!(&self.tabs[i], Tab::Diff(editor, _) if editor.git.is_none() && editor.history.is_none() && !editor.original.starts_with("code-gpui-"))
-                || matches!(&self.tabs[i], Tab::Images(pair) if pair.origin.provided)
+                || matches!(&self.tabs[i], Tab::Images(pair) if pair.origin.provided && pair.pages.is_none())
             {
                 self.remove(i, window, cx);
             }
@@ -589,6 +591,10 @@ impl Workbench {
             Event::CommentCommand {id,file} => self.comment_command(&id,file,window,cx),
             Event::Diff(request) => self.open_diff(*request, window, cx),
             Event::ImageDiff(request) => self.open_image_diff(*request, window, cx),
+            Event::CustomDiff(request) => self.open_custom_diff(*request, window, cx),
+            Event::ComparedPage { id, side, error } => {
+                self.compared_failed(&id, side, error, window, cx)
+            }
             Event::MultiDiff(request) => self.open_multi_diff(*request, window, cx),
             Event::MultiDiffText(texts) => self.multi_diff_text(*texts, cx),
             Event::MultiDiffFiles { source, files } => self.multi_diff_files(&source, files, cx),
@@ -1016,6 +1022,7 @@ impl Workbench {
             }
             Event::EditorTypes { types } => {
                 self.editor_types = types;
+                self.ask_for_all_pages();
                 cx.notify();
             }
             Event::TypingOverrides { ids } => {
@@ -1802,7 +1809,9 @@ impl Workbench {
                     self.title(window);
                     if !dirty {
                         self.refresh_git(cx);
-                        if close {
+                        if close && self.groups.is_inner(ix) {
+                            self.page_gone(ix, window, cx);
+                        } else if close {
                             if let Some(target) = saved_as.as_deref().and_then(|id| self.panel_index(id))
                                 && target != ix
                             {
@@ -2011,6 +2020,11 @@ impl Workbench {
                     }
                     self.sync_panels();
                 } else if let Some(ix) = self.panel_index(&id) {
+                    if self.groups.is_inner(ix) {
+                        // Without one side there is no comparison.
+                        self.page_gone(ix, window, cx);
+                        return Ok(());
+                    }
                     let own = self.own_index(ix);
                     let others = (0..self.tabs.len())
                         .any(|other| other != ix && own.is_some() && self.own_index(other) == own);
@@ -2036,7 +2050,7 @@ impl Workbench {
             .map(|view| &view.id);
         // One selected tab per group can be visible, but only the focused tab
         // is active. Hidden panels also retain their column when tabs move.
-        let editors: Vec<_> = (0..self.groups.len())
+        let mut editors: Vec<_> = (0..self.groups.len())
             .map(|group| {
                 self.groups
                     .selected(group)
@@ -2048,10 +2062,17 @@ impl Workbench {
         let mut columns = BTreeMap::new();
         for group in 0..editors.len() {
             for &ix in self.groups.indices(group) {
-                if let Some(view) = self.tabs.get(ix).and_then(Tab::pane) {
-                    columns.insert(&view.id, group);
+                for part in std::iter::once(ix).chain(self.groups.inside(ix)) {
+                    if let Some(view) = self.tabs.get(part).and_then(Tab::pane) {
+                        columns.insert(&view.id, group);
+                    }
                 }
             }
+        }
+        // Both pages of a comparison are visible with its tab.
+        for ix in (0..self.groups.len()).filter_map(|group| self.groups.selected(group)) {
+            let pages = self.groups.inside(ix).filter_map(|ix| self.tabs[ix].pane());
+            editors.extend(pages.map(|view| Some(&view.id)));
         }
         let [primary, secondary, panel] =
             view_locations::Side::ALL.map(|side| self.open_views(side));

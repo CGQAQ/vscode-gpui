@@ -148,7 +148,9 @@ impl Workbench {
         if let Some(texts) = merge.and_then(|merge| merge.addresses()) {
             item["merge"] = json!(texts);
         }
-        if let Some(own) = self.groups.inner(ix).map(|ix| &self.tabs[ix])
+        if self.tabs[ix].pages().is_some() {
+            item["dirty"] = self.has_own_changes(ix).into();
+        } else if let Some(own) = self.groups.inner(ix).map(|ix| &self.tabs[ix])
             && let Some(path) = own.view_key()
         {
             item["dirty"] = self.has_changes(ix).into();
@@ -647,8 +649,9 @@ impl Workbench {
             {
                 return false;
             }
-            if self.has_own_changes(ix) {
-                let Some(model) = self.own_index(self.groups.text_tab(ix)) else {
+            let parts = std::iter::once(ix).chain(self.groups.inside(ix));
+            for part in parts.filter(|&part| self.tabs[part].dirty()) {
+                let Some(model) = self.own_index(part) else {
                     return false;
                 };
                 dirty.insert(model);

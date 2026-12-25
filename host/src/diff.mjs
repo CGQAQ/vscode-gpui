@@ -2,7 +2,9 @@ import { constants } from 'node:fs';
 import { open, realpath } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
+import { comparingEditor } from './compared-editors.mjs';
 import { comparesImages } from './custom-editors.mjs';
+import { resource } from './diff-documents.mjs';
 import { documentSettings } from './settings.mjs';
 import { targetColumn } from './tabs.mjs';
 import { decodeText } from './text-encoding.mjs';
@@ -44,7 +46,7 @@ async function local(path) {
   } finally { await file.close(); }
 }
 
-export function createDiff({ docs, request, configuration }) {
+export function createDiff({ docs, request, configuration, editors = [] }) {
   const pending = new Set();
   let active;
 
@@ -80,14 +82,24 @@ export function createDiff({ docs, request, configuration }) {
     const original = URI.revive(left);
     const modified = URI.revive(right);
     if (!original?.scheme || !modified?.scheme) throw new Error('Diff requires two URIs');
-    const pictures = comparesImages(documentSettings(configuration, { path: modified.fsPath }), modified.path);
-    let contents;
-    if (pictures) {
+    const settings = documentSettings(configuration, { path: modified.fsPath });
+    const pictures = comparesImages(settings, modified.path);
+    const custom = binary => {
+      const viewType = comparingEditor({ editors, settings, original, modified, binary });
+      return viewType && { type: 'customDiff', viewType };
+    };
+    let contents = custom(false);
+    if (!contents && pictures) {
       const [before, after] = await Promise.all([original, modified].map(image));
       contents = { type: 'imageDiff', before, after };
-    } else {
-      const [before, { text: after, encoding: modifiedEncoding }] = await Promise.all([source(original), readSource(modified)]);
-      contents = { type: 'diff', before, after, modifiedEncoding };
+    } else if (!contents) {
+      try {
+        const [before, { text: after, encoding: modifiedEncoding }] = await Promise.all([source(original), readSource(modified)]);
+        contents = { type: 'diff', before, after, modifiedEncoding };
+      } catch (error) {
+        contents = error.binary && custom(true);
+        if (!contents) throw error;
+      }
     }
     if (!valid()) return;
     const message = {
@@ -96,7 +108,7 @@ export function createDiff({ docs, request, configuration }) {
       column: targetColumn(Array.isArray(options) ? options[0] : options?.position),
       preserveFocus: !!(Array.isArray(options) ? options[1] : options)?.preserveFocus,
     };
-    if (!pictures) pending.add(message);
+    if (contents.type === 'diff') pending.add(message);
     try {
       if (!(await request(message)).ok) throw new Error('Could not open the diff editor');
     } finally { pending.delete(message); }
@@ -108,6 +120,10 @@ export function createDiff({ docs, request, configuration }) {
   async function sync(event, listed) {
     const retained = new Set(listed);
     for (const tab of event.tabs) {
+      // The texts behind the pages of an extension.
+      if (tab.kind === 'images') {
+        for (const [side, address] of [['old', tab.original], ['new', tab.modified]]) retained.add(resource(address, side).toString());
+      }
       if (tab.kind !== 'diff') continue;
       retained.add(tab.original);
       retained.add(tab.modified);

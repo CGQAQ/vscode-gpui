@@ -4,7 +4,7 @@ pub mod guess;
 pub mod indentation;
 pub mod languages;
 pub(crate) use encoding::decode_as;
-pub use encoding::{Encoding, TextEncoding};
+pub use encoding::{Encoding, NotText, TextEncoding};
 pub use languages::language;
 pub(crate) mod snippets;
 

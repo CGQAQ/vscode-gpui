@@ -2,6 +2,7 @@
 //! way, and their tabs. A file on the disk is followed, all other versions stay
 //! as they are.
 use super::*;
+use crate::workbench::custom::compared::Pages;
 use base64::prelude::*;
 use pair::{Event, Origin, Sides};
 
@@ -33,7 +34,7 @@ fn source(uri: &str, data: Option<String>) -> Option<Source> {
 }
 
 /// The path in an address, which can be one of Git or of an extension.
-fn compared_path(uri: &str) -> PathBuf {
+pub(in crate::workbench) fn compared_path(uri: &str) -> PathBuf {
     let path = || Some(url::Url::parse(uri).ok()?.path().into());
     diff::commands::place(uri).or_else(path).unwrap_or_default()
 }
@@ -74,27 +75,41 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        let [original, modified] = &versions.addresses;
+        let path = compared_path(modified);
+        let kind = self.compared_kind(&path).unwrap_or_default();
+        let options = self.player_options(&path, kind, false);
+        let shown = |tab: &Tab| {
+            matches!(tab, Tab::Images(pair) if pair.pages.is_none()
+                && pair.original == *original && pair.modified == *modified)
+        };
+        if let Some(ix) = self.tabs.iter().position(shown) {
+            if let Tab::Images(pair) = &mut self.tabs[ix] {
+                (pair.title, pair.origin) = (versions.title, versions.origin);
+                pair.sides
+                    .update(cx, |sides, cx| sides.replace(versions.sources, options, cx));
+            }
+            return self.place_tab(ix, placement, w, cx);
+        }
+        let ix = self.add_pair(versions, None, options, w, cx);
+        self.place_tab(ix, placement, w, cx)
+    }
+
+    /// Another tab for a comparison. It is in no group yet.
+    pub(in crate::workbench) fn add_pair(
+        &mut self,
+        versions: Versions,
+        pages: Option<Pages>,
+        options: player::Options,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
         let Versions {
             title,
             addresses: [original, modified],
             sources,
             origin,
         } = versions;
-        let path = compared_path(&modified);
-        let kind = self.compared_kind(&path).unwrap_or_default();
-        let options = self.player_options(&path, kind, false);
-        let shown = |tab: &Tab| {
-            matches!(tab, Tab::Images(pair)
-                if pair.original == original && pair.modified == modified)
-        };
-        if let Some(ix) = self.tabs.iter().position(shown) {
-            if let Tab::Images(pair) = &mut self.tabs[ix] {
-                (pair.title, pair.origin) = (title, origin);
-                pair.sides
-                    .update(cx, |sides, cx| sides.replace(sources, options, cx));
-            }
-            return self.place_tab(ix, placement, w, cx);
-        }
         self.media.last += 1;
         let id = self.media.last;
         let sides = cx.new(|cx| Sides::new(sources, options, cx));
@@ -117,9 +132,10 @@ impl Workbench {
             modified,
             origin,
             sides,
+            pages,
             _follow: follow,
         })));
-        self.place_tab(self.tabs.len() - 1, placement, w, cx)
+        self.tabs.len() - 1
     }
 
     /// An extension wants to compare pictures.

@@ -31,8 +31,8 @@ impl Lenses {
 }
 
 impl DiffEditor {
-    pub(super) fn lenses(&self, place: Option<&Place>, cx: &App) -> Lenses {
-        let Some(app) = place.map(|place| place.workbench) else {
+    pub(super) fn lenses(&self, app: Option<&Workbench>, cx: &App) -> Lenses {
+        let Some(app) = app else {
             return Lenses::default();
         };
         let options = self.state.options.get();
@@ -63,10 +63,16 @@ impl Workbench {
     /// The texts of visible comparisons that ask for code lenses.
     pub(in crate::workbench) fn compared_with_lenses(&self) -> impl Iterator<Item = &Document> {
         let tabs = (0..self.groups.len()).filter_map(|group| self.groups.selected(group));
-        let diffs = tabs.filter_map(|ix| match self.tabs.get(ix) {
-            Some(Tab::Diff(diff, _)) if diff.state.options.get().lenses => Some(&**diff),
-            _ => None,
+        let diffs = tabs.flat_map(|ix| {
+            let (own, listed) = match self.tabs.get(ix) {
+                Some(Tab::Diff(diff, _)) => (Some(&**diff), None),
+                Some(Tab::Changes(page)) => (None, Some(page.shown_texts())),
+                _ => (None, None),
+            };
+            let listed = listed.into_iter().flatten().map(|(_, diff, _)| diff);
+            own.into_iter().chain(listed)
         });
+        let diffs = diffs.filter(|diff| diff.state.options.get().lenses);
         // One column has the lines of the modified text only.
         diffs.flat_map(|diff| {
             let old = diff.text(Side::Old);

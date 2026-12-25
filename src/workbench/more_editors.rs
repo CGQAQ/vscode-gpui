@@ -206,7 +206,7 @@ impl Workbench {
             .detach();
         }
         let front = self.front_more(&list, w, cx);
-        let same = |(a, b): (&More, &More)| a.seen == b.seen;
+        let same = |(a, b): (&More, &More)| a.seen == b.seen && a.known == b.known;
         let told = &self.more.told;
         if told.len() == list.len() && told.iter().zip(&list).all(same) && self.more.front == front
         {
@@ -354,7 +354,7 @@ impl Workbench {
                     version: diff.version,
                     is_new: side.is_new,
                 },
-                known: file.is_none() || side.uri.starts_with("file:"),
+                known: file.is_none() || side.uri.starts_with("file:") && !self.asks_about_lists(),
                 seen: Seen {
                     id: side_name(tab, file, side.is_new),
                     version: diff.version,

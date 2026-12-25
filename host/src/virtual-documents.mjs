@@ -570,6 +570,18 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     createDraft, syncDraftNames, practice, setLanguage, applyDrafts, saveDraft,
     watch: watchers.watch,
     unsaved: uri => below(uri).some(doc => doc.dirty),
+    /** Open a text for as long as a tab names it. */
+    async hold(uri) {
+      const key = uri.toString(), known = documents.has(key);
+      await open(uri);
+      if (!known) documents.get(key).managed = true;
+    },
+    /** Whether nobody can write there. */
+    async isFixed(uri) {
+      await ensureProvider(uri);
+      const handle = handleFor(uri.scheme);
+      return handle === undefined || !!(files.capabilities.get(handle) & Caps.Readonly);
+    },
     /** The user agreed to lose what these editors have, until the returned function runs. */
     discard(uri) {
       const lost = below(uri);

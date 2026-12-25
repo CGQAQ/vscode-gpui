@@ -553,6 +553,9 @@ impl Workbench {
             Tab::Doc(doc) if doc.path.is_none() => doc.address.as_deref()?.to_str(),
             Tab::Images(pair) => Some(&pair.modified),
             Tab::Search(page) => page.doc.address.as_deref()?.to_str(),
+            Tab::Custom(_) if let Some(Tab::Images(pair)) = self.front_tab() => {
+                Some(&pair.modified)
+            }
             _ => self.diff_uri(),
         }
     }

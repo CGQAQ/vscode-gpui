@@ -509,7 +509,13 @@ impl Workbench {
             return;
         }
         let uris = [entry.original.clone(), entry.modified.clone()];
-        let title = name(&diff::commands::place(entry.uri()).unwrap_or_default());
+        let path = diff::commands::place(entry.uri()).unwrap_or_default();
+        let editors = self.page_editors(&path);
+        let editor = match self.compares_images(&path) {
+            true => editors.usual,
+            false => editors.usual.or(editors.binary),
+        };
+        let title = name(&path);
         // A picture that is new or gone has only one address.
         let addresses = uris
             .clone()
@@ -540,7 +546,7 @@ impl Workbench {
                         sources,
                         origin: Default::default(),
                     };
-                    app.show_images(versions, host::Placement::default(), w, cx);
+                    app.show_versions(versions, editor, host::Placement::default(), w, cx);
                 }
                 Err(error) => app.message("error", format!("{title} • {error:#}"), cx),
             });

@@ -41,12 +41,12 @@ export function createMoreEditors({ find, quiet, compared, focus, moved, modifie
   function read({ uri, key }) {
     if (uri.scheme !== 'file' || find(key)) return;
     // Without the file there is no editor, as before.
-    quiet.open(key).then(() => focus(), () => {});
+    quiet.open(key).then(() => focus(), () => {}).then(() => compared.refresh());
   }
 
   async function accept({ editors: list, texts: sent = [], active = null }) {
     if (!Array.isArray(list)) return;
-    const next = new Map(), known = new Map(), changes = [];
+    const next = new Map(), known = new Map(), changes = [], listed = {};
     sides = new Map();
     for (const { id, tabId, modified, uri: address, side, version, languageId, lineNumbers, selections, ranges, source } of list) {
       const cursor = cursorOf(selections);
@@ -61,7 +61,9 @@ export function createMoreEditors({ find, quiet, compared, focus, moved, modifie
       try { uri = resource(address, side); } catch { continue; }
       const body = text(id, version, sent.find(text => text.id === id));
       if (body) known.set(id, body);
-      next.set(id, { id, uri, key: keyOf(uri), address, side, version, languageId, lineNumbers, cursor, ranges, text: body?.text });
+      next.set(id, { id, uri, key: keyOf(uri), address, side, version, languageId, lineNumbers, cursor, ranges,
+        text: uri.scheme === 'file' ? undefined : body?.text });
+      if (side && body) (listed[version] ??= []).push({ side, path: keyOf(uri), version, text: body.text });
       changes.push({ id, cursor, ranges, source });
     }
     editors = next;
@@ -70,6 +72,7 @@ export function createMoreEditors({ find, quiet, compared, focus, moved, modifie
     const delta = {};
     await compared.share([...editors.values()].filter(({ uri, text }) => uri.scheme !== 'file' && text !== undefined), delta);
     await focus(delta);
+    compared.list(listed);
     for (const change of changes) await moved(change);
     for (const editor of editors.values()) read(editor);
   }

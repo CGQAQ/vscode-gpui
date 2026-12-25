@@ -22,7 +22,9 @@ impl Workbench {
         // An extension can show the same file as something else than text.
         let text = |tab: &Tab| shows(tab) && tab.binary().is_none();
         let text = self.tabs.iter().position(text);
-        text.or_else(|| self.tabs.iter().position(shows))
+        // A page in a comparison does not stand for the file.
+        let page = |&ix: &usize| shows(&self.tabs[ix]) && !self.groups.is_inner(ix);
+        text.or_else(|| (0..self.tabs.len()).find(page))
     }
     // A late reply for a closed view must never target a different editor
     // that happens to have the same file open.
@@ -1306,13 +1308,14 @@ impl Workbench {
             }
             return;
         }
-        if self.tabs.get(self.active).and_then(Tab::binary).is_some() {
+        let page = self.modified_page(self.active);
+        if self.tabs.get(page).and_then(Tab::binary).is_some() {
             if save_as {
-                self.prompt_binary_save_as(self.active, window, cx);
-            } else if let Some(target) = self.tabs[self.active].save_target() {
+                self.prompt_binary_save_as(page, window, cx);
+            } else if let Some(target) = self.tabs[page].save_target() {
                 self.prompt_workspace_save(target, saving::Reason::Manual, window, cx);
             } else {
-                self.binary_action(self.active, "save", false);
+                self.binary_action(page, "save", false);
             }
             return;
         }
@@ -1327,7 +1330,7 @@ impl Workbench {
         // The other side of a comparison can have the focus.
         let ix = match self.tabs.len() {
             0 => return,
-            _ => self.groups.text_tab(self.active),
+            _ => self.groups.text_tab(page),
         };
         let Some(doc) = (self.model_index(ix)).and_then(|ix| self.tabs[ix].doc()) else {
             return;
@@ -1517,13 +1520,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        let ix = match self.groups.inner(ix) {
-            Some(inner) => {
-                self.discard_tab(inner, window, cx);
-                ix - usize::from(inner < ix)
-            }
-            None => ix,
-        };
+        let mut ix = ix;
+        while let Some(inner) = self.groups.inner(ix) {
+            self.discard_tab(inner, window, cx);
+            ix -= usize::from(inner < ix);
+        }
         self.keep_view(ix, cx);
         let owns = matches!(self.tabs[ix], Tab::Notebook(_)) || self.tabs[ix].doc().is_some();
         if owns && let Some(other) = self.sibling_view(ix) {

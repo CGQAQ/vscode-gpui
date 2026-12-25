@@ -1,5 +1,6 @@
-//! A comparison can have a text editor inside of it. That is a tab like any
-//! other, but no strip shows it: it counts as the tab around it.
+//! A comparison can have a text editor inside of it, or two pages of an
+//! extension. Those are tabs like any other, but no strip shows them: they
+//! count as the tab around them.
 use super::Groups;
 
 impl Groups {
@@ -17,6 +18,12 @@ impl Groups {
     /// The editor inside of a tab.
     pub(in crate::workbench) fn inner(&self, ix: usize) -> Option<usize> {
         let own = self.inner.iter().find(|[_, outer]| *outer == ix);
+        own.map(|[inner, _]| *inner)
+    }
+
+    /// All editors inside of a tab. The first one is the modified side.
+    pub(in crate::workbench) fn inside(&self, ix: usize) -> impl Iterator<Item = usize> {
+        let own = self.inner.iter().filter(move |[_, outer]| *outer == ix);
         own.map(|[inner, _]| *inner)
     }
 
@@ -45,6 +52,13 @@ impl Groups {
     pub(in crate::workbench) fn put_inside(&mut self, ix: usize, outer: usize) {
         assert_eq!(self.known(), ix, "only a new tab can go into another one");
         self.restore_inside(ix, outer);
+    }
+
+    /// The same for one of two pages. The modified side comes first.
+    pub(in crate::workbench) fn put_side(&mut self, ix: usize, outer: usize, modified: bool) {
+        assert_eq!(self.known(), ix, "only a new tab can go into another one");
+        let at = if modified { 0 } else { self.inner.len() };
+        self.inner.insert(at, [ix, outer]);
     }
 
     /// The same while tabs come back that are not all in a group yet.
@@ -141,6 +155,20 @@ mod tests {
         assert_eq!(groups.indices(0), [0, 2, 1]);
         groups.sync(3, 0);
         assert_eq!(groups.indices(0), [0, 2, 1]);
+    }
+
+    #[test]
+    fn two_pages_are_in_one_tab() {
+        let mut groups = Groups::default();
+        groups.sync(2, 1);
+        groups.put_side(2, 1, false);
+        assert_eq!(groups.inner(1), Some(2));
+        groups.put_side(3, 1, true);
+        assert_eq!((groups.inner(1), groups.known()), (Some(3), 4));
+        assert_eq!(Vec::from_iter(groups.inside(1)), [3, 2]);
+        assert_eq!([2, 3].map(|ix| groups.outer(ix)), [1, 1]);
+        groups.removed(2);
+        assert_eq!(Vec::from_iter(groups.inside(1)), [2]);
     }
 
     #[test]

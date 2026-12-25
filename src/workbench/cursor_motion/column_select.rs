@@ -4,7 +4,7 @@ use super::*;
 use gpui::App;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Step {
+pub(in crate::workbench) enum Step {
     Left,
     Right,
     Up(bool),
@@ -22,7 +22,7 @@ pub(super) enum Step {
 }
 
 impl Step {
-    pub(super) fn parse(id: &str) -> Option<Self> {
+    pub(in crate::workbench) fn parse(id: &str) -> Option<Self> {
         Some(match id {
             "cursorColumnSelectLeft" => Self::Left,
             "cursorColumnSelectRight" => Self::Right,

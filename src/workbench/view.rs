@@ -1663,6 +1663,11 @@ impl Workbench {
             Tab::Image(page) => area
                 .children(self.page_kind(group, &page.path, cx))
                 .child(col().flex_1().min_h_0().child(page.element())),
+            Tab::Images(pair) if let Some(pages) = &pair.pages => {
+                let pages = self.compared_pages(pages, cx);
+                let beside = px(media::pair::GRIP / 2.);
+                area.child((pair.sides).update(cx, |sides, cx| sides.frame(pages, beside, cx)))
+            }
             Tab::Images(pair) => area.child(pair.sides.clone()),
             Tab::Carousel(page) => area.child(page.carousel.clone()),
             Tab::Custom(editor) => {

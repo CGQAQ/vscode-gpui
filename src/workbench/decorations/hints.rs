@@ -18,7 +18,7 @@ struct Source {
 
 /// How the settings want hints to look.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Style {
+pub(in crate::workbench) struct Style {
     size: f32,
     family: Option<String>,
     padding: bool,

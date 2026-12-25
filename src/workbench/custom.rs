@@ -5,6 +5,8 @@ use crate::workbench::file_dialogs::{Ask, Kind};
 use gpui::{Div, div, px};
 use gpui_kit::component::input::{Editor, Redo, Undo};
 
+mod choice;
+pub(super) mod compared;
 mod shared;
 
 pub(super) struct CustomEditor {
@@ -202,7 +204,12 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let path = custom.path;
+        if let Some(place) = &custom.compared {
+            configure(&pane);
+            let page = self.new_custom_page(pane, &custom);
+            return self.attach_compared(page, &custom, place, window, cx);
+        }
+        let path = custom.path.clone();
         let text = self
             .index(&path)
             .filter(|&ix| self.tabs[ix].doc().is_some());
@@ -227,25 +234,10 @@ impl Workbench {
         let stays = custom.auto && text.is_some() || custom.replaces.is_some();
         let foreground = !stays || place == Some(self.active) || image == Some(self.active);
         configure(&pane);
-        let mut page = CustomEditor {
-            pane,
-            path: path.clone(),
-            document: None,
-            owner: None,
-            single: custom.single,
-            navigation: None,
-            dirty: custom.restored || custom.dirty,
-            revision: 0,
-            backed_up: custom.restored,
-        };
-        if custom.binary {
-            let twin = self.tabs.iter().filter_map(Tab::binary);
-            let mut twin = twin.filter(|other| other.path == path);
-            if let Some(twin) = twin.find(|other| other.pane.view_type == page.pane.view_type) {
-                (page.dirty, page.revision) = (twin.dirty, twin.revision);
-                page.backed_up = twin.backed_up;
-            }
-        } else if let Some(doc) = text.and_then(|ix| self.tabs[ix].doc()) {
+        let mut page = self.new_custom_page(pane, &custom);
+        if !custom.binary
+            && let Some(doc) = text.and_then(|ix| self.tabs[ix].doc())
+        {
             page.owner = Some(doc.editor.clone());
             page.follow(doc);
         }
@@ -272,6 +264,29 @@ impl Workbench {
         if image.is_some() {
             self.image_replaced(&path, window, cx);
         }
+    }
+
+    fn new_custom_page(&self, pane: WebPane, custom: &host::Custom) -> CustomEditor {
+        let mut page = CustomEditor {
+            pane,
+            path: custom.path.clone(),
+            document: None,
+            owner: None,
+            single: custom.single,
+            navigation: None,
+            dirty: custom.restored || custom.dirty,
+            revision: 0,
+            backed_up: custom.restored,
+        };
+        if custom.binary {
+            let twin = self.tabs.iter().filter_map(Tab::binary);
+            let mut twin = twin.filter(|other| other.path == custom.path);
+            if let Some(twin) = twin.find(|other| other.pane.view_type == page.pane.view_type) {
+                (page.dirty, page.revision) = (twin.dirty, twin.revision);
+                page.backed_up = twin.backed_up;
+            }
+        }
+        page
     }
 
     fn replace_with_page(

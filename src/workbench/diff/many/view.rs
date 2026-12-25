@@ -192,6 +192,8 @@ impl Workbench {
                 right.follow_list();
             }
         }
+        let lenses = diff.lenses(Some(self), cx);
+        state.lenses.replace(lenses.clone());
         let right = diff.right.as_deref();
         let leads = right.is_some_and(Right::leads);
         if let Some(next) = state.next_rows(Vec::new(), right, &style, cx) {
@@ -231,7 +233,7 @@ impl Workbench {
                 style,
                 version: diff.version,
                 paint: Some(paint),
-                lenses: Default::default(),
+                lenses,
                 revert,
                 gutter,
                 actionable: false,
@@ -876,10 +878,11 @@ impl Workbench {
     fn binary_change(&self, page: &Page, file: &File, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let entry = file.entry.clone();
-        // Git's versions can only be compared as pictures.
+        // Git's versions can only be compared as pictures or in pages.
         let opens = match page.git {
-            Some(_) => super::super::commands::place(entry.uri())
-                .is_some_and(|path| self.compares_images(&path)),
+            Some(_) => super::super::commands::place(entry.uri()).is_some_and(|path| {
+                self.compares_images(&path) || self.page_editors(&path).binary.is_some()
+            }),
             None => entry.original.is_some() && entry.modified.is_some(),
         };
         let (page, id) = (page.id, file.id);
