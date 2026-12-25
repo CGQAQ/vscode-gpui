@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.733.0
+
+New browser tabs can open in a window of their own. Set `workbench.browser.newTabPlacement` to `window`. The first page makes the window, and the next ones join it. The window is locked, so files stay in the window where you work.
+
 ## 0.732.0
 
 [Shortcuts can tell more commands what to do](docs/shortcuts.md#tell-a-command-what-to-do). `args` in `keybindings.json` reach every command that takes them from extensions: a text for Quick Open, Settings and Keyboard Shortcuts, the language of a new file, the profile and the place of a terminal, the number of rows in a list, the editor to reopen a file with, and the search in files and in Search Editors.

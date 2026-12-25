@@ -123,15 +123,13 @@ If the certificate of a site is not valid, the page stays closed. The tab shows 
 | --- | --- |
 | `workbench.browser.openLocalhostLinks` | Open links to servers on this computer in a browser tab, such as `http://localhost:3000`. This is for links in hovers, in files, in notebooks, in problems and on pages of extensions. |
 | `workbench.browser.searchEngine` | `bing`, `google`, `yahoo`, `duckduckgo` or `none` |
-| `workbench.browser.newTabPlacement` | `sideGroup` opens browser tabs in a group to the side. The group is locked, so files open elsewhere. |
+| `workbench.browser.newTabPlacement` | `sideGroup` opens browser tabs in a group to the side, and `window` in a window of their own. The group or window is locked, so files open elsewhere. |
 | `workbench.browser.showInTitleBar` | Show the globe in the title bar: `true`, `false`, or `whenOpen` while a browser tab is open |
 | `workbench.browser.pageZoom` | `Match Window`, or a size from `25%` to `500%` |
 | `workbench.browser.userAgent` | The name of the browser that sites get. A device can have another one. |
 | `workbench.browser.dataStorage` | Where sites [store data](#cookies-and-other-data): `default`, `global`, `workspace` or `ephemeral` |
 | `workbench.browser.autoReloadOnFileChange` | Load the page of a file again when the file changes (Windows only) |
 | `workbench.browser.maxHistoryEntries` | How many pages the history keeps, up to 10,000. With `0` it keeps none. |
-
-VS Code can also open browser tabs in a window of their own. That is not available.
 
 ## What a page can't do
 

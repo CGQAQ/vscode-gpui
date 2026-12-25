@@ -250,18 +250,52 @@ impl Workbench {
             .map_or("", |page| page.shared.kind.name())
     }
 
-    /// Where the settings want a new browser tab.
-    pub(super) fn browser_place(&mut self, beside: bool) -> host::Placement {
-        let aside = self.settings.get(PLACE, "") == "sideGroup";
-        host::Placement {
-            column: (beside || aside).then(|| self.browser_group().map_or(-2, |at| at as i32)),
+    /// Open a browser tab where the settings want it, or in any case to the
+    /// side. A side and a window that belong to browser tabs are locked, so
+    /// other editors open elsewhere.
+    pub(super) fn open_placed(
+        &mut self,
+        beside: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        open: impl FnOnce(&mut Self, host::Placement, &mut Window, &mut Context<Self>) -> Result<Value>,
+    ) -> Result<Value> {
+        let place = self.settings.get(PLACE, "");
+        let window = !beside && place == "window";
+        let aside = beside || place == "sideGroup";
+        let mut made = None;
+        let column = (aside || window).then(|| match self.browser_group(window) {
+            Some(group) => group as i32,
+            None if window => {
+                let look = self.look_near(w, false, cx);
+                let group = self.add_window(look, w, cx);
+                made = Some(self.groups.window_of(group));
+                group as i32
+            }
+            None => -2,
+        });
+        let placement = host::Placement {
+            column,
             preview: Some(false),
             ..Default::default()
+        };
+        let opened = open(self, placement, w, cx);
+        if opened.is_ok() && column.is_some() {
+            // The tab that just came shows, whichever window has it.
+            let group = self.groups.group_of(self.active);
+            let is_page = matches!(self.tabs.get(self.active), Some(Tab::Browser(_)));
+            if let Some(group) = group.filter(|_| is_page) {
+                self.groups.set_locked(group, true);
+            }
+        } else if let Some(window) = made {
+            self.leave_window(window, true, w, cx);
         }
+        opened
     }
 
-    /// A locked group that has browser tabs stays theirs.
-    fn browser_group(&self) -> Option<usize> {
+    /// A locked group that has browser tabs stays theirs. It is in the main
+    /// window or in another one.
+    fn browser_group(&self, elsewhere: bool) -> Option<usize> {
         let holds = |group: usize| {
             let tabs = self.groups.indices(group);
             tabs.is_empty()
@@ -270,17 +304,9 @@ impl Workbench {
                     .any(|ix| matches!(self.tabs[*ix], Tab::Browser(_)))
         };
         let mut locked = self.groups.locked_groups().into_iter();
-        locked.find(|group| holds(*group))
-    }
-
-    /// Keep other editors out of the group that a browser tab just got.
-    fn lock_browser_group(&mut self, aside: bool) {
-        if aside
-            && let Some(group) = self.groups.group_of(self.active)
-            && matches!(self.tabs.get(self.active), Some(Tab::Browser(_)))
-        {
-            self.groups.set_locked(group, true);
-        }
+        locked.find(|&group| {
+            (self.groups.window_of(group) != groups::MAIN) == elsewhere && holds(group)
+        })
     }
 
     /// Open a page where the settings want it, or in any case to the side.
@@ -291,11 +317,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Value> {
-        let placement = self.browser_place(beside);
-        let aside = placement.column.is_some();
-        let opened = self.open_browser(url, placement, w, cx)?;
-        self.lock_browser_group(aside);
-        Ok(opened)
+        self.open_placed(beside, w, cx, |app, place, w, cx| {
+            app.open_browser(url, place, w, cx)
+        })
     }
 
     fn new_browser_tab(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
@@ -322,11 +346,11 @@ impl Workbench {
 
     /// Show a file of the workspace the way a browser does.
     pub(super) fn open_page_file(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
-        let placement = self.browser_place(false);
-        let aside = placement.column.is_some();
-        match self.open_browser_file(path, placement, w, cx) {
-            Ok(_) => self.lock_browser_group(aside),
-            Err(error) => self.message("warn", format!("{error:#}"), cx),
+        let opened = self.open_placed(false, w, cx, |app, place, w, cx| {
+            app.open_browser_file(path, place, w, cx)
+        });
+        if let Err(error) = opened {
+            self.message("warn", format!("{error:#}"), cx);
         }
     }
 

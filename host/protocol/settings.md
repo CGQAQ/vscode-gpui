@@ -6,7 +6,7 @@ Many settings only count in a trusted folder in VS Code. Here no setting of a fo
 
 | Code OSS 1.150.0 | Settings | Not on the page | Default | Values | Type | Scope | Limits | Only here | On purpose |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| | 1141 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 85 |
+| | 1141 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 85 |
 
 ## Not on the page
 
@@ -20,7 +20,6 @@ It starts with another value.
 
 VS Code has more values, or other ones.
 
-- `workbench.browser.newTabPlacement`: missing `["window"]`
 
 ## Type
 

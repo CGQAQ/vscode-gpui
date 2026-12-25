@@ -596,6 +596,43 @@ pub(super) async fn exercise(
     run(cx, browsers::CLOSE_GROUP);
     view.read_with(cx, |app, _| assert_eq!(count(app), 1));
     run(cx, browsers::CLOSE_ALL);
+
+    // They can also have a window. It stays theirs, and the side is not it.
+    set(cx, "workbench.browser.newTabPlacement", json!("window"));
+    let pages = |app: &Workbench| -> Vec<(bool, bool, usize)> {
+        let groups = 0..app.groups.columns();
+        let about = |group| {
+            let all = app.groups.indices(group).iter();
+            let pages = all.filter(|&&ix| matches!(app.tabs[ix], Tab::Browser(_)));
+            let elsewhere = app.groups.window_of(group) != groups::MAIN;
+            (elsewhere, app.groups.locked(group), pages.count())
+        };
+        groups.map(about).filter(|group| group.2 > 0).collect()
+    };
+    run(cx, browsers::OPEN);
+    wait_for!(|app: &Workbench, _: &App| {
+        app.auxiliary_windows()
+            .iter()
+            .any(|other| other.window.is_some())
+    });
+    run(cx, browsers::OPEN);
+    view.read_with(cx, |app, _| assert_eq!(pages(app), [(true, true, 2)]));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.open_file(&site.join("near.js"), None, w, cx);
+        })
+        .unwrap();
+    view.read_with(cx, |app, _| {
+        let group = app.groups.group_of(app.active).unwrap();
+        assert_eq!(app.groups.window_of(group), groups::MAIN);
+        assert_eq!(pages(app), [(true, true, 2)]);
+    });
+    set(cx, "workbench.browser.newTabPlacement", json!("sideGroup"));
+    run(cx, browsers::OPEN);
+    view.read_with(cx, |app, _| {
+        assert_eq!(pages(app), [(false, true, 1), (true, true, 2)]);
+    });
+    run(cx, browsers::CLOSE_ALL);
     println!(
         "Verified the address bar of browser tabs, their suggestions, history, favorites, icons, links, menus, failures, certificates and files."
     );

@@ -395,11 +395,15 @@ impl Workbench {
 
     /// A tab that belongs to a file cannot show another page.
     fn reopen_page(&mut self, url: &str, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        let placement = self.browser_place(false);
-        match crate::webview::file_path(url) {
-            Some(path) => self.open_browser_file(&path, placement, w, cx)?,
-            None => self.open_browser(url, placement, w, cx)?,
-        };
+        self.open_placed(
+            false,
+            w,
+            cx,
+            |app, place, w, cx| match crate::webview::file_path(url) {
+                Some(path) => app.open_browser_file(&path, place, w, cx),
+                None => app.open_browser(url, place, w, cx),
+            },
+        )?;
         Ok(())
     }
 

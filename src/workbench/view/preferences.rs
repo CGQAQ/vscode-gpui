@@ -1602,8 +1602,8 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "workbench.browser.newTabPlacement",
         title: "Workbench · Browser: New Tab Placement",
-        help: "Open new browser tabs in the active editor group, or in a group to the side that is locked for them.",
-        values: &["activeGroup", "sideGroup"],
+        help: "Open new browser tabs in the active editor group, in a group to the side, or in a window of their own. The group or window is locked, so other editors open elsewhere.",
+        values: &["activeGroup", "sideGroup", "window"],
     },
     Setting {
         key: "workbench.browser.pageZoom",
