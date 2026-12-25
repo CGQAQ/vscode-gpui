@@ -462,6 +462,7 @@ impl Workbench {
             self.ask_places(other, before, Some(asked.at), cx);
             return;
         }
+        self.speak(&places.words(), cx);
         if asked.find {
             self.toggle_peek(kind.title(), places, false, w, cx);
             return;
@@ -663,6 +664,7 @@ impl Workbench {
         if let Some(key) = self.list_key(NEXT, ["f12"].into_iter(), w, cx) {
             text.push_str(&format!(", {key} for next"));
         }
+        self.speak(&text, cx);
         self.symbol_status(text);
         cx.notify();
     }

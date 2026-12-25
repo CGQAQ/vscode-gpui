@@ -1,5 +1,6 @@
 import { raceCancellation } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { URI } from 'vs/base/common/uri.js';
 import { NewSymbolNameTag, NewSymbolNameTriggerKind } from 'vs/editor/common/languages.js';
 import { prepareLocation } from './provider-commands.mjs';
 import { wantsReview } from './refactor-preview.mjs';
@@ -7,6 +8,18 @@ import { documentSettings } from './settings.mjs';
 
 const maxNames = 100;
 const hint = `Enter to Rename, ${process.platform === 'darwin' ? '⇧Enter' : 'Shift+Enter'} to Preview`;
+
+// What an edit changes, in the words of VS Code.
+function summary(edits) {
+  const files = new Set(), others = new Set();
+  let count = 0;
+  for (const { textEdit, resource, oldResource, newResource } of edits) {
+    if (!textEdit) others.add(String(URI.revive(oldResource ?? newResource ?? resource)));
+    else files.add(String(URI.revive(resource))), count++;
+  }
+  const made = `Made ${count} text edit${count === 1 ? '' : 's'} in ${files.size === 1 ? 'one file' : files.size + ' files'}`;
+  return others.size ? `${made}, also created or deleted ${others.size} files` : made;
+}
 
 // F2 owns one prompt and one prepared range. Suggestions have shorter lives:
 // typing, asking again, or stopping generation must leave manual rename usable.
@@ -114,6 +127,10 @@ export function createRenameSuggestions({
       });
       if (applied === false) {
         throw new Error('Could not apply this rename. Check for changes or unsupported edits.');
+      }
+      if (applied) {
+        const text = `Successfully renamed '${location.text}' to '${value}'. Summary: ${summary(result.edits)}`;
+        send({ type: 'announce', text });
       }
     } catch (error) {
       if (!token.isCancellationRequested) throw error;

@@ -130,6 +130,8 @@ impl Workbench {
             }
         });
         page.zoomed = Some((step >= standard, shown));
+        let percent = (FACTORS[step] * 100.).round();
+        let words = format!("Page Zoom: {percent}%");
         let site = site(&page.url);
         if let Some(site) = site {
             let percent = Some((FACTORS[step] * 100.).round() as u32);
@@ -143,6 +145,7 @@ impl Workbench {
             self.change_browser_store(edit, cx);
         }
         self.sync_page_zoom(w);
+        self.speak(&words, cx);
         cx.notify();
     }
 }

@@ -68,6 +68,7 @@ impl Workbench {
             body.child(
                 col()
                     .id("loaded-scripts")
+                    .rows("Loaded Scripts", rows.len())
                     .group(tree_lines::GROUP)
                     .relative()
                     .w_full()
@@ -119,6 +120,12 @@ impl Workbench {
             false => icons::CHEVRON_RIGHT,
         };
         list_row(index, is_chosen, colors)
+            .says(line.label.clone())
+            .branch(
+                line.depth,
+                (line.kind != Kind::File).then_some(line.is_open),
+            )
+            .follows(is_chosen, self)
             .relative()
             .flex_shrink_0()
             .pl(px(12. + self.indent_of(line.depth)))

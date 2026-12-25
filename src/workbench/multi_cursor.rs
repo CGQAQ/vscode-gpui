@@ -6,7 +6,7 @@ use super::*;
 use cursor_motion::words::{DEFAULT_SEPARATORS, Kind, classify};
 use gpui::App;
 use gpui_kit::component::input::{Rope, RopeExt};
-use std::{ops::Range, rc::Rc};
+use std::{collections::HashSet, ops::Range, rc::Rc};
 use view::selection_layer::Needle;
 
 type Ranges = Vec<(Range<usize>, bool)>;
@@ -493,6 +493,32 @@ fn update(
     }
 }
 
+/// Where a command has added cursors, for a screen reader.
+fn added(text: &Rope, before: &Ranges, after: &Ranges) -> Option<String> {
+    const MOST: usize = 10;
+    if after.len() <= before.len() {
+        return None;
+    }
+    let before: HashSet<_> = before.iter().collect();
+    let new = after.iter().filter(|cursor| !before.contains(cursor));
+    let heads: Vec<_> = new
+        .map(|(range, reversed)| if *reversed { range.start } else { range.end })
+        .collect();
+    let places = heads.iter().take(MOST).map(|&head| {
+        let at = Pos::at(text, head);
+        format!("line {} column {}", at.line + 1, at.character + 1)
+    });
+    let mut places: Vec<_> = places.collect();
+    if heads.len() > MOST {
+        places.push(format!("{} more", heads.len() - MOST));
+    }
+    let list = places.join(", ");
+    Some(match heads.len() {
+        1 => format!("Cursor added: {list}"),
+        _ => format!("Cursors added: {list}"),
+    })
+}
+
 impl Workbench {
     /// The selection that was there before the others.
     pub(super) fn oldest_selection(
@@ -578,6 +604,11 @@ impl Workbench {
             }
         });
         let selections = editor.read(cx).selections();
+        if self.reader_optimized()
+            && let Some(text) = added(editor.read(cx).text(), &old, &selections)
+        {
+            self.speak(&text, cx);
+        }
         // GPUI joins those that touch each other.
         let mut sorted: Vec<_> = selections.iter().map(|(range, _)| range.clone()).collect();
         sorted.sort_by_key(|range| range.start);
@@ -641,6 +672,25 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_cursors_say_where_they_are() {
+        let text = Rope::from("one\ntwo\nthree\n");
+        let at = |offset: usize| (offset..offset, false);
+        let words = |before: Ranges, after: Ranges| added(&text, &before, &after);
+        assert_eq!(
+            words(vec![at(0)], vec![at(0), at(4)]).as_deref(),
+            Some("Cursor added: line 2 column 1")
+        );
+        assert_eq!(
+            words(vec![at(0)], vec![at(0), at(5), (8..10, true)]).as_deref(),
+            Some("Cursors added: line 2 column 2, line 3 column 1")
+        );
+        assert_eq!(words(vec![at(0), at(4)], vec![at(0)]), None);
+        let many = (0..13).map(at).collect();
+        let last = words(vec![at(0)], many).unwrap();
+        assert!(last.ends_with(", 2 more"), "{last}");
+    }
 
     /// "|" is a cursor, "<" or ">" the other end of its selection. "1" stands
     /// before the oldest one and "2" before the newest.

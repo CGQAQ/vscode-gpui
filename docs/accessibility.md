@@ -18,6 +18,25 @@ Rows of buttons are toolbars with a name, such as `Explorer actions`. A row of b
 
 **Announce Cursor Position**, **Ctrl+Alt+Shift+G**, says the line and the column. The key works while the window serves a screen reader. A new message is told when it appears. After a search in the Extensions view it says how many extensions each section has.
 
+A screen reader also says what changes away from the keyboard:
+
+| When | What it says, for example |
+| --- | --- |
+| You search in an editor, a notebook, a terminal, the debug console, a page of a browser tab or a page of an extension | `let a = 2;, 1 of 3 found for 'a', at 4:5`, and `No results found for 'b'` |
+| You type above the files or the outline | `12 results` |
+| A search in all files ends | `Search returned 5 results in 2 files` |
+| You ask for suggestions | `Loading...` and `No suggestions.` |
+| You type the arguments of a function | The parameter that comes next and what is known about it |
+| A command adds or removes cursors or sets an anchor | `Cursor added: line 2 column 5`, `Removed secondary cursors` and `Anchor set at 1:1` |
+| You go to a definition, references or the next one of several places | `Found 3 symbols in 2 files` and `Symbol 2 of 3, F12 for next` |
+| You go to a line or a symbol of the file from a list | `Line 2, column 1: let b = 3;` |
+| You go to the next problem | `let a = b;, Error: b is not defined at 3:9` |
+| You rename a symbol | How many places in how many files have changed |
+| A breakpoint comes or goes | `Added breakpoint, line 3, file …` |
+| A program starts, stops or ends in the debugger | `Debugging started.`, `count += 1;, debugging paused, reason breakpoint, main.js:4` and `Debugging stopped.` |
+| The debug console has an answer | The answer |
+| A side bar opens or closes, **Tab** gets [another meaning](window.md), the zoom of a browser tab changes, or an extension is installed, updated or removed | What is new |
+
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `accessibility.windowTitleOptimized` | `true` | Ends the title of the window with what Git or an extension says about the file, such as `Modified`. This only happens for a screen reader, and only if `window.title` doesn't have `${activeEditorState}` already |

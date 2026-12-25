@@ -76,7 +76,8 @@ test('An accepted entry makes room for itself after more was typed and still add
   const edit = await h.next('completionEdit');
   assert.equal(edit.text, 'import { answer } from "./answer";\nanswer()');
   assert.deepEqual(edit.position, pos(1, 8));
-  h.result(edit, undefined, false);
+  h.result(edit);
+  assert.equal((await h.next('announce')).text, "Accepting 'answer' made 1 additional edit");
   await h.stop();
 });
 

@@ -221,6 +221,7 @@ impl Debugger {
 
 impl Workbench {
     pub(super) fn change_points(&mut self, change: &Change, cx: &mut Context<Self>) {
+        self.say_points(change, cx);
         self.debug.apply(change);
         if self.host.is_some() {
             self.send(change.event());

@@ -75,6 +75,10 @@ impl Found {
         self.matches.is_empty()
     }
 
+    pub fn len(&self) -> usize {
+        self.matches.len()
+    }
+
     pub fn shown(&self) -> Shown {
         let mut children = Shown::new();
         let folders = self

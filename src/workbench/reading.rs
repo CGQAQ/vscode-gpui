@@ -6,6 +6,8 @@ use crate::host::{Preference, review_comments::Key as CommentKey};
 use gpui::{App, EntityId, Global, WeakFocusHandle};
 use std::collections::HashMap;
 
+mod changes;
+
 pub(super) const CURSOR: &str = "editor.action.announceCursorPosition";
 /// The key works only while the window serves a screen reader.
 pub(crate) const CURSOR_KEYS: (&str, &str, &str) = (
@@ -44,6 +46,7 @@ pub(super) struct State {
     watched: HashMap<String, String>,
     /// How much is left of a view without the keyboard.
     faded: Option<f32>,
+    told: changes::Told,
     /// Whether something else than the editors has the keyboard.
     beside: bool,
     terminal: Option<EntityId>,
@@ -89,6 +92,24 @@ impl Workbench {
         theme::set_page_option("links", json!(lines), cx);
     }
 
+    /// Says a text of the app, which can have names in it, in its language.
+    pub(super) fn speak(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.reader_optimized() {
+            self.announce(locale::phrase(text).into_owned(), cx);
+        }
+    }
+
+    /// Where a list has taken the cursor of the editor.
+    pub(super) fn say_line(&mut self, at: Pos, cx: &mut Context<Self>) {
+        let doc = self.tabs.get(self.active).and_then(Tab::text);
+        let line = doc.and_then(|doc| doc.text.lines().nth(at.line));
+        if let Some(line) = line.filter(|_| self.reader_optimized()) {
+            let line: String = line.chars().take(500).collect();
+            let (row, column) = (at.line + 1, at.character + 1);
+            self.speak(&format!("Line {row}, column {column}: {line}"), cx);
+        }
+    }
+
     /// Called before each frame.
     pub(super) fn sync_reading(&mut self, w: &Window, cx: &mut Context<Self>) {
         self.reading.asked = w.is_a11y_active();
@@ -113,6 +134,7 @@ impl Workbench {
                 self.announce(row, cx);
             }
         }
+        self.say_changes(w, cx);
     }
 
     /// The keyboard stays in the text while a row of these lists is chosen.

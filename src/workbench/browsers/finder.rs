@@ -59,6 +59,14 @@ impl Page {
         self.finder.as_ref().map(|finder| &finder.query)
     }
 
+    /// The number of matches and the text, for a screen reader.
+    pub(in crate::workbench) fn count(&self, cx: &App) -> Option<(String, String)> {
+        let finder = self.shown_finder()?;
+        let term = finder.query.read(cx).value().to_string();
+        let count = count(finder.hits);
+        (!term.is_empty() && !count.is_empty()).then_some((count, term))
+    }
+
     pub(super) fn shown_finder(&self) -> Option<&Finder> {
         self.finder.as_ref().filter(|finder| finder.visible)
     }

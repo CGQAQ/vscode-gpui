@@ -3,6 +3,8 @@
 use super::*;
 use gpui::AsyncApp;
 
+#[path = "reader_changes.rs"]
+mod changes;
 #[path = "reader_pages.rs"]
 mod pages;
 #[path = "reader_views.rs"]
@@ -378,6 +380,8 @@ pub(super) async fn exercise(
         json!(false),
     );
     assert_eq!(watch(cx, "3"), [""; 0]);
+
+    changes::exercise(view, cx, &base, &draw, &key).await;
 
     // The tree of the window. Two elements with the same id or two cursors in
     // one list would stop the program here.

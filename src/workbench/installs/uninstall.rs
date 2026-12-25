@@ -176,6 +176,9 @@ impl Workbench {
             return Ok(false);
         }
         self.gallery.profile = next;
+        if !ids.is_empty() {
+            self.speak(&format!("Uninstalled {}.", ids.join(", ")), cx);
+        }
         if let Some(error) = failed {
             self.message("error", format!("Uninstall failed. {error:#}"), cx);
         }

@@ -99,6 +99,30 @@ pub(super) fn inert_markdown(source: &str, colors: theme::Palette) -> StyledText
     StyledText::new(rendered.text).with_highlights(rendered.runs)
 }
 
+/// The parameter that comes next, with what is known about it.
+pub(in crate::workbench) fn spoken(hint: &signatures::Hint) -> Option<String> {
+    let signature = &hint.help.signatures[hint.index];
+    let active = signature.active_parameter.or(hint.help.active_parameter);
+    let parameters = signature.parameters.as_deref()?;
+    let parameter = parameters.get(active.unwrap_or(0) as usize)?;
+    let label = match &parameter.label {
+        ParameterLabel::Simple(name) => name,
+        ParameterLabel::LabelOffsets(_) => {
+            &signature.label[parameter_span(&signature.label, &parameter.label)?]
+        }
+    };
+    let text = |doc: &Option<Documentation>| match doc {
+        Some(Documentation::String(text)) => text.clone(),
+        Some(Documentation::MarkupContent(content)) => content.value.clone(),
+        None => String::new(),
+    };
+    let (own, all) = (
+        text(&parameter.documentation),
+        text(&signature.documentation),
+    );
+    Some(super::roles::words([label, own.trim(), all.trim(), "hint"]))
+}
+
 impl Workbench {
     pub(super) fn parameter_hints(
         &self,
@@ -260,6 +284,33 @@ mod tests {
         rendered.push(&root, HighlightStyle::default(), 0);
         assert_eq!(rendered.text, "A pair of <x>\nHelp demo");
         assert_eq!(rendered.runs.len(), 2);
+    }
+
+    #[test]
+    fn a_screen_reader_hears_the_parameter_that_comes_next() {
+        let hint = |parameter: u32| signatures::Hint {
+            session: 1,
+            index: 0,
+            help: serde_json::from_value(json!({
+                "activeParameter": parameter,
+                "signatures": [{
+                    "label": "size(width, height)",
+                    "documentation": "Changes the size.",
+                    "parameters": [
+                        {"label": "width", "documentation": "In pixels"},
+                        {"label": [12, 18]},
+                    ],
+                }],
+            }))
+            .unwrap(),
+        };
+        let words = |parameter| spoken(&hint(parameter));
+        assert_eq!(
+            words(0).as_deref(),
+            Some("width, In pixels, Changes the size., hint")
+        );
+        assert_eq!(words(1).as_deref(), Some("height, Changes the size., hint"));
+        assert_eq!(words(2), None);
     }
 
     #[test]

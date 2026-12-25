@@ -37,6 +37,8 @@ test('automatic rename suggestions use the prepared UTF-16 range and explicit re
   const edit = await h.next('edit');
   assert.deepEqual([edit.path, edit.version, edit.text], [document.path, 4, '😀 manualName']);
   h.result(edit, null);
+  const { text } = await h.next('announce');
+  assert.equal(text, "Successfully renamed 'abc' to 'manualName'. Summary: Made 1 text edit in one file");
   await h.stop();
 });
 

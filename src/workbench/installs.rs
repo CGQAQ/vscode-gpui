@@ -352,6 +352,15 @@ impl Workbench {
         if !self.can_restart_host(cx) {
             return;
         }
+        let what = match self.is_installed(&label) {
+            true => "Updating",
+            false => "Installing",
+        };
+        let text = match label.contains(' ') {
+            true => format!("{what} {label} started."),
+            false => format!("{what} extension {label} started."),
+        };
+        self.speak(&text, cx);
         self.gallery.installing = Some(label);
         cx.notify();
         let project = self.workspace.project.clone();
@@ -639,7 +648,17 @@ impl Workbench {
                 self.keep_wish(&roots, wish, cx);
                 let updated = changes.iter().map(|(id, ..)| id.clone()).collect();
                 self.spread_updates(updated, cx);
+                let words = match (&*changes, roots.first()) {
+                    ([], Some(id)) => Some(format!("Installing extension {id} is completed.")),
+                    ([(id, _, version)], _) => Some(format!(
+                        "Updating extension {id} to version {version} completed."
+                    )),
+                    _ => None,
+                };
                 let quiet = self.updated_itself(changes, true);
+                if let Some(words) = words.filter(|_| !quiet) {
+                    self.speak(&words, cx);
+                }
                 if let Some((id, local)) = refresh {
                     if local {
                         self.reload_preview(w, cx);

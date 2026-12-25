@@ -764,6 +764,7 @@ impl Workbench {
                 }
             }
             Event::Progress(progress) => self.show_progress(progress, cx),
+            Event::Announce { text } => self.speak(&text, cx),
             Event::Signal { name, asked } => self.host_signal(&name, asked, cx),
             Event::ScmValidation { handle, revision, text, cursor, validation } => {
                 if let Some(entry) = self.scm.entries.get_mut(&handle)

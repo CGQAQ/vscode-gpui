@@ -381,7 +381,11 @@ impl Workbench {
                 };
                 let next = match (action, marks.anchor) {
                     (Action::SetAnchor, _) => {
-                        marks.anchor = Some(head(&ranges[0]));
+                        let at = head(&ranges[0]);
+                        marks.anchor = Some(at);
+                        let at = Pos::at(editor.read(cx).text(), at);
+                        let (line, column) = (at.line + 1, at.character + 1);
+                        self.speak(&format!("Anchor set at {line}:{column}"), cx);
                         ranges
                     }
                     (_, None) => return true,

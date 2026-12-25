@@ -224,7 +224,9 @@ impl Workbench {
         // A refresh can prepend rows. Keep a keyboard selection by name.
         let focused = self.choices.get(self.selected).map(|row| row.title.clone());
         input.options.busy = false;
+        let count = names.len();
         input.rename_names = names;
+        self.speak(&format!("Received {count} rename suggestions"), cx);
         self.filter(cx);
         if let Some(name) = focused
             && let Some(index) = self.choices.iter().position(|row| row.title == name)

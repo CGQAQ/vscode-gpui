@@ -8266,7 +8266,14 @@ impl Workbench {
             | "timeline.toggleFollowActiveEditor") => self.timeline_command(id, None, window, cx),
             timeline::COMPARE => self.compare_timeline(window, cx),
             "refresh" => self.refresh_side(self.focused_side(), cx),
-            "secondary" => self.set_secondary(!self.secondary.visible, window, cx),
+            "secondary" => {
+                self.set_secondary(!self.secondary.visible, window, cx);
+                let text = match self.secondary.visible {
+                    true => "Secondary Side Bar shown",
+                    false => "Secondary Side Bar hidden",
+                };
+                self.speak(text, cx);
+            }
             view_locations::MOVE
             | view_locations::FOCUSED
             | view_locations::RESET
@@ -8282,6 +8289,11 @@ impl Workbench {
                 self.load_views();
                 self.sync_panels();
                 self.focus_editor(window, cx);
+                let text = match self.sidebar_visible {
+                    true => "Primary Side Bar shown",
+                    false => "Primary Side Bar hidden",
+                };
+                self.speak(text, cx);
             }
             "panel" if self.bottom_visible => {
                 self.bottom_visible = false;

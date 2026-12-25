@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.673.0
+
+A screen reader hears what changes away from the keyboard: the number of matches while you search, how a search in all files ended, the line, symbol or problem you go to, new cursors, the parameter that comes next in a call, and that there are no suggestions.
+
+Debugging can be followed by ear. A screen reader hears that a program starts, where and why it stops, with the text of the line, that it ends, which breakpoints come and go, and what the Debug Console answers.
+
+What a command has done is said too: how many places a rename changed, that a suggestion added an import, that an extension is installed, and the new state of side bars, of Tab and of the zoom of a page.
+
+Every row and button has a name. The loaded scripts of the debugger can be read with the arrow keys, and buttons that an extension leaves without a text are named after their icon.
+
 ## 0.672.0
 
 Extensions can add entries to 22 more places. 77 of the 98 menus that VS Code opens to extensions work now, and commands get the same arguments there. Most of the others belong to the chat and to agents.

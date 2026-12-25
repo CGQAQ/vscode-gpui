@@ -522,6 +522,23 @@ impl Finder {
         (self.visible && !self.text.is_empty()).then_some(self.text.as_str())
     }
 
+    /// What a screen reader says about the matches. The current one comes with
+    /// its line.
+    pub fn spoken(&self, cx: &App) -> Option<String> {
+        let term = self.shown_text()?;
+        let count = self.found.len();
+        let Some(hit) = &self.current else {
+            return Some(format!("{} found for '{term}'", matches::label(0, count)));
+        };
+        let text = self.editor.read(cx).text();
+        let at = Pos::at(text, hit.start.min(text.len()));
+        let line: String = text.slice_line(at.line).chars().take(500).collect();
+        let count = matches::label(self.number, count);
+        let place = format!("{}:{}", at.line + 1, at.character + 1);
+        let words = format!("{count} found for '{term}', at {place}");
+        Some(view::roles::words([line.trim(), &*words]))
+    }
+
     /// The lines with matches.
     pub fn lines(&self, cx: &App) -> Vec<Range<usize>> {
         let text = self.editor.read(cx).text();

@@ -143,7 +143,12 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn toggle_reader(&mut self, cx: &mut Context<Self>) {
-        let next = if self.reader_optimized() { "off" } else { "on" };
+        let (next, text) = match self.reader_optimized() {
+            true => ("off", "Screen Reader Optimized Mode disabled."),
+            false => ("on", "Screen Reader Optimized Mode enabled."),
+        };
+        // Also while the window doesn't serve a screen reader yet, or no more.
+        self.signals.texts.say(locale::say(text).to_owned());
         self.set_preference(false, SETTING, json!(next), cx);
         cx.notify();
     }

@@ -278,6 +278,10 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
       const { command, additionalTextEdits } = item;
       const { ok } = await request({ type: 'completionEdit', session, path, version, ...edit });
       if (!ok) return;
+      if (additionalTextEdits?.length) {
+        const count = additionalTextEdits.length;
+        send({ type: 'announce', text: `Accepting '${labelOf(item)}' made ${count} additional edit${count === 1 ? '' : 's'}` });
+      }
       if (waits && !additionalTextEdits) later = resolving.then(() => own.turn === turn ? addLater(own, item, doc.text) : undefined);
       if (!command) return;
       if (command.id === triggerSuggest) send({ type: 'triggerSuggest', automatic: true });

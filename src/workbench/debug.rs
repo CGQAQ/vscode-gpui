@@ -22,6 +22,7 @@ pub(super) use presentation::Toolbar;
 pub(crate) mod scripts;
 mod selection;
 mod session;
+mod spoken;
 pub(crate) mod stack;
 pub(crate) mod tree;
 mod value_commands;
@@ -527,6 +528,7 @@ impl Workbench {
                 let changed = self.debug.session_id != selected;
                 self.repl
                     .sync(&sessions, selected.as_deref(), changed, window, cx);
+                self.say_sessions(&sessions, cx);
                 self.debug.sessions = sessions;
                 if changed {
                     self.clear_debug_hover(cx);
@@ -792,6 +794,9 @@ impl Workbench {
                 self.debug.selected = Some(selected);
                 self.debug.clear_values();
                 self.debug.context = Some(context);
+                if stopped {
+                    self.say_stop(cx);
+                }
                 self.show_exception(cx);
                 self.refresh_watches();
             }
@@ -813,6 +818,9 @@ impl Workbench {
                 console,
                 output,
             } => {
+                if output.expression.is_some() {
+                    self.announce(output.text.trim_end(), cx);
+                }
                 let limits = self.settings.console_limits();
                 self.repl.append(&session, &console, &output, limits);
                 return;

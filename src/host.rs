@@ -2532,6 +2532,10 @@ pub enum Event {
         request_id: u64,
     },
     Progress(Progress),
+    /// A text for a screen reader.
+    Announce {
+        text: String,
+    },
     /// Something to tell with a sound or a text.
     Signal {
         name: String,

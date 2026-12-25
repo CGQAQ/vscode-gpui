@@ -357,6 +357,14 @@ impl Terminal {
         )
     }
 
+    /// What the search says now, and its text, for a screen reader.
+    pub fn found(&self, cx: &App) -> Option<(String, String)> {
+        let find = self.find.as_ref().filter(|find| find.visible)?;
+        let term = find.query.read(cx).value().to_string();
+        let waits = !find.invalid && find.matches.count() == 0 && find.task.is_some();
+        (!term.is_empty() && !waits).then(|| (find.status(cx), term))
+    }
+
     #[cfg(feature = "smoke")]
     pub fn find_status(&self, cx: &App) -> Option<String> {
         self.find

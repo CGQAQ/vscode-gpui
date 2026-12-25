@@ -165,13 +165,20 @@ pub(super) async fn exercise(
         timer.await;
         draw(cx, "");
     };
+    // Only the texts of signals count here.
+    let is_signal = |text: &String| {
+        let others = ["Added breakpoint", "Removed breakpoint", "Screen Reader"];
+        !others.iter().any(|start| text.starts_with(start))
+    };
     // The sounds and texts since the last look, once there are enough.
     let heard = async |cx: &mut AsyncApp, step: u32, sounds: &[&str], texts: &[&str]| {
         let mut found = (vec![], vec![]);
         for _ in 0..200 {
             view.update(cx, |app, _| {
                 found.0.extend(app.signals.heard());
-                found.1.extend(app.signals.said());
+                found
+                    .1
+                    .extend(app.signals.said().into_iter().filter(is_signal));
             });
             if found.0.len() >= sounds.len() && found.1.len() >= texts.len() {
                 break;
@@ -181,7 +188,9 @@ pub(super) async fn exercise(
         rest(cx, 60).await;
         view.update(cx, |app, _| {
             found.0.extend(app.signals.heard());
-            found.1.extend(app.signals.said());
+            found
+                .1
+                .extend(app.signals.said().into_iter().filter(is_signal));
             app.signals.quiet();
         });
         assert_eq!(found.0, sounds, "line {step}: {:?}", found.1);

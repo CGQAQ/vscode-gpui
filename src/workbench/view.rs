@@ -36,7 +36,7 @@ mod guests;
 pub(super) mod guide_layer;
 mod halves_view;
 mod hierarchy_view;
-mod hints;
+pub(super) mod hints;
 pub(super) mod hover_card;
 mod inline_edit;
 mod inline_toolbar;

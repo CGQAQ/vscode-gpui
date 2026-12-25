@@ -371,6 +371,8 @@ impl Workbench {
                     this.search.truncated = found.truncated;
                     this.found.results.modified = found.modified;
                     this.search_finished(cx);
+                    let words = this.search_words(cx);
+                    this.speak(&words, cx);
                 } else {
                     this.sort_for_editor(&mut found);
                     if let Some(page) = this.search_editor_mut(id) {

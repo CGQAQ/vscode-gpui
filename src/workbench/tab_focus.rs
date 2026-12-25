@@ -55,6 +55,11 @@ fn leave(back: bool, w: &mut Window, cx: &mut App) {
 impl Workbench {
     pub(super) fn toggle_tab_focus(&mut self, cx: &mut Context<Self>) {
         self.tab_focus.on = !self.tab_focus.on;
+        let text = match self.tab_focus.on {
+            true => "Pressing Tab will now move focus to the next focusable element",
+            false => "Pressing Tab will now insert the tab character",
+        };
+        self.speak(text, cx);
         cx.notify();
     }
 

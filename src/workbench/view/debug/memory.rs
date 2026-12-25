@@ -10,12 +10,20 @@ use std::ops::Range;
 /// How wide the letters of the editor are, for its size.
 const LETTER: f32 = 0.6;
 
+/// A space alone would be no name.
+fn letter_words(byte: Option<u8>) -> String {
+    match letter(byte) {
+        ' ' => "space".into(),
+        letter => letter.to_string(),
+    }
+}
+
 /// "48, H" for the byte 0x48
 fn byte_words(byte: Option<u8>) -> String {
     match byte {
         Some(number) => match letter(byte) {
             '.' if number != b'.' => format!("{number:02x}"),
-            letter => format!("{number:02x}, {letter}"),
+            _ => format!("{number:02x}, {}", letter_words(byte)),
         },
         None => "unreadable".into(),
     }
@@ -185,10 +193,9 @@ impl Workbench {
                 ))
                 .named(
                     Role::Cell,
-                    if in_text {
-                        text.clone()
-                    } else {
-                        byte_words(byte)
+                    match in_text {
+                        true => letter_words(byte),
+                        false => byte_words(byte),
                     },
                 )
                 .w(px(letter_width * if in_text { 1. } else { 3. }))

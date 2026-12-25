@@ -385,6 +385,16 @@ impl Notebook {
     }
 }
 
+impl Notebook {
+    /// The number of matches and the text, for a screen reader.
+    pub(in crate::workbench) fn count(&self) -> Option<(String, &str)> {
+        let find = self.find.as_deref().filter(|find| find.visible)?;
+        let number = find.current.map_or(0, |at| at + 1);
+        let count = matches::label(number, find.hits.len());
+        (!find.text.is_empty()).then_some((count, &*find.text))
+    }
+}
+
 #[cfg(feature = "smoke")]
 impl Notebook {
     /// The number of the current match and of all, and where it is.

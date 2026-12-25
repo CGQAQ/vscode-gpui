@@ -8,6 +8,14 @@ use crate::{
 use gpui::App;
 use item_look::with_keys;
 
+/// An extension can leave the text of a button out. Its icon has a name.
+fn button_words(button: &PickButton) -> String {
+    match &button.look {
+        Some(host::TreeIcon::Glyph { id, .. }) => id.replace('-', " "),
+        _ => format!("Button {}", button.handle + 1),
+    }
+}
+
 impl Workbench {
     fn quick_button(
         &self,
@@ -23,6 +31,9 @@ impl Workbench {
             .and_then(|look| self.item_picture(look, false, colors.icon, colors.picker, cx));
         tool_button(id, button.tooltip.clone(), cx)
             .children(look)
+            .when(button.tooltip.trim().is_empty(), |s| {
+                s.named(Role::Button, button_words(button))
+            })
             .when(button.checked == Some(true), |s| s.toggled(cx))
             .on_click(cx.listener(move |app, _, _, cx| {
                 cx.stop_propagation();

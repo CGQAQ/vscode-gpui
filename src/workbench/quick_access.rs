@@ -588,11 +588,15 @@ impl Workbench {
             Row::Symbol(item) => {
                 let range = Some((item.symbol.start, item.symbol.end));
                 self.open_chosen(&item.path, range, how, w, cx);
+                if !how.background {
+                    self.say_line(item.symbol.start, cx);
+                }
             }
             Row::Link(link) => self.open_page(&link, sites::From::User, false, w, cx),
             Row::Line(at) => {
                 if !self.reveal_modified(at, cx) {
                     self.jump(at, at, cx);
+                    self.say_line(at, cx);
                 }
             }
             Row::Hit(hit) => self.open_chosen(&hit.path, Some((hit.start, hit.end)), how, w, cx),

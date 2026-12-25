@@ -108,6 +108,20 @@ fn nothing_found(open: bool, include: &str, exclude: &str) -> String {
 }
 
 impl Workbench {
+    /// How the search has ended, for a screen reader.
+    pub(in crate::workbench) fn search_words(&self, cx: &App) -> String {
+        let state = &self.search;
+        if let Some(error) = &state.error {
+            return error.clone();
+        }
+        if !state.matches.is_empty() {
+            return format!("Search returned {}", state.result_summary());
+        }
+        let include = state.include.read(cx).value();
+        let exclude = state.exclude.read(cx).value();
+        nothing_found(state.only_open, include.trim(), exclude.trim())
+    }
+
     /// What the view says about the search, above its results.
     fn search_messages(&self, cx: &App) -> Vec<Message> {
         let state = &self.search;

@@ -3,7 +3,7 @@ use super::*;
 use crate::workbench::search::list::Opening;
 use gpui_kit::component::{
     highlighter::{Diagnostic, DiagnosticEntry, DiagnosticSeverity},
-    input::RopeExt,
+    input::{Rope, RopeExt},
 };
 
 struct Target {
@@ -40,6 +40,23 @@ impl Target {
             },
         }
     }
+}
+
+/// What a screen reader says at a problem, after its line.
+fn spoken(problem: &Problem, text: &Rope) -> String {
+    let level = match problem.severity.as_str() {
+        "error" => "Error",
+        "warn" => "Warning",
+        "hint" => "Hint",
+        _ => "Info",
+    };
+    let (line, column) = (problem.line, problem.character + 1);
+    let code = match line < text.lines_len() {
+        true => text.slice_line(line).chars().take(500).collect(),
+        false => String::new(),
+    };
+    let message = format!("{level}: {} at {}:{column}", problem.message, line + 1);
+    view::roles::words([code, message])
 }
 
 impl Workbench {
@@ -332,6 +349,8 @@ impl Workbench {
         let Some(editor) = self.tabs.get(ix).and_then(Tab::text_editor).cloned() else {
             return;
         };
+        let words = editor.update(cx, |state, _| spoken(&problem, state.text()));
+        self.announce(words, cx);
         editor.update(cx, |state, cx| {
             let entry = DiagnosticEntry {
                 range: state.selected_range(),

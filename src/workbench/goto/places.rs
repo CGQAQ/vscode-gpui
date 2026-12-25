@@ -24,6 +24,17 @@ impl Places {
         files
     }
 
+    /// How many there are, for a screen reader.
+    pub fn words(&self) -> String {
+        let path = |ix: usize| self.list[ix].path.display();
+        match (self.list.len(), self.files().len()) {
+            (0, _) => "No results found".into(),
+            (1, _) => format!("Found 1 symbol in {}", path(0)),
+            (count, 1) => format!("Found {count} symbols in {}", path(0)),
+            (count, files) => format!("Found {count} symbols in {files} files"),
+        }
+    }
+
     /// Which of the files a place is in.
     pub fn file_of(&self, place: usize) -> usize {
         let files = self.files();
@@ -119,6 +130,18 @@ mod tests {
         assert_eq!(all.at(Path::new("/a/x"), pos(1, 6)), None);
         assert_eq!(all.at(Path::new("/a/y"), pos(4, 1)), None);
         assert!(Places::default().files().is_empty());
+    }
+
+    #[test]
+    fn a_screen_reader_hears_how_many_places_there_are() {
+        let words = |list: &[(&str, usize, usize)]| places(list).words();
+        assert_eq!(words(&[]), "No results found");
+        assert_eq!(words(&[("x", 1, 2)]), "Found 1 symbol in x");
+        assert_eq!(words(&[("x", 1, 2), ("x", 4, 0)]), "Found 2 symbols in x");
+        assert_eq!(
+            words(&[("x", 1, 2), ("x", 4, 0), ("y", 0, 0)]),
+            "Found 3 symbols in 2 files"
+        );
     }
 
     #[test]
