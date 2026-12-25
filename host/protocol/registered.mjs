@@ -1,5 +1,5 @@
-// What VS Code registers while it starts: default keys, entries of menus and
-// the names that conditions can ask. The pinned sources are bundled and loaded
+// What VS Code registers while it starts: default keys, entries of menus,
+// settings and the names that conditions can ask. The pinned sources are bundled and loaded
 // once for each system, with something in place of the browser that they expect.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,6 +26,7 @@ globalThis.registered({
   KeybindingsRegistry, MenuRegistry, MenuId, ContextKeyExpr, KeyCodeUtils, ScanCodeUtils, places,
   contributions: WorkbenchContributionsRegistry.INSTANCE, registerNotificationCommands, TimelinePaneCommands, ViewsService,
   containers: Registry.as('workbench.registry.view.containers'), views: Registry.as('workbench.registry.view'),
+  configuration: Registry.as('base.contributions.configuration'),
 });
 `;
 

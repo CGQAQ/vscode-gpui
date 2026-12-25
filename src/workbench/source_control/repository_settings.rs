@@ -66,13 +66,13 @@ pub(super) fn preferences() -> impl Iterator<Item = Preference> {
                 "Open After Clone",
                 "Whether a new clone opens by itself.",
                 &[
+                    ("prompt", "Ask."),
                     ("always", "In this window."),
                     ("alwaysNewWindow", "In a new window."),
                     (
                         "whenNoFolderOpen",
                         "In this window if no folder is open. Otherwise ask.",
                     ),
-                    ("prompt", "Ask."),
                 ],
             ),
         ),

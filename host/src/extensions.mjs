@@ -465,7 +465,7 @@ export async function setup(workspace, roots, report, mode) {
   defaults['workbench.sizeCustomizations'] = {};
   const mac = process.platform === 'darwin';
   const frame = {
-    'title': (mac ? '' : '${dirty}') + '${activeEditorShort}${separator}${rootName}${separator}${profileName}' + (mac ? '' : '${separator}${appName}'),
+    'title': (mac ? '' : '${dirty}') + '${activeEditorShort}${separator}${rootName}${separator}${folderLocation}${separator}${profileName}' + (mac ? '' : '${separator}${appName}'),
     'titleSeparator': mac ? ' \u2014 ' : ' - ', 'menuBarVisibility': 'classic',
     'enableMenuBarMnemonics': true, 'customMenuBarAltFocus': true, 'commandCenter': true,
     'customTitleBarVisibility': 'auto', 'zoomLevel': 0, 'zoomPerWindow': true,
@@ -718,7 +718,7 @@ export async function setup(workspace, roots, report, mode) {
     });
   }
   Object.assign(defaults, {
-    'terminal.integrated.fontFamily': '', 'terminal.integrated.fontSize': 13, 'terminal.integrated.lineHeight': 1,
+    'terminal.integrated.fontFamily': '', 'terminal.integrated.fontSize': 13, 'terminal.integrated.lineHeight': process.platform === 'linux' ? 1.1 : 1,
     'terminal.integrated.fontWeight': 'normal', 'terminal.integrated.fontWeightBold': 'bold',
     'terminal.integrated.fontLigatures.enabled': false, 'terminal.integrated.fontLigatures.featureSettings': '"calt" on',
     'terminal.integrated.mouseWheelZoom': false,
@@ -853,8 +853,8 @@ export async function setup(workspace, roots, report, mode) {
   for (const name of ['save', 'format']) defaults['accessibility.signals.' + name] = { sound: 'never', announcement: 'never' };
   defaults['accessibility.signalOptions.volume'] = 70;
   defaults['accessibility.signalOptions.debouncePositionChanges'] = false;
-  for (const [name, sound] of [['general', 400], ['errorAtPosition', 1000], ['warningAtPosition', 1000]]) {
-    defaults['accessibility.signalOptions.experimental.delays.' + name] = { sound, announcement: 3000 };
+  for (const name of ['general', 'errorAtPosition', 'warningAtPosition']) {
+    defaults['accessibility.signalOptions.experimental.delays.' + name] = {};
   }
   defaults['editor.accessibilitySupport'] = 'auto';
   for (const name of ['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'walkthrough', 'notebook', 'replEditor',
@@ -904,7 +904,7 @@ export async function setup(workspace, roots, report, mode) {
   defaults['editor.codeActions.triggerOnFocusChange'] = false;
   const minimap = { enabled: true, side: 'right', size: 'proportional', showSlider: 'mouseover',
     renderCharacters: true, scale: 1, maxColumn: 120, autohide: 'none', showRegionSectionHeaders: true,
-    showMarkSectionHeaders: true, markSectionHeaderRegex: '\\bMARK:\\s*(?<separator>\\-?)\\s*(?<label>.*)$',
+    showMarkSectionHeaders: true, markSectionHeaderRegex: '\\bMARK:\\s*(?<separator>-?)\\s*(?<label>.*)$',
     sectionHeaderFontSize: 9, sectionHeaderLetterSpacing: 1 };
   defaults['workbench.editor.empty.hint'] = 'text';
   defaults['workbench.settings.editor'] = 'ui';

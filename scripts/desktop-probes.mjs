@@ -425,6 +425,8 @@ export const probes = [
     'Verified the Settings page without a mouse: search, filters from a list, earlier searches, categories, the menu of a setting, copies, reset, scopes and the JSON file.'],
   ['settings', 'SETTINGS_ROWS', 'smoke/settings_rows.rs',
     'Verified settings that only the file had: tables for languages and names of tabs, a list, the language of new files, and choices with their explanations.'],
+  ['settings', 'SETTINGS_FACTS', 'smoke/settings_facts.rs',
+    'Verified settings with the limits and scopes of VS Code: numbers of your own, an empty number, the editor for a kind of files, and what a folder can set.'],
   ['settings', 'DEFAULT_KEYS', 'smoke/default_keys.rs',
     'Verified default keys: tests and comments at the cursor, editors, breadcrumbs, lists, fields and the console, and rules of the user for the keys of a view.'],
   ['settings', 'KEY_COMMANDS', 'smoke/key_commands.rs',

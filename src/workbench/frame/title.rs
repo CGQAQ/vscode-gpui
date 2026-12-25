@@ -3,9 +3,9 @@ use super::*;
 use view_locations::{Builtin, Side};
 
 pub(in crate::workbench) const DEFAULT: &str = if cfg!(target_os = "macos") {
-    "${activeEditorShort}${separator}${rootName}${separator}${profileName}"
+    "${activeEditorShort}${separator}${rootName}${separator}${folderLocation}${separator}${profileName}"
 } else {
-    "${dirty}${activeEditorShort}${separator}${rootName}${separator}${profileName}${separator}${appName}"
+    "${dirty}${activeEditorShort}${separator}${rootName}${separator}${folderLocation}${separator}${profileName}${separator}${appName}"
 };
 pub(in crate::workbench) const SEPARATOR: &str = if cfg!(target_os = "macos") {
     " — "

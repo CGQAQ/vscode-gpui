@@ -16,8 +16,8 @@ const WAIT: Duration = Duration::from_millis(250);
 
 pub(super) const REGIONS: &str = "editor.minimap.showRegionSectionHeaders";
 pub(super) const MARKS: &str = "editor.minimap.showMarkSectionHeaders";
-pub(super) const MARK: &str = "editor.minimap.markSectionHeaderRegex";
-pub(super) const USUAL_MARK: &str = r"\bMARK:\s*(?<separator>\-?)\s*(?<label>.*)$";
+pub(in crate::workbench) const MARK: &str = "editor.minimap.markSectionHeaderRegex";
+pub(in crate::workbench) const USUAL_MARK: &str = r"\bMARK:\s*(?<separator>-?)\s*(?<label>.*)$";
 pub(super) const SIZE: &str = "editor.minimap.sectionHeaderFontSize";
 pub(super) const SPACING: &str = "editor.minimap.sectionHeaderLetterSpacing";
 

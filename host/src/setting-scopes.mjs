@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { OVERRIDE_PROPERTY_REGEX } from 'vs/platform/configuration/common/configurationRegistry.js';
+import { emptyValue } from './empty-value.mjs';
 import applicationKeys from './application-settings.json' with { type: 'json' };
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
@@ -12,18 +13,6 @@ const scopes = new Set(['application', 'machine', ...folderScopes]);
 // Only the user's own settings may decide these.
 export const isPersonal = scope => ['application', 'application-machine', 'machine'].includes(scope);
 export const forFolder = scope => folderScopes.has(scope);
-
-/** What a setting is as long as nobody says it. */
-export function emptyValue(type) {
-  switch (Array.isArray(type) ? type[0] : type) {
-    case 'boolean': return false;
-    case 'integer': case 'number': return 0;
-    case 'string': return '';
-    case 'array': return [];
-    case 'object': return {};
-    default: return null;
-  }
-}
 
 /** Calls `use(key, schema, scope)` for each setting of extensions. The first one that has a name keeps it. */
 export function declaredSettings(manifests, taken, use) {

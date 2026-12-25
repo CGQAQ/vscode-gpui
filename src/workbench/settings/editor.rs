@@ -90,6 +90,7 @@ pub(super) fn parsed(item: &Preference, raw: &str) -> Result<Value> {
             checks::text(item, raw)?;
             json!(raw)
         }
+        "number" | "integer" if item.nullable && raw.trim().is_empty() => Value::Null,
         "number" | "integer" => {
             let n = serde_json::from_str::<Value>(raw.trim())
                 .ok()

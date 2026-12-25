@@ -229,12 +229,10 @@ impl Settings {
         let folders = &mut found.settings.folders;
         folders.sort_by_key(|(path, _)| std::cmp::Reverse(path.as_os_str().len()));
         // Only the user decides about the whole application.
-        let workspace = &mut found.settings.workspace;
-        for settings in folders.iter_mut().map(|(_, own)| own).chain([workspace]) {
-            if let Some(settings) = settings.as_object_mut() {
-                settings.retain(|key, _| !is_application(key));
-            }
+        for (_, settings) in folders {
+            registered::keep_allowed(settings, true);
         }
+        registered::keep_allowed(&mut found.settings.workspace, false);
         found
     }
 
@@ -323,6 +321,7 @@ mod language;
 mod nested;
 mod others;
 pub(super) mod preferred;
+pub(super) mod registered;
 mod relevance;
 mod rest;
 mod schemas;

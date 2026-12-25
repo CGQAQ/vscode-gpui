@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.722.0
+
+**Settings takes its limits, scopes and usual values from what VS Code registers.** All 1,135 settings that both know were compared, one by one.
+
+- Numbers have a field, so you can set any value, such as a tab size of 3. The page used to offer only a few for 41 settings. A number that is too small or too large is refused with a reason.
+- About 60 more settings can have their own value for a language, such as `outline.show*`, `breadcrumbs.*` and several of `files.*`, and about 90 for a folder, such as `scm.*`.
+- What VS Code only takes from you is ignored in the files of a folder or a workspace now, such as `window.*`. In a workspace with several folders, the file of one folder can't change settings of the whole window.
+- `workbench.colorCustomizations`, `editor.codeActionsOnSave`, `launch`, `task.allowAutomaticTasks`, the templates of `git.blame.*` and the terminal profiles of other systems have a row in Settings. Enter opens the file at the right place.
+- `workbench.editorAssociations` and `extensions.experimental.affinity` are tables of texts and numbers, and there is a table of patterns for the name of the browser.
+- `editor.linkedEditing`, `editor.stickyTabStops`, `editor.tabFocusMode`, `terminal.integrated.allowMnemonics` and six others are shown as off. They always were, but the page said that they are on.
+- The title of a window can have `${folderLocation}`. It is only there for folders of other computers.
+
 ## 0.721.0
 
 **Extensions on another computer can use Git there.** They get the API of VS Code's Git extension (`vscode.git`) and `vscode.git-base`. What only reads runs directly beside the folder. Commits, pushes and everything else that changes something goes through Source Control, so its questions, passwords and hooks work as usual.

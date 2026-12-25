@@ -62,7 +62,9 @@ Settings for experts are not in the list. Search for `@tag:advanced` or for the 
 
 Settings with several entries, such as `files.associations` or `workbench.editor.customLabels.patterns`, open as a table when you edit them. The arrow keys select an entry. Press A to add one, Enter to change it and Delete to remove it. Ctrl+Enter, or ⌘Enter on macOS, saves the table, and Escape leaves everything as it was. In a list, drag an entry to put it before or after another one.
 
-These settings can only be changed in the file, and Enter opens it: `editor.language.brackets`, `editor.language.colorizedBracketPairs`, `http.proxyAuthorization` and `remote.portsAttributes`.
+Settings with a deeper structure can only be changed in the file, and Enter opens it. Examples are `launch`, `editor.codeActionsOnSave`, `workbench.colorCustomizations` and `editor.language.brackets`.
+
+Numbers have a field. The page says so if a number is too small or too large. For some settings, such as `search.maxResults`, an empty field means `null`, which is no limit.
 
 ## Which files a setting can be in
 

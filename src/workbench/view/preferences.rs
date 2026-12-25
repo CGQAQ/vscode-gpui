@@ -211,24 +211,6 @@ const SETTINGS: &[Setting] = &[
         values: &["auto", "on", "off"],
     },
     Setting {
-        key: "workbench.editorAssociations",
-        title: "Workbench · Editor Associations",
-        help: "Choose the editor for files by their names, for example { \"*.svg\": \"default\" } for the text editor. Use the ID of an editor.",
-        values: &[],
-    },
-    Setting {
-        key: "workbench.editor.hiddenEditorTypes",
-        title: "Workbench · Hidden Editor Types",
-        help: "Leave editors out of the list beside the breadcrumbs, by their IDs. The one in use stays.",
-        values: &[],
-    },
-    Setting {
-        key: "workbench.diffEditorAssociations",
-        title: "Workbench · Diff Editor Associations",
-        help: "Choose the editor for comparisons of files by their names, for example { \"*.svg\": \"default\" } for the text editor. Without a match, Editor Associations decide.",
-        values: &[],
-    },
-    Setting {
         key: "multiDiffEditor.experimental.variant",
         title: "Multi Diff Editor · Experimental: Variant",
         help: "How the files look in a tab with the changes of several files: as cards with space around them, or as one list from edge to edge.",
@@ -250,13 +232,13 @@ const SETTINGS: &[Setting] = &[
         key: "mediaPreview.video.autoPlay",
         title: "Media Preview · Video: Auto Play",
         help: "Start videos without sound as soon as they are opened.",
-        values: &["true", "false"],
+        values: &["false", "true"],
     },
     Setting {
         key: "mediaPreview.video.loop",
         title: "Media Preview · Video: Loop",
         help: "Start videos again when they end.",
-        values: &["true", "false"],
+        values: &["false", "true"],
     },
     Setting {
         key: "files.readonlyInclude",
@@ -539,7 +521,7 @@ const SETTINGS: &[Setting] = &[
         key: "problems.showCurrentInStatus",
         title: "Problems · Show Current In Status",
         help: "Show the problem at the cursor in the status bar.",
-        values: &["true", "false"],
+        values: &["false", "true"],
     },
     Setting {
         key: "output.smartScroll.enabled",
@@ -602,12 +584,6 @@ const SETTINGS: &[Setting] = &[
         title: "Breadcrumbs · Icons",
         help: "Show icons in front of files and symbols.",
         values: &["true", "false"],
-    },
-    Setting {
-        key: "breadcrumbs.symbolPathSeparator",
-        title: "Breadcrumbs · Symbol Path Separator",
-        help: "The text between symbols that Copy Breadcrumbs Path puts on the clipboard.",
-        values: &[".", "::", "/", "#"],
     },
     Setting {
         key: "breadcrumbs.showInUntitledFiles",
@@ -931,24 +907,6 @@ const SETTINGS: &[Setting] = &[
         title: "Extensions · Web Worker",
         help: "Run extensions for the web apart from the others: when there is one (auto), always (true) or not at all (false). This applies after the extension host restarts.",
         values: &["auto", "true", "false"],
-    },
-    Setting {
-        key: "extensions.experimental.affinity",
-        title: "Extensions · Affinity",
-        help: "Run extensions in an extension host of their own, for example { \"publisher.name\": 1 }. The same number means the same host. This applies after the extension host restarts.",
-        values: &[],
-    },
-    Setting {
-        key: "extensions.supportUntrustedWorkspaces",
-        title: "Extensions · Support Untrusted Workspaces",
-        help: "Say yourself whether an extension runs in Restricted Mode, for example { \"publisher.name\": { \"supported\": true, \"version\": \"1.0.0\" } }. \"limited\" and false are possible, too, and without a version it counts for all of them. Only your user settings count. This applies after the extension host restarts.",
-        values: &[],
-    },
-    Setting {
-        key: "remote.extensionKind",
-        title: "Remote · Extension Kind",
-        help: "Override the kind of an extension, for example { \"publisher.name\": [\"ui\"] }. \"ui\" extensions run on this computer while \"workspace\" extensions run on the one that has the folder. An extension has to be installed on its side. This applies after the extension host restarts.",
-        values: &[],
     },
     Setting {
         key: "extensions.supportVirtualWorkspaces",
@@ -1398,7 +1356,7 @@ const SETTINGS: &[Setting] = &[
         key: "terminal.integrated.allowMnemonics",
         title: "Terminal · Menu Letters",
         help: "Open menus with Alt and a letter while a terminal has the focus.",
-        values: &["true", "false"],
+        values: &["false", "true"],
     },
     Setting {
         key: "window.zoomPerWindow",
@@ -1673,12 +1631,6 @@ const SETTINGS: &[Setting] = &[
         ],
     },
     Setting {
-        key: "workbench.browser.userAgent",
-        title: "Workbench · Browser: User Agent",
-        help: "The name of the browser that browser tabs send to sites. Leave it empty for the usual one. The emulation of a device can replace it.",
-        values: &[],
-    },
-    Setting {
         key: "workbench.browser.dataStorage",
         title: "Workbench · Browser: Data Storage",
         help: "Where new browser tabs keep cookies and what else sites store: in one place for all folders, in one for each folder, or only until the tab closes. In a folder that you do not trust it is always the last.",
@@ -1915,19 +1867,19 @@ const SETTINGS: &[Setting] = &[
         key: "editor.stickyTabStops",
         title: "Editor · Sticky Tab Stops",
         help: "Move the cursor through the spaces in front of a line’s text as if they were tabs.",
-        values: &["true", "false"],
+        values: &["false", "true"],
     },
     Setting {
         key: "editor.tabFocusMode",
         title: "Editor · Tab Focus Mode",
         help: "Move the focus to the next control with Tab instead of indenting text.",
-        values: &["true", "false"],
+        values: &["false", "true"],
     },
     Setting {
         key: "editor.linkedEditing",
         title: "Editor · Linked Editing",
         help: "Change names that belong together while typing, such as an opening and closing tag.",
-        values: &["true", "false"],
+        values: &["false", "true"],
     },
     Setting {
         key: "editor.trimAutoWhitespace",
@@ -1939,7 +1891,7 @@ const SETTINGS: &[Setting] = &[
         key: "editor.trimWhitespaceOnDelete",
         title: "Editor · Trim Whitespace On Delete",
         help: "Remove the next line’s indentation as well when Delete joins it to a line.",
-        values: &["true", "false"],
+        values: &["false", "true"],
     },
     Setting {
         key: "editor.cursorStyle",
@@ -2129,12 +2081,6 @@ const SETTINGS: &[Setting] = &[
         title: "Editor · Minimap Show Mark Section Headers",
         help: "Show comments like MARK: Name in the minimap.",
         values: &["true", "false"],
-    },
-    Setting {
-        key: "editor.minimap.markSectionHeaderRegex",
-        title: "Editor · Minimap Mark Section Header Regex",
-        help: "What a mark in a comment looks like. The group label is its name, the group separator draws a line above it.",
-        values: &[],
     },
     Setting {
         key: "editor.minimap.sectionHeaderFontSize",
@@ -2807,7 +2753,7 @@ const SETTINGS: &[Setting] = &[
         key: "terminal.integrated.allowInUntrustedWorkspace",
         title: "Terminal · Allow In Untrusted Workspace",
         help: "Use your own profiles in Restricted Mode too, not just the shell of the system. This has a risk: a shell or its startup files can run something from a folder that you don't trust.",
-        values: &["true", "false"],
+        values: &["false", "true"],
     },
     Setting {
         key: "terminal.integrated.tabStopWidth",
@@ -3442,7 +3388,7 @@ const SETTINGS: &[Setting] = &[
         key: "testing.automaticallyOpenPeekViewDuringAutoRun",
         title: "Testing · Automatically Open Peek View During Auto Run",
         help: "Also show messages below their line during a continuous run.",
-        values: &["true", "false"],
+        values: &["false", "true"],
     },
     Setting {
         key: "testing.resultsView.layout",
@@ -3914,7 +3860,6 @@ impl All {
 pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
     let own = SETTINGS
         .iter()
-        .filter(|setting| browsers::offers_setting(setting.key))
         .map(|setting| {
             let choices: Vec<Value> = setting
                 .values
@@ -3967,29 +3912,8 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                     }
                 }),
                 choices,
-                scope: if setting.key == "editor.codeActions.triggerOnFocusChange"
-                    || setting.key == "files.participants.timeout"
-                    || setting.key == "files.enableTrash"
-                    || setting.key.starts_with("files.simpleDialog.")
-                {
-                    "window"
-                } else if setting.key.starts_with("extensions.auto")
-                    || setting.key == crate::host::restricted::SUPPORT
-                    || setting.key.starts_with("security.workspace.trust.")
-                    || setting.key == metered::SETTING
-                {
-                    "application"
-                } else if setting.key.starts_with("editor.") {
+                scope: if setting.key.starts_with("editor.") {
                     "language-overridable"
-                } else if setting.key.starts_with("files.")
-                    || setting.key == "search.exclude"
-                    || (setting.key.starts_with("search.use")
-                        && setting.key.ends_with("IgnoreFiles"))
-                    || setting.key == "explorer.excludeGitIgnore"
-                    || (setting.key.starts_with("explorer.fileNesting.")
-                        && setting.key != "explorer.fileNesting.expand")
-                {
-                    "resource"
                 } else {
                     "window"
                 }
@@ -4036,6 +3960,11 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(crate::workbench::gallery::rules::preferences())
         .0
         .into_iter()
+        .filter(|row| browsers::offers_setting(&row.key))
+        .map(|mut row| {
+            settings::registered::apply(&mut row);
+            row
+        })
 }
 
 #[test]

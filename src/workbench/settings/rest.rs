@@ -1,9 +1,10 @@
 //! Settings that the page once left to the file.
 mod look;
 mod tasks;
+mod written;
 use super::*;
 use crate::workbench::file_commands::Shell;
-use collection::{choice_schema, switch_schema, text_schema};
+use collection::{choice_schema, exclude_schema, switch_schema, text_schema};
 use host::{Preference, PreferenceCollection};
 
 /// Encodings that can be told from the bytes of a file.
@@ -130,6 +131,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         .chain(parts())
         .chain(tasks::rows())
         .chain(look::rows())
+        .chain(written::rows())
         .chain(cfg!(windows).then(alt_gr))
 }
 
@@ -203,6 +205,12 @@ fn editor() -> Vec<Preference> {
                 ),
                 (json!("off"), "Nowhere."),
             ],
+        ),
+        words(
+            minimap::headers::MARK,
+            "Editor · Minimap Mark Section Header Regex",
+            "What a mark in a comment looks like. The group label is its name, the group separator draws a line above it.",
+            minimap::headers::USUAL_MARK,
         ),
         number(
             "editor.occurrencesHighlightDelay",
@@ -506,6 +514,19 @@ fn parts() -> Vec<Preference> {
             true,
         ),
         words(
+            "breadcrumbs.symbolPathSeparator",
+            "Breadcrumbs · Symbol Path Separator",
+            "The text between symbols that Copy Breadcrumbs Path puts on the clipboard.",
+            ".",
+        ),
+        table(
+            "workbench.editor.hiddenEditorTypes",
+            "Workbench · Hidden Editor Types",
+            "Leave editors out of the list beside the breadcrumbs, by their IDs. The one in use stays.",
+            json!([]),
+            text_schema(),
+        ),
+        words(
             Shell::SETTING,
             if cfg!(windows) {
                 "Terminal · External: Windows Exec"
@@ -583,7 +604,7 @@ mod tests {
                 item.key
             );
             assert!(
-                !item.help.is_empty() && item.title.contains(" · "),
+                !item.help.is_empty() && (item.title.contains(" · ") || item.key == "launch"),
                 "{}",
                 item.key
             );

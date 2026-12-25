@@ -39,7 +39,7 @@ mod tests {
         let find = |key: &str| all.iter().find(|item| item["key"] == key).unwrap();
         let save = find("files.autoSave");
         assert_eq!(save["default"], "off");
-        assert_eq!(save["scope"], "resource");
+        assert_eq!(save["scope"], "language-overridable");
         assert_eq!(save["choices"].as_array().unwrap().len(), 4);
         assert!(!save["help"].as_str().unwrap().is_empty());
         assert_eq!(find("editor.tabSize")["scope"], "language-overridable");

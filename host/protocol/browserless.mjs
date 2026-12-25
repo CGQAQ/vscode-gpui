@@ -104,7 +104,9 @@ const inBar = ({ title, command }) => {
 // The names of a condition, and what it says.
 const when = expression => expression?.serialize();
 const names = new Map([...MenuId._instances ?? []].map(([name, id]) => [id, name]));
+const settings = { ...all.configuration.getConfigurationProperties(), ...all.configuration.getExcludedConfigurationProperties() };
 writeFileSync(answer, JSON.stringify({
+  settings: Object.entries(settings).filter(([id]) => !id.startsWith('[')).map(([id, { section, source, experiment, agentsWindow, ...item }]) => ({ id, ...item })),
   keys: KeybindingsRegistry.getDefaultKeybindings().map(item => ({
     id: item.command, key: item.keybinding.chords.map(chord).join(' '), args: item.commandArgs, when: when(item.when),
     weight: item.weight1, second: item.weight2, lines: places.keys.get(item),

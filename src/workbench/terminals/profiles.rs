@@ -51,6 +51,11 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = host::Preferen
         title: format!("Terminal · {title}"),
         help: help.into(),
         kind: kind.into(),
+        default: if group == "env" {
+            json!({})
+        } else {
+            Value::Null
+        },
         ..Default::default()
     })
 }

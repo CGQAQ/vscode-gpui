@@ -82,7 +82,7 @@ fn delays(name: &str, title: &str, help: &str, sound: u64) -> Preference {
             &format!("accessibility.signalOptions.experimental.delays.{name}"),
             &format!("Accessibility Signals · {title}"),
             help,
-            json!({"sound": sound, "announcement": 3000}),
+            json!({}),
         )
     }
 }
@@ -154,9 +154,12 @@ fn rows_accept_their_own_defaults() {
             continue;
         };
         for field in &list.fields {
-            assert_eq!(row.default[&field.key], field.default, "{}", row.key);
+            // The usual delays stand in the field and not in the setting.
+            let own = &row.default[&field.key];
+            assert!(own.is_null() || *own == field.default, "{}", row.key);
             assert!(field.choices.is_empty() || field.choices.contains(&field.default));
         }
-        assert_eq!(row.default.as_object().unwrap().len(), list.fields.len());
+        let own = row.default.as_object().unwrap().len();
+        assert!(own == 0 || own == list.fields.len());
     }
 }

@@ -994,6 +994,8 @@ pub struct Preference {
     pub above: Option<f64>,
     pub below: Option<f64>,
     pub multiple_of: Option<f64>,
+    /// An empty field stands for null.
+    pub nullable: bool,
     /// What a text must match, and what to say if it does not.
     pub pattern: Option<String>,
     pub pattern_error: String,

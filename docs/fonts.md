@@ -50,7 +50,7 @@ Sizes are in pixels.
 | `editor.inlayHints.fontFamily`, `editor.inlayHints.fontSize` | empty, `0` | Font and size of inlay hints. Empty and 0 mean those of the editor. |
 | `editor.inlineSuggest.fontFamily` | `default` | Font of the grey text that extensions suggest at the cursor. `default` means that of the editor. |
 | `terminal.integrated.fontFamily`, `fontSize` | empty, `13` | Font and size of terminals |
-| `terminal.integrated.lineHeight` | `1` | Row height, as a multiple of the font's |
+| `terminal.integrated.lineHeight` | `1`, on Linux `1.1` | Row height, as a multiple of the font's |
 | `terminal.integrated.letterSpacing` | `0` | Whole pixels between letters |
 | `terminal.integrated.fontWeight`, `fontWeightBold` | `normal`, `bold` | Weight of usual and of bold text |
 | `terminal.integrated.fontLigatures.featureSettings` | `"calt" on` | Features that are on when ligatures are |

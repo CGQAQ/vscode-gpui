@@ -123,7 +123,7 @@ pub(super) async fn exercise(
     assert_eq!(query(cx), "@id:editor.tabsize");
     press(cx, "enter enter");
     assert_eq!(place(cx), "value 0");
-    press(cx, "down enter");
+    press(cx, "cmd-a 2 enter");
     assert_eq!(place(cx), "list 0");
     assert_eq!(user(cx, "editor.tabSize"), Some(json!(2)));
     // Its menu.

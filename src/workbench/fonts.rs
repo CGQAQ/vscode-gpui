@@ -15,6 +15,8 @@ const DEFAULT: &[&str] = if cfg!(target_os = "macos") {
 } else {
     &["Droid Sans Mono", "monospace"]
 };
+/// The height of a row in terminals, in heights of the font.
+const ROW: f64 = if cfg!(target_os = "linux") { 1.1 } else { 1. };
 /// For a computer that has none of them.
 const OTHERS: &[&str] = &[
     "Cascadia Mono",
@@ -343,7 +345,7 @@ impl settings::Settings {
             _ => features(&Value::Null),
         };
         font.weight = weight(get("fontWeight")).unwrap_or(FontWeight::NORMAL);
-        let times = get("lineHeight").as_f64().unwrap_or(1.).clamp(1., 10.) as f32;
+        let times = get("lineHeight").as_f64().unwrap_or(ROW).clamp(1., 10.) as f32;
         let size = size(get("fontSize"), 6.).unwrap_or(13.);
         let bold = weight(get("fontWeightBold")).unwrap_or(FontWeight::BOLD);
         crate::terminal::Look::new(font, bold, size, times, |key| get(key).clone(), cx)

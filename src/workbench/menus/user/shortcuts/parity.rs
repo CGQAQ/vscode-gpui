@@ -107,6 +107,28 @@ fn names_for_the_comparison_with_code_oss() {
     std::fs::write(path, answer.to_string()).unwrap();
 }
 
+/// Answers `npm run settings --prefix host` with the rows of the Settings page.
+#[test]
+fn settings_for_the_comparison_with_code_oss() {
+    let rows: Vec<_> = (preferences::native())
+        .map(|row| {
+            json!({
+                "id": row.key, "kind": row.kind, "scope": row.scope, "default": row.default,
+                "choices": row.choices, "minimum": row.minimum, "maximum": row.maximum,
+                "above": row.above, "below": row.below, "pattern": row.pattern,
+                "deprecated": row.deprecated, "parts": row.collection.map(|parts| json!({
+                    "entry": parts.entry.map(|entry| json!({"kind": entry.kind, "choices": entry.choices})),
+                    "fields": parts.fields.iter().map(|field| &field.key).collect::<Vec<_>>(),
+                })),
+            })
+        })
+        .collect();
+    assert!(rows.len() > 900, "{}", rows.len());
+    if let Some(path) = std::env::var_os("CODE_GPUI_SETTINGS") {
+        std::fs::write(path, json!(rows).to_string()).unwrap();
+    }
+}
+
 #[test]
 fn keys_for_the_comparison_with_code_oss() {
     let mut answer = serde_json::Map::new();

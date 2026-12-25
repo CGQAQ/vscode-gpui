@@ -1,6 +1,6 @@
 {
   "name": "gpui-extension-host",
-  "version": "0.721.0",
+  "version": "0.722.0",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
@@ -17,6 +17,7 @@
     "parity": "node protocol/parity.mjs --write",
     "keys": "node protocol/keys.mjs --write",
     "menus": "node protocol/menus.mjs --write",
+    "settings": "node protocol/settings.mjs --write",
     "conditions": "node protocol/conditions.mjs --write",
     "test:upstream": "node --test test/upstream.mjs"
   },
