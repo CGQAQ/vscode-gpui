@@ -116,6 +116,7 @@ impl Workbench {
             }
             Err(error) => {
                 known.about = None;
+                self.terminals_now(w, cx);
                 let text = format!("Could not ask for the shells there. {error:#}");
                 match waiting.is_empty() {
                     true => self.log(text),
@@ -151,12 +152,20 @@ impl Workbench {
         waits
     }
 
+    /// Whether a program of an extension has to wait until they are known.
+    pub(in crate::workbench) fn waits_for_shells(&self) -> bool {
+        self.authority().is_some()
+            && self.distant.shells.shells.is_none()
+            && self.distant.reach() != Reach::Lost
+    }
+
     /// Nothing starts by itself long after somebody wanted it.
-    pub(super) fn drop_waiting_shells(&mut self, cx: &App) {
+    pub(super) fn drop_waiting_shells(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.distant.shells.waiting.clear();
         for term in self.terminals.all() {
             term.read(cx).give_up();
         }
+        self.terminals_now(w, cx);
     }
 
     pub(super) fn unconnected(&self) -> String {
@@ -165,7 +174,7 @@ impl Workbench {
     }
 
     /// Everything about starting a program over there, except the program.
-    fn start_there(
+    pub(in crate::workbench) fn start_there(
         &self,
         root: &workspace::Folder,
         start: Option<&Path>,
@@ -201,7 +210,7 @@ impl Workbench {
             scripts: *on("enabled") != false,
             reports: *on("environmentReporting") == true,
             secret: integration::secret().unwrap_or_default(),
-            changes: json!([]),
+            changes: self.added_there(&root.path),
         };
         Ok(Start {
             link,
@@ -209,6 +218,8 @@ impl Workbench {
             folder: start.unwrap_or(&root.path).to_owned(),
             windows: shells.system == "windows",
             home: self.distant.home.clone(),
+            message: None,
+            again: true,
         })
     }
 

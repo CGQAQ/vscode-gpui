@@ -36,7 +36,13 @@ fn closed(event: &Event) -> Option<Option<u64>> {
 impl Workbench {
     /// Whether an event has to wait for trust in the folder.
     pub(super) fn refuses(&self, event: &Event) -> bool {
-        if self.trust.trusted {
+        // The user trusts the other computer, and the terminals are there.
+        let there = matches!(
+            event,
+            Event::Terminal { .. } | Event::TerminalEnvironment { .. }
+        ) && self.authority().is_some()
+            && self.is_trusted();
+        if self.trust.trusted || there {
             return false;
         }
         let Some(request) = closed(event) else {

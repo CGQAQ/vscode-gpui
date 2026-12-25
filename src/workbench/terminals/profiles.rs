@@ -310,7 +310,7 @@ impl Workbench {
     }
 
     /// The same for a shell of another computer.
-    fn resolve_there(
+    pub(super) fn resolve_there(
         &self,
         root: &Path,
         choice: Option<Selection>,
@@ -530,8 +530,8 @@ impl Workbench {
                 terminal: self.open_terminal_there(&folder, start, program, past, window, cx)?,
                 face,
                 choice,
+                added: self.added(&folder.path),
                 root: folder.path,
-                added: Default::default(),
             });
         }
         // The settings may name another folder to start in, which is here.
@@ -626,6 +626,10 @@ impl Workbench {
             };
             let (_, _, program) = self.resolve_there(&pane.folder, pane.choice.clone())?;
             self.restart_terminal_there(&pane.terminal, &pane.folder, program, cx)?;
+            let added = self.added(&pane.folder);
+            if let Some(pane) = self.terminals.panes.get_mut(&id) {
+                pane.added = added;
+            }
             self.introduce_shell(id, cx);
             return Ok(());
         }

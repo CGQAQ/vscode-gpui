@@ -394,7 +394,8 @@ const tips = richTips({ send, sources: { ...ui.tips, tree: trees.tip } });
 const terminals = createTerminals({
   menus, configuration, taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
-  report, activate, request, extensions: starters, storage,
+  report, activate, request, extensions: gate.isOpen('MainThreadTerminalService') ? init.extensions.allExtensions : [], storage,
+  far: mode.remote !== undefined ? { authority: mode.remote, folder: mode.folder } : undefined,
 });
 terminalRows(rowPlaces, terminals.number);
 const inputs = createInputResolver({ request, execute, send,
@@ -631,7 +632,7 @@ function closedPart(id, args) {
 async function execute(id, args = [], current) {
   walkthroughs.ran(id);
   const part = gate.restricted && closedPart(id, args);
-  if (part) return gate.refuse(part);
+  if (part && gate.closes(part)) return gate.refuse(part);
   if (id === checkManaged) return;
   // Only explicit native requests can begin or control microphone sessions.
   if (speech.handles(id) || mcp.handles(id)) return;

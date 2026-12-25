@@ -67,6 +67,16 @@ pub struct Order {
     pub changes: Value,
 }
 
+impl Order {
+    /// Leave out the variables that the program didn't ask for.
+    pub fn only_own(&mut self) {
+        self.changes = json!([]);
+        if let Some(settings) = self.settings.as_object_mut() {
+            settings.retain(|name, _| !name.starts_with("terminal.integrated.env."));
+        }
+    }
+}
+
 /// What the link says about a terminal.
 #[derive(Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -179,12 +189,17 @@ pub(super) fn answered(number: u64, answer: Result<&Value, Option<String>>) {
 
 impl Far {
     /// Start a program. Its output and news about it come from now on.
-    pub fn open(link: &Arc<Link>, order: &Order, size: PtySize) -> (Self, Output, Receiver<()>) {
+    pub fn open(
+        link: &Arc<Link>,
+        order: &Order,
+        again: bool,
+        size: PtySize,
+    ) -> (Self, Output, Receiver<()>) {
         let (far, output, news) = Self::new(link, size);
         let mut question = serde_json::to_value(order).unwrap_or_default();
         question["columns"] = size.cols.into();
         question["rows"] = size.rows.into();
-        far.state().order = Some(question.clone());
+        far.state().order = again.then(|| question.clone());
         far.ask(link, "open", question);
         (far, output, news)
     }

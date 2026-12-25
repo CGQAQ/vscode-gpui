@@ -1158,7 +1158,11 @@ impl Workbench {
                 self.review_task(request_id, review, window, cx)
             }
             Event::Task { event } => self.task_event(event, window, cx),
-            Event::Terminal { event } => self.terminal_event(event, window, cx)?,
+            Event::Terminal { event } => {
+                if let Some(event) = self.terminal_in_turn(event, window, cx) {
+                    self.terminal_event(event, window, cx)?;
+                }
+            }
             Event::TerminalEnvironment { folders } => self.accept_terminal_environment(folders, cx),
             Event::Output { text } => self.log(text),
             Event::OutputChannel(event)=>self.channel_event(event,window,cx),

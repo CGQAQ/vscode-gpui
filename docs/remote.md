@@ -59,6 +59,8 @@ Names of files in the output open the files over there.
 
 If the connection is lost, the programs go on. The text that they print meanwhile appears when the connection is back, also after **Retry**. If the server was started again, its programs are gone. The terminal says so, and **Relaunch Terminal** starts a new shell.
 
+Extensions of both sides open their terminals over there, too, once you trust the folder. An extension that asks for a terminal on your own computer gets an error. What extensions add to the variables of your shells comes on top of the variables that the other computer has.
+
 The programs end when you close the window or load it again.
 
 ## A lost connection
@@ -84,8 +86,7 @@ Open files and unsaved text come back at the next start, as soon as the computer
 These parts say in the window that they don't work there yet:
 
 - Tasks, debugging, testing and Git
-- Terminals that extensions open, and variables that they add to yours
-- Suggestions from the history of a shell, and terminals that go on without their window
+- Suggestions in terminals, from extensions and from the history of a shell, and terminals that go on without their window
 - Search, and files by name in Quick Open
 - Sound, videos, PDF files and other files that are no text
 - Workspaces with several folders

@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.702.0
+
+**Extensions can use terminals in a folder of another computer** once you trust the folder. The programs run on that computer, also for extensions that run on yours. An extension that asks for a terminal on your own computer in such a window gets an error.
+
+- Extensions on both sides hear about the terminals of the window, their commands and their ends.
+- What extensions add to the variables of your shells reaches the shells of the other computer, too.
+
 ## 0.701.0
 
 **Lists have scroll bars like VS Code.** The long lists show a bar while the mouse is over them and for a moment after scrolling. With `workbench.list.scrollByPage`, a click beside the slider goes one page on.

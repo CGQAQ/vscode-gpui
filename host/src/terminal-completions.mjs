@@ -42,7 +42,9 @@ function itemFor(item, { commandLine, cursorIndex }, shell, provider) {
   };
 }
 
-export function createTerminalCompletions({ api, emit, own, entries, active, real, activate, configuration, log }) {
+// `off` is for a window with a folder of another computer, because the files
+// in the suggestions would be those of this one.
+export function createTerminalCompletions({ api, emit, own, entries, active, real, activate, configuration, log, off = false }) {
   const providers = new Map();
   let job;
   let enabled = [];
@@ -60,7 +62,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
 
   // The shells that someone opened ask in another way, together.
   function eligible(term) {
-    return term && !term.task && !term.closed && term.user === undefined && (term.custom || term.reports?.known());
+    return !off && term && !term.task && !term.closed && term.user === undefined && (term.custom || term.reports?.known());
   }
 
   const triggers = () => [...new Set(enabled.flatMap(p => p.triggers))];

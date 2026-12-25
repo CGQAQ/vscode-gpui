@@ -232,7 +232,7 @@ impl Workbench {
                 self.distant.state = Some(state);
                 return self.connect_again(w, cx);
             }
-            self.drop_waiting_shells(cx);
+            self.drop_waiting_shells(w, cx);
             // Nothing has run over there before.
             if self.distant.reached {
                 self.lose_extensions();

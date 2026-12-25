@@ -1,5 +1,6 @@
 import { EnvironmentVariableMutatorType as Kind } from 'vs/platform/terminal/common/environmentVariable.js';
 import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
+import { serializeEnvironmentVariableCollections } from 'vs/platform/terminal/common/environmentVariableShared.js';
 
 // The place of VS Code for them, which is there for each workspace.
 const place = 'workbench/terminal.integrated.environmentVariableCollectionsV2';
@@ -32,7 +33,8 @@ function contribution(merged, scope, name) {
 
 // The shells of the workbench get the variables of extensions too, but only
 // the workbench starts them. An extension often changes several in a row.
-export function createTerminalEnvironment({ api, workspace, extensions, storage, log, send }) {
+// Another computer gets them as they are, because only it knows its variables.
+export function createTerminalEnvironment({ api, workspace, extensions, storage, log, send, far }) {
   const collections = new Map();
   const name = id => extensions.find(({ identifier }) => identifier.value === id)?.displayName || id;
   const merge = () => new MergedEnvironmentVariableCollection(collections);
@@ -53,13 +55,15 @@ export function createTerminalEnvironment({ api, workspace, extensions, storage,
     timer = undefined;
     store();
     const merged = merge();
-    const scopes = workspace.folders.length ? workspace.folders.map(workspaceFolder => ({ workspaceFolder })) : [undefined];
-    const folders = scopes.map(scope => contribution(merged, scope, name));
-    const text = JSON.stringify(folders);
+    const folders = far?.folder ? [{ index: 0 }] : workspace.folders;
+    const scopes = folders.length ? folders.map(workspaceFolder => ({ workspaceFolder })) : [undefined];
+    const all = scopes.map(scope => contribution(merged, scope, name));
+    if (far) all[0].raw = serializeEnvironmentVariableCollections(collections);
+    const text = JSON.stringify(all);
     // At first the workbench knows of nothing either.
-    if (text === last || last === undefined && folders.every(folder => !folder.changes.length)) return;
+    if (text === last || last === undefined && all.every(({ changes }) => !changes.length)) return;
     last = text;
-    send({ type: 'terminalEnvironment', folders });
+    send({ type: 'terminalEnvironment', folders: all });
   }
   function refresh() {
     clearTimeout(timer);

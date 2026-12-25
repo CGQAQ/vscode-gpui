@@ -18,6 +18,10 @@ pub struct Start {
     pub folder: PathBuf,
     pub windows: bool,
     pub home: Option<PathBuf>,
+    /// The terminal shows it above the text of the program.
+    pub message: Option<String>,
+    /// Someone can start the program again after it has ended.
+    pub again: bool,
 }
 
 /// Where the program of a terminal is.
@@ -94,7 +98,7 @@ pub(super) struct Begun {
 
 impl Session {
     fn spawn_there(text: &str, start: &Start, size: PtySize, stream: OutputStream) -> Begun {
-        let (far, output, news) = Far::open(&start.link, &start.order, size);
+        let (far, output, news) = Far::open(&start.link, &start.order, start.again, size);
         let there = There {
             far: far.clone(),
             place: start.place(),
@@ -138,9 +142,10 @@ impl Terminal {
         let text = past
             .as_ref()
             .map(|past| past.replay(size.rows, start.windows));
+        let text = text.unwrap_or_default() + start.message.as_deref().unwrap_or_default();
         let stream = OutputStream::events(false);
-        let begun = Session::spawn_there(&text.unwrap_or_default(), start, size, stream);
-        let folder = Some(start.folder.clone());
+        let begun = Session::spawn_there(&text, start, size, stream);
+        let folder = start.again.then(|| start.folder.clone());
         let terminal = Self::from_session(folder, begun.session, Some(begun.changed), window, cx);
         terminal.update(cx, |term, cx| {
             term.past = past;
@@ -169,6 +174,7 @@ impl Terminal {
     }
 
     fn began_there(&mut self, start: &Start) {
+        self.links.base = Some(start.folder.clone());
         let (program, args) = (start.program(), start.args());
         self.shell = Shell::named(Path::new(program), start.windows);
         self.run = Some(ending::Run::of(program, &args));

@@ -2,7 +2,7 @@
 // ended, and some variables. The workbench loads the scripts, also in the
 // shells that someone opens, and passes on what they write.
 import { release } from 'node:os';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, win32 } from 'node:path';
 import { setImmediate as immediate } from 'node:timers/promises';
 import { StringDecoder } from 'node:string_decoder';
 import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util';
@@ -78,7 +78,7 @@ function plainOutput(text) {
  * shell without the scripts can still load some by itself. Its reports count
  * too, but nothing in them is trusted.
  */
-export function shellReports(term, { api, run, known, settle, fixes, listeners }) {
+export function shellReports(term, { api, run, known, settle, fixes, listeners, far = false }) {
   const { id } = term;
   const queue = [];
   const events = [];
@@ -187,7 +187,8 @@ export function shellReports(term, { api, run, known, settle, fixes, listeners }
       hearVariables(value);
     } else if (counts && value.startsWith('P;Cwd=')) {
       const path = decode(value.slice(6));
-      if (!isAbsolute(path)) return;
+      // The other computer can have another system.
+      if (!(far ? win32.isAbsolute(path) : isAbsolute(path))) return;
       const moved = cwd !== path;
       cwd = path;
       recognize();

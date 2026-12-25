@@ -34,6 +34,7 @@ pub(super) mod state;
 pub(super) mod suggest;
 mod switch;
 mod symbols;
+mod there;
 mod told;
 mod tools;
 mod variables;
@@ -104,6 +105,7 @@ pub(super) struct Terminals {
     /// The settings for new terminals that extensions know.
     usual: Value,
     telling_usual: Option<Task<()>>,
+    later: there::Later,
 }
 
 impl Terminals {
@@ -128,6 +130,7 @@ impl Terminals {
             front: Default::default(),
             usual: json!({}),
             telling_usual: None,
+            later: Default::default(),
         }
     }
 
@@ -646,6 +649,7 @@ impl Workbench {
 
     pub(super) fn drop_extension_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.terminals.reviews.clear();
+        self.terminals.later = Default::default();
         let ids: Vec<_> = self
             .terminals
             .panes
@@ -673,26 +677,33 @@ impl Workbench {
         let pane = self.terminals.panes.get(&key);
         match action {
             Action::Open { mut config } => {
-                self.usual_shell(&mut config, cx);
-                if !config.strict && !config.custom {
-                    for (name, value) in self.git_env_of_terminal(window, cx) {
-                        config.env.insert(name.to_owned(), Some(value));
+                let far = self.authority().is_some() && !config.custom;
+                if !far {
+                    self.usual_shell(&mut config, cx);
+                    if !config.strict && !config.custom {
+                        for (name, value) in self.git_env_of_terminal(window, cx) {
+                            config.env.insert(name.to_owned(), Some(value));
+                        }
                     }
+                    self.localize(&mut config);
                 }
-                self.localize(&mut config);
                 let replaced = config.replaces.map(Id::Extension);
                 let old = replaced.and_then(|id| self.terminals.panes.get(&id));
                 let old = old.map(|pane| pane.terminal.read(cx).past(usize::MAX));
                 config.bare = !config.task && self.terminal_setting("inheritEnv") == false;
                 let scripts = self.shell_scripts();
-                let terminal = match Terminal::open_extension(
-                    &self.workspace.root,
-                    &config,
-                    scripts.as_ref(),
-                    old,
-                    window,
-                    cx,
-                ) {
+                let terminal = match far {
+                    true => self.launch_there(&mut config, old, window, cx),
+                    false => Terminal::open_extension(
+                        &self.workspace.root,
+                        &config,
+                        scripts.as_ref(),
+                        old,
+                        window,
+                        cx,
+                    ),
+                };
+                let terminal = match terminal {
                     Ok(terminal) => terminal,
                     Err(error) => {
                         self.send(json!({"type":"terminal","op":"exit","id":id,"code":1, "error":error.to_string()}));

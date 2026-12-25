@@ -78,6 +78,15 @@ test('every service is open or closed on purpose, and a new one is closed', asyn
   assert.equal(said.length, 1);
   assert.equal(gate.drops('task'), true);
   assert.equal(gate.drops('document'), false);
+  // A window starts terminals on another computer itself, once the user trusts the folder there.
+  for (const granted of [true, false]) {
+    const far = createGate(readMode(JSON.stringify({ support: {}, inside: [], remote: 'test+box', granted })), { send: () => {} });
+    for (const kind of ['service', 'there']) {
+      assert.equal(far[kind]('MainThreadTerminalService', service) === service, granted);
+      assert.notEqual(far[kind]('MainThreadTask', service), service);
+    }
+    assert.deepEqual([far.drops('terminal'), far.drops('task'), far.closes('terminals'), far.closes('tasks')], [!granted, true, !granted, true]);
+  }
   const open = createGate(readMode(undefined), {});
   assert.equal(open.service('MainThreadTask', service), service);
   assert.equal(open.drops('task'), false);

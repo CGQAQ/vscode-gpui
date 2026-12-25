@@ -10,6 +10,7 @@ import { createTerminalEnvironment } from './terminal-environment.mjs';
 import { createTerminalFixes } from './terminal-fixes.mjs';
 import { shellReports } from './terminal-shell.mjs';
 import { iconPicture } from './item-icons.mjs';
+import { startThere, toldFolder } from './remote/starts.mjs';
 import { filePath } from './documents.mjs';
 import { containingFolder, firstFolder, namedFolder } from './workspace.mjs';
 
@@ -33,7 +34,7 @@ function workingDirectory(workspace, config, activeFile) {
 
 // Code - OSS allocates a temporary UUID before its terminal-open notification.
 // Accept both IDs so immediate calls to show(), sendText() and dispose() work.
-export function createTerminals({ menus, configuration, ext, send, dispatch, workspace, activeFile, report, activate, request, extensions, taskTerminals, execute, log, storage }) {
+export function createTerminals({ menus, configuration, ext, send, dispatch, workspace, activeFile, report, activate, request, extensions, taskTerminals, execute, log, storage, far }) {
   const api = ext.ExtHostTerminalService;
   const integration = ext.ExtHostTerminalShellIntegration;
   const entries = new Map();
@@ -50,7 +51,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       }
     }
   }
-  const environment = createTerminalEnvironment({ api, workspace, extensions, storage, log, send });
+  const environment = createTerminalEnvironment({ api, workspace, extensions, storage, log, send, far });
   let sequence = 0;
   let active;
   let linkProvider = false;
@@ -59,7 +60,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     { id: term.user ?? term.id, ...term.user !== undefined && { own: true }, op, ...data } });
 
   const own = (id, op, data) => send({ type: 'terminal', event: { id, own: true, op, ...data } });
-  const completions = createTerminalCompletions({ api, emit, own, entries, activate, configuration, log,
+  const completions = createTerminalCompletions({ api, emit, own, entries, activate, configuration, log, off: !!far,
     active: term => active === term && !term.closed, real: id => shells.get(id) });
   const fixes = createTerminalFixes({ api, extensions, activate, execute, request, dispatch, emit, log,
     active: term => active === term && !term.closed });
@@ -106,7 +107,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
   }
 
   function reportsOf(term) {
-    return shellReports(term, { api: integration, fixes, listeners, settle: () => tune(term),
+    return shellReports(term, { api: integration, fixes, listeners, far: !!far, settle: () => tune(term),
       run(text) {
         term.asked = true;
         tune(term);
@@ -129,7 +130,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       shells.set(user, term);
       dispatch(activate('onTerminal:*'));
       // What the environment of its profile sets can be private.
-      api.$acceptTerminalOpened(term.id, undefined, name, { name: undefined, executable: path ?? undefined, args, cwd: cwd ?? undefined });
+      api.$acceptTerminalOpened(term.id, undefined, name, { name: undefined, executable: path ?? undefined, args, cwd: toldFolder(cwd) });
       if (linkProvider) emit(term, 'linkProvider', { enabled: true });
     } else if (term.pid === pid) return;
     Object.assign(term, { pid, path, asked: false });
@@ -215,7 +216,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     const name = config.name || 'Terminal';
     const custom = !!config.isExtensionCustomPtyTerminal;
     let cwd;
-    try { cwd = workingDirectory(workspace, config, activeFile()); }
+    try { cwd = far ? startThere(far, config.cwd) : workingDirectory(workspace, config, activeFile()); }
     catch (error) {
       // createTerminal already returned an object to the extension. Complete
       // its lifecycle without starting a process in an unintended directory.
@@ -233,7 +234,8 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     // Inherit only the values affected by a collection. Never mutate the host
     // environment or send its unrelated variables over the workbench pipe.
     let ready;
-    if (!custom && !config.strictEnv && environment.collections.size) {
+    // The other computer has its own, so the window sends the collections there.
+    if (!custom && !config.strictEnv && !far && environment.collections.size) {
       const folder = containingFolder(workspace.folders, cwd);
       const scope = folder && { workspaceFolder: folder };
       const merged = environment.merged();
@@ -274,6 +276,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       hidden, editor, secret: term.secret, custom: term.custom, cwd, shell: config.shellPath, linkProvider,
       completions: completions.options(term), dataEvents: term.output || undefined,
       args: Array.isArray(config.shellArgs) ? config.shellArgs : config.shellArgs ? [config.shellArgs] : [],
+      line: far && typeof config.shellArgs === 'string' || undefined,
       env, strict: !!config.strictEnv, message: config.initialText });
     await api.$acceptTerminalOpened(term.id, alias, name, { name });
     if (config.location?.gpuiProfile && !config.hideFromUser && !term.closed) {

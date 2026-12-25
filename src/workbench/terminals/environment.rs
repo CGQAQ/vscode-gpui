@@ -127,12 +127,27 @@ fn why(contribution: &Contribution, extensions: &BTreeSet<&str>) -> String {
 impl Workbench {
     /// What extensions add to the shells of a folder.
     fn contribution(&self, root: &Path) -> Option<&Contribution> {
-        if !self.trust.trusted {
+        if !self.is_trusted() {
             return None;
         }
         let folders = &self.workspace.project.folders;
         let index = folders.iter().position(|folder| folder.path == root);
         self.terminals.environment.get(index.unwrap_or(0))
+    }
+
+    /// The same for the server of the other computer, which does the rest.
+    pub(in crate::workbench) fn added_there(&self, root: &Path) -> Value {
+        let raw = self.contribution(root).map(|all| all.raw.clone());
+        raw.filter(Value::is_array).unwrap_or_else(|| json!([]))
+    }
+
+    /// What a shell has from extensions that starts on the other computer now.
+    pub(super) fn added(&self, root: &Path) -> Added {
+        let changes = self.contribution(root).map(|all| all.changes.clone());
+        Added {
+            changes: changes.unwrap_or_default(),
+            ..Default::default()
+        }
     }
 
     /// Add the variables of extensions to a shell that starts now.

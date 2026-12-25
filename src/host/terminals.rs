@@ -64,6 +64,9 @@ pub struct Contribution {
     pub about: BTreeMap<String, String>,
     /// All of it to read, as Markdown.
     pub report: String,
+    /// The same for the server of another computer, as VS Code writes it.
+    #[serde(default)]
+    pub raw: serde_json::Value,
 }
 
 impl std::fmt::Debug for Contribution {
@@ -99,6 +102,9 @@ pub struct Launch {
     /// What the scripts of the shell sign their reports with.
     pub secret: Option<String>,
     pub args: Vec<String>,
+    /// The arguments are one text for a program of Windows.
+    #[serde(default)]
+    pub line: bool,
     pub env: BTreeMap<String, Option<String>>,
     pub strict: bool,
     /// Without what the files of the login shell set.

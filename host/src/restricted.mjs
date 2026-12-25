@@ -93,6 +93,10 @@ const UNNAMED = ['AiEmbeddingVector', 'AiRelatedInformation', 'AiSettingsSearch'
 /** The services for extensions that run on another computer. */
 export const OPEN_THERE = new Set([...OPEN].filter(name => !UNNAMED.includes(name.slice(10))));
 
+// Open for all extensions once the user trusts a folder of another computer.
+// The window starts these programs there.
+const PROGRAMS = new Set(['MainThreadTerminalService', 'MainThreadTerminalShellIntegration']);
+
 // The others are closed. An extension may register something with them, but
 // nobody asks for it. These calls want an answer.
 const answers = ({ refuse, terminal }) => ({
@@ -141,9 +145,11 @@ const DROPPED = new Set([
 /** Keeps the closed parts closed as long as this host runs, even if the user trusts the folder meanwhile. */
 export function createGate(mode, { ext, send }) {
   const { restricted } = mode;
+  // Trust that comes later needs a new host.
+  const starts = mode.remote !== undefined && mode.granted;
   // In a remote window, only the extension that finds the computer runs. It
   // may carry the connection itself.
-  const isOpen = name => !restricted || OPEN.has(name) || (mode.remote !== undefined && name === 'MainThreadManagedSockets');
+  const isOpen = name => !restricted || OPEN.has(name) || (starts && PROGRAMS.has(name)) || (mode.remote !== undefined && name === 'MainThreadManagedSockets');
   let sequence = 0;
   const say = what => {
     const known = mode.remote === undefined ? TEXTS[what] : TEXTS[what].replace(' in Restricted Mode.', THERE);
@@ -174,9 +180,11 @@ export function createGate(mode, { ext, send }) {
     /** The service that extensions get. */
     service: (name, service) => isOpen(name) ? service : shut(closed[name]),
     /** The same for those that run on another computer. */
-    there: (name, service) => OPEN_THERE.has(name) ? service : shut(closed[name]),
+    there: (name, service) => OPEN_THERE.has(name) || (starts && PROGRAMS.has(name)) ? service : shut(closed[name]),
     isOpen,
-    drops: type => restricted && DROPPED.has(type),
+    drops: type => restricted && DROPPED.has(type) && !(starts && type === 'terminal'),
+    /** Whether the commands of a part are closed. */
+    closes: what => restricted && !(starts && what === 'terminals'),
     /** A command of a part that is closed. */
     refuse: what => refuse(what)(),
   };
