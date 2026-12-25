@@ -6,6 +6,7 @@ import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { match } from 'vs/base/common/glob.js';
 import { URI } from 'vs/base/common/uri.js';
+import { ByteSize } from 'vs/platform/files/common/files.js';
 import { placement } from './panels.mjs';
 import { isUntitled, keyOf, resourceOf } from './texts.mjs';
 import { containingFolder } from './workspace.mjs';
@@ -218,7 +219,7 @@ export function editorTypes(contributions, notebooks) {
   ].filter(editor => editor.include.length);
 }
 
-export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions, folders, storage, notebooks, settings, files }) {
+export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions, folders, storage, notebooks, settings, files, enabled }) {
   const api = ext.ExtHostCustomEditors;
   const navigation = createCustomNavigation({ api, docs, panels, send });
   const providers = new Map();
@@ -230,6 +231,18 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
   const pageOwner = id => [...editors.values()].find(editor => editor.pages.has(id));
   // A text can have any number of pages. An extension says it for its documents.
   const several = viewType => !providers.get(viewType)?.single;
+
+  /** The editors whose condition is met. The others are as good as unknown. */
+  const offered = () => contributions.filter(({ when }) => !when || enabled(when));
+
+  /** Whether a file has more bytes than an editor wants to open by itself. */
+  async function isLarger(uri, limit) {
+    const text = docs.editorDocument(keyOf(uri))?.text;
+    if (text !== undefined) return text.length > limit || Buffer.byteLength(text) > limit;
+    try {
+      return (uri.scheme === 'file' ? statSync(uri.fsPath) : await files().$stat(uri)).size > limit;
+    } catch { return false; }
+  }
 
   // The window knows its groups: the page of this file in the group where
   // another one would open.
@@ -262,8 +275,10 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
   /** The editor that opens by itself for what is no file. */
   function usual({ scheme, path }) {
     const own = associated(settings(), 'workbench.editorAssociations', path, scheme);
-    if (own === 'default' || contributions.some(item => item.viewType === own)) return own;
-    return contributions.find(item => isDefault(item) && matches(path, item, scheme))?.viewType;
+    if (own === 'default' || contributions.some(item => item.viewType === own)) {
+      return offered().some(item => item.viewType === own) ? own : 'default';
+    }
+    return offered().find(item => isDefault(item) && matches(path, item, scheme))?.viewType;
   }
 
   async function open({ path, viewType, pick, auto, wanted, toggle, shown, readError, options, reopen, replaces }) {
@@ -278,15 +293,26 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     let restored = recovery?.get(path);
     if (restored && !viewType && !pick) viewType = restored.viewType;
     const fits = item => matches(uri.path, item, uri.scheme);
-    const matchesPath = contributions.filter(local ? item => matches(path, item) : fits);
+    const matchesPath = offered().filter(local ? item => matches(path, item) : fits);
     const defaults = matchesPath.filter(isDefault);
     const native = nativeEditors.filter(item => local && matches(path, item));
     const books = local ? notebooks.typesOf(path) : [];
     const known = wanted === 'default' || [...contributions, ...books].some(item => item.viewType === wanted);
+    // The settings can name an editor whose condition is not met.
+    if (contributions.some(item => item.viewType === wanted) && !offered().some(item => item.viewType === wanted)) wanted = 'default';
+    const byItself = !viewType && !pick && !toggle;
     if (auto && known) viewType = wanted;
     if (auto && viewType === 'default') viewType = undefined;
     else if (!viewType && !pick && defaults.length === 1) viewType = defaults[0].viewType;
     if (!viewType && !pick && !auto && !toggle && !defaults.length && books.length) return notebooks.open(path, options);
+    const own = byItself && contributions.find(item => item.viewType === viewType);
+    if (typeof own?.maxFileSize === 'number' && await isLarger(uri, own.maxFileSize)) {
+      send({ type: 'message', level: 'info', silent: true, text: 'Opened this file in the Text Editor because it is larger than ' +
+        ByteSize.formatSize(own.maxFileSize) + ', the limit for the ' + own.displayName + '. Use Reopen Editor With to open it in the ' +
+        own.displayName + ' anyway.' });
+      viewType = auto ? undefined : 'default';
+      wanted = 'default';
+    }
     if (toggle) {
       const front = focused();
       shown ??= (front?.path === path ? front : editorsOf(path)[0])?.viewType ?? (notebooks.isOpen(path) ? books[0]?.viewType : readError ? undefined : 'default');
@@ -481,6 +507,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
   }
   const focused = () => pageOwner(panels.focused());
   return {
+    offered,
     open, restore, saveTarget, usual,
     navigation: navigation.navigate, invalidate: navigation.invalidate,
     symbolTarget: navigation.symbolTarget, shutdown: navigation.shutdown,

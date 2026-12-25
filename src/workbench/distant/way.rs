@@ -167,9 +167,17 @@ mod tests {
     #[test]
     fn a_short_loss_stays_quiet() {
         let text = |state, shown| says(&state, shown).map(|(text, _)| text);
-        assert_eq!(text(State::Lost { quiet: 5_000 }, false), None);
+        assert_eq!(
+            text(
+                State::Lost {
+                    quiet: PATIENCE / 2
+                },
+                false
+            ),
+            None
+        );
         assert_eq!(text(State::Waiting { seconds: 5 }, false), None);
-        assert_eq!(text(State::Connecting { quiet: 9_000 }, false), None);
+        assert_eq!(text(State::Connecting { quiet: PATIENCE }, false), None);
         let long = PATIENCE + 1;
         assert_eq!(
             text(State::Lost { quiet: long }, false),

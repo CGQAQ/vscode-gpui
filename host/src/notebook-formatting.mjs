@@ -2,6 +2,7 @@
 // notebook before it is saved.
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
+import { SaveReason } from 'vs/workbench/common/editor.js';
 import { cellKey } from './cell-texts.mjs';
 import { documentSettings } from './settings.mjs';
 import { isCellText, plain } from './notebook-texts.mjs';
@@ -118,15 +119,15 @@ export function createNotebookFormatting({ features, configuration, activate, se
       await formatCells(book, cells, none, false).catch(note);
     },
     /** A step that fails does not keep the notebook from being saved. */
-    async beforeSave(book) {
+    async beforeSave(book, reason = SaveReason.EXPLICIT) {
       const source = new CancellationTokenSource();
       const timer = setTimeout(() => source.cancel(), longest);
-      const isOn = key => setting(book, key) === true;
+      const isOn = key => setting(book, key) === true, typing = reason === SaveReason.AUTO;
       const steps = [
-        () => isOn('files.trimTrailingWhitespace') && texts.tidy(book, 'whitespace'),
-        () => runSaveActions(book, source.token),
-        () => formatOnSave(book, source.token),
-        () => (isOn('notebook.insertFinalNewline') || isOn('files.trimFinalNewlines')) && texts.tidy(book, 'ending'),
+        () => isOn('files.trimTrailingWhitespace') && texts.tidy(book, 'whitespace', typing),
+        () => reason === SaveReason.EXPLICIT && runSaveActions(book, source.token),
+        () => !typing && formatOnSave(book, source.token),
+        () => (isOn('notebook.insertFinalNewline') || isOn('files.trimFinalNewlines')) && texts.tidy(book, 'ending', typing),
       ];
       const late = new Promise(resolve => source.token.onCancellationRequested(resolve));
       try {

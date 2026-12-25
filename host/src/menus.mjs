@@ -142,6 +142,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     for (const raw of enablement.values()) add(raw);
     for (const { when, containerWhen } of views.values()) { add(when); add(containerWhen); }
     for (const { when, enablement } of welcome) { add(when); add(enablement); }
+    for (const { contributes } of init.extensions.allExtensions) for (const editor of [contributes?.customEditors ?? []].flat()) add(editor?.when);
     return [...found].sort();
   }
   let hasAsked = false, last, publishedViews, publishedWelcome = '[]', currentTitle = [], currentModal = [], notebook, generation = 0, names = [];

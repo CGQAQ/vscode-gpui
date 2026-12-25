@@ -136,6 +136,13 @@ fn allowed(ranges: &[Range], selection: Range, line: usize) -> Option<Range> {
         })
 }
 
+/// The part of a selection that a comment can be about. It can begin before
+/// the lines that take comments.
+fn within(ranges: &[Range], selection: Range) -> Option<Range> {
+    allowed(ranges, selection, selection[0])
+        .or_else(|| (ranges.iter()).find_map(|range| intersection(*range, selection)))
+}
+
 fn form_actions(thread: &Thread, comment: Option<u64>) -> &[Command] {
     match comment {
         Some(id) => thread
@@ -181,7 +188,7 @@ impl Workbench {
             if file {
                 c.file_comments
             } else {
-                selection.is_some_and(|s| allowed(&c.ranges, s, s[0]).is_some())
+                selection.is_some_and(|s| within(&c.ranges, s).is_some())
             }
         })
     }
@@ -553,13 +560,13 @@ impl Workbench {
             .comment_selection(cx)
             .filter(|r| r[..2] != r[2..] && r[0] <= line && line <= r[2])
             .unwrap_or([line, 0, line, slice.byte_to_utf16_idx(slice.len())]);
-        self.create_review(Some(selected), line, window, cx);
+        self.create_review(Some(selected), Some(line), window, cx);
     }
 
     fn create_review(
-        &self,
+        &mut self,
         selection: Option<Range>,
-        line: usize,
+        line: Option<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -568,14 +575,18 @@ impl Workbench {
         };
         let mut choices:Vec<_>=self.commenting_here().iter().filter_map(|c|{
             let range=match selection {
-                Some(s)=>Some(allowed(&c.ranges,s,line)?),
+                Some(s)=>Some(line.map_or_else(||within(&c.ranges,s),|line|allowed(&c.ranges,s,line))?),
                 None if c.file_comments=>None,
                 None=>return None,
             };
             Some((c.label.clone(),json!({"type":"reviewComment","op":"create","controller":c.handle,"uri":uri,"range":range})))
         }).collect();
         if choices.is_empty() {
-            return;
+            let text = match selection {
+                Some(_) => "The cursor must be within a commenting range to add a comment.",
+                None => "File comments are not allowed on this file.",
+            };
+            return self.message("error", text, cx);
         }
         if choices.len() == 1 {
             self.send(choices.pop().unwrap().1);
@@ -683,7 +694,7 @@ impl Workbench {
                     .commenting_here()
                     .iter()
                     .find(|c| c.handle == key.0)
-                    .and_then(|c| allowed(&c.ranges, range, range[0]))
+                    .and_then(|c| within(&c.ranges, range))
                 else {
                     return;
                 };
@@ -803,7 +814,7 @@ impl Workbench {
             return;
         };
         if id == "workbench.action.addComment" {
-            self.create_review((!file).then_some(range), range[0], window, cx);
+            self.create_review((!file).then_some(range), None, window, cx);
             return;
         }
         let mut threads: Vec<_> = self
@@ -864,5 +875,7 @@ mod tests {
         assert_eq!(allowed(&ranges, [3, 4, 3, 4], 3), Some([3, 0, 3, 0]));
         assert_eq!(allowed(&ranges, [1, 0, 1, 1], 1), None);
         assert_eq!(allowed(&ranges, [4, 0, 4, 0], 4), None);
+        assert_eq!(within(&ranges, [0, 0, 2, 3]), Some([1, 2, 2, 3]));
+        assert_eq!(within(&ranges, [0, 0, 0, 3]), None);
     }
 }

@@ -59,6 +59,8 @@ Some extensions bring their own editors, for example for images or tables. **Reo
 
 Editors of extensions can be split like texts. The page and the text of a file can also stand beside each other, for example with **Reopen Editor With…** after a split. Both show changes at once, and you save them only once. Some extensions allow just one page for each file. Splitting then moves the page to the other group.
 
+An extension can limit the size of the files that its editor opens by itself. Larger ones open as text, and the list of notifications says why. **Reopen Editor With…** still offers the editor. Some editors only appear while a condition of the extension is met, for example a setting.
+
 An extension can also open an empty document that has no file yet. **Save** asks for its place.
 
 ## Undo after closing

@@ -189,11 +189,13 @@ impl Workbench {
     }
 
     /// Remove what the settings do not want in saved cells. Only code counts.
+    /// While the user may still be typing, the lines with a cursor stay.
     pub(in crate::workbench) fn tidy_cells(
         &mut self,
         id: &str,
         revision: u64,
         step: Step,
+        typing: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -208,8 +210,17 @@ impl Workbench {
             return false;
         }
         let path = book.path.as_deref();
+        let chosen = book.chosen().filter(|_| typing).map(|cell| cell.handle);
         let changes = code().filter_map(|cell| {
-            let next = tidy::cell(&self.settings, path, &cell.language, &cell.sent, step)?;
+            let selections = match chosen == Some(cell.handle) {
+                true => cell.editor.read(cx).selections(),
+                false => Default::default(),
+            };
+            let carets: Vec<_> = (selections.iter())
+                .map(|(range, reversed)| if *reversed { range.start } else { range.end })
+                .collect();
+            let (language, text) = (&cell.language, &cell.sent);
+            let next = tidy::cell(&self.settings, path, language, text, step, &carets)?;
             let edits = Tracked::between(&cell.sent, &next);
             Some((cell.handle, next, edits))
         });

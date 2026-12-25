@@ -155,6 +155,25 @@ pub(super) async fn run(
         })
     });
 
+    // The last line takes no comments.
+    let told = view
+        .downgrade()
+        .update_in(cx, |a, w, cx| {
+            let last = Pos {
+                line: 4,
+                character: 0,
+            };
+            a.set_selection(a.active, last, last, cx);
+            a.command(&Cmd("workbench.action.addComment"), w, cx);
+            let newest = a.notices.list.items().first();
+            newest.map(|notice| notice.text.shown.to_string())
+        })
+        .unwrap();
+    assert_eq!(
+        told.as_deref(),
+        Some("The cursor must be within a commenting range to add a comment.")
+    );
+
     let report = |a: &Workbench| {
         a.output.iter().find_map(|line| {
             let value: Value = serde_json::from_str(line).ok()?;

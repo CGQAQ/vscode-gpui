@@ -12,6 +12,7 @@ const NO_ERRORS: &str = "files.autoSaveWhenNoErrors";
 pub(super) mod commands;
 pub(super) mod conflict;
 mod leaving;
+mod pages;
 pub(super) mod slow;
 mod there;
 pub(super) mod tidy;
@@ -44,6 +45,7 @@ pub(super) struct Saves {
     /// Editors with a message about a save, and whether their text was unsaved
     /// at that time.
     failed: BTreeMap<u64, bool>,
+    pages: pages::Pages,
 }
 
 struct Pending {
@@ -372,6 +374,7 @@ impl Workbench {
             return;
         }
         self.saves.delays.clear();
+        self.saves.pages.forget();
         let reason = match self.auto_mode(None, "") {
             "afterDelay" => Reason::Delay,
             "onFocusChange" => Reason::Blur,
@@ -381,7 +384,7 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             let _ = this.update_here(cx, |app, w, cx| {
                 for ix in 0..app.tabs.len() {
-                    app.auto_save(ix, reason, w, cx);
+                    app.save_with_new_settings(ix, reason, w, cx);
                 }
             });
         })
@@ -390,32 +393,32 @@ impl Workbench {
 
     /// The Auto Save mode of one file, which can depend on where the file is.
     fn auto_mode_of(&self, doc: &Document) -> &str {
-        let path = doc.path.as_deref();
         // Only the user makes new files.
         if doc.unwritten {
             return "off";
         }
+        self.auto_mode_at(doc.path.as_deref(), doc.language())
+    }
+
+    fn auto_mode_at(&self, path: Option<&Path>, language: &str) -> &str {
         let elsewhere = path.is_none_or(|p| self.workspace.project.folder(p).is_none());
-        if elsewhere && self.auto_save_skips_other_files(path, doc.language()) {
+        if elsewhere && self.auto_save_skips_other_files(path, language) {
             return "off";
         }
-        self.auto_mode(path, doc.language())
+        self.auto_mode(path, language)
     }
 
     pub(super) fn auto_save_skips_other_files(&self, path: Option<&Path>, language: &str) -> bool {
         self.settings.at(path, OWN_FILES, language) == true
     }
 
-    fn waits_for_errors(&self, doc: &Document) -> bool {
-        self.settings
-            .at(doc.path.as_deref(), NO_ERRORS, doc.language())
-            == true
-    }
-
     /// Auto Save can wait until a file has no errors.
     fn auto_save_waits(&self, doc: &Document) -> bool {
-        let path = doc.path.as_deref();
-        self.waits_for_errors(doc)
+        self.waits_for_errors(doc.path.as_deref(), doc.language())
+    }
+
+    fn waits_for_errors(&self, path: Option<&Path>, language: &str) -> bool {
+        self.settings.at(path, NO_ERRORS, language) == true
             && self
                 .problems
                 .iter()
@@ -440,8 +443,12 @@ impl Workbench {
     }
 
     fn auto_save_delay(&self, doc: &Document) -> u64 {
+        self.auto_save_delay_at(doc.path.as_deref(), doc.language())
+    }
+
+    fn auto_save_delay_at(&self, path: Option<&Path>, language: &str) -> u64 {
         self.settings
-            .at(doc.path.as_deref(), "files.autoSaveDelay", doc.language())
+            .at(path, "files.autoSaveDelay", language)
             .as_u64()
             .unwrap_or(1000)
             .min(i32::MAX as u64)
@@ -452,12 +459,24 @@ impl Workbench {
     pub(super) fn has_short_delay(&self, doc: &Document) -> bool {
         self.auto_mode_of(doc) == "afterDelay"
             && self.auto_save_delay(doc) <= 1000
-            && !self.waits_for_errors(doc)
+            && self
+                .settings
+                .at(doc.path.as_deref(), NO_ERRORS, doc.language())
+                != true
     }
 
     /// Auto Save writes this file as soon as the user leaves it. A question
     /// would already count as leaving, except on macOS.
     pub(super) fn saves_when_left(&self, ix: usize) -> bool {
+        let left = |mode: &str, short: bool| match mode {
+            "onFocusChange" => true,
+            "onWindowChange" => cfg!(not(target_os = "macos")),
+            "afterDelay" => short,
+            _ => false,
+        };
+        if let Some((mode, short)) = self.page_mode(self.own_index(ix).unwrap_or(ix)) {
+            return left(mode, short);
+        }
         let Some(doc) = self.model_index(ix).and_then(|ix| self.tabs[ix].doc()) else {
             return false;
         };
@@ -466,15 +485,14 @@ impl Workbench {
             && !self.conflicted(doc)
             && !self.auto_save_waits(doc)
             && self.merge_for(doc).is_none()
-            && match self.auto_mode_of(doc) {
-                "onFocusChange" => true,
-                "onWindowChange" => cfg!(not(target_os = "macos")),
-                _ => self.has_short_delay(doc),
-            }
+            && left(self.auto_mode_of(doc), self.has_short_delay(doc))
     }
 
     /// A timer saves this file in a moment.
     pub(super) fn saves_soon(&self, ix: usize) -> bool {
+        if let Some((mode, short)) = self.page_mode(self.own_index(ix).unwrap_or(ix)) {
+            return mode == "afterDelay" && short;
+        }
         let doc = self.model_index(ix).and_then(|ix| self.tabs[ix].doc());
         doc.is_some_and(|doc| doc.path.is_some() && self.has_short_delay(doc))
     }
@@ -518,7 +536,11 @@ impl Workbench {
             self.auto_save_virtual(ix, reason, w, cx);
             return;
         }
-        let Some(Tab::Doc(doc)) = self.tabs.get(ix) else {
+        // The cells of a notebook come here when the cursor leaves them.
+        if reason != Reason::Blur && self.is_page(ix) {
+            return self.auto_save_page(ix, reason, cx);
+        }
+        let Some(doc) = self.tabs.get(ix).and_then(Tab::doc) else {
             return;
         };
         let Some(path) = doc.path.clone() else { return };
@@ -569,7 +591,8 @@ impl Workbench {
                             .await;
                         let _ = this.update_here(cx, |app, w, cx| {
                             if let Some(ix) = app.index(&path)
-                                && let Some(Tab::Doc(doc)) = app.tabs.get(ix)
+                                && let Some(ix) = app.model_index(ix)
+                                && let Some(doc) = app.tabs[ix].doc()
                                 && doc.version == version
                                 && doc.dirty()
                                 && doc.readonly.is_none()
@@ -716,7 +739,7 @@ impl Workbench {
         }
         if reason != Reason::Raw
             && self.host.is_some()
-            && let Some(Tab::Doc(doc)) = self.tabs.get(ix)
+            && let Some(doc) = self.tabs.get(ix).and_then(Tab::doc)
             && let Some(path) = file
         {
             let (version, unsaved) = (doc.version, doc.dirty());
@@ -974,6 +997,7 @@ impl Workbench {
             self.log(format!("Preparing the save of {}: {error}", name(path)));
         }
         let ix = self.index(path).filter(|_| !cancelled);
+        let ix = ix.and_then(|ix| self.model_index(ix));
         let doc = ix.and_then(|ix| Some((ix, self.tabs[ix].doc()?)));
         if let Some((ix, doc)) = doc
             && doc.editor.read(cx).value() == doc.text

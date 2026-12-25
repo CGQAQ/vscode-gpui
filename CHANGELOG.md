@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.682.0
+
+**Auto Save** also saves notebooks and the editors of extensions: after a delay, when you go to another editor or when you leave the window. A notebook that could not be saved waits until you save it yourself. While Auto Save works after a delay, the lines with your cursor keep their trailing whitespace, and formatters and code actions don't run, as in VS Code. A change of another setting no longer stops the delay of a file that waits to be saved.
+
+**Save without Formatting** works for notebooks and the editors of extensions.
+
+**Editors of extensions** can have a condition (`when`) and a limit for the size of files (`maxFileSize`). A larger file opens as text, and the list of notifications says why. **Reopen Editor With…** still offers the editor.
+
+**Add Comment** works for a selection that begins before the lines that take comments. A message says when a line or a file takes none.
+
 ## 0.681.0
 
 **New tabs open where VS Code opens them**: to the right of the active one, also a preview that replaces another one and several files that open at once in the background. **Close Editors to the Right**, the lists of editors and the editor limit follow the same order. A lower `workbench.editor.limit.value` closes tabs at once. This was compared with VS Code's own code in 3,000 random runs without a difference, and 80 cases stay in the tests.

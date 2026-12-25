@@ -323,7 +323,7 @@ impl Workbench {
                 self.explain_conflict(editor, Level::Info, cx);
             }
             Fix::Overwrite if matches!(self.tabs[ix], Tab::Notebook(_)) => {
-                if let Err(error) = self.write_notebook(ix, false, true) {
+                if let Err(error) = self.write_notebook(ix, Reason::Manual, true) {
                     self.message("error", format!("{error:#}"), cx);
                 }
             }

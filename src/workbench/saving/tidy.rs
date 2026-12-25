@@ -87,20 +87,21 @@ pub(in crate::workbench) fn cell(
     language: &str,
     text: &str,
     step: Step,
+    carets: &[usize],
 ) -> Option<String> {
     let on = |key| settings.at(path, key, "") == true;
     let edit = match step {
         Step::Whitespace if on("files.trimTrailingWhitespace") => {
             let key = "files.trimTrailingWhitespaceInRegexAndStrings";
             let in_strings = settings.at(path, key, "") != false;
-            trimmed(text, language, &[], in_strings)?
+            trimmed(text, language, carets, in_strings)?
         }
         Step::Whitespace => return None,
         Step::Ending => ending(
             text,
             on("notebook.insertFinalNewline"),
             on("files.trimFinalNewlines"),
-            None,
+            carets.iter().copied().max(),
         ),
     };
     edit.apply(text)
@@ -151,22 +152,24 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> bool {
         let (editor, text, path, language) = match self.tabs.get(ix) {
-            Some(Tab::Doc(doc)) => (
-                doc.editor.clone(),
-                doc.text.clone(),
-                doc.path.clone(),
-                doc.language().to_owned(),
-            ),
             Some(Tab::Virtual(doc)) if doc.writable => (
                 doc.editor.clone(),
                 doc.text.clone(),
                 None,
                 doc.language.clone(),
             ),
-            _ => return false,
+            tab => match tab.and_then(Tab::doc) {
+                Some(doc) => (
+                    doc.editor.clone(),
+                    doc.text.clone(),
+                    doc.path.clone(),
+                    doc.language().to_owned(),
+                ),
+                None => return false,
+            },
         };
         let on = |key| self.settings.at(path.as_deref(), key, &language) == true;
-        let options = match step {
+        let mut options = match step {
             Step::Whitespace => [on("files.trimTrailingWhitespace"), false],
             Step::Ending => [
                 on("files.insertFinalNewline"),
@@ -193,6 +196,13 @@ impl Workbench {
                     }));
                 }
             }
+            match (self.carets_of_pages(ix), step) {
+                (Some(places), _) => {
+                    carets.extend(places.iter().map(|at| at.byte(state.text())));
+                }
+                (None, Step::Whitespace) => return false,
+                (None, Step::Ending) => options[1] = false,
+            }
         }
         let edit = match step {
             Step::Whitespace => {
@@ -218,13 +228,28 @@ impl Workbench {
         self.edit_text(&editor, &edits, &next, selections, keep, w, cx);
         // A save in progress must not schedule another one for its own edit.
         let applying = std::mem::replace(&mut self.saves.applying, true);
-        if matches!(self.tabs[ix], Tab::Doc(_)) {
+        if self.tabs[ix].doc().is_some() {
             self.changed(ix, w, cx);
         } else {
             self.virtual_changed(ix, None, w, cx);
         }
         self.saves.applying = applying;
         true
+    }
+
+    /// Where extensions show a cursor in this text on their visible pages.
+    /// None if one of them doesn't tell, so nobody knows where the user types.
+    fn carets_of_pages(&self, ix: usize) -> Option<Vec<Pos>> {
+        let mut carets = vec![];
+        for (view, tab) in self.tabs.iter().enumerate() {
+            if let Tab::Custom(page) = tab
+                && self.model_index(view) == Some(ix)
+                && self.groups.visible(view)
+            {
+                carets.push(page.navigation.as_ref()?.selection?.1);
+            }
+        }
+        Some(carets)
     }
 }
 
@@ -308,7 +333,7 @@ mod tests {
         let mut settings = settings::Settings::default();
         let tidied = |settings: &settings::Settings, text: &str| {
             let step = |text: &str, step| {
-                cell(settings, None, "plaintext", text, step).unwrap_or(text.into())
+                cell(settings, None, "plaintext", text, step, &[]).unwrap_or(text.into())
             };
             step(&step(text, Step::Whitespace), Step::Ending)
         };

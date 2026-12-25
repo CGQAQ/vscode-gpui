@@ -56,10 +56,10 @@ export function createTextChanges({ byUri, cellDocument, request, edit, editTran
         return true;
       });
     },
-    /** Trailing whitespace, or the last lines. The editor knows strings. */
-    async tidy(book, step) {
+    /** Trailing whitespace, or the last lines. The editor knows strings, and where the user is typing. */
+    async tidy(book, step, typing = false) {
       if (!book.attached || !isFree(book)) return;
-      await hold([book], () => request({ type: 'tidyCells', id: book.id, revision: book.revision, step }));
+      await hold([book], () => request({ type: 'tidyCells', id: book.id, revision: book.revision, step, typing }));
     },
   };
 }

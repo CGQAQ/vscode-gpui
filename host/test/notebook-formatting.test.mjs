@@ -114,6 +114,30 @@ test('a save trims, runs code actions, formats and fixes the last lines', async 
   await book.h.stop(/Error: A code action for one cell cannot change others\./g);
 });
 
+test('Auto Save leaves out what could disturb the user, and a raw save leaves out everything', async t => {
+  const book = await start(t, [cell('old=bad'), cell('b=2')], {
+    'files.trimTrailingWhitespace': true, 'notebook.insertFinalNewline': true, 'notebook.formatOnSave.enabled': true,
+    'notebook.codeActionsOnSave': { 'source.fixAll': 'explicit' },
+  });
+  const tidied = async () => {
+    const request = await book.h.next('tidyCells');
+    book.h.result(request);
+    return [request.step, request.typing];
+  };
+  book.send('save', { reason: 'afterDelay' });
+  assert.deepEqual([await tidied(), await tidied()], [['whitespace', true], ['ending', true]]);
+  assert.deepEqual(await book.saved(), ['old=bad', 'b=2']);
+  book.send('save', { reason: 'focusChange' });
+  assert.deepEqual(await tidied(), ['whitespace', false]);
+  assert.deepEqual(await book.write(), [[0, 'old = bad'], [1, 'b = 2']]);
+  assert.deepEqual(await tidied(), ['ending', false]);
+  assert.deepEqual(await book.saved(), ['old = bad', 'b = 2']);
+  book.type(1, 'b=3');
+  book.send('save', { reason: 'manual', raw: true });
+  assert.deepEqual(await book.saved(), ['old = bad', 'b=3']);
+  await book.h.stop();
+});
+
 test('a save without these settings changes nothing, and excluded actions do not run', async t => {
   const none = { source: 'explicit', 'source.fixAll': 'never', 'notebook.source.words': false };
   for (const settings of [{}, { 'notebook.codeActionsOnSave': none }]) {

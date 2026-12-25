@@ -106,6 +106,14 @@ impl Workbench {
             Some(Tab::Doc(doc)) if self.merge_for(doc).is_none() => {
                 self.request_save(self.active, Reason::Raw, w, cx)
             }
+            Some(Tab::Custom(page)) if page.document.is_some() || page.owner.is_some() => {
+                self.request_save(self.active, Reason::Raw, w, cx)
+            }
+            Some(Tab::Notebook(book)) if !book.is_draft() => {
+                if let Err(error) = self.write_notebook(self.active, Reason::Raw, false) {
+                    self.message("error", format!("{error:#}"), cx);
+                }
+            }
             Some(Tab::Linked(_)) => self.request_save(self.active, Reason::Raw, w, cx),
             Some(Tab::Virtual(doc)) if doc.writable && doc.draft.is_none() => {
                 self.request_save(self.active, Reason::Raw, w, cx)

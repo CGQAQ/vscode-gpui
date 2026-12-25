@@ -233,6 +233,13 @@ impl Workbench {
         self.post(notice, cx);
     }
 
+    /// Something for the list only, which nobody has to see at once.
+    pub(super) fn list_message(&mut self, level: &str, text: String, cx: &mut Context<Self>) {
+        let mut notice = Notice::new(Level::new(level), Text::plain(phrase(&text).into_owned()));
+        notice.silent = true;
+        self.post(notice, cx);
+    }
+
     /// A question of an extension that does not need an answer right now.
     pub(super) fn ask_in_corner(
         &mut self,

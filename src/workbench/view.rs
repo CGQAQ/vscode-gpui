@@ -2620,6 +2620,7 @@ impl Render for Workbench {
         self.sync_idle();
         self.sync_panes(window, cx);
         self.sync_open_editors();
+        self.sync_page_saves(window, cx);
         self.sync_outline(cx);
         self.sync_repositories(window, cx);
         self.sync_artifacts(cx);

@@ -648,14 +648,18 @@ impl Workbench {
     }
 
     pub(super) fn save_notebook(&mut self, ix: usize, close: bool) -> anyhow::Result<()> {
-        self.write_notebook(ix, close, false)
+        let reason = match close {
+            true => saving::Reason::Close,
+            false => saving::Reason::Manual,
+        };
+        self.write_notebook(ix, reason, false)
     }
 
     /// `over` is whether the file may have something new, which gets lost.
     pub(super) fn write_notebook(
         &mut self,
         ix: usize,
-        close: bool,
+        reason: saving::Reason,
         over: bool,
     ) -> anyhow::Result<()> {
         let Tab::Notebook(book) = &mut self.tabs[ix] else {
@@ -668,8 +672,9 @@ impl Workbench {
         if book.saving.is_some() {
             anyhow::bail!("This notebook is already being saved.");
         }
-        book.saving = Some(close);
-        let event = json!({"type":"notebook","op":"save","id":book.id,"overwrite":over});
+        book.saving = Some(reason == saving::Reason::Close);
+        let event = json!({"type":"notebook","op":"save","id":book.id,"overwrite":over,
+            "reason":reason.name(),"raw":reason == saving::Reason::Raw});
         self.send(event);
         Ok(())
     }
@@ -1111,16 +1116,22 @@ impl Workbench {
             Action::Dirty => book.changed_for_good(),
             Action::Metadata { step } => book.record_metadata(step),
             Action::Saved { clean, revision } => {
+                let id = book.id.clone();
                 if book.saved(revision, clean) {
                     self.remove(ix, window, cx);
                 }
-                // Notebooks are never saved on their own.
-                self.signal_asked(signals::Signal::Save, true, cx);
+                let asked = self.page_saved(&id, true);
+                self.signal_asked(signals::Signal::Save, asked, cx);
                 self.refresh_git(cx);
             }
             Action::Failed { message, newer } => {
                 let copied = book.saving_as.take().is_some();
-                book.saving = None;
+                // Other work of a notebook fails too.
+                let failed = book.saving.take().is_some() && !copied;
+                let id = book.id.clone();
+                if failed {
+                    self.page_saved(&id, false);
+                }
                 match newer.filter(|_| !copied) {
                     Some(newer) => self.notebook_save_failed(ix, &message, newer, cx),
                     None => self.message("error", message, cx),

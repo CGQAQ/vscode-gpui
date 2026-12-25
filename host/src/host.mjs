@@ -271,7 +271,14 @@ const custom = createCustomEditors({
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
   notebooks: { typesOf: path => notebooks.typesOf(path), isOpen: path => notebooks.isOpen(path), open: (...args) => notebooks.openFile(...args) },
   settings: () => configuration.defaults.merge(configuration.userLocal, configuration.workspace), files: () => docs.services.MainThreadFileSystem,
+  enabled: when => menus.taskEnabled(when),
 });
+let toldTypes;
+function tellEditorTypes() {
+  const types = editorTypes(custom.offered(), notebooks.types);
+  if (toldTypes === (toldTypes = JSON.stringify(types))) return;
+  send({ type: 'editorTypes', types });
+}
 const notebooks = createNotebooks({
   features: docs.forCells,
   execute, saveAsPrompt: ui.saveAsPrompt,
@@ -335,7 +342,10 @@ const menus = createMenus({
     languageModelTools.refresh(context, policy);
   },
   commentsChanged: () => reviews.refresh(), guidesChanged: () => walkthroughs.refresh(),
-  placesChanged: () => rowPlaces.refresh(),
+  placesChanged() {
+    rowPlaces.refresh();
+    if (customEditors.some(({ when }) => when)) tellEditorTypes();
+  },
 });
 const rowPlaces = createPlaceMenus({ menus, send, execute: (...args) => execute(...args) });
 gitRows(rowPlaces);
@@ -1030,8 +1040,8 @@ send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, pre
   rules: syntax.snapshot('rules'), locale: hostLanguage() });
 send({ type: 'notebookFiles', patterns: notebooks.patterns() });
 runtime.announce();
-send({ type: 'editorTypes', types: editorTypes(customEditors, notebooks.types) });
 menus.refresh();
+tellEditorTypes();
 ui.start();
 walkthroughs.start().catch(report);
 if (!gate.restricted) debug.refreshLanguages();

@@ -7,7 +7,7 @@ import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
 import { isFile, resourceOf } from './texts.mjs';
 
-const reasons = new Map([
+export const reasons = new Map([
   ['manual', SaveReason.EXPLICIT], ['afterDelay', SaveReason.AUTO],
   ['focusChange', SaveReason.FOCUS_CHANGE], ['windowChange', SaveReason.WINDOW_CHANGE],
 ]);

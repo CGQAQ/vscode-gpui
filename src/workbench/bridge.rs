@@ -157,6 +157,7 @@ impl Workbench {
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_CELL_TEXTS_PROBE"),
             notebooks: [
                 "CODE_GPUI_JUPYTER_PROBE",
+                "CODE_GPUI_AUTO_SAVES_PROBE",
                 "CODE_GPUI_NOTEBOOK_COMPARE_PROBE",
                 "CODE_GPUI_LANGUAGE_DETECTION_PROBE",
                 "CODE_GPUI_NOTEBOOK_EDITORS_PROBE",
@@ -959,8 +960,8 @@ impl Workbench {
                 let ok = self.write_cells(edits, window, cx);
                 self.reply(request_id, ok, Value::Null);
             }
-            Event::TidyCells { request_id, id, revision, step } => {
-                let ok = self.tidy_cells(&id, revision, step, window, cx);
+            Event::TidyCells { request_id, id, revision, step, typing } => {
+                let ok = self.tidy_cells(&id, revision, step, typing, window, cx);
                 self.reply(request_id, ok, Value::Null);
             }
             Event::Notebook { event, request_id } => {
@@ -1146,7 +1147,8 @@ impl Workbench {
             Event::Output { text } => self.log(text),
             Event::OutputChannel(event)=>self.channel_event(event,window,cx),
             Event::ChannelAppend{id,offset,text}=>self.append_output(id,offset,text),
-            Event::Message { request_id, level, text, source } => {
+            Event::Message { level, text, silent: true, .. } => self.list_message(&level, text, cx),
+            Event::Message { request_id, level, text, source, .. } => {
                 self.extension_message(request_id, &level, text, source.map(Into::into), cx)
             }
             Event::LanguageStatus { revision, items } => self.language_status.replace(revision, items),

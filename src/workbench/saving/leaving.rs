@@ -12,7 +12,7 @@ impl Workbench {
     ) -> bool {
         let files: Vec<_> = (self.tabs.iter().enumerate())
             .filter_map(|(ix, tab)| {
-                let Tab::Doc(doc) = tab else { return None };
+                let doc = tab.doc()?;
                 let path = doc.path.clone()?;
                 let ready = doc.dirty()
                     && doc.readonly.is_none()
@@ -24,19 +24,26 @@ impl Workbench {
                 ready.then_some((ix, path, doc.version))
             })
             .collect();
-        if files.is_empty() {
+        let mut pages = self.leaving_pages();
+        pages.retain(|(_, id, changes)| self.saves.tried.get(id) != Some(changes));
+        if files.is_empty() && pages.is_empty() {
             return false;
+        }
+        for (_, id, changes) in &pages {
+            self.saves.tried.insert(id.clone(), *changes);
         }
         let mut saves = vec![];
         for (ix, path, version) in files {
             self.saves.tried.insert(path, version);
             saves.push(self.save_and_tell(ix, Reason::Delay, w, cx));
         }
+        let pages = self.save_leaving_pages(pages, cx);
         let next = next.clone();
         cx.spawn_in(w, async move |this, cx| {
             for save in saves {
                 let _ = save.recv().await;
             }
+            pages.await;
             let _ = this.update_here(cx, |app, w, cx| app.leave_now(next, w, cx));
         })
         .detach();

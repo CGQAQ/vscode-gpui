@@ -1,0 +1,17 @@
+{
+  "name": "editor-limits",
+  "displayName": "Editor Limits",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "customEditors": [
+      { "viewType": "limits.small", "displayName": "Small Notes", "selector": [{ "filenamePattern": "*.note" }], "maxFileSize": 1024 },
+      { "viewType": "limits.switch", "displayName": "Switch", "selector": [{ "filenamePattern": "*.flag" }], "when": "limits.on" }
+    ],
+    "commands": [
+      { "command": "limits.turnOn", "title": "Limits: Turn On" }
+    ]
+  }
+}

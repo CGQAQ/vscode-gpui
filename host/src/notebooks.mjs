@@ -39,6 +39,7 @@ import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services
 import { NOTEBOOK_EDITOR_ID, INTERACTIVE_WINDOW_EDITOR_ID, REPL_EDITOR_ID, CellKind, CellUri, NotebookCellsChangeType as Change, compressOutputItemStreams } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { CellExecutionUpdateType as Update } from 'vs/workbench/contrib/notebook/common/notebookExecutionService.js';
 import { change, filePath } from './documents.mjs';
+import { reasons } from './save.mjs';
 
 const limit = 64 * 1024 * 1024;
 const token = CancellationToken.None;
@@ -559,11 +560,11 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   /** Formatters and extensions can still change cells before a save. */
-  async function participate(book) {
-    await formatting.beforeSave(book);
+  async function participate(book, reason) {
+    await formatting.beforeSave(book, reason);
     let timer;
     const late = new Promise(resolve => { timer = setTimeout(resolve, 5000, 'late'); });
-    const done = ext.ExtHostNotebookDocumentSaveParticipant.$participateInSave(book.uri, SaveReason.EXPLICIT, token);
+    const done = ext.ExtHostNotebookDocumentSaveParticipant.$participateInSave(book.uri, reason, token);
     try {
       if (await Promise.race([done, late]) === 'late') report(new Error('Aborted onWillSaveNotebookDocument-event after 5000ms'));
       await Promise.race([book.pendingEdit, late]);
@@ -598,11 +599,11 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     notify(book, 'reverted', { revision: book.revision });
   }
 
-  async function save(book, target, overwrite) {
+  async function save(book, target, { overwrite, reason, raw } = {}) {
     if (isDraft(book) && !target) throw new Error('An untitled notebook needs a destination');
     if (book.saving || book.preparing) throw new Error('A notebook save is already in progress');
     book.preparing = true;
-    try { await participate(book); } finally { book.preparing = false; }
+    try { if (!raw) await participate(book, reasons.get(reason) ?? SaveReason.EXPLICIT); } finally { book.preparing = false; }
     if (book.closed) throw new Error('Notebook closed during save');
     if (book.pendingEdit) throw new Error('Notebook edits are in progress');
     book.saving = true;
@@ -1115,7 +1116,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         case 'saveAs':
           return dispatch(save(book, event).catch(error => notify(book, 'failed', { message: error.message })));
         case 'save':
-          return dispatch(save(book, undefined, event.overwrite).then(result => notify(book, 'saved', result),
+          return dispatch(save(book, undefined, event).then(result => notify(book, 'saved', result),
             error => notify(book, 'failed', { message: error.message, newer: !!error.newer })));
         case 'reload':
           return dispatch(revert(book).catch(error => notify(book, 'failed', { message: error.message })));

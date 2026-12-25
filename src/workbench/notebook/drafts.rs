@@ -72,6 +72,18 @@ impl Draft {
 }
 
 impl Notebook {
+    /// Counts what is not saved yet, if its file can get that.
+    pub(in crate::workbench) fn changes(&self) -> Option<u64> {
+        let can = self.dirty && !self.is_draft() && !self.disconnected;
+        can.then_some(self.draft.changes)
+    }
+
+    /// Whether a save has to wait for another one or for an input method.
+    pub(in crate::workbench) fn is_busy(&self, cx: &App) -> bool {
+        let mut cells = self.cells.iter();
+        self.saving() || cells.any(|cell| cell.editor.read(cx).is_composing())
+    }
+
     /// Whether its changes go into a file beside the session. The host has its
     /// own files about interactive windows and REPLs without a file.
     fn has_draft(&self) -> bool {

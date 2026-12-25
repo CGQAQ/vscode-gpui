@@ -627,6 +627,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_format_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_AUTO_SAVES_PROBE").is_some() {
+        let launch = auto_saves_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_COMPARE_PROBE").is_some() {
         let launch = notebook_compare_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2627,6 +2631,8 @@ mod toolbars_probe;
 mod wrap_column_probe;
 pub(super) use every_menu_probe::marked;
 pub(super) use menu_key_probe::{keep_items, keeps as keeps_menu, opened as opened_menus};
+#[path = "smoke/auto_saves.rs"]
+mod auto_saves_probe;
 #[path = "smoke/closed_cells.rs"]
 mod closed_cells;
 #[path = "smoke/condition_names.rs"]
@@ -3821,6 +3827,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_FORMAT_PROBE").is_some() {
         notebook_format_probe::exercise(&view, cx, &root, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_AUTO_SAVES_PROBE").is_some() {
+        auto_saves_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_COMPARE_PROBE").is_some() {

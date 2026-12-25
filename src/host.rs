@@ -2313,6 +2313,9 @@ pub enum Event {
         level: String,
         text: String,
         source: Option<MessageSource>,
+        /// Only in the list of notifications.
+        #[serde(default)]
+        silent: bool,
     },
     Output {
         text: String,
@@ -3122,6 +3125,8 @@ pub enum Event {
         id: String,
         revision: u64,
         step: crate::workbench::TidyStep,
+        #[serde(default)]
+        typing: bool,
     },
     Notebook {
         request_id: Option<u64>,

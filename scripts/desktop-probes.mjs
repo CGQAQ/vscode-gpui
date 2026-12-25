@@ -846,6 +846,8 @@ export const probes = [
     'Verified find and replace in a notebook: source, formatted Markdown, outputs, options, filters, keys, folded cells, a selection of cells and undo.'],
   ['extensions', 'NOTEBOOK_EDITORS', 'smoke/notebook_editors.rs',
     'Verified a notebook in several editors: splitting, own selections and folds, shared texts, runs and undo, web pages in both, closing, extensions, own searches, a new file for one of them, and the places after a restart.'],
+  ['extensions', 'AUTO_SAVES', 'smoke/auto_saves.rs',
+    'Verified Auto Save for notebooks and the editors of extensions, after a delay and when the user goes elsewhere.'],
   ['extensions', 'NOTEBOOK_FORMAT', 'smoke/notebook_format.rs',
     'Verified formatting cells and notebooks, comments, indentation, what a save changes, and undo.'],
   ['extensions', 'NOTEBOOK_KERNEL', 'smoke.rs',
