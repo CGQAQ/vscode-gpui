@@ -133,7 +133,7 @@ import { locationCommands, showLocations } from './locations.mjs';
 import { createGate, readMode } from './restricted.mjs';
 import { createAuthority } from './remote/authorities.mjs';
 import { createLogger, createThere, original, withFolder } from './remote/extensions.mjs';
-import { createGitThere, isOwnCommand } from './remote/git.mjs';
+import { createGitThere, isOwnCommand, runsGit } from './remote/git.mjs';
 import { withOwnAddresses } from './remote/pages.mjs';
 import { createPipes } from './remote/pipes.mjs';
 import { createPortsThere } from './remote/ports.mjs';
@@ -207,12 +207,12 @@ const rpc = new RPCProtocol({
 }, null, null);
 const [webWorker, affinity, nodeNavigator] = ['webWorker', 'experimental.affinity', 'supportNodeGlobalNavigator'].map(key =>
   configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue('extensions.' + key));
-const gitThere = createGitThere({ wanted: mode.granted && mode.far !== undefined && process.env.CODE_GPUI_BUILTIN_GIT !== '0', source: join(import.meta.dirname, 'git-there'),
+const gitThere = createGitThere({ wanted: runsGit(mode), source: join(import.meta.dirname, 'git-there'), authority: mode.remote,
   async call(id, ...args) {
     const there = hosts.there('ExtHostCommands');
     if (!there) throw new Error('The connection ended.');
     return there.$executeContributedCommand(id, ...args);
-  }, send, log });
+  }, request, send, log });
 const { hosts: places, left: idle } = placeExtensions(init.extensions.allExtensions, { webWorker, affinity, far, runsThere: !!mode.far, own: gitThere.own }, log);
 // A connection that ends with this process is no news.
 const logger = createLogger(mode.remote, text => { if (!disconnected) log(text); });
@@ -229,7 +229,7 @@ const hosts = createHosts({ rpc, places, events: init.extensions.activationEvent
 },
   far: { authority: mode.remote, address: () => authority.place(), language: hostLanguage(), logger, takes: gitThere.takes, limit: (name, service) => withOwnAddresses(name, gate.there(name, service.there ?? service)) } });
 const ext = hosts.ext;
-const gate = createGate(mode, { ext, send });
+const gate = createGate(mode, { ext, send, git: runsGit(mode) });
 // Those whose tasks, debuggers and the like may start.
 const starters = gate.restricted ? [] : init.extensions.allExtensions;
 const decide = shareRules(message => hosts.tell(message));
@@ -881,7 +881,7 @@ async function execute(id, args = [], current) {
     // A command for lists may follow the one that opens a list.
     await ui.listsReady();
     const { ok } = await notebooks.withRuns(() => request({ type: 'nativeCommand', id, arg, text }));
-    if (id.startsWith('git.')) await gitExtension.follow();
+    if (id.startsWith('git.')) await gitApi.follow();
     const uris = [args[0]].flat().map(revive).filter(Boolean);
     if (!ok && resetsContainer(id)) throw new Error('View container is unavailable: ' + id.slice(0, id.lastIndexOf('.')));
     if (!ok && uris.length) throw new Error('Cannot run ' + id + ' for ' + uris.map(uri => uri.toString(true)).join(', '));
@@ -927,8 +927,10 @@ const folderChanges = createWorkspaceFolders({
     return settings.rebind().then(followProvided);
   },
 });
+// The API runs where Git does.
 const gitExtension = createGitExtension({ workspace: init.workspace, extensions: init.extensions.allExtensions,
   ext, trust, request, send, log });
+const gitApi = gitThere.own.length ? gitThere : gitExtension;
 const services = {
   ...docs.services, ...ui.services,
   MainThreadShare: share.service,
@@ -1165,10 +1167,10 @@ const events = {
   languageStatusAction: languageStatus.click,
   accountAction(event) { dispatch(accounts.act(event)); },
   gitThere: gitThere.pass,
-  gitUpdated(event) { dispatch(gitExtension.updated(event)); },
-  gitOutput: gitExtension.output,
-  gitMessage: gitExtension.message,
-  gitAsk(event) { dispatch(gitExtension.ask(event)); },
+  gitUpdated(event) { dispatch(gitApi.updated(event)); },
+  gitOutput: event => gitApi.output(event),
+  gitMessage: event => gitApi.message(event),
+  gitAsk(event) { dispatch(gitApi.ask(event)); },
   timeline: timeline.handle,
   reviewComment(event) { dispatch(reviews.handle(event)); },
   multiDiffText(event) { dispatch(multiDiff.events.multiDiffText(event)); },

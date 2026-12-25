@@ -1,15 +1,21 @@
 // Git of the folder over there. The window says what to run, and an extension
 // of ours runs it next to the folder, see `../git/there`. This process brings
-// that extension to the other computer and passes the messages on.
+// that extension to the other computer and passes the messages on. It also
+// passes on what the extension asks the window for its API.
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { URI } from 'vs/base/common/uri.js';
+import { respond } from '../git-extension.mjs';
 
 const SEND = '_codeGpui.git.send', NEXT = '_codeGpui.git.next';
 const files = ['extension.cjs', 'helper.cjs', 'package.json'];
+
+/** Whether Git runs over there, and other extensions can use it. Only with trust in the folder. */
+export const runsGit = ({ granted, far }) => !!granted && far !== undefined && process.env.CODE_GPUI_BUILTIN_GIT !== '0';
+export const GIT = 'vscode.git';
 
 /** The extension as the workbench knows it. Its place comes later. */
 export function describe(source) {
@@ -57,20 +63,51 @@ export async function bring({ files: there, environment }, source) {
 }
 
 /** `call` runs a command over there. */
-export function createGitThere({ wanted, source, call, send, log }) {
-  const extension = wanted ? describe(source) : undefined;
-  let open = false;
+export function createGitThere({ wanted, source, authority, call, request, send, log }) {
+  const extension = wanted ? describe(source) : undefined, asks = new Map();
+  let open = false, awake = false;
 
   function leave(text) {
     if (open) send({ type: 'gitThere', gone: text });
-    open = false;
+    open = awake = false;
+    for (const resolve of asks.values()) resolve();
+    asks.clear();
+  }
+
+  const address = path => URI.from({ scheme: 'vscode-remote', authority, path }).toString();
+  const place = root => root === undefined ? undefined : URI.parse(root, true).path;
+  /** The extension with the API hears something, as soon as somebody uses it. */
+  const tell = async message => {
+    if (!open || !awake) return;
+    try { await call(SEND, [{ op: 'api', ...message }]); } catch (error) { leave(error?.message ?? String(error)); }
+  };
+
+  /** What that extension wants from the window. */
+  async function serve({ request: id, ...asked }) {
+    if (asked.op === 'wake') return void (awake = true);
+    if (asked.op === 'log') return log(asked.text);
+    if (asked.op === 'answer') {
+      asks.get(asked.id)?.(asked.value);
+      return void asks.delete(asked.id);
+    }
+    const message = asked.op === 'repositories' ? { type: 'gitRepositories' } : { type: 'git', call: {
+      ...asked, ...asked.root && { root: address(asked.root) }, ...asked.cwd && { cwd: address(asked.cwd) },
+      ...asked.repositories && { repositories: asked.repositories.map(one => ({ ...one, root: address(one.root) })) },
+    } };
+    if (id === undefined) return send(message);
+    const { ok, value } = await request(message);
+    const isList = asked.op === 'repositories' && Array.isArray(value);
+    await tell({ kind: 'reply', request: id, ok, value: isList ? value.map(row => ({ ...row, root: place(row.root) })) : value });
   }
   async function listen() {
     open = true;
     try {
       while (open) {
         const messages = await call(NEXT);
-        if (open) send({ type: 'gitThere', messages: messages.map(opened) });
+        if (!open) return;
+        const own = messages.filter(({ api }) => !api);
+        if (own.length) send({ type: 'gitThere', messages: own.map(opened) });
+        for (const { api } of messages) if (api) serve(api).catch(error => log(`[git] ${error?.message ?? error}`));
       }
     } catch (error) {
       leave(error?.message ?? String(error));
@@ -105,5 +142,17 @@ export function createGitThere({ wanted, source, call, send, log }) {
       call(SEND, messages).catch(error => leave(error?.message ?? String(error)));
     },
     left() { leave('The connection ended.'); },
+    // The same as the extension with the API on this computer.
+    updated: event => tell({ kind: 'updated', ...event, root: place(event.root) }),
+    follow: () => tell({ kind: 'updated' }),
+    output: event => tell({ kind: 'output', ...event }),
+    message: event => tell({ kind: 'message', ...event, root: place(event.root) }),
+    async ask({ id, ...question }) {
+      const value = await respond(question, () => open && awake ? new Promise(resolve => {
+        asks.set(id, resolve);
+        tell({ kind: 'ask', id, ...question, root: place(question.root) });
+      }) : undefined);
+      send({ type: 'git', call: { op: 'answer', id, value: value ?? null } });
+    },
   };
 }

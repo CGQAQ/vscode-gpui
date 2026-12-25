@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.721.0
+
+**Extensions on another computer can use Git there.** They get the API of VS Code's Git extension (`vscode.git`) and `vscode.git-base`. What only reads runs directly beside the folder. Commits, pushes and everything else that changes something goes through Source Control, so its questions, passwords and hooks work as usual.
+
+Without trust in the folder, no extension gets this. Extensions that run on your own computer don't get the API for a folder over there.
+
 ## 0.720.0
 
 **Source Control works in a folder on another computer.** Git runs there, next to the folder: changes, staging, commits, branches, the graph, stashes, worktrees, blame, the Timeline, changed lines beside the text, comparisons, conflicts, and Clone and Init. If Git needs a name, a password or a message over there, this window asks.

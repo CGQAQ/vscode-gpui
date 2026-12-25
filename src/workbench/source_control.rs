@@ -139,8 +139,10 @@ impl Workbench {
                 } else {
                     Value::Null
                 };
-                let _ = sender
-                    .send(json!({"type":"result","requestId":request_id,"ok":ok,"value":value}));
+                let mut reply =
+                    json!({"type":"result","requestId":request_id,"ok":ok,"value":value});
+                crate::remote::to_host(&mut reply);
+                let _ = sender.send(reply);
             });
         })
         .detach();

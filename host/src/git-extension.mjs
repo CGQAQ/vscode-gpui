@@ -4,11 +4,20 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { picture } from './pictures.mjs';
 import { statusLabel } from './item-icons.mjs';
+import { answer, createOffers, tell } from './git/asked.mjs';
 
 const holds = (folder, path) => {
   const part = relative(folder, path);
   return part !== '..' && !part.startsWith('..' + sep) && !isAbsolute(part);
 };
+
+/** Answers a question of the window. `ask` brings it to the extension with the API. Some things only this side has. */
+export async function respond({ what, address }, ask) {
+  if (what === 'picture') return picture(address);
+  const value = await ask();
+  if (what !== 'commitDetails' || !value) return value;
+  return { ...value, commands: value.commands.map(({ title, ...command }) => ({ ...command, ...statusLabel(title, title) })) };
+}
 
 // The pinned ExtHostGitExtension owns its repository handles and listeners.
 // Never trust the URI of an installed provider as a workbench path or follow
@@ -21,7 +30,7 @@ export function createGitExtension({ workspace, extensions, ext, trust, request,
   const bridge = provider?.isBuiltin
     ? createRequire(join(provider.extensionLocation.fsPath, 'extension.cjs'))('./bridge.cjs') : undefined;
   const handles = new Map(), runs = new Map();
-  let generation = 0, pending, again, timer, closed = false, awake = false, offered, count = 0;
+  let generation = 0, pending, again, timer, closed = false, awake = false, count = 0;
   const allowed = () => trust.current();
   const live = version => !closed && version === generation;
   const ask = call => request({ type: 'git', call });
@@ -120,32 +129,9 @@ export function createGitExtension({ workspace, extensions, ext, trust, request,
       async branchName(root) { return (await ask({ op: 'branchName', root })).value ?? undefined; },
       async trash(root, paths) { return (await ask({ op: 'trash', root, paths })).ok; },
       setMessage(root, text) { send({ type: 'git', call: { op: 'message', root, text } }); },
-      offer(offer) {
-        const text = JSON.stringify(offer);
-        // Most windows have no extension with something to add.
-        const nothing = !offer.sources && !offer.credentials && !offer.pushErrors && !offer.details
-          && !offer.publishers.length && offer.repositories.every(({ protection, after }) => !protection.length && !after.length);
-        if (text === offered || nothing && !offered) return;
-        offered = nothing ? undefined : text;
-        send({ type: 'git', call: { op: 'offer', ...offer } });
-      },
+      offer: createOffers(offer => send({ type: 'git', call: { op: 'offer', ...offer } })),
     };
   }
-
-  // Questions of the window for what other extensions have registered.
-  const answers = {
-    credentials: ({ providers }, { address }) => providers.credentials(address),
-    pickSource: ({ providers }) => providers.pickSource(),
-    publish: ({ providers }, { publisher }, repository) => providers.publish(repository, publisher),
-    afterCommit: ({ providers }, { command }, repository) => providers.runAfterCommit(repository, command),
-    pushFailed: ({ providers }, error, repository) => providers.pushFailed(repository, error),
-    avatars: ({ providers }, question, repository) => providers.avatars(repository, question),
-    async commitDetails({ providers }, question, repository) {
-      const { commands, ...rest } = await providers.commitDetails(repository, question);
-      return { ...rest, commands: commands.map(({ title, ...command }) => ({ ...command, ...statusLabel(title, title) })) };
-    },
-    picture: (_, { address }) => picture(address),
-  };
 
   return {
     async start() {
@@ -155,26 +141,16 @@ export function createGitExtension({ workspace, extensions, ext, trust, request,
       if (extensions.some(e => !e.isBuiltin)) wake();
     },
     /** Something has changed in the window. `did` says what somebody did there. */
-    async updated({ root, did, published } = {}) {
+    async updated(event = {}) {
       await refresh();
-      const model = bridge?.extension, repository = model?.get(root);
-      if (!repository) return;
-      if (did) repository.did(did);
-      if (published) model.providers.published(repository, published);
+      tell(bridge?.extension, event);
     },
     /** After a command, so that an extension sees what it has changed. */
     async follow() { if (bridge && awake) await refresh(); },
     output({ id, text }) { runs.get(id)?.(text); },
     message({ root, text }) { bridge?.extension?.message(root, text); },
-    async ask({ id, what, root, ...rest }) {
-      const model = bridge?.extension;
-      let value;
-      try {
-        const repository = model?.get(root);
-        if (model && (root === undefined || repository)) value = await answers[what](model, rest, repository);
-      } catch (error) {
-        log(`[git] ${what}: ${error?.message ?? error}`);
-      }
+    async ask({ id, ...question }) {
+      const value = await respond(question, () => answer(bridge?.extension, question, log));
       send({ type: 'git', call: { op: 'answer', id, value: value ?? null } });
     },
     rebind() {

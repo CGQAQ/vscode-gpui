@@ -5,75 +5,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createNames } from '../src/git/there/names.mjs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
-import { pathToFileURL } from 'node:url';
-import { buildServer } from '../build-server.mjs';
-import { launch, project } from './helpers.mjs';
-
-const server = await buildServer();
-const { commit, version } = JSON.parse(readFileSync(join(server, 'product.json')));
-const remote = resolve(import.meta.dirname, 'remote-fixture');
-/** A path as the window names it. */
-const named = path => pathToFileURL(path).pathname.split('/').map(decodeURIComponent).join('/');
-const env = { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', LC_ALL: 'C', GIT_AUTHOR_NAME: 'A', GIT_AUTHOR_EMAIL: 'a@example.invalid',
-  GIT_COMMITTER_NAME: 'A', GIT_COMMITTER_EMAIL: 'a@example.invalid' };
-
-async function start(t, { authority = 'test+box', granted = true, own = {}, settings } = {}) {
-  const p = project(t);
-  const there = realpathSync.native(mkdtempSync(join(tmpdir(), 'code-gpui-test-')));
-  const files = join(there, 'files');
-  if (settings) {
-    mkdirSync(join(there, 'server/data/Machine'), { recursive: true });
-    writeFileSync(join(there, 'server/data/Machine/settings.json'), JSON.stringify(settings));
-  }
-  const mode = { support: {}, inside: [], remote: authority, granted, far: { first: 1, extensions: [] },
-    folder: { uri: `vscode-remote://${encodeURIComponent(authority)}` + pathToFileURL(files).pathname, name: 'files' } };
-  p.env = { CODE_GPUI_RESTRICTED: JSON.stringify(mode), CODE_GPUI_WORKSPACE_FOLDERS: '[]', CODE_GPUI_TEST_SERVER: server, CODE_GPUI_TEST_THERE: there, ...own };
-  const hosts = p.hosts = [];
-  t.after(async () => {
-    for (const stop of hosts) await stop();
-    rmSync(there, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-  });
-  const h = await launch(t, p, remote);
-  h.send({ type: 'resolveAuthority', authority, attempt: 1 });
-  await h.next('authority');
-  h.send({ type: 'there', version, commit });
-  const said = [];
-  let count = 0;
-  /** The next message that fits. */
-  async function hear(fits) {
-    for (;;) {
-      const at = said.findIndex(fits);
-      if (at >= 0) return said.splice(at, 1)[0];
-      const { messages, gone } = await h.next('gitThere');
-      assert.equal(gone, undefined);
-      said.push(...messages);
-    }
-  }
-  const post = (...messages) => h.send({ type: 'gitThere', messages });
-  const folder = named(files);
-  /** Everything that a run says, up to its end. */
-  async function end(id) {
-    const all = { out: '', err: '', parts: 0 };
-    for (;;) {
-      const { out = '', err = '', ...rest } = await hear(message => message.id === id);
-      all.out += Buffer.from(out, 'base64'), all.err += Buffer.from(err, 'base64'), all.parts++;
-      if (rest.end || rest.failed || rest.skipped) return { ...all, ...rest };
-    }
-  }
-  const run = (args, more) => {
-    const id = ++count;
-    post({ op: 'run', id, cwd: folder, args, env, ...more });
-    return end(id);
-  };
-  const ask = async (...files) => {
-    const id = ++count;
-    post({ op: 'files', id, files });
-    return (await hear(message => message.id === id)).files;
-  };
-  return { h, there, files, folder, hear, post, run, end, ask, next: () => ++count };
-}
+import { env, named, start } from './git-there.mjs';
 
 test('Git runs next to the folder and says all it has to say', async t => {
   const { h, there, files, folder, hear, post, run, end, next } = await start(t);
@@ -246,7 +180,7 @@ test('passwords and messages come from the window', async t => {
 });
 
 test('the settings over there choose Git, and only there', async t => {
-  const { h, hear, run } = await start(t, { settings: { 'git.path': [join(tmpdir(), 'no-such-git'), process.execPath] } });
+  const { h, hear, run } = await start(t, { files: { 'server/data/Machine/settings.json': JSON.stringify({ 'git.path': [join(tmpdir(), 'no-such-git'), process.execPath] }) } });
   // Node is no Git, so the usual one runs.
   const { ready } = await hear(message => message.ready);
   assert.notEqual(ready.git.path, process.execPath);

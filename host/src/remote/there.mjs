@@ -19,8 +19,8 @@ const hash = value => createHash('sha256').update(value).digest('hex').slice(0, 
 const added = new Set(['identifier', 'extensionLocation', 'isBuiltin', 'isUserBuiltin', 'isUnderDevelopment', 'uuid', 'targetPlatform', 'preRelease']);
 // Their themes list hundreds of pictures and fonts.
 const left = ['iconThemes', 'productIconThemes'];
-// The window has no repositories over there yet, so their commands would do nothing.
-const later = new Set(['vscode.git', 'vscode.git-base', 'vscode.github', 'vscode.github-authentication']);
+// One of ours takes the place of the first, see `git.mjs`. The others come later.
+const later = new Set(['vscode.git', 'vscode.github', 'vscode.github-authentication']);
 const names = new Set(['path', 'url', 'configuration', 'icon', 'light', 'dark', 'fontPath', 'image', 'markdown', 'svg', 'hc', 'hcLight']);
 
 /** A path inside of the extension, or nothing for whatever else a field can hold. */

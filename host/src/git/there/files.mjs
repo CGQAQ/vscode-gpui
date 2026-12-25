@@ -8,7 +8,7 @@ const isWindows = process.platform === 'win32';
 
 /** A path of the window always has slashes, and one before the letter of a drive. */
 export const pathHere = path => isWindows ? path.replace(/^\/(?=[a-z]:)/i, '').replace(/^([a-z]:)$/i, '$1/').replaceAll('/', '\\') : path;
-const pathThere = path => isWindows ? '/' + path.replace(/^\\\\\?\\/, '').replaceAll('\\', '/') : path;
+export const pathThere = path => isWindows ? '/' + path.replace(/^\\\\\?\\/, '').replaceAll('\\', '/') : path;
 
 const kind = entry => entry.isFile() ? 'file' : entry.isDirectory() ? 'folder' : entry.isSymbolicLink() ? 'link' : 'other';
 const facts = info => ({ kind: kind(info), size: info.size, time: info.mtime.getTime(), mode: info.mode, links: info.nlink,

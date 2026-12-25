@@ -51,6 +51,7 @@ pub(crate) enum Call {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Run {
     id: u64,
+    #[serde(with = "crate::remote::written")]
     cwd: PathBuf,
     args: Vec<String>,
     #[serde(default)]

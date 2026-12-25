@@ -1,12 +1,12 @@
 {
-  "name": "git-there",
-  "publisher": "code-gpui",
+  "name": "git",
+  "publisher": "vscode",
   "version": "1.0.0",
   "displayName": "Code GPUI Git",
-  "description": "Runs Git where the folder of a window is.",
+  "description": "Runs Git where the folder of a window is, and has the API of the Git extension of VS Code.",
   "author": "Code GPUI",
   "engines": { "vscode": "^1.100.0" },
   "capabilities": { "untrustedWorkspaces": { "supported": false } },
-  "activationEvents": ["*"],
+  "activationEvents": ["*", "onFileSystem:git"],
   "main": "./extension.cjs"
 }

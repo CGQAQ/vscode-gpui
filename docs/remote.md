@@ -130,7 +130,7 @@ The lists follow changes that other programs make. Each command waits for the co
 
 There is no Trash over there. A new file that you discard is deleted for good, and the question says so.
 
-Extensions can't use Git of the other computer yet.
+Extensions that run on the other computer can use Git there through the API of VS Code's Git extension. Those that run on your own computer can't. Extensions that come with VS Code's server for GitHub aren't used yet.
 
 ## A lost connection
 

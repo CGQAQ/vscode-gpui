@@ -29,6 +29,7 @@ import { welcomeContents } from './views-welcome.mjs';
 import { walkthroughs } from './walkthroughs.mjs';
 import { hasWorkspace, workspaceLayout } from './workspace.mjs';
 import { choose } from './remote/choice.mjs';
+import { GIT, runsGit } from './remote/git.mjs';
 import { restrict } from './restricted.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
@@ -300,7 +301,7 @@ export async function setup(workspace, roots, report, mode) {
       report(error);
     }
   }
-  const chosen = mode.remote === undefined ? undefined : choose([...candidates, ...both], { ...mode, authority: mode.remote, trusted: mode.granted });
+  const chosen = mode.remote === undefined ? undefined : choose([...candidates, ...both], { ...mode, authority: mode.remote, trusted: mode.granted, added: runsGit(mode) ? [GIT] : [] });
   if (chosen) {
     candidates.splice(0, candidates.length, ...[...chosen.values()].map(({ item }) => item).sort((a, b) => a.rootIndex - b.rootIndex));
     for (const item of candidates) activationEvents[item.info.id.toLowerCase()] = item.events;

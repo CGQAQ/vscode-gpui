@@ -35,8 +35,9 @@ function reaches({ activationEvents }, authority) {
  * item for each ID, and why it is off: `remote` if it is missing over there,
  * `local` if it is missing here, `trust`, or `dependency`. Without `off`, it
  * runs on the side of its item. `text` says what the user should know.
+ * `added` are IDs of our own extensions that run over there.
  */
-export function choose(items, { authority, support = {}, kinds = {}, trusted = false }) {
+export function choose(items, { authority, support = {}, kinds = {}, trusted = false, added = [] }) {
   const sides = new Map();
   for (const item of items) {
     const id = item.info.id.toLowerCase(), both = sides.get(id) ?? sides.set(id, {}).get(id);
@@ -66,7 +67,8 @@ export function choose(items, { authority, support = {}, kinds = {}, trusted = f
   for (let changed = true; changed;) {
     changed = false;
     for (const [id, one] of found) {
-      const by = !one.off && !first.has(id) && runs(one.item.description) ? needs(one.item).find(other => !found.has(other) || found.get(other).off) : undefined;
+      const by = !one.off && !first.has(id) && runs(one.item.description) ? needs(one.item).find(other =>
+        !(one.item.far && added.includes(other)) && (!found.has(other) || found.get(other).off)) : undefined;
       if (!by) continue;
       found.set(id, { item: one.item, off: 'dependency', by });
       changed = true;

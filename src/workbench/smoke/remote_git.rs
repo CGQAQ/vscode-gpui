@@ -73,7 +73,13 @@ pub(super) fn launch(cx: &mut App) -> Launch {
     fs::write(there.join("new.txt"), "new\n").unwrap();
     hook(&there, "pre-commit", WHERE);
     hook(&there, "pre-push", ASK);
-    let finder = Path::new(env!("CARGO_MANIFEST_DIR")).join("host/test/remote-fixture");
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("host/test");
+    let own = there.with_file_name("server/extensions/fixture.git-api-1.0.0");
+    fs::create_dir_all(&own).unwrap();
+    for name in ["package.json", "extension.cjs"] {
+        fs::copy(tests.join("git-api-fixture").join(name), own.join(name)).unwrap();
+    }
+    let finder = tests.join("remote-fixture");
     Launch {
         project: workspace::Project::single(folder),
         files: vec![],
@@ -362,9 +368,52 @@ pub(super) async fn exercise(
     });
     draw(cx, "remote-git-files");
 
+    // An extension over there uses the API, and the window follows.
+    let mut count = 0;
+    macro_rules! js {
+        ($source:expr) => {{
+            count += 1;
+            let file = there.with_file_name(format!("answer-{count}.json"));
+            let args = json!([$source, null, file]);
+            view.read_with(cx, |app, _| {
+                app.send(json!({"type": "command", "id": "fixture.git.run", "args": args}));
+            });
+            for _ in 0..400 {
+                draw(cx, "");
+                if file.is_file() {
+                    break;
+                }
+                let pause = cx.background_executor().timer(Duration::from_millis(40));
+                pause.await;
+            }
+            let said = || view.read_with(cx, |app, _| format!("{:?}", app.output));
+            let answer = fs::read(&file).unwrap_or_else(|_| panic!("{} {}", $source, said()));
+            serde_json::from_slice::<Value>(&answer).unwrap()
+        }};
+    }
+    let state = js!("async ({ api, kept, vscode }) => {
+            const [{ uri }] = vscode.workspace.workspaceFolders;
+            const { state } = kept.repository = await api.openRepository(uri);
+            api.registerPushErrorHandler({ handlePushError: async () => false });
+            const names = state.indexChanges.map(({ uri }) => uri.path.split('/').pop());
+            return [process.env.CODE_GPUI_SIDE, api.repositories.length, state.HEAD.name, names];
+        }");
+    assert_eq!(state, json!(["there", 1, "main", ["other.txt"]]));
+    wait_for!(|app: &Workbench, _: &App| app.git_api.offer.push_errors);
+    assert_eq!(
+        js!("({ kept }) => kept.repository.commit('By an extension')"),
+        Value::Null
+    );
+    wait_for!(|app: &Workbench, _: &App| listed(app).is_empty());
+    assert_eq!(
+        git(&["log", "-1", "--format=%s %an"]),
+        "By an extension Far"
+    );
+    assert_eq!(side(), "there\nthere\nthere\n");
+
     trust(cx, false);
     wait_for!(|app: &Workbench, _: &App| !app.git_may_run() && app.git.branch.is_empty());
     println!(
-        "Verified Git on another computer: changes, blame and history of files, staging, commits with a message from an editor, a password, a conflict, a lost connection, and nothing without trust."
+        "Verified Git on another computer: changes, blame and history of files, staging, commits with a message from an editor, a password, a conflict, a lost connection, an extension with the API of Git, and nothing without trust."
     );
 }

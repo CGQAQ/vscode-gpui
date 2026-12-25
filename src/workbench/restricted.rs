@@ -62,7 +62,11 @@ impl Workbench {
             return false;
         };
         // Git can run on another computer that has the folder.
-        if matches!(event, Event::GitOriginal { .. }) && self.git_may_run() {
+        let is_git = matches!(
+            event,
+            Event::Git { .. } | Event::GitOriginal { .. } | Event::GitRepositories { .. }
+        );
+        if is_git && self.git_may_run() {
             return false;
         }
         if let Some(id) = request {
