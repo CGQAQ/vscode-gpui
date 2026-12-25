@@ -59,6 +59,12 @@ impl Link {
         }
         let url = url::Url::parse(text).ok()?;
         let Some(host) = url.host_str() else {
+            if url.path() == "workspace" {
+                return Some(Self::Path {
+                    text: file_in(url.query()?)?,
+                    new: false,
+                });
+            }
             // `code-gpui:extension/publisher.name`
             let (publisher, name) = registry::split(url.path().strip_prefix("extension/")?)?;
             return Some(Self::Page(format!("{publisher}.{name}")));
@@ -87,6 +93,24 @@ impl Link {
             new: names.any(|(name, value)| name == "windowId" && value == "_blank"),
         })
     }
+}
+
+/// The file that `env.asExternalUri` has made a link for.
+fn file_in(address: &str) -> Option<String> {
+    // It is escaped a second time unless somebody made it easier to read.
+    let whole = percent_encoding::percent_decode_str(address);
+    let whole = match address.starts_with("file:") {
+        true => address.into(),
+        false => whole.decode_utf8().ok()?,
+    };
+    let url = url::Url::parse(&whole).ok()?;
+    let path = percent_encoding::percent_decode_str(url.path());
+    let path = path.decode_utf8().ok()?;
+    let path = match url.host_str() {
+        Some(host) => format!("//{host}{path}"),
+        None => path.into_owned(),
+    };
+    (url.scheme() == "file").then(|| native(&path)).flatten()
 }
 
 /// The path of an address as this system writes it.
@@ -453,7 +477,22 @@ mod tests {
             path("code-gpui://file//server/share/a.txt"),
             Some((r"\\server\share\a.txt".into(), false))
         );
+        // This is what extensions get for a file.
+        let own = url.replacen("code-gpui://file", "code-gpui:workspace?file://", 1);
+        assert_eq!(path(&own), Some((text.into(), false)));
+        let own = own
+            .replace('%', "%25")
+            .replacen("file://", "file%3A%2F%2F", 1);
+        assert_eq!(path(&own), Some((text.into(), false)));
+        #[cfg(windows)]
+        assert_eq!(
+            path("code-gpui:workspace?file://server/share/a.txt"),
+            Some((r"\\server\share\a.txt".into(), false))
+        );
         for wrong in [
+            "code-gpui:workspace",
+            "code-gpui:workspace?shelf:/a.txt",
+            "code-gpui:workspace?C:/a.txt",
             "code-gpui://file",
             "code-gpui://file/a%00b",
             "code-gpui://file/a%0Ab",

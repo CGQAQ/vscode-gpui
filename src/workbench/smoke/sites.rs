@@ -1,6 +1,7 @@
 //! Links to websites: the question, the list of trusted sites and its file,
 //! links of a trusted folder, another browser, and an address to type. Also what
-//! else `env` tells an extension: links of other programs and the usual shell.
+//! else `env` does for an extension: links of other programs, which ask first,
+//! and the usual shell.
 use super::{terminals::profiles, *};
 use gpui::{AnyWindowHandle, AsyncApp};
 
@@ -117,9 +118,14 @@ pub(super) async fn exercise(
     assert_eq!(told(cx).as_deref(), Some(opened));
     assert!(!rules.exists());
 
-    // A link of another program is no page, so nothing asks.
-    execute(cx, "links.join");
-    wait_for!(|app: &Workbench, _: &App| says(app, "joined true"));
+    // A link of another program is no page. The question names what it is for.
+    let question =
+        "An extension wants to open a “meeting-app” link in another program. Do you allow this?";
+    for (button, result) in [("Cancel", "joined false"), ("Open", "joined true")] {
+        cx.update(|cx| answers::expect(cx, question, button));
+        execute(cx, "links.join");
+        wait_for!(|app: &Workbench, _: &App| says(app, result));
+    }
     let joined = "Open link: meeting-app://join/room?id=1&name=a%20b";
     assert_eq!(told(cx).as_deref(), Some(joined));
 

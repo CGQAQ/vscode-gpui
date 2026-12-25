@@ -65,6 +65,7 @@ test('a link to a file goes to the window, and own links name it', async t => {
     v.window.showInformationMessage(own.toString(true));
     v.window.showInformationMessage('opened ' + await v.env.openExternal(v.Uri.parse('code-gpui://file/c:/a%20b.txt:3')));
     for (const link of ['code-gpui://settings/editor.fontSize', 'code-gpui:extension/some.one']) await v.env.openExternal(v.Uri.parse(link));
+    await v.env.openExternal(await v.env.asExternalUri(v.Uri.file('/a b#.txt')));
   });
   p.env = { CODE_GPUI_WINDOW: '4711' };
   const h = await launch(t, p, owner);
@@ -73,6 +74,7 @@ test('a link to a file goes to the window, and own links name it', async t => {
   assert.equal(await say(h), 'opened true');
   assert.equal((await h.next('appLink')).url, 'code-gpui://settings/editor.fontSize');
   assert.equal((await h.next('appLink')).url, 'code-gpui:extension/some.one');
+  assert.equal((await h.next('appLink')).url, 'code-gpui:workspace?file%3A%2F%2F%2Fa%2520b%2523.txt');
   await h.stop();
 });
 

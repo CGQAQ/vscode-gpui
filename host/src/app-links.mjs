@@ -11,7 +11,7 @@ export function createAppLinks({ ext, request, send, activate, extensions }) {
     async open(resource) {
       const uri = URI.revive(resource);
       const id = (uri.authority ?? '').toLowerCase();
-      if (id === 'file' || id === 'settings' || !id && uri.path.startsWith('extension/')) {
+      if (id === 'file' || id === 'settings' || !id && (uri.path === 'workspace' || uri.path.startsWith('extension/'))) {
         // The window asks before it opens a path. The others only show something.
         send({ type: 'appLink', url: uri.toString() });
         return true;

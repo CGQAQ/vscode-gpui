@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.674.0
+
+Extensions can open links of other programs. `env.openExternal` takes every scheme that the system knows, such as `slack:`. Code GPUI first asks, with the name of the program on Windows and with the scheme on macOS and Linux. Mail addresses open at once, as before.
+
+An address that an extension gets from `env.asExternalUri` for a file opens this file, also in a window that is open already.
+
 ## 0.673.0
 
 A screen reader hears what changes away from the keyboard: the number of matches while you search, how a search in all files ended, the line, symbol or problem you go to, new cursors, the parameter that comes next in a call, and that there are no suggestions.

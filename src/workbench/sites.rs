@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use url::Url;
 
 mod list;
+mod programs;
 mod rules;
 
 pub(super) const MANAGE: &str = "workbench.action.manageTrustedDomain";
@@ -29,7 +30,8 @@ pub(crate) enum From {
     /// trusts its links.
     Workspace,
     Elsewhere,
-    /// An extension opens it on its own. The link can be for any program.
+    /// An extension opens it on its own. The link can be for any program, and a
+    /// question names that one.
     Extension,
     /// Typed by the user, who knows where it goes.
     User,
@@ -97,12 +99,14 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         let Some(url) = rules::page(link) else {
-            let other = Url::parse(link).ok();
-            let other = other.filter(|url| from == From::Extension || url.scheme() == "mailto");
-            if let Some(url) = &other {
-                self.leave_for(url, cx);
-            }
-            return Task::ready(other.is_some());
+            return match Url::parse(link) {
+                Ok(url) if url.scheme() == "mailto" => {
+                    self.leave_for(&url, cx);
+                    Task::ready(true)
+                }
+                Ok(url) if from == From::Extension => self.start_for(url, w, cx),
+                _ => Task::ready(false),
+            };
         };
         // Another site can hide behind a name in front of an `@`.
         let plain = url.username().is_empty() && url.password().is_none();
@@ -128,6 +132,21 @@ impl Workbench {
                 _ => return false,
             }
             app.update(cx, |app, cx| app.leave_for(&url, cx)).is_ok()
+        })
+    }
+
+    /// Lets the user decide about an address that is for another program.
+    fn start_for(&mut self, url: Url, w: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
+        let [question, detail] = programs::question(&url);
+        let level = PromptLevel::Warning;
+        let answer = w.ask(level, &question, Some(&detail), &programs::ANSWERS, cx);
+        cx.spawn(async move |app, cx| match answer.await {
+            Ok(0) => app.update(cx, |app, cx| app.leave_for(&url, cx)).is_ok(),
+            Ok(1) => {
+                let _ = app.update(cx, |app, cx| app.copy_text(url.into(), cx));
+                false
+            }
+            _ => false,
         })
     }
 

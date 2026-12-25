@@ -21,6 +21,12 @@ These links open without a question:
 
 An address with a name or password in front of the site, such as `https://me@example.com`, always asks unless you trust all domains. Extensions can't open such an address at all.
 
+## Links that start other programs
+
+An extension can open more than websites, for example a meeting in its app, or a file. Such an address never opens without a question. The question names the program, or the kind of address if the system doesn't tell the program. It shows the whole address, and for a file its path. Trusted domains don't change this, not even the rule for all of them.
+
+An address for a mail opens your mail program at once, because nothing is sent from there without you.
+
 ## Trust a site
 
 Choose **Configure Trusted Domains** in the question, and then what to trust: this site, its domain with everything below it, or all domains. The page opens afterwards.
@@ -36,7 +42,7 @@ Choose **Configure Trusted Domains** in the question, and then what to trust: th
 | `example.com` | This site with `http` or `https` |
 | `*.example.com` | `example.com` and all names below it |
 | `http://192.168.0.*` | All addresses that start like this |
-| `*` | Everything. There are no questions any more. |
+| `*` | All websites. There are no questions about them any more. |
 
 If the file has a mistake, no rule counts until you correct it.
 

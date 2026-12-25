@@ -345,6 +345,8 @@ An extension gets its own links with `env.asExternalUri`. They carry the number 
 
 `code-gpui://file/C:/work/app.js:12:5` opens a file on a line, and `code-gpui://file/home/me/work` opens a folder. Percent signs stand for special characters, such as `%20` for a space. Add `?windowId=_blank` for a window of its own.
 
+Extensions make links to files with `env.asExternalUri`. These look like `code-gpui:workspace?file:///C:/work/app.js` and do the same.
+
 Any web page can have such a link, so Code GPUI shows the path and asks before it looks at the file. The link goes to the window that has the folder of the file, or to the one that you used last.
 
 `code-gpui://settings/editor.fontSize` shows a setting, and `code-gpui:extension/publisher.name` the page of an extension. They change nothing, so there is no question.
