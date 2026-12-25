@@ -2730,6 +2730,12 @@ const SETTINGS: &[Setting] = &[
         values: &["-1", "500", "5000", "20000"],
     },
     Setting {
+        key: "terminal.integrated.shellIntegration.history",
+        title: "Terminal · Shell Integration: History",
+        help: "How many commands, and how many folders, of earlier terminals to keep for the lists of recent ones, up to 10000. With 0 the lists have only those of the current terminal and the history of the shell itself.",
+        values: &["100", "0", "500", "2000"],
+    },
+    Setting {
         key: "terminal.integrated.shellIntegration.quickFixEnabled",
         title: "Terminal · Shell Integration: Quick Fix Enabled",
         help: "Show a light bulb after a command that failed or needs another one, for example a wrong name of a Git command.",

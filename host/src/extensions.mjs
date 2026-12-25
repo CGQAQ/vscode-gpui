@@ -705,6 +705,7 @@ export async function setup(workspace, roots, report, mode) {
     'terminal.integrated.enableBell': false, 'terminal.integrated.enableNotifications': true, 'terminal.integrated.showLinkHover': true,
     'terminal.integrated.inheritEnv': true,
     'terminal.integrated.shellIntegration.timeout': -1, 'terminal.integrated.shellIntegration.environmentReporting': false,
+    'terminal.integrated.shellIntegration.history': 100,
     'terminal.integrated.tabs.enableAnimation': true,
     'terminal.integrated.cwd': '', 'terminal.integrated.splitCwd': 'inherited', 'terminal.integrated.defaultLocation': 'view',
     'terminal.integrated.confirmOnKill': 'editor', 'terminal.integrated.confirmOnExit': 'never',

@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.680.0
+
+**Choose how many commands the terminal remembers** with `terminal.integrated.shellIntegration.history`. It counts for the folders of **Go to Recent Directory…** as well. The usual number is 100, and `0` keeps none.
+
 ## 0.679.0
 
 **The results of a Search Editor are a text**, in the same form as in VS Code: the number of results, each file with its path, and its lines with their numbers. You can put cursors into it, copy, search, fold and change it. A new search is one step for Undo.

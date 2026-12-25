@@ -18,7 +18,7 @@ test('terminal settings have the defaults of VS Code', async t => {
     macOptionClickForcesSelection: false, letterSpacing: 0, minimumContrastRatio: 4.5, cursorStyle: 'block',
     cursorStyleInactive: 'outline', cursorWidth: 1, cursorBlinking: false, scrollback: 1000, enableVisualBell: false,
     enableBell: false, enableNotifications: true, showLinkHover: true, inheritEnv: true,
-    'shellIntegration.timeout': -1, 'shellIntegration.environmentReporting': false, 'tabs.enableAnimation': true,
+    'shellIntegration.timeout': -1, 'shellIntegration.history': 100, 'shellIntegration.environmentReporting': false, 'tabs.enableAnimation': true,
     bellDuration: 1000, cwd: '', splitCwd: 'inherited', defaultLocation: 'view', confirmOnKill: 'editor',
     confirmOnExit: 'never', ignoreProcessNames: ['starship', 'oh-my-posh', 'bash', 'zsh'], showExitAlert: true,
     hideOnStartup: 'never', enablePersistentSessions: true, persistentSessionReviveProcess: 'onExit',

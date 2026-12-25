@@ -360,7 +360,7 @@ Links to files open in the window of the terminal, and the views in the main win
 
 **Copy Last Command**, **Copy Last Command Output** and **Copy Last Command and Output** put them on the clipboard. **Clear Previous Session History** forgets the commands and folders of earlier sessions. It leaves the history of the shell alone.
 
-Code GPUI keeps the last 100 commands and folders in your user data.
+Code GPUI keeps the last 100 commands and folders in your user data. `terminal.integrated.shellIntegration.history` sets another number, up to 10000. With `0` it keeps none.
 
 ### Shells that tell about their commands
 

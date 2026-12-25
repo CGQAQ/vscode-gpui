@@ -200,6 +200,7 @@ const ranges = new Map([
   ['terminal.integrated.persistentSessionScrollback', [0, 100000]],
   ['terminal.integrated.bellDuration', [0, 60000]], ['terminal.integrated.stickyScroll.maxLineCount', [1, 10]],
   ['terminal.integrated.tabStopWidth', [1, 1000]], ['terminal.integrated.shellIntegration.timeout', [-1, 60000]],
+  ['terminal.integrated.shellIntegration.history', [0, 10000]],
   ['debug.console.fontSize', [1, 100]], ['debug.console.lineHeight', [0, 100]], ['scm.inputFontSize', [6, 100]],
   ['scm.diffDecorationsGutterWidth', [1, 5]], ['scm.inputMinLineCount', [1, 50]], ['scm.inputMaxLineCount', [1, 50]],
   ['scm.repositories.visible', [0, 100]], ['scm.graph.pageSize', [1, 1000]],

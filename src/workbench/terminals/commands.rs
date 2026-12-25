@@ -824,9 +824,10 @@ impl Workbench {
             shell: shell.to_owned(),
         });
         let commands = commands.collect();
+        let most = history::limit(&self.settings);
         if let Ok(dir) = settings::profile() {
             cx.background_spawn(async move {
-                let _ = history::change(&dir, |state| state.add(commands, news.folders));
+                let _ = history::change(&dir, |state| state.add(commands, news.folders, most));
             })
             .detach();
         }
@@ -834,7 +835,9 @@ impl Workbench {
 
     fn earlier(&self) -> history::Stored {
         let stored = settings::profile().and_then(|dir| history::stored(&dir));
-        stored.unwrap_or_default()
+        let mut stored = stored.unwrap_or_default();
+        stored.keep(history::limit(&self.settings));
+        stored
     }
 
     fn pick_recent_command(&mut self, w: &mut Window, cx: &mut Context<Self>) {

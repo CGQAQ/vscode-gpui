@@ -9,12 +9,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::terminal::Shell;
+use crate::{terminal::Shell, workbench::settings::Settings};
 
 const FILE: &str = "terminal-history.json";
 const MAX_BYTES: u64 = 1024 * 1024;
 /// A history file of a shell can be larger. Its end has the newest commands.
-const MOST: usize = 100;
+const TAIL: usize = MAX_BYTES as usize;
+/// How much a history can hold, whatever the settings say.
+const FULL: usize = MAX_BYTES as usize / 2;
+const COUNT: &str = "terminal.integrated.shellIntegration.history";
+
+/// How many commands and how many folders stay.
+pub(super) fn limit(settings: &Settings) -> usize {
+    let count = settings.get(COUNT, "").as_f64();
+    count.map_or(100, |count| count.clamp(0., 10_000.) as usize)
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Entry {
@@ -32,7 +41,7 @@ pub(super) struct Stored {
 }
 
 impl Stored {
-    pub fn add(&mut self, commands: Vec<Entry>, folders: Vec<String>) {
+    pub fn add(&mut self, commands: Vec<Entry>, folders: Vec<String>, most: usize) {
         for entry in commands {
             self.commands.retain(|old| old.text != entry.text);
             self.commands.insert(0, entry);
@@ -41,8 +50,26 @@ impl Stored {
             self.folders.retain(|old| *old != folder);
             self.folders.insert(0, folder);
         }
-        self.commands.truncate(MOST);
-        self.folders.truncate(MOST);
+        self.keep(most);
+    }
+
+    /// Forget the oldest ones.
+    pub fn keep(&mut self, most: usize) {
+        let mut room = FULL;
+        let mut fits = |text: &str| {
+            // A line break takes two letters in the file.
+            let size = text.len() + text.matches(['\\', '"', '\n', '\r']).count() + 40;
+            let fits = size <= room;
+            room = if fits { room - size } else { 0 };
+            fits
+        };
+        self.folders.truncate(most);
+        self.commands.truncate(most);
+        let folders = self.folders.iter().take_while(|text| fits(text)).count();
+        let commands = (self.commands.iter()).take_while(|entry| fits(&entry.text));
+        let commands = commands.count();
+        self.folders.truncate(folders);
+        self.commands.truncate(commands);
     }
 }
 
@@ -110,7 +137,7 @@ pub(super) fn of_shell(shell: Shell) -> Option<(String, Vec<String>)> {
         _ => return None,
     };
     let bytes = fs::read(path).ok()?;
-    let tail = &bytes[bytes.len().saturating_sub(MAX_BYTES as usize)..];
+    let tail = &bytes[bytes.len().saturating_sub(TAIL)..];
     let mut commands = read(shell, &String::from_utf8_lossy(tail));
     if tail.len() < bytes.len() && !commands.is_empty() {
         // This one can be half a command.
@@ -224,6 +251,7 @@ fn stamped(line: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn entry(text: &str) -> Entry {
         Entry {
@@ -238,22 +266,56 @@ mod tests {
         assert_eq!(stored(dir.path())?, Stored::default());
         let folder = || vec!["/a".to_owned(), "/b".to_owned()];
         change(dir.path(), |s| {
-            s.add(vec![entry("ls"), entry("pwd")], folder())
+            s.add(vec![entry("ls"), entry("pwd")], folder(), 100)
         })?;
-        change(dir.path(), |s| s.add(vec![entry("ls")], vec!["/a".into()]))?;
+        change(dir.path(), |s| {
+            s.add(vec![entry("ls")], vec!["/a".into()], 100)
+        })?;
         let state = stored(dir.path())?;
         assert_eq!(state.commands, [entry("ls"), entry("pwd")]);
         assert_eq!(state.folders, ["/a", "/b"]);
         change(dir.path(), |s| {
-            s.add((0..200).map(|n| entry(&n.to_string())).collect(), vec![])
+            let many = (0..200).map(|n| entry(&n.to_string()));
+            s.add(many.collect(), vec![], 100)
         })?;
         let state = stored(dir.path())?;
-        assert_eq!(state.commands.len(), MOST);
+        assert_eq!(state.commands.len(), 100);
         assert_eq!(state.commands[0].text, "199");
         fs::write(dir.path().join(FILE), "{")?;
         assert!(stored(dir.path()).is_err());
-        change(dir.path(), |s| s.add(vec![entry("ok")], vec![]))?;
+        change(dir.path(), |s| s.add(vec![entry("ok")], vec![], 100))?;
         assert_eq!(stored(dir.path())?.commands, [entry("ok")]);
+        Ok(())
+    }
+
+    #[test]
+    fn the_setting_decides_how_many_stay() -> Result<()> {
+        let count = |value| {
+            limit(&Settings {
+                user: json!({ COUNT: value }),
+                ..Default::default()
+            })
+        };
+        assert_eq!(count(json!(3)), 3);
+        assert_eq!(count(json!(0)), 0);
+        assert_eq!(count(json!(-1)), 0);
+        assert_eq!(count(json!("many")), 100);
+        let mut state = Stored::default();
+        let folders = || ["/a", "/b"].map(str::to_owned).to_vec();
+        state.add(vec![entry("ls"), entry("pwd"), entry("make")], folders(), 1);
+        assert_eq!(state.commands, [entry("make")]);
+        assert_eq!(state.folders, ["/b"]);
+        state.add(vec![entry("ls")], folders(), 0);
+        assert_eq!(state, Stored::default());
+        // Without this the next window could not read the file at all.
+        let dir = tempfile::tempdir()?;
+        let long = "\"\n".repeat(1_000);
+        let many = (0..1_000).map(|n| entry(&format!("{n}{long}")));
+        change(dir.path(), |s| s.add(many.collect(), folders(), 5_000))?;
+        let state = stored(dir.path())?;
+        assert_eq!(state.folders.len(), 2);
+        assert!((50..1_000).contains(&state.commands.len()));
+        assert!(state.commands[0].text.starts_with("999"));
         Ok(())
     }
 
