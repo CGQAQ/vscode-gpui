@@ -210,7 +210,7 @@ impl Workbench {
                         if let Some(plan) = plan.filter(Plan::is_current) {
                             app.gallery.auto.ready = Some(plan);
                             app.gallery.auto.closed = false;
-                            let seen = w.is_window_active() || app.detached.active();
+                            let seen = app.is_in_use(w);
                             app.restart_unseen(seen, w, cx);
                         }
                     }
@@ -256,7 +256,7 @@ impl Workbench {
             app.gallery.auto.unseen = Some(cx.spawn_in(w, async move |this, cx| {
                 cx.background_executor().timer(UNSEEN).await;
                 let _ = this.update_here(cx, |app, w, cx| {
-                    let seen = w.is_window_active() || app.detached.active();
+                    let seen = app.is_in_use(w);
                     app.restart_unseen(seen, w, cx);
                 });
             }));

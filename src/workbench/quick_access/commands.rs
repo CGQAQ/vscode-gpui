@@ -227,7 +227,7 @@ impl Workbench {
             || (editor_types::handles(id)
                 && !self.editor_type_available()
                 && !(id == editor_types::TOGGLE && self.toggles_cells()))
-            || matches!(id, detached::COMPACT_ON | detached::COMPACT_OFF)
+            || matches!(id, auxiliary::COMPACT_ON | auxiliary::COMPACT_OFF)
             || frame::on_top::hidden(id)
             || self.hides_bar_command(id)
             || tree_find::handles(id)

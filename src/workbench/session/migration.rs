@@ -22,11 +22,8 @@ impl SessionMove {
         }
         let (next, previous) = Store::open(dir)?;
         ensure!(
-            previous.as_ref().is_none_or(|s| s
-                .panes
-                .iter()
-                .flatten()
-                .all(|entry| entry.draft.is_none()))
+            (previous.as_ref())
+                .is_none_or(|session| session.entries().all(|entry| entry.draft.is_none()))
                 && next.custom_drafts()?.is_empty()
                 && !next.has_notebooks(),
             "This workspace has unsaved changes. Open it separately to recover them before changing folders."

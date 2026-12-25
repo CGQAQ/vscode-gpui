@@ -827,7 +827,7 @@ impl Workbench {
             return None;
         }
         let path = diff.modified_path()?;
-        let is_text = |ix: usize| matches!(self.tabs[ix], Tab::Doc(_)) && !self.detached_tab(ix);
+        let is_text = |ix: usize| matches!(self.tabs[ix], Tab::Doc(_));
         self.index(&path).is_none_or(is_text).then_some(path)
     }
 

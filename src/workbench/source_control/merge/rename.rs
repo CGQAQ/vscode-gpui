@@ -24,7 +24,7 @@ impl Workbench {
         let clean = review.group.paths().all(|path| {
             self.notebook_index(path).is_none()
                 && self.search_file_index(path).is_none()
-                && self.tabs.iter().enumerate().all(|(ix, t)| {
+                && self.tabs.iter().all(|t| {
                     if let Some(m) = t.doc().and_then(|d| self.merge_for(d))
                         && m.review.path() == path
                     {
@@ -33,10 +33,8 @@ impl Workbench {
                     if t.path() != Some(path) {
                         return true;
                     }
-                    // Choosing one destination can remove the other. A
-                    // detached editor may still have an uncommitted edit.
-                    !self.detaching_tab(ix)
-                        && matches!(t, Tab::Doc(_) | Tab::Linked(_))
+                    // Choosing one destination can remove the other.
+                    matches!(t, Tab::Doc(_) | Tab::Linked(_))
                         && !t.dirty()
                         && t.editor().is_some_and(|e| {
                             let editor = e.read(cx);
@@ -63,7 +61,7 @@ impl Workbench {
             || self.git_update.as_deref() != Some(review.group.primary())
         {
             self.git_update = None;
-            self.message("warn", "Select the trusted repository, return any detached files and save or close affected editors before resolving this rename.", cx);
+            self.message("warn", "Select the trusted repository and save or close affected editors before resolving this rename.", cx);
             return false;
         }
         true

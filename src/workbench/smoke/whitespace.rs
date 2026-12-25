@@ -322,9 +322,9 @@ pub(super) async fn exercise(
         .is_some_and(|path| path.ends_with("main.rs")));
     let target = active(cx);
     place(cx, &target, "    a;|\nb");
-    run(cx, detached::MOVE);
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
+    run(cx, auxiliary::MOVE);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     input.update(cx, |state, cx| {
         state.set_selections(vec![(6..6, false)], cx)
     });
@@ -357,9 +357,11 @@ pub(super) async fn exercise(
         assert_eq!(text, after, "{name}");
     }
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.finish_detached(true, w, cx))
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd(auxiliary::RESTORE), w, cx)
+        })
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_none());
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_none());
 
     set(cx, "[javascript]", json!({"editor.tabSize": 3}));
     let cell = |app: &Workbench| match app.tabs.get(app.active) {

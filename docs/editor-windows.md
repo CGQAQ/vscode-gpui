@@ -4,45 +4,39 @@ Show files beside the main window, for example to compare two of them or to keep
 
 ## Move or copy an editor
 
-Right-click the tab of a text file and choose one of these:
+Right-click a tab and choose one of these:
 
-- **Move into New Window** takes the editor out of the main window. Its tab stays there with two buttons. **Focus Window** goes to the other window, and **Return Editor Here** brings the editor back.
+- **Move into New Window** takes the editor along with its unsaved changes, its cursor and its undo steps.
 - **Copy into New Window** leaves the editor in place and shows the file a second time. The shortcut is Ctrl+K O, or ⌘K O on macOS.
 
-Or drag a tab out of the window. A new window opens where you drop it, and a window that is there already takes the editor. Hold Ctrl, or Option on macOS, to leave a copy behind.
+Or drag a tab out of the window. A new window opens where you drop it, and a window that is there already takes the tab: into its tab bar, into a group, or at an edge as a group of its own. Hold Ctrl, or Option on macOS, to leave a copy behind.
 
-Right-click the empty part of the tab bar, or use **Move Editor Group into New Window** and **Copy Editor Group into New Window**, to do the same with all text files of a group. Other editors stay, and a message tells how many.
+Right-click the empty part of the tab bar, or use **Move Editor Group into New Window** and **Copy Editor Group into New Window**, to do the same with all tabs of a group.
 
-Untitled documents and files with unsaved changes can move too. Every window shows the same text, so typing in one changes the others. Each one keeps its own cursor and undo steps.
+**New Empty Editor Window** opens a window with an empty group.
+
+Every view of a file shows the same text, so typing in one changes the others. Code lenses are only in the view that you used last, as in a split editor.
 
 ## Use the other window
 
-| To | Do this |
-| --- | --- |
-| Switch between its files | Click a tab, or use the shortcuts for the next and previous editor. |
-| Save | Click **Save**, or press Ctrl+S or ⌘S. |
-| Show another file there | Click **+** and choose a file from the main window, **Open File…** or **New File**. |
-| Take one editor back | Click **Return to Main Window**, or close its tab. A copy just closes. |
-| Take everything back | Run **Restore Editors into Main Window**, or close the window. |
-
-**New Empty Editor Window** opens a window with only that list of files.
-
-### Ask about the text
-
-The text in another window has the colors, inlay hints, folds and problems of the main window, and marks beside changed lines. Each window folds its own lines.
+Its editors work as in the main window: suggestions, parameter hints, hovers, quick fixes, renaming, Find, code lenses, comments and the marks beside changed lines. Tabs and groups work as well, with the usual commands, shortcuts and settings.
 
 | To | Do this |
 | --- | --- |
-| See what a name is or what is wrong | Move the mouse over it, or run **Show or Focus Hover** with its shortcut. |
-| Go to the definition | Press F12, or hold Ctrl or ⌘ and click the name. |
-| List the references | Press Shift+F12. |
-| Open a link | Hold Ctrl or ⌘ and click it. |
+| Open another file there | Press Ctrl+P or ⌘P in that window. Definitions and links open there too. |
+| Run a command | Open the Command Palette in that window. A command for a view, such as the Explorer or Source Control, shows it in the main window. |
+| Take one editor back | Drag its tab to the main window, or right-click it and choose **Return Editor to Main Window**. |
+| Take everything back | Run **Restore Editors into Main Window**. |
 
-A definition in the same file stays in the window. Other files, links and lists of several places open in the main window.
+A file that you choose in a view of the main window opens in the main window.
+
+If the window has several groups, click the padlock at the right end of the tabs to [keep other files out](tabs.md#lock-a-group) of one, for example the one with your notes. Click it again to let them in.
+
+When you close a window, its files close too. Files with unsaved changes and terminals that still run something go to the main window instead.
 
 ### Compact mode
 
-Click the button with four corners at the right end of the tabs to hide them and leave more room for the text. A pale button in the corner of the editor brings them back. So does a second file in that window. **Toggle Window Compact Mode** does the same for the window you used last.
+Click the button with four corners at the right end of the tabs to hide them and leave more room for the text. A pale button in the corner of the editor brings them back. So does a second tab in that window. **Toggle Window Compact Mode** does the same for the window you used last.
 
 ### Keep it on top
 
@@ -50,30 +44,16 @@ On Windows, click the pin at the right end of the tabs to keep the window above 
 
 ## After a restart
 
-Windows with moved editors come back with their files, size and position, and stay on top if they did before. If their display is missing, they move to a visible one. Copies and empty windows don't come back. A file that conflicts with recovered text stays in the main window.
-
-If the text changes in two windows at the same moment, the changes of the other window go into an untitled document, so nothing is lost.
+The windows come back with their groups, tabs, unsaved changes, size and position, and stay on top if they did before. If their display is missing, they move to a visible one. An empty window doesn't come back.
 
 ## Pictures, media, settings and terminals
 
-Pictures, sounds, videos, PDF files, comparisons of pictures, the settings, keyboard shortcuts, profiles, pages about extensions, tools for developers and [terminals](terminal.md#give-a-terminal-its-own-window) use the same commands, but their windows work like a part of the main window:
-
-- Nothing stays behind when you move a tab. Closing it there closes it.
-- Drag tabs from any window to any other one. At an edge a tab gets a group of its own.
-- Split, join and switch groups with the usual commands and shortcuts.
-- Quick Open and the Command Palette open in the window that you type in. A picture or media file that you choose there opens in it, a text file in the main window.
+Pictures, sounds, videos, PDF files, comparisons of pictures, the settings, keyboard shortcuts, profiles, pages about extensions, tools for developers and [terminals](terminal.md#give-a-terminal-its-own-window) can be in any window, too.
 
 Pictures and media files can also be copied, with their zoom. There is only one page of each other kind, so copying moves it. Sounds, videos and PDF files are read again in the new window and begin at the start. The button that shows a video large only works in the main window.
 
-These windows come back after a restart with their pictures, media files and terminals. Text files can't go to them yet.
-
 ## Differences from VS Code
 
-- Notebooks, comparisons of texts and editors of extensions can't open in another window.
-- A moved text file keeps a tab in the main window. Closing it in the other window returns it instead of closing the file.
-- Closing a file in the main window also closes its copies.
-- Windows with text files have no suggestions, quick fixes, code lenses, color boxes, comments or test coverage. A click on a changed line doesn't compare it.
-- Commands in hovers don't run there. Links to web pages work.
-- Windows with text files have no groups, no Quick Open and no Command Palette.
+- Notebooks, comparisons of texts, merges and editors of extensions stay in the main window.
 - Compact mode hides the tabs, but not the title bar of the system.
-- Close the other windows before you add or remove workspace folders.
+- Windows have no status bar of their own.

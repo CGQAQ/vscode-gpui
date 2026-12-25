@@ -350,11 +350,6 @@ impl Workbench {
             let placement = host::Placement::default();
             self.open_file_as(path, Some(place), false, placement, window, cx)?;
         }
-        if self.detached_tab(self.active) {
-            let text = "Move this editor to the main window to edit its breakpoints.";
-            self.message("info", text, cx);
-            return None;
-        }
         self.tabs.get(self.active)?.editor().cloned()
     }
 
@@ -600,7 +595,6 @@ impl Workbench {
         let is_shown = ix.is_some_and(|ix| {
             let group = self.groups.group_of(ix);
             group.is_some_and(|group| self.groups.selected(group) == Some(ix))
-                && !self.detached_tab(ix)
         });
         if !is_shown || !self.debug.has_widget_point(widget) {
             self.close_point_widget(window, cx);

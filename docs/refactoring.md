@@ -41,7 +41,7 @@ If you have edited one of the files since then, or a closed one has changed on d
 
 Files that the change created, renamed or deleted go back too: a new file is deleted, a renamed one gets its old name, and a deleted one returns with its contents. If a name is taken again or a new file has other contents by now, a message says so, and only the text in front of you goes back. **Undo this File** leaves all of these files alone.
 
-Cells of a notebook, texts of extensions and files in a window of their own belong to the step as well. Press the keys in the main window for this. In a window of its own, they take back the change in that file only.
+Cells of a notebook, texts of extensions and files in a window of their own belong to the step as well.
 
 Undo and redo do not save the texts. The step is forgotten when you close the window.
 

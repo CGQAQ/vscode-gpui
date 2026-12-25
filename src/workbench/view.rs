@@ -18,6 +18,7 @@ mod debug;
 pub(super) mod decoration_layer;
 pub(super) mod dialog;
 pub(super) mod drop_area;
+mod editing;
 mod editor_buttons;
 mod empty_hint_layer;
 mod empty_view;
@@ -119,7 +120,6 @@ pub(super) mod viewport;
 mod walkthroughs_view;
 mod webview_find;
 mod window_banner;
-mod window_tabs;
 #[cfg(feature = "smoke")]
 pub(super) use search::Link as SearchLink;
 #[cfg(feature = "smoke")]
@@ -1742,24 +1742,6 @@ impl Workbench {
             Tab::Web(view) => area.child(self.web_page(view, cx)),
             Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) => {
                 let ix = self.groups.selected(group).unwrap();
-                if self.detached_tab(ix) {
-                    return area.child(
-                        col()
-                            .flex_1()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(12.))
-                            .text_color(rgb(colors.dim))
-                            .text_size(px(14.))
-                            .child("This editor is open in another window.")
-                            .child(
-                                row()
-                                    .gap(px(8.))
-                                    .child(button(detached::FOCUS, "Focus Window", cx))
-                                    .child(button(detached::RETURN, "Return Editor Here", cx)),
-                            ),
-                    );
-                }
                 let doc = self.text_of(ix).unwrap();
                 let editor = tab.editor().unwrap();
                 let linked = matches!(tab, Tab::Linked(_));
@@ -2667,45 +2649,16 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        bound::draws(window, cx);
         self.smooth_letters(window, cx);
         self.sync_zoom(window, cx);
         self.sync_page_zoom(window);
         self.wake_browsers(window, cx);
         self.sync_title(window, cx);
-        self.sync_linked(window, cx);
-        self.tell_chosen_cell();
-        self.sync_right_sides(window, cx);
-        self.sync_finders(cx);
-        self.sync_merges(cx);
         self.read_kept_merges(window, cx);
-        self.sync_highlight_peers(cx);
-        self.sync_brackets(window, cx);
-        self.sync_large_files(window, cx);
-        self.sync_lookalikes(cx);
-        self.sync_control_letters(cx);
-        self.sync_line_ends(window, cx);
-        self.sync_book_outlines(cx);
-        self.sync_crumbs(window, cx);
-        self.sync_search_marks(cx);
-        self.sync_walked_problem(cx);
-        self.sync_conditions(window, cx);
-        self.sync_menus(window, cx);
+        self.sync_editors(window, cx);
         self.sync_output(window, cx);
-        self.sync_gutters(cx);
-        self.sync_quick_diff(window, cx);
-        self.sync_point_widget(window, cx);
         self.sync_commit_box(window, cx);
-        self.sync_folding(window, cx);
-        self.sync_compared_texts(window, cx);
-        self.sync_diff_viewer(window, cx);
-        self.sync_sticky(cx);
-        self.sync_lenses(cx);
-        self.sync_symbols(cx);
-        self.sync_peek(window, cx);
-        self.sync_editor_spacers(cx);
-        self.sync_right_spaces(cx);
-        self.sync_document_links(cx);
-        self.sync_blame(false, cx);
         self.sync_sections(window, cx);
         self.sync_shelves(window);
         self.sync_extension_icons(window, cx);
@@ -2722,13 +2675,7 @@ impl Render for Workbench {
         self.sync_variables(cx);
         self.sync_test_filter(cx);
         self.sync_timeline_context(window);
-        self.sync_hover(window, cx);
-        self.sync_color_picker(window, cx);
-        self.sync_actions(window, cx);
-        self.sync_lightbulb(window, cx);
         self.sync_developer(cx);
-        self.sync_signals(window, cx);
-        self.sync_accessible_view(window, cx);
         self.sync_notices(window, cx);
         self.focused = window.focused(cx);
         self.behind = !window.is_window_active();
@@ -2742,12 +2689,11 @@ impl Render for Workbench {
         self.sync_strip(window, cx);
         self.sync_bars(window);
         self.sync_links(window, cx);
-        self.sync_group_titles(cx);
         self.sync_places(cx);
-        self.follow_scrolling(cx);
         self.sync_choices(cx);
-        self.sync_detection(cx);
-        self.sync_reading(window, cx);
+        if self.leads(window, cx) {
+            self.sync_reading(window, cx);
+        }
         // The editors, the title and the status bar show what is active in this
         // window, and the side bars what is active in any window.
         let root = self.seen_from(groups::MAIN, |app| app.root(cx));
@@ -2947,8 +2893,11 @@ impl Workbench {
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
-                let hovered = !e.dragging() && this.inline_toolbar_hovered(e.position, cx);
-                this.inline.set_hovered(hovered, cx);
+                let toolbar = this.inline.toolbar().map(|(editor, ..)| editor);
+                if toolbar.is_some_and(|editor| this.draws(&editor, window)) {
+                    let hovered = !e.dragging() && this.inline_toolbar_hovered(e.position, cx);
+                    this.inline.set_hovered(hovered, cx);
+                }
                 if let Some(side) = this.resizing {
                     if !e.dragging() {
                         this.resizing = None;
@@ -3143,26 +3092,11 @@ impl Workbench {
                 s.child(self.language_status_popup(anchor, window, cx))
             })
             .children(self.update_cards(window, cx))
-            .when(self.inline.toolbar_visible(), |s| {
-                s.children(self.inline_toolbar(cx))
-            })
-            .children(self.accessible_panel(window, cx))
+            .children(self.below_questions(window, cx))
             .child(self.grips_watch(cx))
             .children(self.asked_view(main, cx))
             .children(self.menu_backdrop(cx))
-            .when(
-                self.completion.menu().is_some() || self.signatures.visible.is_some(),
-                |s| {
-                    s.when_some(self.tabs.get(self.active).and_then(Tab::text), |s, doc| {
-                        s.child(self.editor_overlays(doc.editor.clone(), cx))
-                    })
-                },
-            )
-            .when(!self.accessible.reads_hover(), |s| {
-                s.children(self.hover_overlay(cx))
-            })
-            .children(self.color_overlay(cx))
-            .children(self.action_overlay(cx))
+            .children(self.over_editors(window, cx))
             .children(self.linked_editors(window, cx))
             .children(self.developer_overlays(window, cx))
             .children(popup_menu::sync(self.frame.menus, window, cx))

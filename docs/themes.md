@@ -116,6 +116,6 @@ Extensions can add more. If the extension with your icons is gone, the usual ico
 
 ## Limits
 
-- Some colors of VS Code have no effect because the window has no such part: `modern...` and `surface...` of its new layout, `tab.selected...`, and the lines and fixed rows of trees. Pages of extensions still get them.
+- Some colors of VS Code have no effect because the window has no such part: `modern...` and `surface...` of its new layout, and `tab.selected...`. Pages of extensions still get them.
 - The windows of one app share their colors.
 - An extension can preview a theme that is installed with `workbench.action.previewColorTheme`. Themes from the catalog have to be installed first.

@@ -331,7 +331,7 @@ impl Workbench {
                 while !this
                     .update_here(cx, |app, w, _| {
                         // The windows of workflows are never in front.
-                        cfg!(feature = "smoke") || w.is_window_active() || app.detached.active()
+                        cfg!(feature = "smoke") || app.is_in_use(w)
                     })
                     .unwrap_or(true)
                 {

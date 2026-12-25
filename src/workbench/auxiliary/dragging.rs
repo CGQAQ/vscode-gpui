@@ -4,6 +4,13 @@ use super::*;
 use crate::workbench::view::{drop_area::Target, tab_drag::copies_tab};
 use gpui::{Modifiers, Pixels, Point};
 
+const DRAG_OPENS: &str = "workbench.editor.dragToOpenWindow";
+
+/// Alt, or Option, turns the setting around while it is held.
+fn opens_window(setting: &Value, modifiers: Modifiers) -> bool {
+    (setting != false) != modifiers.alt
+}
+
 /// The top left corner of a new window, so that the pointer is on its title.
 const GRIP: [f32; 2] = [120., 17.];
 
@@ -71,14 +78,14 @@ impl Workbench {
     }
 
     /// Drop a tab outside of `w`: on another window, or on the desktop, which
-    /// makes a new one. False if it is a file that goes elsewhere.
+    /// makes a new one.
     pub(in crate::workbench) fn drop_between_windows(
         &mut self,
         ix: usize,
         at: Point<Pixels>,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
         let (origin, zoom) = corner(w);
         let at = origin + at * zoom;
         let marked = self.marks_elsewhere(w);
@@ -90,18 +97,17 @@ impl Workbench {
             let ix = self.copies_of(vec![ix], copies, w, cx)[0];
             self.put_tab(ix, group, slot);
             self.auto_lock(ix);
-            self.activate(ix, w, cx);
-            return true;
-        }
-        if !self.roams(ix) {
-            return false;
+            return self.activate(ix, w, cx);
         }
         // Some other part of a window takes no tabs.
         if self.window_at(at, w, cx).is_some()
             || self.has_own_window(ix) && !copies
-            || !detached::opens_window(self.settings.get(detached::DRAG_OPENS, ""), w.modifiers())
+            || !opens_window(self.settings.get(DRAG_OPENS, ""), w.modifiers())
         {
-            return true;
+            return;
+        }
+        if !self.roams(ix) {
+            return self.message("info", STAYS, cx);
         }
         let look = Look {
             placement: Placement::under(at, GRIP, SIZE, cx),
@@ -109,6 +115,27 @@ impl Workbench {
         };
         let tabs = self.copies_of(vec![ix], copies, w, cx);
         self.tabs_to_new_window(tabs, look, w, cx);
-        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alt_does_the_opposite_of_the_setting() {
+        let alt = Modifiers {
+            alt: true,
+            ..Default::default()
+        };
+        for (setting, held, opens) in [
+            (Value::Null, false, true),
+            (json!(true), true, false),
+            (json!(false), false, false),
+            (json!(false), true, true),
+        ] {
+            let keys = if held { alt } else { Modifiers::default() };
+            assert_eq!(opens_window(&setting, keys), opens);
+        }
     }
 }

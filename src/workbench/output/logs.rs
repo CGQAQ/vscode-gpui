@@ -593,7 +593,7 @@ impl Workbench {
             self.refresh_readonly(ix, cx);
         }
         if window {
-            self.command(&Cmd(detached::MOVE), w, cx);
+            self.command(&Cmd(auxiliary::MOVE), w, cx);
         }
     }
 

@@ -554,9 +554,9 @@ pub(super) async fn exercise(
 
     // A separate window has its own box.
     place(cx, "foo", 0, 0, 3);
-    run(cx, detached::MOVE);
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
+    run(cx, auxiliary::MOVE);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     let there = |cx: &mut AsyncApp, name: &'static str| {
         window
             .update(cx, |_, w, cx| {

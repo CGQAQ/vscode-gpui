@@ -35,7 +35,6 @@ pub(crate) use debug::EditorAssets;
 mod blame;
 mod comment_threads;
 pub(crate) mod decorations;
-mod detached;
 mod details;
 pub(crate) mod detection;
 pub(crate) mod developer;
@@ -2631,33 +2630,33 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "View: Hold Locked Scrolling Across Editors",
         "",
     ),
-    (detached::MOVE, "View: Move Editor into New Window", ""),
+    (auxiliary::MOVE, "View: Move Editor into New Window", ""),
     (
-        detached::COPY,
+        auxiliary::COPY,
         "View: Copy Editor into New Window",
         "cmd-k o",
     ),
     (
-        detached::MOVE_GROUP,
+        auxiliary::MOVE_GROUP,
         "View: Move Editor Group into New Window",
         "",
     ),
     (
-        detached::COPY_GROUP,
+        auxiliary::COPY_GROUP,
         "View: Copy Editor Group into New Window",
         "",
     ),
     (
-        detached::RESTORE,
+        auxiliary::RESTORE,
         "View: Restore Editors into Main Window",
         "",
     ),
-    (detached::EMPTY, "View: New Empty Editor Window", ""),
-    (detached::COMPACT, "View: Toggle Window Compact Mode", ""),
-    (detached::COMPACT_ON, "View: Turn On Compact Mode", ""),
-    (detached::COMPACT_OFF, "View: Turn Off Compact Mode", ""),
-    (detached::FOCUS, "View: Focus Detached Editor", ""),
-    (detached::RETURN, "View: Return Editor to Main Window", ""),
+    (auxiliary::EMPTY, "View: New Empty Editor Window", ""),
+    (auxiliary::COMPACT, "View: Toggle Window Compact Mode", ""),
+    (auxiliary::COMPACT_ON, "View: Turn On Compact Mode", ""),
+    (auxiliary::COMPACT_OFF, "View: Turn Off Compact Mode", ""),
+    (auxiliary::FOCUS, "View: Focus Detached Editor", ""),
+    (auxiliary::RETURN, "View: Return Editor to Main Window", ""),
     (panel_position::TOP, "View: Move Panel To Top", ""),
     (panel_position::LEFT, "View: Move Panel Left", ""),
     (panel_position::RIGHT, "View: Move Panel Right", ""),
@@ -7106,7 +7105,6 @@ pub struct Workbench {
     cursor_goals: BTreeMap<String, cursor_motion::Memory>,
     column_selections: BTreeMap<String, cursor_motion::column_select::Memory>,
     focus: FocusHandle,
-    detached: detached::State,
     auxiliary: auxiliary::State,
     parts: parts::Parts,
     managed: managed::State,
@@ -7391,7 +7389,6 @@ impl Workbench {
         sites::settle(weak.clone(), window, cx);
         let id = cx.entity_id().as_u64();
         cx.on_release(move |app, cx| {
-            app.detached.release(cx);
             app.auxiliary.release(cx);
             document::languages::forget(id);
             cx.defer(profiles::tidy);
@@ -7432,7 +7429,6 @@ impl Workbench {
             cursor_goals: Default::default(),
             column_selections: Default::default(),
             focus,
-            detached: Default::default(),
             auxiliary: Default::default(),
             parts: parts::Parts::new(cx),
             managed: Default::default(),
@@ -8301,7 +8297,7 @@ impl Workbench {
             id if lookalikes::handles(id) => self.lookalike_command(id, &Value::Null, window, cx),
             id if inline::snooze::handles(id) => self.inline_command(id, &Value::Null, window, cx),
             id if group_navigation::handles(id) => self.navigate_group(id, window, cx),
-            id if detached::handles(id) => self.window_editor(id, self.active, window, cx),
+            id if auxiliary::handles(id) => self.window_editor(id, self.active, window, cx),
             id if panel_position::handles(id) => self.position_panel(id, cx),
             id if group_sizing::handles(id) => self.size_command(id, window, cx),
             id if editor_layout::handles(id) => {

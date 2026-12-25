@@ -5,7 +5,7 @@ use gpui::{AsyncApp, InputHandler};
 use gpui_kit::component::input::EditorState;
 
 /// Let an input method show some texts and end with another one.
-fn compose(
+pub(super) fn compose(
     window: gpui::AnyWindowHandle,
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
@@ -151,19 +151,22 @@ pub(super) async fn exercise(
     // A separate window and a cell of a notebook.
     write(cx, &file, "a|\nb|");
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.command(&Cmd(detached::MOVE), w, cx))
+        .update_in(cx, |app, w, cx| app.command(&Cmd(auxiliary::MOVE), w, cx))
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     input.update(cx, |state, cx| {
         state.set_selections(vec![(1..1, false), (3..3, false)], cx)
     });
     compose(window, view, cx, &input, &["n", "に"], Some(one));
     assert_eq!(look(cx, &input), "a日|\nb日|");
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.finish_detached(true, w, cx))
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd(auxiliary::RESTORE), w, cx)
+        })
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_none());
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_none());
+    draw(cx, "");
     let cell = |app: &Workbench| match app.tabs.get(app.active) {
         Some(Tab::Notebook(book)) => book.code().next().map(|(editor, _)| editor.clone()),
         _ => None,

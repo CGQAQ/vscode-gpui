@@ -342,7 +342,7 @@ Such a window can have several terminals:
 
 Closing the window stops its shells. A terminal in which a program still runs goes to the main window instead. After a restart, the window is there again with its groups, and [each terminal has its text](#terminals-that-come-back).
 
-Links to text files and the views open in the main window.
+Links to files open in the window of the terminal, and the views in the main window.
 
 ### Take a shell to a window of another folder
 

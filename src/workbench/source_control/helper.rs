@@ -312,8 +312,7 @@ impl Workbench {
 
     /// An editor from before still has the text of the last message.
     fn reload_message(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
-        let is_old = self.index(path).is_some_and(|ix| !self.detached_tab(ix));
-        if is_old && !self.git_helpers.waits_for(path) {
+        if self.index(path).is_some() && !self.git_helpers.waits_for(path) {
             self.close_deleted(path, w, cx);
         }
     }

@@ -1,6 +1,7 @@
 //! Editors in windows of their own: groups, copies, empty windows and compact
 //! ones, and what a session restores. Another kind of editor for a file.
 use super::*;
+use crate::workbench::{auxiliary::Snapshot, groups};
 use gpui::{AnyWindowHandle, AsyncApp};
 
 pub(super) fn launch(root: &Path) -> Launch {
@@ -144,15 +145,21 @@ pub(super) async fn exercise(
             .unwrap();
         draw(cx, "");
     };
-    // The names in a window, the one that shows, and compact mode.
-    let windows = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.detached.list(app));
-    let names = |cx: &mut AsyncApp| -> Vec<String> {
+    // The names in the groups of each window.
+    let windows = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.auxiliary_windows());
+    let names = |cx: &mut AsyncApp| -> Vec<Vec<String>> {
         let windows = windows(cx).into_iter();
-        windows.map(|window| window.names.join(" ")).collect()
+        let words = |window: Snapshot| window.groups.iter().map(|names| names.join(" ")).collect();
+        windows.map(words).collect()
     };
     let tabs = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.tabs.len());
-    let count =
-        |count: usize| move |app: &Workbench, _: &App| app.detached.list(app).len() == count;
+    let count = |count: usize| {
+        move |app: &Workbench, _: &App| {
+            let windows = app.auxiliary_windows();
+            windows.len() == count && windows.iter().all(|found| found.window.is_some())
+        }
+    };
+    let active = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.tab_name(app.active));
     wait_for!(|app: &Workbench, _: &App| app.is_loaded("fixture.cards"));
 
     // A file with two kinds of editors changes between them.
@@ -211,45 +218,7 @@ pub(super) async fn exercise(
         assert_eq!(paths, [Some(root.join("two.txt").as_path())]);
     });
 
-    // A group goes into one window. Settings stay.
-    for ix in (0..tabs(cx)).rev() {
-        view.downgrade()
-            .update_in(cx, |app, w, cx| app.close(ix, w, cx))
-            .unwrap();
-    }
-    run(cx, "settings");
-    for name in ["one.rs", "two.txt", "parts/three.md"] {
-        open(cx, name);
-    }
-    run(cx, "group.previous");
-    open(cx, "two.txt");
-    run(cx, detached::MOVE_GROUP);
-    wait_for!(count(1));
-    draw(cx, "editor-windows-main");
-    let group = windows(cx).remove(0);
-    assert_eq!(group.names, ["one.rs", "two.txt", "three.md"]);
-    assert_eq!(group.shown.as_deref(), Some("two.txt"));
-    view.read_with(cx, |app, _| {
-        assert_eq!(app.tabs.len(), 4);
-        assert_eq!((0..4).filter(|&ix| app.detached_tab(ix)).count(), 3);
-        let told = |line: &String| line.contains("1 editor stays here.");
-        assert!(app.output.iter().any(told));
-    });
-    picture(cx, group.window, "editor-windows-group");
-
-    // Tabs switch by click and by command. Text and Save reach the file.
-    let shown = |cx: &mut AsyncApp, at: usize| windows(cx)[at].shown.clone().unwrap();
-    press(cx, group.window, 30., 17.);
-    assert_eq!(shown(cx, 0), "one.rs");
-    strike(cx, group.window, "x");
-    view.read_with(cx, |app, _| {
-        let doc = app.tabs[app.index(&root.join("one.rs")).unwrap()].doc();
-        assert!(doc.unwrap().text.contains('x') && doc.unwrap().dirty());
-    });
-    picture(cx, group.window, "editor-windows-dirty");
-    strike(cx, group.window, "cmd-s");
-    let disk = || fs::read_to_string(root.join("one.rs")).unwrap();
-    wait_for!(|app: &Workbench, _: &App| disk().contains('x') && !app.changing_files());
+    // Do something in another window, or in the main one.
     let dispatch = |cx: &mut AsyncApp, window: AnyWindowHandle, id: &'static str| {
         picture(cx, window, "");
         window
@@ -257,29 +226,88 @@ pub(super) async fn exercise(
             .unwrap();
         draw(cx, "");
     };
-    dispatch(cx, group.window, "previous");
-    assert_eq!(shown(cx, 0), "three.md");
+    let go_home = |cx: &mut AsyncApp| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.turn_home(w, cx))
+            .unwrap();
+    };
+    let has = |app: &Workbench, name: &str, part: &str| {
+        let doc = app.tabs[app.index(&root.join(name)).unwrap()].doc();
+        doc.unwrap().text.contains(part)
+    };
+    let dirty =
+        |app: &Workbench, name: &str| app.tabs[app.index(&root.join(name)).unwrap()].dirty();
+
+    // A group goes into one window. The editor of an extension stays.
+    for ix in (0..tabs(cx)).rev() {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.close(ix, w, cx))
+            .unwrap();
+    }
+    open(cx, "four.card");
+    run(cx, editor_types::TOGGLE);
+    wait_for!(custom);
+    for name in ["one.rs", "two.txt", "parts/three.md"] {
+        open(cx, name);
+    }
+    run(cx, "previous");
+    assert_eq!(active(cx), "two.txt");
+    run(cx, auxiliary::MOVE_GROUP);
+    wait_for!(count(1));
+    assert_eq!(names(cx), [["one.rs two.txt three.md"]]);
+    assert_eq!(active(cx), "two.txt");
+    view.read_with(cx, |app, _| {
+        let home = app.groups.indices(app.groups.home());
+        assert_eq!(home.len(), 1);
+        assert!(matches!(app.tabs[home[0]], Tab::Custom(_)));
+        let told = |line: &String| line.contains(auxiliary::STAYS);
+        assert!(app.output.iter().any(told));
+    });
+    draw(cx, "editor-windows-main");
+    let group = windows(cx).remove(0).window.unwrap();
+    picture(cx, group, "editor-windows-group");
+
+    // Tabs switch by click and by command. Text and Save reach the file.
+    press(cx, group, 30., 17.);
+    assert_eq!(active(cx), "one.rs");
+    strike(cx, group, "x");
+    view.read_with(cx, |app, _| {
+        assert!(has(app, "one.rs", "x") && dirty(app, "one.rs"));
+    });
+    picture(cx, group, "editor-windows-dirty");
+    strike(cx, group, "cmd-s");
+    let disk = |name: &str| fs::read_to_string(root.join(name)).unwrap();
+    wait_for!(|app: &Workbench, _: &App| disk("one.rs").contains('x') && !app.changing_files());
+    // Before the first tab comes the last one of the main window.
+    dispatch(cx, group, "previous");
+    assert_eq!(active(cx), "four.card");
+    dispatch(cx, group, "next");
+    assert_eq!(active(cx), "one.rs");
+    dispatch(cx, group, crate::workbench::editor_walk::PREVIOUS);
+    assert_eq!(active(cx), "three.md");
 
     // From there, an editor moves on into a window of its own.
-    dispatch(cx, group.window, detached::MOVE);
+    dispatch(cx, group, auxiliary::MOVE);
     wait_for!(count(2));
-    assert_eq!(names(cx), ["one.rs two.txt", "three.md"]);
+    assert_eq!(names(cx), [["one.rs two.txt"], ["three.md"]]);
+    let alone = windows(cx).remove(1).window.unwrap();
 
-    // A copy shows the same text. Typing in it changes the other ones.
-    let one = open(cx, "one.rs");
+    // The main window opens the same file, and a copy goes into a third window.
+    // Typing in one of them changes the others.
+    go_home(cx);
+    open(cx, "one.rs");
     key(cx, "cmd-k");
     key(cx, "o");
     wait_for!(count(3));
-    assert_eq!(names(cx)[2], "one.rs");
-    let copy = windows(cx).remove(2);
-    strike(cx, copy.window, "y");
-    let texts = |cx: &mut AsyncApp| {
+    assert_eq!(names(cx)[2], ["one.rs"]);
+    let copy = windows(cx).remove(2).window.unwrap();
+    strike(cx, copy, "y");
+    let texts = |cx: &mut AsyncApp| -> Vec<SharedString> {
+        draw(cx, "");
         view.read_with(cx, |app, cx| {
-            let doc = app.tabs[app.index(&one).unwrap()].doc().unwrap();
-            let there = app.detached.inputs_of(&doc.editor);
-            let mut texts: Vec<_> = there.map(|input| input.read(cx).value()).collect();
-            texts.push(doc.text.clone());
-            texts
+            let tabs = app.tabs.iter().filter(|tab| tab.title() == "one.rs");
+            let editors = tabs.filter_map(Tab::editor);
+            editors.map(|editor| editor.read(cx).value()).collect()
         })
     };
     let same = texts(cx);
@@ -288,88 +316,163 @@ pub(super) async fn exercise(
         same.iter()
             .all(|text| *text == same[0] && text.contains('y'))
     );
-    assert!(!view.read_with(cx, |app, cx| app.detached_unsynced(app.active, cx)));
+
+    // A split stays in that window, and so does the group beside it.
+    dispatch(cx, copy, "split");
+    assert_eq!(names(cx)[2], ["one.rs", "one.rs"]);
+    strike(cx, copy, "w");
+    let same = texts(cx);
+    assert_eq!(same.len(), 4);
+    assert!(
+        same.iter()
+            .all(|text| *text == same[0] && text.contains('w'))
+    );
+    // Both copies get the colors of brackets, and not only the one in use.
+    let colored = |app: &Workbench, cx: &App| {
+        let grid = app.groups.groups_in(app.groups.front_window());
+        let tabs = grid.filter_map(|group| app.groups.selected(group));
+        let editors = tabs.filter_map(|ix| app.tabs[ix].editor());
+        let shown = editors.filter(|editor| {
+            let found = app.brackets.of(editor.entity_id());
+            let drawn = found.and_then(|found| found.read(cx).drawn(cx));
+            drawn.is_some_and(|drawn| drawn.len() == 4)
+        });
+        shown.count() == 2
+    };
+    for _ in 0..50 {
+        if view.read_with(cx, colored) {
+            break;
+        }
+        let pause = Duration::from_millis(40);
+        cx.background_executor().timer(pause).await;
+        draw(cx, "");
+        picture(cx, copy, "");
+    }
+    assert!(view.read_with(cx, colored));
+    picture(cx, copy, "editor-windows-split");
+    // The padlock keeps other files out of this group, and lets them in again.
+    for locks in [true, false] {
+        press(cx, copy, -119., 17.);
+        view.read_with(cx, |app, _| assert_eq!(app.groups.locked_focus(), locks));
+        if locks {
+            picture(cx, copy, "editor-windows-locked");
+        }
+    }
+    dispatch(cx, copy, "close");
+    assert_eq!(names(cx)[2], ["one.rs"]);
+    // Undo takes back what another view of the same text has changed.
+    strike(cx, copy, "cmd-z");
+    strike(cx, copy, "cmd-z");
+    assert!(
+        texts(cx)
+            .iter()
+            .all(|text| !text.contains(['y', 'w']) && text.contains('x'))
+    );
 
     // Compact mode hides the tabs. A second editor ends it.
     let compact = |cx: &mut AsyncApp, at: usize| windows(cx)[at].compact;
-    let pin = if cfg!(windows) { 27. } else { 0. };
-    press(cx, copy.window, -18. - pin, 17.);
+    dispatch(cx, copy, auxiliary::COMPACT);
     assert!(compact(cx, 2));
-    picture(cx, copy.window, "editor-windows-compact");
-    press(cx, copy.window, -27. - pin, 15.);
+    picture(cx, copy, "editor-windows-compact");
+    dispatch(cx, copy, auxiliary::COMPACT);
     assert!(!compact(cx, 2));
-    dispatch(cx, group.window, detached::COMPACT);
-    assert!(compact(cx, 0));
-    dispatch(cx, group.window, "next");
-    assert!(!compact(cx, 0));
 
-    // A copy goes away without a trace. The tab stays where it is.
-    strike(cx, copy.window, "cmd-w");
+    // A copy goes away without a question. The other views stay.
+    let before = tabs(cx);
+    strike(cx, copy, "cmd-w");
     wait_for!(count(2));
-    assert_eq!(tabs(cx), 4);
-    assert!(copy.window.update(cx, |_, _, _| ()).is_err());
+    assert_eq!(tabs(cx), before - 1);
+    assert!(copy.update(cx, |_, _, _| ()).is_err());
 
-    // The same happens when its file closes in the main window.
-    open(cx, "notes.txt");
-    run(cx, detached::COPY);
-    wait_for!(count(3));
-    assert_eq!(names(cx)[2], "notes.txt");
-    view.downgrade()
-        .update_in(cx, |app, w, cx| app.close(app.active, w, cx))
-        .unwrap();
-    wait_for!(count(2));
-    open(cx, "one.rs");
-
-    // An empty window offers the files of the main one.
-    run(cx, detached::EMPTY);
-    wait_for!(count(3));
-    let empty = windows(cx).remove(2);
-    assert!(empty.names.is_empty());
-    picture(cx, empty.window, "editor-windows-empty");
-    press(cx, empty.window, 440., 35. + 36. + 25. + 13.);
-    assert_eq!(names(cx)[2], "one.rs");
-    press(cx, empty.window, -45. - pin, 17.);
-    picture(cx, empty.window, "editor-windows-add");
-    strike(cx, empty.window, "cmd-n");
-    wait_for!(|app: &Workbench, _: &App| app.detached.list(app)[2].names.len() == 2);
-    assert_eq!(tabs(cx), 5);
-    strike(cx, empty.window, "z");
-    picture(cx, empty.window, "editor-windows-new");
-    let draft = view.read_with(cx, |app, _| {
-        assert!(app.detached_tab(app.active) && app.tabs[app.active].path().is_none());
-        app.tabs[app.active].doc().unwrap().text.clone()
+    // A window that closes gives its unsaved editors to the main window.
+    strike(cx, alone, "z");
+    dispatch(cx, alone, windows::CLOSE);
+    wait_for!(count(1));
+    view.read_with(cx, |app, _| {
+        let ix = app.index(&root.join("parts/three.md")).unwrap();
+        assert_eq!(app.window_of_tab(ix), groups::MAIN);
+        assert!(has(app, "parts/three.md", "z") && dirty(app, "parts/three.md"));
     });
-    assert_eq!(draft.as_ref(), "z");
 
-    // A file from the disk opens there too, through the list in a window.
-    view.update(cx, |app, cx| {
-        app.write_preference(false, "files.simpleDialog.enable", json!(true), cx)
+    // Only a change to another program saves with this setting.
+    #[cfg(windows)]
+    {
+        use super::page_windows_probe::pretend_active;
+        let set = |cx: &mut AsyncApp, value: &str| {
+            view.update(cx, |app, cx| {
+                app.write_preference(false, "files.autoSave", json!(value), cx)
+                    .unwrap();
+                app.apply_settings(cx);
+            });
+        };
+        set(cx, "onWindowChange");
+        group.update(cx, |_, w, _| pretend_active(w, true)).unwrap();
+        wait_for!(|app: &Workbench, _: &App| app.auxiliary.active());
+        assert_eq!(active(cx), "one.rs");
+        strike(cx, group, "v");
+        main.update(cx, |_, w, _| pretend_active(w, true)).unwrap();
+        group
+            .update(cx, |_, w, _| pretend_active(w, false))
             .unwrap();
-        app.apply_settings(cx);
+        wait_for!(|app: &Workbench, _: &App| !app.auxiliary.active());
+        for _ in 0..10 {
+            draw(cx, "");
+            cx.background_executor()
+                .timer(Duration::from_millis(20))
+                .await;
+        }
+        assert!(!disk("one.rs").contains('v'));
+        main.update(cx, |_, w, _| pretend_active(w, false)).unwrap();
+        wait_for!(|app: &Workbench, _: &App| {
+            disk("one.rs").contains('v')
+                && disk("parts/three.md").contains('z')
+                && !app.changing_files()
+        });
+        set(cx, "off");
+    }
+
+    // An empty window takes a new file and one from a list.
+    run(cx, auxiliary::EMPTY);
+    wait_for!(count(2));
+    let empty = windows(cx).remove(1);
+    assert_eq!(empty.groups, [Vec::<String>::new()]);
+    let empty = empty.window.unwrap();
+    picture(cx, empty, "editor-windows-empty");
+    strike(cx, empty, "cmd-n");
+    strike(cx, empty, "z");
+    picture(cx, empty, "editor-windows-new");
+    view.read_with(cx, |app, _| {
+        let doc = app.tabs[app.active].doc().unwrap();
+        assert!(doc.path.is_none() && doc.text.as_ref() == "z");
+        assert_ne!(app.window_of_tab(app.active), groups::MAIN);
     });
-    strike(cx, empty.window, "cmd-o");
-    wait_for!(|app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Path(_))));
-    let card = root.join("four.card");
-    view.downgrade()
-        .update_in(cx, |app, w, cx| {
-            let name = card.to_string_lossy().into_owned();
-            app.query
-                .clone()
-                .update(cx, |input, cx| input.set_value(name, w, cx));
+    strike(cx, empty, "cmd-p");
+    wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
+    empty
+        .update(cx, |_, w, cx| {
+            let query = view.read(cx).query.clone();
+            assert!(query.focus_handle(cx).is_focused(w));
+            query.update(cx, |field, cx| field.set_value("two.txt", w, cx));
         })
         .unwrap();
-    key(cx, "enter");
-    wait_for!(|app: &Workbench, _: &App| app.detached.list(app)[2].names.len() == 3);
-    assert_eq!(shown(cx, 2), "four.card");
+    wait_for!(|app: &Workbench, _: &App| {
+        app.choices
+            .first()
+            .is_some_and(|row| row.title == "two.txt")
+    });
+    picture(cx, empty, "editor-windows-list");
+    strike(cx, empty, "enter");
+    wait_for!(|app: &Workbench, _: &App| { app.auxiliary_windows()[1].groups.concat().len() == 2 });
+    assert_eq!(active(cx), "two.txt");
+    dispatch(cx, empty, "next");
 
     // A new session has the same windows with the same editors.
     let project = view
         .downgrade()
-        .update_in(cx, |app, w, cx| {
-            assert!(app.prepare_detached_quit(w, cx));
+        .update_in(cx, |app, _, cx| {
             app.finish_session(false).unwrap();
             app.session.take();
-            app.detached.release(cx);
+            app.auxiliary.release(cx);
             app.workspace.project.clone()
         })
         .unwrap();
@@ -393,28 +496,29 @@ pub(super) async fn exercise(
         .await
         .unwrap();
     let view = &again;
-    wait_until!(view, cx, count(3));
-    let mut windows = view.read_with(cx, |app, _| app.detached.list(app));
-    windows.sort_by_key(|window| window.names.len());
-    assert_eq!(windows[0].names, ["three.md"]);
-    assert_eq!(windows[1].names, ["one.rs", "two.txt"]);
-    // The copy in this window is not part of the session.
-    assert_eq!(windows[2].names.len(), 2);
-    assert_eq!(windows[2].shown.as_deref(), Some("four.card"));
-    let run = |cx: &mut AsyncApp, id: &'static str| {
-        view.downgrade()
-            .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
-            .unwrap();
-    };
-    let before = view.read_with(cx, |app, _| app.tabs.len());
-    run(cx, detached::RESTORE);
+    wait_until!(view, cx, count(2));
+    let windows = view.read_with(cx, |app, _| app.auxiliary_windows());
+    assert_eq!(windows[0].groups, [["one.rs", "two.txt"]]);
+    assert_eq!(windows[1].groups[0].len(), 2);
+    let before = view.read_with(cx, |app, _| {
+        let mut docs = app.tabs.iter().filter_map(Tab::doc);
+        let draft = docs.find(|doc| doc.path.is_none()).unwrap();
+        assert_eq!(draft.text.as_ref(), "z");
+        app.tabs.len()
+    });
+    picture(cx, windows[1].window.unwrap(), "editor-windows-again");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd(auxiliary::RESTORE), w, cx)
+        })
+        .unwrap();
+    wait_until!(view, cx, count(0));
     view.read_with(cx, |app, _| {
-        assert!(!app.detached.busy());
         assert_eq!(app.tabs.len(), before);
-        assert!((0..before).all(|ix| !app.detached_tab(ix)));
+        assert!((0..before).all(|ix| app.window_of_tab(ix) == groups::MAIN));
     });
     for window in windows {
-        assert!(window.window.update(cx, |_, _, _| ()).is_err());
+        assert!(window.window.unwrap().update(cx, |_, _, _| ()).is_err());
     }
     view.update(cx, |app, _| {
         app.finish_session(true).unwrap();
@@ -423,6 +527,6 @@ pub(super) async fn exercise(
     second.update(cx, |_, w, _| w.remove_window()).unwrap();
 
     println!(
-        "Verified editor groups, copies and drafts in several windows, typing and saving there, compact and empty windows, and their return after a restart."
+        "Verified files in several windows: groups, copies, typing, saving and drafts there, splits, compact and empty windows, closing with unsaved changes, and their return after a restart."
     );
 }

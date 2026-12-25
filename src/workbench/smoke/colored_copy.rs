@@ -284,9 +284,9 @@ pub(super) async fn exercise(
         .active_path()
         .is_some_and(|path| path.ends_with("main.rs")));
     draw(cx, "");
-    run(cx, detached::MOVE);
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
+    run(cx, auxiliary::MOVE);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     window
         .update(cx, |_, w, cx| {
             input.update(cx, |state, cx| {
@@ -301,6 +301,8 @@ pub(super) async fn exercise(
     assert_eq!(text(cx), "fn");
     wait_for!(has_page);
     assert_eq!(style(&page(cx).unwrap(), "fn"), Some(word));
+    run(cx, auxiliary::RETURN);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_none());
 
     // The middle mouse button pastes what is selected in any program.
     open(cx, "plain.txt");

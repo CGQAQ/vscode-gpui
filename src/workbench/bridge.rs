@@ -394,15 +394,13 @@ impl Workbench {
         self.sync_tabs();
         self.host_task = Some(cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = events.recv().await {
-                if this
-                    .update_here(cx, |this, window, cx| {
-                        if let Err(e) = this.handle(event, window, cx) {
-                            this.message("error", e.to_string(), cx);
-                        }
-                        cx.notify();
-                    })
-                    .is_err()
-                {
+                let heard = Self::hear(&this, event, cx, |this, event, window, cx| {
+                    if let Err(e) = this.handle(event, window, cx) {
+                        this.message("error", e.to_string(), cx);
+                    }
+                    cx.notify();
+                });
+                if heard.is_err() {
                     break;
                 }
             }

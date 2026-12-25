@@ -308,10 +308,10 @@ pub(super) async fn exercise(
     open(cx, "main.rs");
     text(cx, "fn a() {\n    b(1)\n}\n", &[16]);
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.command(&Cmd(detached::MOVE), w, cx))
+        .update_in(cx, |app, w, cx| app.command(&Cmd(auxiliary::MOVE), w, cx))
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     let redraw = |cx: &mut AsyncApp| {
         window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
     };

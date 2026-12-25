@@ -402,6 +402,11 @@ impl Workbench {
                 state
             })
         };
+        let pane = |text: &str, w: &mut Window, cx: &mut Context<Self>| {
+            let editor = pane(text, w, cx);
+            bound::born(&editor, w, cx);
+            editor
+        };
         let left = pane(model.inputs[0].raw(), w, cx);
         let right = pane(model.inputs[1].raw(), w, cx);
         let base = pane(model.base.raw(), w, cx);

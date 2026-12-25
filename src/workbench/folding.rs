@@ -304,9 +304,7 @@ impl Workbench {
             Some((doc, &doc.editor))
         });
         let views = self.shown_views().map(|(doc, view)| (doc, &view.editor));
-        let windows = self.window_texts();
-        let windows = windows.filter(|(doc, editor)| editor.read(cx).text() == doc.text.as_ref());
-        let docs = (texts.chain(views).chain(windows))
+        let docs = (texts.chain(views))
             .map(|(doc, editor)| {
                 let mut options = Options::for_doc(doc, &self.settings);
                 // Its lines stay next to those of the other editors.

@@ -150,7 +150,7 @@ impl Workbench {
         let Some(editor) = editor.upgrade() else {
             return;
         };
-        let doc = self.text_behind(editor.entity_id());
+        let doc = self.text_in(editor.entity_id());
         let (path, language) = doc.map_or((None, ""), |doc| (doc.path.as_deref(), doc.language()));
         if self.settings.at(path, SETTING, language) == false {
             return;

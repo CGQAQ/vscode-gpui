@@ -1026,7 +1026,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
             || panel_position::handles(id)
             || arrangement::handles(id)
             || arrangement::named::handles(id)
-            || detached::handles(id)
+            || auxiliary::handles(id)
             || modal::handles(id)
             || halves::handles(id)
             || notebook::handles(id)

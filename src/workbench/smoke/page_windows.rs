@@ -98,7 +98,7 @@ pub(super) async fn exercise(
     let open = |app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>| {
         let root = workspace::canonicalize(root).unwrap();
         assert!(app.open_file(&root.join("wide.png"), None, w, cx));
-        app.command(&Cmd(detached::MOVE), w, cx);
+        app.command(&Cmd(auxiliary::MOVE), w, cx);
     };
     view.downgrade().update_here(cx, open).unwrap();
     wait_for!(count(1));
@@ -127,7 +127,7 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         assert_eq!(app.groups.selected(app.groups.chosen_in(MAIN)), None);
     });
-    dispatch(cx, first, detached::COPY);
+    dispatch(cx, first, auxiliary::COPY);
     wait_for!(count(2));
     let second = windows(cx).remove(1).window.unwrap();
     assert!(typing(cx, second));
@@ -176,7 +176,7 @@ pub(super) async fn exercise(
         }};
     }
     wait_page!(first);
-    dispatch(cx, first, detached::MOVE);
+    dispatch(cx, first, auxiliary::MOVE);
     wait_for!(count(2));
     let third = windows(cx).remove(1).window.unwrap();
     assert_eq!(tabs(&windows(cx)[0]), [1]);
@@ -317,11 +317,11 @@ pub(super) async fn exercise(
     }
 
     // A group that has a window for itself stays there, one of two goes on.
-    dispatch(cx, first, detached::MOVE_GROUP);
+    dispatch(cx, first, auxiliary::MOVE_GROUP);
     assert_eq!(windows(cx).iter().map(tabs).collect::<Vec<_>>(), [[3], [1]]);
     dispatch(cx, first, "workbench.action.moveEditorToRightGroup");
     assert_eq!(tabs(&windows(cx)[0]), [2, 1]);
-    dispatch(cx, first, detached::MOVE_GROUP);
+    dispatch(cx, first, auxiliary::MOVE_GROUP);
     wait_for!(count(3));
     let all: Vec<_> = windows(cx).iter().map(tabs).collect();
     assert_eq!(all, [[2], [1], [1]]);

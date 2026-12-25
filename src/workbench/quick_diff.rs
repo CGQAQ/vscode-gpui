@@ -66,7 +66,7 @@ pub(super) struct Body {
 
 pub(super) struct QuickDiff {
     /// The pane that makes room.
-    tab: String,
+    pub tab: String,
     path: PathBuf,
     pub language: String,
     /// Which comparison of the file this shows.
@@ -218,6 +218,7 @@ impl Body {
             state.set_readonly(true, cx);
             state
         });
+        bound::born(&editor, w, cx);
         let bands = Body::bands(&inline, cx);
         let (bands, parts) = editor.update(cx, |state, cx| {
             (
@@ -580,11 +581,9 @@ impl Workbench {
         let Some(quick) = &self.quick_diff else {
             return;
         };
-        let pane = self.quick_pane().filter(|&ix| {
-            self.tabs[ix].path() == Some(&quick.path)
-                && self.groups.visible(ix)
-                && !self.detached_tab(ix)
-        });
+        let pane = self
+            .quick_pane()
+            .filter(|&ix| self.tabs[ix].path() == Some(&quick.path) && self.groups.visible(ix));
         let marks = pane.and_then(|ix| self.quick_marks(ix));
         let session = self.gutters.of(&quick.path);
         let (Some(ix), Some(marks), Some(session)) = (pane, marks, session) else {

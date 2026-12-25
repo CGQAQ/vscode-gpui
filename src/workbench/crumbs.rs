@@ -381,7 +381,9 @@ impl Workbench {
     /// Called for each frame, so that no change of an editor is missed.
     pub(super) fn sync_crumbs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let mut old = std::mem::take(&mut self.crumbs.panes);
-        self.crumbs.room = w.viewport_size();
+        if self.leads(w, cx) {
+            self.crumbs.room = w.viewport_size();
+        }
         let mut renewed = None;
         for group in 0..self.groups.len() {
             let Some((ix, subject)) = self.crumb_target(group) else {

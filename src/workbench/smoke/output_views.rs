@@ -257,14 +257,16 @@ pub(super) async fn exercise(
             app.command(&Cmd(output::WINDOW), w, cx);
         })
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let input = view.read_with(cx, |app, _| app.detached.window().unwrap().1);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let input = view.read_with(cx, |app, _| app.text_window().unwrap().1);
     let text = input.read_with(cx, |state, _| state.value().to_string());
     assert!(text.contains("Something is odd"), "{text}");
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.finish_detached(true, w, cx))
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd(auxiliary::RESTORE), w, cx)
+        })
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_none());
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_none());
     println!(
         "Verified log files, filters by word and level, levels and their defaults, compound logs, smart scrolling, export, import and the logs of this start."
     );

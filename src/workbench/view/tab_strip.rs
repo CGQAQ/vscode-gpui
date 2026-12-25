@@ -226,9 +226,7 @@ impl Workbench {
                 .when(self.groups.maximized(), |s| {
                     s.child(self.restore_group_button(cx))
                 })
-                .when(self.groups.locked(group), |s| {
-                    s.child(self.unlock_button(group, cx))
-                });
+                .children(self.lock_button(group, cx));
             let tools = match focused {
                 _ if self.editor_actions() != Actions::Tabs || self.groups.is_above(group) => tools,
                 true => self.editor_tools(tools, width, focus, cx),
@@ -637,18 +635,29 @@ impl Workbench {
         self.in_header_as(id, button, cx)
     }
 
-    fn unlock_button(&self, group: usize, cx: &mut Context<Self>) -> Stateful<Div> {
-        let button = tool_button(("unlock", group), "Unlock Editor Group", cx)
+    /// Unlocks a group. In a window of its own, the button also locks one of
+    /// several groups.
+    fn lock_button(&self, group: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let locked = self.groups.locked(group);
+        let window = self.groups.window_of(group);
+        if !locked && (window == groups::MAIN || self.groups.groups_in(window).len() < 2) {
+            return None;
+        }
+        let (id, title, name, glyph) = match locked {
+            true => ("unlock", "Unlock Editor Group", "lock", icons::locked()),
+            false => ("lock", "Lock Editor Group", "unlock", icons::unlocked()),
+        };
+        let button = tool_button((id, group), title, cx)
             .child(icon(
-                self.product_icons.get("lock", icons::locked()),
+                self.product_icons.get(name, glyph),
                 16.,
                 theme::palette(cx).icon,
             ))
             .on_click(cx.listener(move |app, _, _, cx| {
                 cx.stop_propagation();
-                app.lock_group(group, false, cx);
+                app.lock_group(group, !locked, cx);
             }));
-        self.group_tool(group, button, cx)
+        Some(self.group_tool(group, button, cx))
     }
 
     /// The buttons that don't come from an extension, and their titles.

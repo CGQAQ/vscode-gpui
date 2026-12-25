@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.650.0
+
+A window of its own can have several text files in tabs and groups, beside terminals, pictures and settings. Tabs, splits, sizes and the list of `Ctrl+Tab` work as in the main window.
+
+Suggestions, parameter hints, hovers, quick fixes, code lenses, rename, comments, peeks and Find with all its options work there. The Command Palette and Quick Open open there, too, and a command about a view shows it in the main window. Links and definitions open in the window that you are in.
+
+If such a window has several groups, a padlock beside the tabs keeps other files out of one.
+
+Both editors of a file that is open twice underline its problems, also in a split.
+
+Comparisons, merges, notebooks and web pages stay in the main window. Closing a window closes its files, and unsaved ones go to the main window.
+
 ## 0.649.0
 
 An administrator can fix settings for everybody on a computer: `extensions.allowed`, `extensions.autoUpdate`, `extensions.autoUpdateDelay` and `update.mode`. Windows has group policies for that, macOS configuration profiles, and Linux the file `/etc/code-gpui/policy.json`. The names and values are those of VS Code, and `docs/policies` has templates and samples.

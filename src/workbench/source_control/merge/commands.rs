@@ -81,6 +81,12 @@ pub(crate) fn key_context(id: &str) -> Option<&'static str> {
     matches!(id, ACCEPT | SWITCH).then_some("MergeEditor > Input")
 }
 
+impl MergeEditor {
+    pub(in crate::workbench) fn editors(&self) -> &[Entity<EditorState>] {
+        &self.panes.editors
+    }
+}
+
 impl Workbench {
     /// Whether the palette has a command now.
     pub(in crate::workbench) fn merge_available(&self, id: &str) -> bool {

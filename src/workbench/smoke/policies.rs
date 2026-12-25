@@ -166,8 +166,12 @@ pub(super) async fn exercise(
         let doc = app.tabs[app.active].doc().unwrap();
         let text = doc.editor.read(cx).text().clone();
         let at = text.to_string().find("update.mode").unwrap();
-        let [problem] = &app.hover_problems(doc, &text, at)[..] else {
+        let parts = app.problem_parts(doc, &text, &(at..at));
+        let [part] = &parts[..] else {
             panic!("no hint");
+        };
+        let hovers::Says::Problem(problem) = &part.says else {
+            panic!("another hint");
         };
         assert!(problem.message.contains("configured in the system policy"));
     });

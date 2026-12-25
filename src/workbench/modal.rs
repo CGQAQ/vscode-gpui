@@ -158,7 +158,7 @@ impl Workbench {
     /// Whether a new editor opens above the others.
     fn goes_above(&self, ix: usize, column: Option<i32>) -> bool {
         let mode = self.modal_mode();
-        if mode == Mode::Off || self.detached_tab(ix) {
+        if mode == Mode::Off {
             return false;
         }
         let page = match &self.tabs[ix] {
@@ -307,21 +307,12 @@ impl Workbench {
                     return;
                 };
                 let tabs = self.groups.indices(group).to_vec();
-                if tabs.iter().all(|&ix| self.roams(ix)) {
-                    self.modal.previous = None;
-                    let look = self.look_near(w, false, cx);
-                    return self.tabs_to_new_window(tabs, look, w, cx);
+                if !tabs.iter().all(|&ix| self.roams(ix)) {
+                    return self.message("info", auxiliary::STAYS, cx);
                 }
-                let Some(ix) = self.modal_tab() else { return };
-                if !self.detachable_file(ix) {
-                    let text = "This editor can't open in another window yet.";
-                    return self.message("info", text, cx);
-                }
-                let id = self.tabs[ix].tab_id();
-                self.leave_modal(w, cx);
-                if let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == id) {
-                    self.window_editor(detached::MOVE, ix, w, cx);
-                }
+                self.modal.previous = None;
+                let look = self.look_near(w, false, cx);
+                return self.tabs_to_new_window(tabs, look, w, cx);
             }
             NEXT => self.follow_trail(true, w, cx),
             PREVIOUS => self.follow_trail(false, w, cx),

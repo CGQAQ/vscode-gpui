@@ -10,9 +10,12 @@ use super::Workbench;
 use anyhow::{Context as _, Result};
 use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, AsyncWindowContext, Context, Entity, EntityId,
-    EventEmitter, Subscription, WeakEntity, Window,
+    EventEmitter, Subscription, WeakEntity, Window, WindowId,
 };
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+};
 
 thread_local! {
     /// The main window of each workbench. The workbench itself can't be asked
@@ -21,6 +24,11 @@ thread_local! {
     /// Where the parts of tabs are, for each workbench. A tab can be in
     /// another window by now than the one in which it was made.
     static HOMES: RefCell<HashMap<EntityId, Homes>> = RefCell::default();
+    /// The windows in which text editors were made. They only hear there
+    /// themselves that they have the keyboard.
+    static BORN: RefCell<HashMap<EntityId, AnyWindowHandle>> = RefCell::default();
+    /// The windows that have drawn a frame. GPUI never gives an id again.
+    static DRAWN: RefCell<HashSet<WindowId>> = RefCell::default();
 }
 
 pub(super) type Homes = HashMap<EntityId, AnyWindowHandle>;
@@ -41,8 +49,38 @@ pub(super) fn house(workbench: EntityId, homes: Homes) {
     HOMES.with_borrow_mut(|all| all.insert(workbench, homes));
 }
 
+/// Remember the window in which an editor was made.
+pub(super) fn born<T: 'static>(editor: &Entity<T>, window: &Window, cx: &mut App) {
+    let id = editor.entity_id();
+    BORN.with_borrow_mut(|born| born.insert(id, window.window_handle()));
+    cx.observe_release(editor, move |_, _| {
+        BORN.with_borrow_mut(|born| born.remove(&id));
+    })
+    .detach();
+}
+
+pub(super) fn is_born_in(editor: EntityId, window: &Window) -> bool {
+    BORN.with_borrow(|born| born.get(&editor) == Some(&window.window_handle()))
+}
+
+/// Every window calls this while it draws. The frame is done a little later.
+pub(super) fn draws(window: &Window, cx: &mut App) {
+    if !has_drawn(window) {
+        let id = window.window_handle().window_id();
+        cx.defer(move |_| {
+            DRAWN.with_borrow_mut(|drawn| drawn.insert(id));
+        });
+    }
+}
+
+/// Whether the window has a frame to look at. Before that, GPUI can't tell
+/// what has the keyboard, and ends the app if it is asked.
+pub(super) fn has_drawn(window: &Window) -> bool {
+    DRAWN.with_borrow(|drawn| drawn.contains(&window.window_handle().window_id()))
+}
+
 /// The window of something that belongs to a tab.
-fn home(part: EntityId) -> Option<AnyWindowHandle> {
+pub(super) fn home(part: EntityId) -> Option<AnyWindowHandle> {
     HOMES.with_borrow(|all| all.values().find_map(|homes| homes.get(&part)).copied())
 }
 

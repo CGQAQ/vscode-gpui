@@ -172,7 +172,7 @@ impl Workbench {
         let model = self.index(path);
         let tabs = (0..self.tabs.len())
             .filter(|&ix| model.is_some() && self.model_index(ix) == model)
-            .filter(|&ix| !self.detached_tab(ix) && !self.groups.is_inner(ix))
+            .filter(|&ix| !self.groups.is_inner(ix))
             .collect();
         self.remove_tabs(tabs, &[], true, w, cx);
     }
@@ -187,7 +187,7 @@ impl Workbench {
 
     /// One editor for each file whose changes would be lost. A file that is
     /// also open in a tab that stays keeps its changes there.
-    fn losing(&self, tabs: &[usize]) -> Vec<usize> {
+    pub(super) fn losing(&self, tabs: &[usize]) -> Vec<usize> {
         self.last_views(tabs, |ix| self.tabs[ix].dirty())
     }
 
@@ -235,9 +235,6 @@ impl Workbench {
         };
         let outer: Vec<_> = tabs.iter().map(|&ix| self.groups.outer(ix)).collect();
         let closing = ids(self, &outer);
-        if !self.return_tabs(&outer, w, cx) {
-            return;
-        }
         let tabs = self.find_tabs(&closing);
         tabs.iter().for_each(|&ix| self.leave_list(ix));
         let tabs = self.with_inner(tabs);

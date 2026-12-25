@@ -113,7 +113,6 @@ impl Workbench {
         let path = tab.path()?;
         let shows = |key: &str| self.settings.at(Some(path), key, "") != false;
         if self.host.is_none()
-            || self.detached_tab(ix)
             || document::scheme(path).is_some()
             || !shows(SHOW)
             || !shows("breadcrumbs.enabled")
@@ -191,9 +190,7 @@ impl Workbench {
             }
             _ => false,
         };
-        kind && self.host.is_some()
-            && !self.detached_tab(self.active)
-            && tab.and_then(Tab::path).is_some()
+        kind && self.host.is_some() && tab.and_then(Tab::path).is_some()
     }
 
     pub(super) fn editor_type_command(&self, id: &str) {

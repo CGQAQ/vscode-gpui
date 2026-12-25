@@ -24,7 +24,7 @@ struct Session {
     language: String,
     editor: Entity<EditorState>,
     layer: TextDecorationCollection,
-    /// The other editors with the same text, here and in other windows.
+    /// The other editors with the same text.
     others: Vec<EntityId>,
     ranges: Vec<Range<usize>>,
     _timer: Task<()>,
@@ -94,11 +94,10 @@ impl Workbench {
     pub(super) fn sync_document_links(&mut self, cx: &mut Context<Self>) {
         let mut fresh = Vec::new();
         let mut kept = BTreeSet::new();
-        let windows = self.window_texts().map(|(doc, _)| doc);
         let views = self.shown_views().map(|(doc, _)| doc);
         let views = views.chain(self.shown_twin_texts());
         let shown = self.shown_texts().chain(self.compared_on_screen());
-        for doc in shown.chain(views).chain(windows) {
+        for doc in shown.chain(views) {
             let path = doc.path.as_deref();
             if doc.key().is_none()
                 || self.settings.at(path, "editor.links", doc.language()) == false
@@ -130,12 +129,10 @@ impl Workbench {
         let twins = self.twin_texts().map(|(owner, doc)| (owner, &doc.editor));
         let views = views.chain(twins);
         let views = Vec::from_iter(views.map(|(owner, editor)| (owner.clone(), editor.clone())));
-        let inputs = Vec::from_iter(self.detached.inputs().cloned());
         let links = &mut self.links;
-        let editors = Vec::from_iter(views.iter().map(|(_, editor)| editor).chain(&inputs));
-        let is_open = |id: &EntityId| editors.iter().any(|editor| editor.entity_id() == *id);
+        let is_open = |id: &EntityId| views.iter().any(|(_, editor)| editor.entity_id() == *id);
         links.others.retain(|id, _| is_open(id));
-        for editor in &editors {
+        for (_, editor) in &views {
             links.others.entry(editor.entity_id()).or_insert_with(|| {
                 editor.update(cx, |state, cx| {
                     state.create_decorations_collection(vec![], cx)
@@ -144,9 +141,7 @@ impl Workbench {
         }
         for session in &mut links.visible {
             let here = (views.iter()).filter(|(owner, _)| *owner == session.editor);
-            let here = here.map(|(_, editor)| editor);
-            let here = here.chain(self.detached.inputs_of(&session.editor));
-            let here = Vec::from_iter(here.map(Entity::entity_id));
+            let here = Vec::from_iter(here.map(|(_, editor)| editor.entity_id()));
             if session.others != here {
                 session.others = here;
                 session.decorate(session.ranges.clone(), &links.others, cx);

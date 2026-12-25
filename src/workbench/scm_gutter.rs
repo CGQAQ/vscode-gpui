@@ -263,8 +263,7 @@ impl Workbench {
             let other = self.mirrored(ix).map(|view| &view.editor);
             Some((doc, self.tabs[ix].editor()?, other))
         });
-        let windows = (self.window_texts()).map(|(doc, editor)| (doc, editor, None));
-        for (doc, editor, other) in here.chain(windows) {
+        for (doc, editor, other) in here {
             let Some(path) = &doc.path else {
                 continue;
             };

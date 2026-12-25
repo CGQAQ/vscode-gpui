@@ -13,6 +13,7 @@ use std::{
 mod migration;
 mod notebooks;
 mod others;
+mod tabs;
 mod working_sets;
 pub(super) use migration::SessionMove;
 pub(super) use notebooks::{KeptNotebook, is_kept_notebook};
@@ -67,18 +68,15 @@ struct Entry {
     // to its (pane, slot), including for untitled editors without a path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     linked: Option<(usize, usize)>,
+    /// Earlier versions kept the other window with each of its editors.
     #[serde(
         default,
-        skip_serializing_if = "Option::is_none",
+        skip_serializing,
         deserialize_with = "placement::Placement::read"
     )]
     detached: Option<placement::Placement>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "detached::Part::read"
-    )]
-    part: Option<detached::Part>,
+    #[serde(default, skip_serializing, deserialize_with = "others::Part::read")]
+    part: Option<others::Part>,
     draft: Option<Draft>,
     // Only needed when the backing bytes contain no line break.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -112,12 +110,20 @@ struct Editors {
     focused: usize,
     split: f32,
     stacked: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "others::read"
+    )]
+    windows: Vec<others::Saved>,
 }
 
 impl Editors {
     /// What has unsaved changes, in one group.
     fn unsaved(self) -> Self {
-        let entries = self.panes.into_iter().flatten();
+        let others = self.windows.into_iter();
+        let others = others.flat_map(|window| window.editors.panes);
+        let entries = self.panes.into_iter().chain(others).flatten();
         let mut pane: Vec<_> = entries.filter(Entry::is_unsaved).collect();
         for (ix, entry) in pane.iter_mut().enumerate() {
             entry.selected = ix == 0;
@@ -137,11 +143,32 @@ impl Editors {
             focused: 0,
             split: 0.5,
             stacked: self.stacked,
+            windows: vec![],
         }
+    }
+
+    /// Older snapshots stored one divider instead of the whole grid.
+    fn grid(&self) -> groups::Layout {
+        let count = self.panes.len();
+        let known = self.layout.clone();
+        known.filter(|l| l.count() == count).unwrap_or_else(|| {
+            let mut layout = groups::Layout::Leaf;
+            for i in 1..count {
+                layout.divide(i - 1, self.stacked);
+            }
+            layout.resize(1, self.split);
+            layout
+        })
     }
 }
 
 impl Snapshot {
+    /// The tabs in all windows.
+    fn entries(&self) -> impl Iterator<Item = &Entry> {
+        let others = self.windows.iter().flat_map(|window| &window.editors.panes);
+        self.panes.iter().chain(others).flatten()
+    }
+
     fn editors(&self) -> Editors {
         Editors {
             panes: self.panes.clone(),
@@ -154,6 +181,7 @@ impl Snapshot {
             focused: self.focused,
             split: self.split,
             stacked: self.stacked,
+            windows: self.windows.clone(),
         }
     }
 }
@@ -361,8 +389,7 @@ pub(super) fn windows_with_drafts(known: &[String]) -> Result<Vec<String>> {
         let Ok((store, snapshot)) = Store::open(&path) else {
             continue;
         };
-        let drafts = snapshot
-            .is_some_and(|snapshot| snapshot.panes.iter().flatten().any(Entry::is_unsaved))
+        let drafts = snapshot.is_some_and(|snapshot| snapshot.entries().any(Entry::is_unsaved))
             || !store.custom_drafts().is_ok_and(|drafts| drafts.is_empty())
             || store.has_notebooks();
         if drafts {
@@ -653,30 +680,6 @@ impl Workbench {
     }
 
     #[cfg(feature = "smoke")]
-    pub(super) fn assert_recovery_draft(&self, path: &Path, draft: Option<&str>) {
-        let snap = self.snapshot_session(false);
-        let entries = snap
-            .panes
-            .iter()
-            .flatten()
-            .filter(|e| e.path.as_deref() == Some(path))
-            .collect::<Vec<_>>();
-        let views = self
-            .tabs
-            .iter()
-            .filter(|tab| tab.path() == Some(path))
-            .count();
-        assert_eq!(entries.len(), views);
-        assert!(entries[0].linked.is_none());
-        assert!(
-            entries[1..]
-                .iter()
-                .all(|e| e.linked.is_some() && e.draft.is_none())
-        );
-        assert_eq!(entries[0].draft.as_ref().map(|d| d.text.as_ref()), draft);
-    }
-
-    #[cfg(feature = "smoke")]
     pub(super) fn saved_session(&self) -> Value {
         serde_json::to_value(self.snapshot_session(false)).unwrap()
     }
@@ -692,181 +695,23 @@ impl Workbench {
     }
 
     fn snapshot_session(&self, discard: bool) -> Snapshot {
-        let mut slots = vec![None; self.tabs.len()];
-        let mut models = vec![None; self.tabs.len()];
+        let mut places = tabs::Places::new(self.tabs.len(), discard);
         // Unsaved files above the others come back beside them.
         let above = self.groups.above().map(|group| self.groups.indices(group));
-        let unsaved = (above.into_iter().flatten())
-            .filter(|&&ix| self.unsaved_document(ix))
+        let unsaved = (above.into_iter().flatten().copied())
+            .filter(|&ix| self.unsaved_document(ix))
             .collect::<Vec<_>>();
         let main = self.groups.main_plan();
-        let (panes, recent_editors) = (main.groups.clone())
-            .map(|group| {
-                let mut next = 0;
-                let own = self.groups.indices(group).iter();
-                // A changed file of a list comes back in a tab.
-                let listed = own.clone().filter_map(|&ix| self.groups.inner(ix));
-                let listed = listed.filter(|&inner| {
-                    let outer = &self.tabs[self.groups.outer(inner)];
-                    matches!(outer, Tab::Changes(_)) && self.unsaved_inside(inner)
-                });
-                let listed = listed.collect::<Vec<_>>();
-                let unsaved = unsaved.iter().filter(|_| group == main.focused);
-                let pane = own
-                    .chain(&listed)
-                    .chain(unsaved.copied())
-                    .enumerate()
-                    .filter_map(|(slot, &ix)| {
-                        // Its comparison comes back around a changed file.
-                        let own = self.groups.text_tab(ix);
-                        let inner = own != ix
-                            && !discard
-                            && matches!(self.tabs[ix], Tab::Diff(..))
-                            && self.unsaved_inside(own);
-                        let tab = self.tabs.get(if inner { own } else { ix })?;
-                        // Only an explicitly saved search's path is persisted.
-                        // Never store query text or matching source lines here.
-                        // What is not saved in a notebook has files of its own.
-                        let search = matches!(tab, Tab::Search(_));
-                        if discard && tab.is_dirty_window() {
-                            return None;
-                        }
-                        let path = match tab {
-                            Tab::Search(page) => Some(page.path()?),
-                            Tab::Twin(_) => self.tabs[self.own_index(ix)?].notebook_path(),
-                            tab => tab.notebook_path(),
-                        };
-                        if let Some(path) = path {
-                            if discard && is_kept_notebook(path) {
-                                return None;
-                            }
-                            slots[ix] = Some(next);
-                            next += 1;
-                            return Some(Entry {
-                                path: Some(path.to_owned()),
-                                search,
-                                notebook: !search,
-                                place: tab.last_place(),
-                                selected: self.groups.selected(group) == Some(ix),
-                                pinned: slot < self.groups.pinned_count(group),
-                                preview: self.groups.preview(group) == Some(ix),
-                                ..Default::default()
-                            });
-                        }
-                        if let Some(entry) = self.saved_media(group, slot, ix) {
-                            slots[ix] = Some(next);
-                            next += 1;
-                            return Some(entry);
-                        }
-                        if let Tab::Changes(page) = tab {
-                            if refactor::is_preview(page) {
-                                return None;
-                            }
-                            slots[ix] = Some(next);
-                            next += 1;
-                            return Some(Entry {
-                                changes: Some(page.saved()),
-                                selected: self.groups.selected(group) == Some(ix),
-                                pinned: slot < self.groups.pinned_count(group),
-                                ..Default::default()
-                            });
-                        }
-                        if let Tab::Browser(page) = tab {
-                            slots[ix] = Some(next);
-                            next += 1;
-                            return Some(Entry {
-                                browser: Some(page.saved()),
-                                selected: self.groups.selected(group) == Some(ix),
-                                pinned: slot < self.groups.pinned_count(group),
-                                ..Default::default()
-                            });
-                        }
-                        let compared = match self.tabs.get(ix)? {
-                            Tab::Diff(diff, _) => diff.kept(),
-                            _ => None,
-                        };
-                        if !inner && compared.is_some() {
-                            slots[ix] = Some(next);
-                            next += 1;
-                            return Some(Entry {
-                                compared,
-                                selected: self.groups.selected(group) == Some(ix),
-                                pinned: slot < self.groups.pinned_count(group),
-                                preview: self.groups.preview(group) == Some(ix),
-                                ..Default::default()
-                            });
-                        }
-                        if let Tab::Terminal(_) = tab {
-                            let entry = self.saved_terminal(group, slot, ix)?;
-                            slots[ix] = Some(next);
-                            next += 1;
-                            return Some(entry);
-                        }
-                        let shown = if inner { own } else { ix };
-                        let model = self.model_index(shown).unwrap_or(shown);
-                        let doc = self.tabs.get(model)?.doc()?;
-                        if discard && doc.path.is_none() {
-                            return None;
-                        }
-                        // The writable editor can live in a later pane. Save
-                        // its model at the first view so links point backwards.
-                        let linked = models[model];
-                        models[model].get_or_insert((group, next));
-                        let (selection, secondary) = match tab {
-                            Tab::Linked(view) => (view.selection, view.secondary.clone()),
-                            _ => (doc.selection, doc.secondary.clone()),
-                        };
-                        slots[ix] = Some(next);
-                        next += 1;
-                        let (detached, part) = self.detached_placement(ix).unzip();
-                        let merge = self.kept_merge(doc);
-                        let has_draft = doc.dirty() || merge.is_some();
-                        Some(Entry {
-                            search: false,
-                            image: None,
-                            notebook: false,
-                            place: None,
-                            media: None,
-                            changes: None,
-                            compared,
-                            merge: merge.filter(|_| linked.is_none()),
-                            browser: None,
-                            terminal: None,
-                            path: doc.path.clone(),
-                            linked,
-                            detached,
-                            part,
-                            fallback: linked
-                                .is_none()
-                                .then(|| doc.saved.format().fallback())
-                                .filter(|e| *e != document::Encoding::Utf8),
-                            saved_crlf: (linked.is_none() && !doc.saved.text.contains('\n'))
-                                .then_some(doc.saved.crlf),
-                            draft: (linked.is_none() && !discard && has_draft).then(|| Draft {
-                                crlf: Some(doc.crlf),
-                                original: doc.saved.original.clone(),
-                                encoding: doc.saved.encoding,
-                                output_encoding: doc.output_encoding,
-                                text: doc.text.clone(),
-                            }),
-                            selected: self.groups.selected(group) == Some(ix),
-                            pinned: slot < self.groups.pinned_count(group),
-                            preview: self.groups.preview(group) == Some(ix),
-                            half: self.saved_half(ix),
-                            selection,
-                            secondary,
-                            mode: if linked.is_none() && !doc.guessed {
-                                doc.mode.clone()
-                            } else {
-                                None
-                            },
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                let order = remap_recent(self.groups.recent_editors(group), &mut slots);
-                (pane, order)
+        let (panes, recent_editors) = (main.groups.clone().enumerate())
+            .map(|(at, group)| {
+                let more: &[usize] = match group == main.focused {
+                    true => &unsaved,
+                    false => &[],
+                };
+                self.saved_group(at, group, more, &mut places)
             })
-            .unzip();
+            .unzip::<_, _, Vec<_>, _>();
+        let windows = self.saved_windows(panes.len(), &mut places);
         let (view_states, notebook_views) = self.stored_views();
         Snapshot {
             webviews: self.webview_drafts(),
@@ -875,7 +720,7 @@ impl Workbench {
             recent_groups: main.recent,
             empty_groups: main.empty,
             locked_groups: main.locked,
-            windows: self.saved_windows(),
+            windows,
             maximized: main.maximized,
             focused: main.focused,
             split: main.layout.root().1,
@@ -1009,6 +854,7 @@ impl Workbench {
 
     fn restore_session(&mut self, state: Snapshot, w: &mut Window, cx: &mut Context<Self>) {
         let mut editors = state.editors();
+        // Text that isn't saved comes back in the main window then.
         if self.settings.get("workbench.editor.restoreEditors", "") == false {
             editors = editors.unsaved();
         } else {
@@ -1076,9 +922,6 @@ impl Workbench {
         // Another folder may have moved some of these since.
         self.rearrange_views(w, cx);
         self.restore_editors(editors, vec![], w, cx);
-        if self.settings.get("workbench.editor.restoreEditors", "") != false {
-            self.restore_windows(state.windows, w, cx);
-        }
         self.panel_placement.maximized = maximized;
         if self.panel_maximized() {
             self.focus_editor(w, cx);
@@ -1094,187 +937,29 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Older snapshots stored one divider. Build the full grid first so
-        // files reopen in their original columns, including after empty ones.
+        // Build the full grid first so files reopen in their original columns,
+        // including after empty ones.
         let count = state.panes.len();
-        let layout = state
-            .layout
-            .filter(|l| l.count() == count)
-            .unwrap_or_else(|| {
-                let mut layout = groups::Layout::Leaf;
-                for i in 1..count {
-                    layout.divide(i - 1, state.stacked);
-                }
-                layout.resize(1, state.split);
-                layout
-            });
-        self.groups.apply_layout(layout, state.stacked);
+        self.groups.apply_layout(state.grid(), state.stacked);
         self.recall_views();
-        let (mut known, others): (Vec<_>, Vec<_>) = kept.into_iter().partition(|&ix| {
+        let windows = state
+            .windows
+            .iter()
+            .flat_map(|window| &window.editors.panes);
+        let entries = state.panes.iter().chain(windows).flatten();
+        let paths: Vec<_> = entries.filter_map(|entry| entry.path.clone()).collect();
+        let (known, others): (Vec<_>, Vec<_>) = kept.into_iter().partition(|&ix| {
             let path = self.tabs[ix].path();
-            path.is_some()
-                && state
-                    .panes
-                    .iter()
-                    .flatten()
-                    .any(|e| e.path.as_deref() == path)
+            path.is_some_and(|path| paths.iter().any(|known| known == path))
         });
+        let mut recall = tabs::Recall::new(known);
         let mut group_ids = vec![None; count];
-        let mut models = BTreeMap::<(usize, usize), usize>::new();
         let mut panes = Vec::with_capacity(count);
-        let mut conflicts = 0;
-        let mut recovered = 0;
         for (group, pane) in state.panes.into_iter().enumerate() {
-            let mut tabs = vec![None; pane.len()];
-            let mut linked = std::collections::HashSet::new();
-            let mut selected = None;
-            for (slot, entry) in pane.into_iter().enumerate() {
-                let here = known.iter().position(|&ix| {
-                    entry.linked.is_none() && self.tabs[ix].path() == entry.path.as_deref()
-                });
-                let mut inside = None;
-                let (ix, model) = if let Some(here) = here {
-                    let ix = known.remove(here);
-                    models.insert((group, slot), ix);
-                    (ix, ix)
-                } else if let Some(page) = entry.browser {
-                    let Some(ix) = self.restore_browser(page, w, cx) else {
-                        continue;
-                    };
-                    (ix, ix)
-                } else if let Some(changes) = entry.changes {
-                    let ix = self.restore_multi_diff(changes, cx);
-                    (ix, ix)
-                } else if let Some(kept) = entry.compared.clone()
-                    && let Some(ix) = self.add_kept(kept)
-                {
-                    // A text that is not saved is in its comparison again.
-                    let draft = entry.draft.as_ref();
-                    let own = draft.and_then(|_| self.restore_document(&entry, w, cx));
-                    if let Some((own, conflict)) = own {
-                        recovered += 1;
-                        conflicts += usize::from(conflict);
-                        models.insert((group, slot), own);
-                        inside = Some(own);
-                    }
-                    (ix, inside.unwrap_or(ix))
-                } else if entry.compared.is_some() && entry.draft.is_none() {
-                    continue;
-                } else if entry.search {
-                    let Some(path) = entry.path.as_deref() else {
-                        continue;
-                    };
-                    if entry.draft.is_some()
-                        || entry.linked.is_some()
-                        || workspace::canonicalize(path).as_deref().ok() != Some(path)
-                    {
-                        continue;
-                    }
-                    let Ok(ix) = self.add_search_file(path, w, cx) else {
-                        continue;
-                    };
-                    (ix, ix)
-                } else if let Some(shell) = entry.terminal {
-                    let Some(ix) = self.recall_terminal_editor(shell) else {
-                        continue;
-                    };
-                    (ix, ix)
-                } else if entry.image.is_some() {
-                    let Some(ix) = self.recall_media(&entry, w, cx) else {
-                        continue;
-                    };
-                    (ix, ix)
-                } else if let Some(path) = entry.path.as_deref()
-                    && entry.notebook
-                    && let Some(page) = self.page_of_draft(path).or_else(|| {
-                        let restores = self.can_restore_notebook(path);
-                        restores.then(|| path.to_owned())
-                    })
-                {
-                    let why = unopened::Why::Notebook(None);
-                    let ix = self.add_unopened(page, why, w, cx);
-                    self.keep_place(ix, entry.place);
-                    (ix, ix)
-                } else if let Some(path) = entry.path.as_deref()
-                    && entry.notebook
-                    && let Some(ix) = self.add_waiting_page(path)
-                {
-                    self.keep_place(ix, entry.place);
-                    (ix, ix)
-                } else if entry.path.as_deref().is_some_and(is_kept_notebook) {
-                    // Without its extension, nothing can show it.
-                    continue;
-                } else if let Some(source) = entry.linked {
-                    // Refer to saved slots, not compacted pane or tab indices.
-                    // A missing file leaves a hole for all of its views.
-                    let Some(&owner) = models.get(&source) else {
-                        continue;
-                    };
-                    // A joined group can contain a local view and the
-                    // placeholder for the same file in a separate window.
-                    let detached = entry.detached.is_some()
-                        && self.tabs[owner].doc().is_some_and(|doc| !doc.disk_warning);
-                    if entry.draft.is_some()
-                        || self.tabs[owner].path() != entry.path.as_deref()
-                        || (!detached && linked.contains(&owner))
-                    {
-                        continue;
-                    }
-                    let ix = self.add_linked_view(owner, w, cx);
-                    let Tab::Linked(view) = &mut self.tabs[ix] else {
-                        unreachable!()
-                    };
-                    super::multi_cursor::set(&view.editor, entry.selection, &entry.secondary, cx);
-                    (view.selection, view.secondary) = document::selections(view.editor.read(cx));
-                    (ix, owner)
-                } else {
-                    let Some((ix, conflict)) = self.restore_document(&entry, w, cx) else {
-                        continue;
-                    };
-                    recovered += usize::from(entry.is_unsaved());
-                    conflicts += usize::from(conflict);
-                    models.insert((group, slot), ix);
-                    if let Some(kept) = entry.merge.clone() {
-                        self.await_merge(ix, kept);
-                    }
-                    (ix, ix)
-                };
-                if let Some(half) = &entry.half {
-                    self.restore_half(ix, half, w, cx);
-                }
-                if !entry.search
-                    && self.tabs[model].doc().is_some_and(|doc| !doc.disk_warning)
-                    && let Some(placement) = entry.detached
-                {
-                    self.detached.restoring.push(detached::Saved {
-                        tab: self.tabs[ix].tab_id(),
-                        placement,
-                        part: entry.part.unwrap_or_default(),
-                    });
-                } else {
-                    linked.insert(model);
-                }
-                self.groups.restore_tab(group, ix);
-                if let Some(own) = inside {
-                    self.groups.restore_inside(own, ix);
-                }
-                if entry.pinned {
-                    self.groups.set_pinned(ix, true);
-                } else if entry.preview
-                    && !self.tabs[model].dirty()
-                    && self.settings.at(
-                        self.tabs[model].path(),
-                        "workbench.editor.enablePreview",
-                        "",
-                    ) != false
-                {
-                    self.groups.preview_tab(ix);
-                }
-                tabs[slot] = Some(ix);
-                if entry.selected {
-                    selected = Some(ix);
-                }
-            }
+            let tabs = self.recall_group(group, group, pane, &mut recall, w, cx);
+            let selected = tabs.iter().flatten().rfind(|tab| tab.selected);
+            let selected = selected.map(|tab| tab.ix);
+            let mut tabs: Vec<_> = tabs.iter().map(|tab| Some((*tab)?.ix)).collect();
             if group == state.focused.min(count - 1) {
                 for &ix in &others {
                     self.groups.restore_tab(group, ix);
@@ -1332,22 +1017,8 @@ impl Workbench {
         }
         self.groups
             .set_maximized(state.maximized && self.groups.grid_len() == count);
-        if !self.detached.restoring.is_empty() {
-            self.restore_detached(w, cx);
-        }
-        if conflicts > 0 {
-            self.message("warn", format!("Recovered {conflicts} drafts with changed or missing files. Use Save As to keep both versions."), cx);
-        } else if recovered > 0 {
-            self.message(
-                "info",
-                if recovered == 1 {
-                    "Restored 1 unsaved editor.".into()
-                } else {
-                    format!("Restored {recovered} unsaved editors.")
-                },
-                cx,
-            );
-        }
+        self.restore_windows(state.windows, &mut recall, w, cx);
+        self.tell_recovered(&recall, cx);
     }
 
     pub(super) fn start_session(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -1467,10 +1138,10 @@ impl Workbench {
     }
 
     pub(super) fn finish_session(&self, discard: bool) -> Result<()> {
-        self.finish_session_with_focus(discard, self.detached.focused())
+        self.finish_session_with_focus(discard, self.auxiliary.focused())
     }
 
-    /// `focused` is the editor window that had the keyboard.
+    /// `focused` is the other window that had the keyboard.
     pub(super) fn finish_session_with_focus(
         &self,
         discard: bool,
@@ -1488,10 +1159,8 @@ impl Workbench {
                 .map(|editor| editor.path.as_path())
                 .collect();
             let mut snapshot = self.snapshot_session(discard);
-            for entry in snapshot.panes.iter_mut().flatten() {
-                if let (Some(place), Some(part)) = (&mut entry.detached, &entry.part) {
-                    place.focused = focused == Some(part.window);
-                }
+            for window in &mut snapshot.windows {
+                window.had_focus(focused);
             }
             self.store_shells(store);
             store.write_final(&snapshot, true, &paths)?;
@@ -1555,10 +1224,6 @@ impl Workbench {
         if self.saves_before_leaving(next, w, cx) || self.asks_about_terminals(next, w, cx) {
             return false;
         }
-        if !self.prepare_detached_quit(w, cx) {
-            windows::stay(cx);
-            return false;
-        }
         if !matches!(next, Next::Close) && self.cli_wait.is_some() {
             self.message(
                 "info",
@@ -1601,9 +1266,8 @@ impl Workbench {
         {
             self.routes.closing = true;
         }
-        let detached = self.detached_quit_token();
-        // Opening the owner's modal can deactivate the detached window.
-        let focused = self.detached.focused();
+        // The question takes the keyboard from the window that had it.
+        let focused = self.auxiliary.focused();
         let folder = !self.workspace.project.is_empty();
         let ask = if can_keep {
             w.ask(
@@ -1645,12 +1309,7 @@ impl Workbench {
             let left = this.update_here(cx, |app, w, cx| {
                 let Ok(answer) = answer else { return false };
                 let discard = answer == if can_keep { 2 } else { 1 };
-                if !(discard || (can_keep && answer == 0))
-                    || app.detached_quit_token() != detached
-                    || !app.prepare_detached_quit(w, cx)
-                    || app.detached_quit_token() != detached
-                    || (!discard && !app.can_keep_drafts())
-                {
+                if !(discard || (can_keep && answer == 0)) || (!discard && !app.can_keep_drafts()) {
                     return false;
                 }
                 app.sync_window(w, cx);
@@ -1697,7 +1356,7 @@ impl Workbench {
             && (self.dirty_models()).all(|tab| tab.doc().is_some() || tab.is_drafted())
             && self.cli_wait.is_none();
         match self.prepare_session_move(&project, false) {
-            Ok(next) if movable && self.prepare_detached_quit(w, cx) => {
+            Ok(next) if movable => {
                 self.apply_session_move(next, cx);
                 self.finish_cli_wait();
                 // The same work goes on, and so do its shells.
@@ -2149,20 +1808,21 @@ mod tests {
     }
 
     #[test]
-    fn a_session_knows_the_window_of_an_editor() {
+    fn a_session_of_an_earlier_version_knows_the_window_of_an_editor() {
         let mut entry = draft(None);
-        entry.part = Some(detached::Part {
+        entry.part = Some(others::Part {
             window: 7,
             shown: true,
             compact: true,
         });
         let mut value = serde_json::to_value(&entry).unwrap();
+        assert!(value.get("part").is_none() && value.get("detached").is_none());
         let read = |value: &Value| serde_json::from_value::<Entry>(value.clone()).unwrap();
+        value["part"] = json!({"window":7, "shown":true, "compact":true});
         assert!(read(&value) == entry);
         value["part"] = json!({"window":7});
         assert_eq!(read(&value).part.unwrap().window, 7);
-        // Earlier sessions have no such entry. A broken one is not a reason to
-        // lose the text.
+        // A broken one is not a reason to lose the text.
         entry.part = None;
         value["part"] = json!(["x"]);
         assert!(read(&value) == entry);

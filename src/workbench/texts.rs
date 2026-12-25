@@ -222,7 +222,7 @@ impl Workbench {
         texts.find(|doc| doc.editor.entity_id() == editor)
     }
 
-    /// The open text that this editor shows, here or in another window.
+    /// The open text that this editor shows, also as a second editor of it.
     pub(super) fn text_behind(&self, editor: gpui::EntityId) -> Option<&Document> {
         self.text_in(self.source_behind(editor).unwrap_or(editor))
     }

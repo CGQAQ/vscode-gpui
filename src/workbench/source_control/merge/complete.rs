@@ -65,11 +65,9 @@ impl Workbench {
                 && self
                     .tabs
                     .iter()
-                    .enumerate()
-                    .filter(|(_, tab)| tab.path() == Some(p))
-                    .all(|(ix, tab)| {
-                        !self.detached_unsynced(ix, cx)
-                            && matches!(tab, Tab::Doc(_) | Tab::Linked(_))
+                    .filter(|tab| tab.path() == Some(p))
+                    .all(|tab| {
+                        matches!(tab, Tab::Doc(_) | Tab::Linked(_))
                             && !tab.dirty()
                             && tab.editor().is_some_and(|e| {
                                 let editor = e.read(cx);

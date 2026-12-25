@@ -2,9 +2,8 @@
 //! half with the keyboard. The other half shows the same text at another
 //! place, or the default settings beside a file with settings.
 use super::*;
-use detached::view_id;
 use gpui::{App, Bounds, Pixels, Point};
-use linked::Position;
+use linked::{Position, view_id};
 use profiles::Part;
 use serde::{Deserialize, Serialize};
 use std::{cell::Cell, rc::Rc};
@@ -134,14 +133,13 @@ impl Workbench {
 
     fn can_halve(&self, ix: usize) -> bool {
         matches!(self.tabs.get(ix), Some(Tab::Doc(_) | Tab::Linked(_)))
-            && !self.detached_tab(ix)
             && !self.groups.is_inner(ix)
             && self.half(ix).is_none()
             && (self.text_of(ix)).is_some_and(|doc| self.merge_for(doc).is_none())
     }
 
     fn is_halved(&self, ix: usize) -> bool {
-        self.half(ix).is_some() && !self.detached_tab(ix)
+        self.half(ix).is_some()
     }
 
     pub(super) fn offers_halves(&self, id: &str) -> bool {
@@ -412,6 +410,7 @@ impl Workbench {
             state.set_readonly(true, cx);
             state
         });
+        bound::born(&editor, w, cx);
         Other::Defaults(Defaults {
             editor,
             in_front: false,

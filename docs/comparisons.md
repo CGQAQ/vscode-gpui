@@ -68,7 +68,7 @@ When the modified side is a text file on your computer, you can type there. It i
 - While the file is also open beside the comparison, inlay hints and color boxes are only in the editor that you used last.
 - A comparison of files or with Git opens again after a restart, with its unsaved changes.
 
-The modified side can only be read in a notebook, and while the file is open in another window. In [a list of several files](#see-the-changes-of-several-files-in-one-tab) you can type, too.
+The modified side can only be read in a notebook. In [a list of several files](#see-the-changes-of-several-files-in-one-tab) you can type, too.
 
 ## Ask about the code
 

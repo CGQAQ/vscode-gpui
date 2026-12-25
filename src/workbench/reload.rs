@@ -117,7 +117,7 @@ impl Workbench {
             self.reload_encoded(model.unwrap(), doc.saved.clone(), w, cx);
         }
         match self.tabs.get(ix) {
-            Some(Tab::Doc(_) | Tab::Linked(_)) if !self.detached_tab(ix) => self.remove(ix, w, cx),
+            Some(Tab::Doc(_) | Tab::Linked(_)) => self.remove(ix, w, cx),
             Some(_) => self.close(ix, w, cx),
             None => {}
         }

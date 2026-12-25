@@ -60,6 +60,6 @@ The last entry of the list opens your settings file with the cursor in the list 
 
 ## Limits
 
-- Pasted text is not indented or formatted in notebook cells and separate windows.
+- Pasted text is not indented or formatted in notebook cells.
 - Like VS Code, indenting also moves the line in which the pasted text ends.
 - Other programs do not know which text is a column. Their columns are pasted as lines.

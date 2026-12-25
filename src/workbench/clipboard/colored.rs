@@ -245,7 +245,7 @@ impl Workbench {
         let peeked = self.peek.as_ref().and_then(|peek| peek.preview.as_ref());
         let peeked = peeked.filter(|preview| preview.editor == *editor);
         let own = self.tabs.iter().find(|tab| tab.editor() == Some(editor));
-        let (path, language, tab) = match (self.text_behind(editor.entity_id()), own) {
+        let (path, language, tab) = match (self.text_in(editor.entity_id()), own) {
             (Some(doc), _) => (doc.path.clone(), doc.language(), doc.indent.tab_size),
             (None, Some(Tab::Virtual(doc))) => (None, doc.language.as_str(), 4),
             _ => match peeked {

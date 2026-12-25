@@ -340,6 +340,7 @@ impl Workbench {
             state.set_readonly(true, cx);
             state
         });
+        bound::born(&editor, w, cx);
         let under = self.accessible.shown.take().filter(|_| help);
         let back = match &under {
             Some(under) => under.back.clone(),

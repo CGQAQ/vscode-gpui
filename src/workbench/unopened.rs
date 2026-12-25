@@ -435,6 +435,7 @@ impl Workbench {
                 .indent_guides(false)
                 .default_value(lossy(&bytes))
         });
+        bound::born(&editor, w, cx);
         if let Tab::Unopened(page) = &mut self.tabs[ix] {
             page.editor = Some(editor);
         }

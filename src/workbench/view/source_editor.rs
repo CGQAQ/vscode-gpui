@@ -75,7 +75,13 @@ impl Workbench {
         let colors = theme::palette(cx);
         let owner = cx.weak_entity();
         let target = state.entity_id();
-        let mut lines = self.settings.lines(path, language, readonly);
+        // Someone can change the text of a file in each of its editors, also in
+        // one that only follows the others at the moment.
+        let kept = match local {
+            Some(doc) if self.source_behind(target).is_some() => doc.readonly.is_some(),
+            _ => readonly,
+        };
+        let mut lines = self.settings.lines(path, language, kept);
         lines.text &= !self.in_change(state, cx);
         lines.numbers = mode;
         lines.folding = folding;

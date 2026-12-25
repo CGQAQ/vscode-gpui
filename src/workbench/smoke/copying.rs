@@ -368,9 +368,9 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, cx: &App| editor(app).read(cx).text().to_string().contains("LOUD"));
 
     // A separate window and a cell copy their lines too.
-    run(cx, detached::MOVE);
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
+    run(cx, auxiliary::MOVE);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     let act = |cx: &mut AsyncApp, action: Box<dyn gpui::Action>| {
         window
             .update(cx, |_, w, cx| {
@@ -392,16 +392,17 @@ pub(super) async fn exercise(
     act(cx, Box::new(input::Copy));
     assert_eq!(copied(cx), format!("one{LINE_END}"));
     act(cx, Box::new(input::Paste));
-    assert_eq!(
-        input.read_with(cx, |state, _| shown(state)),
-        "one\no|ne\ntwo"
-    );
+    // Extensions are asked first, as in the main window.
+    wait_for!(|_: &Workbench, cx: &App| shown(input.read(cx)) == "one\no|ne\ntwo");
     act(cx, Box::new(input::Cut));
     assert_eq!(input.read_with(cx, |state, _| shown(state)), "one\n|two");
 
     let path = base.join("book.cells");
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.open_notebook(&path, w, cx))
+        .update_in(cx, |app, w, cx| {
+            app.turn_home(w, cx);
+            app.open_notebook(&path, w, cx)
+        })
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| cell(app).is_some());
     draw(cx, "");

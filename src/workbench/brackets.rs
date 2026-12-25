@@ -472,7 +472,9 @@ impl Workbench {
         let is_open = |item: &Entity<Brackets>| item.read(cx).editor.upgrade().is_some();
         self.brackets.editors.retain(|_, item| is_open(item));
         let mut shown = vec![];
-        for group in 0..self.groups.len() {
+        // Only this window knows whether its editors have the keyboard.
+        let here = self.number_of(window).unwrap_or(groups::MAIN);
+        for group in self.groups.groups_in(here) {
             let selected = self.groups.showing(group);
             let Some(tab) = selected.and_then(|index| self.tabs.get(index)) else {
                 continue;

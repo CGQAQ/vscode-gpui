@@ -164,7 +164,7 @@ impl Workbench {
         let text = self.index(path).filter(|&ix| self.tabs[ix].doc().is_some());
         let shows = |app: &Self, ix: usize| match &app.tabs[ix] {
             Tab::Unopened(page) => page.path == path,
-            _ => text.is_some() && app.model_index(ix) == text && !app.detaching_tab(ix),
+            _ => text.is_some() && app.model_index(ix) == text,
         };
         let page = || self.unopened_index(path).filter(|_| text.is_none());
         if auto && placement.column.is_none() {

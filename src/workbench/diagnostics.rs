@@ -79,34 +79,29 @@ impl Workbench {
                 unused: on("editor.showUnused"),
                 deprecated: on("editor.showDeprecated"),
             };
-            let windows = (*editor == doc.editor).then(|| self.detached.inputs_of(&doc.editor));
-            for editor in std::iter::once(editor).chain(windows.into_iter().flatten()) {
-                editor.update(cx, |editor, cx| {
-                    let mut diagnostics: Vec<_> = markers
-                        .iter()
-                        .filter_map(|problem| {
-                            diagnostic(problem, doc.version, editor.text(), shown)
-                        })
-                        .collect();
-                    // GPUI seeks into the set by position. Multiple providers can
-                    // report the same file in different orders.
-                    diagnostics.sort_by_key(|d| (d.range.start, d.range.end));
-                    let Some(set) = editor.diagnostics_mut() else {
-                        return;
-                    };
-                    if set.iter().map(|entry| &entry.diagnostic).eq(&diagnostics) {
-                        // An edit can reset GPUI's set before this callback runs.
-                        if diagnostics.is_empty() {
-                            editor.clear_diagnostic_popover(cx);
-                        }
-                        return;
+            editor.update(cx, |editor, cx| {
+                let mut diagnostics: Vec<_> = markers
+                    .iter()
+                    .filter_map(|problem| diagnostic(problem, doc.version, editor.text(), shown))
+                    .collect();
+                // GPUI seeks into the set by position. Multiple providers can
+                // report the same file in different orders.
+                diagnostics.sort_by_key(|d| (d.range.start, d.range.end));
+                let Some(set) = editor.diagnostics_mut() else {
+                    return;
+                };
+                if set.iter().map(|entry| &entry.diagnostic).eq(&diagnostics) {
+                    // An edit can reset GPUI's set before this callback runs.
+                    if diagnostics.is_empty() {
+                        editor.clear_diagnostic_popover(cx);
                     }
-                    set.clear();
-                    set.extend(diagnostics);
-                    editor.clear_diagnostic_popover(cx);
-                    cx.notify();
-                });
-            }
+                    return;
+                }
+                set.clear();
+                set.extend(diagnostics);
+                editor.clear_diagnostic_popover(cx);
+                cx.notify();
+            });
         }
     }
 }

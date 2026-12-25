@@ -119,14 +119,29 @@ impl Workbench {
         self.watch_project_settings(cx);
         cx.observe_window_activation(window, |this, w, cx| {
             if !w.is_window_active() {
-                for ix in 0..this.tabs.len() {
-                    if !this.detaching_tab(ix) {
-                        this.auto_save(ix, Reason::Window, w, cx);
-                    }
-                }
+                this.save_when_left(cx);
             } else {
                 this.refresh_file_permissions(cx);
             }
+        })
+        .detach();
+    }
+
+    /// Save when no window of this workbench has the keyboard any more. The
+    /// next one says a moment later that it has it.
+    pub(super) fn save_when_left(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1))
+                .await;
+            let _ = this.update_here(cx, |app, w, cx| {
+                if app.is_in_use(w) {
+                    return;
+                }
+                for ix in 0..app.tabs.len() {
+                    app.auto_save(ix, Reason::Window, w, cx);
+                }
+            });
         })
         .detach();
     }
@@ -583,18 +598,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let ix = self.model_index(ix).unwrap_or(ix);
-        if self.detached_unsynced(ix, cx) {
-            match reason {
-                Reason::Extension(id) => self.reply(id, false, Value::Null),
-                _ if reason.asked() => self.message(
-                    "info",
-                    "Finish editing in the detached window before saving.",
-                    cx,
-                ),
-                _ => {}
-            }
-            return;
-        }
         if self.groups.is_preview(ix) {
             self.keep_preview(ix, cx);
             self.sync_tabs();

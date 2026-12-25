@@ -229,6 +229,11 @@ pub fn locked() -> &'static [u8] {
         std::sync::LazyLock::new(|| codicon('\u{ebe7}').unwrap());
     &LOCK
 }
+pub fn unlocked() -> &'static [u8] {
+    static OPEN: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| codicon('\u{eb74}').unwrap());
+    &OPEN
+}
 pub fn pinned(dirty: bool) -> &'static [u8] {
     use std::sync::LazyLock;
     static PIN: LazyLock<Vec<u8>> = LazyLock::new(|| codicon('\u{eba0}').unwrap());

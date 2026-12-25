@@ -12,7 +12,6 @@ use std::{cell::Cell, ops::Range, rc::Rc};
 
 pub(super) mod art;
 pub(super) mod keys;
-pub(super) mod plain;
 pub(super) mod rules;
 use rules::Way;
 
@@ -241,6 +240,12 @@ pub(super) struct Hovers {
 }
 
 impl Hovers {
+    /// The editor below the hover, or the one that will have it.
+    pub fn editor(&self) -> Option<&Entity<EditorState>> {
+        let card = self.card.as_ref().map(|card| &card.editor);
+        card.or(self.asked.as_ref().map(|ask| &ask.editor))
+    }
+
     pub fn new(cx: &mut App) -> Self {
         Self {
             card: None,
@@ -931,22 +936,17 @@ impl Workbench {
         cx.notify();
     }
 
-    fn problem_parts(&self, doc: &Document, text: &Rope, anchor: &Range<usize>) -> Vec<Part> {
+    pub(super) fn problem_parts(
+        &self,
+        doc: &Document,
+        text: &Rope,
+        anchor: &Range<usize>,
+    ) -> Vec<Part> {
         let key = doc.key().map(diff::sides::subject);
         let mine = |problem: &&Problem| Some(problem.path.as_path()) == key;
         let hints = key.map_or_else(Vec::new, |path| self.policy_hints(path, text));
         let known = (self.problems.iter().chain(&self.quiet_problems)).chain(&hints);
         problems_at(known.filter(mine), self.problem_version(doc), text, anchor)
-    }
-
-    /// The problems at a place, the worst first.
-    pub(super) fn hover_problems(&self, doc: &Document, text: &Rope, at: usize) -> Vec<Problem> {
-        let parts = self.problem_parts(doc, text, &(at..at)).into_iter();
-        let problems = parts.filter_map(|part| match part.says {
-            Says::Problem(problem) => Some(*problem),
-            _ => None,
-        });
-        problems.collect()
     }
 
     /// Tells why a very long line has no colors.

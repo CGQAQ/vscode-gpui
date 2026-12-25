@@ -216,11 +216,9 @@ struct Place {
 }
 
 impl Workbench {
-    /// The text in front, unless it is in another window or in an editor of an
-    /// extension.
+    /// The text in front, unless it is in an editor of an extension.
     fn linking_doc(&self) -> Option<&Document> {
-        let tab = self.tabs.get(self.active)?;
-        tab.open_text().filter(|_| !self.detached_tab(self.active))
+        self.tabs.get(self.active)?.open_text()
     }
 
     fn linked_place(&self, cx: &App) -> Option<Place> {

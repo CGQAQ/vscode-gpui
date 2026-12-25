@@ -367,7 +367,7 @@ impl Workbench {
         }
         let views = self.linked_views().map(|view| &view.editor);
         let twins = self.twin_texts().map(|(_, doc)| &doc.editor);
-        for editor in views.chain(twins).chain(self.detached.inputs()) {
+        for editor in views.chain(twins) {
             editor.update(cx, |state, cx| state.refresh(cx));
         }
     }

@@ -261,9 +261,9 @@ async fn editor_window(cx: &mut AsyncApp, on: bool) -> AnyWindowHandle {
         let list = cx.update(|cx| {
             let list = items(cx).into_iter().flat_map(|item| {
                 let app = item.1.read(cx);
-                app.detached.list(app)
+                app.auxiliary_windows()
             });
-            list.map(|peer| peer.window).collect::<Vec<_>>()
+            list.filter_map(|peer| peer.window).collect::<Vec<_>>()
         });
         if let [window] = list[..]
             && above(cx, window) == on
@@ -281,7 +281,7 @@ async fn editor_window(cx: &mut AsyncApp, on: bool) -> AnyWindowHandle {
 async fn editor_window_on_top(cx: &mut AsyncApp, first: Item) -> Item {
     command(cx, &first, "new");
     write_text(cx, &first, "a draft");
-    command(cx, &first, detached::MOVE);
+    command(cx, &first, auxiliary::MOVE);
     let editor = editor_window(cx, false).await;
     click(cx, editor, -18., 1);
     editor_window(cx, true).await;
@@ -303,7 +303,7 @@ async fn editor_window_on_top(cx: &mut AsyncApp, first: Item) -> Item {
     let editor = editor_window(cx, true).await;
     click(cx, editor, -18., 1);
     editor_window(cx, false).await;
-    command(cx, &first, detached::RESTORE);
+    command(cx, &first, auxiliary::RESTORE);
     with(cx, &first, |app, w, cx| {
         let editor = app.tabs[0].editor().unwrap().clone();
         editor.update(cx, |editor, cx| editor.replace_all("", w, cx));

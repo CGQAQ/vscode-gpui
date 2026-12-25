@@ -160,6 +160,7 @@ pub(super) async fn exercise(
         let path = path(name);
         view.downgrade()
             .update_in(cx, |app, w, cx| {
+                app.turn_home(w, cx);
                 assert!(app.open_file(&path, None, w, cx));
                 app.focus_editor(w, cx);
             })
@@ -279,10 +280,10 @@ pub(super) async fn exercise(
     draw(cx, "");
     show(cx, "user.txt");
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.command(&Cmd(detached::MOVE), w, cx))
+        .update_in(cx, |app, w, cx| app.command(&Cmd(auxiliary::MOVE), w, cx))
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     let redraw = |cx: &mut AsyncApp| {
         window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
         draw(cx, "");
@@ -361,9 +362,11 @@ pub(super) async fn exercise(
         assert_eq!(words(app), ["text", "word", "text", "text", "word", "text"]);
     });
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.finish_detached(true, w, cx))
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd(auxiliary::RESTORE), w, cx)
+        })
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_none());
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_none());
 
     // What an extension changes when a file gets a new name goes back with it.
     run(cx, "follow");

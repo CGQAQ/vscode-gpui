@@ -2,26 +2,53 @@
 use super::*;
 use terminals::Id;
 
+pub(in crate::workbench) const MOVE: &str = "workbench.action.moveEditorToNewWindow";
+pub(in crate::workbench) const COPY: &str = "workbench.action.copyEditorToNewWindow";
+pub(in crate::workbench) const MOVE_GROUP: &str = "workbench.action.moveEditorGroupToNewWindow";
+pub(in crate::workbench) const COPY_GROUP: &str = "workbench.action.copyEditorGroupToNewWindow";
+pub(in crate::workbench) const RESTORE: &str = "workbench.action.restoreEditorsToMainWindow";
+pub(in crate::workbench) const EMPTY: &str = "workbench.action.newEmptyEditorWindow";
+pub(in crate::workbench) const COMPACT: &str = "workbench.action.toggleCompactAuxiliaryWindow";
+pub(in crate::workbench) const COMPACT_ON: &str = "workbench.action.enableCompactAuxiliaryWindow";
+pub(in crate::workbench) const COMPACT_OFF: &str = "workbench.action.disableCompactAuxiliaryWindow";
+pub(in crate::workbench) const FOCUS: &str = "codeGPUI.action.focusDetachedEditor";
+pub(in crate::workbench) const RETURN: &str = "codeGPUI.action.returnEditorToMainWindow";
 pub(in crate::workbench) const MOVE_TERMINAL: &str = "workbench.action.terminal.moveIntoNewWindow";
 pub(in crate::workbench) const NEW_TERMINAL: &str = "workbench.action.terminal.newInNewWindow";
+
+pub(in crate::workbench) const STAYS: &str =
+    "Comparisons, merges, notebooks, search editors and web pages stay in the main window.";
+
+pub(in crate::workbench) fn handles(id: &str) -> bool {
+    matches!(id, MOVE | COPY | MOVE_GROUP | COPY_GROUP | EMPTY) || needs_window(id)
+}
+
+/// Commands about a window that is open.
+fn needs_window(id: &str) -> bool {
+    matches!(
+        id,
+        RESTORE | COMPACT | COMPACT_ON | COMPACT_OFF | FOCUS | RETURN
+    )
+}
 
 /// The size of a new window.
 pub(super) const SIZE: gpui::Size<gpui::Pixels> = size(px(880.), px(620.));
 
 /// Whether a command changes the frame of the window that it was given in.
 pub(super) fn about_frame(id: &str) -> bool {
-    matches!(
-        id,
-        detached::COMPACT | detached::COMPACT_ON | detached::COMPACT_OFF
-    )
+    matches!(id, COMPACT | COMPACT_ON | COMPACT_OFF)
 }
 
 impl Workbench {
+    pub(in crate::workbench) fn window_command_hidden(&self, id: &str) -> bool {
+        needs_window(id) && !self.auxiliary.busy()
+    }
+
     /// A window near `w` that hides none of the others.
     pub(in crate::workbench) fn look_near(&self, w: &Window, compact: bool, cx: &App) -> Look {
         let near = Placement::capture(w, cx);
-        let others = self.auxiliary.windows.iter().map(|peer| &peer.placement);
-        let others: Vec<_> = others.chain(self.detached.placements()).cloned().collect();
+        let others = self.auxiliary.windows.iter();
+        let others: Vec<_> = others.map(|peer| peer.placement.clone()).collect();
         Look {
             placement: Placement::centered(Some(&near), SIZE, cx).beside(&others),
             compact,
@@ -68,7 +95,7 @@ impl Workbench {
     }
 
     /// Put a tab into a group, also one that was in none so far.
-    pub(super) fn put_tab(&mut self, ix: usize, group: usize, slot: usize) {
+    pub(in crate::workbench) fn put_tab(&mut self, ix: usize, group: usize, slot: usize) {
         if self.groups.group_of(ix).is_none() {
             self.groups.insert_copy(ix, group, slot, false);
         } else {
@@ -109,62 +136,80 @@ impl Workbench {
         })
     }
 
-    /// The commands of `detached` for tabs that move here. False if it has to
-    /// run them for files.
-    pub(in crate::workbench) fn roaming_command(
+    /// Run one of the commands about other windows.
+    pub(in crate::workbench) fn window_editor(
         &mut self,
         id: &str,
         ix: usize,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
         let front = self.groups.front_window();
         match id {
-            detached::MOVE | detached::COPY if self.roams(ix) => {
-                let copies = id == detached::COPY && self.can_duplicate(ix);
+            MOVE | COPY if !self.roams(ix) => {
+                if ix != NO_EDITOR {
+                    self.message("info", STAYS, cx);
+                }
+            }
+            MOVE | COPY => {
+                let copies = id == COPY && self.can_duplicate(ix);
                 if copies || !self.has_own_window(ix) {
                     let look = self.look_near(w, false, cx);
                     let tabs = self.copies_of(vec![ix], copies, w, cx);
                     self.tabs_to_new_window(tabs, look, w, cx);
                 }
             }
-            detached::MOVE_GROUP | detached::COPY_GROUP => {
-                let tabs = self.groups.indices(self.groups.focused()).to_vec();
-                if tabs.is_empty() || !tabs.iter().all(|&ix| self.roams(ix)) {
-                    return false;
+            MOVE_GROUP | COPY_GROUP => {
+                let all = self.groups.indices(self.groups.focused());
+                let tabs: Vec<_> = all.iter().copied().filter(|&ix| self.roams(ix)).collect();
+                if tabs.len() < all.len() {
+                    self.message("info", STAYS, cx);
                 }
-                let copies =
-                    id == detached::COPY_GROUP && tabs.iter().any(|&ix| self.can_duplicate(ix));
-                if copies || front == MAIN || self.groups.groups_in(front).len() > 1 {
+                let copies = id == COPY_GROUP && tabs.iter().any(|&ix| self.can_duplicate(ix));
+                let alone = front != MAIN && self.groups.groups_in(front).len() == 1;
+                if !tabs.is_empty() && (copies || !alone) {
                     let look = self.look_near(w, false, cx);
                     let tabs = self.copies_of(tabs, copies, w, cx);
                     self.tabs_to_new_window(tabs, look, w, cx);
                 }
             }
-            detached::COMPACT | detached::COMPACT_ON | detached::COMPACT_OFF => {
-                let here = self.number_of(w);
+            EMPTY => {
+                let look = self.look_near(w, false, cx);
+                let group = self.add_window(look, w, cx);
+                self.groups.focus_empty(group);
+                self.activate(NO_EDITOR, w, cx);
+            }
+            COMPACT | COMPACT_ON | COMPACT_OFF => {
                 let last = self.auxiliary.windows.last().map(|peer| peer.id);
-                let Some(window) = here.or(last.filter(|_| !self.detached.busy())) else {
-                    return false;
+                let Some(window) = self.number_of(w).or(last) else {
+                    return;
                 };
                 let compact = match id {
-                    detached::COMPACT => !self.groups.is_compact(window),
-                    id => id == detached::COMPACT_ON,
+                    COMPACT => !self.groups.is_compact(window),
+                    id => id == COMPACT_ON,
                 };
                 self.groups.set_compact(window, compact);
                 self.groups.widen_compact();
                 cx.notify();
             }
-            detached::RESTORE => {
+            RESTORE => {
                 let windows: Vec<_> = self.auxiliary.windows.iter().map(|peer| peer.id).collect();
                 for window in windows {
                     self.leave_window(window, true, w, cx);
                 }
-                return false;
             }
-            _ => return false,
+            FOCUS => {
+                if let Some(window) = self.auxiliary.windows.last().map(|peer| peer.id) {
+                    self.focus_group_at(self.groups.chosen_in(window), w, cx);
+                }
+            }
+            RETURN if self.tabs.get(ix).is_some() && self.window_of_tab(ix) != MAIN => {
+                let home = self.groups.home();
+                self.put_tab(ix, home, self.groups.open_slot(home));
+                self.activate(ix, w, cx);
+            }
+            _ => {}
         }
-        true
     }
 
     /// A split that a drop asks for, and the group that takes the tab then.
@@ -179,5 +224,21 @@ impl Workbench {
             }
             _ => (group, self.groups.open_slot(group)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_about_a_window_need_one() {
+        for id in [MOVE, COPY, MOVE_GROUP, COPY_GROUP, EMPTY] {
+            assert!(handles(id) && !needs_window(id));
+        }
+        for id in [RESTORE, COMPACT, COMPACT_ON, COMPACT_OFF, FOCUS, RETURN] {
+            assert!(handles(id) && needs_window(id));
+        }
+        assert!(!handles("close"));
     }
 }

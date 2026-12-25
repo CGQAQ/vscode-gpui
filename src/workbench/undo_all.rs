@@ -360,7 +360,7 @@ impl Workbench {
         // A file that was only renamed has no text of the change. The same
         // goes for a notebook that only has other cells.
         let mut others = 0;
-        for (ix, tab) in self.tabs.iter().enumerate() {
+        for tab in &self.tabs {
             let (path, ready, place) = match tab {
                 Tab::Linked(_) | Tab::Twin(_) => continue,
                 Tab::Notebook(book) if book.has_link(id) => {
@@ -379,7 +379,6 @@ impl Workbench {
                     others += usize::from(doc.eol_history.has_file_step(id));
                     let state = doc.editor.read(cx);
                     let ready = doc.eol_history.link(undo) == Some(id)
-                        && !self.detached_unsynced(ix, cx)
                         && state.value() == doc.text
                         && state.is_editable()
                         && !state.is_composing();

@@ -117,10 +117,9 @@ pub(super) fn replace_box(
 
 /// Where those keys apply. The inputs are the deepest context, so that the
 /// keys of the component do not come first.
-pub(crate) const CONTEXTS: [&str; 4] = [
+pub(crate) const CONTEXTS: [&str; 3] = [
     "CodeTextEditor > Input",
     "MergeSide > Input",
-    "EditorWindow > Input",
     "EditorFind > Input",
 ];
 
@@ -589,22 +588,6 @@ impl Finder {
         self.text = text;
         self.share(cx);
         self.settle(cx);
-    }
-
-    /// The same as a key, in windows that have no shortcuts of their own: from
-    /// the first and the last line of the field with the keyboard.
-    pub fn recall(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(field) = self.focused(w, cx) else {
-            return false;
-        };
-        let state = self.field(field).read(cx);
-        let row = state.text().offset_to_point(state.cursor()).row;
-        let last = state.text().lines_len().saturating_sub(1);
-        let is_end = row == if back { 0 } else { last };
-        if is_end {
-            self.step_history(field, back, w, cx);
-        }
-        is_end
     }
 
     /// Show the text before or after the one in a field.

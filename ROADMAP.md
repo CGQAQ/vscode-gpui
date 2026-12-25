@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.649.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.650.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.650** · [Windows of their own](docs/editor-windows.md) have text files in tabs and groups, with everything that an editor can do.
 - [x] **0.649** · [An administrator](docs/policies.md) can fix settings for everybody on a computer.
 - [x] **0.648** · [Merges](docs/merging.md) have Find in every version, edges to drag and Undo for every step, and come back after a restart.
 - [x] **0.647** · You can [drag selected text](docs/selecting.md) to other editors, notebooks and windows.

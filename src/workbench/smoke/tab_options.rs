@@ -269,11 +269,14 @@ pub(super) async fn exercise(
     open(cx, "two.txt");
     let plain = gpui::Modifiers::default();
     let alt = gpui::Modifiers::alt();
-    let count = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.detached.list(app).len());
+    let count = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.auxiliary_windows().len());
     drag(cx, left + 30., y, left + 80., -60., alt);
     assert_eq!(count(cx), 0);
     drag(cx, left + 30., y, left + 80., -60., plain);
-    wait_for!(|app: &Workbench, _: &App| app.detached.list(app).len() == 1);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, _) = view.read_with(cx, |app, _| app.text_window().unwrap());
+    window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
+    draw(cx, "");
     // The next one goes into that window.
     let tab = view.read_with(cx, |app, _| {
         let at = |ix: &usize| app.tabs[*ix].path().unwrap().ends_with("two.txt");
@@ -283,10 +286,10 @@ pub(super) async fn exercise(
     let x = f32::from(tab.left()) + 30.;
     drag(cx, x, y, left + 80., -60., plain);
     wait_for!(|app: &Workbench, _: &App| {
-        let windows = app.detached.list(app);
-        windows.len() == 1 && windows[0].names == ["one.txt", "two.txt"]
+        let windows = app.auxiliary_windows();
+        windows.len() == 1 && windows[0].groups == [["one.txt", "two.txt"]]
     });
-    run(cx, detached::RESTORE);
+    run(cx, auxiliary::RESTORE);
     set(cx, "workbench.editor.dragToOpenWindow", json!(false));
     drag(cx, left + 30., y, left + 80., -60., plain);
     assert_eq!(count(cx), 0);

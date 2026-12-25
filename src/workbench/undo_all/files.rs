@@ -192,13 +192,13 @@ impl Workbench {
 
     /// Nobody is typing in the file, or in one of the folder.
     fn check_settled(&self, path: &Path, cx: &App) -> std::result::Result<(), Obstacle> {
-        for (ix, tab) in self.tabs.iter().enumerate() {
+        for tab in &self.tabs {
             let Tab::Doc(doc) = tab else { continue };
             let Some(own) = doc.path.as_ref().filter(|own| own.starts_with(path)) else {
                 continue;
             };
             let state = doc.editor.read(cx);
-            if self.detached_unsynced(ix, cx) || state.is_composing() || state.value() != doc.text {
+            if state.is_composing() || state.value() != doc.text {
                 return Err(Obstacle::Changed(own.clone()));
             }
         }

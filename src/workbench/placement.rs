@@ -125,13 +125,6 @@ impl Placement {
         }
     }
 
-    pub(super) fn holds(&self, point: [f32; 2]) -> bool {
-        (0..2).all(|side| {
-            let start = self.frame[side];
-            (start..start + self.frame[side + 2]).contains(&point[side])
-        })
-    }
-
     pub(super) fn with_mode(self, mode: Mode) -> Self {
         Self { mode, ..self }
     }
@@ -235,8 +228,6 @@ mod tests {
         assert_eq!(placement.fit(tiny, false), tiny);
 
         placement.frame = [-900., 56., 680., 423.];
-        assert!(placement.holds([-900., 56.]) && placement.holds([-230., 470.]));
-        assert!(!placement.holds([-220., 100.]) && !placement.holds([-500., 479.]));
 
         let mut next = placement.clone();
         assert!(next.covers(&placement));

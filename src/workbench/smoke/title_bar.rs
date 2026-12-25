@@ -314,8 +314,9 @@ pub(super) async fn exercise(
     assert!(!open(cx));
 
     // A separate window draws its menus as well.
-    run(cx, detached::MOVE);
-    let (_, window, input) = detached::probe::attached(view, cx).await;
+    run(cx, auxiliary::MOVE);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     draw(cx, "");
     let there = |cx: &mut AsyncApp, picture: &str| {
         let shown = window.update(cx, |_, w, c| {
@@ -337,21 +338,25 @@ pub(super) async fn exercise(
             .unwrap();
         there(cx, "");
     };
-    let middle = window.update(cx, |_, w, _| w.viewport_size()).unwrap() / 2.;
-    for event in clicks(MouseButton::Right, point(middle.width, middle.height)) {
+    let word = input.read_with(cx, |state, _| state.range_to_bounds(&(1..1)));
+    for event in clicks(MouseButton::Right, word.unwrap().center()) {
         act(cx, window, event);
     }
     let items = there(cx, "title-bar-window-menu").expect("a menu in the separate window");
-    assert!(items.ends_with(&fields.map(String::from)), "{items:?}");
-    let all = Keystroke::parse("s").unwrap();
-    window
-        .update(cx, |_, w, c| w.dispatch_keystroke(all, c))
-        .unwrap();
+    assert_eq!(items[0], "Change All Occurrences");
+    assert!(items[2..].starts_with(&["Cut", "Copy", "Paste"].map(String::from)));
+    for name in ["down", "enter"] {
+        let key = Keystroke::parse(name).unwrap();
+        window
+            .update(cx, |_, w, c| w.dispatch_keystroke(key, c))
+            .unwrap();
+        there(cx, "");
+    }
     assert_eq!(there(cx, ""), None);
-    let marked = input.read_with(cx, |state, _| state.selected_range().len());
-    assert_eq!(marked, input.read_with(cx, |state, _| state.text().len()));
-    run(cx, detached::RESTORE);
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_none());
+    let marked = input.read_with(cx, |state, _| state.selected_range());
+    assert_eq!(marked, 0..3);
+    run(cx, auxiliary::RESTORE);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_none());
     with!(cx, |app, w, c| app.focus_editor(w, c));
 
     // A question that the app draws. Closing it means Cancel.

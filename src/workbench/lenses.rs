@@ -99,15 +99,6 @@ impl SpacerProvider for EditorSpacers {
     }
 }
 
-/// Free rows above the first line of an editor that has no lenses.
-pub(super) fn rows_on_top(top: usize) -> Option<Rc<dyn SpacerProvider>> {
-    let spacers = EditorSpacers {
-        top,
-        ..Default::default()
-    };
-    (top > 0).then(|| Rc::new(spacers) as _)
-}
-
 #[cfg(feature = "smoke")]
 impl Lenses {
     pub(super) fn has_title(&self, title: &str) -> bool {

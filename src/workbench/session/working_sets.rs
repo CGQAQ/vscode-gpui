@@ -79,14 +79,7 @@ impl Workbench {
         let focus = w.focused(cx).filter(|_| panel);
         let closing = (0..self.tabs.len()).filter(|ix| self.comes_back(*ix));
         let closing: Vec<_> = closing.collect();
-        // Editors in other windows come back first. While someone composes
-        // text in one of them, everything stays open.
-        if !self.return_tabs(&closing, w, cx) {
-            return;
-        }
-        // One of them can bring text that is not saved yet.
-        let closing = closing.into_iter().filter(|ix| self.comes_back(*ix));
-        self.remove_tabs(closing.collect(), &[], true, w, cx);
+        self.remove_tabs(closing, &[], true, w, cx);
         match next {
             Some(next) => {
                 let kept = self.groups.clear();

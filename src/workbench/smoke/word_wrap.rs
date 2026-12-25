@@ -154,9 +154,9 @@ pub(super) async fn exercise(
     assert!(starts(cx, &code, 1).1 - first > 20.);
 
     // A separate window has the choice of the file, and can change it.
-    run(cx, detached::MOVE);
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
+    run(cx, auxiliary::MOVE);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     let paint = |cx: &mut AsyncApp| {
         for _ in 0..3 {
             draw(cx, "");
@@ -173,9 +173,11 @@ pub(super) async fn exercise(
     paint(cx);
     assert!(!wraps(cx, &input));
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.finish_detached(true, w, cx))
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd(auxiliary::RESTORE), w, cx)
+        })
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_none());
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_none());
     settle(cx);
     assert!(!front_wraps(cx));
     println!(

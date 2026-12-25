@@ -65,18 +65,6 @@ pub(super) fn show(
     menu.show(at, w, cx);
 }
 
-/// The menu for the text of an editor in a window of its own.
-pub(super) fn show_in_window(editor: &Entity<EditorState>, w: &mut Window, cx: &mut App) {
-    let state = editor.read(cx);
-    let geometry = state.prepaint_caret_geometry();
-    let corner = geometry.map(|geometry| geometry.input_bounds().origin + point(px(8.), px(8.)));
-    let Some(at) = below_caret(state).or(corner) else {
-        return;
-    };
-    let menu = NativeMenu::new().text(state.context_menu_capabilities());
-    show("window", menu, at, w, cx);
-}
-
 impl Rows {
     /// The list and one of its rows, also if it is out of sight.
     fn place(&self, row: usize) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {

@@ -67,10 +67,6 @@ impl Position {
         Self { ranges, ..self }
     }
 
-    pub(super) fn follow(&mut self, edits: &document::Tracked) {
-        self.ranges = edits.follow(&self.ranges);
-    }
-
     pub(super) fn restore(self, state: &mut EditorState, cx: &mut Context<EditorState>) {
         state.set_selections(self.ranges, cx);
         state.set_scroll_offset(self.offset, cx);
@@ -129,6 +125,15 @@ impl View {
     }
 }
 
+/// What stays the same while a view moves between groups.
+pub(super) fn view_id(tab: &Tab) -> Option<u64> {
+    match tab {
+        Tab::Doc(doc) => Some(doc.view_id),
+        Tab::Linked(view) => Some(view.view_id),
+        _ => None,
+    }
+}
+
 pub(super) fn is_split(id: &str) -> bool {
     matches!(
         id,
@@ -158,14 +163,13 @@ pub(super) fn exchange_folds(a: &Entity<EditorState>, b: &Entity<EditorState>, c
 }
 
 impl Workbench {
-    /// The editor whose text this one only shows, in another group, in the
-    /// other half of a tab or in another window.
+    /// The editor whose text this one only shows, in another group or in the
+    /// other half of a tab.
     pub(super) fn source_behind(&self, editor: EntityId) -> Option<EntityId> {
         let mut views = self.linked_views();
         let view = views.find(|view| view.editor.entity_id() == editor);
         view.map(|view| view.owner.entity_id())
             .or_else(|| self.source_of_twin(editor))
-            .or_else(|| self.detached.source_behind(editor))
     }
 
     /// The views on the screen that only show the text of a document.
@@ -186,7 +190,7 @@ impl Workbench {
         let source = self
             .groups
             .selected(focused)
-            .filter(|&ix| !self.detached_tab(ix) && self.can_duplicate(ix));
+            .filter(|&ix| self.can_duplicate(ix));
         let down = self
             .settings
             .get("workbench.editor.openSideBySideDirection", "")
@@ -288,6 +292,7 @@ impl Workbench {
             position.clone().restore(&mut state, cx);
             state
         });
+        bound::born(&editor, w, cx);
         self.attach_layers(&editor, cx);
         // Its text stays in place when it gets the keyboard.
         let debug_lines = editor.update(cx, |state, cx| {
@@ -421,12 +426,6 @@ impl Workbench {
             let mut kept: Vec<(usize, usize)> = Vec::new();
             let selected = self.groups.selected(group);
             for &ix in self.groups.indices(group) {
-                // A placeholder represents a view in another window. Keep its
-                // slot when groups join, even during an IME composition. The
-                // ordinary deduplication runs on return to the main window.
-                if self.detaching_tab(ix) {
-                    continue;
-                }
                 let Some(model) = self.own_index(ix) else {
                     continue;
                 };
@@ -445,7 +444,6 @@ impl Workbench {
             }
             for (model, keep) in kept {
                 if keep != model
-                    && !self.detaching_tab(model)
                     && !self.groups.is_inner(model)
                     && self.groups.group_of(model) == Some(group)
                     && self.looks_same(model, keep)
@@ -468,28 +466,5 @@ impl Workbench {
             }
         }
         active
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sibling_positions_keep_direction_scroll_and_secondary_ranges_across_unicode_edits() {
-        let mut pos = Position {
-            ranges: vec![(4..8, true), (9..12, false), (0..3, false)],
-            offset: gpui::point(gpui::px(-2.), gpui::px(-17.)),
-            y: -17.5,
-        };
-        let offset = pos.offset;
-        let (old, new) = ("red 🐱 foo", "red 🐶🐱 foo");
-        pos.follow(&document::Tracked::between(old, new));
-        // The new animal belongs to the selection that starts there.
-        assert_eq!(pos.ranges, [(4..12, true), (13..16, false), (0..3, false)]);
-        pos.follow(&document::Tracked::between(new, old));
-        assert_eq!(pos.ranges, [(4..8, true), (9..12, false), (0..3, false)]);
-        assert_eq!(pos.offset, offset);
-        assert_eq!(pos.y, -17.5);
     }
 }

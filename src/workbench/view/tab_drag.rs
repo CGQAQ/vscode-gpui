@@ -106,11 +106,7 @@ impl Workbench {
                 if drag.owner == cx.entity_id()
                     && let Some(ix) = tabs.position(|tab| tab.tab_id() == drag.id)
                 {
-                    if app.drop_between_windows(ix, event.position, w, cx) {
-                        return;
-                    }
-                    let copy = drag.copies(app, event.modifiers);
-                    app.drop_tab_outside(ix, copy, event.position, w, cx);
+                    app.drop_between_windows(ix, event.position, w, cx);
                 }
             }),
         )

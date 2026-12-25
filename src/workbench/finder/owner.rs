@@ -70,11 +70,8 @@ impl Workbench {
         Some(Rules::read(&self.settings, path, language, line))
     }
 
-    /// The editor that a group shows in this window.
+    /// The editor that a group shows.
     fn find_place(&self, ix: usize) -> Option<(&Entity<EditorState>, Rules)> {
-        if self.detached_tab(ix) {
-            return None;
-        }
         if let Some(editor) = self.defaults_in_front(ix) {
             let line = self.metrics(None, "jsonc").height;
             let rules = Rules::read(&self.settings, None, "jsonc", line);
@@ -98,6 +95,14 @@ impl Workbench {
             }
         }
         Some((self.tabs.get(ix)?.editor()?, self.find_rules(ix)?))
+    }
+
+    /// The widgets and the groups that show them.
+    pub(in crate::workbench) fn find_widgets(
+        &self,
+    ) -> impl Iterator<Item = (usize, &Entity<Finder>)> {
+        let all = self.finders.all.iter();
+        all.filter_map(|(id, finder)| Some((self.groups.with_id(*id)?, finder)))
     }
 
     /// Let each widget follow its group to another editor.

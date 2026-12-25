@@ -402,7 +402,7 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     assert_ne!(pid(cx, &term), old);
     run(cx, &item, &term, "echo afresh", "afresh").await;
     drop(term);
-    command(cx, &item, crate::workbench::detached::RESTORE);
+    command(cx, &item, crate::workbench::auxiliary::RESTORE);
     assert!(there(cx, &item).is_empty());
     check_editors(cx, &item);
 

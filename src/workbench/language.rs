@@ -37,8 +37,8 @@ impl Provider {
         let this = self.clone();
         // The editor can ask while Workbench is borrowed.
         cx.spawn(async move |cx| {
-            let ask = |wb: &mut Workbench, cx: &mut Context<_>| {
-                wb.ask_language("definition", this.editor, position, cx)
+            let ask = |wb: &mut Workbench, _: &mut Context<_>| {
+                wb.ask_language("definition", this.editor, position)
             };
             let response = this.owner.update(cx, ask).ok()??;
             response.recv().await.ok()
@@ -114,20 +114,17 @@ impl Workbench {
         });
     }
 
-    /// Ask about a place in the active editor or in another window.
+    /// Ask about a place in the active editor.
     pub(super) fn ask_language(
         &mut self,
         feature: &str,
         editor: EntityId,
         position: Pos,
-        cx: &App,
     ) -> Option<async_channel::Receiver<Lookup>> {
         let active = self.tabs.get(self.active).and_then(Tab::text);
-        let active = active.filter(|doc| doc.editor.entity_id() == editor);
-        let elsewhere = active.is_none();
-        let doc = active.or_else(|| self.window_text(editor, cx))?;
+        let doc = active.filter(|doc| doc.editor.entity_id() == editor)?;
         let mut event = json!({"type":"language","feature":feature,"path":doc.key()?,
-            "version":doc.version,"position":position,"elsewhere":elsewhere});
+            "version":doc.version,"position":position});
         self.host.as_ref()?;
         let id = self.language.next_id();
         event["id"] = json!(id);
@@ -217,7 +214,6 @@ impl Workbench {
             && self.active_key() == Some(target.path.as_path())
         {
             self.jump(target.start, target.end, cx);
-            self.reveal_moved(self.active, target.start, cx);
         }
     }
 
@@ -262,7 +258,7 @@ impl Workbench {
                 self.check_entry(&snapshot.path, false)?;
                 // A folder can move an open document without a corresponding
                 // text edit. Don't remap a view during an uncommitted input.
-                for (ix, tab) in self.tabs.iter().enumerate() {
+                for tab in &self.tabs {
                     if let Tab::Doc(doc) = tab
                         && doc
                             .path
@@ -271,9 +267,7 @@ impl Workbench {
                     {
                         let input = doc.editor.read(cx);
                         ensure!(
-                            !self.detached_unsynced(ix, cx)
-                                && !input.is_composing()
-                                && input.value() == doc.text,
+                            !input.is_composing() && input.value() == doc.text,
                             "A document in the folder is changing"
                         );
                     }
@@ -288,7 +282,7 @@ impl Workbench {
                 (None, None) => {}
                 (Some(ix), Some(version))
                     if matches!(&self.tabs[ix], Tab::Doc(doc)
-                    if doc.version == version && !self.detached_unsynced(ix, cx) && doc.editor.read(cx).value() == doc.text && !doc.editor.read(cx).is_composing() && (!doc.dirty() || !plan.deleted.contains(&snapshot.path))) =>
+                    if doc.version == version && doc.editor.read(cx).value() == doc.text && !doc.editor.read(cx).is_composing() && (!doc.dirty() || !plan.deleted.contains(&snapshot.path))) =>
                     {}
                 _ => anyhow::bail!("A document changed or would lose unsaved edits"),
             }

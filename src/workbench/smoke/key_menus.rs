@@ -452,9 +452,10 @@ pub(super) async fn exercise(
         app.open_file(&path, Some(start), w, cx);
     });
     command(cx, "workbench.action.moveEditorToNewWindow");
-    let (_, window, _) = detached::probe::attached(view, cx).await;
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, _) = view.read_with(cx, |app, _| app.text_window().unwrap());
     let (about, at) = menu!("shift-f10", window);
-    assert_eq!(about, "window");
+    assert_eq!(about, "editor");
     assert!(at.x > px(30.) && at.y > px(40.), "{at:?}");
 
     println!(

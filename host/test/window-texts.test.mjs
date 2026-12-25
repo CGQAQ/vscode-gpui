@@ -1,5 +1,5 @@
-// An editor in a window of its own asks about a file that need not be the
-// active one, and that the main window may ask about as well.
+// The editor that is used is the active one, in whatever window it is. Others
+// may ask about the same file.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -7,12 +7,12 @@ import { fileUri, launch, project } from './helpers.mjs';
 
 const pos = (line, character) => ({ line, character });
 
-test('places in another window do not need the active file', async t => {
+test('places are looked up in the file that is used now', async t => {
   const p = project(t);
   const h = await launch(t, p, resolve('test/texts-fixture'));
-  const doc = (name, text, active) => {
+  const doc = (name, text, active, version = 1) => {
     const path = resolve(p.root, name);
-    h.send({ type: 'document', path, languageId: 'notes', text, version: 1, active });
+    h.send({ type: 'document', path, languageId: 'notes', text, version, active });
     return path;
   };
   const moved = doc('moved.notes', 'let one\nuse one\n', false);
@@ -20,11 +20,12 @@ test('places in another window do not need the active file', async t => {
   // The extension runs from here on.
   h.command('texts.info');
   await h.message();
-  const ask = (ask, extra) =>
-    h.send({ type: 'language', feature: 'definition', ask, path: moved, version: 1, position: pos(1, 5), ...extra });
-  // Without the note, the user has gone on to another file.
-  ask(1);
-  ask(2, { elsewhere: true });
+  const ask = (ask, version) =>
+    h.send({ type: 'language', feature: 'definition', ask, path: moved, version, position: pos(1, 5) });
+  // The user has gone on to another file, and comes back.
+  ask(1, 1);
+  doc('moved.notes', 'let one\nuse one\n', true, 2);
+  ask(2, 2);
   const { ask: answered, links } = await h.next('lookup');
   assert.equal(answered, 2);
   assert.deepEqual(links.map(link => [link.targetUri, link.targetRange.start]), [[fileUri(moved), pos(0, 4)]]);

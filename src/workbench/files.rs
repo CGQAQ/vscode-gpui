@@ -50,10 +50,6 @@ impl Workbench {
         if self.secondary_maximized() {
             return window.focus(&self.parts.secondary, cx);
         }
-        if self.detached_tab(self.active) {
-            window.focus(&self.focus, cx);
-            return;
-        }
         if let Some(Tab::Terminal(page)) = self.tabs.get(self.active)
             && let Some(terminal) = self.editor_terminal(page)
         {
@@ -481,7 +477,6 @@ impl Workbench {
             placement.column = Some(modal::GROUP);
             return match above {
                 Some(found) => (found, false),
-                None if self.detached_tab(ix) => (ix, false),
                 None => (add(self, window, cx), true),
             };
         }
@@ -510,9 +505,6 @@ impl Workbench {
         };
         if let Some(found) = target.and_then(|group| shown(self, group)) {
             return (found, false);
-        }
-        if self.detached_tab(ix) {
-            return (ix, false);
         }
         if chosen.is_some() {
             self.keep_preview(ix, cx);
@@ -615,14 +607,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<EditorState> {
-        cx.new(|cx| {
+        let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(document::highlighter(lang))
                 .indent_guides(false)
                 .auto_close(false)
                 .searchable(false)
                 .default_value(text)
-        })
+        });
+        bound::born(&editor, window, cx);
+        editor
     }
 
     /// Everything that a text needs in any tab: its options, the services of
@@ -767,7 +761,7 @@ impl Workbench {
                 }
                 let line_break = self.take_line_break(editor);
                 let end = typing.take_end().or(line_break.map(|_| '\n'));
-                if self.is_active(ix) && !self.detached_tab(ix) {
+                if self.is_active(ix) {
                     self.note_place(locations::Cause::Edit, cx);
                     self.refresh_signature(typed.map(|(_, ch)| ch), window, cx);
                     let cause = match end {
@@ -792,7 +786,7 @@ impl Workbench {
                 }
             }
             InputEvent::Blur => {
-                if !self.detaching_tab(ix) && !view::popup_menu::is_open(window, cx) {
+                if !view::popup_menu::is_open(window, cx) {
                     self.auto_save(ix, saving::Reason::Blur, window, cx);
                 }
                 self.cell_left(ix, editor, window, cx);
@@ -1119,10 +1113,6 @@ impl Workbench {
             return self.save_notebook(ix, false);
         }
         let ix = self.model_index(ix).context("No document selected")?;
-        ensure!(
-            !self.detached_unsynced(ix, cx),
-            "Finish editing in the detached window before saving."
-        );
         let doc = self.tabs[ix].doc().unwrap();
         let target = destination
             .as_deref()
@@ -1498,11 +1488,6 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        if self.detached_tab(ix)
-            && (self.detached_unsynced(ix, cx) || !self.return_tabs(&[ix], window, cx))
-        {
-            return self.active;
-        }
         let ix = match self.groups.inner(ix) {
             Some(inner) => {
                 self.discard_tab(inner, window, cx);

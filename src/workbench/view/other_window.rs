@@ -50,9 +50,13 @@ impl Workbench {
             return None;
         }
         self.smooth_letters(w, cx);
+        self.sync_editors(w, cx);
         // These belong to the main window otherwise.
         let focused = std::mem::replace(&mut self.focused, w.focused(cx));
         let behind = std::mem::replace(&mut self.behind, !w.is_window_active());
+        if self.leads(w, cx) {
+            self.sync_reading(w, cx);
+        }
         let view = self.seen_from(id, |app| {
             app.name_window(id, w, cx);
             let editors = app.editor_view(w, Layout::whole(size), cx);
@@ -70,11 +74,22 @@ impl Workbench {
                 })
             });
             let asked = app.asked_view(id, cx);
+            let editors = (div().flex().flex_1().min_w_0().min_h_0())
+                .child(editors)
+                .on_children_prepainted(cx.processor(
+                    |app, _: Vec<gpui::Bounds<gpui::Pixels>>, w, cx| {
+                        app.observe_sticky(w, cx);
+                        app.sync_editor_viewports(cx);
+                    },
+                ));
             (app.root(cx))
+                .child(app.selection_input.end_gestures())
                 .child(app.motion.start(app.settings.list_wheel()))
                 .child(editors)
                 .children(tools)
+                .children(app.below_questions(w, cx))
                 .children(asked)
+                .children(app.over_editors(w, cx))
                 .children(popup_menu::sync(app.frame.menus, w, cx))
                 .child(app.motion.finish())
                 .into_any_element()
@@ -122,10 +137,10 @@ impl Workbench {
         }
         if compact {
             let glyph = &*icons::SCREEN_NORMAL;
-            buttons.push((detached::COMPACT_OFF, "Turn Off Compact Mode", glyph));
+            buttons.push((auxiliary::COMPACT_OFF, "Turn Off Compact Mode", glyph));
         } else if !several {
             let glyph = &*icons::SCREEN_FULL;
-            buttons.push((detached::COMPACT_ON, "Turn On Compact Mode", glyph));
+            buttons.push((auxiliary::COMPACT_ON, "Turn On Compact Mode", glyph));
         }
         let buttons = buttons.into_iter().map(|(id, title, glyph)| {
             let button = tool_button(id, title, cx)

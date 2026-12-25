@@ -159,7 +159,6 @@ vscode.commands.registerCommand('type', args => {
 - Keys arrive in order, and the next one does not wait for the extension to finish. Commands that change the editor run one after another, each on the text left by the one before.
 - With a selection or several cursors, unfinished input method text is not shown. The extension receives the finished text.
 - Set `editor.options.cursorStyle` to show a block, underline or outline cursor. This works in files, untitled documents and documents from a provider.
-- Extensions only see the main window. Typing in a separate window goes straight to its editor.
 
 This is tested with a small modal editing extension. No published Vim extension has been tried yet.
 

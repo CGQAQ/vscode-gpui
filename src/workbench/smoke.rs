@@ -250,17 +250,6 @@ pub(crate) fn run(cx: &mut App) {
         let launch = routing::probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
-    if std::env::var_os("CODE_GPUI_DETACH_PROBE").is_some()
-        || std::env::var_os("CODE_GPUI_DETACH_RESTORE_PROBE").is_some()
-    {
-        let launch = Launch::from_args([
-            "--disable-extensions".into(),
-            root.as_os_str().into(),
-            file.as_os_str().into(),
-        ])
-        .unwrap();
-        return open_probe(project, root, file, launch, cx);
-    }
     if std::env::var_os("CODE_GPUI_PANEL_POSITION_PROBE").is_some() {
         let launch = panel_position::probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -2261,9 +2250,10 @@ macro_rules! wait_until {
         $view.read_with($cx, |app, cx| {
             assert!(
                 ($condition)(app, cx),
-                "{}: {:?}",
+                "{}: {:?}\n{}",
                 stringify!($condition),
-                app.output
+                app.output,
+                app.open_where()
             )
         });
     }};
@@ -3225,14 +3215,6 @@ async fn exercise(
         routing::probe::exercise(&view, &root, &file, cx).await;
         return;
     }
-    if std::env::var_os("CODE_GPUI_DETACH_RESTORE_PROBE").is_some() {
-        detached::probe::restore(&view, &file, cx).await;
-        return;
-    }
-    if std::env::var_os("CODE_GPUI_DETACH_PROBE").is_some() {
-        detached::probe::exercise(&view, &file, cx, draw).await;
-        return;
-    }
     if std::env::var_os("CODE_GPUI_PANEL_POSITION_PROBE").is_some() {
         panel_position::probe::exercise(&view, cx, draw, key, drag);
         return;
@@ -3617,7 +3599,7 @@ async fn exercise(
         return;
     }
     if std::env::var_os("CODE_GPUI_WINDOW_TEXTS_PROBE").is_some() {
-        window_texts_probe::exercise(&view, cx, &root, draw, key).await;
+        window_texts_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_CHANGES_VIEW_PROBE").is_some() {
@@ -12195,7 +12177,10 @@ async fn exercise(
         )
     });
     key(cx, "ctrl-space");
-    wait_for!(|a: &Workbench, _: &App| a.completion.menu().is_some());
+    wait_for!(|a: &Workbench, _: &App| {
+        let menu = a.completion.menu();
+        menu.is_some_and(|menu| menu.selected.is_some())
+    });
     key(cx, "down");
     view.read_with(cx, |a, _| {
         assert_eq!(a.completion.menu().unwrap().selected, Some(1))

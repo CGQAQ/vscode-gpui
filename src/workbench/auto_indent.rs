@@ -2,7 +2,6 @@
 //! moved line and the reindent commands all follow the document's language
 //! rules, the way Code OSS's "editor.autoIndent" strategies do.
 pub(super) mod blank;
-mod follow;
 mod left;
 mod model;
 pub(super) mod pairs;
@@ -19,7 +18,6 @@ use gpui::App;
 use model::{Break, Model, Syntax};
 use std::{cell::OnceCell, ops::Range};
 
-pub(super) use follow::Follower;
 pub(super) use rules::{Languages, Rules, brackets as builtin_brackets, pattern};
 pub(super) use shift::Shift;
 
@@ -364,26 +362,19 @@ impl Workbench {
             language: doc.language().to_owned(),
             indent: doc.indent,
         };
-        self.tabs
-            .iter()
-            .find_map(|tab| match tab {
-                Tab::Doc(d) if d.editor == *editor => Some(doc(d)),
-                Tab::Virtual(d) if d.editor == *editor => Some(doc(d)),
-                Tab::Notebook(book) | Tab::Twin(book) => {
-                    let doc = book.texts().find(|doc| doc.editor == *editor)?;
-                    Some(Target {
-                        path: book.path.clone(),
-                        indent: doc.indent,
-                        language: doc.language().to_owned(),
-                    })
-                }
-                _ => None,
-            })
-            .or_else(|| {
-                let source = self.detached.source_of(editor)?;
-                let ix = self.editor_index(source)?;
-                self.tabs[ix].doc().map(doc)
-            })
+        self.tabs.iter().find_map(|tab| match tab {
+            Tab::Doc(d) if d.editor == *editor => Some(doc(d)),
+            Tab::Virtual(d) if d.editor == *editor => Some(doc(d)),
+            Tab::Notebook(book) | Tab::Twin(book) => {
+                let doc = book.texts().find(|doc| doc.editor == *editor)?;
+                Some(Target {
+                    path: book.path.clone(),
+                    indent: doc.indent,
+                    language: doc.language().to_owned(),
+                })
+            }
+            _ => None,
+        })
     }
 
     fn with_model<T>(

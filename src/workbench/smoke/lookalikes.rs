@@ -264,19 +264,21 @@ pub(super) async fn exercise(
     replace(cx, &target, SOURCE.into());
     expect!(&target, usual);
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.command(&Cmd(detached::MOVE), w, cx))
+        .update_in(cx, |app, w, cx| app.command(&Cmd(auxiliary::MOVE), w, cx))
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     let show = |cx: &mut AsyncApp| {
         window.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
     };
     show(cx);
     expect!(&input, usual);
     view.downgrade()
-        .update_in(cx, |app, w, cx| app.finish_detached(true, w, cx))
+        .update_in(cx, |app, w, cx| {
+            app.command(&Cmd(auxiliary::RESTORE), w, cx)
+        })
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_none());
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_none());
     let cell = |app: &Workbench| match app.tabs.get(app.active) {
         Some(Tab::Notebook(book)) => book.code().next().map(|(editor, _)| editor.clone()),
         _ => None,

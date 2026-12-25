@@ -82,6 +82,7 @@ impl Frame {
 
 impl Render for Frame {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        bound::draws(w, cx);
         let id = self.id;
         let shown = self.owner.update(cx, |app, cx| {
             let view = app.window_view(id, w, cx);
@@ -201,6 +202,7 @@ impl Workbench {
             }
         } else {
             self.leave_shortcuts(w, cx);
+            self.save_when_left(cx);
         }
         self.report_focus(w);
         cx.notify();

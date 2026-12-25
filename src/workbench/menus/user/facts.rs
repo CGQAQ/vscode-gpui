@@ -22,7 +22,7 @@ impl Asked {
 }
 
 /// What is the same all the time.
-const FIXED: [(&str, &str); 17] = [
+const FIXED: [(&str, &str); 16] = [
     ("emptyWorkspaceSupport", "true"),
     ("enterMultiRootWorkspaceSupport", "true"),
     ("openFolderWorkspaceSupport", "true"),
@@ -32,7 +32,6 @@ const FIXED: [(&str, &str); 17] = [
     ("isWeb", "false"),
     ("isIOS", "false"),
     ("isMobile", "false"),
-    ("isAuxiliaryWindow", "false"),
     ("isEmbeddedDiffEditor", "false"),
     ("isInEmbeddedEditor", "false"),
     ("editorSimpleInput", "false"),
@@ -47,7 +46,7 @@ impl Workbench {
     pub(super) fn is_typing(&self, w: &Window, cx: &App) -> bool {
         self.picker.is_some()
             || self.console_focused(w, cx)
-            || w.context_stack().iter().any(|part| part.contains("Input"))
+            || bound::has_drawn(w) && w.context_stack().iter().any(|part| part.contains("Input"))
     }
 
     pub(super) fn condition_facts(&self, w: &Window, cx: &App) -> Vec<Fact> {
@@ -72,6 +71,7 @@ impl Workbench {
         let page = |yes: fn(&Tab) -> bool| tab.is_some_and(yes);
         let flags = [
             ("isMacNative", cfg!(target_os = "macos")),
+            ("isAuxiliaryWindow", self.number_of(w).is_some()),
             (
                 "editorTabsVisible",
                 matches!(

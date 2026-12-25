@@ -362,6 +362,7 @@ impl Workbench {
                     .scroll_beyond_last_line(Some(0))
                     .default_value(text)
             });
+            bound::born(&editor, window, cx);
             (editor, Default::default())
         });
         let sent = editor.read(cx).value();
@@ -847,7 +848,7 @@ impl Workbench {
                     return;
                 }
                 // Deserialization is asynchronous. The user may have started editing meanwhile.
-                if self.tabs[ix].dirty() || self.detached_unsynced(ix, cx) {
+                if self.tabs[ix].dirty() {
                     self.send(json!({"type":"notebook","op":"close","id":id}));
                     self.tell_drafts();
                     self.message("warn", "Save your changes before opening the notebook.", cx);

@@ -414,13 +414,17 @@ pub(super) async fn exercise(
     let edge = main.update(cx, |_, w, _| w.viewport_size().width).unwrap();
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.drop_tab_outside(app.active, false, point(edge + px(130.), px(40.)), w, cx);
+            app.drop_between_windows(app.active, point(edge + px(130.), px(40.)), w, cx);
         })
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     picture(cx, window, "");
     picture(cx, window, "");
+    // Files open in the window that was used last.
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.turn_home(w, cx))
+        .unwrap();
     open(cx, "one.txt");
     let first = view.read_with(cx, |app, _| app.tabs[app.active].editor().unwrap().clone());
     select(cx, &first, "beta ");
@@ -431,7 +435,8 @@ pub(super) async fn exercise(
         let width = window
             .update(cx, |_, w, _| w.viewport_size().width)
             .unwrap();
-        let steps = (1..60).map(|step| width - px(20. * step as f32));
+        // The small map of the text is at the right edge.
+        let steps = (8..60).map(|step| width - px(20. * step as f32));
         steps
             .map(|x| place_in(cx, window, point(x, y), main))
             .find(|at| !gpui::Bounds::new(Point::default(), room).contains(at))

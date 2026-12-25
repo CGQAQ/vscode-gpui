@@ -233,16 +233,13 @@ pub(super) async fn exercise(
     draw(cx, "second-editor-halves");
     run(cx, crate::workbench::halves::JOIN);
 
-    run(cx, crate::workbench::detached::COPY);
+    run(cx, crate::workbench::auxiliary::COPY);
     let window = |app: &Workbench, cx: &App| {
-        app.detached.window().is_some_and(|(_, editor)| {
-            let left = missing(app, &editor, 2, cx);
-            // The windows have no boxes of colors.
-            left == ["color boxes"]
-        })
+        let full = |editor| missing(app, editor, 2, cx).is_empty();
+        app.text_window().is_some() && both(app).iter().all(full)
     };
     for _ in 0..200 {
-        let input = view.read_with(cx, |app, _| app.detached.window());
+        let input = view.read_with(cx, |app, _| app.text_window());
         if let Some((there, _)) = input {
             there.update(cx, |_, w, cx| w.draw(cx).clear(cx)).unwrap();
         }

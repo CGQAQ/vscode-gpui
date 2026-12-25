@@ -72,7 +72,7 @@ Drag a tab or a file to an edge of an editor to split it. Drop it in the middle 
 
 Splitting three equal groups makes four equal ones, and closing one makes the others equal again. If you changed a width, only the group beside it changes. `workbench.editor.splitSizing` can always make all groups of a row equal with `distribute`, or always divide only one with `split`.
 
-An editor or a whole group can also open [in another window](editor-windows.md). To choose the place, drag a tab out of the window. If you drop it on another editor window, it opens there. Hold Alt, or Option on macOS, while you drop to do nothing. With `workbench.editor.dragToOpenWindow` off it is the other way around.
+An editor or a whole group can also open [in another window](editor-windows.md). To choose the place, drag a tab out of the window. If you drop it on another window, it opens there. Hold Alt, or Option on macOS, while you drop to do nothing. With `workbench.editor.dragToOpenWindow` off it is the other way around.
 
 ## Open a file where you left it
 
@@ -92,7 +92,7 @@ Both halves have the same text and the same undo steps. Each has its own cursor 
 
 Drag the line between the halves to resize them, and double-click it to make them equal. **Toggle Layout of Split Editor in Group** puts them one above the other, as does `vertical` in `workbench.editor.splitInGroupLayout`. The halves are still there after a restart.
 
-Extensions only see the half that you use. In another window, a file is not split.
+Extensions only see the half that you use.
 
 ## Name tabs
 

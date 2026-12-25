@@ -457,10 +457,10 @@ pub(super) async fn exercise(
     // A separate window has cursors of its own.
     run(cx, "workbench.action.closeOtherEditors");
     run(cx, "workbench.action.joinAllGroups");
-    run(cx, detached::MOVE);
-    wait_for!(|app: &Workbench, _: &App| app.detached.live_input().is_some());
+    run(cx, auxiliary::MOVE);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
     draw(cx, "");
-    let input = view.read_with(cx, |app, _| app.detached.live_input().unwrap().clone());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
     let line = |state: &EditorState, at| Pos::at(state.text(), at).line;
     input.update(cx, |state, cx| {
         let ranges = [40, 120].map(|line| {
@@ -483,7 +483,6 @@ pub(super) async fn exercise(
             .collect::<Vec<_>>()
     };
     assert_eq!(input.read_with(cx, |state, _| places(state)), [42, 122]);
-    let window = view.read_with(cx, |app, _| app.detached.live_window().unwrap());
     for (stroke, lines) in [("cmd-z", [40, 120]), ("cmd-shift-z", [42, 122])] {
         window
             .update(cx, |_, w, cx| {
@@ -494,7 +493,7 @@ pub(super) async fn exercise(
         draw(cx, "");
         assert_eq!(input.read_with(cx, |state, _| places(state)), lines);
     }
-    run(cx, detached::RETURN);
+    run(cx, auxiliary::RETURN);
     println!(
         "Verified that cursors, folds, decorations and visible lines stay with their text when extensions, formatters and other programs change it."
     );

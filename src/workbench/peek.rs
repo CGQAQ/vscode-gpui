@@ -38,7 +38,7 @@ pub(super) struct Preview {
 
 pub(super) struct Peek {
     /// The editor that makes room for the view.
-    tab: String,
+    pub tab: String,
     path: Option<PathBuf>,
     language: String,
     /// It follows the text above, except at the end of a file, where there is
@@ -208,7 +208,7 @@ impl Workbench {
         let ix = self.active;
         // A cell of a notebook is too small for it.
         let is_open = |tab: &Tab| tab.open_text().is_some() && tab.editor().is_some();
-        let has_room = self.tabs.get(ix).is_some_and(is_open) && !self.detached_tab(ix);
+        let has_room = self.tabs.get(ix).is_some_and(is_open);
         if !has_room {
             if !places.list.is_empty() {
                 self.pick_place(title, &places, w, cx);
@@ -302,7 +302,6 @@ impl Workbench {
             doc.is_some_and(|doc| {
                 doc.key() == peek.path.as_deref() && doc.language() == peek.language
             }) && self.groups.visible(ix)
-                && !self.detached_tab(ix)
         });
         if !shown {
             self.close_peek(w, cx);
@@ -477,6 +476,7 @@ impl Workbench {
             state.set_readonly(true, cx);
             state
         });
+        bound::born(&editor, w, cx);
         let color = theme::mark(cx, "peekViewEditor.matchHighlightBackground", 0x66);
         let style = HighlightStyle {
             background_color: Some(rgba(color).into()),

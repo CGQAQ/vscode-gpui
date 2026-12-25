@@ -222,12 +222,7 @@ impl Workbench {
                 self.activate(ix, w, cx);
                 self.command(&Cmd(command), w, cx);
             }
-            TabAction::Window(_, command) => {
-                let returning = *command == detached::RETURN;
-                if *command == detached::COPY || self.detached_tab(ix) == returning {
-                    self.window_editor(command, ix, w, cx);
-                }
-            }
+            TabAction::Window(_, command) => self.window_editor(command, ix, w, cx),
             TabAction::Close(_) => self.close(ix, w, cx),
             TabAction::MoveTerminalToPanel(_) => self.terminal_to_panel(ix, w, cx),
             TabAction::Keep(_) => self.keep_open(ix, cx),
@@ -345,7 +340,7 @@ impl Workbench {
                 (self.groups).in_main(|groups| groups.place_column(ix, column, down));
             }
         }
-        if self.detached_tab(ix) || placement.preview == Some(false) {
+        if placement.preview == Some(false) {
             self.groups.keep(ix);
         } else if placement.preview == Some(true)
             && matches!(
@@ -662,8 +657,7 @@ impl Workbench {
             };
             self.leave_list(ix);
             let tab = &self.tabs[ix];
-            if self.detached_unsynced(ix, cx)
-                || matches!(tab, Tab::Terminal(page) if self.terminal_running(page,cx))
+            if matches!(tab, Tab::Terminal(page) if self.terminal_running(page,cx))
                 || matches!(tab, Tab::Virtual(doc) if doc.saving())
                 || tab.book().is_some_and(notebook::Notebook::saving)
             {

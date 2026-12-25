@@ -85,7 +85,7 @@ impl Workbench {
             }
             Note::Show(message) => &**message,
         };
-        let here = w.is_window_active() || self.detached.active();
+        let here = self.is_in_use(w);
         let wanted = match message.when {
             When::Always => true,
             When::Unfocused => !here,

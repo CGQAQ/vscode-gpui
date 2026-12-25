@@ -179,15 +179,11 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
 
     // An editor window knows the way to the main window.
     show(cx, &first, &base.join("api/main.rs"));
-    command(cx, &first, detached::MOVE);
+    command(cx, &first, auxiliary::MOVE);
     let window = |cx: &App| {
         let app = items(cx).pop()?.1;
         let app = app.read(cx);
-        app.detached
-            .list(app)
-            .into_iter()
-            .next()
-            .map(|peer| peer.window)
+        app.auxiliary_windows().first()?.window
     };
     settled(cx, "the editor window", |cx| window(cx).is_some()).await;
     let editor = cx.update(|cx| window(cx)).unwrap();
@@ -209,7 +205,7 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     }
     // Another program can have the keyboard while this runs.
     assert!(!had_keyboard || active(cx, first.0));
-    command(cx, &first, detached::RESTORE);
+    command(cx, &first, auxiliary::RESTORE);
     println!(
         "Verified a workspace that opens from its file, pages of settings, the list of one repository, colors that start anew, and commands for the keyboard and windows."
     );

@@ -133,7 +133,7 @@ impl Workbench {
             if let Some(ix) = self.index(path) {
                 ensure!(
                     matches!(&self.tabs[ix], Tab::Doc(doc)
-                    if !self.detached_tab(ix) && self.merge_for(doc).is_none() &&
+                    if self.merge_for(doc).is_none() &&
                         !doc.editor.read(cx).is_composing()),
                     "Unsupported editor"
                 );

@@ -11,7 +11,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if target >= self.groups.len() || self.detached_tab(source) || !self.can_duplicate(source) {
+        if target >= self.groups.len() || !self.can_duplicate(source) {
             return;
         }
         if self.groups.group_of(source) == Some(target) {
@@ -58,7 +58,7 @@ impl Workbench {
         let eligible = tabs
             .iter()
             .copied()
-            .filter(|&ix| !self.detached_tab(ix) && self.can_duplicate(ix))
+            .filter(|&ix| self.can_duplicate(ix))
             .collect::<Vec<_>>();
         // Single-instance tabs (for example extension webviews) must stay
         // mounted in their original pane. An empty group can still be cloned.

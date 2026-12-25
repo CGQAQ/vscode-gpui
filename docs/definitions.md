@@ -29,8 +29,6 @@ With more than one place, a view opens below the line. It shows a file on the le
 
 You can select and copy the text on the left, but not change it. Double-click it to open the file there. Drag the lower edge or the line in the middle to change the size.
 
-The view belongs to a file in the main window. In a separate window, a list of the places opens instead.
-
 ## Choose what happens
 
 | Setting | Default | What it does |

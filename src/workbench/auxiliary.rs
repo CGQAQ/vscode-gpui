@@ -2,8 +2,8 @@
 //! the side bars, the panel and what asks questions. A tab that moves takes
 //! all of its state along, since it is still the same tab.
 //!
-//! Text files and pages of extensions can't go there so far. Files open in the
-//! windows of `detached`.
+//! Comparisons, merges, notebooks, search editors and web pages can't go there
+//! so far.
 use super::*;
 use crate::terminal::Wish;
 use gpui::{AnyWindowHandle, App, EntityId, Subscription, WeakEntity, WindowId, px, size};
@@ -12,6 +12,7 @@ use placement::Placement;
 
 mod commands;
 mod dragging;
+mod events;
 mod pages;
 mod routes;
 mod window;
@@ -86,6 +87,12 @@ impl State {
         self.windows.iter().any(|peer| peer.active)
     }
 
+    /// The window that has the keyboard, unless it is the main one.
+    pub(super) fn focused(&self) -> Option<u64> {
+        let focused = self.windows.iter().find(|peer| peer.active);
+        focused.map(|peer| peer.id)
+    }
+
     /// Take a window out of the list and close it.
     fn drop_window(&mut self, id: u64, close: bool, cx: &mut App) {
         let Some(at) = self.windows.iter().position(|peer| peer.id == id) else {
@@ -134,6 +141,15 @@ impl Workbench {
         self.active = sight.active;
     }
 
+    pub(super) fn is_in_use(&self, w: &Window) -> bool {
+        w.is_window_active() || self.auxiliary.active()
+    }
+
+    pub(super) fn report_focus(&self, w: &Window) {
+        let focused = self.is_in_use(w);
+        self.send(json!({"type":"windowState","focused":focused}));
+    }
+
     /// The active group is one of the main window when a file opens. Returns the
     /// tab that was active in another window.
     pub(super) fn turn_to_main(&mut self, ix: usize) -> Option<String> {
@@ -160,8 +176,32 @@ impl Workbench {
 
     /// Whether a tab can be in any window.
     pub(super) fn roams(&self, ix: usize) -> bool {
-        let tab = self.tabs.get(ix);
-        tab.is_some_and(|tab| matches!(tab, Tab::Terminal(_)) || pages::roams(tab))
+        match self.tabs.get(self.groups.outer(ix)) {
+            Some(Tab::Terminal(_)) => true,
+            Some(Tab::Doc(doc)) => self.merge_for(doc).is_none(),
+            tab => tab.is_some_and(pages::roams),
+        }
+    }
+
+    /// Whether a window shows an editor, and with it what belongs to the text.
+    pub(super) fn draws(&self, editor: &Entity<EditorState>, w: &Window) -> bool {
+        match bound::home(editor.entity_id()) {
+            Some(home) => home == w.window_handle(),
+            None => !self.auxiliary.has(w),
+        }
+    }
+
+    /// Whether a window has the keyboard, or else the active editor.
+    pub(super) fn leads(&self, w: &Window, cx: &Context<Self>) -> bool {
+        let own = cx.active_window().filter(|active| {
+            let id = active.window_id();
+            self.auxiliary.number(id).is_some()
+                || bound::main_window(cx.entity_id()).is_some_and(|main| main.window_id() == id)
+        });
+        match own {
+            Some(active) => active == w.window_handle(),
+            None => self.number_of(w).unwrap_or(MAIN) == self.groups.front_window(),
+        }
     }
 
     /// Make a tab the shown one of its group. A new one gets its place in the
@@ -403,11 +443,7 @@ impl Workbench {
             let Some(app) = app.upgrade() else {
                 return;
             };
-            let window = match wish {
-                // Files open in the main window.
-                Wish::Open(_) => MAIN,
-                _ => app.read(cx).window_of_terminal(id),
-            };
+            let window = app.read(cx).window_of_terminal(id);
             let window = app.read(cx).handle_of(window, app.entity_id());
             let _ = bound::enter(&app, window, cx, |app, w, cx| heard(app, wish, w, cx));
         })
@@ -443,8 +479,8 @@ impl Workbench {
         }
     }
 
-    /// Close a window. The tabs that still run something go to the main window,
-    /// or `all` of them.
+    /// Close a window. The tabs that would lose something go to the main
+    /// window, or `all` of them.
     fn leave_window(&mut self, id: u64, all: bool, w: &mut Window, cx: &mut Context<Self>) {
         let front = self.groups.front_window() == id;
         self.close_list(|asked| asked == id, w, cx);
@@ -477,9 +513,12 @@ impl Workbench {
         cx.notify();
     }
 
-    /// Whether closing a tab loses something that runs.
+    /// Whether closing a tab loses changes or something that runs.
     fn is_busy_tab(&self, ix: usize, cx: &App) -> bool {
-        matches!(&self.tabs[ix], Tab::Terminal(page) if self.editor_is_busy(page, cx))
+        match &self.tabs[ix] {
+            Tab::Terminal(page) => self.editor_is_busy(page, cx),
+            _ => !self.losing(&[ix]).is_empty(),
+        }
     }
 }
 
@@ -495,6 +534,22 @@ pub(super) struct Snapshot {
 
 #[cfg(feature = "smoke")]
 impl Workbench {
+    /// What is open where, for the message about a step that didn't come.
+    pub(super) fn open_where(&self) -> String {
+        let names = |group| {
+            let tabs = self.groups.indices(group).iter();
+            tabs.map(|&ix| self.tab_name(ix)).collect::<Vec<_>>()
+        };
+        let main: Vec<_> = self.groups.groups_in(MAIN).map(names).collect();
+        let others = self.auxiliary_windows().into_iter();
+        let others: Vec<_> = others.map(|found| found.groups).collect();
+        let active = self
+            .tabs
+            .get(self.active)
+            .map(|_| self.tab_name(self.active));
+        format!("Main window: {main:?}, others: {others:?}, active: {active:?}")
+    }
+
     /// The windows, the oldest one first.
     pub(super) fn auxiliary_windows(&self) -> Vec<Snapshot> {
         let mut peers: Vec<_> = self.auxiliary.windows.iter().collect();
@@ -510,5 +565,20 @@ impl Workbench {
             groups: self.groups.groups_in(peer.id).map(names).collect(),
         });
         peers.collect()
+    }
+
+    /// The newest window with a text in front, and the editor of that text.
+    pub(super) fn text_window(&self) -> Option<(AnyWindowHandle, Entity<EditorState>)> {
+        let mut peers: Vec<_> = self.auxiliary.windows.iter().collect();
+        peers.sort_by_key(|peer| std::cmp::Reverse(peer.id));
+        peers.into_iter().find_map(|peer| {
+            let shown = self.groups.showing(self.groups.chosen_in(peer.id))?;
+            Some((peer.handle?, self.tabs.get(shown)?.editor()?.clone()))
+        })
+    }
+
+    /// What opens next opens in the main window.
+    pub(super) fn turn_home(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.focus_group_at(self.groups.home(), w, cx);
     }
 }

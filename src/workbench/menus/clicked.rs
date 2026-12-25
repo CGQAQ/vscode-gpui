@@ -136,8 +136,8 @@ impl Workbench {
         let mut items = Items::of("EditorTitleContext", &facts, &|command| {
             self.tab_runs(&id, ix, command)
         });
-        if self.detached_tab(ix) {
-            let back = TabAction::Window(id.clone(), detached::RETURN);
+        if self.window_of_tab(ix) != groups::MAIN {
+            let back = TabAction::Window(id.clone(), auxiliary::RETURN);
             let title = translated("Return Editor to Main Window");
             items.push(("7_new_window", 5.), title, Box::new(back), true);
         }
@@ -156,7 +156,7 @@ impl Workbench {
         let name = id.to_owned();
         let splits = || {
             let book = self.tabs[ix].book().map(notebook::Notebook::can_have_twins);
-            book.unwrap_or(self.model_index(ix).is_some()) && !self.detached_tab(ix)
+            book.unwrap_or(self.model_index(ix).is_some())
         };
         let to_panel = command == terminals::editor::TO_PANEL;
         if let Some(does) = command.strip_prefix("workbench.action.terminal.")
@@ -180,9 +180,10 @@ impl Workbench {
             "group.keep" => TabAction::Keep(name),
             "group.pin" => TabAction::Pin(name, true),
             "group.unpin" => TabAction::Pin(name, false),
-            detached::MOVE | detached::COPY => {
-                let roams = self.roams(ix) && (command == detached::MOVE || self.can_duplicate(ix));
-                if !roams && !self.detachable_file(ix) {
+            auxiliary::MOVE | auxiliary::COPY => {
+                let roams =
+                    self.roams(ix) && (command == auxiliary::MOVE || self.can_duplicate(ix));
+                if !roams {
                     return None;
                 }
                 TabAction::Window(name, command)

@@ -8,8 +8,6 @@ enum Spot {
     Cell(String, PathBuf),
     /// The tab, and whether it is the second half.
     Half(u64, bool),
-    /// An editor in a window of its own stays the same.
-    Window,
 }
 
 struct Load {
@@ -74,7 +72,8 @@ pub(super) fn deliver(
     cx.defer(move |cx| {
         let both = from == into;
         let Some(app) = into.upgrade() else { return };
-        let took = bound::enter(&app, None, cx, |app, w, cx| {
+        let window = Some(target.window);
+        let took = bound::enter(&app, window, cx, |app, w, cx| {
             app.take_dragged(&load, both, target, w, cx)
         });
         if !both
@@ -108,9 +107,6 @@ impl Workbench {
     }
 
     fn spot_of(&self, editor: &Entity<EditorState>) -> Option<Spot> {
-        if self.detached.source_of(editor).is_some() {
-            return Some(Spot::Window);
-        }
         if let Some((tab, second)) = self.half_of(editor) {
             return Some(Spot::Half(tab, second));
         }
@@ -133,7 +129,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<Entity<EditorState>> {
         let (id, cell) = match spot {
-            Spot::Window => return None,
             Spot::Half(tab, second) => {
                 self.enter_half(*tab, *second, w, cx);
                 return self.tabs.get(self.active)?.editor().cloned();
@@ -209,7 +204,7 @@ impl Workbench {
         let editor = self.enter_spot(&spot, w, cx).unwrap_or(editor);
         let has_keys = !matches!(spot, Spot::Tab(_) | Spot::Half(..));
         let (range, text, copies) = (load.range.clone(), load.text.clone(), load.copies);
-        // A window of its own gets the new text after this.
+        // The other views of the file get the new text after this.
         cx.defer(move |cx| {
             let _ = window.update(cx, |_, w, cx| {
                 if same {

@@ -464,14 +464,40 @@ pub(super) async fn exercise(
     run(cx, "close");
 
     // A separate window shows the same.
-    run(cx, detached::MOVE);
-    wait_for!(|app: &Workbench, _: &App| app.detached.window().is_some());
-    let (window, input) = view.read_with(cx, |app, _| app.detached.window().unwrap());
+    run(cx, auxiliary::MOVE);
+    wait_for!(|app: &Workbench, _: &App| app.text_window().is_some());
+    let (window, input) = view.read_with(cx, |app, _| app.text_window().unwrap());
+    // The frame of its line needs the keyboard, which comes a moment later.
+    let mut ready = false;
+    for _ in 0..100 {
+        ready = window
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                input.focus_handle(cx).is_focused(w)
+            })
+            .unwrap();
+        if ready {
+            break;
+        }
+        let pause = Duration::from_millis(20);
+        cx.background_executor().timer(pause).await;
+    }
+    assert!(ready);
+    // What is folded comes along. Its color hides the frame of the line.
+    assert!(view.read_with(cx, |app, cx| folded(app, cx, 0)));
+    window
+        .update(cx, |_, w, cx| {
+            w.draw(cx).clear(cx);
+            w.dispatch_action(Box::new(Cmd("editor.unfoldAll")), cx);
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, cx: &App| !folded(app, cx, 0));
     window
         .update(cx, |_, w, cx| {
             w.draw(cx).clear(cx);
             w.draw(cx).clear(cx);
             let image = w.render_to_image().unwrap();
+            image.save("target/smoke/lines-window.png").unwrap();
             let yellow = image.pixels().filter(|pixel| pixel.0 == [255, 255, 0, 255]);
             assert!(yellow.count() > 50);
             let red = image.pixels().filter(|pixel| pixel.0 == [255, 0, 0, 255]);
@@ -483,7 +509,6 @@ pub(super) async fn exercise(
                 .filter(|(x, _, pixel)| *x < edge && pixel.0 == [0, 255, 0, 255]);
             assert!(green.count() > 60);
             assert!(f32::from(input.read(cx).text_origin_offset().unwrap()) > usual - 30.);
-            image.save("target/smoke/lines-window.png").unwrap();
         })
         .unwrap();
 
