@@ -160,6 +160,8 @@ const targets = {
   ExtHostProfileContentHandlers: { '*': at('profile') },
   ExtHostTimeline: { '*': at('timeline') },
   ExtHostNotebookRenderers: { '*': every },
+  // The first number belongs to the host of the provider, which comes second.
+  ExtHostNotebook: { $releaseNotebookCellStatusBarItems: (_, [, handle]) => ({ host: hostOf(handle) }) },
   ExtHostChatProvider: {
     $provideLanguageModelChatInfo: at('model'), $startChatRequest: at('model', vendorOf), $provideTokenLength: at('model', vendorOf),
     $cancelLanguageModelChatRequest: every,

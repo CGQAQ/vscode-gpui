@@ -77,8 +77,9 @@ impl Workbench {
         found.git &= self.is_trusted();
         if !self.trust.trusted {
             found.typescript = false;
-            found.notebooks = false;
         }
+        // Here, too, extensions only see the text.
+        found.notebooks &= self.is_trusted();
         found
     }
 
@@ -190,6 +191,8 @@ impl Workbench {
                 "CODE_GPUI_NOTEBOOK_OUTLINE_PROBE",
                 "CODE_GPUI_REACH_BARS_PROBE",
                 "CODE_GPUI_REACH_NOTEBOOK_PROBE",
+                "CODE_GPUI_REMOTE_CHANGES_PROBE",
+                "CODE_GPUI_REMOTE_NOTEBOOKS_PROBE",
             ]
             .iter()
             .any(|probe| enabled("codeGPUI.notebooks.enabled", probe)),
@@ -335,7 +338,7 @@ impl Workbench {
         let policies = self.policies_for_host();
         let mut builtins = self.wanted_builtins();
         // Notebooks stay text in Restricted Mode.
-        builtins.notebooks &= self.trust.trusted;
+        builtins.notebooks &= self.is_trusted();
         let (host, events) = match Host::start(
             &self.workspace,
             &paths,

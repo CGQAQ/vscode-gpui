@@ -149,9 +149,7 @@ impl Workbench {
                             && std::fs::symlink_metadata(path).is_err()
                     };
                     let known = known.filter(|path| app.trust.trusted && free(path));
-                    // These can't be written over there yet.
-                    let here = matches!(target, SaveTarget::Notebook { .. });
-                    Some(app.workspace_destination(&source, known, !here, w, cx))
+                    Some(app.workspace_destination(&source, known, w, cx))
                 });
                 let Ok(Some(picker)) = picker else {
                     value = None;
@@ -193,7 +191,9 @@ impl Workbench {
                             };
                         }
                         // The extension writes the file of its own editor.
-                        if far && app.tabs[ix].binary().is_none() {
+                        let writes = matches!(app.tabs[ix], Tab::Notebook(_))
+                            || app.tabs[ix].binary().is_some();
+                        if far && !writes {
                             let written = app.save_target_there(ix, &path, reason, w, cx);
                             return match written {
                                 Ok(done) => Some((json!({"path":path}), Some(done))),
@@ -254,7 +254,6 @@ impl Workbench {
         &mut self,
         source: &Source,
         known: Option<PathBuf>,
-        there: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> std::pin::Pin<Box<dyn Future<Output = Option<PathBuf>>>> {
@@ -269,8 +268,8 @@ impl Workbench {
         }
         let ask = Ask::new(Kind::Save, source.folder.clone())
             .title("Save As")
-            .name(&source.title);
-        let ask = if there { ask.there() } else { ask };
+            .name(&source.title)
+            .there();
         self.ask_path(ask, w, cx)
     }
 

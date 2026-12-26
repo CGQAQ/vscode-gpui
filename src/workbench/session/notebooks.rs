@@ -15,7 +15,14 @@ pub(in crate::workbench) struct KeptNotebook {
     pub file: PathBuf,
     pub uri: String,
     /// Untitled notebooks and those of extensions have none.
+    #[serde(default, deserialize_with = "place")]
     pub path: Option<PathBuf>,
+}
+
+/// The host writes the address of a file that isn't on this computer.
+fn place<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<PathBuf>, D::Error> {
+    let path = Option::<PathBuf>::deserialize(from)?;
+    Ok(path.map(|path| path.to_str().and_then(crate::remote::parse).unwrap_or(path)))
 }
 
 impl KeptNotebook {

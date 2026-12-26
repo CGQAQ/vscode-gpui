@@ -367,7 +367,7 @@ impl Workbench {
 
     /// Extensions read notebooks, so there is nothing to show without them.
     pub(in crate::workbench) fn reads_notebooks(&self) -> bool {
-        self.trust.trusted && !self.disable_extensions
+        self.is_trusted() && !self.disable_extensions
     }
 
     /// The page for a notebook of the last session. Files that only exist for
@@ -391,7 +391,8 @@ impl Workbench {
     pub(in crate::workbench) fn recall_drafts(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let titles = self.drafts.waiting.iter().map(KeptNotebook::title);
         let titles: Vec<_> = titles.collect();
-        if titles.is_empty() {
+        // The editors of the last session come first, and know their places.
+        if titles.is_empty() || self.distant.earlier.is_some() {
             return;
         }
         if !self.reads_notebooks() {
@@ -465,7 +466,7 @@ impl Workbench {
         forget(&kept.file);
         self.send(json!({"type":"notebook", "op":"forgetDraft", "uri":kept.uri}));
         match kept.path {
-            Some(path) if path.is_file() => {
+            Some(path) if crate::remote::is(&path) || path.is_file() => {
                 self.open_as_notebook(path, Default::default(), w, cx);
             }
             _ => {

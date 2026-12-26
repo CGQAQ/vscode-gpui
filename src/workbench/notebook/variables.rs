@@ -140,7 +140,7 @@ impl Workbench {
             return self.cell_action(id, None, w, cx);
         }
         self.show_side(Sidebar::Debug, w, cx);
-        if !self.trust.trusted || !self.variables.is_known {
+        if !self.is_trusted() || !self.variables.is_known {
             return;
         }
         self.variables.is_closed = false;

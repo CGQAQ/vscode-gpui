@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.764.0
+
+Notebooks of another computer open as notebooks once you trust the folder, also in folders that extensions provide. An extension that runs over there reads them, runs their cells and saves them, and the app reads Jupyter notebooks itself.
+
+Pictures beside a notebook show in its Markdown cells, and paths in the stack of an error lead to files over there. Save As offers the folders of the other computer, and two notebooks can be compared cell by cell. If somebody else changed the file, saving asks first. Explorer can rename the file while its cells have changes.
+
+What you did not save is there again after a restart of the app or of the extensions.
+
 ## 0.763.0
 
 Searches can be saved on another computer now. Save in a Search Editor asks for a name over there, and the file opens as a search again, not only as text.

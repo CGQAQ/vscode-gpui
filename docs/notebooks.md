@@ -24,6 +24,8 @@ If another program changed the file in the meantime, saving asks whether to over
 
 Notebooks whose outputs have more than 10 MB together are too large for this. The app tells you before such a window closes. `notebook.backup.sizeLimit` sets another limit in KB, or none with `0`.
 
+Notebooks on [other computers](remote.md#what-works) and in [folders of extensions](virtual-folders.md) work the same way. What you did not save waits on your own computer.
+
 Extensions read notebooks, so nothing comes back in Restricted Mode or with extensions disabled. A message names the notebooks, and their changes wait. If only the extension for a notebook is missing, a page tells so. **Discard Changes** there forgets what was not saved.
 
 ## Other notebooks

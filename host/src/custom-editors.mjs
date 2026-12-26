@@ -338,7 +338,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const fits = item => any || (local ? matches(path, item) : matches(uri.path, item, uri.scheme));
     return {
       own: offered().filter(fits), native: nativeEditors.filter(item => (local || isThere(uri)) && matches(uri.path, item)),
-      books: local ? notebooks.typesOf(path) : [],
+      books: local ? notebooks.typesOf(path) : isThere(uri) ? notebooks.typesOf(uri.path) : [],
     };
   }
 

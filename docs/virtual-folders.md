@@ -84,7 +84,6 @@ These parts say so in the window:
 - Tasks, debugging, testing, Git and terminals. **Terminal: Create New Integrated Terminal (Local)** opens a [shell of your own computer](remote.md#terminals) that doesn't know the folder.
 - Search, and files by name in Quick Open
 - **Compare Active File With…**, because there is no list of all files
-- Notebooks
 - Local history
 
 An extension can say that it doesn't work with virtual folders. It's off in such a window, and the Extensions view says why. [You can turn it on there](extensions.md#extensions-that-need-files-on-a-disk) if you know better.

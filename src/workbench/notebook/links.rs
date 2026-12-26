@@ -153,6 +153,20 @@ fn local(path: &str, folder: &Path) -> Option<PathBuf> {
     is_file.then_some(path)
 }
 
+/// The same for a notebook of another computer. Nobody knows yet whether the
+/// file is there.
+fn far(name: &str, folder: &Path) -> Option<PathBuf> {
+    let text = name.replace('\\', "/");
+    if text.starts_with(['~', '/']) && !text.starts_with("//") || text.get(1..3) == Some(":/") {
+        let whole = match text.starts_with('~') {
+            true => return None,
+            false => format!("/{}", text.trim_start_matches('/')),
+        };
+        return crate::remote::beside(folder, &whole);
+    }
+    (!text.starts_with("//")).then(|| file_dialogs::clean(&folder.join(name)))
+}
+
 impl Workbench {
     /// Open what a click in an output of the active notebook asks for.
     pub(super) fn open_target(&mut self, target: &Target, w: &mut Window, cx: &mut Context<Self>) {
@@ -167,14 +181,31 @@ impl Workbench {
             Target::File(name, place) => {
                 let folder = book.path.as_deref().and_then(Path::parent);
                 let folder = folder.unwrap_or(&self.workspace.root);
-                let Some(path) = local(name, folder) else {
+                let is_far = crate::remote::is(folder);
+                let found = match is_far {
+                    true => far(name, folder),
+                    false => local(name, folder),
+                };
+                let Some(path) = found else {
                     return self.message("warn", format!("Cannot find {name}."), cx);
                 };
                 let place = place.map(|(line, column)| Pos {
                     line: line.saturating_sub(1) as usize,
                     character: column.saturating_sub(1) as usize,
                 });
-                self.open_file(&path, place, w, cx);
+                let (file, name) = (path.clone(), name.clone());
+                let open = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+                    let is_file = crate::disk::metadata(&file).is_ok_and(|meta| meta.file);
+                    match !is_far || is_file || app.key_index(&file).is_some() {
+                        true => _ = app.open_file(&file, place, w, cx),
+                        false => app.message("warn", format!("Cannot find {name}."), cx),
+                    }
+                };
+                if self.is_away(&path) {
+                    self.goes_later(&path, w, cx, open);
+                } else {
+                    open(self, w, cx);
+                }
             }
             Target::Cell(count, line) => {
                 let mut cells = book.cells.iter();
@@ -313,6 +344,21 @@ mod tests {
                 ("1", Target::Cell(4, Some(1))),
             ]
         );
+    }
+
+    #[test]
+    fn a_notebook_of_another_computer_leads_to_files_there() {
+        let at = |text: &str| crate::remote::path("test+box", text);
+        for (folder, whole) in [("/home/me", "/etc/hosts"), ("/d:/work", "/c:/a.py")] {
+            let path = at(folder).unwrap();
+            assert_eq!(far("./a.py", &path), Some(path.join("a.py")));
+            assert_eq!(far(r"sub\..\a.py", &path), Some(path.join("a.py")));
+            assert_eq!(far(whole, &path), at(whole));
+            assert_eq!(far("~/a.py", &path), None);
+            assert_eq!(far("//server/share/a.py", &path), None);
+        }
+        let path = at("/d:/work").unwrap();
+        assert_eq!(far(r"C:\a.py", &path), at("/c:/a.py"));
     }
 
     #[test]

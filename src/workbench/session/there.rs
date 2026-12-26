@@ -170,6 +170,7 @@ impl Workbench {
         // An editor would bring the groups in front of the panel.
         let maximized = std::mem::take(&mut self.panel_placement.maximized);
         disk::with_all(files, || self.restore_editors(earlier.editors, kept, w, cx));
+        self.recall_drafts(w, cx);
         self.panel_placement.maximized = maximized;
         let active = active.and_then(|id| self.tabs.iter().position(|tab| tab.tab_id() == id));
         if let Some(ix) = active {
@@ -177,6 +178,7 @@ impl Workbench {
         }
         self.attach_session(earlier.store, cx);
         if self.host.is_some() {
+            self.ask_for_notebooks(cx);
             self.recover_custom(cx);
         }
         cx.notify();

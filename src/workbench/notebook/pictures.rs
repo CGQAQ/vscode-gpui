@@ -68,6 +68,11 @@ fn from_file(name: &str, folder: &Path, root: &Path) -> Option<Vec<u8>> {
     if name.contains(':') || name.starts_with(['/', '\\']) {
         return None;
     }
+    if crate::remote::is(folder) {
+        let path = file_dialogs::clean(&folder.join(name));
+        let inside = path.starts_with(folder) || path.starts_with(root);
+        return inside.then(|| crate::disk::fetch(&path, 8 << 20).ok()?.bytes)?;
+    }
     let path = workspace::canonicalize(folder.join(name)).ok()?;
     let inside = |folder: &Path| workspace::canonicalize(folder).is_ok_and(|f| path.starts_with(f));
     let is_small = path

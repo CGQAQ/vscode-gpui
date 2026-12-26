@@ -1168,10 +1168,12 @@ impl Workbench {
                 self.set_zen(true, w, cx);
             }
         }
-        self.recall_drafts(w, cx);
         match later {
             Some(editors) => self.restore_later(store, editors, w, cx),
-            None => self.attach_session(store, cx),
+            None => {
+                self.recall_drafts(w, cx);
+                self.attach_session(store, cx);
+            }
         }
         self.place_shells();
     }

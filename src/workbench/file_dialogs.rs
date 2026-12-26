@@ -5,6 +5,7 @@ use quick_access::history::Visit;
 use std::pin::Pin;
 
 mod computer;
+pub(super) use computer::clean;
 pub(in crate::workbench) mod local;
 #[cfg(windows)]
 mod native;

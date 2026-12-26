@@ -650,8 +650,9 @@ impl Workbench {
             self.index(&path).is_none() && self.notebook_index(&path).is_none(),
             "The destination is open in another tab"
         );
+        // The host looks at files that aren't here.
         anyhow::ensure!(
-            !path.try_exists()?,
+            crate::remote::is(&path) || !path.try_exists()?,
             "Destination already exists. Choose a new notebook name."
         );
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
@@ -712,7 +713,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Vec<Vec<std::ops::Range<usize>>>> {
-        if !self.trust.trusted || edits.is_empty() {
+        if !self.is_trusted() || edits.is_empty() {
             return None;
         }
         let mut seen = std::collections::HashSet::new();
@@ -1198,11 +1199,16 @@ impl Workbench {
                 address,
                 uri,
                 title,
+                path,
             } => {
                 if let Tab::Notebook(book) = &mut self.tabs[ix]
                     && let Some((uri, title)) = uri.zip(title)
                 {
-                    book.untitled_uri = Some(uri);
+                    if path.is_some() {
+                        book.path = path;
+                    } else {
+                        book.untitled_uri = Some(uri);
+                    }
                     book.title = title;
                     // The file with what is not saved tells where it belongs.
                     book.draft.changed();

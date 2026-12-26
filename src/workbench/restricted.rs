@@ -53,6 +53,8 @@ impl Workbench {
             | Event::TestCoverage { .. }
             | Event::TestCoverageDetails(_) => self.authority().is_some(),
             Event::WorkspaceFolders(_) => self.is_virtual(),
+            // Notebooks also open in the folders of extensions.
+            Event::Notebook { .. } | Event::NotebookEdits { .. } => true,
             _ => false,
         };
         if self.trust.trusted || (there && self.is_trusted()) {

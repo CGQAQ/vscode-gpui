@@ -86,10 +86,16 @@ test('every service is open or closed on purpose, and a new one is closed', asyn
       assert.equal(far[kind]('MainThreadTask', service) === service, granted);
       assert.equal(far[kind]('MainThreadDebugService', service) === service, granted);
       assert.equal(far[kind]('MainThreadTesting', service) === service, granted);
-      assert.notEqual(far[kind]('MainThreadNotebook', service), service);
+      assert.equal(far[kind]('MainThreadNotebook', service) === service, granted);
     }
-    assert.deepEqual([far.drops('terminal'), far.drops('task'), far.drops('debug'), far.drops('testing'), far.drops('notebook')], [!granted, !granted, !granted, !granted, true]);
-    assert.deepEqual([far.closes('terminals'), far.closes('tasks'), far.closes('debug'), far.closes('tests'), far.closes('notebooks')], [!granted, !granted, !granted, !granted, true]);
+    assert.deepEqual([far.drops('terminal'), far.drops('task'), far.drops('debug'), far.drops('testing'), far.drops('notebook')], Array(5).fill(!granted));
+    assert.deepEqual([far.closes('terminals'), far.closes('tasks'), far.closes('debug'), far.closes('tests'), far.closes('notebooks')], Array(5).fill(!granted));
+    // Nothing starts for the folder of an extension, but its notebooks open.
+    const provided = createGate(readMode(JSON.stringify({ support: {}, inside: [], folders: [{ uri: 'memfs:/', name: '/' }], granted })), { send: () => {} });
+    assert.equal(provided.service('MainThreadNotebook', service) === service, granted);
+    assert.notEqual(provided.service('MainThreadTask', service), service);
+    assert.deepEqual([provided.drops('task'), provided.drops('notebook')], [true, !granted]);
+    assert.deepEqual([provided.closes('tasks'), provided.closes('notebooks')], [true, !granted]);
   }
   const open = createGate(readMode(undefined), {});
   assert.equal(open.service('MainThreadTask', service), service);

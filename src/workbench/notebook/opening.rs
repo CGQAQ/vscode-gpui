@@ -31,13 +31,13 @@ impl Workbench {
         let is_jupyter = path
             .extension()
             .is_some_and(|end| end.eq_ignore_ascii_case("ipynb"));
-        let reads = self.trust.trusted
+        let reads = self.is_trusted()
             && !self.disable_extensions
             && (!is_jupyter || self.builtin_languages().notebooks);
         reads
             && !session::is_kept_notebook(path)
             && self.unopened_index(path).is_none()
-            && path.is_file()
+            && (crate::remote::is(path) || path.is_file())
             && workspace::canonicalize(path).is_ok_and(|real| real == path)
     }
 
@@ -112,7 +112,9 @@ impl Workbench {
             path.extension()
                 .is_some_and(|s| s.eq_ignore_ascii_case(end))
         };
-        ends("ipynb") && path.is_file() && self.builtin_languages().notebooks
+        ends("ipynb")
+            && self.builtin_languages().notebooks
+            && crate::disk::metadata(path).is_ok_and(|meta| meta.file)
     }
 
     /// Whether a page waits for the extension that reads notebooks.
@@ -139,7 +141,7 @@ impl Workbench {
     }
 
     pub(super) fn ask_for_notebook(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if !self.trust.trusted {
+        if !self.is_trusted() {
             // No extension answers there.
             let why = "Notebooks stay text in Restricted Mode.".into();
             return self.notebook_failed(path, why, cx);
@@ -193,6 +195,12 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let (later, limit) = (path.to_owned(), self.most_bytes(path));
+        if self.loads_then(path, limit, w, cx, move |app, w, cx| {
+            app.open_notebook_text(&later, w, cx);
+        }) {
+            return;
+        }
         match self.read_file(path) {
             Ok(contents) => {
                 let here = self.active;

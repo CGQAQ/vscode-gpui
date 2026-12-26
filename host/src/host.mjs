@@ -324,7 +324,7 @@ const notebooks = createNotebooks({
   menusChanged: () => menus.changed(), putCell: docs.putCell, syncCells: docs.syncCells,
   variableMenu: values => menus.place('notebook/variables/context', values), sourceMenu: () => menus.choices('notebook/kernelSource'), isDebugging: () => debug.isActive(),
   problems: ui.services.MainThreadDiagnostics,
-  ext, activate, send, request, report, dispatch, extensions: starters, configuration,
+  ext, activate, send, request, report, dispatch, extensions: gate.isOpen('MainThreadNotebook') ? init.extensions.allExtensions : [], configuration,
   saveSetting: (...args) => settings.service.$updateConfigurationOption(...args), files: () => docs.files,
   closeTab: id => tabs.service.$closeTab([id], true),
   kernelFile: join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'notebook-kernels.json'),

@@ -25,7 +25,7 @@ export function decode(file) {
   return { ...about, bytes: Uint8Array.prototype.slice.call(file, end + 1) };
 }
 
-export function createDrafts({ serialize, sizeLimit, notify }) {
+export function createDrafts({ serialize, sizeLimit, notify, placeOf }) {
   // The files of the last session, by the address of their notebook.
   const waiting = new Map();
 
@@ -48,10 +48,10 @@ export function createDrafts({ serialize, sizeLimit, notify }) {
         const size = book.cells.flatMap(({ outputs }) => outputs).flatMap(({ items }) => items)
           .reduce((sum, { valueBytes }) => sum + valueBytes.byteLength, 0);
         if (limit > 0 && size > limit) throw new Error('Notebook too large to backup');
-        const { uri, path, viewType, saved, base = saved && digest(saved) } = book;
+        const { uri, viewType, saved, base = saved && digest(saved) } = book;
         const bytes = await serialize(book);
         await fs.mkdir(dirname(file), { recursive: true });
-        await fs.writeFile(file, encode({ uri: uri.toString(), path, viewType, base }, bytes), { mode: 0o600, flush: true });
+        await fs.writeFile(file, encode({ uri: uri.toString(), path: placeOf(book), viewType, base }, bytes), { mode: 0o600, flush: true });
         if (book.closed) await fs.rm(file, { force: true });
         else notify(book, 'drafted', { file, count });
       } catch (error) {

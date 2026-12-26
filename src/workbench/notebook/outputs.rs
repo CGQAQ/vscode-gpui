@@ -693,10 +693,11 @@ impl Workbench {
                     Tab::Notebook(book) => book.path.as_deref().and_then(Path::parent),
                     _ => None,
                 };
-                let folder = folder.unwrap_or(&self.workspace.root);
-                let prompt = cx.prompt_for_new_path(folder, Some(&name));
+                let folder = folder.unwrap_or(&self.workspace.root).to_owned();
+                let ask = file_dialogs::Ask::new(file_dialogs::Kind::Save, folder).name(&name);
+                let prompt = self.ask_path(ask, w, cx);
                 cx.spawn_in(w, async move |this, cx| {
-                    if let Ok(Ok(Some(path))) = prompt.await {
+                    if let Some(path) = prompt.await {
                         let _ = this.update(cx, |app, cx| app.write_picture(&path, &bytes, cx));
                     }
                 })
@@ -731,6 +732,12 @@ impl Workbench {
 
 #[cfg(feature = "smoke")]
 impl Workbench {
+    /// As a click on the name of a file in an output of the notebook in front.
+    pub fn click_file(&mut self, name: &str, line: u32, w: &mut Window, cx: &mut Context<Self>) {
+        let target = super::links::Target::File(name.to_owned(), Some((line, 1)));
+        self.open_target(&target, w, cx);
+    }
+
     /// As a click on an output of the notebook in front.
     pub fn click_output(&mut self, index: usize, output: usize, cx: &mut Context<Self>) {
         let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {

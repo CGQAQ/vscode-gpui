@@ -214,6 +214,8 @@ A player reads only what it needs, so a long video starts before all of it is he
 
 Editors of extensions, such as one for bytes or tables, show these files as well. Changes that you haven't saved come back at the next start, and **Reopen Editor With…**, **Save As** and comparisons work as they do for your own files. If somebody else changed the file, saving says so and keeps your changes in the editor.
 
+[Notebooks](notebooks.md) open once you trust the folder. Extensions that run over there can read them, run their cells and save them, and two notebooks can be [compared](comparisons.md). Pictures beside a notebook show in its Markdown cells, and paths in its outputs lead to files over there. In Restricted Mode a notebook opens as text.
+
 Definitions, references, problems, breakpoints and messages of tests lead into files over there, also into those that aren't open yet. **Go Back** and **Go Forward** open them again. If you go on to something else while such a file is still on its way, it stays closed.
 
 With `files.autoGuessEncoding` the letters of a file over there [tell its encoding](file-encoding.md) too.
@@ -225,7 +227,7 @@ Open files and unsaved text come back at the next start, as soon as the computer
 These parts say in the window that they don't work there yet:
 
 - Suggestions in terminals, from extensions and from the history of a shell
-- Notebooks
+- Notebook renderers of extensions that run on the other computer
 - Workspaces with several folders
 - Local history
 - Automatic updates of extensions on the other computer, and turning them off one by one

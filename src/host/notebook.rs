@@ -401,5 +401,7 @@ pub enum Action {
         address: Address,
         uri: Option<String>,
         title: Option<String>,
+        /// The file, if the workbench knows it by a path.
+        path: Option<PathBuf>,
     },
 }

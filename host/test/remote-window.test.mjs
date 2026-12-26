@@ -18,11 +18,12 @@ test('nobody runs programs of this computer for the other one', () => {
   assert.throws(() => readMode('{"support":{},"inside":[],"remote":7}'));
   const said = [];
   const gate = createGate(readMode(mode('test+box')), { send: event => said.push(event.text) });
-  assert.throws(() => gate.refuse('notebooks'), /in a folder of another computer yet/);
+  assert.throws(() => gate.refuse('browser'), /in a folder of another computer yet/);
   // These only wait for trust.
   assert.throws(() => gate.refuse('tasks'), /can't run tasks in Restricted Mode/);
   assert.throws(() => gate.refuse('debug'), /can't start debugging in Restricted Mode/);
-  assert.equal(said.length, 3);
+  assert.throws(() => gate.refuse('notebooks'), /can't open notebooks in Restricted Mode/);
+  assert.equal(said.length, 4);
 });
 
 async function start(t, authority) {

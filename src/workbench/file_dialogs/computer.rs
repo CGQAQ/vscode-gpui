@@ -19,13 +19,24 @@ fn upper(mut text: String) -> String {
 }
 
 /// Follow `.` and `..`, which the path of a folder can't have.
-fn clean(path: &Path) -> PathBuf {
+pub(in crate::workbench) fn clean(path: &Path) -> PathBuf {
+    let is_far = remote::is(path);
     let mut clean = PathBuf::new();
     for part in path.components() {
         match part {
             Component::CurDir => {}
             Component::ParentDir => {
-                clean.pop();
+                // Nothing leads away from another computer.
+                let is_top = |parent: &Path| parent.as_os_str().is_empty();
+                if !is_far || !clean.parent().is_none_or(is_top) {
+                    clean.pop();
+                }
+            }
+            // The drive of another computer is a name like others.
+            part if is_far && !clean.as_os_str().is_empty() => {
+                let text = clean.as_mut_os_string();
+                text.push(std::path::MAIN_SEPARATOR_STR);
+                text.push(part);
             }
             part => clean.push(part),
         }
@@ -122,6 +133,22 @@ impl Computer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dots_in_paths_stay_on_their_computer() {
+        let at = |text: &str| remote::path("test+box", text).unwrap();
+        for folder in ["/home/me", "/d:/work/me"] {
+            let folder = at(folder);
+            let found = |name: &str| clean(&folder.join(name));
+            assert_eq!(found("./a/../b c.png"), folder.join("b c.png"));
+            assert_eq!(found("../a.txt"), folder.with_file_name("a.txt"));
+            let far = found("../../../../../../etc/hosts");
+            assert!(remote::is(&far), "{far:?}");
+            assert_eq!(far, at("/etc/hosts"));
+        }
+        let here = std::env::temp_dir();
+        assert_eq!(clean(&here.join("a/../b")), here.join("b"));
+    }
 
     #[test]
     fn paths_of_another_computer_never_lead_here() {

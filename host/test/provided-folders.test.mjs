@@ -325,3 +325,69 @@ test('the letters of a file in such a folder tell its encoding', async t => {
   assert.deepEqual([await guess('drawer:/wide.txt'), await guess('drawer:/russian.txt'), await guess('drawer:/none.txt')], ['utf16le', 'utf8', undefined]);
   await h.stop();
 });
+
+test('a notebook of such a folder opens, is saved there, and goes along with its file', async t => {
+  const { h, p, ask } = await open(t, [{ uri: 'drawer:/', name: '/' }], { more: [resolve('../examples/notebook-extension')] });
+  const path = 'drawer:/plans/my%20plan.gpnb', cells = (...texts) => JSON.stringify({ cells: texts.map(text => ({ language: 'plaintext', text })) });
+  const texts = async path => JSON.parse((await ask('read', path, { limit: 1000 })).text).cells.map(cell => cell.text);
+  await ask('write', path, { fresh: true }, cells('one', 'two'));
+  const next = async (...ops) => {
+    const { event } = await h.next('notebook');
+    assert.ok(ops.includes(event.op), JSON.stringify(event));
+    return event;
+  };
+  h.send({ type: 'notebook', op: 'open', path });
+  const book = await next('opened'), { id } = book;
+  const send = (op, more) => h.send({ type: 'notebook', id, op, ...more });
+  assert.deepEqual([book.path, book.untitledUri, book.dirty, book.cells.map(cell => cell.text)], [path, undefined, false, ['one', 'two']]);
+  send('text', { handle: 1, text: 'too' });
+  send('save');
+  assert.equal((await next('saved')).clean, true);
+  assert.deepEqual(await texts(path), ['one', 'too']);
+
+  // Somebody else is faster.
+  await ask('write', path, {}, cells('theirs'));
+  send('text', { handle: 0, text: 'mine' });
+  send('save');
+  assert.equal((await next('failed')).newer, true);
+  assert.deepEqual(await texts(path), ['theirs']);
+  send('save', { overwrite: true });
+  assert.equal((await next('saved')).clean, true);
+  assert.deepEqual(await texts(path), ['mine', 'too']);
+
+  // Its file gets another name. The window says so.
+  const moved = 'drawer:/later.gpnb';
+  await ask('rename', path, { to: moved });
+  send('move', { path: moved });
+  const told = await next('moved');
+  assert.deepEqual([told.path, told.title], [moved, 'later.gpnb']);
+  send('text', { handle: 0, text: 'still mine' });
+  send('save');
+  assert.equal((await next('saved')).clean, true);
+  assert.deepEqual(await texts(moved), ['still mine', 'too']);
+
+  // A copy takes its place. Files that are there already stay.
+  const taken = 'drawer:/taken.gpnb', copy = 'drawer:/new/copy.gpnb';
+  await ask('write', taken, { fresh: true }, cells('taken'));
+  send('saveAs', { path: taken });
+  assert.match((await next('failed')).message, /already exists/);
+  assert.deepEqual(await texts(taken), ['taken']);
+  send('saveAs', { path: copy });
+  const second = await next('opened');
+  assert.deepEqual([second.path, second.source.id, second.source.unchanged], [copy, id, true]);
+  assert.deepEqual(await texts(copy), ['still mine', 'too']);
+  send('close');
+
+  // What is not saved comes back at the next start.
+  h.send({ type: 'notebook', id: second.id, op: 'text', handle: 0, text: 'not saved' });
+  const file = join(p.dir, 'session/notebooks/copy.part');
+  h.send({ type: 'notebook', id: second.id, op: 'draft', count: 1, file });
+  assert.equal((await next('drafted')).file, file);
+  await h.stop();
+  const again = await launch(t, p, drawers, resolve('../examples/notebook-extension'));
+  again.send({ type: 'notebook', op: 'drafts', files: [{ uri: copy, file }] });
+  again.send({ type: 'notebook', op: 'open', path: file, page: true });
+  const { event } = await again.next('notebook');
+  assert.deepEqual([event.op, event.path, event.dirty, event.cells.map(cell => cell.text)], ['opened', copy, true, ['not saved', 'too']]);
+  await again.stop();
+});

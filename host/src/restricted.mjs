@@ -117,6 +117,9 @@ export const OPEN_THERE = new Set([...OPEN].filter(name => !UNNAMED.includes(nam
 const PROGRAMS = new Set(['MainThreadDebugService', 'MainThreadTask', 'MainThreadTerminalService', 'MainThreadTerminalShellIntegration',
   'MainThreadTesting', 'MainThreadTunnelService']);
 const PARTS = ['debug', 'ports', 'tasks', 'terminals', 'tests'], MESSAGES = ['task', 'cancelInput', 'debug', 'terminal', 'testing'];
+// Notebooks also open in the folder of an extension, if the user trusts it.
+const NOTEBOOKS = new Set(['Notebook', 'NotebookDocuments', 'NotebookEditors', 'NotebookKernels', 'NotebookRenderers'].map(name => 'MainThread' + name));
+const BOOK_MESSAGES = ['notebook', 'notebookToolbarCommand', 'notebookCellCommand'];
 
 // The others are closed. An extension may register something with them, but
 // nobody asks for it. These calls want an answer.
@@ -168,13 +171,13 @@ const GIT = new Set(['gitUpdated', 'gitOutput', 'gitMessage', 'gitAsk']);
 export function createGate(mode, { ext, send, git }) {
   const { restricted } = mode;
   // Trust that comes later needs a new host.
-  const starts = mode.remote !== undefined && mode.granted;
+  const starts = mode.remote !== undefined && mode.granted, books = mode.granted;
   // In a remote window, only the extension that finds the computer runs. It
   // may carry the connection itself.
-  const isOpen = name => !restricted || OPEN.has(name) || (starts && PROGRAMS.has(name)) || (mode.remote !== undefined && name === 'MainThreadManagedSockets');
+  const isOpen = name => !restricted || OPEN.has(name) || (starts && PROGRAMS.has(name)) || (books && NOTEBOOKS.has(name)) || (mode.remote !== undefined && name === 'MainThreadManagedSockets');
   let sequence = 0;
   const say = what => {
-    const place = mode.remote === undefined ? mode.folders && PROVIDED : !PARTS.includes(what) && THERE;
+    const place = what !== 'notebooks' && (mode.remote === undefined ? mode.folders && PROVIDED : !PARTS.includes(what) && THERE);
     const known = place ? TEXTS[what].replace(' in Restricted Mode.', place) : TEXTS[what];
     const text = known + (mode.trusted ? LATER : '');
     send({ type: 'message', level: 'warn', text });
@@ -203,16 +206,16 @@ export function createGate(mode, { ext, send, git }) {
     /** The service that extensions get. */
     service: (name, service) => isOpen(name) ? service : shut(closed[name]),
     /** The same for those that run on another computer. */
-    there: (name, service) => OPEN_THERE.has(name) || (starts && PROGRAMS.has(name)) ? service : shut(closed[name]),
+    there: (name, service) => OPEN_THERE.has(name) || (starts && (PROGRAMS.has(name) || NOTEBOOKS.has(name))) ? service : shut(closed[name]),
     isOpen,
     drops(type) {
       if (!restricted) return false;
       // Editors of extensions keep their changes wherever the user trusts the folder.
       if (type === 'customRecovery') return !mode.granted;
-      return DROPPED.has(type) && !(starts && MESSAGES.includes(type)) || !git && GIT.has(type);
+      return DROPPED.has(type) && !(starts && MESSAGES.includes(type)) && !(books && BOOK_MESSAGES.includes(type)) || !git && GIT.has(type);
     },
     /** Whether the commands of a part are closed. */
-    closes: what => restricted && !(starts && PARTS.includes(what)),
+    closes: what => restricted && !(what === 'notebooks' ? books : starts && PARTS.includes(what)),
     /** A command of a part that is closed. */
     refuse: what => refuse(what)(),
   };

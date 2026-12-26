@@ -56,7 +56,7 @@ pub(super) fn cell_address(key: &Path) -> Option<(PathBuf, u64)> {
     let address = format!("{}:{book}", String::from_utf8(scheme).ok()?);
     let file = match address.starts_with("file:") {
         true => url::Url::parse(&address).ok()?.to_file_path().ok()?,
-        false => address.into(),
+        false => crate::remote::parse(&address).unwrap_or_else(|| address.into()),
     };
     Some((file, number))
 }

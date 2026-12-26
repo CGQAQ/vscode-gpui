@@ -28,6 +28,12 @@ export function notebookProviders({ files, limit }) {
       book.saved = data;
       book.base = undefined;
     },
+    /** Save As makes a new file, and leaves one that is there as it is. */
+    async create(uri, { book, bytes, versionId, revision }) {
+      if (await files().exists(uri)) throw new Error('Destination already exists. Choose a new notebook name.');
+      if (book.closed || versionId !== book.versionId || revision !== book.revision) throw new Error('Notebook changed during Save As. Try again.');
+      await files().createFile(uri, VSBuffer.wrap(bytes), { overwrite: false });
+    },
     title: uri => basename(uri.path) || uri.toString(),
     /** Open notebooks go along when their files get other names. */
     follow(books, { moved, gone }) {

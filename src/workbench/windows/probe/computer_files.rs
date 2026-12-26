@@ -44,6 +44,10 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     picture(120, 80);
     fs::write(at("raw.bin"), b"\0\x01\x02").unwrap();
     fs::write(at("old.code-search"), "# Query: cat\n\nnothing\n").unwrap();
+    let cell = json!({"cell_type": "code", "id": "a", "execution_count": null, "metadata": {},
+        "source": ["fly()"], "outputs": []});
+    let book = json!({"cells": [cell], "metadata": {}, "nbformat": 4, "nbformat_minor": 5});
+    fs::write(at("birds.ipynb"), book.to_string()).unwrap();
     let text = there.to_str().unwrap().replace('\\', "/");
     let text = format!("/{}", text.trim_start_matches('/'));
     let folder = &remote::path(PLACE, &text).unwrap();
@@ -178,6 +182,31 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
         kept(app).is_some_and(|(dirty, _)| dirty)
     })
     .await;
+    // The cells of a notebook come back as well.
+    let birds = &folder.join("birds.ipynb");
+    let cells = |app: &Workbench| {
+        app.tabs.iter().find_map(|tab| match tab {
+            Tab::Notebook(book) if book.path.as_deref() == Some(birds) => {
+                let text = book.texts().next()?.text.to_string();
+                Some((book.dirty && tab.is_drafted(), text))
+            }
+            _ => None,
+        })
+    };
+    open(cx, &item, birds);
+    shown(cx, "the notebook", |app, _| {
+        cells(app) == Some((false, "fly()".to_owned()))
+    })
+    .await;
+    with(cx, &item, |app, w, cx| {
+        let book = app.tabs[app.active].book().unwrap();
+        let editor = book.texts().next().unwrap().editor.clone();
+        editor.update(cx, |editor, cx| editor.replace_all("land()", w, cx));
+    });
+    shown(cx, "the changed notebook", |app, _| {
+        cells(app) == Some((true, "land()".to_owned()))
+    })
+    .await;
     open(cx, &item, notes);
     shown(cx, "the file in front", |app, _| {
         app.active_path() == Some(notes)
@@ -192,7 +221,8 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
         app.active_path() == Some(notes)
             && app.tabs[app.active].dirty()
             && app.tabs[app.active].doc().unwrap().text == "not saved\n"
-            && app.tabs.len() == 5
+            && app.tabs.len() == 6
+            && cells(app) == Some((true, "land()".to_owned()))
             && kept(app) == Some((true, "mine, nothing\n".to_owned()))
             && about(app)
             && apart(app)
@@ -212,6 +242,12 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     .await;
     settled(cx, "the saved text", |_| {
         fs::read(at("notes.txt")).unwrap() == b"not saved\n"
+    })
+    .await;
+    settled(cx, "the saved notebook", |_| {
+        let text = fs::read_to_string(at("birds.ipynb")).unwrap();
+        serde_json::from_str::<serde_json::Value>(&text)
+            .is_ok_and(|book| book["cells"][0]["source"] == json!(["land()"]))
     })
     .await;
     shown(cx, "no changes", |app, _| !app.tabs.iter().any(Tab::dirty)).await;

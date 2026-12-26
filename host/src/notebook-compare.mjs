@@ -10,12 +10,14 @@ import { toFormattedString } from 'vs/base/common/jsonFormatter.js';
 import { URI } from 'vs/base/common/uri.js';
 import { CellEditType as Edit, CellKind, CellUri } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { clip } from './notebook-outputs.mjs';
+import { isThere } from './remote/authorities.mjs';
 
 const pause = 200;
 /** After this time the cells are matched by equality alone. */
 const patience = 5000;
 const maxDetails = 256 * 1024;
 const allDetails = 8 * 1024 * 1024;
+const isFile = uri => uri?.scheme === 'file' || isThere(uri);
 
 const bytes = item => Buffer.from(item.valueBytes.buffer);
 const equal = (a, b) => isDeepStrictEqual(a ?? {}, b ?? {});
@@ -89,7 +91,7 @@ export function createComparisons({ api, serializerFor, typesOf, byUri, read, do
     let { cells, metadata } = book ?? {};
     if (!book) {
       // Edits in a notebook that was closed without saving are gone.
-      if (entry.round > 1 && uri.scheme === 'file') entry.texts[index] = await read(uri.fsPath).catch(() => entry.texts[index]);
+      if (entry.round > 1 && isFile(uri)) entry.texts[index] = await read(uri).catch(() => entry.texts[index]);
       const data = entry.texts[index];
       ({ cells, metadata } = data.length ? (await api.$dataToNotebook(handle, VSBuffer.wrap(Buffer.from(data)), CancellationToken.None)).value
         : { cells: [] });
@@ -191,8 +193,8 @@ export function createComparisons({ api, serializerFor, typesOf, byUri, read, do
   async function revert({ version, round, item, part }) {
     const entry = compared.get(version);
     const uri = entry && URI.parse(entry.addresses[1], true);
-    if (uri?.scheme !== 'file') return;
-    const book = byUri(uri) ?? await document(uri.fsPath);
+    if (!isFile(uri)) return;
+    const book = await document(uri);
     const { state } = entry;
     const whole = part === 'notebook';
     const edit = entry.round === round && state && (whole || replaced(state, book, item, part));

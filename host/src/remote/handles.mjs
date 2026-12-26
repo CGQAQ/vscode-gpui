@@ -12,6 +12,9 @@ const calls = {
   },
   SCM: { $registerSourceControl: [0, 1] },
   Workspace: { $startTextSearch: [3], $updateWorkspaceFolders: [] },
+  // The second one belongs to the event of a provider here, too.
+  Notebook: { $registerNotebookCellStatusBarItemProvider: [0, 1], $unregisterNotebookCellStatusBarItemProvider: [0, 1] },
+  NotebookKernels: { $addKernelSourceActionProvider: [0, 1], $removeKernelSourceActionProvider: [0, 1] },
   // The other numbers are a process and a way to find ports.
   TunnelService: { $registerPortsAttributesProvider: [1], $setRemoteTunnelService: [], $setCandidatePortSource: [] },
   // The workbench counts who asks a provider for the look of a link.
@@ -28,7 +31,7 @@ for (const name of plain) calls[name] = {};
 
 const answers = {
   Comments: {}, Decorations: {}, DocumentContentProviders: {}, EditorInsets: {}, FileSystem: {}, LanguageFeatures: {},
-  Progress: {}, QuickDiff: {}, SCM: {}, Search: {}, Share: {}, Task: {}, Urls: {},
+  Notebook: { $releaseNotebookCellStatusBarItems: [1] }, NotebookKernels: {}, Progress: {}, QuickDiff: {}, SCM: {}, Search: {}, Share: {}, Task: {}, Urls: {},
   DataChannels: { $createLinkPresentationWatcher: [1], $disposeLinkPresentationWatcher: [] },
   // An item is known by its place in the list.
   QuickOpen: { $onItemSelected: [] },

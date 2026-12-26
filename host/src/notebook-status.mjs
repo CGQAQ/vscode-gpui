@@ -10,8 +10,9 @@ export function createNotebookStatus({ api, books, shown, notify, execute, dispa
   const editors = new Map();
   let revision = 0;
   const matches = (provider, book) => provider.viewType === '*' || provider.viewType === book.viewType;
-  const release = result => {
-    if (result) dispatch(Promise.resolve(api.$releaseNotebookCellStatusBarItems(result.cacheId)));
+  const release = (result, handle) => {
+    // The call has no place for the provider. The hosts need it to find the right one.
+    if (result) dispatch(Promise.resolve(api.$releaseNotebookCellStatusBarItems(result.cacheId, handle)));
   };
 
   function publish(row) {
@@ -48,7 +49,7 @@ export function createNotebookStatus({ api, books, shown, notify, execute, dispa
     if (!query) return;
     row.queries.delete(handle);
     cancel(query);
-    release(query.result);
+    release(query.result, handle);
   }
 
   function refresh(row, handle) {
@@ -65,12 +66,12 @@ export function createNotebookStatus({ api, books, shown, notify, execute, dispa
         if (query.source === source) report(error);
       }
       if (query.source !== source) {
-        release(result);
+        release(result, handle);
         return;
       }
       source.dispose();
       query.source = undefined;
-      release(query.result);
+      release(query.result, handle);
       query.result = result;
       publish(row);
     }, 0);
