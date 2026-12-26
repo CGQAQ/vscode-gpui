@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.772.0
+
+Files that you copy in Explorer can now go into texts and other windows:
+
+- Paste them into a text, or into a cell of a notebook, to insert their paths. In the folder of the window you get the short path first, and the button below the text has the full one. In Markdown you get links and pictures.
+- Files copied in another program do the same in every text, not only in Markdown.
+- Paste them in the Explorer of another window to copy them into its folder. There is no question before, because they come from Code GPUI. Files that you cut in one window are copied by the others.
+- A search field, a terminal or another program gets the full paths.
+
+The [guide for copying](docs/copying.md#paste-files-into-a-text) has more.
+
 ## 0.771.0
 
 What a folder on another computer asks for now works there as it does on your own computer:

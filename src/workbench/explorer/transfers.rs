@@ -131,14 +131,18 @@ impl Workbench {
             return self.message("info", "Finish the pending file operation first.", cx);
         }
         let paths = self.explorer.selection.targets(&self.workspace, true);
-        self.explorer.passed = self.clipboard_files(cx);
         let action = if cut { Action::Move } else { Action::Copy };
         let selection = match self.is_off_disk() {
             true => self.select_there(action, &paths),
             false => Selection::capture(&self.workspace.project, action, &paths),
         };
         self.explorer.clipboard = match selection {
-            Ok(selection) => Some(selection),
+            Ok(selection) => {
+                // Editors and other windows can paste them as well.
+                clipboard::files::put_files(&paths, cx);
+                self.explorer.passed = self.clipboard_files(cx);
+                Some(selection)
+            }
             Err(error) => {
                 self.message("warn", format!("{error:#}"), cx);
                 None
@@ -146,6 +150,16 @@ impl Workbench {
         };
         w.focus(&self.explorer.focus, cx);
         cx.notify();
+    }
+
+    /// Nothing is cut or copied any more.
+    pub(super) fn forget_copied(&mut self, cx: &mut Context<Self>) -> bool {
+        let had = self.explorer.clipboard.take().is_some();
+        if had {
+            clipboard::files::forget_files(&self.explorer.passed, cx);
+            cx.notify();
+        }
+        had
     }
 
     pub(super) fn naming(&self) -> Naming {
@@ -560,7 +574,7 @@ impl Workbench {
                     }
                 }
             }
-            self.explorer.clipboard = None;
+            self.forget_copied(cx);
             self.finish_remap(w, cx);
         }
         self.workspace.refresh();

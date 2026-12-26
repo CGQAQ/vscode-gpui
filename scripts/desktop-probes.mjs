@@ -942,6 +942,8 @@ export const probes = [
     'Verified untitled notebook creation, cancellation, Save As and close after save.'],
   ['extensions', 'NOTEBOOK_EDITS', 'smoke.rs',
     'Verified notebook WorkspaceEdit, subsequent local insertion, metadata and binary outputs.'],
+  ['extensions', 'COPIED_FILES', 'windows/probe/copied.rs',
+    'Verified files that are copied in Explorer and pasted into texts, cells, folders and other windows, as short and full paths, and what is cut.'],
   ['extensions', 'NOTEBOOK_DRAFTS', 'windows/probe/notebooks.rs',
     'Verified unsaved notebooks after a reload, another extension host and a restart, a page without their extension, a conflict, a revert, a limit and windows without hot exit.'],
   ['extensions', 'NOTEBOOK_FILES', 'smoke/notebook_files.rs',

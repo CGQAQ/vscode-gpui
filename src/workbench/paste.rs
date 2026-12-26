@@ -10,6 +10,13 @@ use std::ops::Range;
 pub(super) fn clipboard_value(item: &ClipboardItem, rich: bool) -> Value {
     use base64::prelude::*;
     if rich {
+        let files = clipboard::files::files_of(item);
+        if !files.is_empty() {
+            return match files.len() > 64 {
+                true => json!({"error":"Paste up to 64 files at a time."}),
+                false => json!({"paths":files}),
+            };
+        }
         for entry in item.entries() {
             match entry {
                 ClipboardEntry::ExternalPaths(paths) => {
@@ -122,19 +129,31 @@ impl Workbench {
         .detach();
     }
 
+    /// The text with the keyboard, if extensions said that they can do
+    /// something there.
     fn transfer_target(
         &self,
         target: gpui::EntityId,
         window: &Window,
         cx: &gpui::App,
     ) -> Option<&crate::document::Document> {
-        let paste = &self.extension_paste;
+        let doc = self.paste_target(target, window, cx)?;
+        let support = &self.extension_paste.support;
+        let is_known = support.path.as_deref() == doc.key()
+            && support.language_id.as_deref() == Some(doc.language());
+        is_known.then_some(doc)
+    }
+
+    fn paste_target(
+        &self,
+        target: gpui::EntityId,
+        window: &Window,
+        cx: &gpui::App,
+    ) -> Option<&crate::document::Document> {
         let doc = self.tabs.get(self.active)?.text()?;
         let path = doc.key()?;
-        if paste.bypass
+        if self.extension_paste.bypass
             || !self.is_trusted()
-            || paste.support.path.as_deref() != Some(path)
-            || paste.support.language_id.as_deref() != Some(doc.language())
             || doc.editor.entity_id() != target
             || !doc.editor.focus_handle(cx).is_focused(window)
             || self.settings.at(
@@ -218,10 +237,13 @@ impl Workbench {
     pub(super) fn automatic_paste(
         &mut self,
         target: gpui::EntityId,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         self.extension_paste.waiting = None;
+        if let Some(item) = clipboard::get(cx).filter(clipboard::files::has_files) {
+            return self.paste_files(target, &item, window, cx);
+        }
         let paste = &self.extension_paste;
         let (ways, builtin) = (paste.ways(), !paste.enabled);
         if !ways.can_paste {
@@ -273,6 +295,32 @@ impl Workbench {
         let sent = host.sender.send(gesture).is_ok();
         self.extension_paste.waiting = waiting.filter(|_| sent);
         sent
+    }
+
+    /// Copied files become their paths, or what a built-in extension makes of
+    /// them. The question about other extensions names only text.
+    fn paste_files(
+        &mut self,
+        target: gpui::EntityId,
+        item: &ClipboardItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.paste_target(target, window, cx).is_none()
+            || (self.host.is_none() && !self.start_host(window, cx))
+        {
+            return false;
+        }
+        let value = clipboard_value(item, true);
+        if let Some(error) = value["error"].as_str() {
+            self.message("warn", error.to_owned(), cx);
+            return true;
+        }
+        let (Some(host), Some(doc)) = (&self.host, self.paste_target(target, window, cx)) else {
+            return false;
+        };
+        let gesture = self.paste_gesture(doc, value, true, cx);
+        host.sender.send(gesture).is_ok()
     }
 
     fn paste_gesture(

@@ -301,8 +301,7 @@ impl Workbench {
                 cx.notify();
             }
             "explorer.cancelCut" => {
-                self.explorer.clipboard = None;
-                cx.notify();
+                self.forget_copied(cx);
             }
             id if compact(id).is_some() => {
                 let key = compact(id).unwrap();
@@ -503,7 +502,9 @@ impl Workbench {
             "escape" if self.explorer.find.open => {
                 self.find_in_files_tree(tree_find::CLOSE, w, cx);
             }
-            "escape" if self.explorer.clipboard.take().is_some() => {}
+            "escape" if self.explorer.clipboard.is_some() => {
+                self.forget_copied(cx);
+            }
             "escape" if self.explorer.selection.multiple() => {
                 self.explorer
                     .selection

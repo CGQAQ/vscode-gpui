@@ -361,7 +361,7 @@ impl Workbench {
                 }
                 self.remap_entry_state(&item.from, Some(&item.to), w, cx);
             }
-            self.explorer.clipboard = None;
+            self.forget_copied(cx);
             self.finish_remap(w, cx);
         }
         self.workspace.refresh();

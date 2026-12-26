@@ -58,6 +58,12 @@ You see the same button after you [drop a file into a text](../README.md#drop-fi
 
 The last entry of the list opens your settings file with the cursor in the list of preferred kinds. **Configure Preferred Paste Action...** in the Command Palette does the same. **Configure Preferred Drop Action...** goes to `editor.dropIntoEditor.preferences`, which is the same for files that you drop. Save the file to use what you add.
 
+## Paste files into a text
+
+Copy files or folders in Explorer, or in another program, and paste them into a text to insert their paths. In the folder of the window you get the short path, such as `src/main.rs`. The button below the text also has the full path. In a Markdown file you get a link, or the picture. This works in cells of notebooks and with files on [another computer](remote.md) too.
+
+A field that takes only text, such as the one for a search, and other programs get the full paths.
+
 ## Limits
 
 - Like VS Code, indenting also moves the line in which the pasted text ends.

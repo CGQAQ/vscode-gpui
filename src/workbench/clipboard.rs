@@ -10,6 +10,7 @@ use std::ops::Range;
 use view::pointer::Pointer;
 
 pub(super) mod colored;
+pub(super) mod files;
 mod html;
 pub(super) mod selected;
 mod web;

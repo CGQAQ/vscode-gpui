@@ -1,5 +1,5 @@
-//! Files that come from other programs, by paste or by drop. They are always
-//! copied. The original stays where it is.
+//! Files that come from other programs or windows, by paste or by drop. They
+//! are always copied. The original stays where it is.
 use super::*;
 use gpui::ClipboardEntry;
 use transfer::{Action, Naming, Selection};
@@ -19,6 +19,10 @@ impl Workbench {
         let Some(item) = clipboard::get(cx) else {
             return vec![];
         };
+        let copied = clipboard::files::files_of(&item);
+        if !copied.is_empty() {
+            return copied;
+        }
         item.entries()
             .iter()
             .filter_map(|entry| match entry {
@@ -37,6 +41,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let own = !clipboard::files::files(cx).is_empty();
+        if paths.iter().any(|path| crate::remote::is(path)) {
+            return self.paste_elsewhere(paths, folder, w, cx);
+        }
         let paste = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
             if crate::remote::is(&folder) {
                 return app.send_outside(&paths, &folder, app.naming(), true, w, cx);
@@ -46,7 +54,8 @@ impl Workbench {
                 .and_then(|selection| selection.plan(project, &folder, app.naming()));
             app.transfer(plan, Ask::Conflicts, true, w, cx);
         };
-        if self.settings.get("explorer.confirmPasteNative", "") == false {
+        // Nobody asks about files of another window.
+        if own || self.settings.get("explorer.confirmPasteNative", "") == false {
             return paste(self, w, cx);
         }
         let files = self.clipboard_files(cx);
@@ -71,6 +80,53 @@ impl Workbench {
                     app.remember_answer("explorer.confirmPasteNative", cx);
                 }
                 paste(app, w, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Files that another window has copied, and that aren't on this computer.
+    fn paste_elsewhere(
+        &mut self,
+        paths: Vec<PathBuf>,
+        folder: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let away = |path: &&PathBuf| crate::remote::is(path) && !self.has_way_to(path);
+        if let Some(path) = paths.iter().find(away) {
+            let text = match crate::remote::authority(path) {
+                Some(_) => {
+                    "These files are on another computer. Paste them in a window with a folder of that computer."
+                }
+                None => {
+                    "These files are in a virtual folder. Paste them in a window with that folder."
+                }
+            };
+            return self.message("info", text, cx);
+        }
+        let items = cx.background_spawn(async move {
+            let item = |path: PathBuf| {
+                let is_folder = !crate::disk::metadata(&path)?.file;
+                Ok::<_, std::io::Error>((path, is_folder))
+            };
+            paths.into_iter().map(item).collect::<Result<Vec<_>, _>>()
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let items = items.await;
+            let _ = this.update_here(cx, |app, w, cx| match items {
+                Ok(items) => {
+                    let wish = Wish {
+                        action: Action::Copy,
+                        items,
+                        folder,
+                        naming: app.naming(),
+                        ask: Ask::Conflicts,
+                        open: true,
+                    };
+                    app.transfer_there(wish, w, cx);
+                }
+                Err(error) => app.message("warn", format!("{error:#}"), cx),
             });
         })
         .detach();

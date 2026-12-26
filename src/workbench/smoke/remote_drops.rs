@@ -360,6 +360,14 @@ pub(super) async fn exercise(
     wait_for!(|_: &Workbench, _: &App| has("image.png"));
     key(cx, "escape");
     draw(cx, "remote-drops-pasted");
+    // So does a file that was copied in the Explorer.
+    let copied = folder.join("deep").join("inside.txt");
+    cx.update(|cx| clipboard::files::put_files(&[copied], cx));
+    select(cx, 0, 0, 0);
+    key(cx, "cmd-v");
+    let shown = format!("[text](deep/inside.txt){shown}");
+    reads!(shown.as_str());
+    key(cx, "escape");
 
     // A view of an extension takes files, and gives those of its rows.
     view.downgrade()

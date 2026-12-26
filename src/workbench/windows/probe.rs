@@ -16,6 +16,7 @@ mod commands;
 mod computer_files;
 mod computer_shells;
 mod computers;
+mod copied;
 mod everywhere;
 mod extension_sets;
 mod files;
@@ -207,6 +208,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 profile_files::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_NAMED_LAYOUTS_PROBE").is_some() {
                 layouts::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_COPIED_FILES_PROBE").is_some() {
+                copied::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_NOTEBOOK_DRAFTS_PROBE").is_some() {
                 notebooks::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_TERMINAL_SESSIONS_PROBE").is_some() {
