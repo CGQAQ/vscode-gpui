@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.750.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.751.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.751** · Extensions with modes, such as Vim emulation, work in cells of notebooks. They [read the keys](docs/notebooks.md#extensions-that-read-keys) and choose the cursor and the line numbers.
 - [x] **0.750** · End a selection with **Escape**, in files and in cells of notebooks ([more](docs/selecting.md#select-with-the-mouse)).
 - [x] **0.749** · Paste and drop in cells of notebooks as in files, with the ways of extensions, links, paths and pictures ([more](docs/notebooks.md#paste-and-drop-in-cells)).
 - [x] **0.748** · [Color boxes](docs/colors.md) and the color picker work in cells of notebooks.

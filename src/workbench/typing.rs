@@ -8,7 +8,7 @@ use gpui::{
     App, Bounds, ClipboardItem, ElementInputHandler, EntityId, EntityInputHandler, InputHandler,
     Pixels, Point, TextInputConfiguration, UTF16Selection, WeakEntity,
 };
-use gpui_kit::component::input::{self, Rope, RopeExt};
+use gpui_kit::component::input::{Rope, RopeExt};
 use std::{collections::HashSet, ops::Range};
 
 pub(super) const OVERTYPE: &str = "editor.action.toggleOvertypeInsertMode";
@@ -94,7 +94,7 @@ impl Workbench {
     fn is_read(&self, editor: &Entity<EditorState>, id: &str) -> bool {
         self.typing.is_overridden(id)
             && self.host.is_some()
-            && self.tabs.get(self.active).and_then(Tab::editor) == Some(editor)
+            && self.tabs.get(self.active).and_then(Tab::text_editor) == Some(editor)
     }
 
     /// Run a shortcut's typing command where its new owner is.
@@ -170,7 +170,7 @@ impl Workbench {
         else {
             return false;
         };
-        self.send_key(&editor.focus_handle(cx), &input::Copy, w, cx);
+        self.copy_editor(&editor, false, w, cx);
         self.extension_command(&editor, "cut", &Value::Null)
     }
 

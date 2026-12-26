@@ -37,7 +37,8 @@ export function createCellTexts({ docs, added, changed }) {
     const text = cell.source.replace(/\r\n|\r|\n/g, crlf ? '\r\n' : '\n');
     const { version, language: languageId } = cell;
     if (last?.version === version && last.languageId === languageId && last.text === text) return path;
-    const next = { encoding: 'utf8', ...last, path, text, crlf, version, languageId,
+    // Cells have no numbers beside their lines, unless a setting says so.
+    const next = { encoding: 'utf8', lineNumbers: 0, ...last, path, text, crlf, version, languageId,
       notebook: { uri: book.uri, type: book.viewType } };
     docs.set(path, next);
     if (last) changed(last, next);

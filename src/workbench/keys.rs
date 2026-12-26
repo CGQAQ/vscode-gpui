@@ -66,7 +66,9 @@ impl Keys {
 
     /// All keys of an editor that has none of its own.
     pub(super) fn all<T: InteractiveElement>(&self, area: T) -> T {
-        let enter = self.handler(Workbench::enter);
+        let enter = self.handler(|app, editor, w, cx| {
+            app.extension_enter(editor, w, cx) || app.enter(editor, w, cx)
+        });
         self.typing(area)
             .capture_action(move |key: &input::Enter, w, cx| {
                 if key.secondary {

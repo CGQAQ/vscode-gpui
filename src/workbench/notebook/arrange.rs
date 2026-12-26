@@ -9,6 +9,7 @@ pub(super) struct Face {
     pub doc: Document,
     pub sent: SharedString,
     pub focus: Subscription,
+    pub numbers: document::LineNumbers,
 }
 
 #[derive(Clone, Debug, PartialEq)]

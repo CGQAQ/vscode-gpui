@@ -986,12 +986,12 @@ impl Workbench {
     // extension binding, and a deferred action could run after the host reply.
     pub(super) fn editor_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let editor = match self.tabs.get(self.active) {
-            Some(Tab::Doc(doc)) => &doc.editor,
-            Some(Tab::Search(page)) => &page.doc.editor,
-            Some(Tab::Virtual(doc)) if doc.writable => &doc.editor,
-            _ => return false,
-        }
-        .clone();
+            Some(Tab::Virtual(doc)) if !doc.writable => return false,
+            tab => match tab.and_then(Tab::open_text) {
+                Some(doc) => doc.editor.clone(),
+                None => return false,
+            },
+        };
         let focus = editor.focus_handle(cx);
         let state = editor.read(cx);
         if !focus.is_focused(window)

@@ -300,7 +300,9 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   // is also the key of the document.
   const editorKey = id => id?.startsWith('virtual:') ? id.slice(8) : id;
   const virtualEditor = id => id ? virtual.get(editorKey(id)) : undefined;
-  const activeDocument = () => isCell(active) ? undefined : docs.get(active) ?? virtualEditor(active);
+  /** The text with the cursor, also that of a cell. */
+  const enteredText = () => docs.get(active) ?? virtualEditor(active);
+  const activeDocument = () => isCell(active) ? undefined : enteredText();
   const mergeText = createMergeTexts({ has: id => more.has(id), get: id => more.get(id), ids: () => more.ids(), document: id => more.document(id), target: id => more.target(id) });
   const texts = createTexts(docs, virtual, key => diffDocuments.side(key) ?? mergeText(key));
   const diffId = (tabId, modified) => 'diff:' + JSON.stringify([tabId, modified]);
@@ -1260,7 +1262,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     prepareCopy: transfers.prepareCopy, clearCopy: transfers.clearCopy,
     paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste, changeTransfer: transfers.changeTransfer,
     /** The commands of the editor itself treat the cells of notebooks alone. */
-    activeDocument, shownDocuments, comparedEditor, speechTarget,
+    activeDocument, enteredText, shownDocuments, comparedEditor, speechTarget,
     putCell: (book, cell) => { cells.put(book, cell); invalidateQueries(); },
     /** The cells of this notebook have changed, or others are on the screen. */
     async syncCells(book) {

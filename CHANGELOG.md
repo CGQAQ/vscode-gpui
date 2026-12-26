@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.751.0
+
+Extensions with modes, such as Vim emulation, work in cells of notebooks as they do in files. They read the keys that you type, move the cursor, change text and run commands of the editor. Cut goes through them as well. This is tested with a small extension of our own, not with a published one.
+
+An extension can choose another cursor and other line numbers for a cell, for example a block cursor and numbers that count from the cursor. A second editor of the same notebook follows. When you change the language of a cell, it takes over the indentation and the cursor of the new language.
+
+Escape is for the extension first if it wants the key. The next one goes back to the list of cells.
+
+Line numbers in cells follow `editor.lineNumbers`: with `relative` they count from the cursor. Whether cells show numbers at all is still up to `notebook.lineNumbers`.
+
 ## 0.750.0
 
 Escape ends a selection now, in files and in cells of notebooks. The cursor stays where it is. In a cell, press Escape once more to go back to the list of cells.

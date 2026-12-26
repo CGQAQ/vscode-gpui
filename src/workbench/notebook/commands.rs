@@ -1092,6 +1092,9 @@ impl Workbench {
             if !asks {
                 book.changed();
             }
+            if let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) {
+                book.configure_cells(&self.settings, self.host.as_ref(), cx);
+            }
             self.send(event);
             self.settle_notebook(self.active);
             self.refresh_highlights(true, cx);

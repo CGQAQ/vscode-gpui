@@ -1,6 +1,6 @@
 // A small modal editor. It reads keys the way Vim extensions do, by
 // registering the built-in typing commands and calling their default: forms.
-const { commands, window, workspace, Range, TextEditorCursorStyle } = require('vscode');
+const { commands, window, workspace, Range, TextEditorCursorStyle, TextEditorLineNumbersStyle } = require('vscode');
 
 exports.activate = context => {
   const log = [];
@@ -22,6 +22,10 @@ exports.activate = context => {
       const caret = window.activeTextEditor.selection.active;
       edit.delete(new Range(caret, caret.translate(0, 1)));
     }),
+    // Commands of the editor itself.
+    d: () => commands.executeCommand('editor.action.deleteLines'),
+    t: () => commands.executeCommand('tab'),
+    w: () => commands.executeCommand('cursorWordStartRight'),
     '\n': async () => { await move('down', 'line'); await move('wrappedLineStart'); },
   };
   // One key may depend on where the last one left the caret.
@@ -37,6 +41,11 @@ exports.activate = context => {
     commands.registerCommand('typing.escape', () => mode(false)),
     commands.registerCommand('typing.log', () => window.showInformationMessage(JSON.stringify(log.splice(0)))),
     commands.registerCommand('typing.draft', async () => window.showTextDocument(await workspace.openTextDocument({ content: 'draft' }))),
+    commands.registerCommand('typing.numbers', () => { window.activeTextEditor.options.lineNumbers = TextEditorLineNumbersStyle.Relative; }),
+    commands.registerCommand('typing.options', () => {
+      const { lineNumbers, cursorStyle } = window.activeTextEditor.options;
+      return window.showInformationMessage(JSON.stringify([[lineNumbers, cursorStyle]]));
+    }),
     commands.registerCommand('typing.stop', () => reading.splice(0).forEach(item => item.dispose())),
   );
   return show();

@@ -3,14 +3,22 @@
 //! text with the cursor, and for a moment for another one while that changes.
 use super::*;
 use crate::host::notebook::Address;
+use document::{CursorStyle, LineNumbers, indentation::Indent};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-/// The indentation that the host assumes for a cell.
-pub(super) const USUAL: document::indentation::Indent = document::indentation::Indent {
-    tab_size: 4,
-    insert_spaces: true,
-    indent_size: None,
-};
+/// The options that extensions can read and change.
+pub(super) type Choices = (Indent, LineNumbers, CursorStyle);
+
+/// Those that the host assumes for a cell.
+pub(super) const USUAL: Choices = (
+    Indent {
+        tab_size: 4,
+        insert_spaces: true,
+        indent_size: None,
+    },
+    LineNumbers::Off,
+    CursorStyle::Line,
+);
 
 /// What cells have from their notebook.
 #[derive(Clone, Default)]
@@ -187,20 +195,32 @@ impl Notebook {
             cell.doc.place = Some(place.clone());
             let indent = settings.cell_indentation(path.as_deref(), &cell.language);
             cell.doc.configure_indent(indent, host, cx);
+            cell.numbers = settings.line_numbers(Some(&place), &cell.language);
+            let cursor = settings.cursor_style(Some(&place), &cell.language);
+            if cell.doc.default_cursor_style != cursor {
+                cell.doc.default_cursor_style = cursor;
+                cell.doc.cursor_style = cursor;
+            }
         }
     }
 
-    /// What the host does not know yet about the indentation of cells.
-    pub(super) fn indent_events(&mut self) -> Vec<Value> {
-        let cells = self.faces_mut();
-        let news = cells.filter(|cell| cell.told_indent != cell.doc.indent);
-        let tell = |cell: &mut Cell| {
-            let doc = &cell.doc;
-            cell.told_indent = doc.indent;
-            json!({"type":"editorOptions", "path":doc.key(), "version":doc.version,
-                "indentation":doc.indent})
-        };
-        news.map(tell).collect()
+    /// What the host does not know yet about the options of cells.
+    pub(super) fn option_events(&mut self, options: &options::Options) -> Vec<Value> {
+        let news = self.faces_mut().filter_map(|cell| {
+            let numbers = cell.usual_numbers(options);
+            let doc = &mut cell.doc;
+            if doc.default_line_numbers != numbers {
+                doc.default_line_numbers = numbers;
+                doc.line_numbers = numbers;
+            }
+            let now = (doc.indent, doc.line_numbers, doc.cursor_style);
+            let (indent, numbers, cursor) = now;
+            (std::mem::replace(&mut cell.told_choices, now) != now).then(|| {
+                json!({"type":"editorOptions", "path":doc.key(), "version":doc.version,
+                    "indentation":indent, "lineNumbers":numbers as u8, "cursorStyle":cursor as u8})
+            })
+        });
+        news.collect()
     }
 
     pub(super) fn home(&self) -> Home {

@@ -335,6 +335,12 @@ After 8 seconds the notebook is saved without the rest. A formatter that fails d
 
 The app finds the indentation of a cell in its text, as it does for files. The status bar shows it for the selected cell. Click it to use tabs or spaces, to choose a size, or to convert all cells. The choice is kept in `notebook.editorOptionsCustomizations` and counts for all notebooks.
 
+## Extensions that read keys
+
+An extension with modes, such as Vim emulation, works in cells as it does in files. It reads the keys, moves the cursor, runs commands of the editor and can choose another cursor or other line numbers for a cell. **Escape** is for the extension first if it wants the key. Press it again to go back to the list of cells.
+
+This is tested with a small extension of our own. See [extensions that read what you type](line-commands.md#extensions-that-read-what-you-type).
+
 ## Compare notebooks
 
 A comparison of two versions of a notebook shows their cells side by side, for example when you click a changed notebook in Source Control. New cells are only at the right, removed cells only at the left. A cell that changed shows both texts with the changes marked.
@@ -359,7 +365,7 @@ A heading starts a section, which goes on to the next heading of the same or a h
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `notebook.lineNumbers` | `off` | Line numbers in cells. **Show Cell Line Numbers** changes one cell. |
+| `notebook.lineNumbers` | `off` | Line numbers in cells. **Show Cell Line Numbers** changes one cell. They count from the cursor if `editor.lineNumbers` is `relative`. |
 | `notebook.insertToolbarLocation` | `both` | Where the buttons that insert cells are: `betweenCells`, `notebookToolbar`, `both` or `hidden` |
 | `notebook.globalToolbar` | `true` | The toolbar above the cells. Without it, its actions are in the **…** menu beside the tabs. |
 | `notebook.globalToolbarShowLabel` | `always` | Names beside the icons in this toolbar: `always`, `never`, or with `dynamic` as many as there is room for |

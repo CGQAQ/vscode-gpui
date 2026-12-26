@@ -1485,10 +1485,11 @@ impl Workbench {
                 host.send(json!({"type":"virtualLanguage","uri":doc.uri,"languageId":id}));
             }
         }
-        let mut in_cell = None;
+        let mut in_cell = false;
         if let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) {
             book.set_language(&id);
-            in_cell = Some(self.settings.cell_indentation(book.path.as_deref(), &id));
+            book.configure_cells(&self.settings, self.host.as_ref(), cx);
+            in_cell = true;
         }
         let provider = matches!(self.tabs.get(ix), Some(Tab::Virtual(_)));
         if let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::text_mut) {
@@ -1499,9 +1500,8 @@ impl Workbench {
                 state.refresh(cx);
             });
             doc.guessed = false;
-            match in_cell {
-                Some(indent) => doc.configure_indent(indent, self.host.as_ref(), cx),
-                None => doc.configure_editor(&self.settings, self.host.as_ref(), cx),
+            if !in_cell {
+                doc.configure_editor(&self.settings, self.host.as_ref(), cx);
             }
             if publish
                 && !provider

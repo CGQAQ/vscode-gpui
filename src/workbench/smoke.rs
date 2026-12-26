@@ -719,6 +719,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_colors_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_TYPING_PROBE").is_some() {
+        let launch = notebook_typing_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_PASTE_PROBE").is_some() {
         let launch = notebook_paste_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2943,6 +2947,8 @@ mod notebook_paste_probe;
 mod notebook_peek_probe;
 #[path = "smoke/notebook_tall.rs"]
 mod notebook_tall_probe;
+#[path = "smoke/notebook_typing.rs"]
+mod notebook_typing_probe;
 #[path = "smoke/notebook_undo.rs"]
 mod notebook_undo_probe;
 #[cfg(feature = "smoke")]
@@ -4223,6 +4229,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_COLORS_PROBE").is_some() {
         notebook_colors_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_TYPING_PROBE").is_some() {
+        notebook_typing_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_PASTE_PROBE").is_some() {

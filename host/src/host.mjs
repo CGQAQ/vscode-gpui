@@ -478,7 +478,7 @@ ExtHostApiCommands.register({
 });
 const commands = new Set();
 const declared = contributedCommands.map(command => command.id);
-const editor = createEditorCommands({ active: docs.activeDocument, request });
+const editor = createEditorCommands({ active: docs.enteredText, request });
 const typing = createTyping({
   extensions: init.extensions.allExtensions, commands, activate, execute: (id, args) => execute(id, [args]),
   contributed: (id, args) => ext.ExtHostCommands.$executeContributedCommand(id, args), send,

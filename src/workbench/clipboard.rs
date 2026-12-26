@@ -364,8 +364,15 @@ pub(super) fn actions(
             if !editor.focus_handle(cx).is_focused(w) {
                 return;
             }
-            // Extensions can add something to what is copied from a cell.
+            // An extension can remove the text itself, or add something to
+            // what is copied from a cell.
             let target = editor.entity_id();
+            if cuts {
+                let taken = owner.update(cx, |app, cx| app.extension_cut(target, w, cx));
+                if taken.is_ok_and(|taken| taken) {
+                    return cx.stop_propagation();
+                }
+            }
             let done = owner.update(cx, |app, cx| app.copy_from_editor(target, cuts, w, cx));
             if done.is_ok_and(|done| done) {
                 return;

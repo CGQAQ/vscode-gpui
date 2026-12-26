@@ -958,6 +958,8 @@ export const probes = [
     'Verified peeking from a cell: its room, the page around it, keys, the preview, a walk through cells and a file, clicks, a second editor, and cells that go away.'],
   ['extensions', 'NOTEBOOK_COLORS', 'smoke/notebook_colors.rs',
     'Verified colors in cells: boxes, a hover, the picker at the cursor, and a second editor of a notebook and of a file.'],
+  ['extensions', 'NOTEBOOK_TYPING', 'smoke/notebook_typing.rs',
+    'Verified an extension that reads keys in cells: moving, editing, commands, its modes and cursors, cutting, line numbers, a second editor, and Escape.'],
   ['extensions', 'NOTEBOOK_PASTE', 'smoke/notebook_paste.rs',
     'Verified pasting in cells: ways of an extension, notes of copied text, a link, pictures, and files that are dropped with and without Shift, also in a second editor.'],
   ['extensions', 'NOTEBOOK_DEBUG', 'smoke/notebook_debug.rs',

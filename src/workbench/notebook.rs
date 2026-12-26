@@ -104,7 +104,9 @@ struct Cell {
     extent: extent::Extent,
     /// What the host knows of the look.
     told: look::Told,
-    told_indent: document::indentation::Indent,
+    told_choices: cell_text::Choices,
+    /// What `editor.lineNumbers` says for its language.
+    numbers: document::LineNumbers,
     /// The highest heading in a Markdown cell.
     level: Option<u8>,
     /// The parsed text of a Markdown cell, from when it was first shown.
@@ -396,6 +398,9 @@ impl Workbench {
         let path = home.path.as_deref();
         doc.indent_defaults = self.settings.cell_indentation(path, language);
         doc.indent = doc.indent_defaults.resolve(&sent);
+        doc.default_cursor_style = self.settings.cursor_style(doc.place(), language);
+        doc.cursor_style = doc.default_cursor_style;
+        let numbers = self.settings.line_numbers(doc.place(), language);
         let size = doc.indent.editor();
         editor.update(cx, |state, cx| state.set_tab_size(size, cx));
         let notebook = home.id.clone();
@@ -409,6 +414,7 @@ impl Workbench {
             sent,
             editor,
             doc,
+            numbers,
             focus,
         }
     }
@@ -444,7 +450,8 @@ impl Workbench {
             look: look::Look::default(),
             extent: Default::default(),
             told: look::Told::default(),
-            told_indent: cell_text::USUAL,
+            told_choices: cell_text::USUAL,
+            numbers: face.numbers,
             source: None,
             _focus: face.focus,
         };

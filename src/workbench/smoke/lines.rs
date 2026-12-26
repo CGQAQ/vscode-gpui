@@ -503,7 +503,7 @@ pub(super) async fn exercise(
     }
     assert!(ready);
     // What is folded comes along. Its color hides the frame of the line.
-    assert!(view.read_with(cx, |app, cx| folded(app, cx, 0)));
+    wait_for!(|app: &Workbench, cx: &App| folded(app, cx, 0));
     window
         .update(cx, |_, w, cx| {
             w.draw(cx).clear(cx);

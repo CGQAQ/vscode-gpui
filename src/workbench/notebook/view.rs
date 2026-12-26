@@ -531,12 +531,12 @@ impl Notebook {
         let metrics = app.metrics(path, &cell.language);
         let least = if self.is_interactive() { 1 } else { 2 };
         let lines = cell.editor.read(cx).text().lines_len() + app.spacer_rows(&cell.editor);
-        let numbers = cell.look.has_lines(options);
+        let numbers = cell.line_numbers(options);
         let look = app.settings.lines(path, &cell.language, false);
         let look = look.in_cell(numbers, self.can_fold(cell));
         let lane = app.has_lane(&cell.doc);
-        let has_column = numbers || look.folding || lane;
-        let cursor = app.cursor_shape(path, &cell.language, None);
+        let has_column = numbers != document::LineNumbers::Off || look.folding || lane;
+        let cursor = app.cursor_shape(path, &cell.language, Some(cell.doc.cursor_style));
         let cursor = cursor.at_rest(cell.editor.read(cx));
         let letters = app.letters(path, &cell.language, cx);
         let space = app.settings.space(path, &cell.language);

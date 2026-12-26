@@ -185,6 +185,7 @@ impl Workbench {
                 "CODE_GPUI_NOTEBOOK_DEBUG_PROBE",
                 "CODE_GPUI_NOTEBOOK_COLORS_PROBE",
                 "CODE_GPUI_NOTEBOOK_PASTE_PROBE",
+                "CODE_GPUI_NOTEBOOK_TYPING_PROBE",
                 "CODE_GPUI_NOTEBOOK_WINDOWS_PROBE",
                 "CODE_GPUI_NOTEBOOK_OUTLINE_PROBE",
                 "CODE_GPUI_REACH_BARS_PROBE",
@@ -1281,16 +1282,18 @@ impl Workbench {
                 self.reply(request_id,ok,Value::Null);
             }
             Event::EditorCommand { tab_id, args, auto_save, exclude_brackets, path, uri, model, version, command, request_id } => {
-                let current = match self.tabs.get(self.active) {
-                    Some(Tab::Doc(doc)) => doc.key().is_some() && doc.key() == path.as_deref()
-                        && doc.version == version && doc.editor.read(cx).value() == doc.text,
-                    Some(Tab::Search(page)) => page.doc.key() == path.as_deref() && page.doc.version == version
-                        && page.doc.editor.read(cx).value() == page.doc.text,
-                    Some(Tab::Virtual(doc)) => uri.as_ref() == Some(&doc.uri) && Some(doc.model) == model
-                        && doc.version == version && doc.editor.read(cx).value() == doc.text,
-                    _ => false,
+                let tab = self.tabs.get(self.active);
+                let is_meant = match tab {
+                    Some(Tab::Virtual(doc)) => uri.as_ref() == Some(&doc.uri) && Some(doc.model) == model,
+                    tab => path.is_some() && tab.and_then(Tab::open_text).and_then(Document::key) == path.as_deref(),
                 };
-                let matched = tab_id.is_none_or(|id| self.tabs.get(self.active).is_some_and(|tab| tab.tab_id() == id));
+                let current = is_meant && tab.and_then(Tab::open_text).is_some_and(|doc| {
+                    doc.version == version && doc.editor.read(cx).value() == doc.text
+                });
+                // The key of a cell is enough.
+                let matched = tab_id.is_none_or(|id| tab.is_some_and(|tab| {
+                    matches!(tab, Tab::Notebook(_)) || tab.tab_id() == id
+                }));
                 let ok = self.undo_with_focus(&command, window, cx)
                     || current && matched && if cursor_motion::handles(&command) {
                     self.move_cursor(&command, &args, true, window, cx)

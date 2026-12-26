@@ -384,7 +384,7 @@ impl Workbench {
         let page = self
             .tabs
             .get(self.active)
-            .and_then(Tab::editor)
+            .and_then(Tab::text_editor)
             .map_or(1, |editor| page(editor.read(cx)));
         Motion::parse(id, args, page)
             .is_some_and(|motion| self.apply_motion(motion, None, from_host, window, cx))

@@ -77,6 +77,10 @@ impl Cell {
             self.status = own.status.clone();
         }
         preview::follow_all(&mut self.rendered, &own.rendered);
+        self.numbers = own.numbers;
+        self.doc.default_line_numbers = own.doc.default_line_numbers;
+        self.doc.line_numbers = own.doc.line_numbers;
+        self.doc.cursor_style = own.doc.cursor_style;
         let speaks = self.language != own.language || self.doc.large != own.doc.large;
         if speaks || self.doc.indent != own.doc.indent {
             self.editor.update(cx, |state, cx| {
@@ -316,7 +320,8 @@ impl Workbench {
             look: look::Look::default(),
             extent: Default::default(),
             told: look::Told::default(),
-            told_indent: doc.indent,
+            told_choices: cell_text::USUAL,
+            numbers: own.numbers,
             level: None,
             formatted: Default::default(),
             pictures: pictures::Pictures::new(own.pictures.attachments()),

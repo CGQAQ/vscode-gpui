@@ -1,6 +1,7 @@
 //! How a cell is shown, apart from its text: edited or formatted, collapsed,
 //! with line numbers. The host gets the parts that conditions ask for.
 use super::*;
+use document::LineNumbers;
 use gpui::{Pixels, px};
 use options::{Options, Reveal};
 use std::cell::OnceCell;
@@ -57,6 +58,23 @@ impl Look {
 }
 
 impl Cell {
+    /// The numbers beside the lines, unless an extension chose others. The
+    /// setting for files says of which kind they are.
+    pub(super) fn usual_numbers(&self, options: &Options) -> LineNumbers {
+        match self.look.has_lines(options) {
+            false => LineNumbers::Off,
+            true if self.numbers == LineNumbers::Off => LineNumbers::On,
+            true => self.numbers,
+        }
+    }
+
+    pub(super) fn line_numbers(&self, options: &Options) -> LineNumbers {
+        match self.doc.line_numbers == self.doc.default_line_numbers {
+            true => self.usual_numbers(options),
+            false => self.doc.line_numbers,
+        }
+    }
+
     pub(super) fn set_text(&mut self, text: SharedString) {
         let level = || outline::entries::level(&text);
         self.level = self.markup.then(level).flatten();

@@ -112,7 +112,7 @@ async fn in_page(view: &Entity<Workbench>, cx: &mut AsyncApp, script: &str) {
 #[cfg(windows)]
 async fn changes(view: &Entity<Workbench>, cx: &mut AsyncApp, count: usize) -> Vec<Value> {
     let mut heard = vec![];
-    for _ in 0..100 {
+    for _ in 0..400 {
         let report = extension(view, cx, json!(["snapshot"])).await;
         let events = report["events"].as_array().unwrap().iter();
         heard.extend(events.map(|event| event[2].clone()));

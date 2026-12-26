@@ -639,7 +639,7 @@ impl Workbench {
         let mut fits = true;
         for (cell, lane) in book.faces().zip(lanes) {
             // The column for breakpoints belongs to that of the numbers.
-            let lines = cell.look.has_lines(&options) || lane;
+            let lines = cell.line_numbers(&options) != document::LineNumbers::Off || lane;
             cell.editor
                 .update(cx, |state, cx| state.set_line_number(lines, w, cx));
             fits &= (self.debug.places).knows_lane(cell.editor.entity_id(), lane);
@@ -648,7 +648,7 @@ impl Workbench {
             self.sync_debug_markers(cx);
         }
         if let Tab::Notebook(book) = &mut self.tabs[ix] {
-            for event in book.indent_events() {
+            for event in book.option_events(&options) {
                 self.send(event);
             }
         }
