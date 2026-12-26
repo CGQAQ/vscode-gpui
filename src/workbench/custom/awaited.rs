@@ -107,7 +107,7 @@ impl Workbench {
 
     /// The keyboard is in the editors, so another editor in the same tab gets
     /// it too.
-    pub(super) fn types_in_editors(&self, w: &Window, cx: &gpui::App) -> bool {
+    pub(in crate::workbench) fn types_in_editors(&self, w: &Window, cx: &gpui::App) -> bool {
         self.picker.is_none() && self.focused_part(w, cx) == Some(parts::Part::Editor)
     }
 

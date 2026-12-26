@@ -54,6 +54,8 @@ pub(super) struct Page {
     pub why: Why,
     /// Unsaved changes of a notebook wait for its extension.
     pub draft: bool,
+    /// The type of the notebook, as files can have several.
+    pub kind: Option<String>,
     /// Where the notebook was when the last session ended.
     pub place: Option<notebook::Place>,
     /// Looks whether a missing file is there again.
@@ -263,6 +265,11 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        if !self.unopened.knows_types && why.asks_extensions() {
+            let ix = self.show_unopened(path, why, placement, w, cx);
+            self.opened_early(ix);
+            return ix;
+        }
         if self.host.is_some() && why.asks_extensions() {
             let error = format!("{} • {}", name(&path), why.text());
             let wanted = self.associated_editor(&path);
@@ -355,10 +362,37 @@ impl Workbench {
                 title: draft.unwrap_or_else(|| name(&path)),
                 path,
                 why,
+                kind: None,
                 place: None,
                 _watch: watch,
             })));
             self.tabs.len() - 1
+        }
+    }
+
+    /// Remember a file that opens before the window knows the editors of the
+    /// extensions. One of them can be for it.
+    pub(super) fn opened_early(&mut self, ix: usize) -> bool {
+        let early = !self.unopened.knows_types;
+        if early && let Some(tab) = self.tabs.get(ix) {
+            self.unopened.early.push(tab.tab_id());
+        }
+        early
+    }
+
+    /// Which of its types the notebook of a page has.
+    pub(super) fn unopened_as(&mut self, ix: usize, kind: Option<String>) {
+        if let Tab::Unopened(page) = &mut self.tabs[ix]
+            && kind.is_some()
+        {
+            page.kind = kind;
+        }
+    }
+
+    pub(super) fn unopened_kind(&self, path: &Path) -> Option<&str> {
+        match &self.tabs[self.unopened_index(path)?] {
+            Tab::Unopened(page) => page.kind.as_deref(),
+            _ => None,
         }
     }
 
@@ -380,6 +414,7 @@ impl Workbench {
             title: page.title.clone(),
             why: Why::Notebook(None),
             draft: page.draft,
+            kind: page.kind.clone(),
             place: None,
             _watch: None,
         };
@@ -471,6 +506,7 @@ impl Workbench {
             path,
             why: Why::Opening,
             draft: false,
+            kind: None,
             place: None,
             _watch: None,
         }))
@@ -594,8 +630,8 @@ impl Workbench {
                 self.pick(Picker::Encoding(encoding::Menu::open(path)), w, cx);
             }
             Step::Text => self.open_notebook_text(&path, w, cx),
-            Step::Retry if self.title_of_draft(&path).is_some() => {
-                self.open_as_notebook(path, Default::default(), w, cx);
+            Step::Retry if matches!(why, Why::Notebook(_)) => {
+                self.open_as_notebook(path, None, Default::default(), w, cx);
             }
             Step::Retry if self.awaited.has(&self.tabs[ix].tab_id()) => {
                 self.await_again(ix, w, cx);
@@ -648,6 +684,11 @@ pub(super) struct State {
     pub first: Option<Value>,
     last: u64,
     asked: BTreeMap<PathBuf, Asked>,
+    /// Tabs with files that opened before the editors of the extensions were
+    /// known.
+    pub early: Vec<String>,
+    /// Whether the extensions have named their editors.
+    pub knows_types: bool,
     /// The large file that is being opened although it is large.
     anyway: Option<PathBuf>,
     #[cfg(feature = "smoke")]

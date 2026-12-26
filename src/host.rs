@@ -2766,6 +2766,9 @@ pub enum Event {
     ReopenAs {
         path: PathBuf,
         notebook: bool,
+        /// The type of the notebook. Files can have several.
+        #[serde(default)]
+        view_type: Option<String>,
     },
     CustomState {
         id: String,

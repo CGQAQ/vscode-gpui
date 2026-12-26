@@ -543,8 +543,8 @@ impl Workbench {
             "openNotebook" => self.prompt(command, window, cx),
             "asNotebook" => {
                 if let Some(path) = self.active_path().map(Path::to_owned) {
-                    if self.is_notebook_file(&path) {
-                        return self.switch_notebook(&path, true, window, cx);
+                    if let Some(kind) = self.is_notebook_file(&path) {
+                        return self.show_as_notebook(&path, Some(kind), window, cx);
                     }
                     self.open_notebook(&path, window, cx);
                 } else {

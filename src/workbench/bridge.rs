@@ -1073,6 +1073,7 @@ impl Workbench {
             }
             Event::EditorTypes { types } => {
                 self.editor_types = types;
+                self.choose_early_editors(window, cx);
                 self.ask_for_all_pages(window, cx);
                 cx.notify();
             }
@@ -1861,7 +1862,10 @@ impl Workbench {
             Event::GuessedEncoding { path, encoding } => {
                 self.encoding_guessed(path, encoding.as_deref(), window, cx);
             }
-            Event::ReopenAs { path, notebook } => self.switch_notebook(&path, notebook, window, cx),
+            Event::ReopenAs { path, notebook: true, view_type } => {
+                self.show_as_notebook(&path, view_type, window, cx)
+            }
+            Event::ReopenAs { path, .. } => self.leave_notebook(&path, window, cx),
             Event::CustomBackup { request_id, id, revision, draft } => {
                 let result = self.checkpoint_custom(&id, revision, *draft);
                 let ok = matches!(result, Ok(true));

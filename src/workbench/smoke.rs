@@ -665,6 +665,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = images_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_OWN_NOTEBOOKS_PROBE").is_some() {
+        let launch = own_notebooks_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_FILES_PROBE").is_some() {
         let launch = notebook_files_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2998,6 +3002,8 @@ mod npm_scripts_probe;
 mod offline_rollback;
 #[path = "smoke/output_views.rs"]
 mod output_views;
+#[path = "smoke/own_notebooks.rs"]
+mod own_notebooks_probe;
 #[path = "smoke/page_diffs.rs"]
 mod page_diffs_probe;
 #[path = "smoke/page_rights.rs"]
@@ -4225,6 +4231,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_IMAGES_PROBE").is_some() {
         images_probe::exercise(&view, cx, &root, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_OWN_NOTEBOOKS_PROBE").is_some() {
+        own_notebooks_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_FILES_PROBE").is_some() {

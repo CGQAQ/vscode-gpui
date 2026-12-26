@@ -467,7 +467,7 @@ impl Workbench {
         self.send(json!({"type":"notebook", "op":"forgetDraft", "uri":kept.uri}));
         match kept.path {
             Some(path) if crate::remote::is(&path) || path.is_file() => {
-                self.open_as_notebook(path, Default::default(), w, cx);
+                self.open_as_notebook(path, None, Default::default(), w, cx);
             }
             _ => {
                 if let Some(ix) = self.unopened_index(page) {

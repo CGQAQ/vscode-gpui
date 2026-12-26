@@ -54,48 +54,152 @@ impl Workbench {
         }
     }
 
-    /// The user chose the notebook or the text of a file. It takes the place
-    /// of the other one.
-    pub(in crate::workbench) fn switch_notebook(
+    /// The user chose the notebook of a file. It takes the place of the text,
+    /// or of a notebook of another type.
+    pub(in crate::workbench) fn show_as_notebook(
         &mut self,
         path: &Path,
-        notebook: bool,
+        kind: Option<String>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let find = |app: &Self, notebook: bool| {
-            if notebook {
-                app.notebook_index(path)
-            } else {
-                app.index(path)
-            }
-        };
-        if let Some(ix) = find(self, notebook) {
+        let open = self.notebook_index(path);
+        let other = open.filter(|&ix| {
+            let book = self.tabs[ix].book();
+            book.is_some_and(|book| kind.as_ref().is_some_and(|kind| *kind != book.view_type))
+        });
+        if let Some(ix) = open.filter(|_| other.is_none()) {
             return self.activate(ix, w, cx);
         }
-        let old = find(self, !notebook).filter(|&ix| self.sibling_view(ix).is_none());
-        // Other editors of a notebook stay as they are.
-        let one = find(self, !notebook)
-            .filter(|&ix| old.is_none() && !notebook && self.own_index(self.active) == Some(ix))
-            .map(|_| self.tabs[self.active].tab_id());
+        let old = other.or_else(|| self.index(path));
+        let old = old.filter(|&ix| self.sibling_view(ix).is_none());
+        if other.is_some() && old.is_none() {
+            let text = format!("Close the other editors of {} first.", name(path));
+            return self.message("info", text, cx);
+        }
         if let Some(ix) = old {
-            if self.tabs[ix].dirty() {
-                let text = format!("Save {} before you open it in another editor.", name(path));
-                return self.message("warn", text, cx);
+            if self.leaves_changes(ix, cx) {
+                return;
             }
             self.activate(ix, w, cx);
         }
-        if notebook {
-            let kept = host::Placement {
-                preview: Some(false),
-                ..Default::default()
-            };
-            self.open_as_notebook(path.to_owned(), kept, w, cx);
-        } else {
-            self.open_notebook_text(path, w, cx);
+        // The extensions keep one notebook for a file.
+        if let Some(ix) = other {
+            self.turn_into_notebook(ix, kind, w, cx);
+            return self.activate(ix, w, cx);
         }
+        let kept = host::Placement {
+            preview: Some(false),
+            ..Default::default()
+        };
+        self.open_as_notebook(path.to_owned(), kind, kept, w, cx);
         if old.is_some()
-            && let Some(ix) = find(self, !notebook)
+            && let Some(ix) = self.index(path)
+        {
+            let next = self.discard_tab(ix, w, cx);
+            self.activate(next, w, cx);
+        }
+    }
+
+    /// The type of the notebook in a tab, also while it opens.
+    pub(in crate::workbench) fn notebook_kind(&self, ix: usize) -> Option<String> {
+        match &self.tabs[self.own_index(ix).unwrap_or(ix)] {
+            Tab::Unopened(page) => page.kind.clone(),
+            tab => tab.book().map(|book| book.view_type.clone()),
+        }
+    }
+
+    /// A page takes the place of a tab until an extension has read the file.
+    fn turn_into_notebook(
+        &mut self,
+        ix: usize,
+        kind: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.tabs[ix].decoration_path().map(Path::to_owned) else {
+            return;
+        };
+        let count = self.tabs.len();
+        let page = self.add_unopened(path.clone(), Why::Notebook(None), w, cx);
+        self.unopened_as(page, kind);
+        if page == count {
+            self.tabs.swap(ix, page);
+            self.discard_tab(page, w, cx);
+        }
+        self.ask_for_notebook(&path, cx);
+        self.sync_tabs();
+    }
+
+    /// Files that opened before the extensions were known get the editor that
+    /// they have by default.
+    pub(in crate::workbench) fn choose_early_editors(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.unopened.knows_types = true;
+        for id in std::mem::take(&mut self.unopened.early) {
+            let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == id) else {
+                continue;
+            };
+            let tab = &self.tabs[ix];
+            let Some(path) = tab.path().map(Path::to_owned) else {
+                continue;
+            };
+            if tab.dirty() || self.sibling_view(ix).is_some() {
+                continue;
+            }
+            if let Some(kind) = self.usual_notebook(&path) {
+                let types_here = self.active == ix && self.types_in_editors(w, cx);
+                self.turn_into_notebook(ix, Some(kind), w, cx);
+                if types_here {
+                    self.activate(ix, w, cx);
+                }
+            } else if self.has_own_editor(&path) {
+                let is_text = self.tabs[ix].doc().is_some();
+                self.ask_for_editor(&path, !is_text, Some(ix));
+            }
+        }
+    }
+
+    /// The user hears that changes would get lost.
+    fn leaves_changes(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
+        let dirty = self.tabs[ix].dirty();
+        if dirty {
+            let name = self.tabs[ix].decoration_path().map(name);
+            let name = name.unwrap_or_default();
+            let text = format!("Save {name} before you open it in another editor.");
+            self.message("warn", text, cx);
+        }
+        dirty
+    }
+
+    /// The user chose the text of a file. It takes the place of the notebook.
+    pub(in crate::workbench) fn leave_notebook(
+        &mut self,
+        path: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ix) = self.index(path) {
+            return self.activate(ix, w, cx);
+        }
+        let book = self.notebook_index(path);
+        let old = book.filter(|&ix| self.sibling_view(ix).is_none());
+        // Other editors of a notebook stay as they are.
+        let one = book
+            .filter(|&ix| old.is_none() && self.own_index(self.active) == Some(ix))
+            .map(|_| self.tabs[self.active].tab_id());
+        if let Some(ix) = old {
+            if self.leaves_changes(ix, cx) {
+                return;
+            }
+            self.activate(ix, w, cx);
+        }
+        self.open_notebook_text(path, w, cx);
+        if old.is_some()
+            && let Some(ix) = self.notebook_index(path)
         {
             let next = self.discard_tab(ix, w, cx);
             self.activate(next, w, cx);
@@ -106,15 +210,12 @@ impl Workbench {
         }
     }
 
-    /// Whether the file opens as a notebook without being asked to.
-    pub(in crate::workbench) fn is_notebook_file(&self, path: &Path) -> bool {
-        let ends = |end| {
-            path.extension()
-                .is_some_and(|s| s.eq_ignore_ascii_case(end))
-        };
-        ends("ipynb")
-            && self.builtin_languages().notebooks
-            && crate::disk::metadata(path).is_ok_and(|meta| meta.file)
+    /// The type of the notebook if the file opens as one without being asked
+    /// to.
+    pub(in crate::workbench) fn is_notebook_file(&self, path: &Path) -> Option<String> {
+        let kind = self.usual_notebook(path)?;
+        let is_file = crate::disk::metadata(path).is_ok_and(|meta| meta.file);
+        is_file.then_some(kind)
     }
 
     /// Whether a page waits for the extension that reads notebooks.
@@ -126,11 +227,14 @@ impl Workbench {
     pub(in crate::workbench) fn open_as_notebook(
         &mut self,
         path: PathBuf,
+        kind: Option<String>,
         placement: host::Placement,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        let ix = self.show_unopened(path.clone(), Why::Notebook(None), placement, w, cx);
+        let ix = self.add_unopened(path.clone(), Why::Notebook(None), w, cx);
+        self.unopened_as(ix, kind);
+        let ix = self.place_tab(ix, placement, w, cx);
         if self.host.is_some() {
             self.ask_for_notebook(&path, cx);
         } else if !self.start_host(w, cx) {
@@ -146,7 +250,11 @@ impl Workbench {
             let why = "Notebooks stay text in Restricted Mode.".into();
             return self.notebook_failed(path, why, cx);
         }
-        self.send(json!({"type":"notebook", "op":"open", "path":path, "page":true}));
+        let mut event = json!({"type":"notebook", "op":"open", "path":path, "page":true});
+        if let Some(kind) = self.unopened_kind(path) {
+            event["viewType"] = kind.into();
+        }
+        self.send(event);
     }
 
     /// A new extension host reads the notebooks that are still missing.

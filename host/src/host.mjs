@@ -308,7 +308,7 @@ const multiDiff = createMultiDiff({ diff, docs, send, request });
 const custom = createCustomEditors({
   ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: seenWorkspace()?.folders ?? [],
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
-  notebooks: { typesOf: path => notebooks.typesOf(path), isOpen: path => notebooks.isOpen(path), open: (...args) => notebooks.openFile(...args) },
+  notebooks: { typesOf: path => notebooks.typesOf(path), typeOf: path => notebooks.typeOf(path), open: (...args) => notebooks.openFile(...args) },
   settings: () => configuration.defaults.merge(configuration.userLocal, configuration.workspace), files: () => docs.services.MainThreadFileSystem,
   enabled: when => menus.taskEnabled(when),
 });

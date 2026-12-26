@@ -134,6 +134,8 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   const types = extensions.flatMap(e => e.contributes?.notebooks ?? []);
   const hasJupyter = extensions.some(({ identifier }) => identifier?.value.toLowerCase() === 'ms-toolsai.jupyter');
   const creatable = type => type !== INTERACTIVE && type !== REPL;
+  /** Such notebooks open only when somebody asks for them. */
+  const isOptional = type => ![undefined, 'default'].includes(types.find(own => own.type === type)?.priority);
   const api = ext.ExtHostNotebook;
   const documents = ext.ExtHostNotebookDocuments;
   const controllers = ext.ExtHostNotebookKernels;
@@ -223,12 +225,13 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   };
   // It has no place yet, so saving asks for one.
   const isDraft = book => !book.path && !book.provided;
-  function resolveDocument(uri) {
+  /** Files can have several types. Without a `viewType` it is the usual one. */
+  function resolveDocument(uri, viewType) {
     const book = byUri(uri);
     if (book) return book;
     uri = URI.revive(uri);
-    if (uri.scheme === 'file') return document(filePath(uri));
-    return once(uri.toString(), () => uri.scheme === 'untitled' ? unnamed(uri) : load(uri));
+    if (uri.scheme === 'file') return document(filePath(uri), undefined, viewType);
+    return once(uri.toString(), () => uri.scheme === 'untitled' ? unnamed(uri) : load(uri, { viewType }));
   }
   const readAt = uri => uri.scheme === 'file' ? read(filePath(uri)) : providers.read(uri);
 
@@ -341,12 +344,12 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   // Opening a document for inspection must not create or activate a tab.
-  async function document(path, cell) {
+  async function document(path, cell, viewType) {
     path = URI.file(await fs.realpath(path).catch(error => {
       if (drafts.has(URI.file(path))) return path;
       throw error;
     })).fsPath;
-    return byPath(path) ?? once(path, () => load(URI.file(path), { path, cell }));
+    return byPath(path) ?? once(path, () => load(URI.file(path), { path, cell, viewType }));
   }
 
   async function serializerFor(viewType) {
@@ -410,20 +413,21 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     send(display(book));
   }
 
-  /** The types of notebooks that a file name can have. */
+  /** The types of notebooks that a file name can have, those that open by themselves first. */
   function typesOf(path) {
     const matches = pattern => typeof pattern === 'string' &&
       (matchesGlob(basename(path), pattern) || matchesGlob(path, pattern));
     const all = new Set([...types.map(t => t.type), ...serializers.keys()]);
-    return [...all].filter(type => selectors(type).some(s => matches(s.include) && !matches(s.exclude)));
+    const found = [...all].filter(type => selectors(type).some(s => matches(s.include) && !matches(s.exclude)));
+    return found.sort((a, b) => isOptional(a) - isOptional(b));
   }
 
   /** Without a `path`, the notebook isn't on this computer. */
-  async function load(uri, { path, cell, copy } = {}) {
+  async function load(uri, { path, cell, copy, viewType: wanted } = {}) {
     const applicable = typesOf(path ?? uri.path);
     const draft = copy ? undefined : await drafts.read(uri);
     const viewType = draft ? draft.viewType : copy && !copy.book.input && (applicable.includes(copy.book.viewType) || !selectors(copy.book.viewType).length)
-      ? copy.book.viewType : applicable[0];
+      ? copy.book.viewType : applicable.includes(wanted) ? wanted : applicable[0];
     if (!viewType) throw new Error('No contributed notebook type matches ' + (path ? basename(path) : providers.title(uri)));
     const serializer = await serializerFor(viewType);
     if (copy && copy.serializer !== serializer) {
@@ -507,9 +511,9 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       cells: cellsAbove(book).map(cell => describe(book, cell, budget)) } };
   }
 
-  async function open({ path, cell, reopen, page, selections }) {
+  async function open({ path, cell, reopen, page, selections, viewType }) {
     const address = drafts.addressAt(path) ?? (isAddress(path) ? path : undefined), kept = !address && await interactive.keptAt(path);
-    const book = address ? await resolveDocument(URI.parse(address)) : kept ? await interactive.recall(kept) : await document(path, cell);
+    const book = address ? await resolveDocument(URI.parse(address), viewType) : kept ? await interactive.recall(kept) : await document(path, cell, viewType);
     const requested = selection(book, selections);
     if (!book.attached && (requested.length || cell != null)) {
       await acceptSelections(book, requested.length ? requested : single(book, cell));
@@ -539,7 +543,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   async function show(uri, viewType, options = {}) {
-    const book = await resolveDocument(uri);
+    const book = await resolveDocument(uri, viewType);
     if (viewType === REPL && !book.attached) await interactive.asRepl(book, options.label);
     const selections = selection(book, options.selections);
     if (!book.attached) await acceptSelections(book, selections);
@@ -1003,10 +1007,14 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   return {
     types,
-    typesOf: path => typesOf(path).map(viewType => ({ viewType,
+    typesOf: path => typesOf(path).map(viewType => ({ viewType, optional: isOptional(viewType),
       displayName: types.find(({ type }) => type === viewType)?.displayName })),
-    isOpen: path => !!(isAddress(path) ? byUri(fileOf(path)) : byPath(path))?.attached,
-    openFile: (path, options) => openAt(fileOf(path), undefined, options), openAt,
+    /** The type of the notebook in an editor. */
+    typeOf(path) {
+      const book = isAddress(path) ? byUri(fileOf(path)) : byPath(path);
+      return book?.attached ? book.viewType : undefined;
+    },
+    openFile: (path, options, viewType) => openAt(fileOf(path), viewType, options), openAt,
     settingsChanged() {
       if (outputs.reorder()) drawAgain();
       variables.settingsChanged();

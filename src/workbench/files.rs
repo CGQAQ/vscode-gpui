@@ -372,11 +372,14 @@ impl Workbench {
                 Err(e) => self.message("warn", format!("Opening as plain text. {e}"), cx),
             }
         }
-        if auto && existing.is_none() && self.is_notebook_file(&path) {
+        if auto
+            && existing.is_none()
+            && let Some(kind) = self.is_notebook_file(&path)
+        {
             if placement.preview == Some(false) {
                 self.record_recent(recent::Entry::File(path.clone()), cx);
             }
-            return Some(self.open_as_notebook(path, placement, window, cx));
+            return Some(self.open_as_notebook(path, Some(kind), placement, window, cx));
         }
         if auto
             && existing.is_none()
@@ -384,7 +387,7 @@ impl Workbench {
         {
             return Some(self.open_media(path, kind, placement, window, cx));
         }
-        let try_custom = auto && existing.is_none() && self.host.is_some();
+        let try_custom = auto && existing.is_none();
         let ix = if let Some(ix) = existing {
             ix
         } else {
@@ -465,7 +468,8 @@ impl Workbench {
         }
         self.tell_cell();
         self.start_script_host(window, cx);
-        if try_custom || (added && auto && is_file) {
+        let first = try_custom && self.opened_early(ix);
+        if !first && (try_custom || (added && auto && is_file)) {
             self.ask_for_editor(&path, false, Some(ix));
         }
         if let Some(point) = position {

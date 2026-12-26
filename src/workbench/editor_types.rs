@@ -16,6 +16,7 @@ const SHOW: &str = "breadcrumbs.showEditorType";
 const HIDDEN: &str = "workbench.editor.hiddenEditorTypes";
 const ASSOCIATIONS: &str = "workbench.editorAssociations";
 const TEXT: &str = "default";
+const JUPYTER: &str = "jupyter-notebook";
 
 pub(super) fn handles(id: &str) -> bool {
     matches!(id, TOGGLE | AS_TEXT)
@@ -66,7 +67,10 @@ impl Choice {
         let first = (own.iter().find(|kind| !kind.optional))
             .map(|kind| kind.id.as_str())
             .or(media.map(Kind::id))
-            .or(books.first().map(|kind| kind.id.as_str()));
+            .or(books
+                .iter()
+                .find(|kind| !kind.optional)
+                .map(|kind| kind.id.as_str()));
         let named = named.filter(|named| editors.iter().any(|(id, _)| id == named));
         Self {
             current: current.to_owned(),
@@ -107,6 +111,42 @@ pub(super) struct ChooseEditor {
 }
 
 impl Workbench {
+    /// The type of the notebook that a file with this name is by default.
+    pub(super) fn usual_notebook(&self, path: &Path) -> Option<String> {
+        if !self.reads_notebooks() {
+            return None;
+        }
+        let named = self.associated_editor(path);
+        let end = path.extension();
+        if end.is_some_and(|end| end.eq_ignore_ascii_case("ipynb")) {
+            if !self.builtin_languages().notebooks {
+                return None;
+            }
+            // This one is known before there are extensions.
+            if self.editor_types.is_empty() {
+                return (named.as_deref() != Some(TEXT)).then(|| JUPYTER.to_owned());
+            }
+        }
+        let id = Choice::new(&self.editor_types, path, TEXT, named.as_deref()).default;
+        let mut types = self.editor_types.iter();
+        types
+            .any(|kind| kind.notebook && kind.id == id)
+            .then_some(id)
+    }
+
+    /// Whether an extension has a page that opens for such a file by default.
+    pub(super) fn has_own_editor(&self, path: &Path) -> bool {
+        let named = self.associated_editor(path);
+        let mut own = self.editor_types.iter().filter(|kind| !kind.notebook);
+        match named.as_deref() {
+            Some(TEXT) => false,
+            Some(id) if self.editor_types.iter().any(|kind| kind.id == id) => {
+                own.any(|kind| kind.id == id)
+            }
+            _ => own.any(|kind| !kind.optional && kind.is_for(path)),
+        }
+    }
+
     /// What the name of the editor beside the breadcrumbs offers.
     pub(super) fn editor_choice(&self, ix: usize) -> Option<Choice> {
         let tab = self.tabs.get(ix).filter(|_| !self.groups.is_inner(ix))?;

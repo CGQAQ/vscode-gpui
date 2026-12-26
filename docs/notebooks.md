@@ -10,7 +10,7 @@ To run cells, load an extension that has a kernel for Jupyter. The app has none 
 
 **View: Reopen Editor With…** switches between the notebook and the text of its file. After a restart, a notebook opens as a notebook again.
 
-Set `codeGPUI.notebooks.enabled` to `false` to open these files as text. In Restricted Mode they open as text too. A search result or a link with a line number also opens the text.
+Set `codeGPUI.notebooks.enabled` to `false` to open these files as text, or name [another editor](#which-files-open-as-notebooks) for some of them. In Restricted Mode they open as text too. A search result or a link with a line number also opens the text.
 
 The number of the last run stands in brackets before a cell, such as `[3]`. A cell that a kernel could count but that never ran has `[ ]`.
 
@@ -28,6 +28,23 @@ Notebooks on [other computers](remote.md#what-works) and in [folders of extensio
 
 Extensions read notebooks, so nothing comes back in Restricted Mode or with extensions disabled. A message names the notebooks, and their changes wait. If only the extension for a notebook is missing, a page tells so. **Discard Changes** there forgets what was not saved.
 
+## Which files open as notebooks
+
+Extensions bring notebooks for other files. Such a file opens as a notebook by itself, also if its content is no text. If several extensions have a notebook for it, the first one opens. Some only open when you ask for them.
+
+Run **View: Reopen Editor With…** to choose another notebook or the text. The choice stays with the tab, also after a restart. The [name of the editor](breadcrumbs.md#use-another-editor-for-a-file) above the text can set the default for all files of a kind, and so can a setting:
+
+```json
+"workbench.editorAssociations": {
+  "*.gpnb": "gpui.text-notebook",
+  "*.ipynb": "default"
+}
+```
+
+`default` is the text editor. The longest matching pattern wins. **Reopen Editor With…** shows the ID of each editor beside its name.
+
+A file that you name when you start the app shows its text until the extensions are known. Then it changes to its notebook, unless you typed something meanwhile.
+
 ## Other notebooks
 
 The [Text Notebook extension](../examples/notebook-extension) contributes a `.gpnb` serializer and an uppercase text controller using the public VS Code APIs. Its controller transforms text without evaluating it.
@@ -40,7 +57,7 @@ cp examples/notebook-extension/hello.gpnb "$scratch/notes.gpnb"
 cargo run --locked -- "$scratch" "$scratch/notes.gpnb" --extension examples/notebook-extension
 ```
 
-1. Run **Notebook: Reopen Active File as Notebook** in the command palette. For a binary format, use **Notebook: Open Notebook…** instead of opening it as text.
+1. The file opens as a notebook. **Notebook: Open Notebook…** in the command palette opens others.
 2. Select the code cell, press **Enter** to edit it, and press **Shift+Enter** or click **Run**. If more than one compatible controller is available, select a kernel. **Stop** forwards cancellation to the controller.
 3. Use **+ Code** or **+ Markdown** to insert a cell below the current cell. **Delete** removes a cell. **⌘S** saves through the extension serializer. The editor checks for external modifications before replacing the file.
 4. Choose **File → Save As…** and give the copy a new name matching the same notebook type, such as `results.gpnb`. The copy takes the original tab’s place and keeps the selected cell ranges. Subsequent saves update the copy. The original file remains unchanged.
@@ -57,7 +74,7 @@ Only run code with a kernel and workspace you trust. The app does not execute ce
 
 GPUI owns the tab, cell editors, selection and output previews. Code - OSS supplies notebook documents, cell text documents, change events, serializers, kernel associations and execution events. Native edits go to the host in order. A late save response cannot clear new edits. The host retains metadata and binary output items for serialization and respects transient fields.
 
-Local files up to 64 MiB open with the first notebook type whose file name matches.
+Local files up to 64 MiB open as notebooks.
 
 ## Outputs
 

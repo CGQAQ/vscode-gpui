@@ -116,6 +116,7 @@ impl Workbench {
             return Some(Entry {
                 path: Some(path.to_owned()),
                 notebook: true,
+                kind: self.notebook_kind(ix),
                 place: tab.last_place(),
                 preview: true,
                 ..Default::default()
@@ -402,6 +403,7 @@ impl Workbench {
         {
             let why = unopened::Why::Notebook(None);
             let ix = self.add_unopened(page, why, w, cx);
+            self.unopened_as(ix, entry.kind.clone());
             self.keep_place(ix, entry.place.clone());
             (ix, ix)
         } else if let Some(path) = path

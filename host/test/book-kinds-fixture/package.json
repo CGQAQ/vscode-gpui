@@ -1,0 +1,19 @@
+{
+  "publisher": "test",
+  "name": "book-kinds",
+  "displayName": "Kinds of Books",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./extension.js",
+  "contributes": {
+    "notebooks": [
+      { "type": "kinds.table", "displayName": "Table", "priority": "option", "selector": [{ "filenamePattern": "*.{list,txt}" }] },
+      { "type": "kinds.list", "displayName": "List", "priority": "default",
+        "selector": [{ "filenamePattern": "*.list", "excludeFileNamePattern": "plain.*" }] },
+      { "type": "kinds.bytes", "displayName": "Bytes", "selector": [{ "filenamePattern": "*.bytes" }] }
+    ],
+    "customEditors": [
+      { "viewType": "kinds.card", "displayName": "Card", "selector": [{ "filenamePattern": "*.card" }] }
+    ]
+  }
+}

@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.765.0
+
+Files that belong to a notebook type of an extension open as notebooks by themselves, from Explorer as well as from the command line, and also if they hold bytes instead of text.
+
+You decide what opens. `workbench.editorAssociations` can name a notebook type, another editor or `default` for the text, also for `*.ipynb`. **Reopen Editor With…** lists every notebook type that fits a file. A type that an extension offers as an option opens only when you ask for it.
+
+A file from the command line shows its text until the extensions are known, and then changes into the notebook in its place. The keyboard and the tab in front stay where they are. The type that you chose stays with the tab when the app starts again.
+
 ## 0.764.0
 
 Notebooks of another computer open as notebooks once you trust the folder, also in folders that extensions provide. An extension that runs over there reads them, runs their cells and saves them, and the app reads Jupyter notebooks itself.

@@ -52,6 +52,9 @@ struct Entry {
     /// An extension reads the file again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     notebook: bool,
+    /// Its type, as files can have several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     place: Option<super::notebook::Place>,
     /// A page tells why the file can't be shown.
@@ -1881,6 +1884,7 @@ mod tests {
             searched: None,
             path,
             notebook: false,
+            kind: None,
             place: None,
             unopened: false,
             linked: None,

@@ -236,8 +236,8 @@ export function editorTypes(contributions, notebooks) {
       id: editor.viewType, label: editor.displayName, from: editor.from, optional: rank(editor) < 3, compares: comparedRank(editor),
       include: patterns((editor.selector ?? []).map(({ filenamePattern }) => filenamePattern)),
     })),
-    ...notebooks.map(({ type, displayName, selector = [] }) => ({
-      id: type, label: displayName || type, notebook: true,
+    ...notebooks.map(({ type, displayName, priority, selector = [] }) => ({
+      id: type, label: displayName || type, notebook: true, optional: ![undefined, 'default'].includes(priority),
       include: patterns(selector.map(s => typeof s === 'string' ? s : s.filenamePattern ?? s.include ?? s.pattern)),
       exclude: patterns(selector.map(s => s.excludeFileNamePattern ?? s.exclude)),
     })),
@@ -391,18 +391,24 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       uri = URI.file(path);
     }
     const title = local ? basename(path) : posix.basename(uri.path) || uri.authority;
+    const asNotebook = viewType => send({ type: 'reopenAs', path, notebook: true, viewType });
     let restored = recovery.drafts.get(path);
     if (restored && !viewType && !pick) viewType = restored.viewType;
     const { own: matchesPath, native, books } = editorsFor(path, uri);
     const defaults = matchesPath.filter(isDefault);
+    const byItself = !viewType && !pick && !toggle;
+    // The window tells what the settings say when it asks.
+    if (byItself && !auto) wanted ??= associated(settings(), 'workbench.editorAssociations', uri.path, uri.scheme);
     const known = wanted === 'default' || [...contributions, ...books].some(item => item.viewType === wanted);
     // The settings can name an editor whose condition is not met.
     if (contributions.some(item => item.viewType === wanted) && !offered().some(item => item.viewType === wanted)) wanted = 'default';
-    const byItself = !viewType && !pick && !toggle;
-    if (auto && known) viewType = wanted;
+    if (byItself && known) viewType = wanted;
     if (auto && viewType === 'default') viewType = undefined;
     else if (!viewType && !pick && defaults.length === 1) viewType = defaults[0].viewType;
-    if (!viewType && !pick && !auto && !toggle && !defaults.length && books.length) return notebooks.open(path, options);
+    if (byItself && !(auto && wanted === 'default')) {
+      const book = books.find(item => viewType ? item.viewType === viewType : !defaults.length && !item.optional);
+      if (book) return auto ? asNotebook(book.viewType) : notebooks.open(path, options, book.viewType);
+    }
     const own = byItself && contributions.find(item => item.viewType === viewType);
     if (typeof own?.maxFileSize === 'number' && await isLarger(uri, own.maxFileSize)) {
       send({ type: 'message', level: 'info', silent: true, text: 'Opened this file in the Text Editor because it is larger than ' +
@@ -413,7 +419,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     }
     if (toggle) {
       const front = focused();
-      shown ??= (front?.path === path ? front : editorsOf(path)[0])?.viewType ?? (notebooks.isOpen(path) ? books[0]?.viewType : readError ? undefined : 'default');
+      shown ??= (front?.path === path ? front : editorsOf(path)[0])?.viewType ?? (notebooks.typeOf(path) ?? (readError ? undefined : 'default'));
       const all = [...[...matchesPath, ...books, ...native].map(item => [rank(item), item.viewType]), [2, 'default']];
       viewType = all.sort(([a], [b]) => b - a).find(([, id]) => id !== shown)?.[1];
       if (!viewType) return;
@@ -425,8 +431,8 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       if (!viewType) return;
     }
     // The workbench has only one editor for a notebook and its text.
-    if (books.some(book => book.viewType === viewType)) return send({ type: 'reopenAs', path, notebook: true });
-    if (viewType === 'default' && notebooks.isOpen(path)) return send({ type: 'reopenAs', path, notebook: false });
+    if (books.some(book => book.viewType === viewType)) return asNotebook(viewType);
+    if (viewType === 'default' && notebooks.typeOf(path)) return send({ type: 'reopenAs', path, notebook: false });
     // Native code shows what is wrong with a file that is no text, or the
     // text that can be made of it.
     if (readError && viewType === 'default') return send({ type: 'noEditor', path, text: true });

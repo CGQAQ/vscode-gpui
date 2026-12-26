@@ -942,6 +942,8 @@ export const probes = [
     'Verified unsaved notebooks after a reload, another extension host and a restart, a page without their extension, a conflict, a revert, a limit and windows without hot exit.'],
   ['extensions', 'NOTEBOOK_FILES', 'smoke/notebook_files.rs',
     'Verified new files and notebooks, the notebook and the text of a file, and notebooks after a restart.'],
+  ['extensions', 'OWN_NOTEBOOKS', 'smoke/own_notebooks.rs',
+    'Verified files that open as notebooks of extensions: at the start, from Explorer, with bytes, with a type that the user or a setting names, and after a restart.'],
   ['extensions', 'NOTEBOOK_FIND', 'smoke/notebook_find.rs',
     'Verified find and replace in a notebook: source, formatted Markdown, outputs, options, filters, keys, folded cells, a selection of cells and undo.'],
   ['extensions', 'NOTEBOOK_EDITORS', 'smoke/notebook_editors.rs',
