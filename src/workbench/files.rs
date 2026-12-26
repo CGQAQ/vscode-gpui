@@ -946,7 +946,11 @@ impl Workbench {
                 let a = anchor.byte(state.text());
                 let b = at.byte(state.text());
                 state.set_selected_range_with_direction(a.min(b)..a.max(b), a > b, cx);
-            })
+            });
+            // The text component only scrolls what it has shown before.
+            if editor.read(cx).line_height().is_none() {
+                self.motion.show_cursor(editor);
+            }
         }
     }
 

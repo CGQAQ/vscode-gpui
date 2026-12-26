@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.761.0
+
+A closed file that opens at a certain line shows this line now, however far down it is. The cursor stood there already, but the editor still showed the top of the file.
+
+This matters wherever something leads into a file that has no tab yet: a definition, a reference, a problem, a breakpoint, a stack frame, a test or a link with a line number. The line is in the middle of the editor. If it is visible anyway, the text stays where it is.
+
+The message of a failed test opens with its line and comes into view as a whole if there is room.
+
 ## 0.760.0
 
 Editors that extensions have for some kinds of files, such as a table of bytes or a list of tasks, stay open over a restart. Open the folder again, and every tab is where it was, with its page as the extension remembers it.

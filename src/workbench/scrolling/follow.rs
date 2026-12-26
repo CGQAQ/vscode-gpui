@@ -43,6 +43,16 @@ impl Moved {
 }
 
 impl Motion {
+    /// The next time that this editor is drawn, its cursor is in the middle,
+    /// unless it is visible.
+    pub(in crate::workbench) fn show_cursor(&self, state: &Entity<EditorState>) {
+        self.0.arrivals.borrow_mut().insert(state.entity_id());
+    }
+
+    pub(in crate::workbench) fn shows_cursor(&self, state: &Entity<EditorState>) -> bool {
+        self.0.arrivals.borrow().contains(&state.entity_id())
+    }
+
     /// A window draws another frame. Forget editors that the last one did not
     /// show, so that they are at their place at once when they come back.
     pub(super) fn begin_frame(&self, w: &Window) {
@@ -109,11 +119,12 @@ impl Motion {
     }
 
     /// An editor in place of the one that `make` returns, after `prepare`.
+    /// `below` is the height of what is under the row of the cursor.
     pub(in crate::workbench) fn follow<E: IntoElement>(
         &self,
         state: &Entity<EditorState>,
         space: Space,
-        line: f32,
+        (line, below): (f32, usize),
         make: impl Fn() -> E,
     ) -> gpui::Canvas<AnyElement> {
         let (first, second) = (make().into_any_element(), make().into_any_element());
@@ -129,15 +140,23 @@ impl Motion {
                 // one. A build for tests stops if it hears that again, so
                 // the first one stays for a frame there.
                 let once = cfg!(debug_assertions) && w.is_a11y_active();
-                let mut way = None;
+                let (mut way, mut arrives) = (None, false);
                 let laid = w.transact(|w| {
                     let editor = place(first, w, cx);
-                    way = motion.way(&state, space, f64::from(line), w, cx);
-                    match way {
-                        Some(_) if !once => Err(()),
+                    if motion.0.arrivals.borrow_mut().remove(&state.entity_id()) {
+                        arrives = state.update(cx, |state, cx| center_with(state, below, cx));
+                    } else {
+                        way = motion.way(&state, space, f64::from(line), w, cx);
+                    }
+                    match way.is_some() || arrives {
+                        true if !once => Err(()),
                         _ => Ok(editor),
                     }
                 });
+                if arrives && once {
+                    let state = state.clone();
+                    cx.defer(move |cx| state.update(cx, |_, cx| cx.notify()));
+                }
                 if let Some((from, to)) = way {
                     state.update(cx, |state, cx| put(state, from, cx));
                     motion.set_out(&state, from, to, w);
@@ -167,6 +186,20 @@ pub(super) fn put(state: &mut EditorState, at: Point<f64>, cx: &mut Context<Edit
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_editor_shows_its_cursor_and_what_is_below_it() {
+        // Visible already, also at the edges.
+        assert_eq!(middle(0., 20., 0, 0), 0.);
+        assert_eq!(middle(5., 20., 24, 0), 5.);
+        assert_eq!(middle(0., 21., 10, 10), 0.);
+        // In the middle, but not above the first row.
+        assert_eq!(middle(0., 21., 100, 0), 90.);
+        assert_eq!(middle(50., 21., 4, 0), 0.);
+        // The view below the row counts, and never hides it.
+        assert_eq!(middle(0., 21., 100, 10), 95.);
+        assert_eq!(middle(0., 8., 100, 10), 100.);
+    }
 
     #[test]
     fn the_text_goes_where_the_component_or_a_command_puts_it() {

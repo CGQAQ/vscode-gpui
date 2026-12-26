@@ -121,10 +121,11 @@ impl Workbench {
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
             anchor: follow(&editor, at, cx),
-            editor,
+            editor: editor.clone(),
             at,
             state,
         });
+        self.motion.show_cursor(&editor);
         self.show_result(subject, Spot::Peek, window, cx);
     }
 

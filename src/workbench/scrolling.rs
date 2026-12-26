@@ -133,6 +133,8 @@ struct State {
     pressed: Cell<Option<EntityId>>,
     /// Editors with lines that are too long for them.
     wide: RefCell<HashSet<EntityId>>,
+    /// Editors that show their cursor as soon as they know their size.
+    arrivals: RefCell<HashSet<EntityId>>,
     /// Whether editors wrap lines, and whether the next rows are flat.
     wraps: RefCell<HashMap<EntityId, (bool, bool)>>,
     /// The scroll bar of an editor that is narrower than its place.
@@ -496,15 +498,24 @@ fn reveal(state: &mut EditorState, around: usize, cx: &mut Context<EditorState>)
 
 /// Show the row of the cursor in the middle, unless it is visible.
 pub(super) fn center(state: &mut EditorState, cx: &mut Context<EditorState>) {
-    let first = |top: f64, height: f64, row: usize| {
-        let row = row as f64;
-        if row >= top && row + 1. <= top + height {
-            top
-        } else {
-            (row - (height - 1.) / 2.).max(0.)
-        }
-    };
-    reveal_row(state, first, cx);
+    center_with(state, 0, cx);
+}
+
+/// The same with some rows below it, for a view that is there. True if the
+/// text has to move.
+fn center_with(state: &mut EditorState, below: usize, cx: &mut Context<EditorState>) -> bool {
+    let first = |top, height, row| middle(top, height, row, below);
+    reveal_row(state, first, cx)
+}
+
+fn middle(top: f64, height: f64, row: usize, below: usize) -> f64 {
+    let (row, rows) = (row as f64, (below + 1) as f64);
+    if row >= top && row + rows <= top + height {
+        top
+    } else {
+        // What has no room is at the end.
+        (row - ((height - rows) / 2.).max(0.)).max(0.)
+    }
 }
 
 pub(super) fn nearest(state: &mut EditorState, cx: &mut Context<EditorState>) {
@@ -515,9 +526,9 @@ fn reveal_row(
     state: &mut EditorState,
     first: impl Fn(f64, f64, usize) -> f64,
     cx: &mut Context<EditorState>,
-) {
+) -> bool {
     let Some(line) = state.line_height().filter(|line| *line > px(0.)) else {
-        return;
+        return false;
     };
     let line = f64::from(f32::from(line));
     let height = f64::from(f32::from(state.input_bounds().size.height)) / line;
@@ -526,6 +537,7 @@ fn reveal_row(
     if next != top {
         state.set_scroll_y_f64(-next * line, cx);
     }
+    next != top
 }
 
 /// Place this in front of an editor, in the same container. It runs before

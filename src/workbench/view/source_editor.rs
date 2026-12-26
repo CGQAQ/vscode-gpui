@@ -159,8 +159,12 @@ impl Workbench {
             .column
             .map(|column| word_wrap::column::width(state.read(cx), column, letter));
         let wheel = self.settings.editor_wheel(path, language);
-        let editor = if wheel.is_smooth(cx) {
-            let editor = self.motion.follow(state, space, metrics.height, editor);
+        let shows_cursor = self.motion.shows_cursor(state);
+        let editor = if wheel.is_smooth(cx) || shows_cursor {
+            let peek = shows_cursor.then(|| self.test_peek_rows(state, cx));
+            let below = peek.flatten().map_or(0, |(_, rows)| rows);
+            let line = (metrics.height, below);
+            let editor = self.motion.follow(state, space, line, editor);
             let editor = editor.size_full();
             let editor = editor.when_some(width, |s, width| s.w(width).max_w_full());
             editor.into_any_element()

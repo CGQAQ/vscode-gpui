@@ -24,6 +24,8 @@ There is no animation if your system asks for reduced motion.
 
 `editor.cursorSurroundingLines` keeps that many lines visible above and below the cursor. A click does not move the text. Set `editor.cursorSurroundingLinesStyle` to `all` to keep the lines visible after a click, too.
 
+A file that opens at a certain place, for example from a definition, a problem or a failed test, shows that line in the middle of the editor. If the line is visible already, the text stays where it is.
+
 While Sticky Scroll is on, there are always enough lines for its headers.
 
 ## Space around the text

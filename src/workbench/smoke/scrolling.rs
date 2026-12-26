@@ -24,6 +24,12 @@ pub(super) fn launch(root: &Path) -> Launch {
     text.push_str("// the end");
     fs::write(base.join("long.rs"), &text).unwrap();
     fs::write(base.join("long.txt"), &text).unwrap();
+    // Every second line needs several rows.
+    let wide = "wide ".repeat(80);
+    let deep: String = (0..LINES).map(|line| format!("{line}\n{wide}\n")).collect();
+    for index in 0..4 {
+        fs::write(base.join(format!("deep-{index}.txt")), &deep).unwrap();
+    }
     for index in 0..120 {
         fs::write(base.join(format!("file-{index:03}.txt")), "").unwrap();
     }
@@ -354,6 +360,44 @@ pub(super) async fn exercise(
     set(cx, "editor.smoothScrolling", json!(false));
     run(cx, "scrollEditorTop");
     caret(cx, 5);
+
+    // A file that opens at a place far down shows it in the middle at once.
+    let settings = [(false, "off"), (true, "off"), (false, "on"), (true, "on")];
+    for (index, (smooth, wrap)) in settings.into_iter().enumerate() {
+        set(cx, "editor.smoothScrolling", json!(smooth));
+        set(cx, "editor.wordWrap", json!(wrap));
+        let at = Pos {
+            line: 300,
+            character: 1,
+        };
+        let window = view.downgrade();
+        window
+            .update_in(cx, |app, w, cx| {
+                let file = app.workspace.root.join(format!("deep-{index}.txt"));
+                assert!(app.open_file(&file, Some(at), w, cx));
+            })
+            .unwrap();
+        draw(cx, "");
+        let (above, below) = view.read_with(cx, |app, cx| room(app, cx, at.line));
+        assert!((above - below).abs() <= 1.5, "{index}: {above} {below}");
+        draw(cx, "");
+        let still = view.read_with(cx, |app, cx| room(app, cx, at.line));
+        assert_eq!(still, (above, below));
+        // A place on the same page leaves the text where it is.
+        let next = Pos { line: 302, ..at };
+        window
+            .update_in(cx, |app, w, cx| {
+                let file = app.workspace.root.join(format!("deep-{index}.txt"));
+                assert!(app.open_file(&file, Some(next), w, cx));
+            })
+            .unwrap();
+        draw(cx, "");
+        let still = view.read_with(cx, |app, cx| room(app, cx, at.line));
+        assert_eq!(still, (above, below));
+        run(cx, "close");
+    }
+    set(cx, "editor.smoothScrolling", json!(false));
+    set(cx, "editor.wordWrap", json!("off"));
 
     // A click below the slider jumps there or goes one page on.
     set(cx, "editor.scrollbar.vertical", json!("visible"));
