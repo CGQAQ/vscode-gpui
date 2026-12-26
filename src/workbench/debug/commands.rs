@@ -457,6 +457,12 @@ impl Workbench {
             return;
         };
         let (path, start, whole) = (point.path.clone(), point.pos(), point.column.is_none());
+        let (id, later) = (id.to_owned(), placement.clone());
+        if self.goes_later(&path, window, cx, move |app, w, cx| {
+            app.open_point(&id, later, w, cx);
+        }) {
+            return;
+        }
         let Some(ix) = self.open_file_as(&path, Some(start), false, placement, window, cx) else {
             return;
         };

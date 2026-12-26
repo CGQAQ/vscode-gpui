@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.762.0
+
+Places in files of another computer open now as they do in your own files, even if the file has no tab yet and has to come from there first.
+
+A definition or a reference selects the right text. The list below the line goes along into the next file, and F12 leads through several results. Going back and forward opens files that you have closed, at the place where you were. A file that is no longer there is left out.
+
+The next problem in the folder shows its message, and a breakpoint in the list selects its line, or lets you change its condition. The message of a failed test appears below the line that it names.
+
+If you go on to something else while a file is still on its way, it stays closed.
+
 ## 0.761.0
 
 A closed file that opens at a certain line shows this line now, however far down it is. The cursor stood there already, but the editor still showed the top of the file.

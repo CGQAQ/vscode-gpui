@@ -100,6 +100,12 @@ impl Workbench {
             self.show_result(subject, Spot::Panel, window, cx);
             return self.reveal_results();
         };
+        let later = subject.clone();
+        if self.goes_later(&path, window, cx, move |app, w, cx| {
+            app.peek_result(later, w, cx);
+        }) {
+            return;
+        }
         self.close_test_peek(window, cx);
         let placement = host::Placement {
             reveal: true,

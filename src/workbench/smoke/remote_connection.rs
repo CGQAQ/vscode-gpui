@@ -87,6 +87,8 @@ pub(super) async fn exercise(
     };
     wait_for!(connected);
     wait_for!(|app: &Workbench, cx: &App| answers::done(cx) && !app.trust.prompting);
+    // With trust the extensions start again. Commands before that get lost.
+    wait_for!(|app: &Workbench, _: &App| app.is_settled());
     view.downgrade()
         .update_in(cx, |app, w, cx| app.open_file(file, None, w, cx))
         .unwrap();

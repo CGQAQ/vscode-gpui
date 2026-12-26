@@ -11,6 +11,7 @@ use gpui_kit::component::{
 
 const VIEW: &str = "workbench.panel.markers.view";
 
+#[derive(Clone)]
 struct Target {
     path: PathBuf,
     start: Pos,
@@ -110,7 +111,7 @@ impl Workbench {
     }
 
     /// Open what the row with the cursor is about.
-    pub(super) fn open_problem_row(
+    pub(in crate::workbench) fn open_problem_row(
         &mut self,
         how: Opening,
         w: &mut Window,
@@ -130,7 +131,22 @@ impl Workbench {
                 _ => return,
             },
         };
-        self.go_to_problem(&target, how, w, cx);
+        self.open_problem(target, how, w, cx);
+    }
+
+    fn open_problem(
+        &mut self,
+        target: Target,
+        how: Opening,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let later = target.clone();
+        if !self.goes_later(&target.path, w, cx, move |app, w, cx| {
+            app.open_problem(later, how, w, cx);
+        }) {
+            self.go_to_problem(&target, how, w, cx);
+        }
     }
 
     fn open_problem_soon(&mut self, w: &Window, cx: &mut Context<Self>) {
@@ -160,6 +176,16 @@ impl Workbench {
         };
         let problem = &self.problems[index];
         let (target, version) = (Target::problem(problem), problem.model_version_id);
+        let id = filter::id(problem);
+        if self.goes_later(&target.path, w, cx, move |app, w, cx| {
+            let panel = &app.problem_view;
+            let index = panel.tree.selected.and_then(|row| panel.tree.marker(row));
+            if index.is_some_and(|index| filter::id(&app.problems[index]) == id) {
+                app.fix_problem(w, cx);
+            }
+        }) {
+            return;
+        }
         let how = Opening {
             focus: true,
             keep: true,
@@ -342,6 +368,16 @@ impl Workbench {
         // The next one can be in another editor.
         self.close_walked_problem(cx);
         let problem = self.problems[next].clone();
+        self.walk_to_problem(problem, w, cx);
+    }
+
+    fn walk_to_problem(&mut self, problem: Problem, w: &mut Window, cx: &mut Context<Self>) {
+        let later = problem.clone();
+        if self.goes_later(&Target::problem(&problem).path, w, cx, move |app, w, cx| {
+            app.walk_to_problem(later, w, cx);
+        }) {
+            return;
+        }
         let how = Opening {
             focus: true,
             ..Default::default()

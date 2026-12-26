@@ -131,7 +131,7 @@ impl Debugger {
         self.points.iter().find(|point| point.id == id)
     }
 
-    pub(super) fn on_line<'a>(
+    pub(in crate::workbench) fn on_line<'a>(
         &'a self,
         path: &'a Path,
         line: usize,

@@ -484,6 +484,12 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.is_away(&event.path) {
+            let path = event.path.clone();
+            return self.goes_later(&path, w, cx, move |app, w, cx| {
+                app.show_locations(event, w, cx);
+            });
+        }
         if !self.go_to_origin(&event.path, event.position, w, cx) {
             return false;
         }
@@ -544,6 +550,21 @@ impl Workbench {
         }
         let peek = many && shown.several == Several::GoAndPeek;
         let to = &places.list[places.best];
+        if self.is_away(&to.path) {
+            let (title, several, side) = (shown.title, shown.several, shown.side);
+            let (places, peek) = (places.clone(), shown.peek);
+            self.goes_later(&to.path.clone(), w, cx, move |app, w, cx| {
+                let shown = Shown {
+                    title,
+                    several,
+                    side,
+                    peek,
+                    places: &places,
+                };
+                app.show_places(shown, w, cx);
+            });
+            return;
+        }
         if !self.open_place(to, (to.start, to.start), shown.side, w, cx) {
             return;
         }
@@ -585,7 +606,8 @@ impl Workbench {
         }
     }
 
-    /// Open the file of a place and select something in it.
+    /// Open the file of a place and select something in it. The answer is no
+    /// while the file is still on its way.
     pub(super) fn open_place(
         &mut self,
         place: &Target,
@@ -596,6 +618,12 @@ impl Workbench {
     ) -> bool {
         if !side && self.reveal_compared(&place.path, at, cx) {
             return true;
+        }
+        let later = place.clone();
+        if self.goes_later(&place.path, w, cx, move |app, w, cx| {
+            app.open_place(&later, (anchor, at), side, w, cx);
+        }) {
+            return false;
         }
         if !side {
             self.keep_origin(&place.path, cx);
@@ -652,6 +680,16 @@ impl Workbench {
         };
         walk.at = walk.places.step(walk.at, false);
         let place = walk.places.list[walk.at].clone();
+        self.walk_to_place(place, w, cx);
+    }
+
+    fn walk_to_place(&mut self, place: Target, w: &mut Window, cx: &mut Context<Self>) {
+        let later = place.clone();
+        if self.goes_later(&place.path, w, cx, move |app, w, cx| {
+            app.walk_to_place(later, w, cx);
+        }) {
+            return;
+        }
         self.open_place(&place, (place.start, place.start), false, w, cx);
         self.show_symbol(w, cx);
     }

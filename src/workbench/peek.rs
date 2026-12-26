@@ -620,7 +620,22 @@ impl Workbench {
         let Some(peek) = &self.peek else {
             return;
         };
-        let place = peek.places.list[ix].clone();
+        let Some(place) = peek.places.list.get(ix).cloned() else {
+            return;
+        };
+        let (later, opened) = (place.clone(), peek.places.clone());
+        if self.goes_later(&place.path, w, cx, move |app, w, cx| {
+            // The view can be another one meanwhile.
+            let same = |peek: &Peek| Rc::ptr_eq(&peek.places, &opened);
+            if app.peek.as_ref().is_some_and(same) && opened.list.get(ix) == Some(&later) {
+                app.go_to_reference(ix, pinned, w, cx);
+            }
+        }) {
+            return;
+        }
+        let Some(peek) = &self.peek else {
+            return;
+        };
         let (title, places, stays) = (peek.title, peek.places.clone(), peek.stays);
         let texts = peek.texts.clone();
         self.close_peek(w, cx);
@@ -676,6 +691,12 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let later = place.clone();
+        if self.goes_later(&place.path, w, cx, move |app, w, cx| {
+            app.open_peeked(&later, side, pinned, w, cx);
+        }) {
+            return;
+        }
         if !side {
             self.close_peek(w, cx);
         }

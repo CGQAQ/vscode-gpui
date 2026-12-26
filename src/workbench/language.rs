@@ -193,6 +193,12 @@ impl Workbench {
         if self.reveal_compared(&target.path, target.start, cx) {
             return;
         }
+        let later = target.clone();
+        if self.goes_later(&target.path, window, cx, move |app, w, cx| {
+            app.go_to_target(&later, w, cx);
+        }) {
+            return;
+        }
         // The file that the user comes from stays open. The one that they
         // only look at makes room for the next.
         if self.active_key() != Some(target.path.as_path())

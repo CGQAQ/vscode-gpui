@@ -423,6 +423,29 @@ impl Workbench {
         })
     }
 
+    /// Whether a place has to wait for its file. `act` goes there then, unless
+    /// the user has gone on to another one.
+    pub(super) fn goes_later(
+        &mut self,
+        path: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> bool {
+        let placement = host::Placement {
+            preview: Some(true),
+            ..Default::default()
+        };
+        self.loads_for(path, &placement, w, cx, move |app, _, w, cx| {
+            act(app, w, cx)
+        })
+    }
+
+    /// The user went to an open file. One that is still on its way stays away.
+    pub(super) fn went_on(&mut self) {
+        self.distant.turn += 1;
+    }
+
     /// How much of a file an editor needs. Viewers and players read their files
     /// themselves.
     pub(super) fn bytes_to_open(&self, path: &Path) -> u64 {

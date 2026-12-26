@@ -214,6 +214,8 @@ A player reads only what it needs, so a long video starts before all of it is he
 
 Editors of extensions, such as one for bytes or tables, show these files as well. Changes that you haven't saved come back at the next start, and **Reopen Editor With…**, **Save As** and comparisons work as they do for your own files. If somebody else changed the file, saving says so and keeps your changes in the editor.
 
+Definitions, references, problems, breakpoints and messages of tests lead into files over there, also into those that aren't open yet. **Go Back** and **Go Forward** open them again. If you go on to something else while such a file is still on its way, it stays closed.
+
 With `files.autoGuessEncoding` the letters of a file over there [tell its encoding](file-encoding.md) too.
 
 The Explorer and the editors follow changes that other programs make over there. `files.watcherExclude` and `files.watcherInclude` say which folders the other computer watches. A Linux computer can run out of watchers in a large folder. A message then leads to instructions.

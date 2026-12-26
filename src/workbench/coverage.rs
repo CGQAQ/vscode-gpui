@@ -467,6 +467,12 @@ impl Workbench {
             self.coverage.invalidate(path, self.host.as_ref(), cx);
             return self.message("warn", "File changed. Run coverage again.", cx);
         }
+        let (report, file) = (id.to_owned(), path.to_owned());
+        if self.goes_later(path, w, cx, move |app, w, cx| {
+            app.show_coverage(&report, &file, same, w, cx);
+        }) {
+            return;
+        }
         self.coverage.preferred = Some(id.to_owned());
         if self.active_path() != Some(path)
             && self

@@ -9,11 +9,15 @@ pub(super) fn untitled_key(title: &str) -> PathBuf {
     format!("untitled:{title}").into()
 }
 
-/// What a language names a file by, if the editor can open it as a file.
+/// What a language names a file by, if the editor can open it as a file. Files
+/// of another computer have paths of their own here.
 pub(super) fn key_of(uri: &lsp_types::Uri) -> Option<PathBuf> {
     match uri.scheme().map(|scheme| scheme.as_str()) {
         Some("file") => url::Url::parse(uri.as_str()).ok()?.to_file_path().ok(),
-        Some(_) => Some(uri.as_str().into()),
+        Some(_) => {
+            let there = crate::remote::parse(uri.as_str());
+            Some(there.unwrap_or_else(|| uri.as_str().into()))
+        }
         None => None,
     }
 }
@@ -391,5 +395,10 @@ mod tests {
         let new = untitled_key("Untitled-2");
         assert_eq!(key("untitled:Untitled-2"), Some(new));
         assert_eq!(key("memfs:/a%20b.ts"), Some("memfs:/a%20b.ts".into()));
+        let there = crate::remote::path("ssh-remote+box", "/home/me/a b.ts");
+        assert_eq!(
+            key("vscode-remote://ssh-remote%2Bbox/home/me/a%20b.ts"),
+            there
+        );
     }
 }

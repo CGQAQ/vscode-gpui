@@ -220,6 +220,14 @@ impl Locations {
         }
     }
 
+    #[cfg(feature = "smoke")]
+    pub(super) fn has(&self, path: &Path) -> bool {
+        let places = self.all.places.iter();
+        places
+            .filter_map(|place| place.path.as_deref())
+            .any(|own| own == path)
+    }
+
     /// Places go with the tab that they are in, and are gone with its group.
     pub(super) fn regroup(&mut self, open: &[(String, u64)], groups: &[u64]) {
         self.each(|place| {

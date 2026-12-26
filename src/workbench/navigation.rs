@@ -2,6 +2,7 @@
 use super::locations::{Cause, List, Locations, Place, Step};
 use super::settings::Settings;
 use super::*;
+use crate::disk;
 use gpui::App;
 
 const SCOPE: &str = "workbench.editor.navigationScope";
@@ -104,6 +105,11 @@ impl Navigation {
             self.scope = scope;
             self.histories.clear();
         }
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn has(&self, path: &Path) -> bool {
+        self.histories.values().any(|list| list.has(path))
     }
 
     /// Follow a renamed file or folder, or forget a deleted one.
@@ -245,30 +251,67 @@ impl Workbench {
         };
         self.regroup_places();
         let scope = self.history_scope();
+        self.went_on();
+        self.walk_places(&scope, (list, step), w, cx);
+        cx.notify();
+    }
+
+    /// Skip places that cannot be opened any more. Each try removes one.
+    fn walk_places(
+        &mut self,
+        scope: &str,
+        way: (List, Step),
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let now = self.place(self.active, cx);
-        // Skip places that cannot be opened any more. Each try removes one.
         while let Some(place) = self
             .navigation
             .histories
-            .get_mut(&scope)
-            .and_then(|history| history.step(list, step, now.as_ref()))
+            .get_mut(scope)
+            .and_then(|history| history.step(way.0, way.1, now.as_ref()))
         {
-            if self.go_to_place(&place, w, cx) {
-                if let Some(place) = self.place(self.active, cx)
-                    && let Some(history) = self.navigation.histories.get_mut(&scope)
-                {
-                    history.arrived(list, place);
-                }
+            if self.arrives_at(scope, way, &place, w, cx) {
                 break;
             }
-            for history in self.navigation.all() {
-                match &place.path {
-                    Some(path) => history.forget_file(path),
-                    None => history.forget(&place.tab),
+        }
+    }
+
+    /// Whether the user gets to a place, now or as soon as its file is here.
+    fn arrives_at(
+        &mut self,
+        scope: &str,
+        way: (List, Step),
+        place: &Place,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let open = self.tabs.iter().any(|tab| tab.tab_id() == place.tab);
+        if let Some(path) = place.path.as_deref().filter(|_| !open)
+            && self.is_away(path)
+        {
+            let (scope, place) = (scope.to_owned(), place.clone());
+            return self.goes_later(path, w, cx, move |app, w, cx| {
+                if !app.arrives_at(&scope, way, &place, w, cx) {
+                    app.walk_places(&scope, way, w, cx);
                 }
+            });
+        }
+        if self.go_to_place(place, w, cx) {
+            if let Some(place) = self.place(self.active, cx)
+                && let Some(history) = self.navigation.histories.get_mut(scope)
+            {
+                history.arrived(way.0, place);
+            }
+            return true;
+        }
+        for history in self.navigation.all() {
+            match &place.path {
+                Some(path) => history.forget_file(path),
+                None => history.forget(&place.tab),
             }
         }
-        cx.notify();
+        false
     }
 
     pub(super) fn navigate_by_mouse(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
@@ -283,7 +326,14 @@ impl Workbench {
         if let Some(ix) = open(self) {
             self.activate(ix, w, cx);
         } else {
-            let Some(path) = place.path.as_deref().filter(|path| path.is_file()) else {
+            // A file of another computer is here by now, or isn't there any more.
+            let there = |path: &&Path| match crate::remote::is(path) {
+                true => {
+                    self.key_index(path).is_some() || disk::metadata(path).is_ok_and(|m| m.file)
+                }
+                false => path.is_file(),
+            };
+            let Some(path) = place.path.as_deref().filter(there) else {
                 return false;
             };
             let placement = host::Placement {

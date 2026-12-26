@@ -131,7 +131,7 @@ impl BreakpointEdit {
     }
 
     /// Change a breakpoint of a file.
-    pub(super) fn of(point: &Breakpoint) -> Self {
+    pub(in crate::workbench) fn of(point: &Breakpoint) -> Self {
         Self {
             column: point.column,
             point: Some(point.id.clone()),
@@ -263,6 +263,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Target::File(path) = &action.target {
+            let later = action.clone();
+            if self.goes_later(path, window, cx, move |app, w, cx| {
+                app.edit_point(&later, w, cx);
+            }) {
+                return;
+            }
+        }
         let mut answers = Answers::default();
         let (mut field, mut line, mut column) = (action.field, action.line, action.column);
         let id = match &action.target {
