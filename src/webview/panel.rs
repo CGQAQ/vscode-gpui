@@ -93,6 +93,9 @@ struct Page {
     activity: Option<async_channel::Sender<()>>,
     events: Option<async_channel::Sender<PageEvent>>,
     files: Option<async_channel::Sender<FileAsk>>,
+    /// The folders elsewhere that this page may ask for, if it doesn't get
+    /// what it wants from an extension.
+    granted: Option<Vec<String>>,
     without_forms: bool,
     state: Option<gpui::SharedString>,
     roots: Arc<[PathBuf]>,
@@ -107,6 +110,11 @@ struct Page {
 }
 
 impl Page {
+    fn may_ask(&self, path: &str) -> bool {
+        let mut granted = self.granted.iter();
+        granted.all(|roots| roots.iter().any(|root| path.starts_with(root)))
+    }
+
     // WKWebView can report the current navigation URL for an earlier page's
     // queued IPC. Match the document that actually posted the worker reply.
     fn message(&self, body: &str) -> Option<Envelope> {
@@ -171,6 +179,14 @@ impl Panel {
     /// when it is loaded. Other installed renderers remain inaccessible.
     #[allow(dead_code)] // The standalone webview smoke example has no notebook host.
     pub fn allow_module(&self, root: &Path, src: &str) -> Result<()> {
+        if let Some(root) = far_root(root, src) {
+            let mut page = self.page.borrow_mut();
+            let granted = page.granted.get_or_insert_default();
+            if !granted.contains(&root) {
+                granted.push(root);
+            }
+            return Ok(());
+        }
         let root = module_root(root, src)
             .ok_or_else(|| anyhow::anyhow!("Invalid notebook module or resource origin"))?;
         let mut page = self.page.borrow_mut();
@@ -207,6 +223,12 @@ impl Panel {
     #[allow(dead_code)] // Standalone webview example.
     pub fn set_event_sender(&self, sender: async_channel::Sender<PageEvent>) {
         self.page.borrow_mut().events = Some(sender);
+    }
+
+    #[allow(dead_code)] // Standalone webview example.
+    pub fn set_module_sender(&self, sender: async_channel::Sender<FileAsk>) {
+        self.page.borrow_mut().granted.get_or_insert_default();
+        self.set_file_sender(sender);
     }
 
     #[allow(dead_code)] // Standalone webview example.
@@ -357,7 +379,10 @@ impl Panel {
                             let found = bytes.and_then(|b| provided(mime.as_ref(), b, range));
                             responder.respond(found.unwrap_or_else(missing));
                         });
-                        if let Some(files) = &page.borrow().files {
+                        let page = page.borrow();
+                        if let Some(files) = &page.files
+                            && page.may_ask(request.uri().path())
+                        {
                             let _ = files.try_send(ask);
                         }
                     } else if let Some(far) = far.clone()
@@ -736,6 +761,17 @@ impl Panel {
     }
 }
 
+/// The folder of a module on another computer, as its page has to spell it.
+fn far_root(root: &Path, src: &str) -> Option<String> {
+    let root = root.to_str()?.strip_prefix(PAGE_ORIGIN)?;
+    let path = src.strip_prefix(PAGE_ORIGIN)?;
+    let is_folder = root.ends_with('/') && root.strip_prefix(PROVIDED)?.contains('/');
+    let is_inside = path.len() > root.len() && path.starts_with(root);
+    let plain = percent_decode_str(path).decode_utf8().ok()?;
+    let is_plain = !path.contains(['?', '#']) && plain.split(['/', '\\']).all(|part| part != "..");
+    (is_folder && is_inside && is_plain).then(|| root.to_owned())
+}
+
 fn module_root(root: &Path, src: &str) -> Option<PathBuf> {
     let encoded = src.strip_prefix(PAGE_ORIGIN)?.strip_prefix('/')?;
     if encoded.starts_with('/') || encoded.contains(['?', '#']) || !root.is_absolute() {
@@ -965,6 +1001,37 @@ mod tests {
         );
         assert_eq!(whole.headers()["Content-Type"], "video/mp4");
         assert!(from_far("b.mp4", None, &read).is_none());
+    }
+
+    #[test]
+    fn modules_elsewhere_open_only_their_own_folder() {
+        let at = |path: &str| format!("{PAGE_ORIGIN}{PROVIDED}vscode-remote/box/{path}");
+        let root = |root: &str, src: &str| far_root(Path::new(&at(root)), &at(src));
+        let charts = format!("{PROVIDED}vscode-remote/box/charts/");
+        assert_eq!(root("charts/", "charts/a%20b.mjs"), Some(charts.clone()));
+        for (folder, src) in [
+            ("charts", "charts/a.mjs"),
+            ("charts/", "charts/"),
+            ("charts/", "other/a.mjs"),
+            ("charts/", "charts/../a.mjs"),
+            ("charts/", "charts/%2e%2e/a.mjs"),
+            ("charts/", "charts/x%5C..%5Ca.mjs"),
+            ("charts/", "charts/a.mjs?x"),
+        ] {
+            assert_eq!(root(folder, src), None, "{folder} {src}");
+        }
+        let whole = format!("{PAGE_ORIGIN}{PROVIDED}");
+        assert_eq!(far_root(Path::new(&whole), &at("charts/a.mjs")), None);
+        assert_eq!(far_root(Path::new("C:\\charts"), &at("charts/a.mjs")), None);
+
+        // Pages of extensions may ask for everything, as the extension answers.
+        let mut page = Page::default();
+        assert!(page.may_ask("/x"));
+        page.granted = Some(vec![]);
+        assert!(!page.may_ask(&format!("{charts}a.mjs")));
+        page.granted = Some(vec![charts.clone()]);
+        assert!(page.may_ask(&format!("{charts}a.mjs")));
+        assert!(!page.may_ask(&charts.replace("charts", "other")));
     }
 
     #[test]

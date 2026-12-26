@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.769.0
+
+Extensions that draw outputs of notebooks, such as charts, also do so when they run on another computer. Their scripts stay over there. The page of an output asks for each file when it needs it, and it only gets files from the folders of the extensions that may draw the output.
+
+Scripts that a kernel over there brings along run before the first output, and messages between an output and its extension arrive on the other computer.
+
+The [notebooks guide](docs/notebooks.md#extension-renderers) explains how extensions draw outputs.
+
 ## 0.768.0
 
 **File: Compare Active File with Saved** works in notebooks. It shows the cells that you changed since the last save beside those in the file, and an arrow takes back what you changed in a cell.

@@ -2,11 +2,13 @@
 import { randomUUID } from 'node:crypto';
 import { realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { extUri } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { NotebookOutputRendererInfo } from 'vs/workbench/contrib/notebook/common/notebookOutputRenderer.js';
 import { NotebookRendererMatch, RENDERER_EQUIVALENT_EXTENSIONS } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { isWithin } from './workspace.mjs';
 import { asWebviewUri, isLocalResource } from './webview-uri.mjs';
+import { createPageFiles } from './remote/page-files.mjs';
 
 const builtin = 'vscode.builtin-renderer';
 // The workbench only keeps a few pages alive, those near what is on screen.
@@ -14,8 +16,17 @@ const maxPages = 500;
 const maxBytes = 8 * 1024 * 1024;
 const strings = values => Array.isArray(values) && values.every(v => typeof v === 'string' && v.length);
 
-function localModule(extension, file) {
+const addressOf = uri => asWebviewUri(uri).toString();
+const isInside = (uri, folder) => extUri.isEqualOrParent(uri, folder) && !extUri.isEqual(uri, folder);
+
+/** A file of an extension on another computer. Its page asks for it when it needs it, see `file`. */
+function farModule(folder, uri) {
+  if (isInside(uri, folder)) return { root: addressOf(folder).replace(/\/?$/, '/'), src: addressOf(uri) };
+}
+
+function localModule(extension, file, folder) {
   if (!extension || typeof file !== 'string' || !file) return;
+  if (folder) return farModule(folder, URI.joinPath(folder, file));
   try {
     const root = realpathSync(extension.extensionLocation.fsPath);
     const candidate = resolve(root, file);
@@ -30,17 +41,18 @@ function localModule(extension, file) {
   }
 }
 
-function registry(extensions) {
+function registry(extensions, folderOf) {
   const renderers = new Map();
   const preloads = [];
   const owners = new Map();
   for (const extension of extensions) {
     const { notebookRenderer, notebookPreload, notebooks } = extension.contributes ?? {};
     if (Array.isArray(notebooks)) for (const entry of notebooks) owners.set(entry?.type, extension.identifier.value);
+    const folder = folderOf(extension);
     if (Array.isArray(notebookPreload)) {
       for (const entry of notebookPreload) {
-        const script = localModule(extension, entry?.entrypoint);
-        if (script) preloads.push({ type: entry.type, script });
+        const script = localModule(extension, entry?.entrypoint, folder);
+        if (script) preloads.push({ type: entry.type, script, folder });
       }
     }
     if (!Array.isArray(notebookRenderer)) continue;
@@ -53,10 +65,10 @@ function registry(extensions) {
       const messaging = ['always', 'optional'].includes(requiresMessaging)
         && !!(extension.main || extension.browser);
       if (requiresMessaging === 'always' && !messaging) continue;
-      const script = localModule(extension, parent ? entrypoint.path : entrypoint);
+      const script = localModule(extension, parent ? entrypoint.path : entrypoint, folder);
       if (!script) continue;
       const info = new NotebookOutputRendererInfo({ ...entry, mimeTypes, extension });
-      renderers.set(id, { info, module: { id, parent, messaging, dependencies: entry.dependencies ?? [], ...script } });
+      renderers.set(id, { info, folder, module: { id, parent, messaging, dependencies: entry.dependencies ?? [], ...script } });
     }
   }
   return { renderers, preloads, owners };
@@ -64,20 +76,27 @@ function registry(extensions) {
 
 // Only selected controllers can contribute kernel scripts. Resolve them
 // against their registered extension, never a caller-supplied directory.
-function kernelScripts(extensions, kernel) {
+function kernelScripts(extensions, folderOf, kernel) {
   const result = [];
   const extension = extensions.find(e => e.identifier.value === kernel?.extensionId.value);
+  const folder = extension && folderOf(extension);
   for (const { uri, provides } of kernel?.preloads ?? []) {
     const resource = URI.revive(uri);
-    if (!resource || !isLocalResource(resource) || !strings(provides)) continue;
-    const script = localModule(extension, resource.fsPath);
-    if (script) result.push({ ...script, provides });
+    if (!resource || !(folder || isLocalResource(resource)) || !strings(provides)) continue;
+    const script = folder ? farModule(folder, resource) : localModule(extension, resource.fsPath);
+    if (script) result.push({ script: { ...script, provides }, folder });
   }
   return result;
 }
 
-export function createRenderers({ extensions, ext, books, notify, activate, kernels }) {
-  const { renderers, preloads, owners } = registry(extensions);
+export function createRenderers({ extensions, far = new Map(), files, ext, books, notify, activate, kernels }) {
+  /** Where an extension is on another computer. Here are only the files that its manifest names. */
+  const folderOf = ({ identifier }) => {
+    const known = far.get(identifier.value.toLowerCase());
+    return known && URI.parse(known.location, true);
+  };
+  const { renderers, preloads, owners } = registry(extensions, folderOf);
+  const read = createPageFiles(files);
   const preferred = new Map();
   const environments = new WeakMap();
 
@@ -85,8 +104,8 @@ export function createRenderers({ extensions, ext, books, notify, activate, kern
     const kernel = kernels.get(book.kernel);
     const previous = environments.get(book);
     if (previous && previous.kernel === kernel) return previous;
-    const scripts = kernelScripts(extensions, kernel);
-    const provides = scripts.flatMap(script => script.provides);
+    const own = kernelScripts(extensions, folderOf, kernel);
+    const provides = own.flatMap(({ script }) => script.provides);
     const eligible = new Map([...renderers].filter(([, { info }]) =>
       !info.hardDependencies.defined || info.hardDependencies.matches(provides)));
     // A missing parent, an unsatisfied dependency anywhere in the chain or
@@ -104,8 +123,9 @@ export function createRenderers({ extensions, ext, books, notify, activate, kern
       }
     }
     const modules = [...eligible.values()].map(r => r.module);
-    const staticScripts = preloads.filter(p => p.type === book.viewType).map(p => p.script);
-    const result = { eligible, modules, kernel, provides, scripts: [...staticScripts, ...scripts] };
+    const scripts = [...preloads.filter(p => p.type === book.viewType), ...own];
+    const folders = [...eligible.values(), ...scripts].flatMap(({ folder }) => folder ?? []);
+    const result = { eligible, modules, kernel, provides, folders, scripts: scripts.map(({ script }) => script) };
     environments.set(book, result);
     return result;
   }
@@ -143,17 +163,23 @@ export function createRenderers({ extensions, ext, books, notify, activate, kern
   /** Give an output to a renderer, if it is not too large. */
   function attach(book, handle, output, { mime, valueBytes }, id, budget) {
     if (book.renderers.size >= maxPages) return;
-    const { eligible, modules, scripts } = environment(book);
+    const { eligible, modules, scripts, folders } = environment(book);
     const metadata = output.metadata ?? {};
     const size = valueBytes.byteLength + Buffer.byteLength(JSON.stringify(metadata));
     if (size > Math.min(maxBytes, budget.bytes)) return;
     budget.bytes -= size;
     const token = randomUUID();
-    book.renderers.set(token, { handle, eligible, pages: new Map(), kernel: book.kernel, scripts: !!scripts.length });
+    book.renderers.set(token, { handle, eligible, folders, pages: new Map(), kernel: book.kernel, scripts: !!scripts.length });
     return {
       mime, data: Buffer.from(valueBytes.buffer).toString('base64'),
       renderer: { id, token, modules, preloads: scripts, output: output.outputId ?? token, metadata },
     };
+  }
+
+  /** What the page of an output gets of another computer: files of the extensions that may draw it. */
+  async function file(token, uri) {
+    const slot = books.values().map(book => !book.closed && book.renderers.get(token)).find(Boolean);
+    if (slot?.folders.some(folder => isInside(uri, folder))) return read(uri);
   }
 
   // Each editor has a page of its own for an output. One that shows a single
@@ -212,6 +238,6 @@ export function createRenderers({ extensions, ext, books, notify, activate, kern
     return kernels.has(handle) && send(editorId, undefined, message, (slot, { editors }) =>
       slot.scripts && slot.kernel === handle ? [editors.size > 1 ? editorId ?? undefined : undefined] : []);
   }
-  return { matching, attach, clear, receive, service, postKernelMessage,
+  return { matching, attach, clear, file, receive, service, postKernelMessage,
     prefer: (book, { mime, id }) => preferred.set(key(book, mime), id ?? builtin) };
 }

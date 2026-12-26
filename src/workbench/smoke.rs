@@ -839,6 +839,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = remote_notebooks_probe::launch(cx);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REMOTE_RENDERERS_PROBE").is_some() {
+        let launch = remote_renderers_probe::launch(cx);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REMOTE_MEDIA_PROBE").is_some() {
         let launch = remote_media_probe::launch(cx);
         return open_probe(project, root, file, launch, cx);
@@ -3099,6 +3103,8 @@ mod remote_media_probe;
 mod remote_notebooks_probe;
 #[path = "smoke/remote_ports.rs"]
 mod remote_ports_probe;
+#[path = "smoke/remote_renderers.rs"]
+mod remote_renderers_probe;
 #[path = "smoke/remote_search.rs"]
 mod remote_search_probe;
 #[path = "smoke/remote_settings.rs"]
@@ -4411,6 +4417,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REMOTE_NOTEBOOKS_PROBE").is_some() {
         remote_notebooks_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REMOTE_RENDERERS_PROBE").is_some() {
+        remote_renderers_probe::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REMOTE_MEDIA_PROBE").is_some() {

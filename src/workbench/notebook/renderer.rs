@@ -210,6 +210,7 @@ impl Browser {
             let _ = send.try_send(event);
         })?;
         Workbench::watch_panel_activity(&panel, cx);
+        Workbench::watch_output_files(&panel, info.token.clone(), cx);
         #[cfg(target_os = "macos")]
         panel.reserve::<Cmd>();
         #[cfg(windows)]

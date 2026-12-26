@@ -530,6 +530,8 @@ export const probes = [
     'Verified sounds, videos, PDF files and pictures of another computer: they play from any place, follow changes, and have copies there and here.'],
   ['editor', 'REMOTE_NOTEBOOKS', 'smoke/remote_notebooks.rs',
     'Verified notebooks of another computer: an extension there reads, runs and writes them, changes of other programs, a new name, unsaved cells after a restart, Save As, two of them side by side, and Jupyter notebooks with pictures and files beside them.'],
+  ['editor', 'REMOTE_RENDERERS', 'smoke/remote_renderers.rs',
+    'Verified extensions of another computer that draw outputs: modules that use others, pictures of their own, scripts of a kernel, messages, new versions of a file, and nothing outside of their folder.'],
   ['editor', 'REMOTE_SETTINGS', 'smoke/remote_settings.rs',
     'Verified the settings of the user on another computer: they count without trust, the page, commands and the file change them there, and everything else stays here.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',

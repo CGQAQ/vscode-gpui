@@ -274,7 +274,7 @@ const mounts = createMounts({ files: docs.files, send, reached: () => dispatch(f
 const encodings = workspaceEncodings({ init, folders: seenWorkspace()?.folders ?? [], docs, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch, activate,
   provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id),
-  files: () => docs.services.MainThreadFileSystem, storage });
+  files: () => docs.services.MainThreadFileSystem, outputFile: (...args) => notebooks.outputFile(...args), storage });
 const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.current() });
 const forwarding = { browserNetwork, ext, request, send, log, ui, configuration,
   preview: url => browsers.open({ url }), visit: (url, clicked) => ui.openExternal(URI.parse(url), url, clicked),
@@ -324,7 +324,7 @@ const notebooks = createNotebooks({
   menusChanged: () => menus.changed(), putCell: docs.putCell, syncCells: docs.syncCells,
   variableMenu: values => menus.place('notebook/variables/context', values), sourceMenu: () => menus.choices('notebook/kernelSource'), isDebugging: () => debug.isActive(),
   problems: ui.services.MainThreadDiagnostics,
-  ext, activate, send, request, report, dispatch, extensions: gate.isOpen('MainThreadNotebook') ? init.extensions.allExtensions : [], configuration,
+  ext, activate, send, request, report, dispatch, extensions: gate.isOpen('MainThreadNotebook') ? init.extensions.allExtensions : [], far, configuration,
   saveSetting: (...args) => settings.service.$updateConfigurationOption(...args), files: () => docs.files,
   closeTab: id => tabs.service.$closeTab([id], true),
   kernelFile: join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'notebook-kernels.json'),

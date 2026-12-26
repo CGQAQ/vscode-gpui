@@ -202,6 +202,10 @@ impl Panel {
         match *self {}
     }
 
+    pub fn set_module_sender(&self, _: async_channel::Sender<FileAsk>) {
+        match *self {}
+    }
+
     pub fn search(&self, _: &str, _: Search) -> Result<()> {
         match *self {}
     }

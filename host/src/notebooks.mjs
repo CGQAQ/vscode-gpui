@@ -123,7 +123,7 @@ function toModel(book, cell) {
     source: cell.source.split(/\r\n|\r|\n/), eol: cell.source.includes('\r\n') ? '\r\n' : '\n' };
 }
 
-export function createNotebooks({ ext, features, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged,
+export function createNotebooks({ ext, features, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, far, configuration, saveSetting, menusChanged,
   putCell, syncCells, kernelFile, files, closeTab, setContext, storage, variableMenu, sourceMenu, isDebugging, problems }) {
   const serializers = new Map();
   const kernels = new Map();
@@ -141,7 +141,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   const documents = ext.ExtHostNotebookDocuments;
   const controllers = ext.ExtHostNotebookKernels;
   const notify = (book, op, fields = {}) => send({ type: 'notebook', event: { id: book.id, op, ...fields } });
-  const renderers = createRenderers({ extensions, ext, books, notify, activate, kernels });
+  const renderers = createRenderers({ extensions, far, files, ext, books, notify, activate, kernels });
   const outputs = createOutputs({ renderers, reader: process.env.CODE_GPUI_SCREEN_READER === '1', displayOrder() {
     const order = documentSettings(configuration, {}).getValue('notebook.displayOrder');
     return Array.isArray(order) ? order.filter(mime => typeof mime === 'string') : [];
@@ -1023,7 +1023,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   return {
-    types,
+    types, outputFile: renderers.file,
     typesOf: path => typesOf(path).map(viewType => ({ viewType, optional: isOptional(viewType),
       displayName: types.find(({ type }) => type === viewType)?.displayName })),
     /** The type of the notebook in an editor. */

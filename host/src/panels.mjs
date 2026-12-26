@@ -27,7 +27,7 @@ export function placement({ viewColumn, preserveFocus } = {}) {
 
 const port = value => Number.isInteger(value) && value > 0 && value < 65536;
 
-export function createPanels({ ext, send, workspace, storage, log, files, provided = () => {}, isApart = () => false }) {
+export function createPanels({ ext, send, workspace, storage, log, files, outputFile = () => {}, provided = () => {}, isApart = () => false }) {
   const panels = new Map();
   const states = createViewStates({ storage, log });
   const providers = new Map();
@@ -207,10 +207,12 @@ export function createPanels({ ext, send, workspace, storage, log, files, provid
   }
 
   // Pages can't read other file systems, so the window asks for each file.
-  async function file({ id, request, url }) {
+  // The page of an output in a notebook has the token of the output.
+  async function file({ id, output, request, url }) {
     let data;
     try {
       const uri = providedResource(url);
+      if (uri && output) data = await outputFile(output, uri.with({ query: '' }));
       const roots = panels.get(id)?.options.localResourceRoots ?? [];
       if (uri && roots.some(root => extUri.isEqualOrParent(uri.with({ query: '' }), URI.revive(root)))) {
         const { buffer } = await files().$readFile(uri);

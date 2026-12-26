@@ -85,12 +85,12 @@ function diagnostics(send, ext) {
   } };
 }
 
-export function createUI({ ext, request, send, flushOutput, log, logLevel, workspace, extensions, execute, dispatch, activate, provided, isApart, files, storage }) {
+export function createUI({ ext, request, send, flushOutput, log, logLevel, workspace, extensions, execute, dispatch, activate, provided, isApart, files, outputFile, storage }) {
   const quick = createQuickInput({ ext, send, folders: () => workspace?.folders });
   const output = createOutput({ ext, send, flushOutput, log, base: logLevel });
   const problems = diagnostics(send, ext);
   const native = createNativeUI({ ext, request, send, open: quick.open, files });
-  const panels = createPanels({ ext, send, workspace, storage, log, files, provided, isApart });
+  const panels = createPanels({ ext, send, workspace, storage, log, files, outputFile, provided, isApart });
   const status = statusBar({ ext, extensions, log, send, execute, dispatch });
   const links = createAppLinks({ ext, request, send, activate, extensions });
   const state = {

@@ -203,6 +203,21 @@ impl Notebook {
         self.cells[index].rendered[0].scroll.offset().y.into()
     }
 
+    /// Save what the first page of a cell looks like.
+    #[cfg(windows)]
+    pub(in crate::workbench) fn picture_page(
+        &self,
+        index: usize,
+        path: &std::path::Path,
+        done: impl FnOnce() + 'static,
+    ) {
+        let page = self.cells[index].pages().next().unwrap();
+        let Live::Shown(browser) = &page.live else {
+            panic!("there is no page");
+        };
+        browser.panel.picture(path, done).unwrap();
+    }
+
     /// Run a script in the first page of a cell.
     pub(in crate::workbench) fn ask_page(
         &self,

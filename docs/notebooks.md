@@ -536,6 +536,8 @@ Renderers can extend a parent and call `getRenderer` to use another renderer’s
 
 Static notebook preloads and scripts from the selected controller run before rendering. The host uses the capabilities they provide to match renderer dependencies. Controller scripts must be inside the controller extension. A single matching controller with preloads is associated automatically. With multiple matching controllers, run a cell and choose a controller.
 
+Extensions on [another computer](remote.md) draw outputs in the same way. Their scripts stay over there. The page of an output asks for each file when it needs it, and it only gets files from the folders of the extensions that may draw the output.
+
 Each notebook can display up to eight webview outputs at once. A custom item and its metadata must fit in 8 MiB. Larger or unsupported outputs fall back to a native preview.
 
 Changing the loaded extensions restarts the host. Open notebooks come back with their unsaved changes, but their cells have to finish first. A new notebook without any change has to be closed or saved.

@@ -174,15 +174,31 @@ impl Workbench {
     }
 
     pub(super) fn watch_page_files(panel: &Panel, id: String, cx: &mut Context<Self>) {
-        let (tx, rx) = async_channel::unbounded::<FileAsk>();
+        let (tx, rx) = async_channel::unbounded();
         panel.set_file_sender(tx);
+        Self::ask_for_page_files(rx, "id", id, cx);
+    }
+
+    /// The page of an output can ask for files of the extensions that draw it.
+    pub(super) fn watch_output_files(panel: &Panel, token: String, cx: &mut Context<Self>) {
+        let (tx, rx) = async_channel::unbounded();
+        panel.set_module_sender(tx);
+        Self::ask_for_page_files(rx, "output", token, cx);
+    }
+
+    fn ask_for_page_files(
+        rx: async_channel::Receiver<FileAsk>,
+        owner: &'static str,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn(async move |this, cx| {
             while let Ok(ask) = rx.recv().await {
                 let done = this.update(cx, |app, _| {
                     app.page_files.last += 1;
                     let request = app.page_files.last;
                     app.send(
-                        json!({"type":"webviewFile", "id":id, "request":request, "url":ask.url}),
+                        json!({"type":"webviewFile", owner:name, "request":request, "url":ask.url}),
                     );
                     app.page_files.asked.insert(request, ask);
                 });
