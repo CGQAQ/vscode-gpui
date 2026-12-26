@@ -1055,6 +1055,8 @@ export const probes = [
     'Verified CLI navigation and local comparison in Restricted Mode.'],
   ['recovery', 'CUSTOM_BACKUP', 'smoke.rs',
     'Verified binary Save As preserves the changed source file and pinned tab position.'],
+  ['recovery', 'CUSTOM_RESTORE', 'smoke/custom_restore.rs',
+    'Verified editors of extensions after a restart of the app and of the extensions: their places, unsaved bytes, pages that wait, missing extensions and files.'],
   ['recovery', 'RECENT', 'smoke.rs',
     'Verified Open Recent, welcome links, project and file entries, and preview exclusion.'],
   ['recovery', 'REOPEN', 'smoke.rs',
@@ -1078,7 +1080,7 @@ export const probes = [
 
 // Linux has no view for web pages, and these open one.
 const pages = new Set([
-  'BROWSER', 'CUSTOM_NAVIGATION', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
+  'BROWSER', 'CUSTOM_NAVIGATION', 'CUSTOM_RESTORE', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
   'MOVE_VIEWS', 'MOVED_PAGES', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
   'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
 ]);

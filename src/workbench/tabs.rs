@@ -647,6 +647,7 @@ impl Workbench {
             }
             host.send(snapshot);
         }
+        self.ask_for_awaited();
     }
 
     pub(super) fn close_tabs(

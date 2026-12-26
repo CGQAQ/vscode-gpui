@@ -66,6 +66,9 @@ struct Entry {
     /// A comparison, around the text of this entry if there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     compared: Option<diff::kept::Kept>,
+    /// The editor of an extension that showed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    custom: Option<super::custom::awaited::Kept>,
     /// It shows no text, but this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shown: Option<diff::kept_pair::Shown>,
@@ -1871,6 +1874,7 @@ mod tests {
 
     fn draft(path: Option<PathBuf>) -> Entry {
         Entry {
+            custom: None,
             search: false,
             searched: None,
             path,

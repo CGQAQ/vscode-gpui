@@ -298,6 +298,34 @@ test('restore dirty provider bytes after a host crash and save the restored mode
   assert.equal(existsSync(new URL(draft.backupId)), false);
 });
 
+test('tabs that wait get their page, and only the window hears of one without', async t => {
+  const { p, path, h, draft } = await backup(t);
+  await h.crash();
+  const second = await launch(t, p, extension);
+  // The unsaved bytes go to the tab that waits for them.
+  second.send({ type: 'customRecovery', drafts: [{ ...draft, replaces: 'unopened:1' }] });
+  const ask = more => second.send({ type: 'openEditor', path, replaces: 'unopened:2', quiet: true, ...more });
+  const panel = await second.next('panel');
+  assert.deepEqual([panel.custom.replaces, panel.custom.restored], ['unopened:1', true]);
+  // This extension has only one page for a file. The first one stays in front.
+  ask({ viewType: 'sample.hex', options: { position: 1, preserveFocus: true } });
+  assert.equal((await second.next('noEditor')).error, 'This editor shows a file only once');
+  ask({ viewType: 'test.gone' });
+  assert.deepEqual(await second.next('noEditor'),
+    { type: 'noEditor', path, replaces: 'unopened:2', error: 'No custom editor registered for test.gone' });
+  const missing = join(p.root, 'missing.bytegrid');
+  ask({ path: missing, viewType: 'sample.hex' });
+  const answer = await second.next('noEditor');
+  assert.equal(answer.path, missing);
+  assert.match(answer.error, /ENOENT/);
+  // Somebody else also gets a message.
+  ask({ viewType: 'test.gone', quiet: false });
+  await second.next('noEditor');
+  assert.match((await second.next('error')).text, /No custom editor registered/);
+  second.send({ type: 'customAction', id: panel.id, action: 'discard' });
+  await second.stop(/Error: (EEXIST: [^\n]*vscode\.lock|No custom editor registered)[^\n]*/g);
+});
+
 test('unsaved bytes go along when their file gets another name, and when its folder does', async t => {
   const { p, path, h, panel, draft } = await backup(t);
   await h.next('postMessage');

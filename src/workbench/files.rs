@@ -333,6 +333,9 @@ impl Workbench {
             });
             return None;
         }
+        if auto && let Some(ix) = self.waiting_page(path, &placement) {
+            return Some(self.place_tab(ix, placement, window, cx));
+        }
         if self.loads_first(path, position, auto, &placement, window, cx) {
             return None;
         }

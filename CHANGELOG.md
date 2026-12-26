@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.760.0
+
+Editors that extensions have for some kinds of files, such as a table of bytes or a list of tasks, stay open over a restart. Open the folder again, and every tab is where it was, with its page as the extension remembers it.
+
+They also stay when only the extensions restart, for example after an update. A tab asks its extension for the page when you first look at it. Bytes that you haven't saved go back into their tab, and the keyboard stays where it is, for example in the Explorer.
+
+If an extension is missing, its tabs show the text of the file, or say why there is none. They get their pages as soon as the extension runs again. After a crash, Try Again in such a tab starts the extensions.
+
+Open to the Side in the Explorer also works for files that only an extension can show.
+
 ## 0.759.0
 
 Editors that extensions have for some kinds of files, such as a table of bytes or a list of tasks, show files of another computer now, and files in folders that extensions provide.

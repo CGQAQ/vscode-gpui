@@ -302,7 +302,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
         if (!inFolders(resourceOf(draft.path)) || !isAddress(draft.path) && URI.file(realpathSync(draft.path)).fsPath !== draft.path) {
           throw new Error('Invalid recovery file');
         }
-        await open({ path: draft.path, viewType: draft.viewType });
+        await open({ path: draft.path, viewType: draft.viewType, replaces: draft.replaces ?? undefined });
       } catch {
         send({ type: 'message', level: 'warn', text: 'Could not restore ' + nameOf(draft.path) +
           ' with ' + draft.extension + '. The saved draft was kept.' });
@@ -370,7 +370,19 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     if (failed) throw failed;
   }
 
-  async function open({ path, viewType, pick, auto, wanted, toggle, shown, readError, options, reopen, replaces }) {
+  /**
+   * The window hears why the tab `replaces` gets no page. With `quiet` nobody else does.
+   */
+  async function open(event) {
+    try {
+      return await openEditor(event);
+    } catch (error) {
+      const { path, replaces, quiet } = event;
+      if (replaces) send({ type: 'noEditor', path, replaces, error: error.message });
+      if (!quiet) throw error;
+    }
+  }
+  async function openEditor({ path, viewType, pick, auto, wanted, toggle, shown, readError, options, reopen, replaces, quiet }) {
     let uri = resourceOf(path);
     const local = isHere(uri), isFile = local || isThere(uri);
     if (local) {
@@ -429,7 +441,10 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     // gets a page of its own, unless the extension can only show one.
     const same = viewType ? editorOf(path, viewType) : editorsOf(path).find(editor => tabsOf(editor).length);
     const [page] = tabsOf(same);
-    if (page && (!viewType || !several(viewType))) return panels.reveal(page, showOptions);
+    if (page && (!viewType || !several(viewType))) {
+      if (quiet) throw new Error('This editor shows a file only once');
+      return panels.reveal(page, showOptions);
+    }
     const there = replaces ? undefined : await pageThere(path, target);
     if (there && same?.pages.has(there)) return panels.reveal(there, showOptions);
     const current = there && pageOwner(there);
@@ -496,7 +511,6 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       }
     } catch (error) {
       await leave(entry, id);
-      if (replaces) send({ type: 'noEditor', path, replaces, error: error.message });
       throw error;
     } finally {
       opening.delete(attempt);

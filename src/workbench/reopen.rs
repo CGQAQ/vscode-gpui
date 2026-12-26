@@ -318,6 +318,15 @@ impl Workbench {
                 cell: book.selection.focus,
                 selections: book.selection.ranges.clone(),
             },
+            Tab::Unopened(page) if self.host.is_some() && self.is_waiting_page(ix) => {
+                let Some(kept) = self.kept_editor(ix) else {
+                    return;
+                };
+                Editor::Custom {
+                    path: page.path.clone(),
+                    view_type: kept.view_type,
+                }
+            }
             Tab::Custom(custom) if self.host.is_some() => {
                 let Some(view_type) = custom.pane.view_type.clone() else {
                     return;

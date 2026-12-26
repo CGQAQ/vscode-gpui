@@ -35,6 +35,8 @@ window.addEventListener('message', ({ data }) => {
   } else if (data.mode === 'hex') {
     title.textContent = 'Hex Editor';
     summary.textContent = `${data.length} bytes · Edit a byte and press Enter`;
+    // The page can close and come back with the next start of the editor.
+    api.setState({ offset: data.offset });
     const grid = document.createElement('div');
     data.bytes.forEach((byte, i) => {
       const index = data.offset + i;
@@ -69,3 +71,5 @@ window.addEventListener('message', ({ data }) => {
   }
 });
 api.postMessage({ type: 'ready' });
+const { offset } = api.getState() ?? {};
+if (offset) api.postMessage({ type: 'page', offset });

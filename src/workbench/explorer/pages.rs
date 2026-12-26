@@ -36,7 +36,8 @@ impl Workbench {
         match tab {
             Tab::Notebook(book) => book.check_move()?,
             Tab::Unopened(page) => {
-                let waits = matches!(page.why, Why::Notebook(None) | Why::Opening);
+                let waits = matches!(page.why, Why::Notebook(None) | Why::Opening)
+                    && !self.awaited.rests(&tab.tab_id());
                 ensure!(
                     !page.draft && !waits,
                     "Close {} before changing its path.",

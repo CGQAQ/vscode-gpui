@@ -26,7 +26,7 @@ In PowerShell, use these commands instead.
 cargo run -- . target/demo.bytegrid --extension examples/custom-editors
 ```
 
-Enter a two-digit hexadecimal value, press Enter, then undo, redo and save. The extension owns the byte array, history callbacks and disk writes. This example reads the whole file into memory and displays 256 bytes per page. Use small test files. The sample does not watch for external edits.
+Enter a two-digit hexadecimal value, press Enter, then undo, redo and save. The extension owns the byte array, history callbacks and disk writes. This example reads the whole file into memory and displays 256 bytes per page. The page keeps its place in the file with `setState`, so it is there again after a restart. Use small test files. The sample does not watch for external edits.
 
 To try recovery, change a byte in a trusted workspace. Wait for the backup, close the window and choose **Keep and Close**. Reopen the folder with the same extension. The restored editor has unsaved bytes. Save to write them to the original file, or discard to keep the disk version.
 

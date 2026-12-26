@@ -214,7 +214,7 @@ impl Workbench {
         {
             return true;
         }
-        if self.awaits_notebooks() {
+        if self.awaits_notebooks() || !self.disable_extensions && !self.awaited.is_empty() {
             return true;
         }
         self.tabs.iter().filter_map(Tab::doc).any(|doc| {
@@ -272,7 +272,11 @@ impl Workbench {
     }
 
     pub(super) fn start_host(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.start_verified_host(None, window, cx)
+        let started = self.start_verified_host(None, window, cx);
+        if !started {
+            self.awaited_in_vain(cx);
+        }
+        started
     }
 
     pub(super) fn start_verified_host(
@@ -544,6 +548,7 @@ impl Workbench {
         self.frame.variables.clear();
         self.reset_multi_diffs();
         self.release_all_pages(window, cx);
+        self.forget_asked();
         for i in (0..self.tabs.len()).rev() {
             if let Tab::Virtual(doc) = &self.tabs[i]
                 && doc.dirty()
@@ -562,7 +567,7 @@ impl Workbench {
                     cx,
                 );
             } else if matches!(self.tabs[i], Tab::Custom(_)) {
-                self.detach_custom(i, window, cx);
+                self.editor_ends(i, window, cx);
             } else if matches!(&self.tabs[i], Tab::Web(_))
                 || matches!(&self.tabs[i], Tab::Virtual(doc) if doc.history.is_none() && doc.page.is_none())
                 || matches!(&self.tabs[i], Tab::Diff(editor, _) if editor.git.is_none() && editor.history.is_none() && !editor.original.starts_with("code-gpui-"))
@@ -1175,6 +1180,7 @@ impl Workbench {
                 }
                 let incomplete = self.tabs.iter().any(|t| t.binary().is_some_and(|e| e.dirty && !e.backed_up));
                 self.clear_host(window, cx);
+                self.awaited_in_vain(cx);
                 self.message(
                     "error",
                     if incomplete { "The extension host stopped before all custom editor changes were backed up. Recent changes may be lost." }
@@ -1837,7 +1843,9 @@ impl Workbench {
                 }
             }
             Event::NoEditor { error: Some(error), replaces: Some(id), .. } => {
-                self.copy_failed(&id, error, cx)
+                if !self.awaited_failed(&id, window, cx) {
+                    self.copy_failed(&id, error, cx)
+                }
             }
             Event::NoEditor { path, error: Some(error), .. } => {
                 self.notebook_failed(&path, error, cx)
@@ -1989,6 +1997,8 @@ impl Workbench {
                     draft.state.clone()
                 } else if let Some(ix) = side {
                     self.views[ix].panel.state()
+                } else if let Some(tab) = custom.as_ref().and_then(|page| page.replaces.as_ref()) {
+                    self.awaited.state(tab)
                 } else {
                     state
                 };

@@ -8,6 +8,7 @@ impl Workbench {
         let (glyph, name, color) = match page.why {
             Why::Large { .. } => (icons::WARNING, "warning", 0xcca700),
             Why::Notebook(None) => (icons::drawn('\u{ebaf}'), "notebook", colors.dim),
+            Why::Opening => (icons::drawn('\u{eb19}'), "loading", colors.dim),
             _ => (icons::ERROR, "error", 0xf14c4c),
         };
         let id = page.id;
@@ -54,6 +55,11 @@ impl Workbench {
                 })
         });
         let buttons: Vec<_> = buttons.collect();
+        let sign = icon(self.product_icons.get(name, glyph), 48., color);
+        let sign = match page.why {
+            Why::Opening => language_status::turning(sign),
+            _ => sign,
+        };
         col()
             .size_full()
             .items_center()
@@ -61,7 +67,7 @@ impl Workbench {
             .gap(px(10.))
             .px(px(16.))
             .bg(rgb(colors.editor))
-            .child(icon(self.product_icons.get(name, glyph), 48., color))
+            .child(sign)
             .child(
                 roles::said(page.why.text())
                     .max_w(px(450.))

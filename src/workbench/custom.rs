@@ -5,6 +5,7 @@ use crate::workbench::file_dialogs::{Ask, Kind};
 use gpui::{Div, div, px};
 use gpui_kit::component::input::{Editor, Redo, Undo};
 
+pub(super) mod awaited;
 mod choice;
 pub(super) mod compared;
 mod shared;
@@ -179,12 +180,24 @@ impl Workbench {
     /// Tell the extensions what was not saved in their editors the last time.
     /// They keep copies of changes from then on.
     pub(super) fn recover_custom(&mut self, cx: &mut Context<Self>) {
+        self.send_drafts(cx);
+        self.ask_after_drafts();
+    }
+
+    fn send_drafts(&mut self, cx: &mut Context<Self>) {
         let Some(store) = self.session.as_ref().filter(|_| self.is_trusted()) else {
             return;
         };
         match self.workspace.schemes.during(|| store.custom_drafts()) {
             Ok(mut drafts) => {
                 drafts.retain(|draft| self.workspace.project.folder(&draft.path).is_some());
+                // Each of them opens where its editor was.
+                let drafts = drafts.into_iter().map(|draft| {
+                    let mut item = json!(draft);
+                    item["replaces"] = json!(self.awaits_draft(&draft));
+                    item
+                });
+                let drafts: Vec<_> = drafts.collect();
                 self.send(json!({"type":"customRecovery","drafts":drafts}));
             }
             Err(e) => self.message("warn", format!("Custom editor recovery disabled. {e}"), cx),
@@ -231,6 +244,10 @@ impl Workbench {
             return self.attach_compared(page, &custom, place, window, cx);
         }
         let path = custom.path.clone();
+        // Only the window knows where a file without a text was to open.
+        let wanted = self.asked_placement(&path);
+        let wanted = wanted.filter(|_| custom.auto && custom.replaces.is_none());
+        let placement = wanted.unwrap_or(placement);
         let text = self
             .key_index(&path)
             .filter(|&ix| self.tabs[ix].doc().is_some());
@@ -252,6 +269,10 @@ impl Workbench {
         let image = self
             .image_index(&path)
             .filter(|&ix| placement.column.is_none() || self.groups.group_of(ix) == group);
+        // Tabs of the last session get their pages wherever the user is.
+        let waits = custom.replaces.as_ref();
+        let waits = waits.is_some_and(|tab| self.awaited.has(tab));
+        let types_here = self.types_in_editors(window, cx);
         let stays = custom.auto && text.is_some() || custom.replaces.is_some();
         let foreground = !stays || place == Some(self.active) || image == Some(self.active);
         configure(&pane);
@@ -264,7 +285,9 @@ impl Workbench {
         }
         let index = match place {
             Some(ix) => {
-                self.groups.keep(ix);
+                if !waits {
+                    self.groups.keep(ix);
+                }
                 self.replace_with_page(ix, page, window, cx);
                 ix
             }
@@ -273,7 +296,16 @@ impl Workbench {
                 self.tabs.len() - 1
             }
         };
-        if foreground {
+        if waits {
+            self.sync_panels();
+            self.sync_tabs();
+            if index == self.active {
+                self.title(window);
+                if types_here {
+                    self.focus_editor(window, cx);
+                }
+            }
+        } else if foreground {
             let index = self.place_tab(index, placement, window, cx);
             if let Some(slot) = custom.reopen {
                 self.place_reopened(index, slot);

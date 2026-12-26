@@ -201,7 +201,9 @@ impl Why {
 impl Workbench {
     pub(super) fn unopened_index(&self, path: &Path) -> Option<usize> {
         let shows = |tab: &Tab| matches!(tab, Tab::Unopened(page) if page.path == path);
-        self.tabs.iter().position(shows)
+        // Those keep their place until their extension has made a page.
+        let mut tabs = 0..self.tabs.len();
+        tabs.find(|&ix| shows(&self.tabs[ix]) && !self.is_waiting_page(ix))
     }
 
     /// The size from which opening a file has to be confirmed.
@@ -393,6 +395,12 @@ impl Workbench {
         }
     }
 
+    /// Where the file opens that extensions were asked about.
+    pub(super) fn asked_placement(&self, path: &Path) -> Option<host::Placement> {
+        let asked = self.unopened.asked.get(path)?;
+        Some(asked.placement.clone())
+    }
+
     /// An editor opened the file.
     pub(super) fn unopened_answered(&mut self, path: &Path) {
         self.unopened.asked.remove(path);
@@ -435,8 +443,29 @@ impl Workbench {
 
     /// A page takes the place of an editor until there is another one.
     pub(super) fn wait_in_place(&mut self, ix: usize, path: PathBuf) {
+        self.tabs[ix] = self.opening(path);
+    }
+
+    /// The same at the end of the tabs, also beside others for this file.
+    pub(super) fn add_opening(
+        &mut self,
+        path: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        // The size only matters for the text editor.
+        let why = Why::before(&path, MOST).filter(|why| !matches!(why, Why::Large { .. }));
+        if let Some(why) = why {
+            return self.add_unopened(path, why, w, cx);
+        }
+        let page = self.opening(path);
+        self.tabs.push(page);
+        self.tabs.len() - 1
+    }
+
+    fn opening(&mut self, path: PathBuf) -> Tab {
         self.unopened.last += 1;
-        self.tabs[ix] = Tab::Unopened(Box::new(Page {
+        Tab::Unopened(Box::new(Page {
             id: self.unopened.last,
             title: name(&path),
             path,
@@ -444,13 +473,24 @@ impl Workbench {
             draft: false,
             place: None,
             _watch: None,
-        }));
+        }))
     }
 
     /// A file that was missing is there now.
     pub(super) fn appeared(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ix) = self.unopened_index(path) {
-            self.open_in_place(ix, w, cx);
+        let Some(ix) = self.unopened_index(path) else {
+            return;
+        };
+        let id = self.tabs[ix].tab_id();
+        match &mut self.tabs[ix] {
+            // The extension that had the file open gets it again.
+            Tab::Unopened(page) if self.awaited.has(&id) => {
+                page.why = Why::Opening;
+                page._watch = None;
+                self.ask_for_awaited();
+                cx.notify();
+            }
+            _ => self.open_in_place(ix, w, cx),
         }
     }
 
@@ -556,6 +596,9 @@ impl Workbench {
             Step::Text => self.open_notebook_text(&path, w, cx),
             Step::Retry if self.title_of_draft(&path).is_some() => {
                 self.open_as_notebook(path, Default::default(), w, cx);
+            }
+            Step::Retry if self.awaited.has(&self.tabs[ix].tab_id()) => {
+                self.await_again(ix, w, cx);
             }
             Step::Retry => {
                 self.open_file(&path, None, w, cx);

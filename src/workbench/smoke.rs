@@ -811,6 +811,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = remote_folder_probe::launch(&root, cx);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CUSTOM_RESTORE_PROBE").is_some() {
+        let launch = custom_restore_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REMOTE_EDITORS_PROBE").is_some() {
         let launch = remote_editors_probe::launch(cx);
         return open_probe(project, root, file, launch, cx);
@@ -2631,6 +2635,8 @@ mod coverage_view_probe;
 mod crumbs_probe;
 #[path = "smoke/custom_navigation.rs"]
 mod custom_navigation_probe;
+#[path = "smoke/custom_restore.rs"]
+mod custom_restore_probe;
 #[path = "smoke/debug_lines.rs"]
 mod debug_lines_probe;
 #[path = "smoke/debug_parts.rs"]
@@ -4347,6 +4353,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REMOTE_FOLDER_PROBE").is_some() {
         remote_folder_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CUSTOM_RESTORE_PROBE").is_some() {
+        custom_restore_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REMOTE_EDITORS_PROBE").is_some() {

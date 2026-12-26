@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.759.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.760.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.760** · [Editors of extensions](docs/opening.md#change-the-kind-of-editor) keep their tabs over a restart of the app or of the extensions.
 - [x] **0.759** · Editors of extensions show files of [other computers](docs/remote.md#what-works) and of [virtual folders](docs/virtual-folders.md#what-works).
 - [x] **0.758** · Sounds, videos and PDF files of [other computers](docs/remote.md#what-works) play and open.
 - [x] **0.757** · Terminals can [show at once what you type](docs/terminal.md#see-at-once-what-you-type).

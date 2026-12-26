@@ -791,6 +791,7 @@ impl Workbench {
                 if !restarted {
                     self.host_task = None;
                     self.clear_host(w, cx);
+                    self.awaited_in_vain(cx);
                 }
                 self.message("error", format!("Install failed. {error:#}"), cx);
                 true

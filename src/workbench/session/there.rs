@@ -38,9 +38,11 @@ fn needed(editors: &Editors) -> BTreeMap<PathBuf, u64> {
     let mut all = BTreeMap::new();
     for entry in editors.entries() {
         if let Some(path) = entry.path.as_ref().filter(|path| remote::is(path)) {
-            let bytes = match entry.image {
-                Some(_) => 0,
-                None => document::MOST as u64,
+            // Players and extensions read their files themselves.
+            let kept = entry.custom.as_ref().is_some_and(|page| page.bytes);
+            let bytes = match kept || entry.image.is_some() {
+                true => 0,
+                false => document::MOST as u64,
             };
             let most = all.entry(path.clone()).or_default();
             *most = bytes.max(*most);
@@ -164,6 +166,7 @@ impl Workbench {
             true => vec![],
             false => self.groups.clear(),
         };
+        self.awaited.wait_for_drafts();
         // An editor would bring the groups in front of the panel.
         let maximized = std::mem::take(&mut self.panel_placement.maximized);
         disk::with_all(files, || self.restore_editors(earlier.editors, kept, w, cx));

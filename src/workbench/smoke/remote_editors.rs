@@ -255,7 +255,7 @@ pub(super) async fn exercise(
     wait_for!(binary(false));
     shows!(active, "4 bytes · Edit a byte and press Enter|40");
 
-    // The new start has put the text of the first page into the text editor.
+    // The first page comes back as soon as somebody looks at its tab.
     let choose = |cx: &mut AsyncApp, title: &str| {
         let rows = view.read_with(cx, |app, _| {
             let rows = app.choices.iter().map(|row| row.title.clone());
@@ -266,6 +266,8 @@ pub(super) async fn exercise(
         update(cx, &|app, w, cx| app.choose(row, w, cx));
     };
     open(cx, "tasks.checklist");
+    wait_for!(front("tasks.checklist"));
+    shows!(active, "2 of 2 complete|true");
     let text = |name: &'static str| {
         let path = folder.join(name);
         move |app: &Workbench, _: &App| {
@@ -273,24 +275,18 @@ pub(super) async fn exercise(
             tab.is_some_and(|tab| matches!(tab, Tab::Doc(_)) && tab.path() == Some(&*path))
         }
     };
-    wait_for!(text("tasks.checklist"));
     let offers = |title: &'static str| {
         move |app: &Workbench, _: &App| {
             app.picker.is_some() && app.choices.iter().any(|row| row.title == title)
         }
     };
     run(cx, "openWith");
-    wait_for!(offers("Checklist"));
-    draw(cx, "remote-editors-with");
-    choose(cx, "Checklist");
-    wait_for!(front("tasks.checklist"));
-    shows!(active, "2 of 2 complete|true");
-    run(cx, "openWith");
     wait_for!(offers("Text Editor"));
     choose(cx, "Text Editor");
     wait_for!(text("tasks.checklist"));
     run(cx, "openWith");
     wait_for!(offers("Checklist"));
+    draw(cx, "remote-editors-with");
     choose(cx, "Checklist");
     wait_for!(front("tasks.checklist"));
 

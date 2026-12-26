@@ -121,7 +121,18 @@ impl Workbench {
                 ..Default::default()
             });
         }
+        let custom = self.kept_editor(shown);
         match tab {
+            Tab::Custom(_) | Tab::Unopened(_) if custom.as_ref().is_some_and(|page| page.bytes) => {
+                return Some(Entry {
+                    path: Some(tab.path()?.to_owned()),
+                    custom,
+                    // Without the extension, this is what remains.
+                    unopened: true,
+                    preview: true,
+                    ..Default::default()
+                });
+            }
             // A picture, sound, video or PDF file.
             Tab::Image(page) => {
                 return Some(Entry {
@@ -204,6 +215,7 @@ impl Workbench {
         Some(Entry {
             path: doc.path.clone(),
             compared,
+            custom,
             linked,
             fallback: first
                 .then(|| doc.saved.format().fallback())
@@ -377,6 +389,10 @@ impl Workbench {
         } else if entry.image.is_some() {
             let ix = self.recall_media(&entry, w, cx)?;
             (ix, ix)
+        } else if entry.custom.as_ref().is_some_and(|page| page.bytes) && !self.disable_extensions {
+            let path = path.filter(|path| path.is_absolute() || crate::remote::is(path))?;
+            let ix = self.add_opening(path.to_owned(), w, cx);
+            (ix, ix)
         } else if let Some(path) = path
             && entry.notebook
             && let Some(page) = self.page_of_draft(path).or_else(|| {
@@ -434,6 +450,11 @@ impl Workbench {
         };
         if let Some(half) = &entry.half {
             self.restore_half(ix, half, w, cx);
+        }
+        if let Some(kept) = entry.custom.clone()
+            && inside.is_none()
+        {
+            self.await_editor(ix, kept);
         }
         match entry.detached {
             Some(placement) => recall.earlier.push((
