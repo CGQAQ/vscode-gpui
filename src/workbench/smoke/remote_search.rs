@@ -307,6 +307,78 @@ pub(super) async fn exercise(
         assert!(page.doc.text.contains("\ndocs/guide.md:\n"));
     });
 
+    // The search gets a file over there. What changes later goes there, too.
+    let file = &folder.join("birds.code-search");
+    let page = |app: &Workbench| match app.tabs.get(app.active) {
+        Some(Tab::Search(page)) if page.path() == Some(file) => {
+            Some((page.dirty, page.stuck, page.doc.text.to_string()))
+        }
+        _ => None,
+    };
+    let edit = |cx: &mut AsyncApp, text: &'static str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let Some(Tab::Search(page)) = app.tabs.get(app.active) else {
+                    unreachable!()
+                };
+                let state = page.doc.editor.clone();
+                w.focus(&state.focus_handle(cx), cx);
+                state.update(cx, |state, cx| {
+                    state.set_selected_range(0..0, cx);
+                    state.insert(text, w, cx);
+                });
+            })
+            .unwrap();
+        draw(cx, "");
+    };
+    view.update(cx, |app, _| {
+        let place = Some(folder.join("birds"));
+        app.saves.destinations.push_back(place);
+    });
+    run(cx, "save");
+    wait_for!(|app: &Workbench, _: &App| page(app).is_some_and(|(dirty, ..)| !dirty));
+    let written = read("birds.code-search");
+    assert!(
+        written.starts_with("# Query: bird\n# ContextLines: 1\n\n7 results - 4 files\n"),
+        "{written}"
+    );
+    edit(cx, "Mine: ");
+    assert!(view.read_with(cx, |app, _| page(app).unwrap().0));
+    run(cx, "save");
+    wait_for!(|app: &Workbench, _: &App| page(app).is_some_and(|(dirty, ..)| !dirty));
+    let written = read("birds.code-search");
+    assert!(written.starts_with("# Query: bird\n# ContextLines: 1\n\nMine: 7 results"));
+    draw(cx, "remote-search-saved");
+
+    // Another program was faster. Both texts stay until the user decides.
+    let theirs = "# Query: other\n\nTheirs\n";
+    write(there, "birds.code-search", theirs);
+    edit(cx, "Again: ");
+    run(cx, "save");
+    wait_for!(|app: &Workbench, _: &App| page(app).is_some_and(|(_, stuck, _)| stuck));
+    assert!(view.read_with(cx, |app, _| page(app).unwrap().0));
+    assert_eq!(read("birds.code-search"), theirs);
+    draw(cx, "remote-search-conflict");
+    let question = "Revert Search: birds to the version on disk?";
+    cx.update(|cx| answers::expect(cx, question, "Revert"));
+    run(cx, "revert");
+    wait_for!(|app: &Workbench, cx: &App| answers::done(cx)
+        && page(app) == Some((false, false, "Theirs\n".to_owned())));
+
+    // It opens as a search again.
+    run(cx, "close");
+    assert!(view.read_with(cx, |app, _| page(app).is_none()));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.open_file(file, None, w, cx))
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| page(app).is_some_and(|(.., text)| text == "Theirs\n"));
+    view.read_with(cx, |app, cx| {
+        let Some(Tab::Search(page)) = app.tabs.get(app.active) else {
+            unreachable!()
+        };
+        assert_eq!(page.search.settings(cx).term, "other");
+    });
+
     // Without a connection a search says so.
     let go_on = view.read_with(cx, |app, _| app.distant.crash());
     wait_for!(|app: &Workbench, _: &App| app.distant.reach() == Reach::Lost);
@@ -323,6 +395,6 @@ pub(super) async fn exercise(
         assert_eq!(fs::read_to_string(root.join(name)).unwrap(), HERE);
     }
     println!(
-        "Verified searches on another computer: results, a changed and an open file, replacements, names and text in Quick Open, a Search Editor, a lost connection, and nothing of this computer."
+        "Verified searches on another computer: results, a changed and an open file, replacements, names and text in Quick Open, a Search Editor and its file, a lost connection, and nothing of this computer."
     );
 }

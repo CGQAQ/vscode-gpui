@@ -336,6 +336,12 @@ impl Workbench {
         if auto && let Some(ix) = self.waiting_page(path, &placement) {
             return Some(self.place_tab(ix, placement, window, cx));
         }
+        if auto
+            && crate::remote::is(path)
+            && let Some(ix) = self.search_file_index(path)
+        {
+            return Some(self.place_tab(ix, placement, window, cx));
+        }
         if self.loads_first(path, position, auto, &placement, window, cx) {
             return None;
         }
@@ -348,7 +354,6 @@ impl Workbench {
         }
         if auto
             && existing.is_none()
-            && !crate::remote::is(&path)
             && path
                 .extension()
                 .is_some_and(|s| s.eq_ignore_ascii_case("code-search"))

@@ -150,10 +150,7 @@ impl Workbench {
                     };
                     let known = known.filter(|path| app.trust.trusted && free(path));
                     // These can't be written over there yet.
-                    let here = matches!(
-                        target,
-                        SaveTarget::Notebook { .. } | SaveTarget::Search { .. }
-                    );
+                    let here = matches!(target, SaveTarget::Notebook { .. });
                     Some(app.workspace_destination(&source, known, !here, w, cx))
                 });
                 let Ok(Some(picker)) = picker else {
@@ -325,6 +322,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<async_channel::Receiver<()>> {
+        if matches!(self.tabs[ix], Tab::Search(_)) {
+            return self.save_search_as_there(ix, path.to_owned(), reason, w, cx);
+        }
         let Tab::Virtual(doc) = &self.tabs[ix] else {
             let doc = self.tabs[ix].doc().context("No text editor")?;
             ensure!(

@@ -515,7 +515,7 @@ export const probes = [
   ['editor', 'REMOTE_DEBUG', 'smoke/remote_debug.rs',
     'Verified debugging and testing in a folder on another computer: its configurations, a debugger and a terminal there, breakpoints, links, instructions, tests and coverage of files there.'],
   ['editor', 'REMOTE_SEARCH', 'smoke/remote_search.rs',
-    'Verified searches on another computer: results, a changed and an open file, replacements, names and text in Quick Open, a Search Editor, a lost connection, and nothing of this computer.'],
+    'Verified searches on another computer: results, a changed and an open file, replacements, names and text in Quick Open, a Search Editor and its file, a lost connection, and nothing of this computer.'],
   ['editor', 'REMOTE_TASKS', 'smoke/remote_tasks.rs',
     'Verified tasks of a folder on another computer: its file, the usual shell and a program there, errors in files there, an end by a key, and a new file with tasks.'],
   ['editor', 'REMOTE_TERMINALS', 'smoke/remote_terminals.rs',

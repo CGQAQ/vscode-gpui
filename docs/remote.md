@@ -106,7 +106,7 @@ The server of the other computer keeps the programs, so more is possible there:
 
 ## Search
 
-The [Search view](search.md), Search Editors, and files and text in [Quick Open](quick-open.md) look through the folder on the other computer. The search itself runs there, so the files don't have to come here first. That needs a server that runs extensions. Trust isn't needed.
+The [Search view](search.md), Search Editors, and files and text in [Quick Open](quick-open.md) look through the folder on the other computer. The search itself runs there, so the files don't have to come here first. That needs a server that runs extensions. Trust isn't needed. **Save** in a Search Editor puts the [file of the search](search.md#use-a-search-editor) into a folder over there.
 
 Replacing loads the files, changes them and saves them over there. If a file has changed since the search, nothing is replaced and a message says so.
 
@@ -225,7 +225,7 @@ Open files and unsaved text come back at the next start, as soon as the computer
 These parts say in the window that they don't work there yet:
 
 - Suggestions in terminals, from extensions and from the history of a shell
-- Notebooks, and files of the Search Editor
+- Notebooks
 - Workspaces with several folders
 - Local history
 - Automatic updates of extensions on the other computer, and turning them off one by one

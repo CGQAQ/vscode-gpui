@@ -265,6 +265,68 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     open(cx, &item, note);
     shown(cx, folder, "the first text", shows(note, "From here\n")).await;
 
+    // A search that was saved there opens as one, and changes are saved.
+    let search = "drawer:/cats.code-search";
+    run(
+        cx,
+        &item,
+        "change",
+        json!([search, "# Query: cat\n\nnothing\n"]),
+    );
+    shown(cx, folder, "a file with a search", |app, _| {
+        row(app, search)
+    })
+    .await;
+    let found = |dirty: bool, text: &'static str| {
+        move |app: &Workbench, _: &App| {
+            matches!(app.tabs.get(app.active), Some(Tab::Search(page))
+                if page.path() == Some(&at(app, search))
+                    && (page.dirty, page.doc.text.as_ref()) == (dirty, text))
+        }
+    };
+    let write = |cx: &mut AsyncApp, text: &'static str| {
+        with(cx, &item, |app, w, cx| {
+            let Some(Tab::Search(page)) = app.tabs.get(app.active) else {
+                unreachable!()
+            };
+            let state = page.doc.editor.clone();
+            state.update(cx, |state, cx| {
+                state.set_selected_range(0..0, cx);
+                state.insert(text, w, cx);
+            });
+        });
+    };
+    open(cx, &item, search);
+    shown(cx, folder, "the search", found(false, "nothing\n")).await;
+    write(cx, "one, ");
+    shown(cx, folder, "a change", found(true, "one, nothing\n")).await;
+    command(cx, &item, "save");
+    shown(cx, folder, "a saved one", found(false, "one, nothing\n")).await;
+    let auto = |cx: &mut AsyncApp, value: &'static str| {
+        with(cx, &item, |app, _, cx| {
+            app.write_preference(false, "files.autoSave", json!(value), cx)
+                .unwrap();
+            app.apply_settings(cx);
+        });
+    };
+    auto(cx, "afterDelay");
+    write(cx, "two, ");
+    let saved = "two, one, nothing\n";
+    shown(cx, folder, "one that saves itself", found(false, saved)).await;
+    auto(cx, "off");
+    command(cx, &item, "close");
+    open(cx, &item, search);
+    shown(cx, folder, "the search again", found(false, saved)).await;
+    command(cx, &item, "close");
+    open(cx, &item, note);
+    shown(
+        cx,
+        folder,
+        "the first text again",
+        shows(note, "From here\n"),
+    )
+    .await;
+
     // The way back to this computer.
     let kept = own.with_file_name("kept");
     fs::create_dir_all(&kept).unwrap();

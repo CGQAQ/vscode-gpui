@@ -281,7 +281,7 @@ impl Workbench {
         let path = entry.path.as_deref();
         // A text that is not saved needs no file.
         let missing = |path: &Path| match entry.draft {
-            Some(_) => !path.is_absolute(),
+            Some(_) => !path.is_absolute() && !crate::remote::is(path),
             None => workspace::canonicalize(path).as_deref().ok() != Some(path),
         };
         if path.is_some_and(|path| missing(path) || self.search_file_index(path).is_some()) {

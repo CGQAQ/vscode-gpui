@@ -42,10 +42,7 @@ impl Workbench {
             finished,
         };
         self.saves.pending.insert(path.clone(), pending);
-        // Two saves of one file must not overtake each other.
-        let (tell, over) = async_channel::bounded::<()>(1);
-        self.saves.there.retain(|_, over| !over.is_closed());
-        let before = self.saves.there.insert(path.clone(), over);
+        let (tell, before) = self.queue_save(&path);
         cx.spawn_in(w, async move |this, cx| {
             if let Some(before) = before {
                 let _ = before.recv().await;
@@ -126,6 +123,21 @@ impl Workbench {
         done
     }
 
+    /// Two saves of one file must not overtake each other. The new one ends
+    /// when the sender goes, and has to wait for the receiver.
+    pub(in crate::workbench) fn queue_save(
+        &mut self,
+        path: &Path,
+    ) -> (
+        async_channel::Sender<()>,
+        Option<async_channel::Receiver<()>>,
+    ) {
+        let (tell, over) = async_channel::bounded(1);
+        self.saves.there.retain(|_, over| !over.is_closed());
+        let before = self.saves.there.insert(path.to_owned(), over);
+        (tell, before)
+    }
+
     /// These close as soon as the saves that are on their way have ended.
     pub(in crate::workbench) fn saves_there(&self) -> Vec<async_channel::Receiver<()>> {
         self.saves.there.values().cloned().collect()
@@ -164,7 +176,7 @@ impl Workbench {
     }
 }
 
-pub(super) async fn write(
+pub(in crate::workbench) async fn write(
     path: &Path,
     bytes: &[u8],
     saved: &FileContents,

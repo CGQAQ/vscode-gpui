@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.763.0
+
+Searches can be saved on another computer now. Save in a Search Editor asks for a name over there, and the file opens as a search again, not only as text.
+
+What you change goes to the file with Save or with Auto Save. If somebody else changed it in the meantime, saving says so and keeps your text, and Revert File reads the file again. Text that isn't saved comes back at the next start. All of this also works in folders that extensions provide.
+
 ## 0.762.0
 
 Places in files of another computer open now as they do in your own files, even if the file has no tab yet and has to come from there first.

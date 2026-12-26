@@ -14,7 +14,7 @@ pub(super) mod conflict;
 mod leaving;
 mod pages;
 pub(super) mod slow;
-mod there;
+pub(super) mod there;
 pub(super) mod tidy;
 mod workspace_save;
 
@@ -841,7 +841,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.save_there(ix, reason, Default::default(), job, w, cx) {
+        if self.save_there(ix, reason, Default::default(), job, w, cx)
+            || self.save_search_there(ix, reason, w, cx)
+        {
             return;
         }
         let doc = self.tabs[ix].doc();
@@ -864,7 +866,7 @@ impl Workbench {
         self.wrote(ix, reason, result, w, cx);
     }
 
-    fn wrote(
+    pub(super) fn wrote(
         &mut self,
         ix: usize,
         reason: Reason,

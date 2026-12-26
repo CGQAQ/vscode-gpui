@@ -9,6 +9,7 @@ mod opening;
 mod place;
 mod results;
 mod saved;
+mod there;
 use crate::workspace::search::{EditorOptions, Match, Query, Results, SourceLine};
 use search::Search;
 use std::{ops::Range, rc::Rc};

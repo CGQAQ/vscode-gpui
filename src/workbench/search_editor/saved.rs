@@ -10,6 +10,14 @@ impl Editor {
     }
 }
 
+/// What a save writes, and where.
+pub(super) struct Plan {
+    pub path: PathBuf,
+    pub renamed: bool,
+    pub contents: String,
+    pub previous: document::FileContents,
+}
+
 /// What a file on disk searches for and shows.
 fn load(path: &Path) -> Result<(Query, String, document::FileContents)> {
     let disk = document::read(path)?;
@@ -62,13 +70,13 @@ impl Workbench {
         Ok(self.tabs.len() - 1)
     }
 
-    pub(in crate::workbench) fn save_search_file(
-        &mut self,
+    /// Nothing if the file is as it should be.
+    pub(super) fn plan_search(
+        &self,
         ix: usize,
         destination: Option<PathBuf>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<()> {
+        cx: &gpui::App,
+    ) -> Result<Option<Plan>> {
         let Some(Tab::Search(page)) = self.tabs.get(ix) else {
             anyhow::bail!("No Search Editor selected")
         };
@@ -100,23 +108,51 @@ impl Workbench {
                 && self.notebook_index(&path).is_none(),
             "The destination is open in another tab"
         );
-        if !renamed && !page.dirty {
+        Ok((renamed || page.dirty).then(|| Plan {
+            path,
+            renamed,
+            contents: page.contents(cx),
+            previous: page.saved(),
+        }))
+    }
+
+    pub(in crate::workbench) fn save_search_file(
+        &mut self,
+        ix: usize,
+        destination: Option<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let Some(plan) = self.plan_search(ix, destination, cx)? else {
             return Ok(());
-        }
-        let contents = page.contents(cx);
-        let previous = page.saved.as_ref().cloned().unwrap_or_default();
+        };
         // Use the same atomic no-clobber and byte-for-byte conflict checks
         // as text documents. No tab state changes until persistence succeeds.
-        let saved = document::save(&path, &contents, &previous, renamed);
-        let Tab::Search(page) = &mut self.tabs[ix] else {
-            unreachable!()
+        let saved = document::save(&plan.path, &plan.contents, &plan.previous, plan.renamed);
+        self.search_saved(ix, plan, saved, w, cx)
+    }
+
+    pub(super) fn search_saved(
+        &mut self,
+        ix: usize,
+        plan: Plan,
+        saved: Result<document::FileContents>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let Some(Tab::Search(page)) = self.tabs.get_mut(ix) else {
+            anyhow::bail!("No Search Editor selected")
         };
         page.stuck = saved.is_err();
         page.saved = Some(saved?);
-        page.search.editor.as_mut().unwrap().path = Some(path.clone());
-        page.title = title("", Some(&path));
-        page.dirty = false;
-        if renamed {
+        let path = plan.path;
+        if plan.renamed || page.path() == Some(&*path) {
+            page.search.editor.as_mut().unwrap().path = Some(path.clone());
+            page.title = title("", Some(&path));
+        }
+        // The user can go on while another computer writes.
+        page.dirty = page.contents(cx) != plan.contents;
+        if plan.renamed {
             self.record_recent(recent::Entry::File(path), cx);
         }
         self.keep_preview(ix, cx);
@@ -234,30 +270,46 @@ impl Workbench {
                 return;
             }
             let _ = this.update_here(cx, |app, w, cx| {
-                let Some(ix) = app.pending_search(id, generation) else {
-                    return;
-                };
-                match load(&path) {
-                    Ok((query, text, disk)) => {
-                        let Tab::Search(page) = &mut app.tabs[ix] else {
-                            return;
-                        };
-                        page.search.cancel();
-                        page.show(query, None, w, cx);
-                        page.saved = Some(disk);
-                        page.stuck = false;
-                        app.show_results(id, text, vec![], w, cx);
-                        if let Some(page) = app.search_editor_mut(id) {
-                            page.dirty = false;
-                        }
-                        app.title(w);
-                        app.sync_tabs();
-                        cx.notify();
-                    }
-                    Err(e) => app.message("error", format!("Could not revert the search. {e}"), cx),
-                }
+                app.read_search_again((id, generation), &path, w, cx);
             });
         })
         .detach();
+    }
+
+    fn read_search_again(
+        &mut self,
+        (id, generation): (u64, u64),
+        path: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (later, limit) = (path.to_owned(), self.most_bytes(path));
+        if self.loads_then(path, limit, w, cx, move |app, w, cx| {
+            app.read_search_again((id, generation), &later, w, cx);
+        }) {
+            return;
+        }
+        let Some(ix) = self.pending_search(id, generation) else {
+            return;
+        };
+        match load(path) {
+            Ok((query, text, disk)) => {
+                let Tab::Search(page) = &mut self.tabs[ix] else {
+                    return;
+                };
+                page.search.cancel();
+                page.show(query, None, w, cx);
+                page.saved = Some(disk);
+                page.stuck = false;
+                self.show_results(id, text, vec![], w, cx);
+                if let Some(page) = self.search_editor_mut(id) {
+                    page.dirty = false;
+                }
+                self.title(w);
+                self.sync_tabs();
+                cx.notify();
+            }
+            Err(e) => self.message("error", format!("Could not revert the search. {e}"), cx),
+        }
     }
 }

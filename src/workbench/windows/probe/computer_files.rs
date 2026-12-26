@@ -43,6 +43,7 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     };
     picture(120, 80);
     fs::write(at("raw.bin"), b"\0\x01\x02").unwrap();
+    fs::write(at("old.code-search"), "# Query: cat\n\nnothing\n").unwrap();
     let text = there.to_str().unwrap().replace('\\', "/");
     let text = format!("/{}", text.trim_start_matches('/'));
     let folder = &remote::path(PLACE, &text).unwrap();
@@ -149,6 +150,34 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     };
     shown(cx, "the other window", |app, _| apart(app)).await;
     with(cx, &item, |app, w, cx| app.turn_home(w, cx));
+    let search = &folder.join("old.code-search");
+    let kept = |app: &Workbench| {
+        app.tabs.iter().find_map(|tab| match tab {
+            Tab::Search(page) if page.path() == Some(search) => {
+                Some((page.dirty, page.doc.text.to_string()))
+            }
+            _ => None,
+        })
+    };
+    open(cx, &item, search);
+    shown(cx, "the search", |app, _| {
+        kept(app) == Some((false, "nothing\n".to_owned()))
+    })
+    .await;
+    with(cx, &item, |app, w, cx| {
+        let Some(Tab::Search(page)) = app.tabs.get(app.active) else {
+            unreachable!()
+        };
+        let state = page.doc.editor.clone();
+        state.update(cx, |state, cx| {
+            state.set_selected_range(0..0, cx);
+            state.insert("mine, ", w, cx);
+        });
+    });
+    shown(cx, "the changed search", |app, _| {
+        kept(app).is_some_and(|(dirty, _)| dirty)
+    })
+    .await;
     open(cx, &item, notes);
     shown(cx, "the file in front", |app, _| {
         app.active_path() == Some(notes)
@@ -163,7 +192,8 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
         app.active_path() == Some(notes)
             && app.tabs[app.active].dirty()
             && app.tabs[app.active].doc().unwrap().text == "not saved\n"
-            && app.tabs.len() == 4
+            && app.tabs.len() == 5
+            && kept(app) == Some((true, "mine, nothing\n".to_owned()))
             && about(app)
             && apart(app)
     })
@@ -175,7 +205,11 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     );
     shown(cx, "the settings after a restart", |app, _| tab(app) == 7).await;
     draw(cx, &item, "remote-changes-restored");
-    command(cx, &item, "save");
+    command(cx, &item, "saveAll");
+    settled(cx, "the saved search", |_| {
+        fs::read(at("old.code-search")).unwrap() == b"# Query: cat\n\nmine, nothing\n"
+    })
+    .await;
     settled(cx, "the saved text", |_| {
         fs::read(at("notes.txt")).unwrap() == b"not saved\n"
     })
