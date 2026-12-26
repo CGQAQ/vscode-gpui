@@ -120,6 +120,7 @@ impl Workbench {
             "remoteName" => self
                 .authority()
                 .map(crate::remote::place)
+                .or_else(|| crate::remote::provided::host(&self.workspace.root))
                 .unwrap_or_default(),
             "dirty" if tab.is_some() && self.has_changes(ix) => "● ".into(),
             "focusedView" => self.focused_view(w, cx),

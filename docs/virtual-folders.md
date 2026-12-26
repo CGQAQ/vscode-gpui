@@ -14,13 +14,17 @@ The extension starts by itself as soon as the window asks for its files. Each fo
 
 If no extension provides the folder, the Explorer says "No file system provider found". The files appear as soon as you install or turn on the extension.
 
+If the extension has a name for the place, the status bar and the title of the window show it. Otherwise the status bar shows the place in the address, such as `photos` in `zip://photos/2024`. See [names for extension authors](#names-for-extension-authors).
+
+Click the sign at the left end of the status bar to see commands for the folder. **Close Remote Workspace** leaves it and shows a window without a folder.
+
 The window comes back at the next start, with its editors and unsaved text. What an extension keeps only in memory is gone by then.
 
 ## What works
 
 You can open, edit and save files, and look at pictures. The window follows changes that the extension reports.
 
-In the Explorer you can create, rename, copy, move and delete files and folders. Drag files from your computer into the folder to copy them there. **Download…** in the context menu of the Explorer copies a file or folder to your computer. A single file can have up to 100 MB on the way between your computer and the folder.
+In the Explorer you can create, rename, copy, move and delete files and folders. Drag files from your computer into the folder to copy them there. **Download…** in the context menu of the Explorer, or **Explorer: Download…** in the command palette, copies a file or folder to your computer. A single file can have up to 100 MB on the way between your computer and the folder.
 
 Undo in the Explorer takes all of this back. Deleted files don't go to the trash. A file of up to 5 MB comes back with Undo, but a folder with files in it doesn't. The question before you delete something says so.
 
@@ -54,6 +58,22 @@ Virtual folders and folders of your computer can't be in the same workspace yet.
 You don't have to [trust](trust.md) a virtual folder. You trusted the extension that provides it when you installed it. A question comes only for addresses with `http:`, `https:` and `vscode-vfs:`, and for a workspace file, as with any other workspace.
 
 Programs of such a folder never run on your computer.
+
+## Names for extension authors
+
+An extension says in `contributes.resourceLabelFormatters` what the place of its folders is called and how their paths look:
+
+```json
+"resourceLabelFormatters": [{
+  "scheme": "zip",
+  "authority": "photos",
+  "formatting": { "label": "Photos${path}", "separator": "/", "workspaceSuffix": "Photo Archive" }
+}]
+```
+
+`authority` can have `*` in it, and without it the rule counts for all places. `label` knows `${scheme}`, `${authority}`, `${authoritySuffix}` (what follows `+`), `${path}` and `${query.name}`.
+
+Commands in the menu `statusBar/remoteIndicator` need a group such as `virtualfs_10_zip_open`. Those for the folder of the window come first. In conditions, `virtualWorkspace` is the name in front of the address, here `zip`, and `workspaceHasVirtualContent` tells whether there is such a folder at all.
 
 ## What doesn't work yet
 

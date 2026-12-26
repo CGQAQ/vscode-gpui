@@ -80,6 +80,17 @@ pub(super) fn run(cx: &mut AsyncApp, item: &Item, name: &str, args: Value) {
     });
 }
 
+/// The menu behind the sign at the left end of the status bar.
+fn places(cx: &mut AsyncApp, item: &Item, name: &str) -> Vec<String> {
+    command(cx, item, distant::menu::SHOW);
+    draw(cx, item, name);
+    with(cx, item, |app, w, cx| {
+        let rows = app.choices.iter().map(|row| row.title.clone()).collect();
+        app.dismiss(w, cx);
+        rows
+    })
+}
+
 pub(super) fn said(app: &Workbench, words: &str) -> bool {
     let mut all = app.notices.list.items().iter();
     all.any(|notice| notice.text.raw.contains(words))
@@ -111,6 +122,16 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
         let title = app.window_title(app.active, w, cx);
         assert!(!title.contains(['\0', '~']), "{title}");
     });
+    // Conditions know the name of its addresses. What belongs to them comes
+    // first in the menu.
+    let rows = places(cx, &item, "virtual-folder-menu");
+    let expected = [
+        "Look at the Workspace",
+        "Open a Drawer",
+        "Add a Drawer",
+        "Close Remote Workspace",
+    ];
+    assert_eq!(rows, expected);
     let tab = |app: &Workbench| {
         let size = app.settings.tab_size(Some(&at(app, today)), "plaintext");
         size.tab_size
@@ -263,6 +284,9 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
         assert!(!title.contains(['\0', '~']), "{title}");
         let output = app.output.iter().any(|line| line.contains(['\0', '~']));
         assert!(!output, "{:?}", app.output);
+        // The extension has a rule for the paths there.
+        let label = workspace::full_label(&at(app, theirs));
+        assert_eq!(label, "third drawer/notes/today.txt");
     });
     draw(cx, &other, "virtual-folder-other");
     settled(cx, "the recent list", |_| listed().contains(third)).await;
@@ -301,7 +325,45 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     with(cx, &item, |app, _, _| {
         assert!(app.active_readonly().is_some());
     });
+    // The extension has a name for the place. The status bar and the window
+    // show it, and its tooltip leads to what doesn't work here.
+    with(cx, &item, |app, _, _| {
+        assert_eq!(app.window_name(), "today.txt - / [Glass Shelf]");
+        assert_eq!(
+            workspace::full_label(&at(app, file)),
+            "Glass/notes/today.txt"
+        );
+    });
+    command(cx, &item, "copyFilePath");
+    settled(cx, "the copied path", |cx| {
+        let copied = crate::workbench::clipboard::get(cx).and_then(|item| item.text());
+        copied.as_deref() == Some("Glass/notes/today.txt")
+    })
+    .await;
+    let sign = item.1.read_with(cx, |app, _| {
+        let places = app.parts.status.places.borrow();
+        places["quick-access"].center()
+    });
+    let moved = gpui::MouseMoveEvent {
+        position: sign,
+        ..Default::default()
+    };
+    item.0
+        .update(cx, |_, w, cx| {
+            w.dispatch_event(gpui::PlatformInput::MouseMove(moved), cx)
+        })
+        .unwrap();
+    draw(cx, &item, "");
+    shown(cx, glass, "the tooltip of the place", |app, _| {
+        let tip = app.last_tip();
+        tip.starts_with("Editing&nbsp;on&nbsp;Glass&nbsp;Shelf")
+            && tip.contains("[features are not available]")
+    })
+    .await;
     draw(cx, &item, "virtual-folder-glass");
+    let rows = places(cx, &item, "");
+    let expected = ["Add a Drawer", "Open a Drawer", "Close Remote Workspace"];
+    assert_eq!(rows, expected);
 
     // Nobody provides this one.
     let nobody = "nobody:/x%20y";
@@ -318,7 +380,25 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     });
     draw(cx, &item, "virtual-folder-nobody");
 
-    // The way back to a folder on the disk.
+    // The way back to this computer.
+    command(cx, &item, CLOSE_REMOTE);
+    drop(item);
+    settled(cx, "a window without a folder", |cx| {
+        let list = items(cx);
+        list.iter().any(|item| {
+            let app = item.1.read(cx);
+            app.workspace.project.is_empty() && !app.is_off_disk()
+        })
+    })
+    .await;
+    let list = cx.update(|cx| items(cx));
+    let mut list = list.into_iter();
+    let empty = |item: &Item| {
+        item.1
+            .read_with(cx, |app, _| app.workspace.project.is_empty())
+    };
+    let item = list.find(empty).unwrap();
+    drop(list);
     let disk = workspace::canonicalize(tmp).unwrap().join("disk");
     fs::create_dir_all(&disk).unwrap();
     with(cx, &item, |app, w, cx| {

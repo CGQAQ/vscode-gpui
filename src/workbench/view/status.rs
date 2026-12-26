@@ -223,10 +223,13 @@ impl Workbench {
         let press = command(press);
         let remote = items.add_lit(f64::INFINITY, "quick-access", remote, press, Some(lit), cx);
         status = status.child(match place {
-            Some(place) => remote
-                .says(place.text)
-                .tooltip(move |w, cx| Tooltip::new(place.tip.clone()).build(w, cx))
-                .tooltip_show_delay(tip_delay::delay()),
+            Some(distant_view::PlaceNote { text, tip, .. }) => match tip {
+                Some(tip) => remote
+                    .says(text)
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay()),
+                None => rich_tip::rich_tip(remote.says(text), json!({"of":"place"}), cx),
+            },
             None => remote.says(title),
         });
         if self.notice_corner() == [false, true] {

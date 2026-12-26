@@ -603,6 +603,10 @@ impl Workbench {
                     self.title(window);
                 }
             }
+            Event::FolderNames { folders } => {
+                crate::remote::provided::call(folders);
+                self.title(window);
+            }
             Event::MovedThere { path, new_path } => {
                 self.remap_entry(&path, Some(&new_path), window, cx);
                 self.workspace.refresh();

@@ -22,7 +22,7 @@ impl Asked {
 }
 
 /// What is the same all the time.
-const FIXED: [(&str, &str); 15] = [
+const FIXED: [(&str, &str); 14] = [
     ("emptyWorkspaceSupport", "true"),
     ("enterMultiRootWorkspaceSupport", "true"),
     ("openFolderWorkspaceSupport", "true"),
@@ -35,7 +35,6 @@ const FIXED: [(&str, &str); 15] = [
     ("isEmbeddedDiffEditor", "false"),
     ("isInEmbeddedEditor", "false"),
     ("editorSimpleInput", "false"),
-    ("virtualWorkspace", ""),
     ("temporaryWorkspace", "false"),
     ("inlineEditIsVisible", "false"),
 ];
@@ -164,11 +163,13 @@ impl Workbench {
                 "testing.activeEditorHasTests",
                 path.is_some() && tests.iter().any(|test| test.path.as_deref() == path),
             ),
+            ("workspaceHasVirtualContent", self.is_virtual()),
             (
                 "commentEditorFocused",
                 self.comments.focused_input(w, cx).is_some(),
             ),
         ];
+        let scheme = crate::remote::provided::scheme(&self.workspace.root);
         let texts = [
             ("groupEditorsCount", strip.to_string()),
             ("currentProfile", self.profiles.id().to_owned()),
@@ -179,6 +180,7 @@ impl Workbench {
             ("scmActiveRepositoryBranchName", self.git.branch.clone()),
             ("remoteName", self.remote_name().to_owned()),
             ("remoteConnectionState", self.connection_word().to_owned()),
+            ("virtualWorkspace", scheme.unwrap_or_default().to_owned()),
         ];
         (FIXED.iter())
             .map(|(name, value)| (*name, Cow::Borrowed(*value)))

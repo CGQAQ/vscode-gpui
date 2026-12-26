@@ -19,6 +19,8 @@ function formatter(value) {
   return { ...value, formatting };
 }
 
+const text = value => typeof value === 'string' ? value : undefined;
+
 export function createResourceLabels({ extensions, storage, log }) {
   // The pinned service owns authority globs, home and path substitutions,
   // platform separators, precedence, and the bounded runtime formatter cache.
@@ -45,7 +47,9 @@ export function createResourceLabels({ extensions, storage, log }) {
     if (!Array.isArray(contributed)) continue;
     for (const candidate of contributed) {
       const entry = formatter(candidate);
-      if (entry) labels.registerFormatter(entry);
+      if (!entry) continue;
+      if (!extension.enabledApiProposals?.includes('contribLabelFormatterWorkspaceTooltip')) delete entry.formatting.workspaceTooltip;
+      labels.registerFormatter(entry);
     }
   }
   return {
@@ -58,6 +62,20 @@ export function createResourceLabels({ extensions, storage, log }) {
     onDidChange: labels.onDidChangeFormatters,
     /** What the status bar and the title of a window call another computer. */
     place: authority => labels.getHostLabel('vscode-remote', authority),
+    /** The same for the folder of an extension. Without a rule for it, that is the place in its address. */
+    host: uri => labels.getHostLabel(uri.scheme, uri.authority),
+    hostTip: uri => text(labels.getHostTooltip(uri.scheme, uri.authority)),
+    /** The rule for paths in the folder of an extension, if there is one. The window follows it. */
+    style(uri) {
+      const rule = labels.findFormatting(uri);
+      if (!rule) return;
+      const skipped = rule.stripPathSegments;
+      return {
+        label: rule.label, separator: rule.separator, prefix: text(rule.authorityPrefix), suffix: text(rule.workspaceSuffix),
+        bare: !!rule.stripPathStartingSeparator, skipped: Number.isSafeInteger(skipped) && skipped > 0 ? skipped : 0,
+        drive: !!rule.normalizeDriveLetter, home: !!rule.tildify,
+      };
+    },
     format(uri) {
       if (!labels.findFormatting(uri) && !labels.getUriHome(uri)) return;
       return {

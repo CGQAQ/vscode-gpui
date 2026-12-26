@@ -630,7 +630,7 @@ impl Workbench {
                 self.leave(Next::open(self.without_folder()), w, cx);
             }
             CLOSE_REMOTE => {
-                if self.authority().is_none() {
+                if self.authority().is_none() && !self.is_virtual() {
                     let text = "This window isn't connected to another computer.";
                     return self.message("info", text, cx);
                 }

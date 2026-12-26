@@ -281,7 +281,7 @@ export const nativeCommands = new Set([
   'workbench.files.action.createFileFromExplorer', 'workbench.files.action.createFolderFromExplorer',
   'workbench.files.action.collapseExplorerFolders', 'workbench.files.action.refreshFilesExplorer',
   'filesExplorer.cut', 'filesExplorer.copy', 'filesExplorer.paste', 'filesExplorer.cancelCut', 'renameFile',
-  'moveFileToTrash', 'deleteFile', 'previousCompressedFolder', 'nextCompressedFolder', 'firstCompressedFolder',
+  'moveFileToTrash', 'deleteFile', 'explorer.download', 'previousCompressedFolder', 'nextCompressedFolder', 'firstCompressedFolder',
   'lastCompressedFolder',
   'search.toggleExcludes', 'search.toggleOnlyOpenEditors', 'search.action.refreshSearchResults',
   'search.action.clearSearchResults', 'search.action.viewAsTree', 'search.action.viewAsList',

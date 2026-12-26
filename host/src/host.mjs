@@ -88,6 +88,7 @@ import { placeOf } from './document-links.mjs';
 import { createDocumentTexts } from './document-texts.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createResourceLabels } from './resource-labels.mjs';
+import { createFolderNames } from './remote/folder-names.mjs';
 import { transformPlaceholders } from './snippet-transforms.mjs';
 import { createSnippetFiles } from './snippet-files.mjs';
 import { createSnippetMemory } from './snippet-memory.mjs';
@@ -265,6 +266,7 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 // Folders that extensions provide are only for extensions and what follows them.
 const openWorkspace = mode.folders ? providedWorkspace(init.workspace, mode.folders) : init.workspace;
+const folderNames = createFolderNames({ workspace: openWorkspace, labels, send });
 const seenWorkspace = () => withFolder(openWorkspace, mode.folder);
 const mounts = createMounts({ files: docs.files, send, reached: () => dispatch(followProvided()) });
 const encodings = workspaceEncodings({ init, docs, configuration });
@@ -420,7 +422,7 @@ function viewProgress(location) {
   return () => progress.$progressEnd(id);
 }
 const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders: init.workspace.folders, progress: viewProgress });
-const tips = richTips({ send, sources: { ...ui.tips, tree: trees.tip } });
+const tips = richTips({ send, sources: { ...ui.tips, tree: trees.tip, place: folderNames.tip } });
 const terminals = createTerminals({
   menus, configuration, taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
@@ -911,6 +913,7 @@ const watchers = createWatchers({ folders: init.workspace.folders, ext, log, vir
 const folderChanges = createWorkspaceFolders({
   workspace: openWorkspace, ready: workspaceReady.promise, request, send, ext, trust,
   refresh() {
+    folderNames.tell();
     identity.cancel();
     dispatch(tunnels.reset());
     managed.cancel();

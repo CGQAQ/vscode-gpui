@@ -67,6 +67,8 @@ impl Workbench {
                 own(RETRY, "Retry", "");
                 own(windows::RELOAD, "Reload Window", "");
             }
+        } else if self.is_virtual() {
+            own(windows::CLOSE_REMOTE, "Close Remote Workspace", "Window");
         }
         entries
     }
@@ -74,7 +76,9 @@ impl Workbench {
     /// Whether a click on the sign in the status bar has something to show.
     pub(in crate::workbench) fn has_remote_menu(&self) -> bool {
         let menus = self.contributions.menus();
-        self.authority().is_some() || menus.is_some_and(|menus| !menus.remote.is_empty())
+        self.is_off_disk()
+            || self.authority().is_some()
+            || menus.is_some_and(|menus| !menus.remote.is_empty())
     }
 
     pub(in crate::workbench) fn show_remote_menu(

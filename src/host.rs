@@ -1992,6 +1992,10 @@ pub enum Event {
     AuthorityName {
         name: String,
     },
+    /// What extensions call the places of the folders that they provide.
+    FolderNames {
+        folders: Vec<crate::remote::provided::Style>,
+    },
     /// Lines that a search has found on the other computer.
     FoundThere {
         id: u64,

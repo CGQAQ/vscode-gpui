@@ -6,7 +6,8 @@ use crate::remote;
 /// Where a window is, at the left end of its status bar.
 pub(super) struct PlaceNote {
     pub text: String,
-    pub tip: String,
+    /// The extension host has the one for a folder of an extension.
+    pub tip: Option<String>,
     pub busy: bool,
     pub lost: bool,
 }
@@ -14,14 +15,27 @@ pub(super) struct PlaceNote {
 /// How long a name can be there.
 const LONGEST: usize = 40;
 
+fn shortened(name: &str) -> String {
+    match name.chars().count() > LONGEST {
+        true => name.chars().take(LONGEST).chain(['…']).collect(),
+        false => name.into(),
+    }
+}
+
 impl Workbench {
     pub(super) fn place_note(&self) -> Option<PlaceNote> {
         use distant::Reach;
-        let name = remote::place(self.authority()?);
-        let short = match name.chars().count() > LONGEST {
-            true => name.chars().take(LONGEST).chain(['…']).collect(),
-            false => name.clone(),
+        let Some(authority) = self.authority() else {
+            let name = remote::provided::host(&self.workspace.root)?;
+            return Some(PlaceNote {
+                text: shortened(&name),
+                tip: None,
+                busy: false,
+                lost: false,
+            });
         };
+        let name = remote::place(authority);
+        let short = shortened(&name);
         let reach = self.distant.reach();
         let (text, tip) = match reach {
             Reach::Opening => ("Opening Remote...".into(), "Opening Remote...".into()),
@@ -30,7 +44,7 @@ impl Workbench {
             Reach::Lost => (format!("Disconnected from {short}"), String::new()),
         };
         Some(PlaceNote {
-            tip: if tip.is_empty() { text.clone() } else { tip },
+            tip: Some(if tip.is_empty() { text.clone() } else { tip }),
             text,
             busy: matches!(reach, Reach::Opening | Reach::Again),
             lost: reach == Reach::Lost,

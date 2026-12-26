@@ -33,7 +33,7 @@ export const leftOut = [
     terminal.integrated.gpuAcceleration
     workbench.action.terminal.restartPtyHost workbench.enableExperiments`],
   ['VS Code in a browser', 'They only do something when a browser shows VS Code as a page.', `
-    explorer.download explorer.upload issueReporter.experimental.webReporter keyboard.layout
+    explorer.upload issueReporter.experimental.webReporter keyboard.layout
     workbench.action.remote.showWebStartEntryActions workbench.action.resetUserData
     workbench.experimental.requestHidDevice workbench.experimental.requestSerialPort workbench.experimental.requestUsbDevice
     workbench.extensions.action.openInstalledWebExtensionsResource`],

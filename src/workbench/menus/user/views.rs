@@ -10,7 +10,7 @@ use outline::model::Sort;
 use search::results::Item;
 
 /// Names of things that this app doesn't have.
-const NEVER: [&str; 22] = [
+const NEVER: [&str; 21] = [
     "isSessionsWindow",
     "isAuxiliaryWindowFocusedContext",
     "isChromeOS",
@@ -19,7 +19,6 @@ const NEVER: [&str; 22] = [
     "hasWebFileSystemAccess",
     "serverlessWebContext",
     "inAutomation",
-    "workspaceHasVirtualContent",
     "editorPartInPartGrid",
     "editorGroupLockActionsHidden",
     "activeEditorCannotClose",

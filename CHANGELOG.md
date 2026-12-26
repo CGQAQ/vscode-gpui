@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.752.0
+
+A folder that an extension provides is now called what the extension calls it. If it has a name for the place, the status bar shows that name, and so do the window title, Explorer and the list of recent folders, such as `photos [Photo Archive]`. The pointer on the name in the status bar shows more about it. Copied paths and tooltips are written the way the extension wants.
+
+A click on the name opens a menu that starts with the extension's own commands for the folder. **Close Remote Workspace** in it leaves the folder and shows a window without one.
+
+Extensions can use the conditions `virtualWorkspace` and `workspaceHasVirtualContent` for their menus and shortcuts, as in VS Code.
+
+**Explorer: Download…** is now in the command palette too. It copies the chosen files of such a folder to this computer.
+
 ## 0.751.0
 
 Extensions with modes, such as Vim emulation, work in cells of notebooks as they do in files. They read the keys that you type, move the cursor, change text and run commands of the editor. Cut goes through them as well. This is tested with a small extension of our own, not with a published one.

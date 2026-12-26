@@ -2,6 +2,10 @@
 //! paths carry the scheme of the address, and the place in front of the path
 //! as the address writes it. The extension host of the window asks the
 //! extension.
+mod labels;
+
+pub use labels::{Style, call, called, copied, host};
+
 use super::{MARK, PLAIN, PLAIN_PATH, SCHEME, inside, split};
 use crate::workspace::Project;
 use percent_encoding::{AsciiSet, percent_decode_str, utf8_percent_encode};
@@ -129,9 +133,12 @@ pub(super) fn uri(path: &Path) -> Option<String> {
     Some(format!("{}:{place}{there}{query}", scheme(path)?))
 }
 
-/// The address as people read it.
+/// The path as its extension wants it written, or the address.
 pub fn label(path: &Path) -> Option<String> {
     let uri = uri(path)?;
+    if let Some(text) = labels::written(path) {
+        return Some(text);
+    }
     let text = percent_decode_str(&uri).decode_utf8_lossy();
     Some(text.into_owned())
 }

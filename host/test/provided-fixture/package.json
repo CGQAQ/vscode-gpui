@@ -17,6 +17,15 @@
       { "command": "drawers.leave", "title": "Take the Drawers Away", "category": "Drawers" },
       { "command": "drawers.return", "title": "Bring the Drawers Back", "category": "Drawers" }
     ],
+    "menus": { "statusBar/remoteIndicator": [
+      { "command": "drawers.open", "group": "remote_10_box_1_open@1" },
+      { "command": "drawers.look", "group": "virtualfs_20_drawer_1_look@1", "when": "virtualWorkspace == drawer && workspaceHasVirtualContent" },
+      { "command": "drawers.add", "group": "virtualfs_10_glass_1_add@1" }
+    ] },
+    "resourceLabelFormatters": [
+      { "scheme": "glass", "formatting": { "label": "Glass${path}", "separator": "/", "workspaceSuffix": "Glass Shelf", "workspaceTooltip": "Only for a proposed API" } },
+      { "scheme": "drawer", "authority": "th*", "formatting": { "label": "${authority} drawer${path}", "separator": "/" } }
+    ],
     "configuration": { "properties": { "drawers.label": { "type": "string", "default": "none", "scope": "resource" } } }
   }
 }

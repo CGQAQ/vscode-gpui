@@ -2798,6 +2798,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("explorer.collapse", "Explorer: Collapse Folders", ""),
+    ("explorer.download", "Explorer: Download…", ""),
     ("refresh", "File: Refresh Explorer", ""),
     ("explorer.delete", "Explorer: Delete Permanently", ""),
     ("explorer.cancelCut", "Explorer: Cancel Cut", ""),

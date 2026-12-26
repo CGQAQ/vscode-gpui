@@ -112,7 +112,9 @@ pub(super) fn named(arg: &Value) -> Option<PathBuf> {
 fn lines(paths: impl Iterator<Item = PathBuf>, separator: &Value) -> String {
     let paths = paths.map(|path| {
         if crate::remote::is(&path) {
-            return crate::remote::label(&path);
+            let separator = separator.as_str().filter(|text| ["/", "\\"].contains(text));
+            let named = crate::remote::provided::copied(&path, separator);
+            return named.unwrap_or_else(|| crate::remote::label(&path));
         }
         let mut path = path.to_string_lossy();
         if cfg!(windows) && path.as_bytes().get(1) == Some(&b':') {

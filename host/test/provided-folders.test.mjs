@@ -46,6 +46,28 @@ async function open(t, folders, { granted = true, more = [] } = {}) {
   return { h, p, ask, run, look, until, states, changes };
 }
 
+test('the window hears what extensions call the places of their folders', async t => {
+  const { h, run } = await open(t, [{ uri: 'glass:/', name: '/' }, { uri: 'drawer://third/notes', name: 'notes' }, { uri: 'drawer:/', name: 'all' }]);
+  const { folders } = await h.next('folderNames');
+  const menus = await h.next('menus');
+  assert.deepEqual(menus.remote.filter(({ visible }) => visible).map(({ id }) => id), ['drawers.add', 'drawers.open']);
+  const rule = { separator: '/', bare: false, skipped: 0, drive: false, home: false };
+  assert.deepEqual(folders, [
+    { uri: 'glass:/', label: 'Glass${path}', suffix: 'Glass Shelf', ...rule },
+    { uri: 'drawer://third/', label: '${authority} drawer${path}', ...rule },
+    { uri: 'drawer:/' },
+  ]);
+  // The tooltip leads to what doesn't work in such a window. The one of the extension needs a proposed API.
+  h.send({ type: 'tip', request: 1, of: 'place' });
+  const { text } = await h.next('tip');
+  assert.match(text.value, /^Editing&nbsp;on&nbsp;Glass&nbsp;Shelf\n\nSome \[features are not available\]\(command:[^)]+\) for resources/);
+  // Another folder tells it again, and one from the same place doesn't.
+  run('add', 'drawer://thin/');
+  const asked = await h.next('workspaceFolders');
+  assert.equal(asked.additions[0].path, 'drawer://thin/');
+  await h.stop();
+});
+
 test('the app reads and writes files of an extension', async t => {
   const { ask, states, changes, h } = await open(t, [{ uri: 'drawer:/', name: '/' }]);
   assert.deepEqual(await ask('list', 'drawer:/'), [['notes', 2], ['.vscode', 2], ['read me.md', 1]]);

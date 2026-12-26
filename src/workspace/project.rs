@@ -44,10 +44,13 @@ pub fn is_workspace(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "code-workspace")
 }
 
-/// The name of a folder, together with the name of its computer if an
-/// extension knows one.
+/// The name of a folder, together with the name of its computer or place if
+/// an extension knows one.
 fn shown(folder: &Folder) -> String {
-    let place = crate::remote::authority(&folder.path).and_then(crate::remote::called);
+    let place = match crate::remote::authority(&folder.path) {
+        Some(authority) => crate::remote::called(authority),
+        None => provided::called(&folder.path),
+    };
     match place {
         Some(place) => format!("{} [{place}]", folder.name),
         None => folder.name.clone(),

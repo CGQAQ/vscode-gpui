@@ -3,13 +3,18 @@
 import { URI } from 'vs/base/common/uri.js';
 import { RemoteAuthorityResolverErrorCode, RemoteConnectionType } from 'vs/platform/remote/common/remoteAuthorityResolver.js';
 
-let own;
+let own, first;
 const provided = new Set();
 
 /** Extensions provide the folders with these addresses. All files with the same schemes belong to the window. */
 export function provides(addresses) {
-  for (const address of addresses) provided.add(URI.parse(address, true).scheme);
+  const schemes = addresses.map(address => URI.parse(address, true).scheme);
+  first = schemes[0];
+  for (const scheme of schemes) provided.add(scheme);
 }
+
+/** The scheme of the first folder in this window, if an extension provides it. */
+export const ownScheme = () => first;
 
 /** Whether `text` is the address of a file, which the window doesn't find on this computer. */
 export const isAddress = text => !!text && (text.startsWith('vscode-remote://') || (provided.size > 0 && provided.has(text.slice(0, text.indexOf(':')))));
