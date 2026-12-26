@@ -410,7 +410,7 @@ impl Workbench {
         let state = &mut self.distant;
         state.turn += !placement.background as u64;
         let turn = state.turn;
-        // The viewer reads a picture by itself.
+        // Viewers and players read their files themselves.
         let limit = match self.media_kind(path) {
             Some(_) => 0,
             None => self.most_bytes(path),

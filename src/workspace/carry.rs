@@ -12,13 +12,15 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     fs,
-    io::{ErrorKind, Write},
+    io::{ErrorKind, Read as _, Write},
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
 
-/// The contents of a file cross the connection in one piece.
+/// Up to this size the contents of a file cross the connection in one piece.
+/// Larger ones can only come from there.
 const FILE: u64 = 100 << 20;
+const PART: usize = 4 << 20;
 const ENTRIES: usize = 10_000;
 
 /// Give a file or folder another place. After an error, nothing that is only
@@ -184,13 +186,34 @@ impl Trip<'_> {
         brought
     }
 
+    fn bring_parts(&self, from: &Path, to: &mut fs::File) -> Result<()> {
+        let (meta, mut file) = disk::open(from)?;
+        let (mut part, mut count) = (vec![0; PART], 0);
+        loop {
+            self.go_on()?;
+            let found = file.read(&mut part)?;
+            if found == 0 {
+                break;
+            }
+            to.write_all(&part[..found])
+                .with_context(|| format!("“{}” can't be written to this computer", name(from)))?;
+            count += found as u64;
+        }
+        ensure!(count == meta.len, "“{}” changed meanwhile", name(from));
+        Ok(())
+    }
+
     fn bring_as(&mut self, from: &Path, to: &Path, folder: bool) -> Result<()> {
         let failed = || format!("“{}” can't be written to this computer", name(from));
         if !folder {
-            let bytes = self.read(from)?;
+            self.go_on()?;
+            let bytes = disk::fetch(from, FILE)?.bytes;
             // Two names can be one here.
             let mut file = fs::File::create_new(to).with_context(failed)?;
-            return file.write_all(&bytes).with_context(failed);
+            return match bytes {
+                Some(bytes) => file.write_all(&bytes).with_context(failed),
+                None => self.bring_parts(from, &mut file),
+            };
         }
         fs::create_dir(to).with_context(failed)?;
         for (own, folder) in self.list(from)? {
@@ -280,6 +303,24 @@ mod tests {
         assert!(stopped.is_err());
         assert_eq!(fake.all(), texts(&there));
         assert!(go(&from, &dir.path().join("other"), COPY).is_err());
+    }
+
+    #[test]
+    fn a_large_file_comes_in_parts() {
+        let large = "large ".repeat(FILE as usize / 6 + 1);
+        let fake = Fake::new("carry-large", &[("/", ""), ("/a.bin", &large)]);
+        let from = provided::folder("carry-large:/a.bin").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let to = dir.path().join("a.bin");
+        go(&from, &to, COPY).unwrap();
+        assert!(fs::read(&to).unwrap() == large.as_bytes());
+        let asked = fake.asked.lock().unwrap().clone();
+        let parts = asked.iter().filter(|ask| ask.starts_with("part")).count();
+        assert_eq!(parts, (large.len() - 256 * 1024).div_ceil(PART) + 1);
+        // It can't go the other way.
+        let back = provided::folder("carry-large:/b.bin").unwrap();
+        assert!(go(&to, &back, COPY).is_err());
+        assert_eq!(fake.all().len(), 2);
     }
 
     #[test]

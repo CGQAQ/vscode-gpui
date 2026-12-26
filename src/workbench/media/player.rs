@@ -9,9 +9,10 @@ use super::{
 #[cfg(windows)]
 use crate::webview::Finder;
 use crate::{
+    disk,
     document::Stamp,
-    theme,
-    webview::{Panel, file_address},
+    remote, theme,
+    webview::{Far, Offline, Panel, far_address, file_address},
     workbench::bound::{Here as _, UpdateHere as _},
 };
 use gpui::{
@@ -19,10 +20,10 @@ use gpui::{
     IntoElement, ParentElement, Render, Role, SharedString, StatefulInteractiveElement, Styled,
     Subscription, Task, Window, WindowId, div, prelude::FluentBuilder as _, rgb,
 };
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Value, json};
 use std::{
-    fs::File,
-    io::{self, Read, Seek, SeekFrom},
+    io::{self, Read as _, SeekFrom},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -63,8 +64,41 @@ const KNOWN: [&str; 35] = [
     "oga", "ogg", "ogv", "opus", "qt", "spx", "wav", "webm", "wma", "wmv",
 ];
 
+/// How often a changed file elsewhere is looked at until it stays the same.
+const ROUNDS: u32 = 20;
+
+/// Other programs can't get at a file elsewhere.
 pub fn opens_outside(path: &Path) -> bool {
-    has_extension(path, &KNOWN)
+    has_extension(path, &KNOWN) && !remote::is(path)
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    match remote::is(path) {
+        true => Stamp::there(&disk::metadata(path).ok()?),
+        false => Stamp::read(path),
+    }
+}
+
+/// The name of a file elsewhere in the address that a page has for it.
+fn name_there(path: &Path) -> Option<String> {
+    const PLAIN: AsciiSet = NON_ALPHANUMERIC.remove(b'.').remove(b'-').remove(b'_');
+    Some(utf8_percent_encode(&remote::uri(path)?, &PLAIN).to_string())
+}
+
+/// Reads those of the files that aren't on this computer, and no others.
+fn far(files: &[PathBuf]) -> Option<Far> {
+    let files = files.iter().filter(|path| remote::is(path));
+    let files: Vec<_> = files
+        .filter_map(|path| Some((name_there(path)?, path.clone())))
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    Some(Arc::new(move |name, at, count| {
+        let (_, path) = files.iter().find(|(own, _)| own == name)?;
+        let (meta, bytes) = disk::part(path, at, count).ok()?;
+        Some((bytes, meta.len))
+    }))
 }
 
 /// What is known of a file before a page plays it.
@@ -78,7 +112,7 @@ struct Found {
 }
 
 /// Look for a mark in so many bytes at the start or at the end of a file.
-fn has(file: &mut File, end: bool, length: u64, mark: &[u8]) -> io::Result<bool> {
+fn has(file: &mut dyn disk::Bytes, end: bool, length: u64, mark: &[u8]) -> io::Result<bool> {
     let size = file.seek(SeekFrom::End(0))?;
     let start = if end { size.saturating_sub(length) } else { 0 };
     file.seek(SeekFrom::Start(start))?;
@@ -88,17 +122,24 @@ fn has(file: &mut File, end: bool, length: u64, mark: &[u8]) -> io::Result<bool>
 }
 
 impl Found {
-    fn read(path: &Path) -> Self {
-        let mut file = File::open(path).ok();
+    fn read(path: &Path, kind: Kind) -> Self {
+        let mut file = disk::open(path).ok();
         let mut has = |end, length, mark: &[u8]| {
-            let file = file.as_mut();
+            let file = file.as_mut().map(|(_, file)| file);
             file.is_some_and(|file| has(file, end, length, mark).unwrap_or(false))
         };
+        // The end can be far away.
+        let ends = kind == Kind::Pdf && has(true, 1024, b"%%EOF");
+        let (list, pdf) = (has(false, 7, b"#EXTM3U"), has(false, 1029, b"%PDF-"));
+        let meta = file.map(|(meta, _)| meta);
         Self {
-            list: has(false, 7, b"#EXTM3U"),
-            pdf: (has(false, 1029, b"%PDF-"), has(true, 1024, b"%%EOF")),
-            stamp: Stamp::read(path),
-            bytes: std::fs::metadata(path).ok().map(|meta| meta.len()),
+            list,
+            pdf: (pdf, ends),
+            stamp: match remote::is(path) {
+                true => meta.as_ref().and_then(Stamp::there),
+                false => Stamp::read(path),
+            },
+            bytes: meta.map(|meta| meta.len),
         }
     }
 }
@@ -123,6 +164,8 @@ pub struct Player {
     asked: bool,
     bytes: Option<u64>,
     stamp: Option<Stamp>,
+    /// Another computer has told that the file changed.
+    changed: bool,
     version: u64,
     /// The page has the focus as soon as it is there.
     focus: FocusHandle,
@@ -162,6 +205,7 @@ impl Player {
             asked: false,
             bytes: None,
             stamp: None,
+            changed: false,
             version: 0,
             focus: cx.focus_handle(),
             load: None,
@@ -238,6 +282,12 @@ impl Player {
     pub fn with_files(mut self, files: Vec<PathBuf>) -> Self {
         self.files = files;
         self
+    }
+
+    /// The file is elsewhere and can be another one by now.
+    pub fn look_again(&mut self, cx: &mut Context<Self>) {
+        self.changed = true;
+        cx.notify();
     }
 
     pub fn go_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -345,8 +395,8 @@ impl Player {
     }
 
     fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let path = self.path.clone();
-        let look = cx.background_spawn(async move { Found::read(&path) });
+        let (path, kind) = (self.path.clone(), self.options.kind);
+        let look = cx.background_spawn(async move { Found::read(&path, kind) });
         self.load = Some(cx.spawn_in(w, async move |this, cx| {
             let found = look.await;
             let _ = this.update_here(cx, |player, w, cx| {
@@ -355,7 +405,8 @@ impl Player {
                 cx.notify();
             });
         }));
-        if self.watch.is_none() {
+        // Another computer tells when it changes.
+        if self.watch.is_none() && !remote::is(&self.path) {
             self.watch = Some(self.watch(w, cx));
         }
     }
@@ -363,24 +414,32 @@ impl Player {
     /// Read the file again after another program changed it.
     fn watch(&self, w: &mut Window, cx: &mut Context<Self>) -> Task<()> {
         let path = self.path.clone();
+        let there = remote::is(&path);
         cx.spawn_in(w, async move |this, cx| {
-            let mut before = None;
+            let (mut before, mut rounds) = (None, 0);
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(500))
                     .await;
                 let path = path.clone();
-                let now = cx.background_spawn(async move { Stamp::read(&path) }).await;
+                let now = cx.background_spawn(async move { stamp(&path) }).await;
                 // A program that is still writing would stop the page again
                 // and again.
                 let still = now.is_some() && now == before;
                 before = now;
                 let update = this.update_here(cx, |player, w, cx| {
-                    if still && now != player.stamp && player.load.is_none() {
+                    let busy = player.load.is_some();
+                    if still && now != player.stamp && !busy {
                         player.load(w, cx);
                     }
+                    busy
                 });
-                if update.is_err() {
+                let Ok(busy) = update else {
+                    break;
+                };
+                rounds += 1;
+                // The next change begins again.
+                if there && (still && !busy || now.is_none() || rounds == ROUNDS) {
                     break;
                 }
             }
@@ -424,10 +483,13 @@ impl Player {
     fn open(&mut self, html: &str, w: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
         let (send, messages) = async_channel::unbounded();
         let (follow, links) = async_channel::unbounded();
-        let files = self.files.clone();
-        // The viewer for PDF files needs no scripts.
-        let scripts = self.options.kind != Kind::Pdf;
-        let panel = Panel::offline(w, cx, html, scripts, files, follow, move |message| {
+        let allowed = Offline {
+            // The viewer for PDF files needs none.
+            scripts: self.options.kind != Kind::Pdf,
+            roots: self.files.clone(),
+            far: far(&self.files),
+        };
+        let panel = Panel::offline(w, cx, html, allowed, follow, move |message| {
             let _ = send.try_send(message);
         })?;
         let (used, active) = async_channel::bounded(1);
@@ -481,7 +543,7 @@ impl Player {
             Some("large") => cx.emit(Event::Large),
             Some("codecs") => {
                 let (path, version) = (self.path.clone(), self.version);
-                let look = async move { codecs::read(File::open(path).ok()?) };
+                let look = async move { codecs::read(disk::open(&path).ok()?.1) };
                 let look = cx.background_spawn(look);
                 cx.spawn(async move |this, cx| {
                     let Some(info) = look.await else {
@@ -558,7 +620,10 @@ fn message_about(info: &Info, kind: Kind, outside: bool) -> Value {
 }
 
 fn page(path: &Path, options: Options, version: u64, list: bool) -> Option<String> {
-    let (origin, address) = file_address(path)?;
+    let (origin, address) = match remote::is(path) {
+        true => far_address(&name_there(path)?)?,
+        false => file_address(path)?,
+    };
     // The address of a file has no quotes or angle brackets.
     let source = match list && options.kind != Kind::Pdf {
         true => "data:,".to_owned(),
@@ -607,6 +672,8 @@ impl Render for Player {
         if !std::mem::replace(&mut self.asked, true) {
             // A browser can't start while the window is drawn.
             cx.defer_here(w, Self::load);
+        } else if std::mem::take(&mut self.changed) {
+            cx.defer_here(w, |player, w, cx| player.watch = Some(player.watch(w, cx)));
         }
         let name = self.path.file_name().unwrap_or_default();
         let root = div()
@@ -651,10 +718,10 @@ mod tests {
             (String::new(), (false, false)),
         ] {
             std::fs::write(&path, &text).unwrap();
-            assert_eq!(Found::read(&path).pdf, marks, "{text}");
+            assert_eq!(Found::read(&path, Kind::Pdf).pdf, marks, "{text}");
         }
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(Found::read(&path).pdf, (false, false));
+        assert_eq!(Found::read(&path, Kind::Pdf).pdf, (false, false));
     }
 
     #[cfg(any(target_os = "macos", windows))]
@@ -719,16 +786,37 @@ mod tests {
         assert!(page(Path::new("a.mp3"), options, 1, false).is_none());
     }
 
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn pages_only_get_their_files_of_another_computer() {
+        let path = remote::path("test+box", "/a & b/my \"clip\"#1.mp4").unwrap();
+        let options = Options {
+            kind: Kind::Video,
+            ..Default::default()
+        };
+        let html = page(&path, options, 3, false).unwrap();
+        let name = "vscode-remote%3A%2F%2Ftest%252Bbox%2Fa%2520%2526%2520b%2Fmy%2520%2522clip%2522%25231.mp4";
+        assert!(
+            html.contains(&format!("{name}?version=3\" controls")),
+            "{html}"
+        );
+        assert!(!opens_outside(&path));
+        assert!(far(&["/a.mp4".into()]).is_none());
+        let read = far(&[path]).unwrap();
+        assert!(read("vscode-remote%3A%2F%2Ftest%252Bbox%2Fb.mp4", 0, 1).is_none());
+    }
+
     #[test]
     fn lists_of_addresses_are_known() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("a.mp4");
         std::fs::write(&path, "#EXTM3U\nhttps://example.com/a.ts\n").unwrap();
-        let found = Found::read(&path);
+        let found = Found::read(&path, Kind::Video);
         assert!(found.list && found.bytes == Some(33) && found.stamp.is_some());
         std::fs::write(&path, "#EXT").unwrap();
-        assert!(!Found::read(&path).list);
-        assert!(Found::read(&folder.path().join("gone")).bytes.is_none());
+        assert!(!Found::read(&path, Kind::Video).list);
+        let gone = Found::read(&folder.path().join("gone"), Kind::Video);
+        assert!(gone.bytes.is_none());
     }
 
     #[test]

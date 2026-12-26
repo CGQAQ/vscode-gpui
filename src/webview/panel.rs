@@ -39,6 +39,11 @@ const MAX_PART: u64 = 4 * 1024 * 1024;
 const RESOURCE_ORIGIN: &str = "vscode-resource://local";
 /// Where a page finds the files of other file systems, as in `webview-uri.mjs`.
 const PROVIDED: &str = "/.gpui-fs/";
+/// The same for pages of the app itself.
+const FAR: &str = "/.gpui-far/";
+/// So much of such a file is sent at once. The connection can be slow.
+const FAR_PART: u64 = 1024 * 1024;
+const FAR_WHOLE: u64 = 256 * 1024 * 1024;
 /// What a page may do that must not have forms.
 const WITHOUT_FORMS: &str =
     "sandbox allow-same-origin allow-pointer-lock allow-scripts allow-downloads";
@@ -139,6 +144,7 @@ struct Options {
     state: Option<gpui::SharedString>,
     /// Gets the addresses that someone follows in an offline page.
     offline: Option<async_channel::Sender<String>>,
+    far: Option<Far>,
 }
 
 impl Panel {
@@ -225,6 +231,7 @@ impl Panel {
             access,
             state,
             offline: None,
+            far: None,
         };
         Self::open(window, cx, html, options, on_message)
     }
@@ -237,21 +244,21 @@ impl Panel {
         window: &mut Window,
         cx: &mut App,
         html: &str,
-        enable_scripts: bool,
-        roots: Vec<PathBuf>,
+        allowed: Offline,
         links: async_channel::Sender<String>,
         on_message: impl Fn(Value) + 'static,
     ) -> Result<Self> {
         let access = Access {
-            enable_scripts,
+            enable_scripts: allowed.scripts,
             enable_forms: true,
-            roots,
+            roots: allowed.roots,
             ..Default::default()
         };
         let options = Options {
             access,
             state: None,
             offline: Some(links),
+            far: allowed.far,
         };
         Self::open(window, cx, html, options, move |message, _| {
             on_message(message);
@@ -269,6 +276,7 @@ impl Panel {
             access,
             state,
             offline,
+            far,
         } = options;
         let Access {
             enable_scripts,
@@ -352,6 +360,15 @@ impl Panel {
                         if let Some(files) = &page.borrow().files {
                             let _ = files.try_send(ask);
                         }
+                    } else if let Some(far) = far.clone()
+                        && request.uri().path().starts_with(FAR)
+                    {
+                        let look = async move {
+                            let name = &request.uri().path()[FAR.len()..];
+                            let found = from_far(name, range_of(&request), &*far);
+                            responder.respond(found.unwrap_or_else(missing));
+                        };
+                        executor.spawn(look).detach();
                     } else {
                         let roots = page.borrow().roots.clone();
                         executor
@@ -755,6 +772,12 @@ pub fn file_address(path: &Path) -> Option<(&'static str, String)> {
     Some((PAGE_ORIGIN, format!("{PAGE_ORIGIN}{}", url.path())))
 }
 
+/// The address of a file elsewhere for a page that has a `Far` for it.
+#[allow(dead_code)] // The standalone example has its own pages.
+pub fn far_address(name: &str) -> Option<(&'static str, String)> {
+    Some((PAGE_ORIGIN, format!("{PAGE_ORIGIN}{FAR}{name}")))
+}
+
 fn range_of<T>(request: &wry::http::Request<T>) -> Option<Range> {
     parse_range(request.headers().get("Range")?.to_str().ok()?)
 }
@@ -788,6 +811,33 @@ fn provided(mime: &str, bytes: Vec<u8>, range: Option<Range>) -> Option<Response
     partial(mime, std::io::Cursor::new(bytes), size, range).ok()
 }
 
+/// Reads bytes of a file by its name, from a place on. The size of the whole
+/// file comes along.
+type Read<'a> = &'a dyn Fn(&str, i64, u64) -> Option<(Vec<u8>, u64)>;
+
+/// What a page gets of a file elsewhere.
+fn from_far(name: &str, range: Option<Range>, read: Read) -> Option<Response<Vec<u8>>> {
+    let mime = mime_guess::from_path(name).first_or_octet_stream();
+    let Some((start, end)) = range else {
+        let (bytes, size) = read(name, 0, FAR_WHOLE)?;
+        return (bytes.len() as u64 == size).then(|| content(mime.as_ref(), bytes));
+    };
+    let Some(start) = start else {
+        let count = end.unwrap_or(0);
+        let at = 0_i64.checked_sub_unsigned(count)?;
+        let (bytes, size) = read(name, at, count.min(FAR_PART))?;
+        return Some(piece(
+            mime.as_ref(),
+            bytes,
+            size.saturating_sub(count),
+            size,
+        ));
+    };
+    let count = end.map_or(u64::MAX, |end| end.saturating_add(1).saturating_sub(start));
+    let (bytes, size) = read(name, i64::try_from(start).ok()?, count.min(FAR_PART))?;
+    Some(piece(mime.as_ref(), bytes, start, size))
+}
+
 /// The first and the last byte. Without a first byte, the number at the end.
 type Range = (Option<u64>, Option<u64>);
 
@@ -815,22 +865,28 @@ fn partial(
         ),
         (None, last) => (size.saturating_sub(last.unwrap_or(0)), size),
     };
-    if start >= end {
+    let mut bytes = Vec::new();
+    if start < end {
+        file.seek(SeekFrom::Start(start))?;
+        file.take((end - start).min(MAX_PART))
+            .read_to_end(&mut bytes)?;
+    }
+    Ok(piece(mime, bytes, start, size))
+}
+
+/// Some bytes of a file, which begin at `start`.
+fn piece(mime: &str, bytes: Vec<u8>, start: u64, size: u64) -> Response<Vec<u8>> {
+    if bytes.is_empty() {
         let response = Response::builder().status(416);
         let response = response.header("Content-Range", format!("bytes */{size}"));
-        return Ok(response.body(Vec::new()).unwrap());
+        return response.body(bytes).unwrap();
     }
-    file.seek(SeekFrom::Start(start))?;
-    let mut bytes = Vec::new();
-    file.take((end - start).min(MAX_PART))
-        .read_to_end(&mut bytes)?;
-    // The file can be shorter by now.
-    let last = (start + bytes.len() as u64).max(start + 1) - 1;
+    let last = start + bytes.len() as u64 - 1;
     let mut response = content(mime, bytes);
     *response.status_mut() = wry::http::StatusCode::PARTIAL_CONTENT;
     let range = format!("bytes {start}-{last}/{size}").parse().unwrap();
     response.headers_mut().insert("Content-Range", range);
-    Ok(response)
+    response
 }
 
 fn local_path(path: &str) -> Option<&Path> {
@@ -868,6 +924,48 @@ fn missing() -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_elsewhere_comes_in_parts() {
+        let size = FAR_PART + 10;
+        let asked = RefCell::new(vec![]);
+        let read = |name: &str, at: i64, count: u64| {
+            asked.borrow_mut().push((at, count));
+            let start = match at {
+                ..0 => size.saturating_sub(at.unsigned_abs()),
+                _ => size.min(at as u64),
+            };
+            let bytes = vec![7; count.min(size - start) as usize];
+            (name == "a.mp4").then_some((bytes, size))
+        };
+        for (range, first, count, says) in [
+            ("bytes=0-", 0, FAR_PART, Some(format!("0-{}", FAR_PART - 1))),
+            ("bytes=5-6", 5, 2, Some("5-6".into())),
+            (
+                "bytes=1048580-",
+                1_048_580,
+                FAR_PART,
+                Some("1048580-1048585".into()),
+            ),
+            ("bytes=-4", -4, 4, Some("1048582-1048585".into())),
+            ("bytes=7-3", 7, 0, None),
+            ("bytes=2000000-", 2_000_000, FAR_PART, None),
+        ] {
+            let response = from_far("a.mp4", parse_range(range), &read).unwrap();
+            assert_eq!(asked.borrow_mut().pop(), Some((first, count)), "{range}");
+            assert_eq!(response.status(), if says.is_some() { 206 } else { 416 });
+            let place = says.unwrap_or("*".into());
+            let place = format!("bytes {place}/{size}");
+            assert_eq!(response.headers()["Content-Range"], *place, "{range}");
+        }
+        let whole = from_far("a.mp4", None, &read).unwrap();
+        assert_eq!(
+            (whole.status().as_u16(), whole.body().len() as u64),
+            (200, size)
+        );
+        assert_eq!(whole.headers()["Content-Type"], "video/mp4");
+        assert!(from_far("b.mp4", None, &read).is_none());
+    }
 
     #[test]
     fn page_accepts_only_its_own_document_messages() {

@@ -3,11 +3,30 @@ use super::{
     carousel::{self, Carousel, Event},
     *,
 };
+use crate::{
+    disk::there::How,
+    workbench::file_dialogs::{self, Ask},
+};
+use std::sync::atomic::AtomicBool;
 
 pub(in crate::workbench) struct Page {
     pub id: u64,
     pub carousel: Entity<Carousel>,
     _follow: gpui::Subscription,
+}
+
+/// Copy a file, on this computer, elsewhere or from one to the other. The user
+/// has agreed to replace what is there.
+pub(super) fn copy(source: &Path, target: &Path) -> anyhow::Result<()> {
+    if !crate::remote::is(source) && !crate::remote::is(target) {
+        std::fs::copy(source, target)?;
+        return Ok(());
+    }
+    let how = How {
+        copy: true,
+        replace: true,
+    };
+    workspace::carry::carry(source, target, how, &AtomicBool::new(false))
 }
 
 impl Workbench {
@@ -83,17 +102,29 @@ impl Workbench {
     }
 
     fn download_image(&mut self, source: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
-        if self.is_distant("Save As for a picture", cx) {
-            return;
-        }
-        let folder = source.parent().unwrap_or(&self.workspace.root);
-        let prompt = cx.prompt_for_new_path(folder, Some(&name(&source)));
+        let target = self.ask_for_copy(&source, w, cx);
         cx.spawn_in(w, async move |this, cx| {
-            if let Ok(Ok(Some(target))) = prompt.await {
+            if let Some(target) = target.await {
                 let _ = this.update(cx, |app, cx| app.save_image(source, target, cx));
             }
         })
         .detach();
+    }
+
+    /// Where a copy of a file goes. It starts in the folder of the file, and can
+    /// be on the same other computer.
+    pub(in crate::workbench) fn ask_for_copy(
+        &mut self,
+        source: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl Future<Output = Option<PathBuf>> + use<> {
+        let folder = source.parent().unwrap_or(&self.workspace.root);
+        let ask = Ask::new(file_dialogs::Kind::Save, folder.to_owned())
+            .title("Save As")
+            .name(&name(source))
+            .there();
+        self.ask_path(ask, w, cx)
     }
 
     /// Save a copy of a picture and keep the tab as it is.
@@ -103,17 +134,17 @@ impl Workbench {
         target: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        if workspace::canonicalize(&target).is_ok_and(|target| target == source) {
+        if target == source || workspace::canonicalize(&target).is_ok_and(|it| it == source) {
             return;
         }
         let title = name(&source);
-        let copy = cx.background_spawn(async move { std::fs::copy(source, target) });
+        let copy = cx.background_spawn(async move { self::copy(&source, &target) });
         cx.spawn(async move |this, cx| {
             let done = copy.await;
             let _ = this.update(cx, |app, cx| match done {
                 Ok(_) => app.workspace.refresh(),
                 Err(error) => {
-                    let text = format!("Failed to download {title}: {error}");
+                    let text = format!("Failed to download {title}: {error:#}");
                     app.message("error", text, cx);
                 }
             });

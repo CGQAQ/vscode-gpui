@@ -77,6 +77,9 @@ test('the app reads and writes files of an extension', async t => {
   assert.equal((await ask('read', 'drawer:/notes/today.txt', { limit: 3 })).text, undefined);
   assert.equal((await ask('read', 'drawer:/read%20me.md', { limit: 100 })).text, '# Drawers\n');
   assert.equal((await ask('stat', 'drawer:/notes')).type, 2);
+  const parts = async (...all) => Promise.all(all.map(async ([at, count]) => (await ask('part', 'drawer:/notes/today.txt', { at, count })).text));
+  assert.deepEqual([await parts([0, 4]), await parts([-6, 5]), await parts([5, 99]), await parts([11, 1])], [['Milk'], ['Bread'], ['Bread\n'], ['']]);
+  await assert.rejects(ask('part', 'drawer:/notes', { at: 0, count: 1 }), { code: 'EntryIsADirectory' });
 
   assert.equal((await ask('write', 'drawer:/new/deep/ä.txt', { fresh: true }, 'ä\0')).size, 3);
   assert.equal((await ask('read', 'drawer:/new/deep/%C3%A4.txt', { limit: 100 })).text, 'ä\0');

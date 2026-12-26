@@ -24,7 +24,7 @@ The window comes back at the next start, with its editors and unsaved text. What
 
 You can open, edit and save files, and look at pictures. The window follows changes that the extension reports.
 
-In the Explorer you can create, rename, copy, move and delete files and folders. Drag files from your computer into the folder to copy them there. **Download…** in the context menu of the Explorer, or **Explorer: Download…** in the command palette, copies a file or folder to your computer. A single file can have up to 100 MB on the way between your computer and the folder.
+In the Explorer you can create, rename, copy, move and delete files and folders. Drag files from your computer into the folder to copy them there. **Download…** in the context menu of the Explorer, or **Explorer: Download…** in the command palette, copies a file or folder to your computer. A file that you copy into the folder can have up to 100 MB.
 
 Undo in the Explorer takes all of this back. Deleted files don't go to the trash. A file of up to 5 MB comes back with Undo, but a folder with files in it doesn't. The question before you delete something says so.
 
@@ -81,7 +81,7 @@ These parts say so in the window:
 
 - Tasks, debugging, testing, Git and terminals. **Terminal: Create New Integrated Terminal (Local)** opens a [shell of your own computer](remote.md#terminals) that doesn't know the folder.
 - Search, and files by name in Quick Open
-- Comparing files, other editors for a file, sound, videos and PDF files
+- Comparing files, and other editors for a file
 - Local history
 
 An extension can say that it doesn't work with virtual folders. It's off in such a window, and the Extensions view says why. [You can turn it on there](extensions.md#extensions-that-need-files-on-a-disk) if you know better.

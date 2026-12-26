@@ -208,7 +208,9 @@ Views in `contributes.views.remote` need the proposed API `contribViewsRemote`, 
 
 ## What works
 
-You can open, edit and save files, look at pictures, and create, rename and delete files in the Explorer. If somebody else changed a file, saving [asks what to do](saving.md#resolve-a-conflict).
+You can open, edit and save files, look at pictures and PDF files, play sounds and videos, and create, rename and delete files in the Explorer. If somebody else changed a file, saving [asks what to do](saving.md#resolve-a-conflict).
+
+A player reads only what it needs, so a long video starts before all of it is here. Codecs that your computer can't play don't play for these files either, and there is no **Open File** for another program. **Save As** in a picture, a sound or a video makes a copy, over there or, with **Show Local**, on your own computer.
 
 The Explorer and the editors follow changes that other programs make over there. `files.watcherExclude` and `files.watcherInclude` say which folders the other computer watches. A Linux computer can run out of watchers in a large folder. A message then leads to instructions.
 
@@ -217,7 +219,7 @@ Open files and unsaved text come back at the next start, as soon as the computer
 These parts say in the window that they don't work there yet:
 
 - Suggestions in terminals, from extensions and from the history of a shell
-- Sound, videos, PDF files and other files that are no text
+- Editors of extensions for certain files, and other files that are no text
 - Workspaces with several folders
 - Local history
 - Automatic updates of extensions on the other computer, and turning them off one by one

@@ -314,6 +314,14 @@ impl Viewer {
     }
 
     /// Somebody has heard that the file changed.
+    /// The file that it follows. Other versions stay as they are.
+    pub fn file(&self) -> Option<&Path> {
+        match &self.source {
+            Source::File(path) => Some(path),
+            Source::Kept(..) => None,
+        }
+    }
+
     pub fn read_again(&mut self, cx: &mut Context<Self>) {
         self.load(cx);
     }

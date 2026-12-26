@@ -522,6 +522,8 @@ export const probes = [
     'Verified Git on another computer: changes, blame and history of files, staging, commits with a message from an editor, a password, a conflict, a lost connection, an extension with the API of Git, and nothing without trust.'],
   ['editor', 'REMOTE_FOLDER', 'smoke/remote_folder.rs',
     'Verified a folder of another computer: its files in Explorer, editors that read and write there, conflicts, new, renamed and deleted files, and a refusal from everything that would use this computer.'],
+  ['editor', 'REMOTE_MEDIA', 'smoke/remote_media.rs',
+    'Verified sounds, videos, PDF files and pictures of another computer: they play from any place, follow changes, and have copies there and here.'],
   ['editor', 'REMOTE_SETTINGS', 'smoke/remote_settings.rs',
     'Verified the settings of the user on another computer: they count without trust, the page, commands and the file change them there, and everything else stays here.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',

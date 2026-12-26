@@ -273,29 +273,49 @@ impl Workbench {
         self.media_kind(path).filter(|_| is_file(path))
     }
 
-    /// The same for a file that nobody has looked at. A player reads pieces of
-    /// a file on this computer, so it can't have one of another.
+    /// The same for a file that nobody has looked at.
     pub(super) fn media_kind(&self, path: &Path) -> Option<Kind> {
-        let kind = match self.associated_editor(path).as_deref() {
+        match self.associated_editor(path).as_deref() {
             Some("default") => None,
             id => id.and_then(Kind::named).or_else(|| Kind::of(path)),
-        };
-        kind.filter(|kind| *kind == Kind::Picture || !crate::remote::is(path))
+        }
     }
 
-    /// Pictures on another computer that has changed them.
+    /// Pictures, sounds and videos on another computer that has changed them.
     pub(super) fn look_at_pictures(
         &mut self,
         which: impl Fn(&Path) -> bool,
         cx: &mut Context<Self>,
     ) {
+        let which = |path: &Path| crate::remote::is(path) && which(path);
+        let (mut viewers, mut players) = (vec![], vec![]);
         for tab in &self.tabs {
-            if let Tab::Image(page) = tab
-                && let Shown::Picture(viewer, _) = &page.shown
-                && crate::remote::is(&page.path)
-                && which(&page.path)
-            {
+            match tab {
+                Tab::Image(page) => match &page.shown {
+                    Shown::Picture(viewer, _) => viewers.push(viewer.clone()),
+                    Shown::Player(player) => players.push(player.clone()),
+                },
+                Tab::Images(pair) => {
+                    let sides = pair.sides.read(cx);
+                    viewers.extend(sides.viewers().into_iter().flatten().cloned());
+                    players.extend(sides.players().into_iter().flatten().cloned());
+                }
+                Tab::Carousel(page) => {
+                    let carousel = page.carousel.read(cx);
+                    viewers.extend(carousel.viewer().cloned());
+                    players.extend(carousel.player().cloned());
+                }
+                _ => {}
+            }
+        }
+        for viewer in viewers {
+            if viewer.read(cx).file().is_some_and(which) {
                 viewer.update(cx, |viewer, cx| viewer.read_again(cx));
+            }
+        }
+        for player in players {
+            if which(player.read(cx).path()) {
+                player.update(cx, |player, cx| player.look_again(cx));
             }
         }
     }
@@ -756,18 +776,13 @@ impl Workbench {
 
     /// Save As makes a copy, since a picture can't be changed here.
     pub(super) fn prompt_image_copy(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.is_distant("Save As for a picture", cx) {
-            return;
-        }
         let Some(Tab::Image(page)) = self.tabs.get(self.active) else {
             return;
         };
         let source = page.path.clone();
-        let folder = source.parent().unwrap_or(&self.workspace.root);
-        let name = source.file_name().and_then(|name| name.to_str());
-        let prompt = cx.prompt_for_new_path(folder, name);
+        let target = self.ask_for_copy(&source, w, cx);
         cx.spawn_in(w, async move |this, cx| {
-            if let Ok(Ok(Some(target))) = prompt.await {
+            if let Some(target) = target.await {
                 let _ = this.update_here(cx, |app, w, cx| app.copy_image(source, target, w, cx));
             }
         })
@@ -781,12 +796,12 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if workspace::canonicalize(&target).is_ok_and(|target| target == source) {
+        if target == source || workspace::canonicalize(&target).is_ok_and(|it| it == source) {
             return;
         }
         let copy = {
             let target = target.clone();
-            cx.background_spawn(async move { std::fs::copy(source, target) })
+            cx.background_spawn(async move { browse::copy(&source, &target) })
         };
         cx.spawn_in(w, async move |this, cx| {
             let done = copy.await;
@@ -795,7 +810,7 @@ impl Workbench {
                     app.workspace.refresh();
                     app.open_file(&target, None, w, cx);
                 }
-                Err(error) => app.message("error", error.to_string(), cx),
+                Err(error) => app.message("error", format!("{error:#}"), cx),
             });
         })
         .detach();

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.758.0
+
+Sounds, videos and PDF files of another computer play and open in a window for one of its folders. So do those in folders that extensions provide.
+
+A player reads only the parts that it needs, so a long video starts before all of it is here, and you can go to any place in it. Players and pages follow the file when somebody changes it.
+
+Pictures there have the gallery with the other pictures of their folder. Save As in a picture, a sound or a video makes a copy, on the other computer or, with Show Local, on your own.
+
+Large files download in parts, so files of more than 100 MB can come from another computer. A file that goes there can still have up to 100 MB.
+
 ## 0.757.0
 
 Terminals can show what you type before a slow program prints it. That helps on a slow line to another computer. Letters, Backspace and the keys that move the cursor in a line show at once, and are dimmed until the program prints them.

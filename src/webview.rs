@@ -3,7 +3,7 @@
 use anyhow::Result;
 use gpui::{AnyElement, App, Window};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 pub const MAX_STATE_BYTES: usize = 1024 * 1024;
 
@@ -32,6 +32,11 @@ mod dom;
 #[allow(unused_imports)]
 pub use dom::{DomQuery, PATIENCE, dom_reply, page_origin};
 
+/// Reads files that aren't on a disk of this computer. The page names them, and
+/// says where to begin and how many bytes there may be. A place below zero
+/// counts from the end. The answer has the size of the whole file, too.
+pub type Far = Arc<dyn Fn(&str, i64, u64) -> Option<(Vec<u8>, u64)> + Send + Sync>;
+
 /// What an extension allows its page.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -43,6 +48,14 @@ pub struct Access {
     pub folders: Vec<String>,
     /// Ports of this computer as the page names them, and those that it gets.
     pub ports: Vec<(u16, u16)>,
+}
+
+/// What a page of the app itself gets. It never has the internet.
+#[derive(Clone, Default)]
+pub struct Offline {
+    pub scripts: bool,
+    pub roots: Vec<PathBuf>,
+    pub far: Option<Far>,
 }
 
 type Answer = Box<dyn FnOnce(Option<Vec<u8>>) + Send>;
@@ -140,7 +153,7 @@ pub use windows::{cleanup_profiles, display_scale, handle, zoom};
 
 #[cfg(any(target_os = "macos", windows))]
 #[allow(unused_imports)]
-pub use panel::{Panel, Search, file_address};
+pub use panel::{Panel, Search, far_address, file_address};
 
 /// What a menu does with the selection of a page.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -162,6 +175,12 @@ pub enum Search {
 #[cfg(not(any(target_os = "macos", windows)))]
 #[allow(dead_code)]
 pub fn file_address(_: &std::path::Path) -> Option<(&'static str, String)> {
+    None
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+#[allow(dead_code)]
+pub fn far_address(_: &str) -> Option<(&'static str, String)> {
     None
 }
 
@@ -261,8 +280,7 @@ impl Panel {
         _: &mut Window,
         _: &mut App,
         _: &str,
-        _: bool,
-        _: Vec<PathBuf>,
+        _: Offline,
         _: async_channel::Sender<String>,
         _: impl Fn(Value) + 'static,
     ) -> Result<Self> {

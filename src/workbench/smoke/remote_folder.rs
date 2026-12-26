@@ -220,9 +220,8 @@ pub(super) async fn exercise(
     open(cx, "song.mp3");
     wait_for!(
         |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
-        Some(Tab::Unopened(page)) if matches!(&page.why, Why::Failed(why) if why.contains("Sound")))
+        Some(Tab::Image(page)) if page.path == folder.join("song.mp3"))
     );
-    draw(cx, "remote-folder-sound");
     open(cx, "none.txt");
     wait_for!(
         |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),

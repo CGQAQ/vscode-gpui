@@ -80,6 +80,14 @@ pub(super) fn run(cx: &mut AsyncApp, item: &Item, name: &str, args: Value) {
     });
 }
 
+/// A second without a sound.
+fn silence() -> Vec<u8> {
+    let mut bytes = b"RIFF\x64\x1f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    bytes.extend(b"\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\x40\x1f\0\0");
+    bytes.resize(8044, 128);
+    bytes
+}
+
 /// The menu behind the sign at the left end of the status bar.
 fn places(cx: &mut AsyncApp, item: &Item, name: &str) -> Vec<String> {
     command(cx, item, distant::menu::SHOW);
@@ -203,6 +211,44 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     expect(cx, &[("Permanently delete “old”?", "Delete Permanently")]);
     command(cx, &item, "explorer.delete");
     shown(cx, folder, "no file", |app, cx| asked(cx) && !row(app, old)).await;
+
+    // A sound plays from there.
+    let song = "drawer:/notes/song.wav";
+    let source = tmp.join("song.wav");
+    fs::write(&source, silence()).unwrap();
+    let target = with(cx, &item, |app, _, _| at(app, song));
+    let copied = cx.background_spawn(async move {
+        let how = crate::disk::there::How::default();
+        workspace::carry::carry(&source, &target, how, &Default::default())
+    });
+    copied.await.unwrap();
+    open(cx, &item, song);
+    shown(cx, folder, "a player", |app, cx| {
+        let player = (app.tabs.get(app.active)).and_then(|tab| tab.player(cx));
+        player.is_some_and(|player| player.read(cx).panel().is_some())
+    })
+    .await;
+    let mut length = String::new();
+    for _ in 0..100 {
+        let (tell, told) = async_channel::bounded(1);
+        with(cx, &item, |app, _, cx| {
+            assert_eq!(app.played_bytes(cx), Some(8044));
+            let player = app.tabs[app.active].player(cx).unwrap().read(cx);
+            let js = "document.querySelector('audio')?.duration ?? null";
+            let tell = move |found| {
+                let _ = tell.try_send(found);
+            };
+            player.panel().unwrap().probe(js, tell).unwrap();
+        });
+        length = told.recv().await.unwrap_or_default();
+        if length == "1" {
+            break;
+        }
+        let wait = cx.background_executor().timer(Duration::from_millis(50));
+        wait.await;
+        draw(cx, &item, "");
+    }
+    assert_eq!(length, "1");
 
     // What would use this computer says so.
     for (id, words) in [

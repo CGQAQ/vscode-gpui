@@ -5,7 +5,7 @@ use super::{
     viewer::{self, Source, Viewer},
 };
 use crate::{
-    theme,
+    disk, remote, theme,
     workbench::{
         icons,
         view::{icon, roles::Spoken as _, tool_button},
@@ -22,7 +22,7 @@ use image::Frame;
 use std::{
     cell::Cell,
     collections::{HashMap, HashSet},
-    fs, io,
+    io,
     ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
@@ -51,12 +51,20 @@ fn is_video(path: &Path) -> bool {
     super::has_extension(path, &VIDEOS)
 }
 
+fn is_folder(path: &Path) -> bool {
+    disk::metadata(path).is_ok_and(|meta| meta.folder)
+}
+
 fn in_folder(folder: &Path) -> io::Result<Vec<PathBuf>> {
     let mut found = vec![];
-    for entry in fs::read_dir(folder)?.flatten() {
-        let path = entry.path();
-        if takes(&path) && path.is_file() {
-            found.push(path);
+    for item in disk::items_now(folder)? {
+        // The rows of another computer tell what links lead to.
+        let is_file = || match remote::is(folder) {
+            true => !item.folder,
+            false => item.path.is_file(),
+        };
+        if takes(&item.path) && is_file() {
+            found.push(item.path);
         }
     }
     let key = |path: &PathBuf| plain_key(&path.file_name().unwrap_or_default().to_string_lossy());
@@ -69,7 +77,7 @@ fn in_folder(folder: &Path) -> io::Result<Vec<PathBuf>> {
 pub fn gather(chosen: &[PathBuf]) -> io::Result<(Vec<PathBuf>, usize)> {
     if let [path] = chosen
         && takes(path)
-        && !path.is_dir()
+        && !is_folder(path)
         && let Some(folder) = path.parent()
     {
         let files = in_folder(folder)?;
@@ -79,7 +87,7 @@ pub fn gather(chosen: &[PathBuf]) -> io::Result<(Vec<PathBuf>, usize)> {
     let mut seen = HashSet::new();
     let (mut files, mut first) = (vec![], None);
     for path in chosen {
-        let folder = path.is_dir();
+        let folder = is_folder(path);
         let more = if folder {
             in_folder(path)?
         } else if takes(path) {
@@ -552,6 +560,7 @@ impl Render for Carousel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn videos_are_among_the_pictures() {

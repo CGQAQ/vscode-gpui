@@ -10,6 +10,8 @@ import {
 
 /** How often a file may change while it is read. */
 const TRIES = 3;
+/** So long a whole file stays, because players ask for one part after the other. */
+const KEPT = 30_000;
 
 const value = ({ type, mtime, size, permissions }) => ({ type, mtime: Math.trunc(mtime), size, ...permissions && { permissions } });
 const same = (a, b) => a.mtime === b.mtime && a.size === b.size;
@@ -32,6 +34,20 @@ export function createAnswers(files, { at, nameOf, steady = true }, tell = () =>
   const watched = new Map();
   const missing = error => code(error) === 'EntryNotFound';
   const stat = path => files.stat(at(path));
+
+  /** The file that the last part came from, if only all of it can be read. */
+  let last, timer;
+  files.onDidChangeFile(() => { last = undefined; });
+  function whole(path, { mtime, size }) {
+    if (last?.path !== path || steady && !same(last, { mtime, size })) {
+      const now = last = { path, mtime, size, content: files.readFile(at(path), {}) };
+      now.content.catch(() => { if (last === now) last = undefined; });
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => { last = undefined; }, KEPT);
+    timer.unref?.();
+    return last.content;
+  }
 
   /** Make a folder with those around it. */
   async function folders(uri) {
@@ -122,6 +138,29 @@ export function createAnswers(files, { at, nameOf, steady = true }, tell = () =>
         before = after;
       }
       throw new Error('File changed while reading');
+    },
+    /** At most `count` bytes. A place below zero counts from the end. */
+    async part({ path, at: from, count }) {
+      const found = await stat(path);
+      if (!(found.type & FileType.File)) throw createFileSystemProviderError(`'${path}' is not a file`, Code.FileIsADirectory);
+      const start = size => Math.min(size, from < 0 ? Math.max(0, size + from) : from);
+      if (!(files.capabilities & Caps.FileOpenReadWriteClose)) {
+        const all = await whole(path, found), first = start(all.byteLength);
+        return { value: { ...value(found), size: all.byteLength }, content: all.subarray(first, first + count) };
+      }
+      const first = start(found.size), content = new Uint8Array(Math.min(count, found.size - first));
+      const handle = await files.open(at(path), { create: false });
+      let got = 0;
+      try {
+        while (got < content.length) {
+          const more = await files.read(handle, first + got, content, got, content.length - got);
+          if (!more) break;
+          got += more;
+        }
+      } finally {
+        await files.close(handle);
+      }
+      return { value: value(found), content: content.subarray(0, got) };
     },
     async write({ path, content, fresh, unlock }) {
       await folders(dirname(at(path)));

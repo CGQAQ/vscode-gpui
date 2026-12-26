@@ -112,7 +112,7 @@ export async function environment(dir, flag) {
   if (flag === 'CODE_GPUI_LOCALIZATION_PROBE') env.CODE_GPUI_LOCALE = 'fr';
   // Without a camera, a page would hear that there is none, not that it may not use it.
   if (flag === 'CODE_GPUI_PAGE_RIGHTS_PROBE') env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--use-fake-device-for-media-stream';
-  if (/^CODE_GPUI_REMOTE_(CHANGES|CONNECTION|DEBUG|EXTENSION_SHELLS|EXTENSIONS|FOLDER|GIT|INSTALLS|PORTS|SEARCH|SESSIONS|SETTINGS|TASKS|TERMINALS|WINDOWS)_PROBE$/.test(flag)) Object.assign(env, await otherComputer(dir));
+  if (/^CODE_GPUI_REMOTE_(CHANGES|CONNECTION|DEBUG|EXTENSION_SHELLS|EXTENSIONS|FOLDER|GIT|INSTALLS|MEDIA|PORTS|SEARCH|SESSIONS|SETTINGS|TASKS|TERMINALS|WINDOWS)_PROBE$/.test(flag)) Object.assign(env, await otherComputer(dir));
   if (flag) env[flag] = flag === 'CODE_GPUI_SETI_PROBE' ? await setiFixture(dir) : '1';
   return env;
 }

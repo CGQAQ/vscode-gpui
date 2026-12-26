@@ -95,6 +95,12 @@ test('an extension can carry the connection itself', async t => {
   await c.ask('write', path, {}, bytes);
   assert.ok(readFileSync(path).equals(bytes));
   assert.equal((await c.ask('read', path, { limit: 1e7 })).text.length, bytes.length);
+  for (const [at, count, text] of [[5, 9, 'text\nsome'], [-5, 100, 'text\n'], [4_999_998, 9, 't\n'], [5e6, 1, ''], [-6e6, 4, 'some']]) {
+    const part = await c.ask('part', path, { at, count });
+    assert.deepEqual([part.text, part.size], [text, 5e6], `${at}`);
+  }
+  await assert.rejects(c.ask('part', join(there, 'files'), { at: 0, count: 1 }));
+  await assert.rejects(c.ask('part', path + '.none', { at: 0, count: 1 }));
   // Another way to the same computer doesn't cut the first one.
   await resolve(7);
   const late = AbortSignal.timeout(5000), lost = new Promise((_, reject) => { late.onabort = () => reject(new Error('Nobody answers.')); });

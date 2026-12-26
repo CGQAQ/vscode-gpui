@@ -6,6 +6,8 @@ Code GPUI reads the file again when another program changes it. Sound goes on in
 
 **Save As** makes a copy of the file. You can also split the tab. Each side then plays on its own.
 
+Files of [another computer](remote.md#what-works) and of [folders that extensions provide](virtual-folders.md) play, too.
+
 ## Compare
 
 Two versions of a sound or a video have a player each, the older one on the left. They play on their own. This works like [comparisons of images](images.md#compare): for changed files in **Source Control** and their versions in the **Timeline**, for two files, and for comparisons that extensions open. The player on the right follows the file.

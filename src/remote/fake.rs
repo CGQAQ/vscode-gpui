@@ -86,7 +86,20 @@ impl Answers {
             "stat" => (stat(&found.ok_or("EntryNotFound")?), vec![]),
             "read" => {
                 let found = found.ok_or("EntryNotFound")?;
-                (stat(&found), found.unwrap_or_default())
+                let bytes = found.clone().unwrap_or_default();
+                let fits = bytes.len() as u64 <= ask["limit"].as_u64().unwrap();
+                (stat(&found), if fits { bytes } else { vec![] })
+            }
+            "part" => {
+                let found = found.ok_or("EntryNotFound")?;
+                let bytes = found.as_ref().ok_or("EntryIsADirectory")?;
+                let (at, count) = (ask["at"].as_i64().unwrap(), ask["count"].as_u64().unwrap());
+                let start = match at {
+                    ..0 => bytes.len().saturating_sub(at.unsigned_abs() as usize),
+                    _ => bytes.len().min(at as usize),
+                };
+                let part = bytes[start..].iter().take(count as usize);
+                (stat(&found), part.copied().collect())
             }
             "list" => {
                 let inside = files.iter().filter_map(|(name, bytes)| {

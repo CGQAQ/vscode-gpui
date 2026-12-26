@@ -4,14 +4,14 @@ use crate::workbench::media::{Kind, player::Player, search};
 use gpui::AsyncApp;
 
 const PAGES: usize = 8;
-const BLUE: [u8; 3] = [26, 77, 204];
+pub(super) const BLUE: [u8; 3] = [26, 77, 204];
 const RED: [u8; 3] = [204, 26, 26];
-const GREEN: [u8; 3] = [26, 153, 51];
+pub(super) const GREEN: [u8; 3] = [26, 153, 51];
 const LINK: &str = "https://code-gpui.invalid/link";
 
 /// A book with a square on the first page, which is a link, and one on the
 /// last. A script runs when it opens.
-fn book(first: [u8; 3], script: &str) -> Vec<u8> {
+pub(super) fn book(first: [u8; 3], script: &str) -> Vec<u8> {
     let kids: String = (0..PAGES)
         .map(|page| format!("{} 0 R ", 5 + page * 2))
         .collect();
@@ -72,7 +72,7 @@ fn active<'a>(app: &'a Workbench, cx: &'a App) -> Option<&'a Entity<Player>> {
 
 /// Pictures of the window leave out what the page looks like.
 #[cfg(windows)]
-mod page {
+pub(super) mod page {
     use super::*;
     use image::RgbaImage;
     use serde_json::json;
@@ -181,7 +181,7 @@ pub(super) async fn exercise(
 
     #[cfg(windows)]
     {
-        use crate::webview::Panel;
+        use crate::webview::{Offline, Panel};
         use image::RgbaImage;
         use page::*;
         // Wait until a color is in the page.
@@ -337,8 +337,11 @@ pub(super) async fn exercise(
             .downgrade()
             .update_in(cx, |_, w, cx| {
                 let (links, _) = async_channel::bounded(1);
-                let offline =
-                    Panel::offline(w, cx, &picture("offline"), true, vec![], links, |_| {});
+                let scripts = Offline {
+                    scripts: true,
+                    ..Default::default()
+                };
+                let offline = Panel::offline(w, cx, &picture("offline"), scripts, links, |_| {});
                 let online = Panel::new(w, cx, &picture("online"), true, vec![], |_| {});
                 [offline.unwrap(), online.unwrap()]
             })

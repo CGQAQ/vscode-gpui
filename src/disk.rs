@@ -16,6 +16,8 @@ use std::{
 };
 
 pub mod kept;
+mod parts;
+pub use parts::{Bytes, open, part};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Meta {
