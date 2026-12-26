@@ -933,7 +933,7 @@ export const probes = [
   ['extensions', 'NOTEBOOK_COLUMNS', 'smoke.rs',
     'Verified notebook model-only loading, explicit and Beside placement, simultaneous visibility, selection, focus and column changes after close.'],
   ['extensions', 'NOTEBOOK_COMPARE', 'smoke/notebook_compare.rs',
-    'Verified comparing notebooks: cells, metadata, outputs, hidden cells, keys, settings, one column, reverting, undo, the text and Git.'],
+    'Verified comparing notebooks: cells, metadata, outputs, hidden cells, keys, settings, one column, reverting, undo, the text, Git, and what is not saved with the file and with copied text.'],
   ['extensions', 'NOTEBOOK_CREATE', 'smoke.rs',
     'Verified untitled notebook creation, cancellation, Save As and close after save.'],
   ['extensions', 'NOTEBOOK_EDITS', 'smoke.rs',

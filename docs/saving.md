@@ -122,7 +122,7 @@ To save only some, choose them under [Open Editors](explorer.md#open-editors) in
 
 ## Compare before saving
 
-**Compare Active File with Saved** (⌘K D) shows your unsaved changes. **Compare Active File with Clipboard** (⌘K C) compares the file with copied text. **Revert File** goes back to the version on disk. **Revert and Close Editor** closes a text file without asking and without keeping your changes.
+**Compare Active File with Saved** (⌘K D) shows your unsaved changes. **Compare Active File with Clipboard** (⌘K C) compares the file with copied text. Both work in a [notebook](notebooks.md#compare-notebooks) too. **Revert File** goes back to the version on disk. **Revert and Close Editor** closes a text file without asking and without keeping your changes.
 
 ## Create, rename and delete files
 

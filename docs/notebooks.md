@@ -374,6 +374,8 @@ A comparison of two versions of a notebook shows their cells side by side, for e
 - **Tab** goes from the toolbar through the headings of the cells and sections and the lines for hidden cells. **Enter** opens or closes one. The arrow keys go from the heading of a section to its buttons.
 - **More Actions…** in the toolbar hides changes of metadata or outputs. **Open Text Diff Editor** compares the text of the files, and **Show Cells** goes back.
 
+**File: Compare Active File with Saved** shows the cells that you changed since the last save. The arrow of a cell takes back what you changed in it. **File: Compare Active File with Clipboard** compares the text of the notebook's file with copied text.
+
 Outputs that are web pages are shown as text in a comparison, so nothing in them runs.
 
 ## Markdown cells

@@ -476,7 +476,10 @@ pub(super) async fn exercise(
             app.open_point(&id, host::Placement::default(), w, cx);
         })
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| app.notebook_index(&path) == Some(app.active));
+    // The jump into the cell comes right after the notebook.
+    wait_for!(|app: &Workbench, _: &App| {
+        app.notebook_index(&path) == Some(app.active) && app.tabs[app.active].text().is_some()
+    });
     assert_eq!(cursor(cx), (2, 28));
     assert_eq!(listed(cx), [cell(1, 2), cell(3, 29)]);
     view.read_with(cx, |app, _| {

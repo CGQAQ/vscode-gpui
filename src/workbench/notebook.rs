@@ -1228,6 +1228,9 @@ impl Workbench {
                 book.behind.stale = true;
                 return;
             }
+            Action::Contents { text, other } => {
+                return self.compare_contents(ix, text, other, window, cx);
+            }
             Action::Reverted { revision } => {
                 if book.revision == revision {
                     book.keep();

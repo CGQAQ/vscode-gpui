@@ -444,6 +444,7 @@ impl Workbench {
     pub(in crate::workbench) fn compared_type(&self, diff: &DiffEditor) -> Option<String> {
         let reads = self.is_trusted()
             && !self.disable_extensions
+            && !diff.original.starts_with(super::super::review::COPIED)
             && diff.merge_labels.is_none()
             && diff.conflict.is_none();
         let path = path_of(&diff.modified).filter(|_| reads)?;

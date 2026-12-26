@@ -314,6 +314,19 @@ pub(super) async fn exercise(
             state.cursor_position().line == line
         });
     }
+
+    // What is not saved, beside the file over there.
+    open(cx, "birds.ipynb");
+    wait_for!(shows("birds.ipynb", &[BIRDS, "land()"], false));
+    write(cx, 1, "sing()");
+    wait_for!(shows("birds.ipynb", &[BIRDS, "sing()"], true));
+    run(cx, "compareSaved");
+    wait_for!(|app: &Workbench, _: &App| {
+        let rows = app.compared_sketch();
+        rows.iter()
+            .any(|row| row.contains("Modified I!") && row.ends_with(" sing()"))
+    });
+    draw(cx, "remote-notebooks-saved");
     println!(
         "Verified notebooks of another computer: an extension there reads, runs and writes them, changes of other programs, a new name, unsaved cells after a restart, Save As, two of them side by side, and Jupyter notebooks with pictures and files beside them."
     );

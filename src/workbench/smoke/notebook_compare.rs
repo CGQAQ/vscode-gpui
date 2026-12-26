@@ -430,7 +430,65 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| {
         app.compared_sketch() == ["notebook false", "hidden 1"]
     });
+
+    // What is not saved, beside the file and beside copied text.
+    let path = base.join("saved.ipynb");
+    fs::write(&path, jupyter("x = 1", None)).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.open_file(&path, None, w, cx);
+        })
+        .unwrap();
+    let book = |app: &Workbench| {
+        let ix = app.notebook_index(&path).filter(|ix| *ix == app.active)?;
+        app.tabs[ix]
+            .book()?
+            .texts()
+            .next()
+            .map(|doc| doc.editor.clone())
+    };
+    wait_for!(|app: &Workbench, _: &App| book(app).is_some());
+    let editor = view.read_with(cx, |app, _| book(app)).unwrap();
+    view.downgrade()
+        .update_in(cx, |_, w, cx| {
+            editor.update(cx, |editor, cx| editor.replace_all("x = 3", w, cx));
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| app.tabs[app.active].dirty());
+    run(cx, "compareSaved");
+    wait_for!(|app: &Workbench, _: &App| {
+        app.compared_sketch() == ["notebook false", "> Modified I!mo x = 3"]
+    });
+    draw(cx, "notebook-compare-saved");
+    let texts = |app: &Workbench| {
+        let diff = app.active_comparison()?;
+        Some((
+            diff.original.clone(),
+            <[&str; 2]>::from(diff.both_texts()).map(str::to_owned),
+        ))
+    };
+    let (original, [before, after]) = view.read_with(cx, |app, _| texts(app)).unwrap();
+    assert!(original.starts_with("code-gpui-saved:"), "{original}");
+    assert!(
+        before.contains("x = 1") && after.contains("x = 3"),
+        "{after}"
+    );
+    run(cx, "close");
+    wait_for!(|app: &Workbench, _: &App| book(app).is_some());
+    view.update(cx, |_, cx| {
+        clipboard::put(gpui::ClipboardItem::new_string("copied\n".into()), cx)
+    });
+    run(cx, review::CLIPBOARD);
+    wait_for!(|app: &Workbench, _: &App| {
+        texts(app).is_some_and(|(original, _)| original.starts_with(review::COPIED))
+    });
+    draw(cx, "notebook-compare-copied");
+    let (_, [before, after]) = view.read_with(cx, |app, _| texts(app)).unwrap();
+    assert_eq!(before, "copied\n");
+    assert!(after.contains("x = 3"), "{after}");
+    view.read_with(cx, |app, _| assert!(app.compared_sketch().is_empty()));
+    assert_eq!(fs::read_to_string(&path).unwrap(), jupyter("x = 1", None));
     println!(
-        "Verified comparing notebooks: cells, metadata, outputs, hidden cells, keys, settings, one column, reverting, undo, the text and Git."
+        "Verified comparing notebooks: cells, metadata, outputs, hidden cells, keys, settings, one column, reverting, undo, the text, Git, and what is not saved with the file and with copied text."
     );
 }

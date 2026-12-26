@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.768.0
+
+**File: Compare Active File with Saved** works in notebooks. It shows the cells that you changed since the last save beside those in the file, and an arrow takes back what you changed in a cell.
+
+**File: Compare Active File with Clipboard** works too. It compares the text of the notebook's file with the text that you copied.
+
+Both also work for notebooks on another computer.
+
 ## 0.767.0
 
 An open notebook follows its file. When another program writes the file, such as a script that runs the notebook, its cells and outputs show what is new. This also works for notebooks on another computer.

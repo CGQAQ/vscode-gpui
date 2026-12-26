@@ -83,6 +83,12 @@ test('an open notebook is compared as it is, and its parts come back from the or
   h.send({ type: 'notebook', op: 'text', id, handle: cells[1].handle, text: 'alpha\nunsaved\nthird line\n' });
   let answer = await compare();
   assert.equal(answer.items[1].modified.text, 'alpha\nunsaved\nthird line\n');
+  // What the file would get, for a comparison of the texts.
+  h.send({ type: 'notebook', op: 'contents', id, other: 'copied' });
+  const { event: contents } = await h.next('notebook');
+  assert.deepEqual([contents.op, contents.other], ['contents', 'copied']);
+  assert.deepEqual(JSON.parse(contents.text).cells.map(cell => cell.text.split('\n')[1]), [undefined, 'unsaved', undefined, undefined]);
+  assert.equal(readFileSync(path, 'utf8'), after);
 
   const accept = async () => {
     const request = await h.next('notebookEdits');

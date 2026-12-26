@@ -394,6 +394,12 @@ pub enum Action {
         count: u64,
         error: Option<String>,
     },
+    /// What its file would get, to compare that with what the file has or with
+    /// another text.
+    Contents {
+        text: String,
+        other: Option<String>,
+    },
     /// The notebook has what the file has.
     Reverted {
         revision: u64,

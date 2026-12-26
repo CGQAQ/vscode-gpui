@@ -8,6 +8,17 @@ use diff::{DiffEditor, Prepared};
 use media::{compare::Versions, viewer::Source};
 
 pub(super) const CLIPBOARD: &str = "workbench.files.action.compareWithClipboard";
+/// The scheme of a text that was copied.
+pub(super) const COPIED: &str = "code-gpui-clipboard:";
+
+/// The text of an editor that is compared with another one.
+struct Working {
+    path: PathBuf,
+    title: String,
+    text: SharedString,
+    format: document::TextEncoding,
+    fallback: document::Encoding,
+}
 
 fn check_source(text: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
@@ -297,6 +308,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(book) = self.tabs.get(self.active).and_then(Tab::book) {
+            if book.path.is_none() {
+                return self.message("info", "Save this file before comparing it.", cx);
+            }
+            // The extension knows what the file would get.
+            return self.send(json!({"type":"notebook", "op":"contents", "id":book.id,
+                "other":other}));
+        }
         let Some(doc) = self
             .model_index(self.active)
             .and_then(|ix| self.tabs[ix].doc())
@@ -306,26 +325,82 @@ impl Workbench {
         let Some(path) = doc.path.clone() else {
             return self.message("info", "Save this file before comparing it.", cx);
         };
+        let version = doc.version;
+        let working = Working {
+            path,
+            title: doc.title.clone(),
+            text: doc.text.clone(),
+            format: doc.format(),
+            fallback: doc.saved.format().fallback(),
+        };
+        let is_same = move |app: &Self| {
+            let active = app.model_index(app.active);
+            let doc = active.and_then(|ix| app.tabs[ix].doc());
+            doc.is_some_and(|doc| doc.version == version)
+        };
+        self.compare_working(working, other, conflict, is_same, window, cx);
+    }
+
+    /// Compare what a notebook would write with its file or with other text.
+    pub(super) fn compare_contents(
+        &mut self,
+        ix: usize,
+        text: String,
+        other: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(book) = self.tabs[ix].book() else {
+            return;
+        };
+        let (Some(path), id) = (book.path.clone(), book.id.clone()) else {
+            return;
+        };
+        let working = Working {
+            path,
+            title: book.title.clone(),
+            text: text.replace("\r\n", "\n").into(),
+            format: Default::default(),
+            fallback: document::Encoding::Utf8,
+        };
+        let is_same = move |app: &Self| {
+            let book = app.tabs.get(app.active).and_then(Tab::book);
+            book.is_some_and(|book| book.id == id)
+        };
+        self.compare_working(working, other, false, is_same, w, cx);
+    }
+
+    fn compare_working(
+        &mut self,
+        working: Working,
+        other: Option<String>,
+        conflict: bool,
+        is_same: impl Fn(&Self) -> bool + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Working {
+            path,
+            title,
+            text,
+            format: encoding,
+            fallback,
+        } = working;
         let Some(file) = crate::address::of(&path) else {
             return self.message("error", "Cannot compare this file path.", cx);
         };
         let (scheme, side) = if other.is_some() {
-            ("code-gpui-clipboard:", "Clipboard")
+            (COPIED, "Clipboard")
         } else {
             ("code-gpui-saved:", "Saved")
         };
         let title = if conflict {
-            let name = &doc.title;
-            format!("{name} (in file) ↔ {name} (in Code GPUI) - Resolve save conflict")
+            format!("{title} (in file) ↔ {title} (in Code GPUI) - Resolve save conflict")
         } else {
-            format!("{} ({side} ↔ Working)", doc.title)
+            format!("{title} ({side} ↔ Working)")
         };
         let settles = conflict.then(|| path.clone());
         let original = crate::address::with(scheme, &path).unwrap_or_default();
-        let version = doc.version;
-        let encoding = doc.format();
-        let text = doc.text.clone();
-        let fallback = doc.saved.format().fallback();
         let rules = self.diff_rules(&path);
         let model = cx.background_spawn(async move {
             let saved = match other {
@@ -340,10 +415,7 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             let prepared = model.await;
             let _ = this.update_here(cx, |this, window, cx| {
-                let active = this
-                    .model_index(this.active)
-                    .and_then(|ix| this.tabs[ix].doc());
-                if active.is_none_or(|doc| doc.version != version) {
+                if !is_same(this) {
                     return;
                 }
                 match prepared {

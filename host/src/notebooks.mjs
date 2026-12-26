@@ -1166,6 +1166,10 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         case 'reload':
           return dispatch(revert(book).catch(error => notify(book, 'failed', { message: error.message })));
         case 'follow': return dispatch(follow(book).catch(error => console.warn(`Could not read ${book.uri.path} again. ${error.message}`)));
+        case 'contents':
+          return dispatch(serialize(book, book.serializer).then(
+            bytes => notify(book, 'contents', { text: bytes.toString(), other: event.other }),
+            error => notify(book, 'failed', { message: error.message })));
         case 'draft': return dispatch(drafts.write(book, event));
         case 'close': return close(book);
       }
