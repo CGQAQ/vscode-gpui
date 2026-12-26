@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.767.0
+
+An open notebook follows its file. When another program writes the file, such as a script that runs the notebook, its cells and outputs show what is new. This also works for notebooks on another computer.
+
+Cells whose text is the same stay as they are and only get the new outputs. The page stays where you look, and every editor of the notebook follows.
+
+While you have unsaved changes or a cell runs, the cells wait. They follow once you undo your changes. If you save instead, the app asks whether to overwrite the file. A file that is only half written or gone changes nothing.
+
 ## 0.766.0
 
 Links in the Markdown cells of a notebook lead to more than web pages. A link with `#` goes to a heading in the same notebook, or to a place that has a name. Other links open a file beside the notebook, at a line or with a part of it selected. A folder shows in Explorer.

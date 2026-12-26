@@ -944,6 +944,8 @@ export const probes = [
     'Verified new files and notebooks, the notebook and the text of a file, and notebooks after a restart.'],
   ['extensions', 'OWN_NOTEBOOKS', 'smoke/own_notebooks.rs',
     'Verified files that open as notebooks of extensions: at the start, from Explorer, with bytes, with a type that the user or a setting names, and after a restart.'],
+  ['extensions', 'NOTEBOOK_FOLLOWS', 'smoke/notebook_follows.rs',
+    'Verified notebooks that follow their files: with two editors, beside changes, after a save, and with a file that is half written or gone.'],
   ['extensions', 'NOTEBOOK_FIND', 'smoke/notebook_find.rs',
     'Verified find and replace in a notebook: source, formatted Markdown, outputs, options, filters, keys, folded cells, a selection of cells and undo.'],
   ['extensions', 'NOTEBOOK_EDITORS', 'smoke/notebook_editors.rs',

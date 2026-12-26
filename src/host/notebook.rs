@@ -180,6 +180,9 @@ pub struct Edit {
     /// way back.
     pub metadata: Option<usize>,
     pub splices: Vec<Splice>,
+    /// The list stays where the user looks.
+    #[serde(default)]
+    pub still: bool,
 }
 
 /// Other texts for the cells of a notebook.
@@ -395,6 +398,8 @@ pub enum Action {
     Reverted {
         revision: u64,
     },
+    /// Another program changed the file, but the cells could not follow yet.
+    Behind,
     /// Its cells have other addresses, because the file has another name.
     /// One in the file system of an extension gets its new address as well.
     Moved {

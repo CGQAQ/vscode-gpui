@@ -429,6 +429,7 @@ impl Workbench {
             outline,
             sticky: shown.sticky.copy(),
             follow: Default::default(),
+            behind: Default::default(),
             viewport: None,
             clock: None,
             revision: own.revision,

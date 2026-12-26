@@ -93,7 +93,7 @@ impl Workbench {
                 excludes: vec![],
             });
         }
-        let files = self.tabs.iter().filter_map(Tab::path);
+        let files = self.tabs.iter().filter_map(Tab::decoration_path);
         let outside = files.filter(|path| way(path) && project.folder(path).is_none());
         for path in outside.filter_map(link::name) {
             if !all.iter().any(|one| one.path == path) {
@@ -175,6 +175,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.look_at_pictures(&which, cx);
+        self.look_at_notebooks(&which);
         self.debug.known.get_mut().forget(&which);
         let paths = self.tabs.iter().filter_map(Tab::path);
         let paths = paths.filter(|path| remote::is(path) && which(path));

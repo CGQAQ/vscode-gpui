@@ -174,6 +174,7 @@ impl Workbench {
                 "CODE_GPUI_NOTEBOOK_EDITORS_PROBE",
                 "CODE_GPUI_NOTEBOOK_FILES_PROBE",
                 "CODE_GPUI_NOTEBOOK_FIND_PROBE",
+                "CODE_GPUI_NOTEBOOK_FOLLOWS_PROBE",
                 "CODE_GPUI_NOTEBOOK_FORMAT_PROBE",
                 "CODE_GPUI_NOTEBOOK_LOOK_PROBE",
                 "CODE_GPUI_NOTEBOOK_LAYOUT_PROBE",

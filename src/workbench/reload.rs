@@ -124,29 +124,34 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(950))
                     .await;
-                let Ok(probes) = this.read_with(cx, |app, _| {
-                    app.tabs
-                        .iter()
-                        .filter_map(Tab::doc)
+                let Ok((probes, books, is_behind)) = this.read_with(cx, |app, cx| {
+                    let docs = app.tabs.iter().filter_map(Tab::doc);
+                    let probes = docs
                         .filter_map(Probe::new)
-                        .filter(|probe| !crate::remote::is(&probe.path))
-                        .collect::<Vec<_>>()
+                        .filter(|probe| !crate::remote::is(&probe.path));
+                    (
+                        probes.collect::<Vec<_>>(),
+                        app.watched_notebooks(),
+                        app.has_notebooks_behind(cx),
+                    )
                 }) else {
                     break;
                 };
-                let checks = cx
+                let (checks, books) = cx
                     .background_spawn(async move {
-                        probes
+                        let books: Vec<_> = books.into_iter().filter_map(|b| b.look()).collect();
+                        let checks = probes
                             .into_iter()
                             .filter(|p| !(p.warning && p.dirty) && p.changed())
                             .map(|p| {
                                 let result = p.saved.read_again(&p.path);
                                 (p, result)
                             })
-                            .collect::<Vec<_>>()
+                            .collect::<Vec<_>>();
+                        (checks, books)
                     })
                     .await;
-                if checks.is_empty() {
+                if checks.is_empty() && books.is_empty() && !is_behind {
                     continue;
                 }
                 if this
@@ -154,6 +159,8 @@ impl Workbench {
                         for (probe, result) in checks {
                             app.finish_reload(probe, result, false, window, cx);
                         }
+                        app.notebooks_changed(books);
+                        app.follow_notebooks(cx);
                     })
                     .is_err()
                 {

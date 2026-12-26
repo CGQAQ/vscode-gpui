@@ -3,6 +3,7 @@
 mod anchors;
 mod ansi;
 mod arrange;
+mod behind;
 mod cell_text;
 mod commands;
 pub(super) mod compare;
@@ -183,6 +184,7 @@ pub(super) struct Notebook {
     saving: Option<bool>, // whether to close after a successful save
     disconnected: bool,
     draft: drafts::Draft,
+    behind: behind::Behind,
 }
 
 /// Commands that the palette leaves out, as in VS Code. Their lists and menus
@@ -749,6 +751,7 @@ impl Workbench {
             let selected = book.cells.get(book.selection.focus).map(|cell| cell.handle);
             let structural = !edit.splices.is_empty();
             let old = book.selection.clone();
+            let anchor = if edit.still { book.anchor() } else { None };
             for splice in edit.splices.into_iter().rev() {
                 let added = added.pop_front().unwrap_or_default();
                 book.next_handle += added.len() as u64;
@@ -769,9 +772,13 @@ impl Workbench {
                     .remap(&edit.before, book.cells.iter().map(|c| c.handle));
                 book.record(edit.before.clone(), old);
                 book.aims = false;
-                book.unfold_to(book.selection.focus);
-                if !book.cells.is_empty() && !book.is_interactive() {
-                    book.scroll.scroll_to_item(book.selection.focus);
+                if edit.still {
+                    book.stay_at(anchor);
+                } else {
+                    book.unfold_to(book.selection.focus);
+                    if !book.cells.is_empty() && !book.is_interactive() {
+                        book.scroll.scroll_to_item(book.selection.focus);
+                    }
                 }
                 let now = book.cells.get(book.selection.focus).map(|c| c.handle);
                 if now != selected && !book.asks() {
@@ -976,6 +983,7 @@ impl Workbench {
                 saving_as: None,
                 disconnected: false,
                 draft: drafts::Draft::new(draft.map(|path| *path), dirty),
+                behind: Default::default(),
             };
             if let Some(file) = book.draft_file() {
                 self.draft_opened(file);
@@ -1216,6 +1224,10 @@ impl Workbench {
                 }
                 return self.notebook_moved(ix, address, cx);
             }
+            Action::Behind => {
+                book.behind.stale = true;
+                return;
+            }
             Action::Reverted { revision } => {
                 if book.revision == revision {
                     book.keep();
@@ -1340,6 +1352,7 @@ mod tests {
             saving: Some(true),
             saving_as: None,
             disconnected: false,
+            behind: Default::default(),
             draft: Default::default(),
             outline: Default::default(),
             sticky: Default::default(),

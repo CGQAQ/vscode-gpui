@@ -29,6 +29,7 @@ import { documentSettings } from './settings.mjs';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, isAbsolute, join, matchesGlob } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
 import { SaveReason } from 'vs/workbench/common/editor.js';
 import { VSBuffer } from 'vs/base/common/buffer.js';
@@ -613,14 +614,30 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   /** Go back to what the file has, and forget what is not saved. */
   async function revert(book) {
     if (isDraft(book) || book.saving || book.preparing) throw new Error('A notebook save is already in progress');
+    if (!await takeOver(book, await readAt(book.uri))) throw new Error('Could not change the notebook. Try again when no cell runs.');
+  }
+
+  /** Follow what another program has written. Nothing of the notebook gets lost,
+   * so the workbench asks again later if something is not saved or a cell runs. */
+  async function follow(book) {
+    const isBusy = () => book.dirty || book.saving || book.preparing || book.pendingEdit || book.cells.some(cell => cell.running);
+    // The other program may still be writing.
+    await delay(100, undefined, { ref: false });
     const bytes = await readAt(book.uri);
+    if (book.closed || book.saved?.equals(bytes)) return;
+    if (isBusy() || !await takeOver(book, bytes)) notify(book, 'behind');
+  }
+
+  async function takeOver(book, bytes) {
     const { value: data } = await api.$dataToNotebook(book.serializer.handle, VSBuffer.wrap(bytes), token);
-    const edits = editsTo(book, data, clean).map(cellEdit => ({ resource: book.uri, cellEdit }));
-    if (edits.length && !await applyEdits(edits)) throw new Error('Could not change the notebook. Try again when no cell runs.');
+    const { edits, outputs } = editsTo(book, data, clean);
+    if (edits.length && !await applyEdits(edits.map(cellEdit => ({ resource: book.uri, cellEdit })), true)) return false;
+    if (outputs.length) await cells.changeOutputs(book, outputs);
     book.saved = bytes;
     book.base = undefined;
     await cleaned(book);
     notify(book, 'reverted', { revision: book.revision });
+    return true;
   }
 
   async function save(book, target, { overwrite, reason, raw } = {}) {
@@ -957,7 +974,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   const texts = createTextChanges({ ...features, byUri, cellDocument, request, edit });
   const editCells = notebookEdits({ status, metadataSteps, byUri, send, request, cancel, surface, selection, single, acceptSelections, documents, clean, toModel, describe, renderers, richBudget });
   const settled = () => Promise.all([...books.values()].map(book => book.moving));
-  const applyEdits = edits => settled().then(() => editCells(edits)).finally(async () => {
+  const applyEdits = (edits, still) => settled().then(() => editCells(edits, still)).finally(async () => {
     for (const book of new Set(edits.map(({ resource }) => resource && byUri(resource)))) if (book) comparisons.touched(book);
     for (const book of books.values()) {
       interactive.changed(book);
@@ -1148,6 +1165,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
             error => notify(book, 'failed', { message: error.message, newer: !!error.newer })));
         case 'reload':
           return dispatch(revert(book).catch(error => notify(book, 'failed', { message: error.message })));
+        case 'follow': return dispatch(follow(book).catch(error => console.warn(`Could not read ${book.uri.path} again. ${error.message}`)));
         case 'draft': return dispatch(drafts.write(book, event));
         case 'close': return close(book);
       }

@@ -83,6 +83,21 @@ export function cellChanges({ batch, cancel, changeModel, toModel, renderers, sh
       showOutputs(book, targets.map(({ cell }) => cell), dirty);
       menusChanged();
     },
+    /** The file has other outputs for these cells. */
+    async changeOutputs(book, changes) {
+      const events = [];
+      for (const [cell, { outputs, internalMetadata }] of changes) {
+        const index = book.cells.indexOf(cell);
+        cell.outputs = outputs;
+        cell.internalMetadata = { ...cell.internalMetadata, ...noRun, ...internalMetadata };
+        events.push({ kind: Change.Output, index, outputs },
+          { kind: Change.ChangeCellInternalMetadata, index, internalMetadata: cell.internalMetadata });
+      }
+      book.cellRevision++;
+      await changeModel(book, events, false);
+      showOutputs(book, changes.map(([cell]) => cell), false);
+      menusChanged();
+    },
     async language(book, { handle, language }) {
       const index = book.cells.findIndex(cell => cell.handle === handle);
       if (index === -1) throw new Error('Unknown notebook cell');

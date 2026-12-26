@@ -1,6 +1,7 @@
 // WorkspaceEdit ranges refer to the original notebook. Keep all provider
 // bytes in memory here, sending only splices and previews to the workbench.
 import { isDeepStrictEqual } from 'node:util';
+import { LcsDiff } from 'vs/base/common/diff/diff.js';
 import { CellEditType as Edit, CellKind, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
 import { changeOf, touch } from './notebook-metadata.mjs';
@@ -19,7 +20,7 @@ const editable = book => !book.closed && !book.saving && !book.pendingEdit;
 const isNote = ({ cellEdit, metadata }) => !metadata?.needsConfirmation
   && (cellEdit?.editType === Edit.Metadata || cellEdit?.editType === Edit.DocumentMetadata);
 
-function prepare(book, edits, { clean, toModel, describe, renderers, budget, notes, cancel, surface, status }) {
+function prepare(book, edits, { clean, toModel, describe, renderers, budget, notes, still, cancel, surface, status }) {
   const metadata = new Map();
   const ranges = [];
   let documentMetadata;
@@ -74,7 +75,7 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
   }));
   const version = book.versionId;
   const dirty = noted || ranges.length > 0;
-  const wire = { id: book.id, revision: book.revision, before: cellsAbove(book).map(cell => cell.handle), dirty, splices };
+  const wire = { id: book.id, revision: book.revision, before: cellsAbove(book).map(cell => cell.handle), dirty, splices, still };
   return {
     book, wire, change: isStep ? change : undefined,
     current: () => editable(book) && book.versionId === version && book.revision === wire.revision,
@@ -105,31 +106,45 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
   };
 }
 
-/** What turns the cells of a notebook into other ones. Cells that stay the same are left alone. */
+/** What turns the cells of a notebook into other ones. Cells with the same text
+ * stay, and may need other metadata or `outputs`. */
 export function editsTo(book, { cells, metadata }, clean) {
   const { transientOutputs, transientCellMetadata, transientDocumentMetadata } = book.serializer.options;
-  const about = ({ cellKind, language, source, metadata, outputs }) => JSON.stringify([
-    cellKind, language, source.replace(/\r\n|\r/g, '\n'), Object.entries(clean(metadata, transientCellMetadata)).sort(([a], [b]) => a < b ? -1 : 1),
-    transientOutputs ? [] : outputs.map(({ metadata = {}, items }) => [metadata, items.map(({ mime, valueBytes }) =>
+  const about = ({ cellKind, language, source }) => JSON.stringify([cellKind, language, source.replace(/\r\n|\r/g, '\n')]);
+  const notes = ({ metadata }) => clean(metadata, transientCellMetadata);
+  const printed = ({ outputs, internalMetadata }) => JSON.stringify([internalMetadata?.executionOrder ?? null,
+    outputs.map(({ metadata = {}, items }) => [metadata, items.map(({ mime, valueBytes }) =>
       [mime, Buffer.from(valueBytes.buffer).toString('base64')])])]);
   if (book.repl) cells = cells.slice(0, -1);
-  const before = cellsAbove(book).map(about), after = cells.map(about);
-  let start = 0, end = 0;
-  const shorter = Math.min(before.length, after.length);
-  while (start < shorter && before[start] === after[start]) start++;
-  while (end < shorter - start && before.at(-1 - end) === after.at(-1 - end)) end++;
-  const edits = [];
-  const count = before.length - start - end, added = cells.slice(start, cells.length - end);
-  if (count || added.length) edits.push({ editType: Edit.Replace, index: start, count, cells: added });
+  const own = cellsAbove(book), edits = [], outputs = [];
+  const texts = cells => ({ getElements: () => cells.map(about) });
+  const { changes } = new LcsDiff(texts(own), texts(cells)).ComputeDiff(false);
+  let shift = 0, at = 0;
+  const stay = end => {
+    for (; at < end; at++) {
+      const cell = own[at], next = cells[at + shift];
+      if (!isDeepStrictEqual(notes(cell), notes(next))) edits.push({ editType: Edit.Metadata, index: at, metadata: { ...next.metadata } });
+      if (!transientOutputs && !cell.running && printed(cell) !== printed(next)) outputs.push([cell, next]);
+    }
+  };
+  for (const { originalStart, originalLength, modifiedStart, modifiedLength } of changes) {
+    stay(originalStart);
+    edits.push({ editType: Edit.Replace, index: originalStart, count: originalLength,
+      cells: cells.slice(modifiedStart, modifiedStart + modifiedLength) });
+    at = originalStart + originalLength;
+    shift = modifiedStart + modifiedLength - at;
+  }
+  stay(own.length);
   if (!isDeepStrictEqual(clean(book.metadata, transientDocumentMetadata), clean(metadata, transientDocumentMetadata))) {
     edits.push({ editType: Edit.DocumentMetadata, metadata: { ...metadata } });
   }
-  return edits;
+  return { edits, outputs };
 }
 
 export function notebookEdits(context) {
   const { byUri, request, documents, selection, single, acceptSelections, send, metadataSteps } = context;
-  return async edits => {
+  // With `still`, the list of cells stays where the user looks.
+  return async (edits, still = false) => {
     let plans;
     try {
       requireValid(edits.length > 0 && edits.length <= 2048);
@@ -150,7 +165,7 @@ export function notebookEdits(context) {
         if (!grouped.has(book)) grouped.set(book, []);
         grouped.get(book).push(edit);
       }
-      const shared = { ...context, notes, budget: { bytes: context.richBudget } };
+      const shared = { ...context, notes, still, budget: { bytes: context.richBudget } };
       plans = [...grouped].map(([book, group]) => prepare(book, group, shared));
       if (notes) {
         const tell = () => {

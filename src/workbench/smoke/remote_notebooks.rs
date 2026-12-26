@@ -208,6 +208,16 @@ pub(super) async fn exercise(
     wait_for!(shows("list.gpnb", &["first", "mine"], false));
     assert_eq!(written("list.gpnb"), ["first", "mine"]);
 
+    // Without changes the cells follow the file over there.
+    fs::write(
+        files.join("list.gpnb"),
+        sample(&["first", "mine", "theirs"]),
+    )
+    .unwrap();
+    wait_for!(shows("list.gpnb", &["first", "mine", "theirs"], false));
+    fs::write(files.join("list.gpnb"), sample(&["first", "mine"])).unwrap();
+    wait_for!(shows("list.gpnb", &["first", "mine"], false));
+
     // The file gets another name while its cells have changes.
     write(cx, 0, "ours");
     wait_for!(shows("list.gpnb", &["ours", "mine"], true));

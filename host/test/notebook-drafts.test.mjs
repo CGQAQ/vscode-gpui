@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileUri, launch, project } from './helpers.mjs';
 
 const extension = resolve('../examples/notebook-extension');
@@ -182,5 +183,75 @@ test('A notebook goes back to what its file has, and keeps the cells that are th
   assert.deepEqual(await next('saved'), { id: request.edits[0].id, op: 'saved', revision, clean: true });
   assert.equal(s.disk().metadata.title, 'B');
   assert.deepEqual(s.disk().cells.map(cell => cell.text), ['heading', 'first', 'theirs']);
+  await h.stop();
+});
+
+test('Cells whose text is the same stay, and get the outputs and metadata of the file', async t => {
+  const s = setup(t);
+  const { h, send, next } = await s.start();
+  send('open', { path: s.path });
+  await next('opened');
+  const file = s.disk();
+  const [heading, first] = file.cells;
+  heading.metadata = { opaque: 4 };
+  first.outputs = [[{ mime: 'text/plain', base64: Buffer.from('done').toString('base64') }]];
+  file.cells = [{ language: 'plaintext', text: 'new' }, heading, { language: 'plaintext', text: 'between' }, first];
+  writeFileSync(s.path, JSON.stringify(file));
+  send('follow');
+  const request = await h.next('notebookEdits');
+  const [edit] = request.edits;
+  assert.deepEqual([edit.still, edit.before], [true, [0, 1]]);
+  assert.deepEqual(edit.splices.map(({ index, count, cells }) => [index, count, cells.map(cell => cell.text)]),
+    [[0, 0, ['new']], [1, 0, ['between']]]);
+  h.result(request, [[{ start: 1, end: 2 }]]);
+  const shown = await next('output');
+  assert.deepEqual([shown.handle, shown.output, shown.dirty], [1, 'done', false]);
+  const { revision } = await next('reverted');
+  send('save');
+  assert.deepEqual(await next('saved'), { id: edit.id, op: 'saved', revision, clean: true });
+  assert.deepEqual(s.disk().cells.map(({ text, metadata, outputs }) => [text, metadata?.opaque, outputs?.length ?? 0]),
+    [['new', undefined, 0], ['heading', 4, 0], ['between', undefined, 0], ['first', undefined, 1]]);
+  await h.stop();
+});
+
+test('A notebook follows its file, but never loses what is not saved', async t => {
+  const s = setup(t);
+  const { h, send, next } = await s.start();
+  send('open', { path: s.path });
+  await next('opened');
+  const change = text => {
+    const file = s.disk();
+    file.cells.push({ language: 'plaintext', text });
+    writeFileSync(s.path, JSON.stringify(file));
+  };
+  // Nothing is new, so nothing happens. A file that nobody can read yet is no reason for a message.
+  send('follow');
+  await delay(400);
+  change('theirs');
+  send('follow');
+  const request = await h.next('notebookEdits');
+  assert.deepEqual(request.edits[0].splices.map(({ index, count, cells }) => [index, count, cells.map(cell => cell.text)]),
+    [[2, 0, ['theirs']]]);
+  h.result(request, [[{ start: 0, end: 1 }]]);
+  await next('reverted');
+  const whole = s.disk();
+  writeFileSync(s.path, '{"cells": [');
+  send('follow');
+  await delay(400);
+  assert.ok(!h.pendingTypes().some(type => ['message', 'error', 'notebook'].includes(type)), h.pendingTypes().join());
+  writeFileSync(s.path, JSON.stringify(whole));
+
+  // The workbench may not have the cells free, or there are changes.
+  change('later');
+  send('follow');
+  const refused = await h.next('notebookEdits');
+  h.result(refused, null, false);
+  await next('behind');
+  send('text', { handle: 1, text: 'mine' });
+  send('follow');
+  await next('behind');
+  send('save');
+  assert.equal((await next('failed')).newer, true);
+  assert.deepEqual(s.disk().cells.map(cell => cell.text), ['heading', 'first', 'theirs', 'later']);
   await h.stop();
 });

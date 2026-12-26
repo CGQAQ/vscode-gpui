@@ -205,6 +205,35 @@ impl Notebook {
         });
     }
 
+    /// The first cell in view and how far below the start of the list it is,
+    /// unless the list is at its start.
+    pub(super) fn anchor(&self) -> Option<(u64, f32)> {
+        if self.scroll.offset().y >= px(0.) || !self.was_drawn() {
+            return None;
+        }
+        let first = self.scroll.top_item();
+        let bounds = self.scroll.bounds_for_item(first)?;
+        let top = bounds.top() + self.scroll.offset().y - self.scroll.bounds().top();
+        Some((self.cells.get(first)?.handle, f32::from(top)))
+    }
+
+    /// Keep a cell where it was, although there are others above it now.
+    pub(super) fn stay_at(&mut self, anchor: Option<(u64, f32)>) {
+        let cells = self.cells.iter();
+        let anchor = anchor.and_then(|(handle, top)| {
+            let cell = cells.map(|cell| cell.handle).position(|own| own == handle);
+            Some((cell?, top))
+        });
+        if let Some((cell, top)) = anchor {
+            self.going = Some(Going {
+                cell,
+                top,
+                offset: None,
+                until: Instant::now() + SETTLES,
+            });
+        }
+    }
+
     /// The list was moved for something else than the user.
     pub(super) fn go_on(&mut self) {
         if let Some(going) = &mut self.going {

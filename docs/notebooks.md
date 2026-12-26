@@ -20,7 +20,9 @@ What you did not save in a notebook is there again after a restart or a crash: t
 
 An open notebook goes along when Explorer or an extension gives its file or a folder above it another name. Its cells, their outputs, the kernel, unsaved changes and the steps for **Undo** stay. Cells that run have to finish first.
 
-If another program changed the file in the meantime, saving asks whether to overwrite it. **File: Revert File** goes back to what is in the file and leaves the cells alone that are the same.
+An open notebook follows its file. When another program writes the file, the cells change after about a second. Cells with the same text stay as they are and only get the new outputs, so your cursor and your place on the page stay. This waits as long as a cell runs or you have changes that are not saved.
+
+If the file and your cells both have changes, saving asks whether to overwrite the file. **File: Revert File** goes back to what is in the file.
 
 Notebooks whose outputs have more than 10 MB together are too large for this. The app tells you before such a window closes. `notebook.backup.sizeLimit` sets another limit in KB, or none with `0`.
 
