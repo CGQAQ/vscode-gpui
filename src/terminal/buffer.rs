@@ -5,6 +5,7 @@
 use super::{
     Replies,
     answers::Answers,
+    echo::Echo,
     marks::Marks,
     pictures::{self, Part, Pictures},
     questions::Facts,
@@ -34,6 +35,7 @@ pub(super) struct Buffer {
     pub answers: Answers,
     pub record: Option<Recording>,
     pub pictures: Pictures,
+    pub echo: Echo,
 }
 
 impl Buffer {
@@ -64,6 +66,7 @@ impl Buffer {
             answers: Answers::default(),
             record: None,
             pictures: Pictures::default(),
+            echo: Echo::default(),
         }
     }
 
@@ -73,6 +76,7 @@ impl Buffer {
 
     pub fn resize(&mut self, rows: u16, cols: u16) {
         self.answers.resized();
+        self.echo.forget();
         self.leave_console();
         if let Some(record) = &self.record {
             record.lock().unwrap().resized(rows, cols);
@@ -90,6 +94,7 @@ impl Buffer {
     /// Take a row out of the screen. Those below it move up, with all that is
     /// known about them.
     pub(super) fn remove_row(&mut self, row: u16) {
+        self.echo.forget();
         self.print(format!("\x1b[{};1H\x1b[M", row + 1).as_bytes());
         let line = self.top() + Line::from(row);
         self.marks().removed(line);
@@ -181,15 +186,61 @@ impl Buffer {
         if let Some(record) = &self.record {
             record.lock().unwrap().output(bytes);
         }
-        if !self.pictures.on {
-            return self.print(bytes);
-        }
-        for part in self.pictures.read(bytes) {
-            match part {
-                Part::Text(text) => self.print_from_console(&text),
-                Part::Picture(kind, body) => self.picture(kind, &body),
+        if self.pictures.on {
+            for part in self.pictures.read(bytes) {
+                match part {
+                    Part::Text(text) => self.print_from_console(&text),
+                    Part::Picture(kind, body) => self.picture(kind, &body),
+                }
             }
+        } else {
+            self.print(bytes);
         }
+        self.settle_guesses(Instant::now());
+    }
+
+    /// Think about what the program will print for these keys.
+    pub fn guess(&mut self, keys: &str, names: &str, now: Instant) {
+        let top = self.top();
+        self.echo.typed(self.parser.screen(), top, keys, names, now);
+    }
+
+    /// Compare that with what it did print.
+    pub(super) fn settle_guesses(&mut self, now: Instant) {
+        if !self.echo.waits() {
+            return;
+        }
+        let (top, view) = (self.top(), self.screen().scrollback());
+        self.screen_mut().set_scrollback(0);
+        self.echo.settle(self.parser.screen(), top, now);
+        self.screen_mut().set_scrollback(view);
+    }
+
+    /// Where the cursor goes with all guesses, in the newest rows.
+    pub fn guessed_cursor(&self) -> Option<(u16, u16)> {
+        let shown = self.echo.shown()?;
+        let row = u16::try_from(shown.line.checked_sub(self.top())?).ok()?;
+        (row < self.screen().size().0).then_some((row, shown.cursor))
+    }
+
+    /// The row in view that has guesses, in a screen of its own.
+    pub fn guessed_row(&self) -> Option<(u16, Screen)> {
+        let (shown, screen) = (self.echo.shown()?, self.screen());
+        let (rows, cols) = screen.size();
+        let row = u16::try_from(shown.line.checked_sub(self.view())?).ok()?;
+        let text = screen.rows_formatted(0, cols).nth(row.into());
+        let text = text.filter(|_| row < rows)?;
+        let mut parser = Parser::new(row + 1, cols, 0);
+        parser.process(format!("\x1b[{}H", row + 1).as_bytes());
+        parser.process(&text);
+        parser.process(&screen.attributes_formatted());
+        for (col, letter) in shown.cells {
+            let look = letter.map(|_| shown.style.code()).unwrap_or_default();
+            let letter = letter.unwrap_or(' ');
+            let text = format!("\x1b[{};{}H{look}{letter}", row + 1, col + 1);
+            parser.process(text.as_bytes());
+        }
+        Some((row, parser.screen().clone()))
     }
 
     pub(super) fn print(&mut self, mut bytes: &[u8]) {
@@ -502,6 +553,7 @@ impl Buffer {
     /// Leave only the line of the cursor. A console of Windows keeps its own
     /// positions, so there the line has to stay in its row.
     pub fn clear(&mut self, stay: bool) {
+        self.echo.forget();
         let screen = self.parser.screen_mut();
         screen.set_scrollback(0);
         let (row, col) = screen.cursor_position();

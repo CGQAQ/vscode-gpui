@@ -287,6 +287,14 @@ pub(super) async fn exercise(
     };
     wait_for!(is_local);
     draw(cx, "remote-terminals-local");
+    // Letters that show at once are for slow lines.
+    view.update(cx, |app, cx| {
+        let key = "terminal.integrated.localEchoEnabled";
+        app.write_preference(false, key, json!("auto"), cx).unwrap();
+    });
+    draw(cx, "");
+    let echoes = |app: &Workbench, cx: &App| term(app).unwrap().read(cx).has_echo();
+    view.read_with(cx, |app, cx| assert!(!echoes(app, cx)));
     run(cx, "workbench.action.terminal.split");
     wait_for!(|app: &Workbench, _: &App| count(app) == before + 2);
     wait_for!(is_local);
@@ -298,6 +306,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, cx: &App| {
         count(app) == before + 1 && shows(app, cx).contains("there ")
     });
+    wait_for!(echoes);
     println!(
         "Verified terminals of another computer: its shells and folders, links to files there, a profile, a connection that comes back or is new, a server that forgot them, and a shell of this computer only with the command for it."
     );

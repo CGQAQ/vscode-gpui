@@ -46,7 +46,13 @@ pub(super) struct Rows {
 }
 
 impl Terminal {
-    pub(super) fn rows(&self, screen: &Screen, paint: &Paint) -> Rows {
+    /// One row can have text that the program hasn't printed yet.
+    pub(super) fn rows(
+        &self,
+        screen: &Screen,
+        paint: &Paint,
+        guessed: Option<&(u16, Screen)>,
+    ) -> Rows {
         let cursor = paint.cursor.and_then(|(at, shape)| {
             let wide = screen.cell(at.0, at.1).is_some_and(vt100::Cell::is_wide);
             let drawn = !matches!(shape, Shape::Block | Shape::Hidden);
@@ -55,7 +61,11 @@ impl Terminal {
         Rows {
             look: self.look.clone(),
             rows: (0..screen.size().0)
-                .map(|row| self.row(screen, row, paint))
+                .map(|row| {
+                    let guessed = guessed.filter(|(at, _)| *at == row);
+                    let screen = guessed.map_or(screen, |(_, screen)| screen);
+                    self.row(screen, row, paint)
+                })
                 .collect(),
             cursor,
             pictures: paint.pictures.clone(),

@@ -10,7 +10,7 @@ export const leftOut = [
     notebook.rendering scm.input.lastActionId terminal.integrated.shellIntegration.showWelcome terminal.integrated.tabFocusMode
     update.cancelling update.checking update.downloading update.updating
     workbench.action.terminal.focusInstance workbench.action.terminal.revealCommand
-    workbench.debug.disassemblyView workbench.panel.testResults.view workbench.view.testCoverage`],
+    workbench.debug.disassemblyView`],
   ['Developer tools of Electron', 'They look into the web page that a window of VS Code is. A window of this app is no web page.', `
     application.experimental.rendererProfiling debug.attachToCurrentCodeRenderer editor.action.debugEditorGpuRenderer
     execCopy execCut execPaste workbench.action.configureRuntimeArguments workbench.action.debugExtensionHostAndRenderer
@@ -37,8 +37,6 @@ export const leftOut = [
     workbench.action.remote.showWebStartEntryActions workbench.action.resetUserData
     workbench.experimental.requestHidDevice workbench.experimental.requestSerialPort workbench.experimental.requestUsbDevice
     workbench.extensions.action.openInstalledWebExtensionsResource`],
-  ['Remote machines', 'Windows for other computers work, but nobody has added this to them yet.', `
-    terminal.integrated.localEcho*`],
   ['Remote machines', 'This app always downloads extensions here and sends them to the other computer, and it saves notebooks its own way.',
     'notebook.experimental.remoteSave remote.downloadExtensionsLocally'],
   ['Remote machines', 'It leads to the list of extensions for other computers that Microsoft keeps in its own product.',
@@ -85,7 +83,6 @@ export const leftOut = [
   ['Window', 'An experiment that is off in VS Code. It shows the colors and the icons of a terminal in one panel beside the menu, and a menu of the system has no room for that. Change Color... and Change Icon... are two items here.', `
     accessibility.verbosity.appearanceCustomization workbench.appearanceCustomization.enabled workbench.appearanceCustomization.layout`],
   ['Window', 'GPUI can blur the desktop behind a window, but not what is behind a menu or a list in it.', `
-    workbench.experimental.modernUIFrostedGlass workbench.experimental.modernUIFrostedGlassOpacity
     workbench.modernUIFrostedGlass workbench.modernUIFrostedGlassOpacity`],
 ].map(([title, why, names]) => ({ title, why, names: names.trim().split(/\s+/) }));
 
@@ -167,6 +164,6 @@ export const direct = new Map(Object.entries({
   'workbench.action.auxiliarybar.toggleShowLabels': 'src/workbench/arrangement.rs', 'workbench.action.panel.toggleShowLabels': 'src/workbench/arrangement.rs',
   'vscode.diff': 'host/src/host.mjs',
   'vscode.newWindow': 'host/src/window-commands.mjs', 'vscode.open': 'host/src/host.mjs',
-  'vscode.openFolder': 'host/src/window-commands.mjs',
+  'vscode.openFolder': 'host/src/window-commands.mjs', 'workbench.view.remote': 'host/src/remote/explorer.mjs',
   'workbench.debug.viewlet.action.copyWorkspaceVariableValue': 'src/workbench/notebook/variables.rs', 'workbench.action.share': 'host/src/share.mjs',
 }));

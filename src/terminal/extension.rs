@@ -218,6 +218,7 @@ impl Terminal {
         self.session.parser.lock().unwrap().process(text.as_bytes());
         self.ring(cx);
         self.notice(cx);
+        self.watch_guesses(cx);
         self.refresh_find(false, cx);
         self.follow_prompt(cx);
         cx.notify();

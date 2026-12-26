@@ -43,6 +43,7 @@ const LOCKING: [(&str, bool); 3] = [
 fn row(key: &str, title: &str, help: &str, default: Value) -> Preference {
     let scope = match key.split('.').next() {
         Some("editor") => "language-overridable",
+        _ if key == "http.useLocalProxyConfiguration" => "machine",
         Some("http") => "application",
         _ if key == Shell::SETTING => "application",
         _ => "window",
@@ -550,6 +551,13 @@ fn parts() -> Vec<Preference> {
             },
             "The terminal of the system to open. Without a name it is the usual one.",
             "",
+        ),
+        number(
+            "terminal.integrated.localEchoLatencyThreshold",
+            "Terminal · Local Echo Latency Threshold",
+            "How many milliseconds a program must take to answer a key before Local Echo helps. With 0 it always does, and with -1 never.",
+            30,
+            (-1., 60_000.),
         ),
         switch(
             "terminal.integrated.drawBoldTextInBrightColors",

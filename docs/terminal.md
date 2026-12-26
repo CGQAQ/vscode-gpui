@@ -204,6 +204,16 @@ A terminal keeps 1,000 lines above its screen. Change that with `terminal.integr
 
 With `terminal.integrated.enableVisualBell` a bell appears beside the name of a terminal when a program rings it. It stays for `bellDuration` milliseconds. `accessibility.signals.terminalBell` decides about the sound. The old setting `enableBell` turns on both.
 
+## See at once what you type
+
+On a slow line to another computer, letters appear late. With `terminal.integrated.localEchoEnabled` at `auto`, terminals of [other computers](remote.md#terminals) show your letters at once, and dimmed until the program prints them. Backspace and the arrow keys work the same way. `on` does this in every terminal, and `off` is the default.
+
+This starts after a few keys, when the usual answer takes 30 milliseconds or more. `terminal.integrated.localEchoLatencyThreshold` changes that number, and `0` doesn't wait at all. The first letter of a line always waits for the program. So if nothing appears while you type a password, the letters stay hidden here, too.
+
+- `terminal.integrated.localEchoStyle` can be `bold`, `dim`, `italic`, `underlined`, `inverted` or a color such as `#ff0000`.
+- `terminal.integrated.localEchoExcludePrograms` has the names of programs that are left alone, such as `vim`. Programs that fill the whole screen always are.
+- If the program prints something else than expected, its own text counts, and the letters go.
+
 ## Messages of programs
 
 A program can show a message when it is done, also while you do something else. Code GPUI understands the way of Kitty for this (OSC 99) and shows a notification with the title, the text and the buttons that the program gave. Try it in Bash:

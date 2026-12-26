@@ -1120,6 +1120,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = terminal_environment_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TERMINAL_ECHO_PROBE").is_some() {
+        let launch = terminal_echo_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_PICTURES_PROBE").is_some() {
         let launch = terminal_pictures_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3152,6 +3156,8 @@ mod task_list;
 mod task_looks;
 #[path = "smoke/terminal_commands.rs"]
 mod terminal_commands_probe;
+#[path = "smoke/terminal_echo.rs"]
+mod terminal_echo_probe;
 #[path = "smoke/terminal_environment.rs"]
 mod terminal_environment_probe;
 #[path = "smoke/terminal_keys.rs"]
@@ -4676,6 +4682,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_ENVIRONMENT_PROBE").is_some() {
         terminal_environment_probe::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TERMINAL_ECHO_PROBE").is_some() {
+        terminal_echo_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_PICTURES_PROBE").is_some() {

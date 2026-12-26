@@ -6,7 +6,7 @@ Many settings only count in a trusted folder in VS Code. Here no setting of a fo
 
 | Code OSS 1.150.0 | Settings | Not on the page | Default | Values | Type | Scope | Limits | Only here | On purpose |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| | 1141 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 83 |
+| | 1148 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 83 |
 
 ## Not on the page
 

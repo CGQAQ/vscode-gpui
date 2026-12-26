@@ -1311,6 +1311,12 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: crate::workbench::app_links::THERE,
+        title: "Security · Prompt For Remote File Protocol Handling",
+        help: "Ask before a link of a browser or another program, such as `code-gpui://vscode-remote/…`, opens a file or a folder of another computer. User settings only.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "security.workspace.trust.emptyWindow",
         title: "Workspace Trust · Windows Without A Folder",
         help: "Trust windows without a folder, so extensions and tasks can run there. User settings only.",
@@ -2760,6 +2766,12 @@ const SETTINGS: &[Setting] = &[
         title: "Terminal · Tab Stop Width",
         help: "The number of cells from one tab stop to the next. The console of Windows makes blanks of tabs by itself, so there this only changes terminals of extensions.",
         values: &["8", "4", "2"],
+    },
+    Setting {
+        key: "terminal.integrated.localEchoEnabled",
+        title: "Terminal · Local Echo Enabled",
+        help: "Show what you type at once when a program is slow to print it. With auto only terminals of other computers do this.",
+        values: &["off", "auto", "on"],
     },
     Setting {
         key: "terminal.integrated.customGlyphs",

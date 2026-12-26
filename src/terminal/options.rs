@@ -1,6 +1,6 @@
 //! What the settings say about the keyboard, the mouse, the clipboard and how
 //! much a terminal keeps.
-use super::{signs::Shows, sticky::Sticky};
+use super::{echo, signs::Shows, sticky::Sticky};
 use gpui::{App, Modifiers};
 use serde_json::Value;
 use std::time::Duration;
@@ -56,6 +56,8 @@ pub struct Options {
     pub(super) patience: Duration,
     /// Questions of programs, and what to type then.
     pub(super) answers: Vec<(String, String)>,
+    /// When somebody sees what they type before the program prints it.
+    pub(super) echo: echo::Rules,
     /// Alt opens links instead of Ctrl or Cmd.
     alt_opens: bool,
 }
@@ -114,6 +116,7 @@ impl Options {
                 get("shellIntegration.enabled") != false,
             ),
             answers: answers(&get("autoReplies")),
+            echo: echo::Rules::read(&get),
             alt_opens: !alt,
         }
     }

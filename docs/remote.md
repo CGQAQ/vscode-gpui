@@ -84,7 +84,7 @@ Settings that belong to a machine, such as the path of a compiler, come from the
 
 A [terminal](terminal.md) of such a window runs a shell of the other computer, in the folder there. The list of profiles shows the shells of that computer, and says so. Your settings for its system count, such as `terminal.integrated.profiles.linux` for a Linux computer, no matter which system you use yourself. Without trust, only its usual shell starts.
 
-Names of files in the output open the files over there.
+Names of files in the output open the files over there. If the line is slow, the terminal can [show what you type at once](terminal.md#see-at-once-what-you-type).
 
 If the connection is lost, the programs go on. The text that they print meanwhile appears when the connection is back, also after **Retry**. If the server was started again, its programs are gone. The terminal says so, and **Relaunch Terminal** starts a new shell.
 

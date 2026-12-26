@@ -11,6 +11,7 @@ mod contrast;
 mod cursor;
 mod debug;
 mod dropped;
+mod echo;
 mod ending;
 mod extension;
 pub mod far;
@@ -49,6 +50,7 @@ mod targets;
 mod win32;
 pub use actions::{Shell, sequence};
 pub(crate) use contrast::readable;
+pub use echo::WITHOUT as SLOW;
 pub use ending::End;
 pub use extension::{Selected, TerminalEvent};
 pub use fixed::count as fixed_count;
@@ -89,6 +91,7 @@ use std::{
         mpsc,
     },
     thread,
+    time::Instant,
 };
 use vt100::Screen;
 
@@ -566,6 +569,7 @@ pub struct Terminal {
     mouse: mouse::Mouse,
     options: Options,
     blink: cursor::Blink,
+    guesses: echo::Watch,
     walk: marks::Walk,
     links: links::Links,
     signs: signs::Signs,
@@ -736,6 +740,7 @@ impl Terminal {
                 mouse: Default::default(),
                 options: Options::default(),
                 blink: Default::default(),
+                guesses: None,
                 walk: Default::default(),
                 links: links::Links::default(),
                 signs: Default::default(),
@@ -754,6 +759,7 @@ impl Terminal {
                         if this.turn != turn {
                             return;
                         }
+                        this.watch_guesses(cx);
                         this.refresh_find(false, cx);
                         this.refresh_links(cx);
                         this.follow_prompt(cx);
@@ -1017,6 +1023,8 @@ impl Terminal {
         buffer.notes().on = self.options.notes;
         buffer.pictures.through_console = self.through_console();
         buffer.answers.redraws = self.on_windows();
+        let far = self.session.there().is_some();
+        buffer.echo.follow(&self.options.echo, far);
     }
 
     /// Tell when a program rang the bell.
@@ -1042,7 +1050,12 @@ impl Terminal {
         self.signs.leave();
         self.blink.restart();
         self.typed_here();
-        self.buffer().typed(means);
+        let names = self.names();
+        let mut buffer = self.buffer();
+        buffer.typed(means);
+        buffer.guess(means, &names, Instant::now());
+        drop(buffer);
+        self.watch_guesses(cx);
         if let Some(run) = &mut self.run {
             run.typed(means);
         }
@@ -1116,7 +1129,8 @@ impl Render for Terminal {
             picked,
             pictures: parser.pictures.shown(),
         };
-        let rows = self.rows(screen, &paint);
+        let guessed = parser.guessed_row();
+        let rows = self.rows(screen, &paint, guessed.as_ref());
         let surface = div()
             .size_full()
             .overflow_hidden()

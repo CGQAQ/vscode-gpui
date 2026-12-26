@@ -38,7 +38,6 @@
   "security.allowedUNCHosts",
   "security.promptForLocalFileProtocolHandling",
   "security.promptForRemoteFileProtocolHandling",
-  "security.promptForRemoteFileProtocolHandling",
   "security.restrictUNCAccess",
   "security.workspace.trust.banner",
   "security.workspace.trust.emptyWindow",

@@ -2,7 +2,7 @@
 use super::{commands::COLORS, *};
 use crate::{
     host::Preference,
-    terminal::{IGNORED, SCHEMES},
+    terminal::{IGNORED, SCHEMES, SLOW},
     workbench::settings::collection,
 };
 
@@ -48,6 +48,13 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "Terminal · Tabs: Default Icon",
             "The name of the icon for terminals without one of their own.",
             json!("terminal"),
+            None,
+        ),
+        (
+            "terminal.integrated.localEchoStyle",
+            "Terminal · Local Echo Style",
+            "How text looks that the program hasn't printed yet: bold, dim, italic, underlined, inverted or a color such as #ff0000.",
+            json!("dim"),
             None,
         ),
     ]);
@@ -127,6 +134,12 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "Terminal · Commands To Skip Shell",
             "Commands whose keys work in a terminal. All others go to the shell. Put a minus before a command to give the shell its key.",
             &[],
+        ),
+        list(
+            "terminal.integrated.localEchoExcludePrograms",
+            "Terminal · Local Echo Exclude Programs",
+            "Local Echo waits for programs with one of these words in the title of the terminal.",
+            &SLOW,
         ),
         list(
             "terminal.integrated.ignoreProcessNames",

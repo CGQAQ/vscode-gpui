@@ -110,6 +110,14 @@ impl Terminal {
         command_line(&self.program.path.to_string_lossy(), &self.program.args)
     }
 
+    /// Everything that can say which program runs.
+    pub(super) fn names(&self) -> String {
+        let buffer = self.buffer();
+        let told = buffer.callbacks();
+        let command = told.marks.running().unwrap_or_default();
+        [&self.program.name, &told.title, command].join("\n")
+    }
+
     pub fn about(&self) -> About {
         let buffer = self.buffer();
         let told = buffer.callbacks();

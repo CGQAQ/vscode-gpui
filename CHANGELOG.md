@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.757.0
+
+Terminals can show what you type before a slow program prints it. That helps on a slow line to another computer. Letters, Backspace and the keys that move the cursor in a line show at once, and are dimmed until the program prints them.
+
+This is off at first, as in VS Code. `terminal.integrated.localEchoEnabled` turns it on for terminals of other computers with `auto`, and for all with `on`. It starts when the answers to your keys usually take 30 milliseconds or more, which `terminal.integrated.localEchoLatencyThreshold` changes.
+
+The first letter of each line always waits for the program. So a password that a program hides is hidden here, too. `terminal.integrated.localEchoExcludePrograms` names programs that are left alone, such as `vim`, and `terminal.integrated.localEchoStyle` says how the letters look.
+
+The question before a link opens something on another computer has a row in Settings now.
+
 ## 0.756.0
 
 A link such as `code-gpui://vscode-remote/ssh-remote+box/home/me/project` now opens a folder of another computer. With a line, as in `…/main.rs:12:5`, it opens a file there, in a window that is connected to that computer if there is one. `?windowId=_blank` asks for a new window.

@@ -751,6 +751,8 @@ export const probes = [
     'Verified terminal commands that scroll, select, copy, clear, send, rename, join, resize and list what ran, with their keys.'],
   ['terminals', 'TERMINAL_ENVIRONMENT', 'smoke/terminal_environment.rs',
     'Verified variables of extensions in shells, signs and new starts when they change, answers to programs, the language and profiles without trust.'],
+  ['terminals', 'TERMINAL_ECHO', 'smoke/terminal_echo.rs',
+    'Verified letters that show before a slow program prints them, other keys, a password, looks of their own and programs that answer soon.'],
   ['terminals', 'TERMINAL_PICTURES', 'smoke/terminal_pictures.rs',
     'Verified pictures of programs in the terminal, and keys that a program can tell apart.'],
   ['terminals', 'TERMINAL_TOOLS', 'smoke/terminal_tools.rs',

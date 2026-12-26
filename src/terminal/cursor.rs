@@ -131,7 +131,8 @@ impl Terminal {
         let buffer = self.session.parser.lock().unwrap();
         let (screen, wanted) = (buffer.screen(), buffer.callbacks().cursor);
         let (rows, cols) = screen.size();
-        let (row, col) = screen.cursor_position();
+        let guessed = buffer.guessed_cursor();
+        let (row, col) = guessed.unwrap_or(screen.cursor_position());
         let line = usize::from(row) + screen.scrollback();
         let shown = !screen.hide_cursor() && line < usize::from(rows);
         let col = col.min(cols - 1);

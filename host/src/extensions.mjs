@@ -632,7 +632,7 @@ export async function setup(workspace, roots, report, mode) {
     'files.candidateGuessEncodings': [], 'http.proxyAuthorization': null, 'http.proxyKerberosServicePrincipal': '',
     'notebook.showCellStatusBar': 'visible', 'search.followSymlinks': true,
     'remote.autoForwardPorts': true, 'remote.autoForwardPortsFallback': 20, 'remote.autoForwardPortsSource': 'process', 'remote.forwardOnOpen': true,
-    'remote.localPortHost': 'localhost', 'remote.restoreForwardedPorts': true,
+    'remote.localPortHost': 'localhost', 'remote.restoreForwardedPorts': true, 'remote.defaultExtensionsIfInstalledLocally': [],
     'terminal.integrated.drawBoldTextInBrightColors': true,
   });
   defaults['editor.comments.insertSpace'] = true;
@@ -761,6 +761,8 @@ export async function setup(workspace, roots, report, mode) {
     'terminal.integrated.customGlyphs': true, 'terminal.integrated.rescaleOverlappingGlyphs': true,
     'terminal.integrated.enableImages': false, 'terminal.integrated.enableKittyKeyboardProtocol': true,
     'terminal.integrated.enableWin32InputMode': false,
+    'terminal.integrated.localEchoEnabled': 'off', 'terminal.integrated.localEchoLatencyThreshold': 30,
+    'terminal.integrated.localEchoStyle': 'dim', 'terminal.integrated.localEchoExcludePrograms': ['vim', 'vi', 'nano', 'tmux'],
     'terminal.integrated.enableFileLinks': 'on',
     'terminal.integrated.enablePersistentSessions': true, 'terminal.integrated.persistentSessionReviveProcess': 'onExit',
     'terminal.integrated.persistentSessionScrollback': 100,
