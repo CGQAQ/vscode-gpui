@@ -376,8 +376,7 @@ impl Workbench {
         {
             return Some(self.open_media(path, kind, placement, window, cx));
         }
-        let try_custom =
-            auto && existing.is_none() && self.host.is_some() && !crate::remote::is(&path);
+        let try_custom = auto && existing.is_none() && self.host.is_some();
         let ix = if let Some(ix) = existing {
             ix
         } else {
@@ -1400,7 +1399,8 @@ impl Workbench {
                 let _ = this.update_here(cx, |this, window, cx| {
                     if let Some(ix) = this.editor_index(&editor) {
                         if crate::remote::is(&path) {
-                            return this.save_as_there(ix, path, reason, window, cx);
+                            this.save_as_there(ix, path, reason, window, cx);
+                            return;
                         }
                         match this.save(ix, Some(path), window, cx) {
                             Err(e) => this.message("error", e.to_string(), cx),

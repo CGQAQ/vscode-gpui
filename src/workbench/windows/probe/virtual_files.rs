@@ -3,7 +3,7 @@
 use super::{
     computers::able,
     starting::call,
-    virtual_folders::{at, keys, open, package, row, run, said, select, shown},
+    virtual_folders::{at, keys, open, package, package_of, row, run, said, select, shown},
     *,
 };
 use crate::{installed, workbench::readonly::Reason};
@@ -57,6 +57,25 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     drop(call(cx, "", args.into()).await);
     let item = shown(cx, folder, "the folder of the extension", |app, _| {
         row(app, "drawer:/notes") && row(app, "drawer:/read%20me.md")
+    })
+    .await;
+
+    // An editor for some kinds of files comes to the folder too.
+    let set = with(cx, &item, |app, _, _| {
+        app.workspace.project.profile().unwrap()
+    });
+    let editors = package_of("examples/custom-editors");
+    fs::write(set.join("code-gpui.custom-editors.vsix"), editors).unwrap();
+    let restart = "Another window changed the extensions of ";
+    shown(cx, folder, "the news about it", |app, _| said(app, restart)).await;
+    with(cx, &item, |app, w, cx| {
+        let news = app.notices.list.items().iter();
+        let mut news = news.filter(|notice| notice.text.raw.starts_with(restart));
+        let id = news.next_back().unwrap().id;
+        app.press_notice(id, 0, w, cx);
+    });
+    shown(cx, folder, "another extension", |app, _| {
+        app.is_loaded("code-gpui.custom-editors") && row(app, "drawer:/notes")
     })
     .await;
 
@@ -182,6 +201,70 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     answer(cx, &item, "note.txt");
     shown(cx, folder, "the old file", shows(note, "From here\n")).await;
 
+    // Editors of other extensions show these files too.
+    let page = |uri: &'static str| {
+        move |app: &Workbench, _: &App| {
+            matches!(app.tabs.get(app.active), Some(Tab::Custom(page))
+                if page.path == at(app, uri) && page.pane.access.enable_scripts)
+        }
+    };
+    let choose = async |cx: &mut AsyncApp, title: &'static str| {
+        command(cx, &item, "openWith");
+        shown(cx, folder, "the editors", |app, _| {
+            app.picker.is_some() && app.choices.iter().any(|row| row.title == title)
+        })
+        .await;
+        with(cx, &item, |app, w, cx| {
+            let row = app.choices.iter().position(|row| row.title == title);
+            app.choose(row.unwrap(), w, cx);
+        });
+    };
+    let list = "drawer:/read%20me.md";
+    open(cx, &item, list);
+    shown(cx, folder, "a text", shows(list, "# Drawers\n")).await;
+    choose(cx, "Checklist").await;
+    shown(cx, folder, "a page for it", page(list)).await;
+    let bytes = "drawer:/box/data.bytegrid";
+    run(cx, &item, "change", json!([bytes, "PQ"]));
+    shown(cx, folder, "a file with bytes", |app, _| row(app, bytes)).await;
+    open(cx, &item, bytes);
+    shown(cx, folder, "a page for bytes", page(bytes)).await;
+    draw(cx, &item, "virtual-files-page");
+    let unsaved = |unsaved: bool| {
+        move |app: &Workbench, _: &App| {
+            let page = app.tabs.get(app.active).and_then(Tab::binary);
+            page.is_some_and(|page| (page.dirty, page.backed_up) == (unsaved, unsaved))
+        }
+    };
+    with(cx, &item, |app, _, _| app.execute("sample.editFirst"));
+    shown(cx, folder, "a kept change", unsaved(true)).await;
+    command(cx, &item, "save");
+    shown(cx, folder, "saved bytes", unsaved(false)).await;
+    choose(cx, "Text Editor").await;
+    shown(cx, folder, "the bytes as text", shows(bytes, "QQ")).await;
+    select(cx, &item, bytes);
+    expect(
+        cx,
+        &[("Permanently delete “data.bytegrid”?", "Delete Permanently")],
+    );
+    command(cx, &item, "explorer.delete");
+    shown(cx, folder, "no such file", |app, cx| {
+        idle(app) && asked(cx) && !row(app, bytes)
+    })
+    .await;
+    select(cx, &item, note);
+    command(cx, &item, "selectForCompare");
+    select(cx, &item, mine);
+    command(cx, &item, "compareFiles");
+    shown(cx, folder, "a comparison", |app, _| {
+        matches!(app.front_tab(), Some(Tab::Diff(diff, _))
+            if !diff.is_waiting() && diff.both_texts() == ("From here\n", "Mine\n"))
+    })
+    .await;
+    draw(cx, &item, "virtual-files-compared");
+    open(cx, &item, note);
+    shown(cx, folder, "the first text", shows(note, "From here\n")).await;
+
     // The way back to this computer.
     let kept = own.with_file_name("kept");
     fs::create_dir_all(&kept).unwrap();
@@ -276,6 +359,6 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     command(cx, &item, "explorer.paste");
     with(cx, &item, |app, _, _| assert!(said(app, why)));
     println!(
-        "Verified work in folders of an extension: copies, moves, drops and downloads, undo, dialogs to save and open files, settings of each folder, and files that nobody can change."
+        "Verified work in folders of an extension: copies, moves, drops and downloads, undo, dialogs to save and open files, editors of other extensions, settings of each folder, and files that nobody can change."
     );
 }

@@ -271,21 +271,31 @@ impl Workbench {
             FIND => self.find_in_folders(&paths, w, cx),
             media::carousel::OPEN => self.browse_images(paths, w, cx),
             NEW_WINDOW => self.open_in_empty_window(vec![first], cx),
-            OPEN_WITH if first.is_file() => self.open_file_with(&first, cx),
+            OPEN_WITH if self.shows_file(&first) => self.open_file_with(&first, cx),
             TO_SIDE | OPEN_FOCUS | OPEN_KEEP => {
-                for path in paths.iter().filter(|path| path.is_file()) {
+                let files = paths.into_iter().filter(|path| self.shows_file(path));
+                for path in files.collect::<Vec<_>>() {
                     let placement = host::Placement {
                         preview: Some(id == OPEN_KEEP),
                         preserve_focus: id == OPEN_KEEP,
                         column: (id == TO_SIDE).then_some(-2),
                         ..Default::default()
                     };
-                    self.open_file_as(path, None, true, placement, w, cx);
+                    self.open_file_as(&path, None, true, placement, w, cx);
                 }
             }
             _ => self.message("info", "Select a file first.", cx),
         }
         cx.notify();
+    }
+
+    /// Whether this is a file. For another computer Explorer knows the folders.
+    fn shows_file(&self, path: &Path) -> bool {
+        if !crate::remote::is(path) {
+            return path.is_file();
+        }
+        let row = self.workspace.position(path);
+        row.is_none_or(|row| !self.workspace.rows()[row].is_dir)
     }
 
     pub(super) fn reveal_in_system(&mut self, path: PathBuf, cx: &mut Context<Self>) {

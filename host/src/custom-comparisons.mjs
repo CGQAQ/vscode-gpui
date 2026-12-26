@@ -6,23 +6,24 @@ import { posix } from 'node:path';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { resource } from './diff-documents.mjs';
+import { isThere } from './remote/authorities.mjs';
 import { keyOf } from './texts.mjs';
 
 export function createCustomComparisons({ api, activate, docs, panels, providers, send, enter, start, leave }) {
   async function open(tab, side, address, viewType) {
     let uri = resource(address, side ? 'new' : 'old');
-    const local = uri.scheme === 'file';
-    if (local) uri = URI.file(realpathSync(uri.fsPath));
+    if (uri.scheme === 'file') uri = URI.file(realpathSync(uri.fsPath));
+    const isFile = uri.scheme === 'file' || isThere(uri);
     const path = keyOf(uri), id = randomUUID(), title = posix.basename(uri.path);
     const provider = providers.get(viewType);
     if (!provider) throw new Error('No custom editor registered for ' + viewType);
     const source = new CancellationTokenSource();
     let entry;
     try {
-      if (!provider.binary) await (local ? docs.quiet.open(path) : docs.virtual.hold(uri));
+      if (!provider.binary) await (isFile ? docs.quiet.open(path) : docs.virtual.hold(uri));
       entry = enter({ path, uri, viewType }, id);
       entry.compared.add(id);
-      if (provider.binary) await (entry.ready ??= start(entry, provider, source.token, { fixed: !local && await docs.virtual.isFixed(uri) }));
+      if (provider.binary) await (entry.ready ??= start(entry, provider, source.token, { fixed: !isFile && await docs.virtual.isFixed(uri) }));
       panels.create(id, {
         title, viewType, options: {},
         custom: { path, binary: provider.binary, dirty: !!entry.model?.dirty(), single: !!provider.single, auto: false, compared: { tab, side } },

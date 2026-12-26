@@ -149,7 +149,12 @@ impl Workbench {
                             && std::fs::symlink_metadata(path).is_err()
                     };
                     let known = known.filter(|path| app.trust.trusted && free(path));
-                    Some(app.workspace_destination(&source, known, w, cx))
+                    // These can't be written over there yet.
+                    let here = matches!(
+                        target,
+                        SaveTarget::Notebook { .. } | SaveTarget::Search { .. }
+                    );
+                    Some(app.workspace_destination(&source, known, !here, w, cx))
                 });
                 let Ok(Some(picker)) = picker else {
                     value = None;
@@ -159,6 +164,7 @@ impl Workbench {
                     value = None;
                     break;
                 };
+                let far = crate::remote::is(&path);
                 let saved = this
                     .update_here(cx, |app, w, cx| {
                         if !same_host(app, &sender) {
@@ -183,6 +189,17 @@ impl Workbench {
                         {
                             return match app.save_binary_as(ix, path, reason == Reason::Close) {
                                 Ok(()) => Some((Value::Null, None)),
+                                Err(error) => {
+                                    app.message("error", error.to_string(), cx);
+                                    None
+                                }
+                            };
+                        }
+                        // The extension writes the file of its own editor.
+                        if far && app.tabs[ix].binary().is_none() {
+                            let written = app.save_target_there(ix, &path, reason, w, cx);
+                            return match written {
+                                Ok(done) => Some((json!({"path":path}), Some(done))),
                                 Err(error) => {
                                     app.message("error", error.to_string(), cx);
                                     None
@@ -215,8 +232,13 @@ impl Workbench {
                     break;
                 };
                 // The caller can read the file once formatting is written too.
-                if let Some(done) = done {
-                    let _ = done.recv().await;
+                // Another computer says whether it has the file.
+                if let Some(done) = done
+                    && done.recv().await.is_err()
+                    && far
+                {
+                    value = None;
+                    break;
                 }
                 value = Some(result);
             }
@@ -235,6 +257,7 @@ impl Workbench {
         &mut self,
         source: &Source,
         known: Option<PathBuf>,
+        there: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> std::pin::Pin<Box<dyn Future<Output = Option<PathBuf>>>> {
@@ -250,6 +273,7 @@ impl Workbench {
         let ask = Ask::new(Kind::Save, source.folder.clone())
             .title("Save As")
             .name(&source.title);
+        let ask = if there { ask.there() } else { ask };
         self.ask_path(ask, w, cx)
     }
 
@@ -260,68 +284,22 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<Value> {
+        let tab = &self.tabs[ix];
+        if tab.binary().is_some() {
+            let (path, action) = self.binary_save_as_action(ix, destination)?;
+            return Ok(json!({"path":path,"action":action}));
+        }
         let path =
             workspace::canonicalize(destination.parent().context("Missing destination folder")?)?
                 .join(destination.file_name().context("Missing file name")?);
-        let tab = &self.tabs[ix];
-        if tab.binary().is_some() {
-            let (path, action) = self.binary_save_as_action(ix, path)?;
-            return Ok(json!({"path":path,"action":action}));
-        }
         if matches!(tab, Tab::Notebook(_)) {
             let (path, action) = self.notebook_save_as_action(ix, path)?;
             return Ok(json!({"path":path,"action":action}));
         }
         if let Tab::Virtual(doc) = tab {
-            ensure!(
-                doc.editor.read(cx).value() == doc.text,
-                "Provider document changed during Save As"
-            );
-            ensure!(
-                self.index(&path).is_none() && self.notebook_index(&path).is_none(),
-                "The destination is open in another tab"
-            );
-            if let Some(draft) = &doc.draft {
-                // First save replaces the draft in its own pane. Keep the
-                // draft intact if encoding, revision or destination checks fail.
-                let format = document::TextEncoding::parse(&draft.encoding)
-                    .context("Unknown untitled document encoding")?;
-                let crlf = doc.crlf;
-                let saved = document::save_as(&path, &doc.text, &Default::default(), crlf, format)?;
-                let (anchor, active) = doc.current(cx);
-                self.add_doc(Some(path.clone()), saved, w, cx);
-                self.tabs[ix] = self.tabs.pop().unwrap();
-                let doc = self.tabs[ix].doc_mut().unwrap();
-                doc.crlf = crlf;
-                doc.saved.crlf = crlf;
-                self.set_selection(ix, anchor, active, cx);
-                let doc = self.tabs[ix].doc_mut().unwrap();
-                doc.capture_selections(cx);
-                let snapshot = doc.snapshot(ix == self.active);
-                self.send(snapshot);
-                self.send(json!({"type":"save","path":path}));
-                self.workspace.refresh();
-                self.record_recent(recent::Entry::File(path.clone()), cx);
-                self.title(w);
-                if self.active == ix {
-                    self.activate(ix, w, cx);
-                }
-                self.refresh_git(cx);
-                cx.notify();
-                return Ok(json!({"path":path}));
-            }
-            let format = Default::default();
-            document::save_as(&path, &doc.text, &Default::default(), doc.crlf, format)?;
-            self.workspace.refresh();
-            if self.active == ix {
-                self.open_encoded(
-                    &path,
-                    Some(document::Encoding::Utf8),
-                    Default::default(),
-                    w,
-                    cx,
-                );
-            }
+            let format = self.format_of_page(doc, &path, cx)?;
+            let saved = document::save_as(&path, &doc.text, &Default::default(), doc.crlf, format)?;
+            self.text_of_page_saved(ix, &path, saved, w, cx);
             return Ok(json!({"path":path}));
         }
         if matches!(tab, Tab::Search(_)) {
@@ -335,6 +313,146 @@ impl Workbench {
         );
         self.save(ix, Some(path), w, cx)?;
         Ok(json!({"path":self.tabs[ix].doc().and_then(|d| d.path.as_ref())}))
+    }
+
+    /// The same for a file on another computer. The receiver gets something
+    /// when the file is there, and only closes otherwise.
+    fn save_target_there(
+        &mut self,
+        ix: usize,
+        path: &Path,
+        reason: Reason,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<async_channel::Receiver<()>> {
+        let Tab::Virtual(doc) = &self.tabs[ix] else {
+            let doc = self.tabs[ix].doc().context("No text editor")?;
+            ensure!(
+                doc.editor.read(cx).value() == doc.text,
+                "Document changed during Save As"
+            );
+            return Ok(self.save_as_there(ix, path.to_owned(), reason, w, cx));
+        };
+        let format = self.format_of_page(doc, path, cx)?;
+        let (bytes, contents) =
+            document::prepared(&doc.text, &Default::default(), doc.crlf, format)?;
+        let (editor, version) = (doc.editor.clone(), doc.version);
+        let (tell, done) = async_channel::bounded(1);
+        let path = path.to_owned();
+        let target = path.clone();
+        let written = cx.background_spawn(async move {
+            // The dialog has asked already whether it may replace a file.
+            let replace = crate::disk::there::Replace {
+                newer: true,
+                locked: false,
+            };
+            super::there::write(&target, &bytes, &Default::default(), contents, replace).await
+        });
+        cx.spawn_in(w, async move |this, cx| {
+            let written = written.await;
+            let after = this.update_here(cx, |app, w, cx| {
+                let is_it = |tab: &Tab| {
+                    matches!(tab, Tab::Virtual(doc)
+                        if doc.editor == editor && doc.version == version)
+                };
+                let ix = app.tabs.iter().position(is_it);
+                match written.and_then(|saved| {
+                    Ok((
+                        ix.context("Provider document changed during Save As")?,
+                        saved,
+                    ))
+                }) {
+                    Ok((ix, saved)) => {
+                        app.text_of_page_saved(ix, &path, saved, w, cx);
+                        let close = reason == Reason::Close;
+                        let is_file = matches!(app.tabs.get(ix), Some(Tab::Doc(_)));
+                        if close && !is_file {
+                            app.remove(ix, w, cx);
+                        }
+                        Some(is_file.then(|| app.finish_save_as(ix, close, w, cx)))
+                    }
+                    Err(error) => {
+                        app.message("error", format!("{error:#}"), cx);
+                        None
+                    }
+                }
+            });
+            if let Ok(Some(after)) = after {
+                if let Some(after) = after {
+                    let _ = after.recv().await;
+                }
+                let _ = tell.try_send(());
+            }
+        })
+        .detach();
+        Ok(done)
+    }
+
+    /// How to write the text of an extension to a file, if that is possible.
+    fn format_of_page(
+        &self,
+        doc: &virtual_editor::ProviderTab,
+        path: &Path,
+        cx: &gpui::App,
+    ) -> anyhow::Result<document::TextEncoding> {
+        ensure!(
+            doc.editor.read(cx).value() == doc.text,
+            "Provider document changed during Save As"
+        );
+        ensure!(
+            self.index(path).is_none() && self.notebook_index(path).is_none(),
+            "The destination is open in another tab"
+        );
+        let Some(draft) = &doc.draft else {
+            return Ok(Default::default());
+        };
+        document::TextEncoding::parse(&draft.encoding).context("Unknown untitled document encoding")
+    }
+
+    /// The text of an extension is in a file now.
+    fn text_of_page_saved(
+        &mut self,
+        ix: usize,
+        path: &Path,
+        saved: document::FileContents,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Tab::Virtual(doc) = &self.tabs[ix] else {
+            return;
+        };
+        if doc.draft.is_none() {
+            self.workspace.refresh();
+            if self.active == ix && crate::remote::is(path) {
+                self.open_file(path, None, w, cx);
+            } else if self.active == ix {
+                let encoding = Some(document::Encoding::Utf8);
+                self.open_encoded(path, encoding, Default::default(), w, cx);
+            }
+            return;
+        }
+        // First save replaces the draft in its own pane.
+        let crlf = doc.crlf;
+        let (anchor, active) = doc.current(cx);
+        self.add_doc(Some(path.to_owned()), saved, w, cx);
+        self.tabs[ix] = self.tabs.pop().unwrap();
+        let doc = self.tabs[ix].doc_mut().unwrap();
+        doc.crlf = crlf;
+        doc.saved.crlf = crlf;
+        self.set_selection(ix, anchor, active, cx);
+        let doc = self.tabs[ix].doc_mut().unwrap();
+        doc.capture_selections(cx);
+        let snapshot = doc.snapshot(ix == self.active);
+        self.send(snapshot);
+        self.send(json!({"type":"save","path":path}));
+        self.workspace.refresh();
+        self.record_recent(recent::Entry::File(path.to_owned()), cx);
+        self.title(w);
+        if self.active == ix {
+            self.activate(ix, w, cx);
+        }
+        self.refresh_git(cx);
+        cx.notify();
     }
 }
 

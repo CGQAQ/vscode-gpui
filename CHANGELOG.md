@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.759.0
+
+Editors that extensions have for some kinds of files, such as a table of bytes or a list of tasks, show files of another computer now, and files in folders that extensions provide.
+
+They edit, save and undo there as they do for your own files. Bytes that you haven't saved come back at the next start. Save As makes a copy over there, a renamed file keeps its editor and its changes, and saving tells you if somebody else changed the file in the meantime. Reopen Editor With… and Open With… in the Explorer list these editors, and comparisons can show both files in such an editor.
+
+An extension can open and show any file of the other computer, also one that has no tab yet. Open to the Side in the Explorer works for these files too.
+
+With files.autoGuessEncoding the app guesses the encoding of files over there. If you close a new text in such a window and choose Save, the file goes to the other computer.
+
 ## 0.758.0
 
 Sounds, videos and PDF files of another computer play and open in a window for one of its folders. So do those in folders that extensions provide.

@@ -6,14 +6,19 @@ use gpui::AsyncApp;
 
 const MANIFEST: &str = r#"{"publisher":"test","name":"NAME","version":"1.0.0","engines":{"vscode":"^1.90.0"},
 "main":"./main.js","activationEvents":["onStartupFinished"],"contributes":{"commands":[
-{"command":"test.NAME.where","title":"Where Am I"},{"command":"test.NAME.move","title":"Move Notes"}]}}"#;
+{"command":"test.NAME.where","title":"Where Am I"},{"command":"test.NAME.move","title":"Move Notes"},
+{"command":"test.NAME.show","title":"Show Plan"}]}}"#;
 
-const CODE: &str = r#"const { commands, env, window, workspace, Uri, StatusBarAlignment } = require('vscode');
+const CODE: &str = r#"const { commands, env, window, workspace, Range, Uri, StatusBarAlignment } = require('vscode');
 exports.activate = context => {
   const id = context.extension.id, side = process.env.CODE_GPUI_SIDE ?? 'here';
   const root = workspace.workspaceFolders[0].uri, at = name => Uri.joinPath(root, name);
   context.subscriptions.push(
     commands.registerCommand(id + '.where', () => { window.showInformationMessage(`It runs ${side}, ${env.remoteName}, ${context.extension.extensionKind}.`); }),
+    commands.registerCommand(id + '.show', async () => {
+      const editor = await window.showTextDocument(at('plan.txt'), { selection: new Range(1, 0, 1, 3) });
+      window.showInformationMessage(`${editor.document.getText(editor.selection)}, ${editor.document.lineCount} lines.`);
+    }),
     commands.registerCommand(id + '.move', () => workspace.fs.rename(at('notes.txt'), at('moved.txt'))));
   const item = window.createStatusBarItem(StatusBarAlignment.Left);
   item.text = 'Far side: ' + side;
@@ -42,6 +47,7 @@ pub(super) fn launch(root: &Path, cx: &mut App) -> Launch {
     let (folder, there) = folder();
     fs::create_dir_all(there.join("files")).unwrap();
     fs::write(there.join("files/notes.txt"), "over there\n").unwrap();
+    fs::write(there.join("files/plan.txt"), "one\ntwo\n").unwrap();
     install(&there.join("server/extensions/test.far-1.0.0"), "far");
     install(&root.join("near"), "near");
     let finder = Path::new(env!("CARGO_MANIFEST_DIR")).join("host/test/remote-fixture");
@@ -109,6 +115,20 @@ pub(super) async fn exercise(
     draw(cx, "");
     draw(cx, "remote-extensions-there");
 
+    // It can show a file that isn't open yet.
+    view.read_with(cx, |app, _| app.execute("test.far.show"));
+    wait_for!(|app: &Workbench, _: &App| {
+        let mut all = app.notices.list.items().iter();
+        title(app).as_deref() == Some("plan.txt")
+            && all.any(|notice| notice.text.raw == "two, 3 lines.")
+    });
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.open_file(&folder.join("notes.txt"), None, w, cx)
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| title(app).as_deref() == Some("notes.txt"));
+
     // The editor goes along with a file that the extension moves.
     view.read_with(cx, |app, _| app.execute("test.far.move"));
     wait_for!(|app: &Workbench, _: &App| title(app).as_deref() == Some("moved.txt"));
@@ -123,6 +143,6 @@ pub(super) async fn exercise(
     });
     draw(cx, "remote-extensions-restricted");
     println!(
-        "Verified an extension on another computer that waits for trust, runs there with commands and a status bar item, moves an open file, and ends when trust ends."
+        "Verified an extension on another computer that waits for trust, runs there with commands and a status bar item, shows and moves files, and ends when trust ends."
     );
 }

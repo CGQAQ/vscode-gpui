@@ -573,12 +573,13 @@ impl Store {
             meta.is_file() && meta.len() <= 4 * 1024 * 1024,
             "Invalid custom editor recovery file"
         );
-        let drafts: Vec<host::CustomDraft> = serde_json::from_slice(&fs::read(path)?)?;
+        let bytes = provided::renumbered(fs::read(path)?);
+        let drafts: Vec<host::CustomDraft> = serde_json::from_slice(&bytes)?;
         let mut paths = std::collections::HashSet::new();
         ensure!(
             drafts.len() <= 256
                 && drafts.iter().all(|d| {
-                    d.path.is_absolute()
+                    (d.path.is_absolute() || crate::remote::is(&d.path))
                         && paths.insert(&d.path)
                         && !d.backup_id.is_empty()
                         && d.backup_id.len() <= 65536
@@ -662,7 +663,7 @@ impl Store {
     }
 
     fn persist_custom(&self, drafts: &[host::CustomDraft]) -> Result<()> {
-        let bytes = serde_json::to_vec(drafts)?;
+        let bytes = provided::renumbered(serde_json::to_vec(drafts)?);
         ensure!(
             drafts.len() <= 256 && bytes.len() <= 4 * 1024 * 1024,
             "Custom editor recovery file is too large"

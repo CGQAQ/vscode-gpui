@@ -271,7 +271,7 @@ const openWorkspace = mode.folders ? providedWorkspace(init.workspace, mode.fold
 const folderNames = createFolderNames({ workspace: openWorkspace, labels, send });
 const seenWorkspace = () => withFolder(openWorkspace, mode.folder);
 const mounts = createMounts({ files: docs.files, send, reached: () => dispatch(followProvided()) });
-const encodings = workspaceEncodings({ init, docs, configuration });
+const encodings = workspaceEncodings({ init, folders: seenWorkspace()?.folders ?? [], docs, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch, activate,
   provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id),
   files: () => docs.services.MainThreadFileSystem, storage });
@@ -306,7 +306,7 @@ const diff = createDiff({ docs, request, configuration, editors: customEditors }
 const multiDiff = createMultiDiff({ diff, docs, send, request });
 
 const custom = createCustomEditors({
-  ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: init.workspace.folders,
+  ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: seenWorkspace()?.folders ?? [],
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
   notebooks: { typesOf: path => notebooks.typesOf(path), isOpen: path => notebooks.isOpen(path), open: (...args) => notebooks.openFile(...args) },
   settings: () => configuration.defaults.merge(configuration.userLocal, configuration.workspace), files: () => docs.services.MainThreadFileSystem,

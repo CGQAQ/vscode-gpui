@@ -113,6 +113,12 @@ pub fn with_all<T>(mut loaded: Vec<Loaded>, use_it: impl FnOnce() -> T) -> T {
     result
 }
 
+impl Loaded {
+    pub fn is_of(&self, path: &Path) -> bool {
+        self.path == path
+    }
+}
+
 /// Whether the file can be read right now.
 pub fn is_loaded(path: &Path) -> bool {
     LOADED.with_borrow(|all| all.iter().any(|it| it.path == path))

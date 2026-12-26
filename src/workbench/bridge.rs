@@ -401,20 +401,7 @@ impl Workbench {
         if self.session.is_some() && !self.disable_extensions && !self.pending_webviews.is_empty() {
             self.send(json!({"type":"restoreWebviews", "panels":self.pending_webviews}));
         }
-        if self.trust.trusted
-            && let Some(store) = &self.session
-        {
-            match store.custom_drafts() {
-                Ok(drafts) => {
-                    let drafts: Vec<_> = drafts
-                        .into_iter()
-                        .filter(|draft| self.workspace.project.folder(&draft.path).is_some())
-                        .collect();
-                    self.send(json!({"type":"customRecovery","drafts":drafts}));
-                }
-                Err(e) => self.message("warn", format!("Custom editor recovery disabled. {e}"), cx),
-            }
-        }
+        self.recover_custom(cx);
         self.sync_tabs();
         self.ask_for_address();
         self.tell_about_server();
@@ -1078,7 +1065,7 @@ impl Workbench {
             }
             Event::EditorTypes { types } => {
                 self.editor_types = types;
-                self.ask_for_all_pages();
+                self.ask_for_all_pages(window, cx);
                 cx.notify();
             }
             Event::TypingOverrides { ids } => {
@@ -1246,6 +1233,21 @@ impl Workbench {
                 placement,
                 any,
             } => {
+                if self.waits_for(&path, encoding.is_some()) {
+                    // The answer has to wait until the file is here.
+                    let limit = match any {
+                        true => self.bytes_to_open(&path),
+                        false => self.most_bytes(&path),
+                    };
+                    let file = path.clone();
+                    let again = Event::Open { path, encoding, request_id, placement, any };
+                    self.loads_then(&file, limit, window, cx, move |app, w, cx| {
+                        if let Err(error) = app.handle(again, w, cx) {
+                            app.log(format!("{error:#}"));
+                        }
+                    });
+                    return Ok(());
+                }
                 let opened = match encoding {
                     Some(id) => document::TextEncoding::parse(&id)
                         .filter(|format| self.open_encoded(&path, Some(format.encoding), placement, window, cx))
@@ -1821,12 +1823,13 @@ impl Workbench {
             }
             Event::MissingCustomBackup { request_id, draft } => {
                 let mut result = Ok(false);
-                if self.trust.trusted
+                if self.is_trusted()
                     && self.workspace.project.folder(&draft.path).is_some()
                     && self.extensions.iter().any(|ext| ext.id == draft.extension)
                     && let Some(store) = &self.session
                 {
-                    result = store.remove_missing_custom(&draft);
+                    let schemes = &self.workspace.schemes;
+                    result = schemes.during(|| store.remove_missing_custom(&draft));
                 }
                 self.reply(request_id, matches!(result, Ok(true)), Value::Null);
                 if let Err(e) = result {
@@ -1876,7 +1879,8 @@ impl Workbench {
                     // The provider has already completed save, discard or undo.
                     // Failure to clean the recovery index cannot undo that.
                     let cleanup = if !dirty && editor.dirty && let Some(store) = &self.session {
-                        store.update_custom(&[&editor.path], None)
+                        let schemes = &self.workspace.schemes;
+                        schemes.during(|| store.update_custom(&[&editor.path], None))
                     } else {
                         Ok(())
                     };

@@ -151,7 +151,7 @@ impl Workbench {
         // Unsaved changes of these editors, also of closed ones.
         let renamed = |path: &Path| path.starts_with(old).then(|| remap(path, old, new));
         if let Some(store) = &self.session
-            && let Err(error) = store.move_custom(renamed)
+            && let Err(error) = (self.workspace.schemes).during(|| store.move_custom(renamed))
         {
             self.message("warn", format!("{error:#}"), cx);
         }

@@ -1,5 +1,5 @@
 import { URI } from 'vs/base/common/uri.js';
-import { isUntitled, keyOf } from './texts.mjs';
+import { isUntitled, keyOf, resourceOf } from './texts.mjs';
 
 // GPUI alone selects local destinations. The prompt can outlive a document,
 // so identify the model and revision, not just a path or active editor.
@@ -29,7 +29,7 @@ export function workspaceSaves({ docs, notebooks, custom, saveAsPrompt, report }
         // For notebook and binary resources a validated path is only the
         // first step. Return the URI after the provider and native handoff.
         if (provider && !await provider.save(value.action)) return;
-        return URI.file(value.path);
+        return resourceOf(value.path);
       } catch (error) {
         report(error);
       }

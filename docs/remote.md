@@ -212,6 +212,10 @@ You can open, edit and save files, look at pictures and PDF files, play sounds a
 
 A player reads only what it needs, so a long video starts before all of it is here. Codecs that your computer can't play don't play for these files either, and there is no **Open File** for another program. **Save As** in a picture, a sound or a video makes a copy, over there or, with **Show Local**, on your own computer.
 
+Editors of extensions, such as one for bytes or tables, show these files as well. Changes that you haven't saved come back at the next start, and **Reopen Editor With…**, **Save As** and comparisons work as they do for your own files. If somebody else changed the file, saving says so and keeps your changes in the editor.
+
+With `files.autoGuessEncoding` the letters of a file over there [tell its encoding](file-encoding.md) too.
+
 The Explorer and the editors follow changes that other programs make over there. `files.watcherExclude` and `files.watcherInclude` say which folders the other computer watches. A Linux computer can run out of watchers in a large folder. A message then leads to instructions.
 
 Open files and unsaved text come back at the next start, as soon as the computer answers. The unsaved text waits on your own computer until then.
@@ -219,7 +223,7 @@ Open files and unsaved text come back at the next start, as soon as the computer
 These parts say in the window that they don't work there yet:
 
 - Suggestions in terminals, from extensions and from the history of a shell
-- Editors of extensions for certain files, and other files that are no text
+- Notebooks, and files of the Search Editor
 - Workspaces with several folders
 - Local history
 - Automatic updates of extensions on the other computer, and turning them off one by one

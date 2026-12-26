@@ -8,6 +8,7 @@ import { decodeText, evenLines, openEncoding } from './text-encoding.mjs';
 import { Cancelled, Changed } from './save.mjs';
 import { providerWatchers } from './watchers.mjs';
 import { providerFiles } from './provider-files.mjs';
+import { resourceOf } from './texts.mjs';
 import { detectMode } from './modes.mjs';
 
 // Native provider tabs have separate IDs and never enter the local-file map,
@@ -358,7 +359,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
         kind: 'virtual', uri: doc.uri.toString(), model: doc.model, version: doc.version,
         path: elsewhere ? undefined : doc.draft.path,
       });
-      if (result.ok && result.value?.path) return URI.file(result.value.path);
+      if (result.ok && result.value?.path) return resourceOf(result.value.path);
     } finally {
       doc.saving = false;
     }

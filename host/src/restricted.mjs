@@ -160,7 +160,7 @@ const LATER = ' You trust this folder now, so restart the extensions first.';
 // What the workbench tells the parts that are closed.
 const DROPPED = new Set([
   'task', 'cancelInput', 'debug', 'testing', 'terminal', 'notebook', 'notebookToolbarCommand', 'notebookCellCommand',
-  'browserTabs', 'customRecovery',
+  'browserTabs',
 ]);
 const GIT = new Set(['gitUpdated', 'gitOutput', 'gitMessage', 'gitAsk']);
 
@@ -205,7 +205,12 @@ export function createGate(mode, { ext, send, git }) {
     /** The same for those that run on another computer. */
     there: (name, service) => OPEN_THERE.has(name) || (starts && PROGRAMS.has(name)) ? service : shut(closed[name]),
     isOpen,
-    drops: type => restricted && (DROPPED.has(type) && !(starts && MESSAGES.includes(type)) || !git && GIT.has(type)),
+    drops(type) {
+      if (!restricted) return false;
+      // Editors of extensions keep their changes wherever the user trusts the folder.
+      if (type === 'customRecovery') return !mode.granted;
+      return DROPPED.has(type) && !(starts && MESSAGES.includes(type)) || !git && GIT.has(type);
+    },
     /** Whether the commands of a part are closed. */
     closes: what => restricted && !(starts && PARTS.includes(what)),
     /** A command of a part that is closed. */

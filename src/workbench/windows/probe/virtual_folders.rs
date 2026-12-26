@@ -6,12 +6,20 @@ use gpui::Keystroke;
 
 /// The extension of the checks as a package.
 pub(super) fn package() -> Vec<u8> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("host/test/provided-fixture");
-    let files = ["package.json", "extension.js"].map(|name| {
-        let data = fs::read(dir.join(name)).unwrap();
-        (format!("extension/{name}"), data)
+    package_of("host/test/provided-fixture")
+}
+
+/// The files in a folder of this project as a package.
+pub(super) fn package_of(dir: &str) -> Vec<u8> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
+    let files = dir.read_dir().unwrap().map(|file| {
+        let path = file.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        (format!("extension/{name}"), fs::read(path).unwrap())
     });
-    archive(&files.each_ref().map(|(name, data)| (&**name, &**data)))
+    let files: Vec<_> = files.collect();
+    let files = files.iter().map(|(name, data)| (&**name, &**data));
+    archive(&files.collect::<Vec<_>>())
 }
 
 /// The window with this folder, whichever workbench it has by now.

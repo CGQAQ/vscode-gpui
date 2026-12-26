@@ -2,12 +2,15 @@
 //! one is a tab inside of the comparison, so everything knows it that knows
 //! the page of a file.
 use super::{choice::Side, *};
-use crate::workbench::{
-    browsers,
-    media::{
-        Kind,
-        compare::{Versions, compared_path},
-        pair::Origin,
+use crate::{
+    disk,
+    workbench::{
+        browsers,
+        media::{
+            Kind,
+            compare::{Versions, compared_path},
+            pair::Origin,
+        },
     },
 };
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, rgb};
@@ -51,6 +54,8 @@ enum Seat {
 pub(in crate::workbench) struct Pages {
     view_type: String,
     seats: [Seat; 2],
+    /// The files elsewhere whose text the pages show.
+    files: Vec<disk::Loaded>,
     /// The side that was used last.
     used: Cell<usize>,
 }
@@ -60,6 +65,7 @@ impl Pages {
         Self {
             view_type,
             seats: present.map(|there| if there { Seat::Waiting } else { Seat::Missing }),
+            files: vec![],
             used: Cell::new(usize::from(present[1])),
         }
     }
@@ -288,31 +294,80 @@ impl Workbench {
         let id = self.tabs[ix].tab_id();
         let ix = self.place_tab(ix, placement, w, cx);
         self.sync_tabs();
-        self.ask_for_pages(&id);
+        self.ask_for_pages(id, w, cx);
         ix
     }
 
-    /// Each side that has no page yet gets one from the extension.
-    pub(in crate::workbench) fn ask_for_pages(&self, tab: &str) {
-        let pair = self.tabs.iter().find(|other| other.tab_id() == tab);
-        let Some(Tab::Images(pair)) = pair else {
-            return;
-        };
-        let Some(pages) = &pair.pages else { return };
+    /// Each side that has no page yet gets one from the extension. The page of
+    /// a text needs the text, so files of other computers come first.
+    pub(in crate::workbench) fn ask_for_pages(
+        &mut self,
+        tab: String,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let files = self.waiting_sides(&tab).into_iter().flatten().flatten();
+        let files = files.filter_map(|address| crate::remote::parse(&address));
+        let files: Vec<_> = files
+            .filter(|path| self.index(path).is_none())
+            .map(|path| {
+                let limit = self.most_bytes(&path);
+                cx.background_spawn(disk::load(path, limit))
+            })
+            .collect();
+        if files.is_empty() {
+            return self.want_pages(&tab);
+        }
+        cx.spawn_in(w, async move |this, cx| {
+            let mut loaded = vec![];
+            for file in files {
+                loaded.push(file.await);
+            }
+            let _ = this.update_here(cx, |app, _, _| {
+                let ix = app.tabs.iter().position(|other| other.tab_id() == tab);
+                if let Some(pages) = ix.and_then(|ix| app.tabs[ix].pages_mut()) {
+                    pages.files = loaded;
+                    app.want_pages(&tab);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The addresses of the sides that have no page yet.
+    fn waiting_sides(&self, tab: &str) -> Option<[Option<String>; 2]> {
+        let pair = self.tabs.iter().find(|other| other.tab_id() == tab)?;
+        let Tab::Images(pair) = pair else { return None };
+        let pages = pair.pages.as_ref()?;
         let waits = |side: usize| matches!(pages.seats[side], Seat::Waiting);
-        if waits(0) || waits(1) {
+        Some([
+            waits(0).then(|| pair.original.clone()),
+            waits(1).then(|| pair.modified.clone()),
+        ])
+    }
+
+    fn want_pages(&self, tab: &str) {
+        if let Some([original, modified]) = self.waiting_sides(tab)
+            && (original.is_some() || modified.is_some())
+            && let Some(pages) =
+                (self.tabs.iter().find(|other| other.tab_id() == tab)).and_then(Tab::pages)
+        {
             self.send(
                 json!({"type":"compareCustom", "id":tab, "viewType":pages.view_type,
-                "original":waits(0).then_some(&pair.original),
-                "modified":waits(1).then_some(&pair.modified)}),
+                "original":original, "modified":modified}),
             );
         }
     }
 
     /// Another extension host is there.
-    pub(in crate::workbench) fn ask_for_all_pages(&self) {
-        for tab in self.tabs.iter().filter(|tab| tab.pages().is_some()) {
-            self.ask_for_pages(&tab.tab_id());
+    pub(in crate::workbench) fn ask_for_all_pages(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tabs = self.tabs.iter().filter(|tab| tab.pages().is_some());
+        for tab in tabs.map(Tab::tab_id).collect::<Vec<_>>() {
+            self.ask_for_pages(tab, w, cx);
         }
     }
 
@@ -351,7 +406,13 @@ impl Workbench {
             self.tabs.push(Tab::Custom(Box::new(page)));
         } else {
             let fallback = self.comparison_encoding(&page.path);
-            match document::read_as(&page.path, None, fallback) {
+            let pages = self.tabs[ix].pages_mut();
+            let files = pages.map(|pages| {
+                let is_own = |file: &mut disk::Loaded| file.is_of(&page.path);
+                pages.files.extract_if(.., is_own).collect()
+            });
+            let read = || document::read_as(&page.path, None, fallback);
+            match disk::with_all(files.unwrap_or_default(), read) {
                 Ok(file) => {
                     let own = self.add_doc(Some(page.path.clone()), file, w, cx);
                     let doc = std::mem::replace(&mut self.tabs[own], Tab::Custom(Box::new(page)));

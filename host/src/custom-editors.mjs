@@ -5,9 +5,11 @@ import { basename, dirname, isAbsolute, join, posix, sep } from 'node:path';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { match } from 'vs/base/common/glob.js';
+import { extUri } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
-import { ByteSize } from 'vs/platform/files/common/files.js';
+import { ByteSize, FileType } from 'vs/platform/files/common/files.js';
 import { placement } from './panels.mjs';
+import { isAddress, isThere } from './remote/authorities.mjs';
 import { isUntitled, keyOf, resourceOf } from './texts.mjs';
 import { containingFolder } from './workspace.mjs';
 import { localBackup, registerBackupWriter, retireRestored } from './custom-backups.mjs';
@@ -18,6 +20,10 @@ function fileStamp(path) {
   const info = statSync(path, { bigint: true });
   return [info.dev, info.ino, info.size, info.mtimeNs].join(':');
 }
+
+/** The name of a file for people, by its key. */
+const nameOf = path => posix.basename(resourceOf(path).path);
+const isHere = uri => uri.scheme === 'file';
 
 const textEditor = { viewType: 'default', displayName: 'Text Editor' };
 // The text editor comes after the editors that open by default.
@@ -82,7 +88,7 @@ export function comparesImages(settings, path) {
 // CustomDocument providers own their bytes. Code - OSS retains the undo/redo
 // closures and assigns opaque edit IDs. Discard unreachable IDs after branching.
 // Every page of the document hears what happens to it.
-function customDocument({ api, uri, viewType, pages, send, editable, fixed, recovery, request, restored, unsaved, owner, storage, stamp }) {
+function customDocument({ api, uri, viewType, pages, send, editable, fixed, recovery, request, restored, unsaved, owner, storage, stamp, stampOf }) {
   const path = keyOf(uri);
   let timer, writing, retireBackup, disposed = false;
   function cancel() {
@@ -91,7 +97,7 @@ function customDocument({ api, uri, viewType, pages, send, editable, fixed, reco
   }
   function schedule() {
     cancel();
-    if (!recovery || !editable || disposed || !dirty() || busy) return;
+    if (!recovery?.ready || !editable || disposed || !dirty() || busy) return;
     // The previous checkpoint may already be durable. Wait for its reply
     // before starting a replacement that could delete it out of order.
     if (writing?.commit) {
@@ -104,27 +110,30 @@ function customDocument({ api, uri, viewType, pages, send, editable, fixed, reco
     const source = new CancellationTokenSource();
     const state = writing = { source };
     const version = revision;
-    const unregister = registerBackupWriter(uri, viewType, async (backupId, local, retire) => {
+    async function checkpoint(backupId, local, retire) {
       if (source.token.isCancellationRequested || disposed || version !== revision) return false;
-      const draft = { path, viewType, extension: owner, backupId, stamp, local };
+      const draft = { path, viewType, extension: owner, backupId, stamp: stamp ?? '', local };
       if (local && !localBackup(draft, storage)) return false;
       state.commit = request({ type: 'customBackup', id: [...pages][0], revision: version, draft });
       const { ok, value } = await state.commit;
       if (!ok && value !== 'rejected') throw new Error('Checkpoint interrupted');
       if (ok) {
         retireBackup = retire;
-        recovery.set(path, draft);
+        recovery.drafts.set(path, draft);
         if (restored && restored.backupId !== backupId) retireRestored(restored, storage, send);
         restored = undefined;
       }
       return ok;
-    });
+    }
+    const unregister = registerBackupWriter(uri, viewType, checkpoint);
     try {
-      state.done = api.$backup(uri, viewType, source.token);
+      // The extension host of a server asks nobody first. It only says what
+      // the copy is called.
+      state.done = api.$backup(uri, viewType, source.token).then(id => state.commit || typeof id !== 'string' || !id ? undefined : checkpoint(id, false));
       await state.done;
     } catch {
       if (!source.token.isCancellationRequested && !disposed) {
-        send({ type: 'message', level: 'warn', text: 'Cannot back up ' + basename(path) + '. Save your changes before closing.' });
+        send({ type: 'message', level: 'warn', text: 'Cannot back up ' + nameOf(path) + '. Save your changes before closing.' });
       }
     } finally {
       unregister();
@@ -145,7 +154,7 @@ function customDocument({ api, uri, viewType, pages, send, editable, fixed, reco
       // As leaves the old document intact until the new panel is attached.
       if (savedAs) retireBackup?.();
       retireBackup = undefined;
-      recovery?.delete(path);
+      recovery?.drafts.delete(path);
       retireRestored(restored, storage, send);
       restored = undefined;
     }
@@ -190,9 +199,9 @@ function customDocument({ api, uri, viewType, pages, send, editable, fixed, reco
         send({ type: 'message', level: 'warn', text: 'Saved a copy. The original editor was not replaced.' });
         return false;
       } else if (action === 'save') {
-        if (stamp && fileStamp(path) !== stamp) throw new Error('File changed on disk. The custom editor draft was kept.');
+        if (stamp && await stampOf(uri) !== stamp) throw new Error('File changed on disk. The custom editor draft was kept.');
         await api.$onSave(uri, viewType, CancellationToken.None);
-        if (stamp) stamp = fileStamp(path);
+        if (stamp) stamp = await stampOf(uri);
         if (revision === base) saved = cursor;
       } else if (action === 'discard') {
         await api.$revert(uri, viewType, CancellationToken.None);
@@ -211,7 +220,7 @@ function customDocument({ api, uri, viewType, pages, send, editable, fixed, reco
       schedule();
     }
   }
-  return { change, run, dirty, get revision() { return revision; }, dispose() {
+  return { change, run, dirty, schedule, get revision() { return revision; }, dispose() {
     disposed = true;
     cancel();
     return api.$disposeCustomDocument(uri, viewType);
@@ -258,9 +267,20 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const text = docs.editorDocument(keyOf(uri))?.text;
     if (text !== undefined) return text.length > limit || Buffer.byteLength(text) > limit;
     try {
-      return (uri.scheme === 'file' ? statSync(uri.fsPath) : await files().$stat(uri)).size > limit;
+      return (isHere(uri) ? statSync(uri.fsPath) : await files().$stat(uri)).size > limit;
     } catch { return false; }
   }
+
+  /** Tells whether somebody has changed a file. Nobody knows how the times of an extension's files work, so those have none. */
+  async function stampOf(uri) {
+    if (isHere(uri)) return fileStamp(uri.fsPath);
+    if (uri.scheme !== 'vscode-remote' || !isThere(uri)) return;
+    const { mtime, size } = await files().$stat(uri);
+    return mtime + ':' + size;
+  }
+
+  const inFolders = uri => isHere(uri) ? !!containingFolder(folders.filter(folder => isHere(folder.uri)), uri.fsPath)
+    : isThere(uri) && folders.some(folder => extUri.isEqualOrParent(uri, folder.uri));
 
   // The window knows its groups: the page of this file in the group where
   // another one would open.
@@ -270,29 +290,33 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     const { ok, value } = await request({ type: 'customPlace', ids, ...target });
     return ok && typeof value === 'string' ? value : undefined;
   }
-  let recovery;
+  // The window can keep copies as soon as it has told which there are.
+  const recovery = { ready: false, drafts: new Map() };
   async function restore({ drafts }) {
-    if (recovery) return;
-    recovery = new Map(drafts.map(draft => [draft.path, draft]));
+    if (recovery.ready) return;
+    recovery.ready = true;
+    for (const draft of drafts) recovery.drafts.set(draft.path, draft);
+    for (const editor of editors.values()) editor.model?.schedule();
     for (const draft of drafts) {
       try {
-        if (!containingFolder(folders, draft.path) || URI.file(realpathSync(draft.path)).fsPath !== draft.path) {
+        if (!inFolders(resourceOf(draft.path)) || !isAddress(draft.path) && URI.file(realpathSync(draft.path)).fsPath !== draft.path) {
           throw new Error('Invalid recovery file');
         }
         await open({ path: draft.path, viewType: draft.viewType });
       } catch {
-        send({ type: 'message', level: 'warn', text: 'Could not restore ' + basename(draft.path) +
+        send({ type: 'message', level: 'warn', text: 'Could not restore ' + nameOf(draft.path) +
           ' with ' + draft.extension + '. The saved draft was kept.' });
       }
     }
   }
   /** A file or a folder has another name now. What is not saved goes along. */
   function moved({ path, newPath }) {
-    for (const [old, draft] of [...recovery ?? []]) {
-      if (old !== path && !old.startsWith(path + sep)) continue;
+    const { drafts } = recovery;
+    for (const [old, draft] of [...drafts]) {
+      if (old !== path && !old.startsWith(path + (isAddress(path) ? '/' : sep))) continue;
       const to = newPath + old.slice(path.length);
-      recovery.delete(old);
-      recovery.set(to, { ...draft, path: to });
+      drafts.delete(old);
+      drafts.set(to, { ...draft, path: to });
     }
   }
   function change(resource, viewType, edit) {
@@ -310,10 +334,10 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
 
   /** The editors for a file: those of extensions, of the app, and notebooks. A new text can have `any` of the first. */
   function editorsFor(path, uri, any) {
-    const local = uri.scheme === 'file';
+    const local = isHere(uri);
     const fits = item => any || (local ? matches(path, item) : matches(uri.path, item, uri.scheme));
     return {
-      own: offered().filter(fits), native: nativeEditors.filter(item => local && matches(path, item)),
+      own: offered().filter(fits), native: nativeEditors.filter(item => (local || isThere(uri)) && matches(uri.path, item)),
       books: local ? notebooks.typesOf(path) : [],
     };
   }
@@ -348,14 +372,14 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
 
   async function open({ path, viewType, pick, auto, wanted, toggle, shown, readError, options, reopen, replaces }) {
     let uri = resourceOf(path);
-    const local = uri.scheme === 'file';
+    const local = isHere(uri), isFile = local || isThere(uri);
     if (local) {
       path = URI.file(realpathSync(path)).fsPath;
       if (!statSync(path).isFile()) throw new Error('Expected a file');
       uri = URI.file(path);
     }
     const title = local ? basename(path) : posix.basename(uri.path) || uri.authority;
-    let restored = recovery?.get(path);
+    let restored = recovery.drafts.get(path);
     if (restored && !viewType && !pick) viewType = restored.viewType;
     const { own: matchesPath, native, books } = editorsFor(path, uri);
     const defaults = matchesPath.filter(isDefault);
@@ -413,7 +437,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     if (nativeEditors.some(item => item.viewType === viewType)) return send({ type: 'noEditor', path, view: viewType });
     if (!viewType || viewType === 'default') {
       const shown = { ...opts, position, background: opts?.inactive };
-      if (!local) return docs.show(uri, options);
+      if (!isFile) return docs.show(uri, options);
       if (opts?.selection && !opts.inactive) return await docs.showTextDocument(uri, shown) ?? path;
       return docs.open(uri, true, { ...shown, any: !viewType });
     }
@@ -463,8 +487,8 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
         if (provider.navigation && providers.get(viewType) === provider && entry.pages.has(id)) {
           await navigation.resolve({ id, path, viewType }, source.token);
         }
-        if (fresh && restored && fileStamp(path) !== restored.stamp) {
-          send({ type: 'message', level: 'warn', text: 'Restored ' + basename(path) + ' with a changed file on disk. Saving is blocked to protect both versions.' });
+        if (fresh && restored?.stamp && await stampOf(uri) !== restored.stamp) {
+          send({ type: 'message', level: 'warn', text: 'Restored ' + nameOf(path) + ' with a changed file on disk. Saving is blocked to protect both versions.' });
         }
       } catch (error) {
         await panels.dispose(id, true);
@@ -490,19 +514,19 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
 
   // The extension opens its document. Returns the draft that it begins with.
   async function start(entry, provider, token, { restored, fixed }) {
-    const { path, uri, viewType } = entry, local = uri.scheme === 'file';
+    const { path, uri, viewType } = entry;
     // A crash after save, revert or undo can leave an index entry
     // referencing a backup the provider already removed. Only drop the
     // exact stale checkpoint the native session still owns.
     if (restored?.local && !localBackup(restored, storage)) {
       const reply = await request({ type: 'missingCustomBackup', draft: restored });
       if (!reply.ok) throw new Error('Cannot clear missing custom editor backup');
-      recovery.delete(path);
+      recovery.drafts.delete(path);
       restored = undefined;
-      send({ type: 'message', level: 'warn', text: 'Backup for ' + basename(path) +
+      send({ type: 'message', level: 'warn', text: 'Backup for ' + nameOf(path) +
         ' is missing. Opening the version on disk.' });
     }
-    const stamp = local ? restored?.stamp ?? fileStamp(path) : undefined;
+    const stamp = restored?.stamp || await stampOf(uri);
     // What a new text file already has goes to the extension.
     const draft = isUntitled(path) && docs.editorDocument(path)?.text;
     const { editable } = await api.$createCustomDocument(uri, viewType, restored?.backupId, draft ? VSBuffer.fromString(draft) : undefined, token);
@@ -511,7 +535,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       throw new Error('The custom editor no longer allows edits');
     }
     entry.model = customDocument({ api, uri, viewType, pages: entry.pages, send, editable: editable && !fixed, fixed, request, restored, unsaved: !!draft,
-      recovery: local && containingFolder(folders, path) ? recovery : undefined, owner: provider.owner, storage, stamp });
+      recovery: inFolders(uri) ? recovery : undefined, owner: provider.owner, storage, stamp, stampOf });
     return restored;
   }
 
@@ -524,31 +548,46 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
     return entry.model?.dispose();
   }
 
-  async function saveAs(editor, id, event, editable, revision) {
-    const { destination, overwrite, close } = event;
-    if (event.revision !== revision || !isAbsolute(destination)) throw new Error('Stale Save As request');
+  // The file that Save As writes, if it can be written.
+  function placeHere(destination, overwrite) {
     const path = URI.file(join(realpathSync(dirname(destination)), basename(destination))).fsPath;
     const before = lstatSync(path, { throwIfNoEntry: false });
     if (before && (!before.isFile() || before.nlink !== 1 || !overwrite)) {
       throw new Error('Save As destination changed or is not a regular, unlinked file');
     }
-    const dest = before ? URI.file(realpathSync(path)).fsPath : path;
-    if (dest === editor.path || editorsOf(dest).length || opening.has(dest) || docs.has(dest) || recovery?.has(dest)) {
+    return before ? URI.file(realpathSync(path)).fsPath : path;
+  }
+
+  const typeThere = async uri => (await files().$stat(uri).catch(() => undefined))?.type;
+
+  /** Write a file without the extension. */
+  async function copyTo(editor, target, overwrite) {
+    const from = editor.uri;
+    if (isThere(from) && isThere(target)) return files().$copy(from, target, { overwrite: !!overwrite });
+    if (isHere(from) && isHere(target)) return copyFile(editor.path, target.fsPath, overwrite ? 0 : constants.COPYFILE_EXCL);
+    const bytes = await files().$readFile(from);
+    if (isHere(target)) await writeFile(target.fsPath, bytes.buffer, { flag: overwrite ? 'w' : 'wx' });
+    else await files().$writeFile(target, bytes);
+  }
+
+  async function saveAs(editor, id, event, editable, revision) {
+    const { destination, overwrite, close } = event, far = isAddress(destination);
+    if (event.revision !== revision || !far && !isAbsolute(destination)) throw new Error('Stale Save As request');
+    const dest = far ? keyOf(resourceOf(destination)) : placeHere(destination, overwrite), target = resourceOf(dest);
+    if (dest === editor.path || editorsOf(dest).length || opening.has(dest) || docs.has(dest) || recovery.drafts.has(dest)) {
       throw new Error('The destination is already open or has a recovery copy');
     }
     opening.add(dest);
     try {
-      if (editable) {
-        await api.$onSaveAs(editor.uri, editor.viewType, URI.file(dest), CancellationToken.None);
-      } else if (editor.uri.scheme !== 'file') {
-        await writeFile(dest, (await files().$readFile(editor.uri)).buffer, { flag: overwrite ? 'w' : 'wx' });
-      } else {
-        await copyFile(editor.path, dest, overwrite ? 0 : constants.COPYFILE_EXCL);
-      }
+      const before = far ? await typeThere(target) : undefined;
+      if (before && (before !== FileType.File || !overwrite)) throw new Error('Save As destination changed or is not a regular file');
+      if (editable) await api.$onSaveAs(editor.uri, editor.viewType, target, CancellationToken.None);
+      else await copyTo(editor, target, overwrite);
     } finally {
       opening.delete(dest);
     }
-    if (!lstatSync(dest).isFile() || docs.has(dest) || editorsOf(dest).length) return;
+    const isWritten = far ? await typeThere(target) === FileType.File : lstatSync(dest).isFile();
+    if (!isWritten || docs.has(dest) || editorsOf(dest).length) return;
     // Whoever closes the editor doesn't want another one in its place.
     if (close) return {};
     await open({ path: dest, viewType: editor.viewType });

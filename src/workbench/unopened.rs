@@ -242,7 +242,6 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        let ask = ask && !crate::remote::is(&path);
         if ask && self.guess_first(&path, &why, &placement) {
             return NO_EDITOR;
         }

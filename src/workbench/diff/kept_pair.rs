@@ -92,7 +92,7 @@ impl Workbench {
         let ix = self.add_pair(versions, Some(pages), Default::default(), w, cx);
         // Otherwise the extensions still start, and the pages come after that.
         if !self.editor_types.is_empty() {
-            self.ask_for_pages(&self.tabs[ix].tab_id());
+            self.ask_for_pages(self.tabs[ix].tab_id(), w, cx);
         }
         Some(ix)
     }

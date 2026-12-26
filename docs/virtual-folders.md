@@ -32,6 +32,8 @@ Undo in the Explorer takes all of this back. Deleted files don't go to the trash
 
 The settings in `.vscode/settings.json` of the folder count, and **Preferences: Open Workspace Settings** changes them.
 
+Editors that other extensions have for some kinds of files show these files as well, and **Compare with Selected** in the Explorer compares two of them.
+
 Some extensions only let you read their files. The editor is read-only then, and commands that would change something say why. You can still copy files from there to another place.
 
 If the extension stops or takes its folder away, open files keep their text. The window reads everything again when the extension is back.
@@ -81,7 +83,8 @@ These parts say so in the window:
 
 - Tasks, debugging, testing, Git and terminals. **Terminal: Create New Integrated Terminal (Local)** opens a [shell of your own computer](remote.md#terminals) that doesn't know the folder.
 - Search, and files by name in Quick Open
-- Comparing files, and other editors for a file
+- **Compare Active File With…**, because there is no list of all files
+- Notebooks, and files of the Search Editor
 - Local history
 
 An extension can say that it doesn't work with virtual folders. It's off in such a window, and the Extensions view says why. [You can turn it on there](extensions.md#extensions-that-need-files-on-a-disk) if you know better.

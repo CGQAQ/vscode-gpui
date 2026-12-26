@@ -19,7 +19,6 @@ pub(in crate::workbench) struct Guesses {
 impl Workbench {
     fn guesses(&self, path: &Path) -> bool {
         self.host.is_some()
-            && !crate::remote::is(path)
             && self
                 .settings
                 .at(Some(path), SETTING, document::language(path))
@@ -27,7 +26,7 @@ impl Workbench {
     }
 
     pub(super) fn ask_for_guess(&self, path: &Path) {
-        if self.host.is_some() && !crate::remote::is(path) {
+        if self.host.is_some() {
             self.send(json!({"type":"guessEncoding","path":path}));
         }
     }
@@ -84,6 +83,26 @@ impl Workbench {
         let Some(waiting) = self.guesses.asked.remove(&path) else {
             return;
         };
+        // The text comes from the same bytes once more.
+        if crate::remote::is(&path) && !crate::disk::is_loaded(&path) {
+            let limit = self.most_bytes(&path);
+            let file = path.clone();
+            self.loads_then(&path, limit, w, cx, move |app, w, cx| {
+                app.take_guess(file, found, waiting, w, cx);
+            });
+            return;
+        }
+        self.take_guess(path, found, waiting, w, cx);
+    }
+
+    fn take_guess(
+        &mut self,
+        path: PathBuf,
+        found: Option<TextEncoding>,
+        waiting: Option<Waiting>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let read = |format: TextEncoding| {
             document::read_as(&path, Some(format.encoding), Encoding::Utf8).ok()
         };

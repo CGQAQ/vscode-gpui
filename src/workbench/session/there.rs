@@ -173,6 +173,9 @@ impl Workbench {
             self.activate(ix, w, cx);
         }
         self.attach_session(earlier.store, cx);
+        if self.host.is_some() {
+            self.recover_custom(cx);
+        }
         cx.notify();
     }
 }

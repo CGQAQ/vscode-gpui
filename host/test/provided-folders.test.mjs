@@ -231,3 +231,97 @@ test('an extension that needs a disk stays off', async t => {
   assert.equal(h.ready.inactive.find(({ id }) => id === 'test.disk').restricted.off, 'virtual');
   await h.stop();
 });
+
+const editors = resolve('../examples/custom-editors');
+/** The page that an extension shows for a file, and what it shows. */
+async function page(h, path) {
+  const panel = await h.next('panel');
+  assert.deepEqual([panel.custom.path, panel.custom.compared], [path, undefined]);
+  const post = message => h.send({ type: 'webviewMessage', id: panel.id, message });
+  post({ type: 'ready' });
+  return { id: panel.id, post, custom: panel.custom, shown: (await h.next('postMessage')).message };
+}
+
+test('an editor of another extension keeps the bytes of a file in such a folder', async t => {
+  const folders = [{ uri: 'drawer:/', name: '/' }], path = 'drawer:/notes/data.bytegrid', copy = 'drawer:/notes/copy.bytegrid';
+  const { h, p, ask } = await open(t, folders, { more: [editors] });
+  const text = async path => (await ask('read', path, { limit: 100 })).text;
+  await ask('write', path, { fresh: true }, 'AB');
+  // Before the window has told what it keeps, there is no copy that it could lose.
+  h.send({ type: 'openEditor', path, auto: true, readError: 'Binary' });
+  const first = await page(h, path);
+  assert.deepEqual([first.custom.binary, first.shown.bytes], [true, [65, 66]]);
+  first.post({ type: 'edit', index: 0, value: 67 });
+  assert.equal((await h.next('customState')).dirty, true);
+  h.send({ type: 'customRecovery', drafts: [] });
+  const kept = await h.next('customBackup'), { draft } = kept;
+  // Nobody knows how such a folder counts changes.
+  assert.deepEqual([draft.path, draft.stamp, draft.local], [path, '', true]);
+  assert.equal(await text(path), 'AB');
+  h.result(kept);
+  h.send({ type: 'customAction', id: first.id, action: 'save' });
+  assert.equal((await h.next('customState')).dirty, false);
+  assert.equal(await text(path), 'CB');
+
+  // Save As stays there, and the new page takes the place of the old one.
+  first.post({ type: 'edit', index: 1, value: 68 });
+  const { revision } = await h.next('customState');
+  h.result(await h.next('customBackup'));
+  await h.next('postMessage');
+  await h.next('postMessage');
+  h.send({ type: 'customAction', id: first.id, action: 'saveAs', destination: copy, revision });
+  const second = await page(h, copy);
+  assert.deepEqual(second.shown.bytes, [67, 68]);
+  h.result(await h.next('customSavedAs'));
+  assert.equal((await h.next('customState')).close, true);
+  assert.deepEqual([await text(path), await text(copy)], ['CB', 'CD']);
+  h.send({ type: 'dispose', id: first.id });
+
+  // What is not saved comes back with the next start.
+  second.post({ type: 'edit', index: 0, value: 69 });
+  assert.equal((await h.next('customState')).dirty, true);
+  const last = await h.next('customBackup');
+  h.result(last);
+  await h.stop();
+  const next = await launch(t, p, drawers, editors);
+  next.send({ type: 'customRecovery', drafts: [last.draft] });
+  const back = await page(next, copy);
+  assert.deepEqual([back.custom.restored, back.shown.bytes], [true, [69, 68]]);
+  await next.stop();
+});
+
+test('the pages of an extension show texts of such a folder, also two beside each other', async t => {
+  const { h, ask } = await open(t, [{ uri: 'drawer:/', name: '/' }], { more: [editors] });
+  const [path, other] = ['drawer:/notes/a.checklist', 'drawer:/notes/b.checklist'];
+  await ask('write', path, { fresh: true }, '- [ ] first\n');
+  await ask('write', other, { fresh: true }, '- [x] second\n');
+  h.send({ type: 'document', path, language: 'plaintext', text: '- [ ] first\n', version: 1, active: true });
+  h.send({ type: 'openEditor', path, auto: true });
+  const { custom, shown } = await page(h, path);
+  assert.deepEqual([custom.binary, shown.items], [false, [{ index: 0, checked: false, label: 'first' }]]);
+
+  h.send({ type: 'compareCustom', id: 'pair', viewType: 'sample.checklist', original: other, modified: path });
+  const sides = [await h.next('panel'), await h.next('panel')].sort((a, b) => a.custom.compared.side - b.custom.compared.side);
+  assert.deepEqual(sides.map(({ custom }) => custom.path), [other, path]);
+  const labels = [];
+  for (const { id } of sides) {
+    h.send({ type: 'webviewMessage', id, message: { type: 'ready' } });
+    labels.push((await h.next('postMessage')).message.items[0].label);
+  }
+  assert.deepEqual(labels, ['second', 'first']);
+  await h.stop();
+});
+
+test('the letters of a file in such a folder tell its encoding', async t => {
+  const { h, ask } = await open(t, [{ uri: 'drawer:/', name: '/' }]);
+  const guess = async path => {
+    h.send({ type: 'guessEncoding', path });
+    const answer = await h.next('guessedEncoding');
+    assert.equal(answer.path, path);
+    return answer.encoding;
+  };
+  await ask('write', 'drawer:/wide.txt', { fresh: true }, 'p\0l\0a\0i\0n\0');
+  await ask('write', 'drawer:/russian.txt', { fresh: true }, 'Это простой текст на русском языке. ');
+  assert.deepEqual([await guess('drawer:/wide.txt'), await guess('drawer:/russian.txt'), await guess('drawer:/none.txt')], ['utf16le', 'utf8', undefined]);
+  await h.stop();
+});

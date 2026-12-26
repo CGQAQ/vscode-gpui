@@ -146,13 +146,14 @@ impl Workbench {
         let Some(ix) = self.panel_index(id) else {
             return Ok(false);
         };
+        let trusted = self.is_trusted();
         let Some(store) = &self.session else {
             return Ok(false);
         };
         let Tab::Custom(editor) = &mut self.tabs[ix] else {
             return Ok(false);
         };
-        if !self.trust.trusted
+        if !trusted
             || !editor.dirty
             || editor.document.is_some()
             || editor.revision != revision
@@ -163,7 +164,8 @@ impl Workbench {
         {
             return Ok(false);
         }
-        store.update_custom(&[], Some(draft))?;
+        let schemes = &self.workspace.schemes;
+        schemes.during(|| store.update_custom(&[], Some(draft)))?;
         for other in 0..self.tabs.len() {
             if self.looks_same(ix, other)
                 && let Tab::Custom(page) = &mut self.tabs[other]
@@ -172,6 +174,21 @@ impl Workbench {
             }
         }
         Ok(true)
+    }
+
+    /// Tell the extensions what was not saved in their editors the last time.
+    /// They keep copies of changes from then on.
+    pub(super) fn recover_custom(&mut self, cx: &mut Context<Self>) {
+        let Some(store) = self.session.as_ref().filter(|_| self.is_trusted()) else {
+            return;
+        };
+        match self.workspace.schemes.during(|| store.custom_drafts()) {
+            Ok(mut drafts) => {
+                drafts.retain(|draft| self.workspace.project.folder(&draft.path).is_some());
+                self.send(json!({"type":"customRecovery","drafts":drafts}));
+            }
+            Err(e) => self.message("warn", format!("Custom editor recovery disabled. {e}"), cx),
+        }
     }
 
     pub(super) fn choose_editor(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -355,7 +372,8 @@ impl Workbench {
         let folder = folder.map_or_else(|| self.file_folder(), Path::to_owned);
         let ask = Ask::new(Kind::Save, folder)
             .title("Save As")
-            .name(&name(&editor.path));
+            .name(&name(&editor.path))
+            .there();
         let prompt = self.ask_path(ask, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             if let Some(path) = prompt.await {
@@ -392,19 +410,22 @@ impl Workbench {
         let editor = self.tabs[ix]
             .binary()
             .context("The binary editor was closed")?;
-        let target = workspace::canonicalize(destination.parent().context("Invalid destination")?)?
-            .join(destination.file_name().context("Enter a file name")?);
-        let existing = target.try_exists()?;
-        if existing {
-            ensure!(
-                std::fs::symlink_metadata(&target)?.is_file(),
-                "Select a regular file"
-            );
-        }
-        let target = if existing {
-            workspace::canonicalize(target)?
-        } else {
-            target
+        let (target, existing) = match crate::remote::is(&destination) {
+            // The dialog has asked already whether it may replace a file.
+            true => (destination, true),
+            false => {
+                let folder = destination.parent().context("Invalid destination")?;
+                let target = workspace::canonicalize(folder)?
+                    .join(destination.file_name().context("Enter a file name")?);
+                match target.try_exists()? {
+                    true => {
+                        let is_file = std::fs::symlink_metadata(&target)?.is_file();
+                        ensure!(is_file, "Select a regular file");
+                        (workspace::canonicalize(target)?, true)
+                    }
+                    false => (target, false),
+                }
+            }
         };
         if target == editor.path {
             return Ok((

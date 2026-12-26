@@ -73,7 +73,8 @@ impl Workbench {
     }
 
     /// Give the text of an editor a new file over there. The dialog has asked
-    /// already whether it may replace one.
+    /// already whether it may replace one. The receiver gets something when
+    /// all is written, and only closes if that fails.
     pub(in crate::workbench) fn save_as_there(
         &mut self,
         ix: usize,
@@ -81,9 +82,10 @@ impl Workbench {
         reason: Reason,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> async_channel::Receiver<()> {
+        let (tell, done) = async_channel::bounded(1);
         let Some(doc) = self.tabs[ix].doc() else {
-            return;
+            return done;
         };
         let editor = doc.editor.clone();
         let prepared = document::prepared(&doc.text, &doc.saved, doc.crlf, doc.format());
@@ -99,21 +101,29 @@ impl Workbench {
         });
         cx.spawn_in(w, async move |this, cx| {
             let written = written.await;
-            let _ = this.update_here(cx, |app, w, cx| {
-                let Some(ix) = app.editor_index(&editor) else {
-                    return;
-                };
+            let after = this.update_here(cx, |app, w, cx| {
+                let ix = app.editor_index(&editor)?;
                 let saved = written.and_then(|saved| app.saved_as_there(ix, path, saved, w, cx));
                 match saved {
-                    Err(error) => app.message("error", format!("{error:#}"), cx),
-                    Ok(()) if reason != Reason::Raw => {
-                        app.finish_save_as(ix, reason == Reason::Close, w, cx);
+                    Err(error) => {
+                        app.message("error", format!("{error:#}"), cx);
+                        None
                     }
-                    Ok(()) => {}
+                    Ok(()) if reason != Reason::Raw => {
+                        Some(Some(app.finish_save_as(ix, reason == Reason::Close, w, cx)))
+                    }
+                    Ok(()) => Some(None),
                 }
             });
+            if let Ok(Some(after)) = after {
+                if let Some(after) = after {
+                    let _ = after.recv().await;
+                }
+                let _ = tell.try_send(());
+            }
         })
         .detach();
+        done
     }
 
     /// These close as soon as the saves that are on their way have ended.
@@ -154,7 +164,7 @@ impl Workbench {
     }
 }
 
-async fn write(
+pub(super) async fn write(
     path: &Path,
     bytes: &[u8],
     saved: &FileContents,

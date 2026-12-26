@@ -36,7 +36,7 @@ const LOOKED_AT: &[(&str, usize)] = &[
     ("src/workbench/file_dialogs/simple.rs", 0),
     ("src/workbench/file_dialogs/there.rs", 0),
     ("src/workbench/files.rs", 4),
-    ("src/workbench/file_commands.rs", 5),
+    ("src/workbench/file_commands.rs", 4),
     ("src/workbench/reload.rs", 1),
     ("src/workbench/saving.rs", 0),
     ("src/workbench/session/there.rs", 0),

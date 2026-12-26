@@ -52,7 +52,7 @@ function drawers(readonly, copies) {
     readFile(uri) {
       const { text } = find(uri);
       if (!text) throw FileSystemError.FileIsADirectory(uri);
-      return text;
+      return new Uint8Array(text);
     },
     writeFile(uri, text, { create, overwrite }) {
       const old = at(uri);

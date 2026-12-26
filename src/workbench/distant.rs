@@ -112,9 +112,6 @@ fn lacks(id: &str) -> Option<&'static str> {
     Some(match id {
         files::REVEAL | files::REVEAL_ACTIVE => files::REVEAL_TITLE,
         files::NEW_WINDOW => "A window for one file",
-        // The list of files is missing.
-        files::COMPARE_WITH => "Comparing with a file from a list",
-        files::OPEN_WITH | "openWith" => "Another editor",
         files::TERMINAL | files::CONSOLE => "A window with another terminal app",
         "addFolder" | "saveWorkspaceAs" => "A workspace with several folders",
         id if projects::commands::finds(id) => return None,
@@ -142,6 +139,8 @@ fn lacks_virtual(id: &str) -> Option<&'static str> {
         terminals::profiles::local::NEW => return None,
         file_commands::SHELL | "terminalNew" | "terminal" => "A terminal",
         file_commands::FIND => "Search",
+        // The list of files is missing.
+        file_commands::COMPARE_WITH => "Comparing with a file from a list",
         id if super::ports::handles(id) => "Port forwarding",
         _ if starts(&["workbench.action.terminal."]) => "A terminal",
         _ if starts(&["workbench.action.tasks."])
@@ -410,11 +409,7 @@ impl Workbench {
         let state = &mut self.distant;
         state.turn += !placement.background as u64;
         let turn = state.turn;
-        // Viewers and players read their files themselves.
-        let limit = match self.media_kind(path) {
-            Some(_) => 0,
-            None => self.most_bytes(path),
-        };
+        let limit = self.bytes_to_open(path);
         let mut placement = placement.clone();
         self.loads_then(path, limit, w, cx, move |app, w, cx| {
             if app.distant.turn != turn && !placement.background {
@@ -426,6 +421,21 @@ impl Workbench {
             }
             act(app, placement, w, cx);
         })
+    }
+
+    /// How much of a file an editor needs. Viewers and players read their files
+    /// themselves.
+    pub(super) fn bytes_to_open(&self, path: &Path) -> u64 {
+        match self.media_kind(path) {
+            Some(_) => 0,
+            None => self.most_bytes(path),
+        }
+    }
+
+    /// Whether a file has to come before its text can show. It can come again
+    /// for another encoding, and after a page that keeps only bytes.
+    pub(super) fn waits_for(&self, path: &Path, again: bool) -> bool {
+        remote::is(path) && !disk::is_loaded(path) && (again || self.text_at(path).is_none())
     }
 
     /// Whether a file of another computer has to come before an editor can open.
@@ -504,6 +514,9 @@ mod tests {
         for id in [
             file_commands::COPY_PATH,
             file_commands::COMPARE,
+            file_commands::COMPARE_WITH,
+            file_commands::OPEN_WITH,
+            "openWith",
             "git.commit",
             "save",
             "explorer.file",
@@ -523,7 +536,12 @@ mod tests {
         }
         for (id, what) in [
             ("addFolder", None),
+            ("openWith", None),
             ("save", None),
+            (
+                file_commands::COMPARE_WITH,
+                Some("Comparing with a file from a list"),
+            ),
             ("runTask", Some("A task")),
             (tasks::CONFIGURE, Some("A task")),
             ("debug.start", Some("A debugger")),

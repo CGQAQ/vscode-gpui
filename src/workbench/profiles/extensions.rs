@@ -316,7 +316,7 @@ impl Workbench {
     }
 
     fn tell_other_extensions(&mut self, cx: &mut Context<Self>) {
-        if !self.trust.trusted {
+        if !self.is_trusted() {
             return;
         }
         let text = format!(
