@@ -1,7 +1,8 @@
 //! Links into this app that a browser or another program opens. One names a
-//! file, as `code-gpui://file/C:/a.txt:3`, or an extension that handles the
-//! rest of it. Neither happens before the user agrees. Others only show the
-//! page of an extension or a setting.
+//! file, as `code-gpui://file/C:/a.txt:3`, a folder of another computer, as
+//! `code-gpui://vscode-remote/ssh-remote+box/work`, or an extension that handles
+//! the rest of it. None of this happens before the user agrees. Others only show
+//! the page of an extension or a setting.
 use super::{
     notices::{
         model::{Act, Button, Level, Notice},
@@ -10,11 +11,13 @@ use super::{
     windows::Place,
     *,
 };
-use crate::{cli, registry};
+use crate::{cli, registry, remote};
 use gpui::{App, WeakEntity};
 use std::time::Instant;
 
 pub(super) const SETTING: &str = "security.promptForLocalFileProtocolHandling";
+/// The same for files of other computers.
+pub(super) const THERE: &str = "security.promptForRemoteFileProtocolHandling";
 const START: &str = "code-gpui:";
 const LONGEST: usize = 64 * 1024;
 /// How long a link waits for the extension host. A slow start is no refusal.
@@ -26,6 +29,16 @@ pub(super) enum Link {
         /// As it is written, maybe with a line and a column.
         text: String,
         /// Whether it wants a window of its own.
+        new: bool,
+    },
+    /// Something on another computer.
+    There {
+        /// The address as people read it.
+        text: String,
+        path: PathBuf,
+        /// Nobody here knows what is there. As in VS Code, a line makes it a
+        /// file, and everything else is a folder.
+        at: Option<Pos>,
         new: bool,
     },
     Extension {
@@ -71,6 +84,7 @@ impl Link {
         };
         match &*host.to_ascii_lowercase() {
             "file" => {}
+            "vscode-remote" => return Self::there(&url),
             "settings" => {
                 let mut parts = url.path().split('/').filter(|part| !part.is_empty());
                 let plain = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
@@ -87,12 +101,62 @@ impl Link {
         }
         let path = percent_encoding::percent_decode_str(url.path());
         let path = path.decode_utf8().ok()?;
-        let mut names = url.query_pairs();
         Some(Self::Path {
             text: native(&path)?,
-            new: names.any(|(name, value)| name == "windowId" && value == "_blank"),
+            new: wants_window(&url),
         })
     }
+
+    /// The first part of the path is the computer.
+    fn there(url: &url::Url) -> Option<Self> {
+        let whole = percent_encoding::percent_decode_str(url.path());
+        let whole = whole.decode_utf8().ok().filter(|whole| is_plain(whole))?;
+        let whole = whole.strip_prefix('/')?;
+        let (authority, path) = match whole.find('/') {
+            Some(at) => whole.split_at(at),
+            None => (whole, "/"),
+        };
+        let text = format!("vscode-remote://{authority}{path}");
+        let path = remote::path(authority, path)?;
+        let (path, at) = match cli::goto_target(&path) {
+            Ok((path, at)) => (path.to_owned(), at),
+            Err(_) => (path, None),
+        };
+        let new = wants_window(url);
+        Some(Self::There {
+            text,
+            path,
+            at,
+            new,
+        })
+    }
+
+    /// Whether this window has the folder for it.
+    fn fits(&self, app: &Workbench) -> bool {
+        let mut folders = app.workspace.project.folders.iter();
+        match self {
+            Self::Path { text, .. } => folders.any(|folder| is_inside(text, &folder.path)),
+            Self::There { path, .. } => folders.any(|folder| path.starts_with(&folder.path)),
+            _ => false,
+        }
+    }
+
+    /// Whether this window is at least connected to the computer of a file.
+    fn is_near(&self, app: &Workbench) -> bool {
+        matches!(self, Self::There { path, at: Some(_), .. } if app.is_on_computer_of(path))
+    }
+}
+
+fn wants_window(url: &url::Url) -> bool {
+    let mut names = url.query_pairs();
+    names.any(|(name, value)| name == "windowId" && value == "_blank")
+}
+
+/// Characters that turn the direction of a text can hide in the question what
+/// a path really is.
+fn is_plain(text: &str) -> bool {
+    let turns = |c: char| matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    !text.chars().any(|c| c.is_control() || turns(c))
 }
 
 /// The file that `env.asExternalUri` has made a link for.
@@ -124,11 +188,7 @@ fn native(path: &str) -> Option<String> {
         }
         text = text.replace('/', "\\");
     }
-    // Characters that turn the direction of a text can hide in the question what
-    // a path really is.
-    let turns = |c: char| matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
-    let plain = !text.chars().any(|c| c.is_control() || turns(c));
-    (plain && Path::new(&text).is_absolute()).then_some(text)
+    (is_plain(&text) && Path::new(&text).is_absolute()).then_some(text)
 }
 
 /// Whether a folder has this path, as far as the texts say. Windows doesn't
@@ -292,17 +352,16 @@ pub(crate) fn receive(url: &str, cx: &mut App) {
     };
     let number = window(url);
     let fits = |app: &Workbench| match &link {
-        Link::Path { text, .. } => {
-            let folders = app.workspace.project.folders.iter();
-            { folders }.any(|folder| is_inside(text, &folder.path))
-        }
         Link::Extension { .. } => number == Some(app.app_links.own),
-        Link::Page(_) | Link::Settings(_) => false,
+        link => link.fits(app),
     };
-    let best = views.iter().rev().find(|(_, view)| {
-        let app = view.upgrade();
-        app.is_some_and(|app| fits(app.read(cx)))
-    });
+    let find = |fits: &dyn Fn(&Workbench) -> bool| {
+        views.iter().rev().find(|(_, view)| {
+            let app = view.upgrade();
+            app.is_some_and(|app| fits(app.read(cx)))
+        })
+    };
+    let best = find(&fits).or_else(|| find(&|app| link.is_near(app)));
     let Some((handle, view)) = best.or(views.last()).cloned() else {
         return;
     };
@@ -315,7 +374,7 @@ pub(crate) fn receive(url: &str, cx: &mut App) {
 impl Workbench {
     pub(super) fn open_link(&mut self, link: Link, w: &mut Window, cx: &mut Context<Self>) {
         match link {
-            Link::Path { text, new } => self.ask_about_path(text, new, w, cx),
+            Link::Path { .. } | Link::There { .. } => self.ask_about_path(link, w, cx),
             Link::Page(id) => self.show_extension(&id, w, cx),
             Link::Settings(name) => self.show_settings(name.as_deref(), w, cx),
             Link::Extension { id, url } => {
@@ -373,14 +432,20 @@ impl Workbench {
     }
 
     /// Ask as VS Code does. Any page of the web can open such a link.
-    fn ask_about_path(&mut self, text: String, new: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if windows::preferences(cx)[SETTING] == false {
-            return self.open_linked_path(&text, new, w, cx);
+    fn ask_about_path(&mut self, link: Link, w: &mut Window, cx: &mut Context<Self>) {
+        let (text, setting) = match &link {
+            Link::Path { text, .. } => (text, SETTING),
+            Link::There { text, .. } => (text, THERE),
+            _ => return,
+        };
+        if windows::preferences(cx)[setting] == false {
+            return self.open_agreed(link, w, cx);
         }
         let workspace = text.to_lowercase().ends_with(".code-workspace");
-        let what = match workspace {
-            true => "workspace file",
-            false => "file or folder",
+        let what = match &link {
+            _ if workspace => "workspace file",
+            Link::There { at: None, .. } => "folder",
+            _ => "file or folder",
         };
         let question = format!(
             "An external application wants to open '{text}' in Code GPUI. Do you want to open this {what}?"
@@ -401,14 +466,56 @@ impl Workbench {
             }
             let _ = this.update_here(cx, |app, w, cx| {
                 if answer == 2
-                    && let Err(error) = app.write_preference(false, SETTING, json!(false), cx)
+                    && let Err(error) = app.write_preference(false, setting, json!(false), cx)
                 {
                     app.message("error", format!("{error:#}"), cx);
                 }
-                app.open_linked_path(&text, new, w, cx);
+                app.open_agreed(link, w, cx);
             });
         })
         .detach();
+    }
+
+    fn open_agreed(&mut self, link: Link, w: &mut Window, cx: &mut Context<Self>) {
+        match link {
+            Link::Path { text, new } => self.open_linked_path(&text, new, w, cx),
+            Link::There { path, at, new, .. } => self.open_linked_there(path, at, new, w, cx),
+            _ => {}
+        }
+    }
+
+    fn is_on_computer_of(&self, path: &Path) -> bool {
+        let there = remote::authority(path).unwrap_or_default();
+        (self.authority()).is_some_and(|here| here.eq_ignore_ascii_case(there))
+    }
+
+    fn open_linked_there(
+        &mut self,
+        path: PathBuf,
+        at: Option<Pos>,
+        new: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if at.is_none() {
+            let place = if new { Place::New } else { Place::Usual };
+            return self.open_project(workspace::Project::open(vec![path]), place, w, cx);
+        }
+        if !new && self.is_on_computer_of(&path) {
+            self.open_file(&path, at, w, cx);
+            return;
+        }
+        let there = remote::authority(&path).unwrap_or_default();
+        let Some(project) = workspace::Project::empty_at(windows::window_id(), there) else {
+            return;
+        };
+        let launch = Launch {
+            project,
+            files: vec![cli::StartupEditor::File(path, at)],
+            extensions: vec![],
+            disable_extensions: self.disable_extensions,
+        };
+        cx.defer(move |cx| windows::open(launch, Default::default(), None, None, cx));
     }
 
     fn open_linked_path(&mut self, text: &str, new: bool, w: &mut Window, cx: &mut Context<Self>) {
@@ -512,6 +619,51 @@ mod tests {
         assert_eq!(Link::read(&url.replace("%C3%A4", "%E2%80%AEtxt")), None);
         #[cfg(windows)]
         assert_eq!(Link::read("code-gpui://file/a.txt"), None);
+    }
+
+    #[test]
+    fn a_link_names_a_place_on_another_computer() {
+        let there = |url: &str| match Link::read(url)? {
+            Link::There {
+                text,
+                path,
+                at,
+                new,
+            } => Some((text, path, at, new)),
+            other => panic!("{other:?}"),
+        };
+        let at = |path: &str| remote::path("ssh-remote+box", path).unwrap();
+        let start = "code-gpui://vscode-remote/ssh-remote+box";
+        let text = |path: &str| format!("vscode-remote://ssh-remote+box{path}");
+        let line = |line, character| Some(Pos { line, character });
+        for (end, path, position, new) in [
+            ("/home/me", "/home/me", None, false),
+            ("/home/me/?windowId=_blank", "/home/me/", None, true),
+            ("/My%20work/a.txt", "/My work/a.txt", None, false),
+            ("/a.txt:3?windowId=_blank", "/a.txt", line(2, 0), true),
+            ("/c:/a.txt:3:4", "/c:/a.txt", line(2, 3), false),
+            ("/c:", "/c:", None, false),
+            ("/a.txt:x", "/a.txt:x", None, false),
+            ("", "/", None, false),
+        ] {
+            let (said, found, found_at, own) = there(&format!("{start}{end}")).unwrap();
+            assert_eq!((found, found_at, own), (at(path), position, new), "{end}");
+            assert!(said.starts_with(&text(path)), "{said}");
+        }
+        // A plus sign and the name of the computer can be escaped.
+        let (said, path, ..) = there("code-gpui://vscode-remote/ssh-remote%2Bbox/a").unwrap();
+        assert_eq!((said, path), (text("/a"), at("/a")));
+        for wrong in [
+            "",
+            "/",
+            "//a",
+            "/a%2Fb%00/c",
+            "/box/%E2%80%AEtxt",
+            "/box/a%0Ab",
+        ] {
+            let url = format!("code-gpui://vscode-remote{wrong}");
+            assert_eq!(Link::read(&url), None, "{wrong}");
+        }
     }
 
     #[test]

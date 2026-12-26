@@ -12,6 +12,7 @@ Install the extension first. Then use one of these ways:
 - `code-gpui --remote NAME /path/to/folder`, where `NAME` is how the extension calls the computer, such as `ssh-remote+box`
 - `code-gpui --folder-uri vscode-remote://ssh-remote+box/path/to/folder`
 - **Open Recent…**, if the folder was open before
+- A [link](extensions.md#links-to-files) such as `code-gpui://vscode-remote/ssh-remote+box/path/to/folder`
 
 With `--remote`, a name with a dot is a file, such as `/work/notes.txt`. A slash at the end makes it a folder: `/work/v1.2/`. A name without a path opens a window without a folder.
 

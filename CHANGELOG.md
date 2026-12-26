@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.756.0
+
+A link such as `code-gpui://vscode-remote/ssh-remote+box/home/me/project` now opens a folder of another computer. With a line, as in `…/main.rs:12:5`, it opens a file there, in a window that is connected to that computer if there is one. `?windowId=_blank` asks for a new window.
+
+A link from another program asks first and shows the whole address. **Yes, and Don't Ask Again** turns the question off for links to other computers only. The setting is `security.promptForRemoteFileProtocolHandling`.
+
+As with every folder of another computer, the window needs an extension that knows the way there. This was only tested with a small test extension.
+
 ## 0.755.0
 
 In a window for another computer you can now reach your own computer by command. **Open Local File…**, **Open Local Folder…** and **Save Local File…** show its files. While a dialog for the other computer is open, `Ctrl+O`, `Ctrl+K Ctrl+O` and `Ctrl+Shift+S` (`Cmd+O` and `Cmd+Shift+S` on macOS) switch to them.

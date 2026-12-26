@@ -346,6 +346,8 @@ An extension gets its own links with `env.asExternalUri`. They carry the number 
 
 `code-gpui://file/C:/work/app.js:12:5` opens a file on a line, and `code-gpui://file/home/me/work` opens a folder. Percent signs stand for special characters, such as `%20` for a space. Add `?windowId=_blank` for a window of its own.
 
+`code-gpui://vscode-remote/ssh-remote+box/home/me/work` opens a [folder of another computer](remote.md). The first part is how its extension calls the computer. A line at the end makes it a link to a file, such as `/home/me/app.js:12`.
+
 Extensions make links to files with `env.asExternalUri`. These look like `code-gpui:workspace?file:///C:/work/app.js` and do the same.
 
 Any web page can have such a link, so Code GPUI shows the path and asks before it looks at the file. The link goes to the window that has the folder of the file, or to the one that you used last.
@@ -360,6 +362,7 @@ Extensions can also open links of other programs, such as one that joins a meeti
 | --- | --- |
 | `extensions.confirmedUriHandlerExtensionIds` | IDs of extensions that open their links without a question. Only your user settings count |
 | `security.promptForLocalFileProtocolHandling` | Asks before a link opens a file or folder. **Yes, and Don't Ask Again** turns it off. Only your user settings count |
+| `security.promptForRemoteFileProtocolHandling` | The same for files and folders of other computers |
 
 ## What pages of extensions can use
 

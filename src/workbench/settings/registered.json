@@ -795,6 +795,7 @@
 "search.useParentIgnoreFiles": {"scope":"resource","default":false},
 "search.useReplacePreview": {"scope":"window","default":true},
 "security.promptForLocalFileProtocolHandling": {"scope":"application","default":true},
+"security.promptForRemoteFileProtocolHandling": {"scope":"application","default":true},
 "security.workspace.trust.banner": {"scope":"application","default":"untilDismissed"},
 "security.workspace.trust.emptyWindow": {"scope":"application","default":true},
 "security.workspace.trust.enabled": {"scope":"application","default":true},

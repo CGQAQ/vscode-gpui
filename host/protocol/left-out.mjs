@@ -38,7 +38,7 @@ export const leftOut = [
     workbench.experimental.requestHidDevice workbench.experimental.requestSerialPort workbench.experimental.requestUsbDevice
     workbench.extensions.action.openInstalledWebExtensionsResource`],
   ['Remote machines', 'Windows for other computers work, but nobody has added this to them yet.', `
-    security.promptForRemoteFileProtocolHandling terminal.integrated.localEcho*`],
+    terminal.integrated.localEcho*`],
   ['Remote machines', 'This app always downloads extensions here and sends them to the other computer, and it saves notebooks its own way.',
     'notebook.experimental.remoteSave remote.downloadExtensionsLocally'],
   ['Remote machines', 'It leads to the list of extensions for other computers that Microsoft keeps in its own product.',

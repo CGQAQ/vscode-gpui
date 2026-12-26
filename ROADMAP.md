@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.755.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.756.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.756** · Links of other programs can open [folders and files of other computers](docs/remote.md#open-a-folder).
 - [x] **0.755** · Windows for other computers can open [files](docs/remote.md#open-a-folder) and [terminals](docs/remote.md#terminals) of your own computer, and install [several extensions at once](docs/remote.md#extensions-on-the-other-computer).
 - [x] **0.754** · Windows for other computers have the [settings that you keep there](docs/remote.md#settings), with a tab in Settings and commands of their own.
 - [x] **0.753** · [Remote Explorer](docs/remote.md#remote-explorer) shows the views that extensions have for other computers.

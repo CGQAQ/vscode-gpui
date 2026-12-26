@@ -492,6 +492,7 @@ export async function setup(workspace, roots, report, mode) {
   defaults['files.hotExit'] = 'onExit';
   defaults['security.workspace.trust.emptyWindow'] = true;
   defaults['security.promptForLocalFileProtocolHandling'] = true;
+  defaults['security.promptForRemoteFileProtocolHandling'] = true;
   defaults['security.workspace.trust.banner'] = 'untilDismissed';
   defaults['network.meteredConnection'] = 'auto';
   defaults['security.workspace.trust.startupPrompt'] = 'once';

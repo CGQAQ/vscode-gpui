@@ -87,6 +87,57 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     .await;
     draw(cx, &item, "remote-windows-file");
 
+    // So does a link of another program, once the user agrees.
+    let link = |rest: &str| {
+        let url = format!("code-gpui://vscode-remote/{PLACE}{text}{rest}");
+        ["--open-url", "--", &url].map(OsString::from).into()
+    };
+    fs::write(there.join("linked.txt"), "one\ntwo\nthree\n").unwrap();
+    let question = |rest: &str, what: &str| {
+        format!(
+            "An external application wants to open 'vscode-remote://{PLACE}{text}{rest}' in Code GPUI. Do you want to open this {what}?"
+        )
+    };
+    let file = question("/linked.txt:2:3", "file or folder");
+    let folder_there = question("/deep", "folder");
+    for (answer, opens) in [("No", 1), ("Yes", 2)] {
+        cx.update(|cx| answers::expect(cx, &file, answer));
+        call(cx, "", link("/linked.txt:2:3")).await;
+        settled(cx, "the question about a link", asked).await;
+        settled(cx, "the linked file", |cx| {
+            item.1.read(cx).tabs.len() == opens
+        })
+        .await;
+    }
+    settled(cx, "the text of the link", |cx| {
+        texts(item.1.read(cx)).contains(&"one\ntwo\nthree\n".to_owned())
+    })
+    .await;
+    with(cx, &item, |app, _, cx| {
+        let editor = app.tabs[app.active].editor().unwrap().read(cx);
+        assert_eq!(editor.cursor_position().line, 1);
+    });
+    command(cx, &item, "close");
+    // A folder can have a window of its own.
+    fs::create_dir_all(there.join("deep")).unwrap();
+    cx.update(|cx| answers::expect(cx, &folder_there, "Yes, and Don't Ask Again"));
+    call(cx, "", link("/deep?windowId=_blank")).await;
+    let deep = folder.join("deep");
+    settled(cx, "the folder of a link", |cx| {
+        let ready = |app: &Workbench| app.workspace.root == deep && connected(app);
+        asked(cx) && items(cx).iter().any(|item| ready(item.1.read(cx)))
+    })
+    .await;
+    let mut both = count(cx, 2, "the window of the link").await;
+    let kept = cx.update(|cx| preferences(cx));
+    assert_eq!(kept[app_links::THERE], false);
+    assert_eq!(kept[app_links::SETTING], Value::Null);
+    both.retain(|other| other.0 != item.0);
+    draw(cx, &both[0], "remote-windows-link");
+    command(cx, &both[0], CLOSE);
+    drop(both);
+    count(cx, 1, "the first window again").await;
+
     // The next start brings it back, without another question.
     command(cx, &item, QUIT);
     drop(item);
