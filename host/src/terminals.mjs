@@ -12,6 +12,8 @@ import { shellReports } from './terminal-shell.mjs';
 import { iconPicture } from './item-icons.mjs';
 import { startThere, toldFolder } from './remote/starts.mjs';
 import { filePath } from './documents.mjs';
+import { URI } from 'vs/base/common/uri.js';
+import { keyOf } from './texts.mjs';
 import { containingFolder, firstFolder, namedFolder } from './workspace.mjs';
 
 function workingDirectory(workspace, config, activeFile) {
@@ -20,7 +22,7 @@ function workingDirectory(workspace, config, activeFile) {
   // contains characters that look like a workspace variable.
   if (cwd && typeof cwd === 'object') return filePath(cwd);
   const active = activeFile && containingFolder(workspace.folders, activeFile);
-  const chosen = location?.gpuiFolder && workspace.folders.find(folder => folder.uri.fsPath === location.gpuiFolder);
+  const chosen = location?.gpuiFolder && workspace.folders.find(folder => keyOf(folder.uri) === location.gpuiFolder);
   if (location?.gpuiFolder && !chosen) throw new Error('The selected workspace folder was removed');
   const base = ((chosen || active)?.uri ?? firstFolder(workspace)).fsPath;
   if (!cwd) return base;
@@ -216,7 +218,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     const name = config.name || 'Terminal';
     const custom = !!config.isExtensionCustomPtyTerminal;
     let cwd;
-    try { cwd = far ? startThere(far, config.cwd) : workingDirectory(workspace, config, activeFile()); }
+    try { cwd = far ? startThere(far, config.location?.gpuiFolder ? URI.parse(config.location.gpuiFolder, true) : config.cwd) : workingDirectory(workspace, config, activeFile()); }
     catch (error) {
       // createTerminal already returned an object to the extension. Complete
       // its lifecycle without starting a process in an unintended directory.
@@ -387,11 +389,11 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
         const choices = workspace.folders.slice();
         const folder = await request({
           type: 'pick', title: 'Create New Terminal', placeholder: 'Select the working directory for the new terminal',
-          items: choices.map(({ name, index, uri }) => ({ handle: index, label: name, description: uri.fsPath })),
+          items: choices.map(({ name, index, uri }) => ({ handle: index, label: name, description: far ? uri.path : uri.fsPath })),
         });
         if (!folder.ok || !Number.isSafeInteger(folder.value) || !choices[folder.value]) return;
-        location.gpuiFolder = choices[folder.value].uri.fsPath;
-        if (!workspace.folders.some(f => f.uri.fsPath === location.gpuiFolder)) return;
+        location.gpuiFolder = keyOf(choices[folder.value].uri);
+        if (!workspace.folders.some(f => keyOf(f.uri) === location.gpuiFolder)) return;
       }
       await activate('onTerminalProfile:' + profile.id);
       const provider = profileProviders.get(profile.id);

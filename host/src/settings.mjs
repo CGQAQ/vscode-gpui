@@ -17,6 +17,7 @@ import { allowedSettings, forFolder, isPersonal } from './setting-scopes.mjs';
 import { folderFiles, named, newFile, readStandalone, standalone, standaloneSettings } from './standalone-settings.mjs';
 import { isElsewhere, isLocal } from './remote/settings.mjs';
 import { renewed } from './old-settings.mjs';
+import { keyOf } from './texts.mjs';
 import { containingFolder, hasWorkspace } from './workspace.mjs';
 import applicationKeys from './application-settings.json' with { type: 'json' };
 
@@ -113,7 +114,7 @@ export function profileSettings(own, shared, everywhere) {
 // layer, and the document's language can override any of them.
 export function documentSettings({ defaults, policy, userLocal, userRemote, workspace, folders }, { path, languageId, notebook }) {
   // A cell is where its notebook is.
-  const file = notebook?.uri.fsPath ?? path;
+  const file = notebook ? keyOf(notebook.uri) : path;
   const folder = file && containingFolder(folders.map(([uri, model]) => ({ uri, model })), file);
   const found = defaults.merge(userLocal, ...(userRemote ? [userRemote] : []), workspace, ...(folder ? [folder.model] : [])).override(languageId);
   if (!policy?.keys.length) return found;
@@ -145,7 +146,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     if (userTasks) others.set('userLocal', new Map([['tasks', userTasks]]));
     paths.set('userLocal', ownFile);
     if (ownFile !== sharedFile) paths.set('application', sharedFile);
-    if (!(mode.trusted || (mode.folders && mode.granted))) return;
+    if (!(mode.trusted || ((mode.folders || mode.layout) && mode.granted))) return;
     if (folders.length) for (const folder of folders) others.set(folder.index, folderFiles(folder));
     else if (workspace.folders.length === 1) others.set('workspace', folderFiles(workspace.folders[0]));
     if (file) paths.set('workspace', file);
@@ -292,6 +293,10 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
       before.set(uri.toString(), previous[index]);
       delete previous[index];
     }
+    if (far?.has('workspace')) {
+      before.set('workspace', previous.workspace);
+      delete previous.workspace;
+    }
     stop();
     for (const scope of paths.keys()) delete previous[scope];
     bindPaths();
@@ -314,7 +319,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
       target = ConfigurationTarget.WORKSPACE_FOLDER;
     }
     // Without a workspace, only the user file is left.
-    const shown = hasWorkspace(workspace) || !!(mode.folder || mode.folders?.length);
+    const shown = hasWorkspace(workspace) || !!(mode.folder || mode.layout || mode.folders?.length);
     if (target == null && !shown) target = ConfigurationTarget.USER;
     target ??= ConfigurationTarget.WORKSPACE;
     const alone = standalone(key);
@@ -336,7 +341,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     if (scope === 'userLocal' && far?.has('userRemote') && !alone && (!isLocal(scopeOf(key)) || Object.hasOwn(previous.userRemote ?? {}, key))) scope = 'userRemote';
     const isFar = !!far?.has(scope);
     const path = isFar ? far.path(scope, alone?.[0]) : alone && !shared ? others.get(scope)?.get(alone[0]) : paths.get(scope);
-    if (!path && !mode.trusted) throw new Error('The settings of a workspace can\'t change in Restricted Mode.');
+    if (!path && !(mode.trusted || mode.granted)) throw new Error('The settings of a workspace can\'t change in Restricted Mode.');
     if (!path) throw new Error('Save the workspace to a file first.');
     if (shared && !existsSync(file)) throw new Error('Missing workspace file');
     const what = alone ? alone[0] + ' configuration file' : targets.get(target).toLowerCase();

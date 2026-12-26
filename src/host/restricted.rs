@@ -21,6 +21,14 @@ pub struct Place {
     pub name: String,
 }
 
+/// Several folders of another computer, or a workspace with a file.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Layout {
+    pub folders: Vec<Place>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
 /// An extension of another computer that has a copy here.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Copied {
@@ -58,6 +66,8 @@ pub struct Mode {
     pub far: Option<Far>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<Place>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Layout>,
     /// Extensions provide these folders.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folders: Option<Vec<Place>>,
@@ -91,6 +101,7 @@ impl Mode {
             kinds: Value::Null,
             far: None,
             folder: None,
+            layout: None,
             folders: None,
             wishes: Value::Null,
         }

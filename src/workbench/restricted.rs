@@ -5,7 +5,7 @@ use super::*;
 use crate::{
     host::{
         Event,
-        restricted::{KINDS, Limits, Mode, Place, VIRTUAL},
+        restricted::{KINDS, Layout, Limits, Mode, VIRTUAL},
     },
     remote,
 };
@@ -91,17 +91,20 @@ impl Workbench {
             mode.granted = self.distant.trusted;
             mode.kinds = self.settings.get(KINDS, "").clone();
             mode.far = self.far_side(first_far);
-            mode.folder = self.far_folder();
+            let project = &self.workspace.project;
+            match project.multi() {
+                true => {
+                    let file = project.file.as_deref().and_then(Path::to_str);
+                    mode.layout = Some(Layout {
+                        folders: self.far_folders(),
+                        file: file.map(str::to_owned),
+                    });
+                }
+                false => mode.folder = self.far_folders().pop(),
+            }
         } else if remote::is(&self.workspace.root) {
-            let folders = self.workspace.project.folders.iter();
-            let folders = folders.filter_map(|folder| {
-                Some(Place {
-                    uri: remote::uri(&folder.path)?,
-                    name: folder.name.clone(),
-                })
-            });
             mode.granted = self.distant.trusted;
-            mode.folders = Some(folders.collect());
+            mode.folders = Some(self.far_folders());
             let wishes = &self.settings.user[VIRTUAL];
             mode.wishes = Some(wishes).filter(|it| it.is_object()).cloned().into();
         }

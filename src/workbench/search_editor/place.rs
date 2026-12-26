@@ -36,34 +36,39 @@ fn file(line: &str) -> Option<&str> {
 fn resolve(name: &str, project: &workspace::Project, own: Option<&Path>) -> Option<PathBuf> {
     if let Some(authority) = project.authority() {
         // A whole path is one of the other computer, too.
-        let name = name.replace('\\', "/");
+        let drive = name.as_bytes().get(1) == Some(&b':');
         if name.starts_with("~/") {
             return None;
         }
-        let drive = name.as_bytes().get(1) == Some(&b':');
-        let root = match name.starts_with('/') || drive {
-            true => String::new(),
-            false => crate::remote::there(&project.folders.first()?.path)?,
-        };
-        return crate::remote::path(authority, &format!("{root}/{name}"));
-    }
-    if let Some(rest) = name.strip_prefix("~/") {
+        if drive || name.starts_with(['/', '\\']) {
+            return crate::remote::path(authority, &format!("/{}", name.replace('\\', "/")));
+        }
+    } else if let Some(rest) = name.strip_prefix("~/") {
         return Some(std::env::home_dir()?.join(rest));
-    }
-    if Path::new(name).is_absolute() {
+    } else if Path::new(name).is_absolute() {
         return Some(name.into());
     }
     if let Some((folder, rest)) = name.rsplit_once(" • ") {
         let mut folders = project.folders.iter();
         let folder = folders.find(|root| root.name == folder)?;
-        return Some(folder.path.join(rest));
+        return below(&folder.path, rest);
     }
     let folder = match &project.folders[..] {
         [folder] => folder,
         // A search that was saved while this was the only folder.
         _ => project.folder(own?)?,
     };
-    Some(folder.path.join(name))
+    below(&folder.path, name)
+}
+
+fn below(folder: &Path, name: &str) -> Option<PathBuf> {
+    match crate::remote::there(folder) {
+        Some(there) => {
+            let name = name.replace('\\', "/");
+            crate::remote::beside(folder, &format!("{there}/{name}"))
+        }
+        None => Some(folder.join(name)),
+    }
 }
 
 /// The pieces of a line between the letters that were left out: where each

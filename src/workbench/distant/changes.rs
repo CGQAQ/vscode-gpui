@@ -159,7 +159,9 @@ impl Workbench {
         }
         self.distant.settles -= 1;
         if self.distant.settles == 0 {
-            known::outdated_below(&self.workspace.root);
+            for folder in &self.workspace.project.folders {
+                known::outdated_below(&folder.path);
+            }
             self.distant.stale = true;
             self.settings_touched(|_| true, cx);
             self.refresh_recommendations(cx);

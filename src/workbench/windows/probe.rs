@@ -14,6 +14,7 @@ mod arrivals;
 pub(in crate::workbench) mod command_line;
 mod commands;
 mod computer_files;
+mod computer_folders;
 mod computer_shells;
 mod computers;
 mod copied;
@@ -188,6 +189,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 transfer::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_REMOTE_WINDOWS_PROBE").is_some() {
                 computers::exercise(cx).await;
+            } else if std::env::var_os("CODE_GPUI_REMOTE_FOLDERS_PROBE").is_some() {
+                computer_folders::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_REMOTE_CHANGES_PROBE").is_some() {
                 computer_files::exercise(cx).await;
             } else if std::env::var_os("CODE_GPUI_VIRTUAL_FOLDERS_PROBE").is_some() {

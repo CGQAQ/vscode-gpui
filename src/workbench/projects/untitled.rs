@@ -21,8 +21,13 @@ pub(in crate::workbench) fn is_untitled(project: &Project) -> bool {
 fn folder_settings(project: &Project) -> Value {
     match project.folders.as_slice() {
         [folder] if project.file.is_none() => {
-            let path = folder.path.join(".vscode/settings.json");
-            crate::jsonc::read(&path, Value::Null).unwrap_or_default()
+            let path = folder.path.join(".vscode").join("settings.json");
+            if !crate::remote::is(&path) {
+                return crate::jsonc::read(&path, Value::Null).unwrap_or_default();
+            }
+            let text = crate::disk::kept::text(&path).and_then(Result::ok);
+            let found = text.map(|text| crate::jsonc::found(&text, &path, Value::Null).0);
+            found.unwrap_or_default()
         }
         _ => Value::Null,
     }

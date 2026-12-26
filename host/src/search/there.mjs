@@ -1,4 +1,4 @@
-// Searches in the folder of another computer. VS Code's own builder makes the
+// Searches in the folders of another computer. VS Code's own builder makes the
 // queries from the settings and the fields of a search. Its extension host
 // over there answers them with ripgrep.
 import { raceCancellationError, raceTimeout } from 'vs/base/common/async.js';
@@ -15,14 +15,17 @@ import { NOBODY, PATIENCE } from './providers.mjs';
 
 const scheme = 'vscode-remote';
 
-/** `folder` is the one of the window, and `virtual` knows who can search. */
-export function searchThere({ folder, configuration, virtual, ext, send }) {
-  const folders = folder ? [{ uri: URI.parse(folder.uri, true), name: folder.name, index: 0 }] : [];
+/** `folders` are those of the window, and `virtual` knows who can search. */
+export function searchThere({ workspace: { folders }, configuration, virtual, ext, send }) {
   const active = new Map(), known = Promise.withResolvers();
   let server;
 
-  function getValue() {
-    const { files, search, ...rest } = configuration.defaults.merge(configuration.userLocal, configuration.workspace).contents;
+  const folderOf = uri => folders.filter(folder => extUri.isEqualOrParent(uri, folder.uri)).sort((a, b) => b.uri.path.length - a.uri.path.length)[0] ?? null;
+
+  /** Each of several folders can leave out something else. */
+  function getValue({ resource } = {}) {
+    const own = configuration.folders[resource && folderOf(resource)?.index]?.[1];
+    const { files, search, ...rest } = configuration.defaults.merge(configuration.userLocal, configuration.userRemote, configuration.workspace, ...own ? [own] : []).contents;
     return { ...rest, files: { ...files, exclude: { ...filesExclude, ...files?.exclude } }, search: { ...search, exclude: { ...searchExclude, ...search?.exclude } } };
   }
   /** The settings of the folder come together with the server. */
@@ -32,8 +35,8 @@ export function searchThere({ folder, configuration, virtual, ext, send }) {
   }
   const extUri = new ExtUri(() => server?.os !== OperatingSystem.Linux);
   const builder = new QueryBuilder({ getValue }, {
-    getWorkspace: () => ({ folders }), getWorkbenchState: () => folders.length ? WorkbenchState.FOLDER : WorkbenchState.EMPTY,
-    getWorkspaceFolder: uri => folders.find(one => extUri.isEqualOrParent(uri, one.uri)) ?? null,
+    getWorkspace: () => ({ folders }), getWorkbenchState: () => folders.length > 1 ? WorkbenchState.WORKSPACE : folders.length ? WorkbenchState.FOLDER : WorkbenchState.EMPTY,
+    getWorkspaceFolder: folderOf,
   }, { groups: [] }, { trace() {} }, { defaultUriScheme: scheme, get resolvedUserHome() { return server?.userHome; } }, { extUri });
 
   /** The builder doesn't know that a file system over there can have other rules than the one here. */

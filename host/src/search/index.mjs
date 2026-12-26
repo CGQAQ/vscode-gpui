@@ -5,7 +5,7 @@ import { searchProviders } from './providers.mjs';
 import { textSearch } from './text.mjs';
 import { searchThere } from './there.mjs';
 
-/** `place` is another computer whose folder the window has. */
+/** `place` has the folders of the window on another computer. */
 export function createSearch({ workspace, configuration, docs, ext, semantic, send, place }) {
   const virtual = searchProviders(ext, semantic);
   const there = place && searchThere({ ...place, configuration, virtual, ext, send });

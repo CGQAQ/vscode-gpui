@@ -55,7 +55,7 @@ test('workspace file, activation, search, watchers and configuration span named 
   p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(roots), CODE_GPUI_WORKSPACE_FILE: file };
   const h = await launch(t, p, p.dir);
   assert.deepEqual(await h.message(), {
-    name: 'Team', file, roots: roots.map(({ name, path }, i) => [i, name, path]),
+    name: 'Team (Workspace)', file, roots: roots.map(({ name, path }, i) => [i, name, path]),
     owner: 'Nested', relative: 'child.js',
     all: ['App/test.js', 'Library/other.js', 'Nested/child.js'], limited: ['App/test.js'],
     scoped: ['Library/other.js'],

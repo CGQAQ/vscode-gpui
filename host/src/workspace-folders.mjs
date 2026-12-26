@@ -1,15 +1,15 @@
 import { isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { basenameOrAuthority } from 'vs/base/common/resources.js';
-import { provides } from './remote/authorities.mjs';
-import { hasWorkspace, sharedWorkspace, workspaceFolders } from './workspace.mjs';
+import { isOwn, provides } from './remote/authorities.mjs';
+import { hasWorkspace, sharedWorkspace, workspaceFolders, workspaceName } from './workspace.mjs';
 
 function addition({ uri, name }) {
   const value = URI.revive(uri);
   const isLocal = value?.scheme === 'file';
-  // Another extension can provide a folder with any other scheme.
+  // Another extension can provide a folder with any other scheme. A window has folders of one other computer at most.
   if (!(isLocal ? !value.authority && !value.query && !value.fragment && isAbsolute(value.fsPath) && !/^[/\\]{2}/.test(value.fsPath)
-    : /^[a-z][\w+.-]+$/i.test(value?.scheme) && !['untitled', 'vscode-remote'].includes(value.scheme) && value.path.startsWith('/')) ||
+    : /^[a-z][\w+.-]+$/i.test(value?.scheme) && value.scheme !== 'untitled' && (value.scheme !== 'vscode-remote' || isOwn(value.authority)) && value.path.startsWith('/')) ||
       value.path.split('/').includes('..') || /[\x00-\x1f\x7f]/.test(value.path) ||
       (name !== undefined && (typeof name !== 'string' || !name.trim() || /[\x00-\x1f\x7f]/.test(name)))) {
     throw new Error('Expected a workspace folder of this computer or of an extension');
@@ -59,7 +59,7 @@ export function createWorkspaceFolders({ workspace, ready, request, send, ext, t
     },
     async accept(event) {
       if (!Number.isSafeInteger(event.revision) || event.revision <= revision) return;
-      provides(event.folders.map(({ path }) => path).filter(path => !isAbsolute(path)));
+      provides(event.folders.map(({ path }) => path).filter(path => !isAbsolute(path) && !path.startsWith('vscode-remote:')));
       const folders = workspaceFolders(event.folders);
       if (!folders.length && !workspace.configuration) throw new Error('Invalid workspace layout');
       changing = true;
@@ -68,7 +68,7 @@ export function createWorkspaceFolders({ workspace, ready, request, send, ext, t
         // The workspace ID, configuration URI and array identity are shared
         // with storage, settings, editor services, trees and watchers.
         workspace.folders.splice(0, workspace.folders.length, ...folders);
-        if (!workspace.configuration) workspace.name = folders[0].name;
+        workspace.name = workspaceName(workspace.configuration?.path, folders);
         revision = event.revision;
         await refresh();
         // A change listener may synchronously initiate the next edit, even

@@ -9,7 +9,9 @@ impl Workbench {
     /// whom the user trusts.
     pub(super) fn look_at_folder(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let asks = self.distant.asks_for_trust;
-        let folder = self.workspace.project.folders.first();
+        // Explorer shows which one of several is missing.
+        let project = &self.workspace.project;
+        let folder = (project.folders.first()).filter(|_| !project.multi());
         let folder = folder.map(|folder| folder.path.clone());
         if std::mem::replace(&mut self.distant.looked, true) && !asks {
             return;

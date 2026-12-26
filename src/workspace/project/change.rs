@@ -2,7 +2,10 @@
 //! and the incoming paths, including the link spellings supplied by the caller.
 use super::{Folder, Project, basename, one_kind};
 use crate::{
-    jsonc::{end, member, skip},
+    jsonc::{
+        edit::{self, Step},
+        end, member, skip,
+    },
     remote::{self, provided},
     workspace::canonicalize,
 };
@@ -58,7 +61,7 @@ impl Identity {
 struct Root {
     requested: PathBuf,
     canonical: PathBuf,
-    /// Nobody knows it for the folder of an extension.
+    /// Nobody knows it for a folder elsewhere.
     identity: Option<Identity>,
 }
 
@@ -154,13 +157,16 @@ impl FolderChange {
             project != *current,
             "The workspace folder list is unchanged"
         );
-        one_kind(&project.folders)?;
+        // Without a folder the window stays with its computer.
+        let place = current.authority().filter(|_| project.folders.is_empty());
+        project.place = place.map(str::to_owned);
+        one_kind(&project.folders, project.place.as_deref())?;
         let mut unique = HashSet::new();
         for folder in &project.folders {
             ensure!(
                 unique.insert(provided::plain(&folder.path)),
                 "Duplicate workspace folder: {}",
-                folder.path.display()
+                remote::label(&folder.path)
             );
         }
         let config = current
@@ -188,7 +194,7 @@ impl FolderChange {
             ensure!(
                 Root::read(&root.requested)? == *root,
                 "Workspace folder changed: {}",
-                root.requested.display()
+                remote::label(&root.requested)
             );
         }
         if let Some(config) = &self.config {
@@ -361,6 +367,22 @@ impl Config {
         }
         updated.push_str(&raw[at..]);
         expected["folders"] = Value::Array(values);
+        // VS Code needs the name of the computer to find the folders.
+        let computer = proposed.authority().map(|name| json!(name));
+        if expected.get("remoteAuthority") != computer.as_ref() {
+            let mark = original.len() - raw.len();
+            let place = [Step::Key("remoteAuthority")];
+            let text = edit::set(
+                &updated[mark..],
+                &place,
+                computer.as_ref(),
+                Default::default(),
+            )?;
+            updated.replace_range(mark.., &text);
+            let all = expected.as_object_mut().context("Expected an object")?;
+            all.remove("remoteAuthority");
+            all.extend(computer.map(|name| ("remoteAuthority".into(), name)));
+        }
         ensure!(
             updated.len() as u64 <= LIMIT,
             "Workspace file exceeds 2 MiB"
@@ -461,6 +483,59 @@ mod tests {
         for again in ["memfs:/a", "/"] {
             assert!(FolderChange::plan(&first, 1, 0, vec![(again.into(), None)]).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn folders_of_another_computer_keep_its_name_in_the_file() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let file = canonicalize(tmp.path())?.join("demo.code-workspace");
+        let at = |path| remote::path("ssh+box", path).unwrap();
+        fs::write(
+            &file,
+            "\u{feff}{\n  // Mine\n  \"folders\": [{\"uri\": \"vscode-remote://ssh%2Bbox/a\"}]\n}\n",
+        )?;
+        let first = Project::open(vec![file.clone()])?;
+        let more = FolderChange::plan(&first, 1, 0, vec![(at("/b c"), None)])?;
+        more.persist(&first)?;
+        let text = fs::read_to_string(&file)?;
+        assert!(text.starts_with("\u{feff}{\n  // Mine\n"), "{text}");
+        let value = crate::jsonc::jsonc(&text)?;
+        assert_eq!(value["remoteAuthority"], "ssh+box");
+        assert_eq!(
+            value["folders"][1],
+            json!({"uri": "vscode-remote://ssh%2Bbox/b%20c"})
+        );
+        assert_eq!(Project::open(vec![file.clone()])?, more.project);
+
+        // Without a folder the window is still on the other computer.
+        let none = FolderChange::plan(&more.project, 0, 2, vec![])?;
+        none.persist(&more.project)?;
+        assert_eq!(none.project.authority(), Some("ssh+box"));
+        assert_eq!(Project::open(vec![file.clone()])?, none.project);
+
+        // Folders of this computer take the name away.
+        let local = |place: &Project| {
+            FolderChange::plan(
+                place,
+                0,
+                place.folders.len(),
+                vec![(tmp.path().into(), None)],
+            )
+        };
+        let here = local(&none.project)?;
+        here.persist(&none.project)?;
+        assert_eq!(here.project.authority(), None);
+        assert!(crate::jsonc::jsonc(&fs::read_to_string(&file)?)?["remoteAuthority"].is_null());
+        assert_eq!(Project::open(vec![file])?, here.project);
+        assert!(FolderChange::plan(&here.project, 1, 0, vec![(at("/a"), None)]).is_err());
+
+        let single = Project::single(at("/a"));
+        let both = FolderChange::plan(&single, 1, 0, vec![(at("/b"), None)])?;
+        assert_eq!(both.project, Project::open(vec![at("/a"), at("/b")])?);
+        assert!(FolderChange::plan(&single, 1, 0, vec![(at("/a"), None)]).is_err());
+        let other = remote::path("ssh+other", "/a").unwrap();
+        assert!(FolderChange::plan(&single, 1, 0, vec![(other, None)]).is_err());
         Ok(())
     }
 

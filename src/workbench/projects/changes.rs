@@ -150,7 +150,7 @@ impl Workbench {
     ) {
         if self.host.is_none()
             || edit.revision != self.folder_changes.host_revision
-            || !((self.is_virtual() && self.is_trusted()) || self.require_trust(cx))
+            || !self.require_trust_in_folder(cx)
         {
             self.reply(edit.request_id, false, Value::Null);
             return;
@@ -212,7 +212,7 @@ impl Workbench {
     ) {
         let request = origin.as_ref().map(|(id, _)| *id);
         let plan = match plan {
-            Ok(plan) if remote::is(&plan.project.root()) != self.is_off_disk() => {
+            Ok(plan) if self.needs_other_window(&plan.project) => {
                 return self.start_anew(plan, request, w, cx);
             }
             plan => plan,
@@ -317,8 +317,13 @@ impl Workbench {
         .detach();
     }
 
-    /// Folders on a disk and those of an extension need a different window. It
-    /// starts again in place of this one, with the same editors.
+    /// Folders on a disk, on another computer and those of an extension need
+    /// different windows.
+    fn needs_other_window(&self, next: &Project) -> bool {
+        remote::is(&next.root()) != self.is_off_disk() || next.authority() != self.authority()
+    }
+
+    /// The window starts again in place of this one, with the same editors.
     fn start_anew(
         &mut self,
         plan: FolderChange,
@@ -376,6 +381,9 @@ impl Workbench {
             );
         }
         self.mount(true, w, cx);
+        if self.is_off_disk() {
+            self.load_settings(cx);
+        }
         if matches!(
             self.picker,
             Some(
@@ -403,7 +411,7 @@ impl Workbench {
             self.dismiss(w, cx);
         }
         self.coverage.clear(cx);
-        if self.trust.trusted {
+        if self.runs_programs() {
             self.test_action("closeCoverage", None, cx);
         }
         self.close_history(w, cx);
@@ -423,6 +431,9 @@ impl Workbench {
         self.refresh_timeline(false, cx);
         if let Some(entry) = recent::Entry::project(&self.workspace.project) {
             self.record_recent(entry, cx);
+        }
+        if self.authority().is_some() {
+            self.refresh_folder_tasks(cx);
         }
         self.title(w);
         self.sync_window(w, cx);

@@ -79,7 +79,7 @@ function createStore(storage, log) {
 }
 
 /** `place` says where the server listens. */
-export function createPortsThere({ authority, folder, place, ext, extensions, configuration, storage, logger, activate, ui, request, send, log, newSource, saveSetting, visit, preview, execute }) {
+export function createPortsThere({ authority, workspace, place, ext, extensions, configuration, storage, logger, activate, ui, request, send, log, newSource, saveSetting, visit, preview, execute }) {
   const settings = createSettings(configuration, saveSetting);
   const names = new Map(extensions.map(({ identifier, displayName }) => [identifier.value, displayName || identifier.value]));
   const known = Promise.withResolvers();
@@ -90,7 +90,7 @@ export function createPortsThere({ authority, folder, place, ext, extensions, co
   const store = createStore(storage, log);
   const model = new TunnelModel(tunnels, store, settings, { remoteAuthority: authority },
     { resolveAuthority: async () => ({ authority: await addressProvider.getAddress() }) },
-    { getWorkspace: () => ({ uri: folder && URI.parse(folder.uri, true) }) }, logger, dialogs,
+    { getWorkspace: () => ({ uri: workspace.configuration ?? workspace.folders[0]?.uri }) }, logger, dialogs,
     { activateByEvent: activate, extensions: [], onDidRegisterExtensions: Event.None }, { createKey() {} });
   const explorer = {
     tunnelModel: model, namedProcesses: new Map(), portsFeaturesEnabled: PortsEnablement.AdditionalFeatures, onEnabledPortsFeatures: Event.None,

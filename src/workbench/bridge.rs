@@ -105,6 +105,7 @@ impl Workbench {
                 || enabled("git.enabled", "CODE_GPUI_GIT_CARDS_PROBE")
                 || enabled("git.enabled", "CODE_GPUI_PAGE_DIFFS_PROBE")
                 || enabled("git.enabled", "CODE_GPUI_COMPARED_READING_PROBE")
+                || enabled("git.enabled", "CODE_GPUI_REMOTE_FOLDERS_PROBE")
                 || enabled("git.enabled", "CODE_GPUI_REMOTE_GIT_PROBE"),
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE")
                 || enabled(

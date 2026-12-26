@@ -28,6 +28,30 @@ There are commands for these files, too: **Open Local File…**, **Open Local Fo
 | `Ctrl+K Ctrl+O` | `Cmd+O` | Open a folder of your own computer |
 | `Ctrl+Shift+S` | `Cmd+Shift+S` | Save on your own computer |
 
+### Several folders
+
+A window can show several folders of one other computer. Use **File → Add Folder to Workspace…**, choose more than one in **Open Folder…**, or name each of them at the start:
+
+```sh
+code-gpui --folder-uri vscode-remote://ssh-remote+box/work/api --folder-uri vscode-remote://ssh-remote+box/work/web
+```
+
+Each folder brings its own settings, tasks, debug configurations and repository, as folders of your own computer do. You can change their order and take them out again. After every change of the list, Code GPUI asks whether you trust it.
+
+**File → Save Workspace As…** keeps the list in a `.code-workspace` file on your own computer. It can have settings, tasks and debug configurations for all folders. VS Code reads such a file too. The line `remoteAuthority` in it names the other computer:
+
+```json
+{
+  "folders": [
+    { "uri": "vscode-remote://ssh-remote%2Bbox/work/api" },
+    { "uri": "vscode-remote://ssh-remote%2Bbox/work/web" }
+  ],
+  "remoteAuthority": "ssh-remote+box"
+}
+```
+
+All folders of a window have to be on the same computer. Code GPUI can't open workspace files that are on the other computer yet.
+
 ### Remote Explorer
 
 Extensions can show the computers that they know in **Remote Explorer**. Its icon is in the activity bar as soon as an installed extension has something for it. **View: Show Remote Explorer** opens it too.
@@ -233,7 +257,7 @@ Open files and unsaved text come back at the next start, as soon as the computer
 These parts say in the window that they don't work there yet:
 
 - Suggestions in terminals, from extensions and from the history of a shell
-- Workspaces with several folders
+- Workspace files that are on the other computer
 - Local history
 - Automatic updates of extensions on the other computer, and turning them off one by one
 - Language models for extensions that run on the other computer

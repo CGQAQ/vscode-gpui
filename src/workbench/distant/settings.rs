@@ -79,7 +79,7 @@ impl Workbench {
 
     /// Bring the settings here. The window follows them as soon as something
     /// is new.
-    pub(super) fn load_settings(&self, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn load_settings(&self, cx: &mut Context<Self>) {
         for path in self.settings_there() {
             Self::load_settings_of(path, cx);
         }

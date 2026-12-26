@@ -33,8 +33,8 @@ import { createFileChoice, resetChoice } from './file-choice.mjs';
 import { createEditorInsets } from './editor-insets.mjs';
 import { createSearch } from './search/index.mjs';
 import { createMounts } from './mounts.mjs';
-import { farSettings } from './remote/settings.mjs';
-import { providedWorkspace } from './workspace.mjs';
+import { farSettings, ownSettings } from './remote/settings.mjs';
+import { providedWorkspace, sharedWorkspace } from './workspace.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
@@ -135,7 +135,7 @@ import { windowCommands } from './window-commands.mjs';
 import { locationCommands, showLocations } from './locations.mjs';
 import { createGate, readMode } from './restricted.mjs';
 import { createAuthority } from './remote/authorities.mjs';
-import { createLogger, createThere, original, withFolder } from './remote/extensions.mjs';
+import { createLogger, createThere, original } from './remote/extensions.mjs';
 import { createGitThere, isOwnCommand, runsGit } from './remote/git.mjs';
 import { withOwnAddresses } from './remote/pages.mjs';
 import { createPipes } from './remote/pipes.mjs';
@@ -266,12 +266,13 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
   openLink: (uri, beside, token) => uri.scheme === 'mailto' ? ui.openExternal(uri, encodeURI(uri.toString(true)), true)
     : openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside, clicked: true }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
-// Folders that extensions provide are only for extensions and what follows them.
-const openWorkspace = mode.folders ? providedWorkspace(init.workspace, mode.folders) : init.workspace;
+// Folders that extensions provide are only for extensions and what follows them. So are those of another computer, but programs start there, too.
+const openWorkspace = mode.folders ? providedWorkspace(init.workspace, mode.folders) : workspaceThere(mode, init.workspace.id) ?? init.workspace;
+const programWorkspace = mode.remote === undefined ? init.workspace : openWorkspace;
 const folderNames = createFolderNames({ workspace: openWorkspace, labels, send });
-const seenWorkspace = () => withFolder(openWorkspace, mode.folder);
+const seenWorkspace = () => sharedWorkspace(openWorkspace);
 const mounts = createMounts({ files: docs.files, send, reached: () => dispatch(followProvided()) });
-const encodings = workspaceEncodings({ init, folders: seenWorkspace()?.folders ?? [], docs, configuration });
+const encodings = workspaceEncodings({ init, folders: openWorkspace.folders, docs, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch, activate,
   provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id),
   files: () => docs.services.MainThreadFileSystem, outputFile: (...args) => notebooks.outputFile(...args), storage });
@@ -281,11 +282,11 @@ const forwarding = { browserNetwork, ext, request, send, log, ui, configuration,
   saveSetting: (key, value) => settings.service.$updateConfigurationOption(ConfigurationTarget.USER, key, value),
   extensions: starters, newSource: parent => new CancellationTokenSource(parent) };
 const isThere = mode.remote !== undefined && mode.granted;
-const tunnels = isThere ? createPortsThere({ ...forwarding, authority: mode.remote, folder: mode.folder, place: () => authority.place(), extensions: init.extensions.allExtensions, storage, logger, activate, execute })
+const tunnels = isThere ? createPortsThere({ ...forwarding, authority: mode.remote, workspace: openWorkspace, place: () => authority.place(), extensions: init.extensions.allExtensions, storage, logger, activate, execute })
   : createTunnels(forwarding);
 const pipes = createPipes({ sockets: () => ext.ExtHostManagedSockets, log });
 const authority = createAuthority({ authority: mode.remote, ext, labels, pipes, send });
-const there = mode.remote !== undefined ? createThere({ authority: mode.remote, place: authority.place, logger, hosts, docs, settings, folder: mode.granted ? mode.folder : undefined, git: gitThere, report,
+const there = mode.remote !== undefined ? createThere({ authority: mode.remote, place: authority.place, logger, hosts, docs, settings, workspace: openWorkspace, granted: () => mode.granted, git: gitThere, report,
   reached(server) {
     search.there.joined(server);
     if (isThere) dispatch(tunnels.joined(server, authority.ports()));
@@ -306,7 +307,7 @@ const diff = createDiff({ docs, request, configuration, editors: customEditors }
 const multiDiff = createMultiDiff({ diff, docs, send, request });
 
 const custom = createCustomEditors({
-  ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: seenWorkspace()?.folders ?? [],
+  ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: openWorkspace.folders,
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
   notebooks: { typesOf: path => notebooks.typesOf(path), typeOf: path => notebooks.typeOf(path), open: (...args) => notebooks.openFile(...args) },
   settings: () => configuration.defaults.merge(configuration.userLocal, configuration.workspace), files: () => docs.services.MainThreadFileSystem,
@@ -429,16 +430,14 @@ const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate
 const tips = richTips({ send, sources: { ...ui.tips, tree: trees.tip, place: folderNames.tip } });
 const terminals = createTerminals({
   menus, configuration, taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
-  ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
+  ext, send, dispatch, workspace: programWorkspace, activeFile: docs.activeFile,
   report, activate, request, extensions: gate.isOpen('MainThreadTerminalService') ? init.extensions.allExtensions : [], storage,
-  far: mode.remote !== undefined ? { authority: mode.remote, folder: mode.folder } : undefined,
+  far: mode.remote !== undefined ? { authority: mode.remote, workspace: openWorkspace } : undefined,
 });
 terminalRows(rowPlaces, terminals.number);
 const inputs = createInputResolver({ request, execute, send,
   answers: lastAnswers(join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'inputs.json')) });
 const shellThere = usualShellThere();
-// What starts programs has the folder of the other computer.
-const programWorkspace = workspaceThere(mode) ?? init.workspace;
 const activeFile = mode.remote === undefined ? docs.activeFile : () => docs.activeDocument()?.path;
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: programWorkspace, terminals,
   extensions: gate.isOpen('MainThreadTask') ? init.extensions.allExtensions : [],
@@ -907,7 +906,7 @@ async function execute(id, args = [], current) {
 }
 
 const saves = workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report });
-const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic, send, place: mode.remote !== undefined ? { folder: mode.folder } : undefined });
+const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic, send, place: mode.remote !== undefined ? { workspace: openWorkspace } : undefined });
 const workspaceReady = Promise.withResolvers();
 const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage, mode,
   ask: () => send({ type: 'requestTrust' }) });
@@ -1133,11 +1132,10 @@ function menuCommand(resolve) {
   };
 }
 
-/** The settings of a folder count as soon as its extension is there. */
+/** The settings of a folder count as soon as its extension or its computer is there. */
 async function followProvided() {
-  const { configuration: file, folders } = openWorkspace;
-  const several = !!file || folders.length > 1;
-  if (mode.folders && mode.granted) await settings.reach(farSettings({ files: docs.files, folder: several ? undefined : folders[0]?.uri, folders: several ? folders : [] }));
+  if (there) await there.follow();
+  else if (mode.folders && mode.granted) await settings.reach(farSettings({ files: docs.files, ...ownSettings(openWorkspace) }));
 }
 
 /** The user trusts the folder, but these extensions can't start again yet. */

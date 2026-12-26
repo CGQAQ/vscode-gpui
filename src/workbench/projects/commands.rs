@@ -27,11 +27,6 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
     hidden(id) || matches!(id, EITHER | CONFIG | REMOVE | DUPLICATE)
 }
 
-/// Whether a dialog asks for files or folders, which can be anywhere.
-pub(in crate::workbench) fn finds(id: &str) -> bool {
-    matches!(id, EITHER | EITHER_NEW | FILE_NEW | FOLDER_NEW)
-}
-
 /// What a dialog has to ask for, and where the answer opens.
 fn choice(id: &str) -> Option<(Kind, Place)> {
     Some(match id {

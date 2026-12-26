@@ -21,12 +21,18 @@ fn workspace_text(project: &Project, destination: &Path) -> Result<String> {
     for folder in &project.folders {
         folders.push(workspace::folder_entry(folder, &parent)?);
     }
-    if let Some(file) = &project.file {
+    let text = match &project.file {
         // Keep settings, tasks, launch configurations and other contributions.
-        let raw = std::fs::read_to_string(file)?;
-        settings::updated(&raw, "folders", &Value::Array(folders))
-    } else {
-        Ok(serde_json::to_string_pretty(&json!({"folders":folders}))? + "\n")
+        Some(file) => {
+            let raw = std::fs::read_to_string(file)?;
+            settings::updated(&raw, "folders", &Value::Array(folders))?
+        }
+        None => serde_json::to_string_pretty(&json!({"folders":folders}))? + "\n",
+    };
+    // VS Code needs the name of the computer to find the folders.
+    match project.authority() {
+        Some(name) => settings::updated(&text, "remoteAuthority", &json!(name)),
+        None => Ok(text),
     }
 }
 
@@ -103,6 +109,30 @@ impl Workbench {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_saved_workspace_names_the_computer_of_its_folders() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let at = |path| crate::remote::path("ssh+box", path).unwrap();
+        let project = Project::open(vec![at("/work/api"), at("/work/web")])?;
+        let saved = save_copy(&project, tmp.path().join("Far"))?;
+        assert_eq!(saved.folders, project.folders);
+        let value = crate::jsonc::jsonc(&fs::read_to_string(saved.file.as_ref().unwrap())?)?;
+        assert_eq!(
+            value,
+            json!({
+                "folders": [
+                    {"uri": "vscode-remote://ssh%2Bbox/work/api"},
+                    {"uri": "vscode-remote://ssh%2Bbox/work/web"},
+                ],
+                "remoteAuthority": "ssh+box",
+            })
+        );
+        let copy = save_copy(&saved, tmp.path().join("Copy"))?;
+        assert_eq!(copy.folders, project.folders);
+        assert_eq!(copy.authority(), Some("ssh+box"));
+        Ok(())
+    }
 
     #[test]
     fn save_workspace_round_trips_paths_preserving_the_original() -> Result<()> {

@@ -131,12 +131,16 @@ impl Workbench {
         })
     }
 
-    pub(in crate::workbench) fn far_folder(&self) -> Option<Place> {
-        let folder = self.workspace.project.folders.first()?;
-        Some(Place {
-            uri: remote::uri(&folder.path)?,
-            name: folder.name.clone(),
-        })
+    /// The folders of a window that aren't on this computer.
+    pub(in crate::workbench) fn far_folders(&self) -> Vec<Place> {
+        let folders = self.workspace.project.folders.iter();
+        let folders = folders.filter_map(|folder| {
+            Some(Place {
+                uri: remote::uri(&folder.path)?,
+                name: folder.name.clone(),
+            })
+        });
+        folders.collect()
     }
 
     pub(in crate::workbench) fn far_door(&self) -> Door {

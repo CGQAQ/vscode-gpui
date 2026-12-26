@@ -12,17 +12,19 @@ const isPlace = value => typeof value?.uri === 'string' && typeof value.name ===
  */
 export function readMode(text) {
   if (text === undefined) return { restricted: false, trusted: true };
-  const { support, inside, remote, granted = false, kinds = {}, far, folder, folders, wishes = {} } = JSON.parse(text);
+  const { support, inside, remote, granted = false, kinds = {}, far, folder, folders, layout, wishes = {} } = JSON.parse(text);
   if (!isObject(support) || !Array.isArray(inside) || !inside.every(Number.isSafeInteger) || !['string', 'undefined'].includes(typeof remote) || typeof granted !== 'boolean'
+    || (layout !== undefined && !(remote !== undefined && Array.isArray(layout?.folders) && layout.folders.every(isPlace) && ['string', 'undefined'].includes(typeof layout.file)))
     || !isObject(kinds) || !isObject(wishes) || (folder !== undefined && !isPlace(folder)) || (folders !== undefined && !(remote === undefined && Array.isArray(folders) && folders.every(isPlace))) || (far !== undefined && !(remote !== undefined && Number.isSafeInteger(far?.first) && Array.isArray(far.extensions)))) {
     throw new Error('Expected how extensions run in Restricted Mode');
   }
   // `restricted` stays when the user trusts the folder. Then only a new host opens the rest.
   // Trust in a folder of another computer allows nothing here, so it has a name of its own.
+  // The other computer has the `folder`, or a `layout` with several of them and maybe a workspace file.
   // `far` has the extensions over there. The roots from `first` on are their copies.
   // Extensions provide `folders`. There, too, trust allows nothing on this computer.
   // The user can know better which others work there: `wishes`.
-  return { restricted: true, trusted: false, support, inside, remote, granted, kinds, far, folder, folders, wishes };
+  return { restricted: true, trusted: false, support, inside, remote, granted, kinds, far, folder, folders, layout, wishes };
 }
 
 /** Whether an extension runs in Restricted Mode: `true`, `false` or `'limited'`. */

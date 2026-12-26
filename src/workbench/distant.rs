@@ -115,9 +115,6 @@ fn lacks(id: &str) -> Option<&'static str> {
         files::REVEAL | files::REVEAL_ACTIVE => files::REVEAL_TITLE,
         files::NEW_WINDOW => "A window for one file",
         files::TERMINAL | files::CONSOLE => "A window with another terminal app",
-        "addFolder" | "saveWorkspaceAs" => "A workspace with several folders",
-        id if projects::commands::finds(id) => return None,
-        id if projects::commands::handles(id) => "A workspace with several folders",
         id if local_history::handles(id) => "Local history",
         _ => return None,
     })
@@ -134,8 +131,6 @@ fn needs_shell(id: &str) -> bool {
 fn lacks_virtual(id: &str) -> Option<&'static str> {
     let starts = |starts: &[&str]| starts.iter().any(|start| id.starts_with(start));
     Some(match id {
-        "addFolder" | "saveWorkspaceAs" => return None,
-        id if projects::commands::handles(id) => return None,
         terminals::profiles::local::NEW => return None,
         file_commands::SHELL | "terminalNew" | "terminal" => "A terminal",
         file_commands::FIND => "Search",
@@ -251,7 +246,9 @@ impl Workbench {
             let machine = machine.and_then(|file| remote::path(&authority, file));
             self.distant.machine = machine.or(self.distant.machine.take());
             // Much can have happened meanwhile.
-            known::outdated_below(&self.workspace.root);
+            if let Some(everything) = remote::path(&authority, "/") {
+                known::outdated_below(&everything);
+            }
             self.workspace.refresh();
             self.log(format!("Connected to {authority}."));
             if std::mem::take(&mut self.distant.missed) {
@@ -624,6 +621,9 @@ mod tests {
             "debug.start",
             "testing.runAll",
             FORWARD_PORT,
+            "addFolder",
+            "saveWorkspaceAs",
+            projects::commands::REMOVE,
             tasks::CONFIGURE,
             tasks::DEFAULT_BUILD,
             tasks::MANAGE,

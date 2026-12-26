@@ -18,6 +18,9 @@ const SHARED = 'http.useLocalProxyConfiguration';
 /** These count from the file over there too, once extensions there don't share the proxy of this computer. */
 export const proxySettings = [...USER_LOCAL_AND_REMOTE_SETTINGS, 'http.webSocketAdditionalSupport'];
 
+/** Which files have settings of a workspace that isn't on a disk. With one folder alone, they are those of the workspace. */
+export const ownSettings = ({ configuration, folders }) => configuration || folders.length > 1 ? { folders } : { folder: folders[0]?.uri };
+
 /**
  * `machine` and `folder` are addresses, and `files` is the service for all files. The settings of
  * `folder` are those of the workspace, and each of `folders` has some of its own. `shares` is what the

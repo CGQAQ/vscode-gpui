@@ -12,7 +12,7 @@ import { reviewActions, reviewScope } from './review-menus.mjs';
 import { extensionShortcuts } from './extension-shortcuts.mjs';
 import { barMenus, buttonMenus, lineKeys, nestMenus, placeResource, sideKeys } from './editor-menus.mjs';
 import { gutterArguments, gutterKeys } from './diff-gutter.mjs';
-import { fileUri, isUntitled, resourceOf } from './texts.mjs';
+import { fileUri, isAnyFile, isUntitled, keyOf, resourceOf } from './texts.mjs';
 import { openBits } from './open-conditions.mjs';
 import { CONTAINER } from './remote/explorer.mjs';
 import { remoteEntries, remoteMenu } from './remote/menu.mjs';
@@ -190,8 +190,8 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     const path = tab || scope?.resource || page ? resource?.fsPath : activePath;
     const language = tab ? tab.languageId : explorer ? explorer.languageId : state.mergeLanguage ?? editorLanguage ?? state.customLanguage;
     const compares = !!(diff || list);
-    const folder = resource?.scheme === 'file' && configuration.folders.length
-      ? containingFolder(init.workspace.folders, resource.fsPath) : undefined;
+    const folder = resource && isAnyFile(keyOf(resource)) && configuration.folders.length
+      ? containingFolder(workspace.folders, keyOf(resource)) : undefined;
     const folderSettings = folder && configuration.folders[folder.index][1];
     if (!explorer && !scope && !tab) last = state;
     const masks = new Map();

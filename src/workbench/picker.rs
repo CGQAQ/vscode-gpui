@@ -582,7 +582,7 @@ impl Workbench {
                 add(0, "Auto", auto);
                 for (ix, repo) in repos.iter().enumerate() {
                     let root = repo.root.as_deref().unwrap_or(Path::new(""));
-                    add(ix + 1, &repo.name, &root.to_string_lossy());
+                    add(ix + 1, &repo.name, &workspace::full_label(root));
                 }
             }
             Picker::GraphNames(menu) => {
@@ -676,12 +676,13 @@ impl Workbench {
             Picker::TerminalFolder(_) => {
                 let project = &self.workspace.project;
                 for (i, start) in self.shell_starts(cx) {
-                    add(i, &project.folders[i].name, &start.to_string_lossy());
+                    let start = workspace::full_label(&start);
+                    add(i, &project.folders[i].name, &start);
                 }
             }
             Picker::RemoveFolder | Picker::ExternalShell => {
                 for (i, folder) in self.workspace.project.folders.iter().enumerate() {
-                    add(i, &folder.name, &folder.path.to_string_lossy());
+                    add(i, &folder.name, &workspace::full_label(&folder.path));
                 }
             }
             Picker::Modes(menu) => menu.choices(add),

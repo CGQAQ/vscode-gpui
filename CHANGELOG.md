@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.773.0
+
+A window for another computer can show several of its folders. **Add Folder to Workspace…** and **Open Folder…** take them, and so do several `--folder-uri` on the command line. Each folder has its own settings, tasks, debug configurations and repository, and searches follow the rules of each.
+
+**Save Workspace As…** keeps the list in a `.code-workspace` file on your own computer, which VS Code reads too. The file can have settings, tasks and debug configurations for all folders. Terminals go on while you save it.
+
+The lists that ask for a folder, for example for a new terminal, show its path as people write it.
+
+Extensions read the same name of a workspace as in VS Code, such as "Far (Workspace)".
+
 ## 0.772.0
 
 Files that you copy in Explorer can now go into texts and other windows:

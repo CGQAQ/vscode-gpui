@@ -66,7 +66,7 @@ impl Menu {
             Self::Folder { folders, .. } => {
                 for (i, (name, path)) in folders.iter().enumerate() {
                     let parent = path.parent().unwrap_or(path);
-                    add(i, name, &parent.to_string_lossy());
+                    add(i, name, &workspace::full_label(parent));
                 }
             }
             Self::Language(ids) => {
