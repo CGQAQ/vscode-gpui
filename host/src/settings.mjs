@@ -241,7 +241,8 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     const path = far.path(scope), old = previous[scope];
     const [text, ...more] = await Promise.all([far.read(path), ...far.kinds(scope).map(async kind => standaloneSettings(kind, await far.read(far.path(scope, kind))))]);
     const isFolder = typeof scope === 'number';
-    const raw = Object.assign(allowedSettings(renewed(sound(path, understand(text, far.label(path)))), scopeOf, scope === 'userRemote' ? isElsewhere : isFolder ? forFolder : kind => !isPersonal(kind)), ...more);
+    const all = renewed(sound(path, understand(text, far.label(path)))), isMachine = scope === 'userRemote';
+    const raw = Object.assign(allowedSettings(all, scopeOf, isMachine ? isElsewhere : isFolder ? forFolder : kind => !isPersonal(kind)), isMachine && far.proxy(all), ...more);
     previous[scope] = raw;
     if (isFolder) configuration.folders[scope] = [far.folders[scope].uri, model(raw)];
     else configuration[scope] = model(raw);

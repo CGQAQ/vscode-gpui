@@ -79,7 +79,7 @@ Commands in the menu `statusBar/remoteIndicator` need a group such as `virtualfs
 
 These parts say so in the window:
 
-- Tasks, debugging, testing, Git and terminals
+- Tasks, debugging, testing, Git and terminals. **Terminal: Create New Integrated Terminal (Local)** opens a [shell of your own computer](remote.md#terminals) that doesn't know the folder.
 - Search, and files by name in Quick Open
 - Comparing files, other editors for a file, sound, videos and PDF files
 - Local history

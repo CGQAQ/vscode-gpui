@@ -1682,6 +1682,10 @@ impl Workbench {
             Event::NativeCommand { request_id, id, arg, text } if source_control::calls::handles(&id) => {
                 self.git_call(request_id, id, &arg, text, window, cx);
             }
+            Event::NativeCommand { request_id, id, .. } if self.guards_local_shell(&id) => {
+                let text = "Extensions can't use a terminal of this computer in this window.";
+                self.reply(request_id, false, json!(text));
+            }
             Event::NativeCommand { request_id, id, arg, .. } => {
                 let ok = self.native_command(&id, &arg, window, cx);
                 self.finish_command(&id, request_id, ok, window, cx);

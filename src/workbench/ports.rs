@@ -7,6 +7,9 @@ use gpui::{App, KeyDownEvent, OperatingSystem, UniformListScrollHandle};
 use menus::{MenuSpot, items::flag, rows::RowMenu};
 
 pub(super) const ADD: &str = "remote.tunnel.forwardInline";
+pub(super) const UNUSED: &str = "workbench.remote.action.closeUnusedPorts";
+/// Extensions and shortcuts can use this one. It isn't in the list of commands.
+pub(super) const TOGGLE: &str = "remoteExplorer.toggleForwardedPortsView";
 pub(super) const LABEL: &str = "remote.tunnel.label";
 pub(super) const STOP: &str = "remote.tunnel.closeInline";
 pub(super) const COPY: &str = "remote.tunnel.copyAddressInline";
@@ -20,7 +23,14 @@ pub(super) fn handles(id: &str) -> bool {
     needs_row(id)
         || matches!(
             id,
-            ADD | FORWARD_PORT | LIST_PORTS | COPY_PORT | VERIFY_PORT | STOP_PORT | OPEN_PORT
+            ADD | UNUSED
+                | FORWARD_PORT
+                | LIST_PORTS
+                | TOGGLE
+                | COPY_PORT
+                | VERIFY_PORT
+                | STOP_PORT
+                | OPEN_PORT
         )
 }
 
@@ -34,7 +44,15 @@ pub(super) fn needs_row(id: &str) -> bool {
 
 /// Commands of the view. The palette has one of its own to forward a port.
 pub(super) fn hidden(id: &str) -> bool {
-    needs_row(id) || id == ADD
+    needs_row(id) || matches!(id, ADD | TOGGLE)
+}
+
+impl Workbench {
+    /// Whether the other computer can say which programs have a port.
+    pub(super) fn knows_port_programs(&self) -> bool {
+        let source = self.settings.get("remote.autoForwardPortsSource", "");
+        self.authority().is_some() && source != "output"
+    }
 }
 
 /// The keys of the list, with Ctrl as `cmd-` like in the other tables.
@@ -228,7 +246,10 @@ impl Ports {
 
 impl Workbench {
     pub(super) fn ports_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if id == LIST_PORTS {
+        if id == TOGGLE && self.bottom_visible && self.bottom == Bottom::Ports {
+            return self.command(&Cmd("panel"), w, cx);
+        }
+        if matches!(id, LIST_PORTS | TOGGLE) {
             return self.show_bottom(Bottom::Ports, w, cx);
         }
         // On macOS Enter names a port, and there is no port in the last row.

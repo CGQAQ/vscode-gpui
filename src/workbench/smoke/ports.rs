@@ -83,6 +83,12 @@ pub(super) async fn exercise(
     let _target = server.join().unwrap();
     // The view has a row for the port, and one that forwards another.
     command(cx, LIST_PORTS);
+    for shown in [false, true] {
+        command(cx, ports::TOGGLE);
+        view.read_with(cx, |app, _| {
+            assert_eq!(app.bottom_visible && app.bottom == Bottom::Ports, shown);
+        });
+    }
     draw(cx, "ports-view");
     let name = remote.to_string();
     view.read_with(cx, |app, _| {

@@ -43,6 +43,7 @@ impl Workbench {
                     toggle(checked, &rows);
                 }
             }
+            Some(Picker::OtherSide(menu)) => toggle(&mut menu.checked, &rows),
             Some(Picker::Profiles(menu)) => {
                 if let Some(checked) = menu.checked_mut() {
                     toggle(checked, &rows);

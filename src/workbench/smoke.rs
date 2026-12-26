@@ -4320,7 +4320,7 @@ async fn exercise(
         return;
     }
     if std::env::var_os("CODE_GPUI_REMOTE_INSTALLS_PROBE").is_some() {
-        remote_installs_probe::exercise(&view, cx, draw).await;
+        remote_installs_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REMOTE_GIT_PROBE").is_some() {

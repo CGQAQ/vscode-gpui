@@ -100,10 +100,12 @@ impl Workbench {
 
     /// The same for a tab of the panel.
     pub(in crate::workbench) fn tab_waits_there(&self, tab: Bottom) -> bool {
-        let runs = matches!(
-            tab,
-            Bottom::Terminal | Bottom::Tasks | Bottom::Ports | Bottom::Debug | Bottom::TestResults
-        );
+        let runs = match tab {
+            // There can be shells of this computer.
+            Bottom::Terminal => self.active_terminal().is_none(),
+            Bottom::Tasks | Bottom::Ports | Bottom::Debug | Bottom::TestResults => true,
+            _ => false,
+        };
         runs && self.is_virtual()
     }
 

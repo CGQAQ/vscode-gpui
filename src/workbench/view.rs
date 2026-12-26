@@ -2276,6 +2276,10 @@ impl Workbench {
         {
             picker_view = picker_view.child(div().pb(px(6.)).child(title));
         }
+        if let Picker::OtherSide(menu) = picker {
+            let title = translated(menu.title().to_owned());
+            picker_view = picker_view.child(div().pb(px(6.)).truncate().child(title));
+        }
         if let Picker::NewFile(_) = picker {
             picker_view = picker_view.child(div().pb(px(6.)).child("New File..."));
         }
@@ -2658,6 +2662,9 @@ impl Workbench {
                 }
                 if self.on_welcome_page() && self.picker.is_none() {
                     context.add("WelcomePage");
+                }
+                if self.asks_for_path() {
+                    context.add(crate::workbench::file_dialogs::local::DIALOG);
                 }
                 context
             })

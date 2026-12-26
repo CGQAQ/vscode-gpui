@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.755.0
+
+In a window for another computer you can now reach your own computer by command. **Open Local File…**, **Open Local Folder…** and **Save Local File…** show its files. While a dialog for the other computer is open, `Ctrl+O`, `Ctrl+K Ctrl+O` and `Ctrl+Shift+S` (`Cmd+O` and `Cmd+Shift+S` on macOS) switch to them.
+
+**Terminal: Create New Integrated Terminal (Local)** opens a shell of your own computer there, and also in a window with a virtual folder. Its first line and the list of terminals say that it is local. Extensions can't see it or type into it.
+
+**Remote: Install Local Extensions in** with the name of the computer lists the extensions that are missing there, and you choose some of them. **Remote: Install Remote Extensions Locally…** goes the other way. If `remote.defaultExtensionsIfInstalledLocally` names an extension that is missing there, the window offers to install it.
+
+**Remote: Close Unused Forwarded Ports** closes the ports that no program listens on. It needs a Linux computer on the other side. With `http.useLocalProxyConfiguration` off, the other computer can have a proxy of its own.
+
+**Open File…** starts in the folder of the last file from the computer that the window is for.
+
+This was tested with a server on the same computer. Closing unused ports was only tested with a stand-in for such a server.
+
 ## 0.754.0
 
 A window for another computer has the settings that you keep on that computer. They win over your own settings, and those of the workspace win over both. They count without trust, because they are yours.

@@ -286,6 +286,9 @@ impl Workbench {
             || peek::view_only(id)
             || debug::hidden(id)
             || ports::hidden(id)
+            || (id == ports::UNUSED && !self.knows_port_programs())
+            || (installs::sides::handles(id) && self.authority().is_none())
+            || file_dialogs::local::handles(id)
             || id == empty_hint::HIDE
             || matches!(id, modal::NEXT | modal::PREVIOUS)
             || (modal::handles(id) && !self.offers_modal(id))

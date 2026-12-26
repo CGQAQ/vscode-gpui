@@ -11,6 +11,7 @@ mod asked;
 mod profiles;
 mod rollback;
 pub(super) use rollback::RollbackMenu;
+pub(super) mod sides;
 pub(super) mod there;
 mod uninstall;
 mod versions;

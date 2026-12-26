@@ -32,6 +32,7 @@ exports.activate = context => {
   run('debug', () => vscode.debug.startDebugging(undefined, { type: 'x', name: 'x', request: 'launch' }).then(say, error => say(error.message)));
   const seen = () => { const box = workspace.getConfiguration('box'); return [box.get('one'), box.get('two'), box.get('machine')]; };
   run('settings', () => say(seen()));
+  run('proxy', () => say(['proxy', 'noProxy'].map(key => workspace.getConfiguration('http').get(key))));
   run('page', () => {
     const page = window.createWebviewPanel('x', 'Page', 1, { enableScripts: true });
     const at = page.webview.asWebviewUri(Uri.joinPath(context.extensionUri, 'main.js'));
@@ -84,8 +85,8 @@ test('extensions of both sides work together', async t => {
     writeFileSync(join(dir, 'settings.json'), value);
   };
   put(join(files, '.vscode'), '{\n  // Only here.\n  "box.one": "folder", "box.machine": "folder"\n}\n');
-  put(join(there, 'server/data/Machine'), '{ "box.two": "machine", "box.machine": "machine" }');
-  put(join(p.dir, 'state'), '{ "box.one": "user", "box.two": "user", "box.machine": "user" }');
+  put(join(there, 'server/data/Machine'), '{ "box.two": "machine", "box.machine": "machine", "http.useLocalProxyConfiguration": false, "http.proxy": "http://there.test:1", "http.proxyKerberosServicePrincipal": "there" }');
+  put(join(p.dir, 'state'), '{ "box.one": "user", "box.two": "user", "box.machine": "user", "http.proxy": "http://here.test:1", "http.noProxy": ["here.test"] }');
   const h = await launch(t, p, fixture, near, copy);
   assert.deepEqual(h.ready.extensions.map(({ id, far }) => [id, far]), [['local.remote', undefined], ['test.near', undefined], ['test.far', { builtin: false }]]);
   const ask = id => { h.command(id); return h.message(); };
@@ -184,6 +185,8 @@ test('extensions of both sides work together', async t => {
 
   // The folder comes before the computer, and that one before the user.
   for (const side of ['near', 'far']) assert.deepEqual(await ask(`test.${side}.settings`), ['folder', 'machine', 'machine']);
+  // The other computer has said that it has its own way to the internet.
+  assert.deepEqual(await ask('test.far.proxy'), ['http://there.test:1', ['here.test']]);
   assert.deepEqual(await ask('test.far.write'), ['written', 'machine', 'machine']);
   assert.equal(readFileSync(join(files, '.vscode/settings.json'), 'utf8'), '{\n  // Only here.\n  "box.one": "written", "box.machine": "folder"\n}\n');
 

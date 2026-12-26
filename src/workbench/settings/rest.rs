@@ -340,6 +340,12 @@ fn network() -> Vec<Preference> {
             "",
         ),
         switch(
+            "http.useLocalProxyConfiguration",
+            "HTTP · Use Local Proxy Configuration",
+            "Extensions on another computer use the proxy settings of this one. Without it, the settings of the other computer can have a proxy of their own.",
+            true,
+        ),
+        switch(
             "http.systemCertificates",
             "HTTP · System Certificates",
             "Also trust the certificates of the system. Restart extensions after a change.",
@@ -437,6 +443,13 @@ fn parts() -> Vec<Preference> {
                 (json!("visibleAfterExecute"), "During a run and after it."),
                 (json!("hidden"), "Never."),
             ],
+        ),
+        table(
+            "remote.defaultExtensionsIfInstalledLocally",
+            "Remote · Default Extensions If Installed Locally",
+            "IDs of extensions that you want on every computer you connect to. If one is installed here and missing there, the window offers to install it.",
+            json!([]),
+            text_schema(),
         ),
         switch(
             "remote.autoForwardPorts",

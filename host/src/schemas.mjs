@@ -78,7 +78,7 @@ function settingSchemas({ native, themes, defaults, extensions, languages }) {
       }
     }
   }
-  const choose = wanted => Object.fromEntries([...all].map(([key, { scope, ...schema }]) => [key, wanted(scope) ? schema
+  const choose = wanted => Object.fromEntries([...all].map(([key, { scope, ...schema }]) => [key, wanted(scope, key) ? schema
     : { doNotSuggest: true, deprecationMessage: 'This setting only has an effect in your user settings.' }]));
   const language = { type: 'object', description: 'Settings for one language.',
     properties: Object.fromEntries([...all].filter(([, { scope }]) => scope === 'language-overridable').map(([key, { scope, ...schema }]) => [key, schema])) };
@@ -87,8 +87,10 @@ function settingSchemas({ native, themes, defaults, extensions, languages }) {
     ...file, type: 'object', definitions: { language },
     properties: { ...choose(wanted), ...blocks }, patternProperties: { '^(\\[[^\\]]+\\])+$': { $ref: '#/definitions/language' } },
   });
+  // Another computer can have a proxy of its own.
+  const isElsewhere = (scope, key) => scope !== 'application' || /^http\.(?!proxyKerberosAllowedProxies)/.test(key);
   const user = make(() => true), local = make(scope => !['application', 'machine'].includes(scope));
-  return { 'settings/user': user, 'settings/profile': user, 'settings/machine': make(scope => scope !== 'application'), 'settings/workspace': local, 'settings/folder': local };
+  return { 'settings/user': user, 'settings/profile': user, 'settings/machine': make(isElsewhere), 'settings/workspace': local, 'settings/folder': local };
 }
 
 /** Later parts of a debugger add to the first one. */

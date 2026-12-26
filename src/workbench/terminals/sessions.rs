@@ -178,7 +178,8 @@ impl Workbench {
         let lines = self.terminal_setting("persistentSessionScrollback");
         let lines = lines.as_u64().unwrap_or(100) as usize;
         let connected = self.distant.reach() == distant::Reach::Here;
-        let shells = self.shells().filter_map(|(id, pane)| {
+        let shells = self.shells().filter(|(id, _)| !self.is_local_shell(**id));
+        let shells = shells.filter_map(|(id, pane)| {
             let (Id::Shell(id), term) = (*id, pane.terminal.read(cx)) else {
                 return None;
             };

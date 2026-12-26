@@ -39,7 +39,7 @@ const FILE: &str = "extensions.json";
 /// The usual list is this long, unless the workspace recommends more.
 const SHOWN: usize = 8;
 /// One installation can hold this many packages.
-const MOST: usize = 12;
+pub(in crate::workbench) const MOST: usize = 12;
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     matches!(

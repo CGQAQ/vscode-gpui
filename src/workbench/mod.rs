@@ -155,6 +155,7 @@ pub(crate) use diff::commands::key_context as diff_key_context;
 pub(crate) use diff::many::commands::key_context as multi_diff_key_context;
 pub(crate) use distant::menu::SHOW as SHOW_REMOTE_MENU;
 pub(crate) use editor_walk::LAST as LAST_IN_GROUP;
+pub(crate) use file_dialogs::local::keys as local_file_keys;
 pub(crate) use gallery::trust::{approve as trust_publishers, review as review_publishers};
 pub use notebook::bind as bind_notebook_keys;
 pub use notebook::is_repl_command;
@@ -786,6 +787,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (COPY_PORT, "Ports: Copy Local Address...", ""),
     (VERIFY_PORT, "Ports: Verify Browser Connection...", ""),
     (STOP_PORT, "Ports: Stop Forwarding...", ""),
+    (ports::UNUSED, "Remote: Close Unused Forwarded Ports", ""),
+    (ports::TOGGLE, "Toggle Forwarded Ports View", ""),
     (
         "settings.user",
         "Preferences: Open User Settings (JSON)",
@@ -1474,6 +1477,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         },
     ),
     ("open", "File: Open File…", "cmd-o"),
+    (file_dialogs::local::FILE, "Open Local File...", ""),
+    (file_dialogs::local::FOLDER, "Open Local Folder...", ""),
+    (file_dialogs::local::EITHER, "Open Local...", ""),
+    (file_dialogs::local::SAVE, "Save Local File...", ""),
     ("openEncoding", "File: Open File with Encoding…", ""),
     (encoding::COMMAND, "Change File Encoding", ""),
     (
@@ -3608,6 +3615,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        terminals::profiles::local::NEW,
+        "Terminal: Create New Integrated Terminal (Local)",
+        "",
+    ),
+    (
         "workbench.action.terminal.newInActiveWorkspace",
         "Terminal: Create New Terminal (In Active Workspace)",
         "",
@@ -4902,6 +4914,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         installs::UPDATE_ALL,
         "Extensions: Update All Extensions",
+        "",
+    ),
+    (
+        installs::sides::THERE,
+        "Remote: Install Local Extensions...",
+        "",
+    ),
+    (
+        installs::sides::HERE,
+        "Remote: Install Remote Extensions Locally...",
         "",
     ),
     ("vsix", "Extensions: Load from VSIX…", ""),
@@ -8119,9 +8141,11 @@ impl Workbench {
             | "vsix" | "install" => self.prompt(cmd.0, window, cx),
             installs::UPDATE_ALL => self.update_all_extensions(window, cx),
             installs::PROFILES => self.choose_extension_profile(window, cx),
+            id if installs::sides::handles(id) => self.choose_for_side(id, window, cx),
             id if gallery::commands::handles(id) => self.gallery_command(id, window, cx),
             "openWith" => self.reopen_with(window, cx),
             "save" | "saveAs" => self.save_active(cmd.0 == "saveAs", window, cx),
+            id if file_dialogs::local::handles(id) => self.local_command(id, window, cx),
             "languageMode" => self.choose_mode(window, cx),
             readonly::SET | readonly::CLEAR | readonly::TOGGLE | readonly::RESET => {
                 self.readonly_command(cmd.0, cx)

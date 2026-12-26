@@ -4,7 +4,11 @@ use super::signed_registry::{Release, archive};
 use super::*;
 use crate::{
     installed, remote,
-    workbench::{distant::Reach, gallery::shelves::Shelf, installs::there::Aim},
+    workbench::{
+        distant::Reach,
+        gallery::shelves::Shelf,
+        installs::{sides, there::Aim},
+    },
 };
 use gpui::AsyncApp;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -72,6 +76,13 @@ pub(super) fn launch(root: &Path, cx: &mut App) -> Launch {
     fs::write(&file, package("local", "near", "1.0.0")).unwrap();
     installed::stage(&file, &dir).unwrap().install().unwrap();
     fs::remove_file(file).unwrap();
+    // The user wants this one everywhere. The other isn't installed here.
+    let settings = json!({"remote.defaultExtensionsIfInstalledLocally": [NEAR, TOOL]});
+    let profile = root.with_file_name("remote-installs-profile");
+    fs::create_dir_all(&profile).unwrap();
+    fs::write(profile.join("settings.json"), settings.to_string()).unwrap();
+    let kept = &crate::workbench::terminals::profiles::probe::PROFILE;
+    kept.set(profile).unwrap();
     crate::registry::mock_requests(|url| {
         let releases = |publisher: &str, name: &str| {
             let mut all = vec![];
@@ -98,6 +109,7 @@ pub(super) async fn exercise(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
     draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
 ) {
     macro_rules! wait_for {
         ($condition:expr) => {
@@ -191,17 +203,51 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| app.execute("tool.where"));
     wait_for!(|app: &Workbench, _: &App| says(app, "2.0.0 runs there, and base is too."));
 
-    // The file of one that is here goes over there, too.
+    // The file of one that is here goes over there, too. The window has
+    // offered that, because the user wants it everywhere.
     let other = view.read_with(cx, |app, _| app.other_side(NEAR));
     assert_eq!(other, Some((format!("Install in {PLACE}"), Aim::There)));
-    expect(cx, "Look up the extension?", find);
+    let missing = &*format!(
+        "Your settings name extensions for other computers. {PLACE} doesn't have: The near."
+    );
+    expect(cx, "Look up these extensions?", find);
     expect(cx, "Trust and install local.near 1.0.0?", install);
-    act!(|app, w, cx| app.install_on(NEAR, Aim::There, w, cx));
+    act!(|app, w, cx| {
+        let mut all = app.notices.list.items().iter();
+        let id = all.find(|notice| notice.text.raw == missing).unwrap().id;
+        app.press_notice(id, 0, w, cx);
+    });
     wait_for!(|app: &Workbench, cx: &App| {
         still(app, cx) && there(app, NEAR, "1.0.0") && app.is_loaded(NEAR)
     });
     view.read_with(cx, |app, _| {
         assert!(app.is_installed(NEAR) && app.other_side(NEAR).is_none());
+    });
+
+    // Several at once. This computer gets one of the two that it doesn't have.
+    let rows = |app: &Workbench| {
+        let shown = app.choices.iter();
+        let shown = shown.map(|row| format!("{} {}", row.title, row.detail));
+        shown.collect::<Vec<_>>()
+    };
+    act!(|app, w, cx| app.command(&Cmd(sides::HERE), w, cx));
+    draw(cx, "");
+    view.read_with(cx, |app, _| {
+        assert_eq!(rows(app), ["The base 1.0.0", "The tool 2.0.0"]);
+    });
+    act!(|app, w, cx| assert!(app.toggle_choice(0, w, cx)));
+    draw(cx, "remote-installs-here");
+    expect(cx, "Look up these extensions?", find);
+    expect(cx, "Install remote.base 1.0.0?", "Install for Workspace");
+    key(cx, "enter");
+    wait_for!(|app: &Workbench, cx: &App| still(app, cx) && app.is_installed(BASE));
+    act!(|app, w, cx| app.command(&Cmd(sides::HERE), w, cx));
+    draw(cx, "");
+    view.read_with(cx, |app, _| assert_eq!(rows(app), ["The tool 2.0.0"]));
+    key(cx, "escape");
+    act!(|app, w, cx| app.command(&Cmd(sides::THERE), w, cx));
+    view.read_with(cx, |app, _| {
+        assert!(app.picker.is_none() && says(app, "There are no extensions to install."));
     });
 
     // What needs it goes as well.
@@ -214,12 +260,27 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| !app.is_loaded(TOOL) && app.is_loaded(NEAR));
     draw(cx, "");
     draw(cx, "remote-installs-removed");
+
+    // The other computer gets back what is still here.
+    let title = format!("Remote: Install Local Extensions in '{PLACE}'...");
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.title_there(sides::THERE, ""), Some(&*title));
+    });
+    act!(|app, w, cx| app.command(&Cmd(sides::THERE), w, cx));
+    draw(cx, "");
+    view.read_with(cx, |app, _| assert_eq!(rows(app), ["The base 1.0.0"]));
+    act!(|app, w, cx| app.check_all(w, cx));
+    draw(cx, "remote-installs-there");
+    expect(cx, "Look up these extensions?", find);
+    expect(cx, "Install remote.base 1.0.0?", install);
+    key(cx, "enter");
+    wait_for!(|app: &Workbench, cx: &App| still(app, cx) && there(app, BASE, "1.0.0"));
     // The window has cut the connection a few times, which is no problem.
     view.read_with(cx, |app, _| {
         let mut all = app.notices.list.items().iter();
         assert!(!all.any(|notice| notice.text.raw.starts_with("Could not")));
     });
     println!(
-        "Verified extensions that are installed where they run, on both computers and from a file, their two lists, an update on their page, and removing one that another needs."
+        "Verified extensions that are installed where they run, on both computers and from a file, their two lists, an update on their page, removing one that another needs, and several at once in both directions."
     );
 }

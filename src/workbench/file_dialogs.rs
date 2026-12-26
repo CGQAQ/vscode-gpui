@@ -5,6 +5,7 @@ use quick_access::history::Visit;
 use std::pin::Pin;
 
 mod computer;
+pub(in crate::workbench) mod local;
 #[cfg(windows)]
 mod native;
 pub(super) mod simple;
@@ -82,14 +83,18 @@ fn preferred(settings: &settings::Settings) -> Option<PathBuf> {
 }
 
 impl Workbench {
+    /// The one that the user had last, on the side that has the folder of the
+    /// window.
     fn last_file(&self) -> Option<PathBuf> {
+        let fits = |path: &PathBuf| crate::remote::is(path) == self.is_off_disk();
         let earlier = || {
-            self.quick.opened.iter().find_map(|visit| match visit {
-                Visit::File(path) => Some(path.clone()),
+            let mut files = self.quick.opened.iter().filter_map(|visit| match visit {
+                Visit::File(path) => Some(path),
                 Visit::Tab(_) => None,
-            })
+            });
+            files.find(|path| fits(path)).cloned()
         };
-        self.editor_file().or_else(earlier)
+        self.editor_file().filter(fits).or_else(earlier)
     }
 
     /// The first folder of the workspace, or the one with the active file.
@@ -156,9 +161,10 @@ impl Workbench {
     /// Ask for paths. Nothing means that the user changed their mind.
     pub(super) fn ask_paths(&self, mut ask: Ask, w: &mut Window, cx: &mut Context<Self>) -> Paths {
         let there = crate::remote::is(&ask.folder);
+        ask.there &= !self.distant.only_here;
         if there && !(ask.there && self.has_way_to(&ask.folder)) {
             ask.folder = self.home_here();
-            if ask.kind == Kind::Save {
+            if ask.kind == Kind::Save && !self.distant.only_here {
                 return self.ask_to_save_here(ask, w, cx);
             }
         }

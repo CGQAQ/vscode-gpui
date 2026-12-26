@@ -226,6 +226,35 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     draw(cx, &item, "virtual-folder-refusals");
     with(cx, &item, |app, _, _| drop(app.notices.list.clear()));
 
+    // Only a shell of this computer can be there. It says where it is.
+    use crate::workbench::terminals::{profiles::local, sessions::probe};
+    command(cx, &item, local::NEW);
+    shown(cx, folder, "a shell of this computer", |app, cx| {
+        let id = app.current_terminal_id();
+        let text = app.active_terminal().map(|term| term.read(cx).contents());
+        id.is_some_and(|id| app.is_local_shell(id))
+            && !app.tab_waits_there(Bottom::Terminal)
+            && text.is_some_and(|text| text.contains("NOT to the virtual folder"))
+    })
+    .await;
+    draw(cx, &item, "virtual-folder-shell");
+    command(cx, &item, "workbench.action.terminal.split");
+    shown(cx, folder, "two shells", |app, _| probe::count(app) == 2).await;
+    for id in ["terminalNew", "workbench.action.terminal.newWithCwd"] {
+        command(cx, &item, id);
+    }
+    for left in [1, 0] {
+        command(cx, &item, "workbench.action.terminal.kill");
+        shown(cx, folder, "fewer shells", |app, _| {
+            probe::count(app) == left
+        })
+        .await;
+    }
+    with(cx, &item, |app, _, _| {
+        assert!(app.tab_waits_there(Bottom::Terminal));
+        app.notices.list.clear();
+    });
+
     // Without the extension nobody can read a folder. Its rows come as soon as
     // the extension is back.
     run(cx, &item, "leave", json!([]));

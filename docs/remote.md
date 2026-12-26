@@ -19,6 +19,14 @@ The status bar shows the name of the computer at its left end. The title of the 
 
 In such a window, **Open File…**, **Open Folder…** and **Save As…** show the folders of the other computer. **Show Local** switches to the files of your own computer.
 
+There are commands for these files, too: **Open Local File…**, **Open Local Folder…** and **Save Local File…**. While a dialog for the other computer is open, their keys switch to your own computer:
+
+| Windows and Linux | macOS | |
+| --- | --- | --- |
+| `Ctrl+O` | `Cmd+O` | Open a file of your own computer |
+| `Ctrl+K Ctrl+O` | `Cmd+O` | Open a folder of your own computer |
+| `Ctrl+Shift+S` | `Cmd+Shift+S` | Save on your own computer |
+
 ### Remote Explorer
 
 Extensions can show the computers that they know in **Remote Explorer**. Its icon is in the activity bar as soon as an installed extension has something for it. **View: Show Remote Explorer** opens it too.
@@ -55,6 +63,14 @@ The Extensions view has two lists in such a window, one for each computer. **Ins
 
 If an extension is missing on one side, its row and its page have a button for that: **Install in** with the name of the computer, or **Install Locally**. **Uninstall** in the list of the other computer removes it there, also for other windows with folders of that computer.
 
+For several extensions at once, use **Remote: Install Local Extensions in** with the name of the computer. The button beside the title of its list does the same. You get a list of the extensions that are only on your own computer, and choose some of them. **Remote: Install Remote Extensions Locally…** goes the other way.
+
+`remote.defaultExtensionsIfInstalledLocally` in your settings is a list of extensions that you want on every computer. If one is installed here and missing there, the window offers to install it. VS Code installs them without a question.
+
+```json
+"remote.defaultExtensionsIfInstalledLocally": ["publisher.name"]
+```
+
 You can install an extension there before you trust the folder. It stays off until you do.
 
 Extensions on the other computer don't update by themselves. Use **Update** on their page.
@@ -72,6 +88,8 @@ Names of files in the output open the files over there.
 If the connection is lost, the programs go on. The text that they print meanwhile appears when the connection is back, also after **Retry**. If the server was started again, its programs are gone. The terminal says so, and **Relaunch Terminal** starts a new shell.
 
 Extensions of both sides open their terminals over there, too, once you trust the folder. An extension that asks for a terminal on your own computer gets an error. What extensions add to the variables of your shells comes on top of the variables that the other computer has.
+
+**Terminal: Create New Integrated Terminal (Local)** opens a shell of your own computer in such a window, in your home folder. It is the usual shell of the system, without your profiles. Its first line says that it runs here, and the list calls it **Local**. Extensions can't see it or type into it, and it doesn't come back after a restart.
 
 ### Terminals that come back
 
@@ -138,6 +156,8 @@ Ports come by themselves, too, once you trust the folder:
 
 `remote.localPortHost` decides who can reach the addresses: `localhost` is only your own computer, and `allInterfaces` is everybody in your network. The ports that you have forwarded come back with the folder, unless `remote.restoreForwardedPorts` is off.
 
+**Remote: Close Unused Forwarded Ports** closes all ports that no program listens on. The other computer has to say which programs have a port, so this works with Linux only.
+
 ## Git
 
 Source Control shows the repositories over there, and Git runs next to them. This works as in a folder of your own: [commits](commits.md), [branches](branches.md), the [graph](graph.md), [conflicts](merging.md), the [Timeline](timeline.md) and the [changed lines](changed-lines.md) in the editor.
@@ -173,6 +193,7 @@ Besides the settings on your own computer, you can have some on each other compu
 - Settings about the programs and files of a computer, such as `git.path` or the path of a compiler, only count from here. The tab **User** leaves them out in such a window.
 - Settings that belong to the whole app, such as `update.mode`, are only on the tab **User**.
 - If a command of the app changes a setting that has a value here, it changes that value.
+- `http.proxy` and the settings beside it can be in both files. If the other computer has another way to the internet, write its proxy into its own file, together with `"http.useLocalProxyConfiguration": false`. Extensions over there then use that one.
 
 They count as soon as the window is connected. Until then you see your own settings.
 

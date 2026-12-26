@@ -10,9 +10,22 @@ pub struct Past {
     pub rows: u16,
     pub cols: u16,
     pub text: String,
+    /// Nothing old. It is about the shell that begins below.
+    #[serde(skip)]
+    is_note: bool,
 }
 
 impl Past {
+    pub fn note(text: &str) -> Self {
+        let size = PtySize::default();
+        Self {
+            rows: size.rows,
+            cols: size.cols,
+            text: text.to_owned(),
+            is_note: true,
+        }
+    }
+
     pub(super) fn size(&self) -> PtySize {
         PtySize {
             rows: self.rows.clamp(2, 1000),
@@ -23,13 +36,14 @@ impl Past {
 
     /// What a terminal with so many rows shows before its shell begins.
     pub(super) fn replay(&self, rows: u16, windows: bool) -> String {
-        let mut out = format!(
-            "{}\x1b[m\r\n\x1b[7m * \x1b[0;104m History restored \x1b[m\r\n",
-            self.text
-        );
+        let end = match self.is_note {
+            true => "",
+            false => "\x1b[7m * \x1b[0;104m History restored \x1b[m\r\n",
+        };
+        let mut out = format!("{}\x1b[m\r\n{end}", self.text);
         // The console of Windows begins with an empty screen, and names the
         // rows of that one. So all of this has to be above the screen.
-        if windows {
+        if windows && !self.is_note {
             out += &"\r\n".repeat(usize::from(rows) - 1);
             out += "\x1b[H";
         }
@@ -142,6 +156,7 @@ impl Terminal {
             rows,
             cols,
             text: buffer.past(lines),
+            is_note: false,
         }
     }
 
@@ -255,6 +270,7 @@ mod tests {
             rows: 4,
             cols: 30,
             text: "$ ls\r\nfile\r\n$".into(),
+            is_note: false,
         };
         for windows in [true, false] {
             let mut new = buffer(4, 30);

@@ -5,6 +5,7 @@ import { DisposableStore } from 'vs/base/common/lifecycle.js';
 import { isEqualOrParent } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { FileOperationResult } from 'vs/platform/files/common/files.js';
+import { USER_LOCAL_AND_REMOTE_SETTINGS } from 'vs/platform/request/common/request.js';
 
 const names = ['tasks', 'launch', 'mcp'];
 
@@ -13,11 +14,16 @@ export const isLocal = scope => !['machine', 'machine-overridable', 'application
 /** Whether the settings of the other computer can have it. */
 export const isElsewhere = scope => scope !== 'application';
 
+const SHARED = 'http.useLocalProxyConfiguration';
+/** These count from the file over there too, once extensions there don't share the proxy of this computer. */
+export const proxySettings = [...USER_LOCAL_AND_REMOTE_SETTINGS, 'http.webSocketAdditionalSupport'];
+
 /**
  * `machine` and `folder` are addresses, and `files` is the service for all files. The settings of
- * `folder` are those of the workspace, and each of `folders` has some of its own.
+ * `folder` are those of the workspace, and each of `folders` has some of its own. `shares` is what the
+ * server says about the proxy, unless a setting does.
  */
-export function farSettings({ files, machine, folder, folders = [] }) {
+export function farSettings({ files, machine, shares = false, folder, folders = [] }) {
   const places = new Map(machine ? [['userRemote', new Map([[undefined, machine]])]] : []);
   const inside = folder => new Map([[undefined, 'settings'], ...names.map(name => [name, name])]
     .map(([kind, name]) => [kind, URI.joinPath(folder, '.vscode', name + '.json')]));
@@ -32,6 +38,8 @@ export function farSettings({ files, machine, folder, folders = [] }) {
     kinds: scope => [...places.get(scope).keys()].filter(Boolean),
     path: (scope, kind) => places.get(scope).get(kind),
     label: uri => uri.toString(),
+    /** What the file of the user over there says about its own proxy. */
+    proxy: raw => raw[SHARED] ?? shares ? {} : Object.fromEntries(proxySettings.filter(key => Object.hasOwn(raw, key)).map(key => [key, raw[key]])),
     folders,
     /** The innermost folder with a file. */
     around: uri => folders.filter(folder => isEqualOrParent(uri, folder.uri)).sort((a, b) => b.uri.path.length - a.uri.path.length)[0],

@@ -135,6 +135,9 @@ export function createPortsThere({ authority, folder, place, ext, extensions, co
         return address && address.port > 0 && address.port < 65536 ? address : undefined;
       },
       close: ({ remote }) => model.close(remote.host, remote.port, TunnelCloseReason.User),
+      async closeUnused() {
+        if (!await forwarder.closeUnused()) notify('The other computer does not say which of its ports are in use.');
+      },
       rename({ remote }, name) {
         model.name(remote.host, remote.port, name);
         return name;

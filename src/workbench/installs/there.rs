@@ -249,6 +249,27 @@ impl Way {
     }
 }
 
+/// An extension of one computer that the other one gets, too.
+pub(super) struct Original {
+    pub id: String,
+    previews: bool,
+    file: Option<PathBuf>,
+}
+
+impl Original {
+    /// The newest version of the registry. The user can also have it from a
+    /// file.
+    pub fn fetch(&self, dir: &Path) -> Result<Option<(installed::Staged, String)>> {
+        if let Some(choice) = registry::versions::latest(&self.id, self.previews)? {
+            return choice.fetch(&self.id, dir).map(Some);
+        }
+        let own = self.file.as_ref().map(|file| installed::stage(file, dir));
+        let own = own.transpose()?.filter(installed::Staged::fits_all);
+        let source = "The package that is installed on this computer.";
+        Ok(own.map(|own| (own, source.to_owned())))
+    }
+}
+
 impl Workbench {
     /// The place in the words of the window, such as `SSH: box`.
     pub(in crate::workbench) fn far_place(&self) -> String {
@@ -303,10 +324,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let place = match aim {
-            Aim::Here => "this computer".to_owned(),
-            _ => self.far_place(),
-        };
+        let place = self.side_name(aim);
         let detail = format!(
             "Code GPUI will send this extension ID to Open VSX and download the newest version \
              for {place} for review. Nothing is installed until you approve it.\n\n{id}"
@@ -316,23 +334,31 @@ impl Workbench {
             aim,
             ..Default::default()
         };
-        let previews = self.gallery.channels.previews(id);
-        let file = self.installed_package(id).cloned();
-        let id = id.to_owned();
-        let label = id.clone();
+        let own = self.original(id);
+        let label = id.to_owned();
         let wish = Wish::Next;
         self.install_as(label, question, wish, w, cx, move |dir| {
-            if let Some(choice) = registry::versions::latest(&id, previews)? {
-                let (package, source) = choice.fetch(&id, dir)?;
-                return Ok(Some((package, source, None)));
-            }
-            // The user can have it from a file.
-            let own = file.as_ref().map(|file| installed::stage(file, dir));
-            let own = own.transpose()?.filter(installed::Staged::fits_all);
-            let own = own.with_context(|| format!("Open VSX has no {id} for that computer"))?;
-            let source = "The package that is installed on this computer.";
-            Ok(Some((own, source.to_owned(), None)))
+            let found = own.fetch(dir)?;
+            let (package, source) =
+                found.with_context(|| format!("Open VSX has no {} for that computer", own.id))?;
+            Ok(Some((package, source, None)))
         });
+    }
+
+    /// What the user calls the computer that gets an extension.
+    pub(super) fn side_name(&self, aim: Aim) -> String {
+        match aim {
+            Aim::Here => "this computer".to_owned(),
+            _ => self.far_place(),
+        }
+    }
+
+    pub(super) fn original(&self, id: &str) -> Original {
+        Original {
+            id: id.to_owned(),
+            previews: self.gallery.channels.previews(id),
+            file: self.installed_package(id).cloned(),
+        }
     }
 
     /// The packages are on the other computer now, or some of them.

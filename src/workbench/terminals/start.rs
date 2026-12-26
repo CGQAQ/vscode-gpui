@@ -142,6 +142,15 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_local_shell(parent) {
+            let start = self.terminals.panes[&parent].terminal.read(cx);
+            let start = match self.terminal_setting("splitCwd").as_str() {
+                Some("workspaceRoot") => None,
+                Some("initial") => start.first_folder().map(Path::to_owned),
+                _ => start.current_folder(),
+            };
+            return self.new_local_shell(place, start.as_deref(), w, cx);
+        }
         let Some((index, start)) = self.split_start(parent, cx) else {
             return self.pick(Picker::TerminalFolder(place), w, cx);
         };

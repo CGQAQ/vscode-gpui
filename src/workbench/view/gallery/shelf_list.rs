@@ -298,6 +298,13 @@ impl Workbench {
                 });
                 again.into_iter().collect()
             }
+            Shelf::There => {
+                let send = icons.get("cloud-download", DOWNLOAD);
+                let title = self.title_there(installs::sides::THERE, "");
+                let title = title.filter(|_| !busy);
+                let button = title.map(|title| tool(installs::sides::THERE, send, title, cx));
+                button.into_iter().collect()
+            }
             _ => vec![],
         }
     }

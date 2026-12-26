@@ -342,6 +342,10 @@ mod tests {
             let id = id.replace("quitEdit", "");
             // This one only searches in the settings.
             let id = id.replace("filterUntrusted", "");
+            // This one only shows or hides the list of ports.
+            if id == crate::workbench::ports::TOGGLE {
+                continue;
+            }
             // These two only show a list in the Extensions view.
             if ["Unsupported", "PartiallySupported"].iter().any(|kind| {
                 id == format!("workbench.views.extensions.untrusted{kind}Extensions.focus")

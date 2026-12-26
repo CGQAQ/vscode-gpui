@@ -81,6 +81,8 @@ struct Place {
 
 pub(super) struct Terminals {
     panes: BTreeMap<Id, Pane>,
+    /// Shells of this computer in a window with a folder elsewhere.
+    local: std::collections::BTreeSet<Id>,
     /// What extensions add to the shells of each folder.
     environment: Vec<host::terminals::Contribution>,
     reviews: BTreeMap<u64, debug::Reservation>,
@@ -116,6 +118,7 @@ impl Terminals {
     pub(super) fn new(cx: &gpui::App) -> Self {
         Self {
             panes: Default::default(),
+            local: Default::default(),
             environment: vec![],
             reviews: Default::default(),
             debugged: Default::default(),

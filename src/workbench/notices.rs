@@ -479,6 +479,9 @@ impl Workbench {
             }
             (Act::Speak(locale), _) => self.switch_language(Some(locale), w, cx),
             (Act::Find(id), _) => self.show_extension(&id, w, cx),
+            (Act::SendThere(ids), _) => {
+                self.copy_extensions(installs::there::Aim::There, ids, w, cx);
+            }
             (Act::Reader(answer), _) => self.answer_about_reader(answer, cx),
             (Act::Connection(step), _) => self.answer_connection(step, w, cx),
             (Act::Save(fix), Owner::Save(editor)) => self.fix_save(editor, fix, w, cx),

@@ -57,6 +57,27 @@ function setup(values = {}) {
   return { attributes, forwarded, asked, visited, saved, values, kept, run, forwarder, ports: () => [...forwarded.values()].map(({ remotePort }) => remotePort) };
 }
 
+test('ports without a program can be closed together', async () => {
+  const values = {}, { forwarded, forwarder, run, ports } = setup(values);
+  const add = (port, hasRunningProcess) => forwarded.set('localhost:' + port, { remoteHost: 'localhost', remotePort: port, hasRunningProcess });
+  forwarder.start(true);
+  await run();
+  add(3000, true);
+  add(3001, false);
+  add(3002);
+  add(3003, false);
+  assert.equal(await forwarder.closeUnused(), true);
+  assert.deepEqual(ports(), [3000, 3002]);
+  // Nobody looks for programs any more.
+  values['remote.autoForwardPortsSource'] = 'output';
+  add(3001, false);
+  assert.equal(await forwarder.closeUnused(), false);
+  delete values['remote.autoForwardPortsSource'];
+  forwarder.start(false);
+  assert.equal(await forwarder.closeUnused(), false);
+  assert.deepEqual(ports(), [3000, 3002, 3001]);
+});
+
 test('a port is there as long as its program', async t => {
   mock.timers.enable({ apis: ['setTimeout'] });
   t.after(() => mock.timers.reset());

@@ -10,7 +10,7 @@ use outline::model::Sort;
 use search::results::Item;
 
 /// Names of things that this app doesn't have.
-const NEVER: [&str; 21] = [
+const NEVER: [&str; 20] = [
     "isSessionsWindow",
     "isAuxiliaryWindowFocusedContext",
     "isChromeOS",
@@ -27,7 +27,6 @@ const NEVER: [&str; 21] = [
     "imageCarouselMarkingUp",
     "hasRemoteServer",
     "hasWebServer",
-    "remoteFileDialogVisible",
     "searchResultHeaderFocused",
     "terminalWebExtensionContributedProfile",
     "testing.canGoToRelatedCode",
@@ -58,6 +57,7 @@ impl Workbench {
         facts.extend(self.debug_facts(w));
         facts.extend(self.search_facts(w, cx));
         facts.extend(self.gallery_facts(cx));
+        facts.push(("remoteFileDialogVisible", flag(self.asks_for_path())));
         let git = &self.repositories;
         let active = (git.all.iter()).find(|known| Some(known.id) == git.shown);
         let active = active.map(|known| self.repository_name(&known.place.root));

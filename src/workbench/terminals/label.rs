@@ -63,6 +63,8 @@ struct Facts<'a> {
     /// There are several of them.
     several: bool,
     home: Option<&'a Path>,
+    /// It runs here, while the folder of the window is elsewhere.
+    local: bool,
 }
 
 struct Templates {
@@ -85,6 +87,7 @@ impl Facts<'_> {
             "process" => self.about.program.clone(),
             "sequence" => self.about.title.clone(),
             "task" if self.task => "Task".into(),
+            "local" if self.local => "Local".into(),
             "shellType" => self.about.shell.into(),
             "shellCommand" => self.about.command.clone(),
             _ => String::new(),
@@ -167,19 +170,22 @@ impl Workbench {
             separator: text("tabs.separator", SEPARATOR),
         };
         let project = &self.workspace.project;
+        let here = std::env::home_dir();
         let home = match self.authority() {
             Some(_) => self.distant.home.clone(),
-            None => std::env::home_dir(),
+            None => here.clone(),
         };
         let label = |id: &Id, pane: &Pane| {
             let about = pane.terminal.read(cx).about();
             let folder = project.folder(&pane.folder);
+            let local = self.is_local_shell(*id);
             let facts = Facts {
                 about: &about,
                 task: pane.panel_only && matches!(id, Id::Extension(_)),
                 folder: folder.map(|folder| (folder.name.as_str(), folder.path.as_path())),
                 several: project.multi(),
-                home: home.as_deref(),
+                home: if local { &here } else { &home }.as_deref(),
+                local,
             };
             facts.label(pane.face.name.as_deref(), &templates)
         };
@@ -276,6 +282,7 @@ mod tests {
             folder: Some(("App", &root)),
             several: false,
             home: None,
+            local: false,
         };
         let title =
             |facts: &Facts, template: &str| facts.label(None, &templates(template, "")).title;
@@ -298,6 +305,8 @@ mod tests {
             title(&facts, "${task}${separator}${process}"),
             "Task - node"
         );
+        facts.local = true;
+        assert_eq!(title(&facts, "${local}: ${process}"), "Local: node");
         facts.about = &about;
         facts.folder = Some(("App", &sub));
         assert_eq!(title(&facts, "${cwdFolder}${process}"), "node");
@@ -315,6 +324,7 @@ mod tests {
             folder: Some(("App", &root)),
             several: false,
             home: None,
+            local: false,
         };
         let label = facts.label(Some("My\nserver"), &templates("${process}", "${cwdFolder}"));
         assert_eq!(

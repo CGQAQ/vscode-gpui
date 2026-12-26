@@ -127,7 +127,8 @@ fn why(contribution: &Contribution, extensions: &BTreeSet<&str>) -> String {
 impl Workbench {
     /// What extensions add to the shells of a folder.
     fn contribution(&self, root: &Path) -> Option<&Contribution> {
-        if !self.runs_programs() {
+        let elsewhere = self.authority().is_some() && !crate::remote::is(root);
+        if !self.runs_programs() || elsewhere {
             return None;
         }
         let folders = &self.workspace.project.folders;

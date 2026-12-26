@@ -428,6 +428,7 @@ impl Workbench {
             "relaunch" => self.relaunch_terminal(cx),
             "showEnvironmentContributions" => self.show_terminal_environment(w, cx),
             "newWithCwd" => self.shell_with_folder(arg, w, cx),
+            "newLocal" => self.new_local_shell(self.usual_place(), None, w, cx),
             "newInActiveWorkspace" => {
                 let folder = self.active_shell_folder();
                 self.create_shell(folder, self.usual_place(), w, cx);

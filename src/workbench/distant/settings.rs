@@ -10,9 +10,8 @@ pub(in crate::workbench) const FILE: &str = "workbench.action.openRemoteSettings
 
 /// The title of a command together with the name of a computer. The list of
 /// commands wants texts that stay, and there are only a few of these.
-fn titled(title: &str, place: &str) -> &'static str {
+fn lasting(text: String) -> &'static str {
     static ALL: Mutex<BTreeSet<&str>> = Mutex::new(BTreeSet::new());
-    let text = format!("{} ({place})", say(title));
     let mut all = ALL.lock().unwrap_or_else(|lock| lock.into_inner());
     all.get(text.as_str()).copied().unwrap_or_else(|| {
         let text: &'static str = text.leak();
@@ -45,14 +44,22 @@ impl Workbench {
         self.distant.machine.clone().filter(|_| wants)
     }
 
-    /// The commands for these settings say whose they are.
+    /// Some commands say which computer they are about.
     pub(in crate::workbench) fn title_there(
         &self,
         id: &str,
         title: &'static str,
     ) -> Option<&'static str> {
-        let place = self.authority().map(remote::place);
-        matches!(id, PAGE | FILE).then(|| titled(title, &place.unwrap_or_default()))
+        let place = remote::place(self.authority().unwrap_or_default());
+        let text = match id {
+            PAGE | FILE => format!("{} ({place})", say(title)),
+            installs::sides::THERE => {
+                let text = format!("Remote: Install Local Extensions in '{place}'...");
+                translated(text).to_string()
+            }
+            _ => return None,
+        };
+        Some(lasting(text))
     }
 
     fn has_folders_there(&self) -> bool {

@@ -77,6 +77,8 @@ pub enum Act {
     Update(&'static str),
     /// Helps with a save that failed.
     Save(Fix),
+    /// Installs these extensions of this computer on the other one, too.
+    SendThere(Vec<String>),
     /// Shows the extension with this ID in the Extensions view.
     Find(String),
     /// Shows the app in this language.

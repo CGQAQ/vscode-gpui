@@ -146,6 +146,9 @@ impl Workbench {
             let Id::Shell(number) = id else {
                 return;
             };
+            if this.is_local_shell(id) {
+                return;
+            }
             let Some(pane) = this.terminals.panes.get(&id).filter(|p| p.terminal == term) else {
                 return;
             };
@@ -192,7 +195,7 @@ impl Workbench {
         // The extensions would look at the programs of this computer.
         let near = self
             .shells()
-            .filter(|(_, pane)| !pane.terminal.read(cx).is_far());
+            .filter(|(id, pane)| !pane.terminal.read(cx).is_far() && !self.is_local_shell(**id));
         let near: Vec<&Pane> = near.map(|(_, pane)| pane).collect();
         for pane in near {
             let options = options.clone();

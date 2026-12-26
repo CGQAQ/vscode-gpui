@@ -159,6 +159,13 @@ export function createForwarder({ explorer, model, tunnels, settings, store, com
       linux = isLinux;
       if (!linux) settings.use(SOURCE, 'output');
     },
+    /** Closes the ports whose programs have ended. False says that nobody knows the programs. */
+    async closeUnused() {
+      if (!linux || settings.getValue(SOURCE) === 'output') return false;
+      const unused = [...model.forwarded.values()].filter(tunnel => tunnel.hasRunningProcess === false);
+      for (const { remoteHost: host, remotePort: port } of unused) await explorer.close({ host, port }, TunnelCloseReason.User);
+      return true;
+    },
     async printed({ host, port }) {
       if (stopped || !settings.getValue(ON) || findAddress(model.detected, host, port)) return;
       const wish = (await model.getAttributes([{ host, port }]))?.get(port);

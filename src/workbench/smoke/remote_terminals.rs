@@ -266,7 +266,39 @@ pub(super) async fn exercise(
     wait_text!(&format!("in {deep}"));
     type_in(cx, "exit 0");
     wait_for!(move |app: &Workbench, _: &App| count(app) == before - 1);
+
+    // Only its own command opens a shell of this computer. Extensions can't
+    // reach it, and one beside it is here, too.
+    let before = view.read_with(cx, |app, _| count(app));
+    run(cx, terminals::profiles::local::NEW);
+    wait_for!(|app: &Workbench, _: &App| count(app) == before + 1);
+    wait_text!("NOT on the connected remote machine");
+    let is_local = |app: &Workbench, cx: &App| {
+        let id = app.current_terminal_id().unwrap();
+        let term = term(app).unwrap();
+        let (term, home) = (term.read(cx), std::env::home_dir());
+        !term.is_far()
+            && term.pid().is_some()
+            && term.first_folder() == home.as_deref()
+            && app.is_local_shell(id)
+            && app.shell_detail().starts_with("Local")
+            && app.guards_local_shell("workbench.action.terminal.sendSequence")
+            && !app.guards_local_shell("workbench.action.terminal.new")
+    };
+    wait_for!(is_local);
+    draw(cx, "remote-terminals-local");
+    run(cx, "workbench.action.terminal.split");
+    wait_for!(|app: &Workbench, _: &App| count(app) == before + 2);
+    wait_for!(is_local);
+    for _ in 0..2 {
+        run(cx, "workbench.action.terminal.kill");
+    }
+    wait_for!(|app: &Workbench, _: &App| count(app) == before);
+    run(cx, "terminalNew");
+    wait_for!(|app: &Workbench, cx: &App| {
+        count(app) == before + 1 && shows(app, cx).contains("there ")
+    });
     println!(
-        "Verified terminals of another computer: its shells and folders, links to files there, a profile, a connection that comes back or is new, a server that forgot them, and never a shell of this computer."
+        "Verified terminals of another computer: its shells and folders, links to files there, a profile, a connection that comes back or is new, a server that forgot them, and a shell of this computer only with the command for it."
     );
 }

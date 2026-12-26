@@ -166,6 +166,8 @@ export const nativeCommands = new Set([
   'editor.action.inlineSuggest.toggleAlwaysShowToolbar', 'editor.action.inlineSuggest.toggleShowCollapsed',
   'workbench.action.findInFiles', 'workbench.action.replaceInFiles',
   'workbench.action.files.newUntitledFile', 'workbench.action.files.newFile', 'workbench.action.files.newMarkdownDocumentFromNewTabButton', 'welcome.showNewFileEntries', 'workbench.action.files.openFile', 'workbench.action.files.openFolder',
+  'workbench.action.files.openLocalFile', 'workbench.action.files.openLocalFolder', 'workbench.action.files.openLocalFileFolder', 'workbench.action.files.saveLocalFile',
+  'remoteExplorer.toggleForwardedPortsView', 'workbench.extensions.installLocalExtensions', 'workbench.extensions.actions.installLocalExtensionsInRemote',
   'workbench.action.files.saveAs', 'workbench.action.files.revert', 'workbench.action.files.toggleAutoSave',
   'workbench.action.revertAndCloseActiveEditor', 'workbench.action.files.setActiveEditorReadonlyInSession',
   'workbench.action.files.setActiveEditorWriteableInSession', 'workbench.action.files.toggleActiveEditorReadonlyInSession',

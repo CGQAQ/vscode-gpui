@@ -31,7 +31,7 @@ export function createThere({ authority, place, logger, hosts, docs, settings, f
     const connection = await connect(place, { authority, commit, log: logger });
     docs.reach(connection.files);
     // The extensions over there ask for settings as soon as they start.
-    await settings.reach(farSettings({ files: docs.files, machine: connection.environment.settingsPath, folder: folder && URI.parse(folder.uri, true) }));
+    await settings.reach(farSettings({ files: docs.files, machine: connection.environment.settingsPath, shares: connection.environment.useHostProxy, folder: folder && URI.parse(folder.uri, true) }));
     if (version) {
       const server = { version, commit, environment: connection.environment };
       hosts.connect({ ...server, extension: await git.bring(connection) });

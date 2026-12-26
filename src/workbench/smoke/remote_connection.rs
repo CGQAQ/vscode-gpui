@@ -239,7 +239,71 @@ pub(super) async fn exercise(
         .unwrap();
     draw(cx, "");
     view.read_with(cx, |app, _| assert!(app.picker.is_none()));
+
+    // So do keys. This dialog is one of the window here, too. It starts in the
+    // home folder of this computer.
+    view.update(cx, |app, cx| {
+        app.write_preference(false, "files.simpleDialog.enable", json!(true), cx)
+            .unwrap();
+    });
+    let own = there.with_file_name("own.txt");
+    fs::write(&own, "mine and here\n").unwrap();
+    let here = |app: &Workbench, cx: &App| {
+        let dialog = &app.picker;
+        ready(app, cx) && matches!(dialog, Some(Picker::Path(dialog)) if dialog.on.there.is_none())
+    };
+    let write_whole = |cx: &mut AsyncApp, path: &Path| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let (query, path) = (app.query.clone(), path.to_str().unwrap());
+                query.update(cx, |query, cx| query.replace_all(path, w, cx));
+            })
+            .unwrap();
+        draw(cx, "");
+    };
+    run(cx, "open");
+    wait_for!(ready);
+    let (open, save) = match cfg!(target_os = "macos") {
+        true => ("cmd-o", "cmd-shift-s"),
+        false => ("ctrl-o", "ctrl-shift-s"),
+    };
+    key(cx, open);
+    wait_for!(here);
+    draw(cx, "remote-connection-local");
+    view.read_with(cx, |app, cx| {
+        let shown = app.query.read(cx).value().to_string();
+        assert_eq!(Path::new(&shown), std::env::home_dir().unwrap().join(""));
+    });
+    write_whole(cx, &own);
+    key(cx, "enter");
+    wait_for!(titled("own.txt"));
+    view.read_with(cx, |app, _| {
+        let path = app.tabs[app.active].path().unwrap();
+        assert!(!remote::is(path) && workspace::canonicalize(path).unwrap() == own);
+    });
+
+    // A file from over there can be saved here, also without its dialog. The
+    // dialog starts beside the last file from there.
+    run(cx, "open");
+    wait_for!(ready);
+    write(cx, "inn");
+    key(cx, "enter");
+    wait_for!(titled("inner.txt"));
+    run(cx, "saveAs");
+    wait_for!(ready);
+    key(cx, save);
+    wait_for!(here);
+    key(cx, "escape");
+    draw(cx, "");
+    view.read_with(cx, |app, _| assert!(app.picker.is_none()));
+    run(cx, file_dialogs::local::SAVE);
+    wait_for!(here);
+    let copy = there.with_file_name("copy-here.txt");
+    write_whole(cx, &copy);
+    key(cx, "enter");
+    wait_for!(titled("copy-here.txt"));
+    assert_eq!(fs::read(copy).unwrap(), b"inner\n");
     println!(
-        "Verified the messages about a lost connection, a try before its time, another one after it was lost for good, the text in the editor, the menu in the status bar, and the dialogs for files over there."
+        "Verified the messages about a lost connection, a try before its time, another one after it was lost for good, the text in the editor, the menu in the status bar, the dialogs for files over there, and those for files of this computer."
     );
 }

@@ -16,6 +16,8 @@ pub(super) enum Picker {
     ExtensionProfiles(Vec<String>),
     /// IDs and names of installed extensions, to choose another version.
     Installed(Vec<(String, String)>),
+    /// Extensions that another computer gets, or this one.
+    OtherSide(installs::sides::Menu),
     Walkthroughs,
     /// Folders whose recommended extensions a command changes.
     Places(Box<gallery::recommend::Places>),
@@ -148,6 +150,7 @@ impl Picker {
             Self::Extension { checked, .. } => checked.as_ref(),
             Self::Places(places) => places.checked(),
             Self::GraphNames(menu) => Some(&menu.checked),
+            Self::OtherSide(menu) => Some(&menu.checked),
             Self::Signs(places) => Some(&places.0),
             Self::Profiles(menu) => menu.checked(),
             _ => None,
@@ -203,6 +206,7 @@ impl Picker {
             Self::GraphNames(_) => {
                 "Select one/more history item references to view, type to filter"
             }
+            Self::OtherSide(_) => "Select extensions to install",
             Self::Commands => "Type the name of a command to run",
             Self::Files => "Search files by name (append : to go to line or @ to go to symbol)",
             Self::Text => "Search for text in your workspace files",
@@ -524,6 +528,7 @@ impl Workbench {
                     add(index, name, id);
                 }
             }
+            Picker::OtherSide(menu) => menu.choices(add),
             Picker::Walkthroughs => {
                 for (index, guide) in self.guides.all().enumerate() {
                     add(index, &guide.title, &guide.about());
@@ -937,6 +942,15 @@ impl Workbench {
             }
             return true;
         }
+        if let Some(Picker::OtherSide(menu)) = &mut self.picker {
+            if let Some(choice) = self.choices.get(ix) {
+                menu.toggle(choice.index);
+                self.selected = ix;
+                window.focus(&self.query.focus_handle(cx), cx);
+                cx.notify();
+            }
+            return true;
+        }
         if matches!(self.picker, Some(Picker::Signs(_))) {
             self.toggle_place_of_signs(ix, cx);
             window.focus(&self.query.focus_handle(cx), cx);
@@ -1326,6 +1340,7 @@ impl Workbench {
                 }
             }
             Picker::GraphNames(menu) => self.choose_graph_names(&menu, cx),
+            Picker::OtherSide(menu) => self.install_checked(menu, window, cx),
             Picker::Extension {
                 request_id,
                 items,

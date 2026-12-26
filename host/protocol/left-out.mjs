@@ -37,15 +37,14 @@ export const leftOut = [
     workbench.action.remote.showWebStartEntryActions workbench.action.resetUserData
     workbench.experimental.requestHidDevice workbench.experimental.requestSerialPort workbench.experimental.requestUsbDevice
     workbench.extensions.action.openInstalledWebExtensionsResource`],
-  ['Remote machines', 'Windows for other computers work, but nobody has added this to them yet, or it belongs to a service of Microsoft.', `
-    http.useLocalProxyConfiguration notebook.experimental.remoteSave remote.defaultExtensionsIfInstalledLocally
-    remote.downloadExtensionsLocally
-    remoteExplorer.toggleForwardedPortsView security.promptForRemoteFileProtocolHandling terminal.integrated.localEcho* workbench.action.files.openLocalFile
-    workbench.action.files.openLocalFileFolder workbench.action.files.openLocalFolder workbench.action.files.saveLocalFile
-    workbench.action.remote.extensions workbench.action.terminal.newLocal
-    workbench.browser.enableRemoteProxy workbench.extensions.actions.installLocalExtensionsInRemote
-    workbench.extensions.installLocalExtensions workbench.remote.action.closeUnusedPorts
-    workbench.remoteIndicator.showExtensionRecommendations workbench.remoteTunnel.*`],
+  ['Remote machines', 'Windows for other computers work, but nobody has added this to them yet.', `
+    security.promptForRemoteFileProtocolHandling terminal.integrated.localEcho*`],
+  ['Remote machines', 'This app always downloads extensions here and sends them to the other computer, and it saves notebooks its own way.',
+    'notebook.experimental.remoteSave remote.downloadExtensionsLocally'],
+  ['Remote machines', 'It leads to the list of extensions for other computers that Microsoft keeps in its own product.',
+    'workbench.action.remote.extensions workbench.remoteIndicator.showExtensionRecommendations'],
+  ['Remote machines', 'It opens this computer to others with a service and an account of Microsoft.', 'workbench.remoteTunnel.*'],
+  ['Remote machines', 'It is an experiment of VS Code that is off. A link to a server over there forwards its port first.', 'workbench.browser.enableRemoteProxy'],
   ['Services of Microsoft', 'They belong to an account at Microsoft and its sync of settings, to the rules that a company sets for it, or to pages about VS Code.', `
     extensions.experimental.marketplaceDeprecation extensions.gallery.authProvider extensions.gallery.serviceUrl workbench.accounts.showAvatar workbench.action.openNewsletterSignupUrl
     workbench.action.openPrivacyStatementUrl workbench.action.openYouTubeUrl

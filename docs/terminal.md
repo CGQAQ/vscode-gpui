@@ -496,3 +496,4 @@ All of them start with `terminal.integrated.tabs`.
 - **Resize Terminal Left, Right, Up** and **Down** move the edge of a pane or of the panel. The keys are ⌃⌘ with an arrow key on macOS, and Ctrl+Shift+Left and Ctrl+Shift+Right on Linux.
 - **Relaunch Active Terminal** stops the shell and starts it again with your current settings. **Kill All Terminals** closes every terminal, also those in editors.
 - **Create New Terminal Starting in a Custom Working Directory** takes the folder from a key: `"args": { "cwd": "${fileDirname}" }`.
+- **Create New Integrated Terminal (Local)** is for windows with a [folder on another computer](remote.md#terminals). It opens a shell of your own computer.

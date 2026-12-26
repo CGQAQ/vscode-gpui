@@ -60,6 +60,8 @@ pub(in crate::workbench) struct Extensions {
     /// Extensions come or go over there now. A restart could end the
     /// connection in between.
     changes: bool,
+    /// Whether the window has offered those that the user wants everywhere.
+    offered: bool,
     /// Packages for this computer that wait until those over there are known.
     next: Option<installed::plan::Plan>,
 }
@@ -258,6 +260,9 @@ impl Workbench {
             self.message("warn", format!("Extensions can't run on {place}. Its server is {version}, and this app needs one for {API}."), cx);
         }
         self.distant.extensions.server = Some(list.unwrap_or_default());
+        if answer.fits && !std::mem::replace(&mut self.distant.extensions.offered, true) {
+            self.offer_defaults_there(cx);
+        }
         self.start_next(w, cx);
     }
 

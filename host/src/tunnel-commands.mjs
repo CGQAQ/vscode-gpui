@@ -178,6 +178,7 @@ export function createTunnelCommands({ ports, candidates, words, ui, request, no
       ['remote.tunnel.setProtocolHttps', forRow((_, item) => setProtocol(item, 'https'))],
       ['remote.tunnel.closeCommandPalette', command(source => manage(source, 'stop'))],
       ['remote.tunnel.copyAddressCommandPalette', command(source => manage(source, 'copy'))],
+      ...ports.closeUnused ? [['workbench.remote.action.closeUnusedPorts', command(() => ports.closeUnused())]] : [],
     ]),
   };
 }

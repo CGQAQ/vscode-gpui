@@ -29,6 +29,9 @@ impl Id {
 
 impl Workbench {
     pub(super) fn tell_terminal(&self, id: Id, op: &str, mut data: Value) {
+        if self.is_local_shell(id) {
+            return;
+        }
         if let Some((number, own)) = id.address() {
             data["type"] = json!("terminal");
             data["op"] = json!(op);
@@ -68,7 +71,7 @@ impl Workbench {
             let term = self.terminals.panes[&id].terminal.read(cx);
             term.enable_data_events(false);
             self.introduce_shell(id, cx);
-            if term.has_prompts() && !term.is_far() {
+            if term.has_prompts() && !term.is_far() && !self.is_local_shell(id) {
                 let shell = term.shell().name();
                 self.send(json!({"type": "terminal", "op": "shellReady", "shell": shell}));
             }
@@ -87,7 +90,7 @@ impl Workbench {
         let last = last.filter(|id| self.terminals.panes.contains_key(id));
         let front = self.selected_terminal_id().or(last);
         let front = front.or_else(|| self.current_terminal_id());
-        let front = front.filter(|id| id.address().is_some());
+        let front = front.filter(|id| id.address().is_some() && !self.is_local_shell(*id));
         if self.terminals.front.replace(front) == front {
             return;
         }

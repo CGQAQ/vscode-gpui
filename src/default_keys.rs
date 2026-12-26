@@ -187,6 +187,9 @@ pub(crate) fn late(os: OperatingSystem, commands: Commands) -> Vec<Key> {
         list.add(key, id, None);
     }
     list.add("f2", "explorer.rename", Some("ExplorerName > Input"));
+    for (id, key) in workbench::local_file_keys(os == Mac) {
+        list.add(key, id, Some("PathDialog > Input"));
+    }
     for (id, key) in workbench::explorer::keys(os) {
         list.add(key, id, Some("Explorer"));
     }

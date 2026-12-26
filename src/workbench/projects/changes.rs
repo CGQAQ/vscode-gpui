@@ -394,6 +394,7 @@ impl Workbench {
                     | Picker::Versions(_)
                     | Picker::ExtensionProfiles(_)
                     | Picker::Installed(_)
+                    | Picker::OtherSide(_)
                     | Picker::Places(_)
                     | Picker::Workspaces(_)
                     | Picker::NewExtensionProfile(_)

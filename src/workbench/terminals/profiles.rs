@@ -9,6 +9,7 @@ pub(super) use model::Selection;
 pub(in crate::workbench) use model::key;
 use portable_pty::CommandBuilder;
 
+pub(in crate::workbench) mod local;
 mod model;
 #[cfg(feature = "smoke")]
 pub(in crate::workbench) mod probe;
@@ -643,6 +644,9 @@ impl Workbench {
     }
 
     fn restart_shell(&mut self, id: Id, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        if self.is_local_shell(id) {
+            return self.restart_local_shell(id, cx);
+        }
         let again = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
             if let Err(e) = app.restart_shell(id, w, cx) {
                 app.message("error", format!("Terminal restart cancelled. {e}"), cx);

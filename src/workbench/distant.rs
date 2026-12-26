@@ -66,6 +66,8 @@ pub(super) struct State {
     looked: bool,
     /// How many dialogs have asked for a path.
     pub dialogs: u64,
+    /// The next one is about files of this computer, and the user knows it.
+    pub only_here: bool,
     extensions: extensions::Extensions,
     shells: shells::Known,
     questions: search::Questions,
@@ -124,12 +126,20 @@ fn lacks(id: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether a command is about a shell that is open already.
+fn needs_shell(id: &str) -> bool {
+    let name = id.strip_prefix("workbench.action.terminal.");
+    let starts_one = |name: &str| name.starts_with("new") || name == "splitInActiveWorkspace";
+    id == "terminal" || name.is_some_and(|name| !starts_one(name))
+}
+
 /// The same for a folder that an extension provides.
 fn lacks_virtual(id: &str) -> Option<&'static str> {
     let starts = |starts: &[&str]| starts.iter().any(|start| id.starts_with(start));
     Some(match id {
         "addFolder" | "saveWorkspaceAs" => return None,
         id if projects::commands::handles(id) => return None,
+        terminals::profiles::local::NEW => return None,
         file_commands::SHELL | "terminalNew" | "terminal" => "A terminal",
         file_commands::FIND => "Search",
         id if super::ports::handles(id) => "Port forwarding",
@@ -317,6 +327,10 @@ impl Workbench {
     /// Whether a command has to wait for a later version.
     pub(super) fn distant_refuses(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let lacks = if self.is_virtual() {
+            // There can be shells of this computer.
+            if self.current_terminal_id().is_some() && needs_shell(id) {
+                return false;
+            }
             lacks_virtual
         } else {
             lacks
@@ -522,5 +536,17 @@ mod tests {
         ] {
             assert_eq!(lacks_virtual(id), what, "{id}");
         }
+        for (name, needs) in [
+            ("kill", true),
+            ("split", true),
+            ("clear", true),
+            ("new", false),
+            ("newWithCwd", false),
+            ("splitInActiveWorkspace", false),
+        ] {
+            let id = format!("workbench.action.terminal.{name}");
+            assert_eq!(needs_shell(&id), needs, "{id}");
+        }
+        assert!(needs_shell("terminal") && !needs_shell("terminalNew"));
     }
 }
