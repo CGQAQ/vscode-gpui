@@ -3537,7 +3537,8 @@ impl Host {
             .env_remove("CODE_GPUI_WORKSPACE_FILE");
         if elsewhere.is_some() {
             command.env("CODE_GPUI_WORKSPACE_FOLDERS", "[]");
-            if let Some(file) = &workspace.project.file {
+            let file = workspace.project.file.as_ref();
+            if let Some(file) = file.filter(|file| !crate::remote::is(file)) {
                 command.env("CODE_GPUI_WORKSPACE_FILE", file);
             }
         } else if workspace.project.multi() || workspace.project.is_empty() {

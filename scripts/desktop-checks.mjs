@@ -112,7 +112,7 @@ export async function environment(dir, flag) {
   if (flag === 'CODE_GPUI_LOCALIZATION_PROBE') env.CODE_GPUI_LOCALE = 'fr';
   // Without a camera, a page would hear that there is none, not that it may not use it.
   if (flag === 'CODE_GPUI_PAGE_RIGHTS_PROBE') env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--use-fake-device-for-media-stream';
-  if (/^CODE_GPUI_REMOTE_(CHANGES|CONNECTION|DEBUG|DROPS|EDITORS|EXTENSION_SHELLS|EXTENSIONS|FOLDER|FOLDERS|GIT|INSTALLS|JUMPS|MEDIA|NOTEBOOKS|PORTS|RENDERERS|SEARCH|SESSIONS|SETTINGS|TASKS|TERMINALS|WINDOWS)_PROBE$/.test(flag)) Object.assign(env, await otherComputer(dir));
+  if (/^CODE_GPUI_REMOTE_(CHANGES|CONNECTION|DEBUG|DROPS|EDITORS|EXTENSION_SHELLS|EXTENSIONS|FOLDER|FOLDERS|GIT|INSTALLS|JUMPS|MEDIA|NOTEBOOKS|PORTS|RENDERERS|SEARCH|SESSIONS|SETTINGS|TASKS|TERMINALS|WINDOWS|WORKSPACE)_PROBE$/.test(flag)) Object.assign(env, await otherComputer(dir));
   if (flag) env[flag] = flag === 'CODE_GPUI_SETI_PROBE' ? await setiFixture(dir) : '1';
   return env;
 }
@@ -138,7 +138,7 @@ export async function isolated(binary, args, { timeoutMs, signal, verbose, flag,
   try {
     const env = { ...await environment(dir, flag), ...vars };
     if (reader) env.CODE_GPUI_SMOKE_READER = '1';
-    if (/^CODE_GPUI_REMOTE_(FOLDERS|SESSIONS)_PROBE$/.test(flag)) beside = await serverBeside(env);
+    if (/^CODE_GPUI_REMOTE_(FOLDERS|SESSIONS|WORKSPACE)_PROBE$/.test(flag)) beside = await serverBeside(env);
     signal?.throwIfAborted();
     return await new Promise((resolveRun, reject) => {
       const child = spawn(binary, args, { env, cwd: dir, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });

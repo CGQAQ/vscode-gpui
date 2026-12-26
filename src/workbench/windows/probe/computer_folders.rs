@@ -16,21 +16,19 @@ use crate::{
 };
 use std::ffi::OsString;
 
-const HERE: &str = "Save this file on this computer?";
-
-fn names(app: &Workbench) -> Vec<String> {
+pub(super) fn names(app: &Workbench) -> Vec<String> {
     let folders = app.workspace.project.folders.iter();
     folders.map(|folder| folder.name.clone()).collect()
 }
 
 /// The connection is there, with all that needs the trust of the user.
-fn ready(app: &Workbench) -> bool {
+pub(super) fn ready(app: &Workbench) -> bool {
     let connected = app.distant.reach() == distant::Reach::Here;
     connected && app.is_trusted() && app.shells_there().is_ok()
 }
 
 /// The only window, whichever workbench it has by now.
-async fn shown(cx: &mut AsyncApp, folders: &[&str]) -> Item {
+pub(super) async fn shown(cx: &mut AsyncApp, folders: &[&str]) -> Item {
     settled(cx, &folders.concat(), |cx| {
         let mut all = items(cx).into_iter();
         asked(cx)
@@ -46,7 +44,7 @@ async fn shown(cx: &mut AsyncApp, folders: &[&str]) -> Item {
 }
 
 /// Let the next change of the folders pass, as a user would.
-fn agree(cx: &mut AsyncApp, item: &Item) {
+pub(super) fn agree(cx: &mut AsyncApp, item: &Item) {
     with(cx, item, |app, _, _| {
         app.folder_changes.decisions.push_back(true);
     });
@@ -248,10 +246,8 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     let item = shown(cx, &["web", "api"]).await;
     let file = here.join("Far.code-workspace");
     // The trust so far was only for the session.
-    let questions = [(HERE, "Save on This Computer"), (TRUST, "Trust Workspace")];
-    expect(cx, &questions);
-    command(cx, &item, "saveWorkspaceAs");
-    choose(cx, &item, &file).await;
+    expect(cx, &[(TRUST, "Trust Workspace")]);
+    computer_workspace::save_here(cx, &item, &file).await;
     drop(item);
     settled(cx, "the file", |_| file.is_file()).await;
     let read = || -> Value { serde_json::from_slice(&fs::read(&file).unwrap()).unwrap() };

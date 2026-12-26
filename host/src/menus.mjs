@@ -192,7 +192,7 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     const compares = !!(diff || list);
     const folder = resource && isAnyFile(keyOf(resource)) && configuration.folders.length
       ? containingFolder(workspace.folders, keyOf(resource)) : undefined;
-    const folderSettings = folder && configuration.folders[folder.index][1];
+    const folderSettings = folder && configuration.folders[folder.index]?.[1];
     if (!explorer && !scope && !tab) last = state;
     const masks = new Map();
     // Precompute the small set of local editor states. GPUI can then handle

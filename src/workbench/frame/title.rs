@@ -106,7 +106,7 @@ impl Workbench {
             "folderName" => root.map(|folder| folder.name.clone()).unwrap_or_default(),
             "folderPath" => full(root.map(|folder| folder.path.as_path())),
             "rootName" => project.name(),
-            "rootNameShort" => project.name().trim_end_matches(" (Workspace)").to_owned(),
+            "rootNameShort" => project.short_name(),
             "rootPath" => match &project.file {
                 Some(file) => full(Some(file)),
                 None if project.multi() => String::new(),

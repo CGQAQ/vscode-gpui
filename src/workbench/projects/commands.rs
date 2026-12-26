@@ -121,7 +121,7 @@ impl Workbench {
                 .then(|| "code-workspace".into())
                 .into_iter()
                 .collect(),
-            there: !workspace,
+            there: true,
             ..Ask::new(kind, folder).title(title)
         };
         let pick = self.ask_paths(ask, w, cx);

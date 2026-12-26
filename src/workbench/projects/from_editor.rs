@@ -34,6 +34,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let path = doc.path.clone().filter(|path| is_workspace(path))?;
+        // Nobody opens workspaces from folders of extensions yet.
+        if crate::remote::is(&path) && crate::remote::authority(&path).is_none() {
+            return None;
+        }
         Some(view::floating_button(
             "open-workspace",
             "Open Workspace".into(),

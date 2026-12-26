@@ -38,7 +38,22 @@ code-gpui --folder-uri vscode-remote://ssh-remote+box/work/api --folder-uri vsco
 
 Each folder brings its own settings, tasks, debug configurations and repository, as folders of your own computer do. You can change their order and take them out again. After every change of the list, Code GPUI asks whether you trust it.
 
-**File → Save Workspace As…** keeps the list in a `.code-workspace` file on your own computer. It can have settings, tasks and debug configurations for all folders. VS Code reads such a file too. The line `remoteAuthority` in it names the other computer:
+### Workspace files
+
+**File → Save Workspace As…** keeps the list of folders in a `.code-workspace` file. It can have settings, tasks and debug configurations for all folders. VS Code reads such a file too. The dialog begins on the other computer. There, the file names each folder by the way that leads to it:
+
+```json
+{
+  "folders": [
+    { "path": "api" },
+    { "path": "../shared", "name": "Shared" }
+  ]
+}
+```
+
+**File → Open Workspace from File…** opens such a file. You can also open the file as a text and click **Open Workspace** in its lower right corner. At the start, give its address to `--file-uri`. If somebody changes the list of folders in the file, Code GPUI asks whether you want to follow.
+
+**Show Local** in the dialog saves the file on your own computer instead. The line `remoteAuthority` in it names the other computer:
 
 ```json
 {
@@ -50,7 +65,7 @@ Each folder brings its own settings, tasks, debug configurations and repository,
 }
 ```
 
-All folders of a window have to be on the same computer. Code GPUI can't open workspace files that are on the other computer yet.
+All folders of a window have to be on the same computer.
 
 ### Remote Explorer
 
@@ -257,7 +272,6 @@ Open files and unsaved text come back at the next start, as soon as the computer
 These parts say in the window that they don't work there yet:
 
 - Suggestions in terminals, from extensions and from the history of a shell
-- Workspace files that are on the other computer
 - Local history
 - Automatic updates of extensions on the other computer, and turning them off one by one
 - Language models for extensions that run on the other computer

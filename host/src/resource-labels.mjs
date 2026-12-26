@@ -65,6 +65,8 @@ export function createResourceLabels({ extensions, storage, log }) {
     /** The same for the folder of an extension. Without a rule for it, that is the place in its address. */
     host: uri => labels.getHostLabel(uri.scheme, uri.authority),
     hostTip: uri => text(labels.getHostTooltip(uri.scheme, uri.authority)),
+    /** What VS Code adds to the name of a workspace there, such as "SSH: box". */
+    suffix: uri => text(labels.findFormatting(uri)?.workspaceSuffix),
     /** The rule for paths in the folder of an extension, if there is one. The window follows it. */
     style(uri) {
       const rule = labels.findFormatting(uri);

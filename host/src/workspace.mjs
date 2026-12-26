@@ -28,10 +28,12 @@ const unnamed = /[\\/]Workspaces[\\/][\da-f]{16}[\\/]Untitled\.code-workspace$/i
 // Extensions see no workspace at all in a window that shows no folder.
 export const hasWorkspace = workspace => !!(workspace.configuration || workspace.folders.length);
 
-export function sharedWorkspace(workspace) {
+/** What extensions see. `suffixOf` tells what their name of a workspace says about its place. */
+export function sharedWorkspace(workspace, suffixOf) {
   if (!hasWorkspace(workspace)) return null;
-  const { start: _, ...data } = workspace;
-  return { ...data, isUntitled: unnamed.test(workspace.configuration?.fsPath) };
+  const { start: _, ...data } = workspace, { configuration, folders } = workspace;
+  const place = configuration ?? (folders.length === 1 ? folders[0].uri : undefined), suffix = place && suffixOf(place);
+  return { ...data, name: suffix ? `${data.name} [${suffix}]` : data.name, isUntitled: unnamed.test(workspace.configuration?.fsPath) };
 }
 
 // Terminals and tasks start here. Without a folder that is only a place to

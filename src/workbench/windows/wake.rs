@@ -261,6 +261,8 @@ impl Workbench {
             forget,
             ..
         } = request;
+        // A workspace file leads to its computer, too.
+        let place = place.filter(|_| open.is_empty());
         if let Some(place) = place.filter(|place| self.authority() != Some(place.as_str())) {
             let project = workspace::Project::empty_at(window_id(), &place);
             let project = project.with_context(|| format!("Invalid name of a computer: {place}"));

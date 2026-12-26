@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.774.0
+
+Workspace files can be on the other computer. **File → Open Workspace from File…** opens them there, **Save Workspace As…** saves them there, and `--file-uri` takes their address at the start. The file names its folders by the way that leads to them, as VS Code does. Its settings, tasks and debug configurations count for all folders, and extensions can read and change them.
+
+**Show Local** in the dialog keeps the file on your own computer.
+
+If the list of folders in an open workspace file changes, on either computer, Code GPUI asks whether to show the new list.
+
+A folder on another computer that has a workspace file offers to open it.
+
 ## 0.773.0
 
 A window for another computer can show several of its folders. **Add Folder to Workspace…** and **Open Folder…** take them, and so do several `--folder-uri` on the command line. Each folder has its own settings, tasks, debug configurations and repository, and searches follow the rules of each.

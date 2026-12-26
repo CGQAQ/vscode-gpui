@@ -127,6 +127,8 @@ export const probes = [
     'Verified changes to files of another computer, the settings of its folder, a picture, unsaved text after a restart, and a folder that is gone.'],
   ['layout', 'REMOTE_FOLDERS', 'windows/probe/computer_folders.rs',
     'Verified several folders of another computer in one window: a folder from a dialog, settings, repositories, searches, tasks and terminals of each, their order, a file that keeps them, a restart, and the command line.'],
+  ['layout', 'REMOTE_WORKSPACE', 'windows/probe/computer_workspace.rs',
+    'Verified a workspace file on another computer: its folders and settings, changes from here and there, a restart, copies on both computers, a folder that offers it, and a file that is gone.'],
   ['layout', 'VIRTUAL_FOLDERS', 'windows/probe/virtual_folders.rs',
     'Verified folders of an extension: from the command line and the extension, files that open, change, get new names and go, settings, two folders and two windows, a restart, and folders that nobody can change or read.'],
   ['layout', 'VIRTUAL_FILES', 'windows/probe/virtual_files.rs',

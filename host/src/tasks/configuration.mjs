@@ -9,7 +9,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { parse as parseTasks, TaskConfigSource } from 'vs/workbench/contrib/tasks/common/taskConfiguration.js';
 import { RunOnOptions, RuntimeType, TaskGroup } from 'vs/workbench/contrib/tasks/common/tasks.js';
-import { fileUri, keyOf } from '../texts.mjs';
+import { fileKey, fileUri, keyOf } from '../texts.mjs';
 import { here, isLocal, tasksOf } from './computer.mjs';
 import { place } from './customize.mjs';
 import { configured } from './definitions.mjs';
@@ -52,12 +52,12 @@ export async function workspaceTasks(workspace, warn, systems, userFile, compute
     path: tasksOf(folder.uri),
     label: '.vscode/tasks.json', scope: folder.uri, folder: workspace.folders.indexOf(folder),
   }));
-  const file = workspace.configuration?.scheme === 'file' && workspace.configuration.fsPath;
-  if (file) sources.push({ path: file, label: basename(file), scope: TaskScope.Workspace, folder: null });
+  const file = workspace.configuration && fileKey(workspace.configuration);
+  if (file) sources.push({ path: file, label: basename(workspace.configuration.path), scope: TaskScope.Workspace, folder: null });
   if (userFile) sources.push({ path: userFile, label: 'User', scope: TaskScope.Global, folder: null });
   const tasks = [];
   for (const { path, folder, ...source } of sources) {
-    const shown = path === userFile ? path : computer.fileOf(path);
+    const shown = path === userFile ? path : computer.fileOf(path) ?? path;
     try {
       const text = await files.read(path);
       // One malformed tasks file must not hide tasks in the other folders.

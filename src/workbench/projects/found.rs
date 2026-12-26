@@ -47,9 +47,19 @@ impl Workbench {
         let [folder] = &project.folders[..] else {
             return;
         };
-        // A workspace of another computer can't be open here.
-        if project.file.is_some() || crate::remote::is(&folder.path) {
+        if project.file.is_some() {
             return;
+        }
+        if crate::remote::is(&folder.path) {
+            // Workspace files of extensions can't be open here.
+            if self.authority().is_none() {
+                return;
+            }
+            // Nobody can look yet.
+            if self.distant.reach() != distant::Reach::Here {
+                self.distant.finds = Some(is_new);
+                return;
+            }
         }
         let folder = folder.path.clone();
         let asked = project.clone();

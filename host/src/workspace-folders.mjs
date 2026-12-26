@@ -2,7 +2,7 @@ import { isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { basenameOrAuthority } from 'vs/base/common/resources.js';
 import { isOwn, provides } from './remote/authorities.mjs';
-import { hasWorkspace, sharedWorkspace, workspaceFolders, workspaceName } from './workspace.mjs';
+import { hasWorkspace, workspaceFolders, workspaceName } from './workspace.mjs';
 
 function addition({ uri, name }) {
   const value = URI.revive(uri);
@@ -19,7 +19,7 @@ function addition({ uri, name }) {
 
 // Only a native snapshot commits a change. Native approval, persistence and
 // trust checks must complete before any newly added root becomes accessible.
-export function createWorkspaceFolders({ workspace, ready, request, send, ext, trust, refresh }) {
+export function createWorkspaceFolders({ workspace, seen, ready, request, send, ext, trust, refresh }) {
   const api = ext.ExtHostWorkspace;
   let revision = 0, pending, changing = false, locationsRequested = false;
   async function locations(folders) {
@@ -76,7 +76,7 @@ export function createWorkspaceFolders({ workspace, ready, request, send, ext, t
         if (pending) pending.accepted = true;
         pending = undefined;
         changing = false;
-        await api.$acceptWorkspaceData(sharedWorkspace(workspace), 1);
+        await api.$acceptWorkspaceData(seen(), 1);
         if (locationsRequested) await locations(folders);
         if (trustChanged) await api.$onDidChangeWorkspaceTrustedFolders();
       } finally {

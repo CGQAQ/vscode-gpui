@@ -94,13 +94,16 @@ impl Workbench {
                 all.push(one);
             }
         }
-        let machine = self.settings_of_computer().filter(|path| way(path));
-        if let Some(path) = machine.and_then(|path| link::name(path.parent()?)) {
-            all.push(Watched {
-                path,
-                recursive: false,
-                excludes: vec![],
-            });
+        let alone = [self.settings_of_computer(), self.workspace_file_there()];
+        let alone = alone.into_iter().flatten().filter(|path| way(path));
+        for path in alone.filter_map(|path| link::name(path.parent()?)) {
+            if !all.iter().any(|one| one.path == path) {
+                all.push(Watched {
+                    path,
+                    recursive: false,
+                    excludes: vec![],
+                });
+            }
         }
         let files = self.tabs.iter().filter_map(Tab::decoration_path);
         let outside = files.filter(|path| way(path) && project.folder(path).is_none());
@@ -194,7 +197,8 @@ impl Workbench {
         self.settings_touched(|path| touched.has(path), cx);
         let folders = self.workspace.project.folders.iter();
         let mut folders = folders.map(|folder| &folder.path);
-        if folders.any(|folder| touched.suits(folder)) {
+        let file = self.workspace_file_there();
+        if folders.any(|folder| touched.suits(folder)) || file.is_some_and(|it| touched.has(it)) {
             self.refresh_recommendations(cx);
         }
         self.look_at_files(|path| touched.has(path), w, cx);

@@ -2,6 +2,7 @@
 //! and the incoming paths, including the link spellings supplied by the caller.
 use super::{Folder, Project, basename, one_kind};
 use crate::{
+    disk::kept,
     jsonc::{
         edit::{self, Step},
         end, member, skip,
@@ -92,6 +93,24 @@ impl Root {
 }
 
 impl FolderChange {
+    /// The file of the workspace names these folders already.
+    pub fn follow(current: &Project, project: Project) -> Result<Self> {
+        let folders = current.folders.iter().chain(&project.folders);
+        let roots = folders.map(|folder| Root::read(&folder.path));
+        Ok(Self {
+            original: current.clone(),
+            proposed: project.clone(),
+            roots: roots.collect::<Result<_>>()?,
+            project,
+            config: None,
+        })
+    }
+
+    /// Whether the file of the workspace has to change.
+    pub fn writes(&self) -> bool {
+        self.config.is_some()
+    }
+
     pub fn plan(
         current: &Project,
         index: usize,
@@ -220,6 +239,10 @@ impl FolderChange {
             return Ok(());
         };
         let file = current.file.as_ref().context("Missing workspace file")?;
+        if remote::is(file) {
+            // Everybody here reads it now. The window brings it there.
+            return kept::change(file, config.updated.clone().into_bytes());
+        }
         let mut temp =
             tempfile::NamedTempFile::new_in(file.parent().context("Missing workspace directory")?)?;
         temp.write_all(config.updated.as_bytes())?;
@@ -233,7 +256,7 @@ impl FolderChange {
 }
 
 /// The project as its file has it.
-fn plain(project: &Project) -> Project {
+pub(super) fn plain(project: &Project) -> Project {
     let mut project = project.clone();
     for folder in &mut project.folders {
         folder.path = provided::plain(&folder.path);
@@ -244,7 +267,10 @@ fn plain(project: &Project) -> Project {
 /// The entry in a workspace file in `dir`. As in VS Code, what isn't a file
 /// has its address there.
 pub fn entry(folder: &Folder, dir: &Path) -> Result<Value> {
-    let mut value = if let Some(uri) = remote::uri(&folder.path) {
+    let beside = remote::authority(dir).is_some() && remote::together(dir, &folder.path);
+    let mut value = if let Some(path) = remote::way(dir, &folder.path).filter(|_| beside) {
+        json!({"path": path})
+    } else if let Some(uri) = remote::uri(&folder.path) {
         json!({"uri": uri})
     } else {
         let path = folder.path.strip_prefix(dir).unwrap_or(&folder.path);
@@ -264,11 +290,16 @@ pub fn entry(folder: &Folder, dir: &Path) -> Result<Value> {
 #[derive(Debug)]
 struct Config {
     original: String,
-    identity: Identity,
+    /// Nobody knows it for a file elsewhere.
+    identity: Option<Identity>,
     updated: String,
 }
 
-fn read_config(path: &Path) -> Result<(Identity, String)> {
+fn read_config(path: &Path) -> Result<(Option<Identity>, String)> {
+    if remote::is(path) {
+        let text = kept::text(path).context("The workspace file isn't here yet.")??;
+        return Ok((None, text));
+    }
     let meta = fs::symlink_metadata(path)?;
     ensure!(
         meta.is_file() && canonicalize(path)? == path,
@@ -284,7 +315,7 @@ fn read_config(path: &Path) -> Result<(Identity, String)> {
         .take(LIMIT + 1)
         .read_to_string(&mut text)?;
     ensure!(text.len() as u64 <= LIMIT, "Workspace file exceeds 2 MiB");
-    Ok((Identity::read(path, &meta)?, text))
+    Ok((Some(Identity::read(path, &meta)?), text))
 }
 
 impl Config {
@@ -367,8 +398,12 @@ impl Config {
         }
         updated.push_str(&raw[at..]);
         expected["folders"] = Value::Array(values);
-        // VS Code needs the name of the computer to find the folders.
-        let computer = proposed.authority().map(|name| json!(name));
+        // VS Code needs the name of the computer to find the folders, unless
+        // the file is beside them.
+        let computer = match remote::is(path) {
+            true => expected.get("remoteAuthority").cloned(),
+            false => proposed.authority().map(|name| json!(name)),
+        };
         if expected.get("remoteAuthority") != computer.as_ref() {
             let mark = original.len() - raw.len();
             let place = [Step::Key("remoteAuthority")];
@@ -483,6 +518,40 @@ mod tests {
         for again in ["memfs:/a", "/"] {
             assert!(FolderChange::plan(&first, 1, 0, vec![(again.into(), None)]).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_on_another_computer_names_folders_beside_it() -> Result<()> {
+        let at = |path| remote::path("ssh+plans", path).unwrap();
+        let file = at("/work/demo.code-workspace");
+        kept::has(
+            &file,
+            "{\n  // Mine\n  \"folders\": [{\"path\": \"a\"}],\n  \"settings\": {}\n}\n",
+        );
+        let first = Project::open(vec![file.clone()])?;
+        let new = ["/work/b c", "/other/d", "/work"].map(|path| (at(path), None));
+        let more = FolderChange::plan(&first, 1, 0, new.to_vec())?;
+        assert!(more.writes());
+        more.persist(&first)?;
+        let text = kept::text(&file).unwrap()?;
+        assert!(text.starts_with("{\n  // Mine\n"), "{text}");
+        assert_eq!(
+            crate::jsonc::jsonc(&text)?,
+            json!({
+                "folders": [{"path": "a"}, {"path": "b c"}, {"path": "../other/d"}, {"path": "."}],
+                "settings": {},
+            })
+        );
+        assert_eq!(first.renewed(), Some(more.project.clone()));
+
+        // What somebody else has written needs no change.
+        let follow = FolderChange::follow(&first, more.project.clone())?;
+        assert!(!follow.writes());
+        follow.validate(&first)?;
+        follow.persist(&first)?;
+        assert_eq!(kept::text(&file).unwrap()?, text);
+        assert!(FolderChange::plan(&first, 1, 0, vec![("memfs:/a".into(), None)]).is_err());
         Ok(())
     }
 

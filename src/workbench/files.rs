@@ -1484,7 +1484,10 @@ impl Workbench {
                 _ => None,
             },
             types,
-            there: matches!(kind, "open" | "folder" | "addFolder" | "setFolder"),
+            there: matches!(
+                kind,
+                "open" | "folder" | "addFolder" | "setFolder" | "openWorkspace"
+            ),
             ..Ask::new(if files { Kind::File } else { Kind::Folder }, folder).title(title)
         };
         let pick = self.ask_paths(ask, window, cx);

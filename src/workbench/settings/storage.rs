@@ -287,10 +287,15 @@ impl Scope {
                     .file
                     .as_ref()
                     .context("Save the workspace to a file first.")?;
-                ensure!(
-                    path.is_file() && !path.is_symlink() && workspace::canonicalize(path)? == *path,
-                    "Workspace file changed"
-                );
+                let is_there = match remote::is(path) {
+                    true => kept::text(path).is_some(),
+                    false => {
+                        path.is_file()
+                            && !path.is_symlink()
+                            && workspace::canonicalize(path)? == *path
+                    }
+                };
+                ensure!(is_there, "Workspace file changed");
                 return Ok(path.clone());
             }
             Self::Workspace => {

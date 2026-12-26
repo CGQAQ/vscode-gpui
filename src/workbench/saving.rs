@@ -163,6 +163,7 @@ impl Workbench {
     pub(super) fn watch_project_settings(&mut self, cx: &mut Context<Self>) {
         let revision = (self.folder_changes.revision, self.profiles.revision);
         let project = self.workspace.project.clone();
+        let own_file = project.file.clone().filter(|file| !crate::remote::is(file));
         let Ok(user) = self.user_files() else {
             return;
         };
@@ -201,6 +202,9 @@ impl Workbench {
                 let paths = files.clone();
                 let folder = project.clone();
                 let old = stamps.clone();
+                let place = own_file
+                    .as_ref()
+                    .and_then(|file| paths.iter().position(|path| path == file));
                 let (next, updated) = cx
                     .background_spawn(async move {
                         let next = stamps_of(&paths);
@@ -209,7 +213,9 @@ impl Workbench {
                         (next, updated)
                     })
                     .await;
+                let is_named = place.is_some_and(|ix| next[ix] != stamps[ix]);
                 let Ok(is_current) = this.update(cx, |app, cx| {
+                    app.folder_changes.stale |= is_named;
                     // Somebody changed a setting while the files were read.
                     if applied != app.saves.settings {
                         return false;

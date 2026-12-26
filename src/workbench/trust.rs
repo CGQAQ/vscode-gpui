@@ -53,7 +53,7 @@ fn marker(root: &Path) -> Result<PathBuf> {
 fn marker_of(project: &workspace::Project) -> Result<PathBuf> {
     let file = match project.window {
         Some(_) => project.session()?,
-        None => project.profile()?,
+        None => project.identity()?,
     };
     Ok(file.with_extension("trust"))
 }

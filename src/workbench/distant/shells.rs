@@ -30,16 +30,7 @@ fn setting(group: &str, system: &str) -> String {
 }
 
 /// A folder that somebody has typed, seen from another one.
-pub(in crate::workbench) fn folder_from(root: &Path, text: &str) -> Option<PathBuf> {
-    let Some(authority) = remote::authority(root) else {
-        return Some(root.join(text));
-    };
-    if remote::is(Path::new(text)) {
-        return Some(text.into());
-    }
-    remote::shells::folder(authority, text)
-        .or_else(|| remote::path(authority, &format!("{}/{text}", remote::there(root)?)))
-}
+pub(in crate::workbench) use remote::resolve as folder_from;
 
 impl Workbench {
     /// Whether the shells of the user count, and not only the usual one.

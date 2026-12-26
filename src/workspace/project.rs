@@ -2,9 +2,13 @@
 //! on this computer, on one other, or extensions provide them.
 //! Live edits are planned against one snapshot and checked again before writing.
 mod change;
+use change::plain;
 pub use change::{FolderChange, entry as folder_entry};
 
-use crate::remote::{self, provided};
+use crate::{
+    disk::kept,
+    remote::{self, provided},
+};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -81,6 +85,11 @@ fn one_kind(folders: &[Folder], place: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// The computer that has a workspace file, if it isn't this one.
+fn elsewhere(file: &Path) -> Option<&str> {
+    remote::authority(file).filter(|_| is_workspace(file))
+}
+
 fn basename(path: &Path) -> String {
     if crate::remote::is(path) {
         return crate::remote::name(path);
@@ -134,16 +143,15 @@ impl Project {
         paths: Vec<PathBuf>,
         resolve: impl Fn(&Path) -> Result<PathBuf>,
     ) -> Result<Self> {
-        let there = |path: &&PathBuf| remote::authority(path).is_some() && is_workspace(path);
-        if let Some(path) = paths.iter().find(there) {
-            anyhow::bail!(
-                "The workspace file {} is on another computer. Code GPUI can't open it there yet.",
-                remote::label(path)
-            );
+        let there = |path: &&PathBuf| elsewhere(path).is_some();
+        if let Some(path) = paths.iter().find(there).filter(|_| paths.len() > 1) {
+            anyhow::bail!("Expected a folder at {}", remote::label(path));
         }
         let mut folders = Vec::new();
         let mut seen = HashSet::new();
-        let from_file = paths.len() == 1 && paths[0].is_file();
+        let computer = paths.first().and_then(|path| elsewhere(path));
+        let computer = computer.map(str::to_owned);
+        let from_file = computer.is_some() || (paths.len() == 1 && paths[0].is_file());
         let mut add = |path: PathBuf, alias: Option<&str>| -> Result<()> {
             // A workspace file must not lead to a stranger's computer. The
             // window asks about the paths that somebody chose.
@@ -175,16 +183,32 @@ impl Project {
         };
         let mut place = None;
         let file = if from_file {
-            let file = resolve(&paths[0])?;
+            let file = match computer {
+                Some(_) => paths[0].clone(),
+                None => resolve(&paths[0])?,
+            };
             ensure!(
                 file.extension().is_some_and(|ext| ext == "code-workspace"),
                 "Choose a .code-workspace file"
             );
-            let value = crate::jsonc::read(&file, serde_json::Value::Null)?;
+            let value = match (&computer, kept::text(&file)) {
+                (None, _) => crate::jsonc::read(&file, serde_json::Value::Null)?,
+                (_, Some(text)) => crate::jsonc::jsonc(&text?)?,
+                // The window looks for the folders as soon as it is connected.
+                (place, None) => {
+                    return Ok(Self {
+                        folders,
+                        place: place.clone(),
+                        file: Some(file),
+                        window: None,
+                    });
+                }
+            };
             let entries = value["folders"]
                 .as_array()
                 .context("Expected a workspace folders array")?;
-            place = value["remoteAuthority"].as_str().map(str::to_owned);
+            // The computer with the file has the folders, too.
+            place = computer.or_else(|| value["remoteAuthority"].as_str().map(str::to_owned));
             place = place.filter(|place| !place.is_empty());
             if let Some(place) = &place {
                 ensure!(
@@ -195,7 +219,8 @@ impl Project {
             for entry in entries {
                 let path = if let Some(path) = entry["path"].as_str() {
                     ensure!(!path.is_empty(), "Empty workspace folder path");
-                    file.parent().unwrap().join(path)
+                    remote::resolve(file.parent().unwrap(), path)
+                        .with_context(|| format!("Invalid workspace folder path {path}"))?
                 } else {
                     let text = entry["uri"]
                         .as_str()
@@ -229,6 +254,17 @@ impl Project {
         })
     }
 
+    /// What the file of this workspace has now, if it names other folders.
+    pub fn renewed(&self) -> Option<Self> {
+        let file = self.file.as_ref()?;
+        // Without an answer from there nothing is known.
+        if elsewhere(file).is_some() && kept::text(file).is_none() {
+            return None;
+        }
+        let now = Self::open(vec![file.clone()]).ok()?;
+        (now != plain(self)).then_some(now)
+    }
+
     /// Whether no folder is open. Nothing can be listed or searched then.
     pub fn is_empty(&self) -> bool {
         self.folders.is_empty()
@@ -240,13 +276,12 @@ impl Project {
         if let Some(folder) = self.folders.first() {
             return folder.path.clone();
         }
+        let beside = self.file.as_deref().and_then(Path::parent);
+        let beside = beside.map(Path::to_owned);
         if let Some(place) = self.over_there() {
-            return place;
+            return beside.filter(|path| remote::is(path)).unwrap_or(place);
         }
-        self.file
-            .as_deref()
-            .and_then(Path::parent)
-            .map(Path::to_owned)
+        beside
             .or_else(|| super::canonicalize(std::env::home_dir()?).ok())
             .unwrap_or_else(std::env::temp_dir)
     }
@@ -257,12 +292,30 @@ impl Project {
 
     pub fn name(&self) -> String {
         match &self.file {
-            Some(path) => format!(
-                "{} (Workspace)",
-                path.file_stem().unwrap_or_default().to_string_lossy()
-            ),
-            None if self.multi() => "Untitled (Workspace)".into(),
+            Some(path) => {
+                let name = format!("{} (Workspace)", self.short_name());
+                match elsewhere(path).and_then(remote::called) {
+                    Some(place) => format!("{name} [{place}]"),
+                    None => name,
+                }
+            }
+            None if self.multi() => format!("{} (Workspace)", self.short_name()),
             None => self.folders.first().map(shown).unwrap_or_default(),
+        }
+    }
+
+    /// The name alone, without what kind of thing it is and where.
+    pub fn short_name(&self) -> String {
+        match &self.file {
+            Some(path) => path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            None if self.multi() => "Untitled".into(),
+            None => (self.folders.first())
+                .map(|folder| folder.name.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -360,9 +413,18 @@ impl Project {
         })
     }
 
+    /// What belongs to this window, such as its extensions and its session.
+    pub fn profile(&self) -> Result<PathBuf> {
+        match &self.file {
+            // The window knows its folders later, and stays the same then.
+            Some(file) if elsewhere(file).is_some() => crate::installed::for_workspace(file),
+            _ => self.identity(),
+        }
+    }
+
     // Bind trust, installed extensions and recovery to every folder identity.
     // Preserve the existing single-folder profile exactly.
-    pub fn profile(&self) -> Result<PathBuf> {
+    pub fn identity(&self) -> Result<PathBuf> {
         let primary = match (self.folders.first(), self.over_there()) {
             (Some(folder), _) => crate::installed::for_workspace(&folder.path)?,
             (None, Some(place)) => crate::installed::for_workspace(&place)?,
@@ -440,6 +502,45 @@ mod tests {
     }
 
     #[test]
+    fn a_workspace_file_of_another_computer_names_folders_beside_it() -> Result<()> {
+        let at = |path| remote::path("ssh+files", path).unwrap();
+        let file = at("/work/Team.code-workspace");
+        let early = Project::open(vec![file.clone()])?;
+        assert!(early.folders.is_empty());
+        assert_eq!(early.authority(), Some("ssh+files"));
+        assert_eq!((early.file.as_ref(), early.renewed()), (Some(&file), None));
+        assert_eq!(early.root(), at("/work"));
+
+        let folders =
+            r#"{"path":"api"},{"path":"../other/","name":"O"},{"path":"/srv"},{"path":"."}"#;
+        kept::has(
+            &file,
+            &format!(r#"{{"folders":[{folders},{{"uri":"vscode-remote://ssh%2Bfiles/x"}}]}}"#),
+        );
+        let now = early.renewed().unwrap();
+        let found: Vec<_> = now.folders.iter().map(|folder| &folder.path).collect();
+        let expected = ["/work/api", "/other", "/srv", "/work", "/x"].map(at);
+        assert_eq!(found, expected.iter().collect::<Vec<_>>());
+        assert_eq!(
+            (now.folders[1].name.as_str(), now.folders[3].name.as_str()),
+            ("O", "work")
+        );
+        assert_eq!((now.short_name().as_str(), now.renewed()), ("Team", None));
+        // The window stays the same, but trust is about the folders.
+        assert_eq!(now.profile()?, early.profile()?);
+        assert_ne!(now.identity()?, early.identity()?);
+
+        assert!(Project::open(vec![file.clone(), at("/x")]).is_err());
+        for wrong in ["vscode-remote://ssh%2Bother/x", "file:///c:/x", "memfs:/x"] {
+            let text = format!(r#"{{"folders":[{{"path":"api"}},{{"uri":"{wrong}"}}]}}"#);
+            kept::has(&file, &text);
+            assert!(Project::open(vec![file.clone()]).is_err(), "{wrong}");
+        }
+        assert_eq!(now.renewed(), None);
+        Ok(())
+    }
+
+    #[test]
     fn a_workspace_here_has_folders_of_one_other_computer() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let file = tmp.path().join("Far.code-workspace");
@@ -487,7 +588,6 @@ mod tests {
         let both = Project::open(vec![at("/work/api"), at("/work/web")])?;
         assert_eq!((both.folders.len(), both.authority()), (2, Some("ssh+box")));
         assert!(Project::open(vec![at("/work"), tmp.path().into()]).is_err());
-        assert!(Project::open(vec![at("/work/a.code-workspace")]).is_err());
         assert_eq!(
             Project::open(vec![at("/work")])?,
             Project::single(at("/work"))

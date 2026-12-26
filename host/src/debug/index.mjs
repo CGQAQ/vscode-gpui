@@ -942,7 +942,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
     /** The user saved a file. A new configuration shows at once. */
     saved(path) {
       void files.saved(path);
-      if (path === workspace.configuration?.fsPath || workspace.folders.some(folder => launchPath(folder) === path)) dispatch(showLaunch());
+      if (path === (workspace.configuration && keyOf(workspace.configuration)) || workspace.folders.some(folder => launchPath(folder) === path)) dispatch(showLaunch());
     },
     /** The settings of the user can have configurations too. */
     settingsChanged() {

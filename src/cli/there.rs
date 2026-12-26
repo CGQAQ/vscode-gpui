@@ -42,7 +42,8 @@ impl There {
         if let Some(place) = remote::authority(&path) {
             self.on(place)?;
         }
-        match folder {
+        // A workspace file is as good as a folder.
+        match folder || (remote::authority(&path).is_some() && is_workspace(&path)) {
             true => self.folders.push(path),
             false => self.file(path, goto)?,
         }
@@ -224,6 +225,14 @@ mod tests {
         for wrong in [&["a.txt"][..], &["--diff"], &["--add"]] {
             assert!(there.ask(&args(wrong), vec![]).is_err(), "{wrong:?}");
         }
+        let mut other = There::default();
+        other.address(
+            "vscode-remote://ssh%2Bbox/work/x.code-workspace",
+            false,
+            false,
+        )?;
+        let project = other.ask(&args(&[]), vec![])?.launch.project;
+        assert_eq!(project.file, Some(at("/work/x.code-workspace")));
         there.address("vscode-remote://ssh%2Bbox/other", true, false)?;
         there.address("memfs:/", true, false)?;
         assert!(there.ask(&args(&[]), vec![]).is_err());

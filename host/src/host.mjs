@@ -270,7 +270,7 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
 const openWorkspace = mode.folders ? providedWorkspace(init.workspace, mode.folders) : workspaceThere(mode, init.workspace.id) ?? init.workspace;
 const programWorkspace = mode.remote === undefined ? init.workspace : openWorkspace;
 const folderNames = createFolderNames({ workspace: openWorkspace, labels, send });
-const seenWorkspace = () => sharedWorkspace(openWorkspace);
+const seenWorkspace = () => sharedWorkspace(openWorkspace, labels.suffix);
 const mounts = createMounts({ files: docs.files, send, reached: () => dispatch(followProvided()) });
 const encodings = workspaceEncodings({ init, folders: openWorkspace.folders, docs, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch, activate,
@@ -917,7 +917,7 @@ const proxyAuth = createProxyAuth({
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
 const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual, quiet: docs.quiet, configuration });
 const folderChanges = createWorkspaceFolders({
-  workspace: openWorkspace, ready: workspaceReady.promise, request, send, ext, trust,
+  workspace: openWorkspace, seen: seenWorkspace, ready: workspaceReady.promise, request, send, ext, trust,
   refresh() {
     folderNames.tell();
     identity.cancel();

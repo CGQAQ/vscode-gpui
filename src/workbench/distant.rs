@@ -66,6 +66,13 @@ pub(super) struct State {
     pub earlier: Option<session::Earlier>,
     /// Somebody has looked whether the folder is there.
     looked: bool,
+    /// Counts what the link says about the connection.
+    news: u64,
+    /// The file of the workspace has named its folders.
+    has_folders: bool,
+    /// Whether the folder is new here, until somebody can look for workspace
+    /// files in it.
+    pub finds: Option<bool>,
     /// How many dialogs have asked for a path.
     pub dialogs: u64,
     /// The next one is about files of this computer, and the user knows it.
@@ -227,7 +234,29 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Much needs the folders of the window. If only a file over there knows
+    /// them, it comes first.
     fn link_state(&mut self, state: link::State, w: &mut Window, cx: &mut Context<Self>) {
+        self.distant.news += 1;
+        let news = self.distant.news;
+        let connected = matches!(state, link::State::Connected { .. });
+        let Some(file) = self.workspace_file_there().filter(|_| connected).cloned() else {
+            return self.follow_state(state, w, cx);
+        };
+        cx.spawn_in(w, async move |this, cx| {
+            disk::kept::keep(disk::load(file, settings::MOST).await);
+            let _ = this.update_here(cx, |app, w, cx| {
+                if app.distant.news == news {
+                    app.find_folders(w, cx);
+                    app.follow_state(state, w, cx);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn follow_state(&mut self, state: link::State, w: &mut Window, cx: &mut Context<Self>) {
         let authority = self.authority().unwrap_or_default().to_owned();
         if let link::State::Connected {
             home,

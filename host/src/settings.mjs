@@ -242,7 +242,11 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     const path = far.path(scope), old = previous[scope];
     const [text, ...more] = await Promise.all([far.read(path), ...far.kinds(scope).map(async kind => standaloneSettings(kind, await far.read(far.path(scope, kind))))]);
     const isFolder = typeof scope === 'number';
-    const all = renewed(sound(path, understand(text, far.label(path)))), isMachine = scope === 'userRemote';
+    const data = sound(path, understand(text, far.label(path))), isShared = far.isShared(scope);
+    const own = isShared ? data.settings ?? {} : data;
+    if (typeof own !== 'object' || Array.isArray(own)) throw new Error('Invalid settings object in ' + far.label(path));
+    if (isShared) more.push(named('launch', data.launch), named('tasks', data.tasks));
+    const all = renewed(own), isMachine = scope === 'userRemote';
     const raw = Object.assign(allowedSettings(all, scopeOf, isMachine ? isElsewhere : isFolder ? forFolder : kind => !isPersonal(kind)), isMachine && far.proxy(all), ...more);
     previous[scope] = raw;
     if (isFolder) configuration.folders[scope] = [far.folders[scope].uri, model(raw)];
@@ -337,13 +341,13 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     }
     else if (target === ConfigurationTarget.WORKSPACE_FOLDER && several) scope = folder.index;
     // The file of a workspace has everything in one place.
-    const shared = scope === 'workspace' && !!file;
+    const shared = scope === 'workspace' && (!!file || !!far?.isShared(scope));
     if (scope === 'userLocal' && far?.has('userRemote') && !alone && (!isLocal(scopeOf(key)) || Object.hasOwn(previous.userRemote ?? {}, key))) scope = 'userRemote';
     const isFar = !!far?.has(scope);
-    const path = isFar ? far.path(scope, alone?.[0]) : alone && !shared ? others.get(scope)?.get(alone[0]) : paths.get(scope);
+    const path = isFar ? far.path(scope, shared ? undefined : alone?.[0]) : alone && !shared ? others.get(scope)?.get(alone[0]) : paths.get(scope);
     if (!path && !(mode.trusted || mode.granted)) throw new Error('The settings of a workspace can\'t change in Restricted Mode.');
     if (!path) throw new Error('Save the workspace to a file first.');
-    if (shared && !existsSync(file)) throw new Error('Missing workspace file');
+    if (shared && !isFar && !existsSync(file)) throw new Error('Missing workspace file');
     const what = alone ? alone[0] + ' configuration file' : targets.get(target).toLowerCase();
     if (isDirty(isFar ? far.label(path) : path)) refuse(`into ${what} because the file has unsaved changes. Please save it first and then try again.`);
     let current;
@@ -351,6 +355,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
       refuse(`into ${what}. Please open it to correct errors/warnings in it and try again.`);
     }
     const { text, raw } = current;
+    if (shared && !text) throw new Error('Missing workspace file');
     const values = shared ? raw.settings : raw;
     const language = overrides?.overrideIdentifier;
     const section = '[' + language + ']';

@@ -74,7 +74,7 @@ export const ownLaunch = ({ userLocal, userRemote }) => (userRemote ? userLocal.
 export function launchChoices({ workspace, configuration, contributions, extensions, providers, activate, api, request, addConfiguration, computer, read }) {
   const options = (section, folder, isUser) => optionsOf(section, computer.platform, folder, isUser);
   const inFolder = async folder => configurations(await read(launchPath(folder)));
-  const inWorkspace = async () => configurations(await read(workspace.configuration.fsPath), true);
+  const inWorkspace = async () => configurations(await read(keyOf(workspace.configuration)), true);
 
   function scopeLabel(folder, isUser) {
     if (!folder) return !workspace.configuration ? '' : isUser ? 'User Settings' : 'Workspace';

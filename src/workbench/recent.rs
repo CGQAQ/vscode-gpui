@@ -38,13 +38,18 @@ impl Entry {
     }
 
     pub fn label(&self) -> String {
+        let text = self.short_label();
         // The place belongs to the name, as in VS Code.
         if let [path] = self.paths() {
             let place = remote::authority(path).map(remote::place);
             if let Some(place) = place.or_else(|| provided::called(path)) {
-                return format!("{} [{place}]", name(path));
+                return format!("{text} [{place}]");
             }
         }
+        text
+    }
+
+    fn short_label(&self) -> String {
         match self {
             Self::Workspace(path) => format!(
                 "{} (Workspace)",

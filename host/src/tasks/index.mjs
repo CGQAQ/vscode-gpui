@@ -343,7 +343,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   function describe(task) {
     const { scope } = task.source;
     if (task[place] && scope === TaskScope.Global) return 'User';
-    if (task[place] && scope === TaskScope.Workspace) return basename(workspace.configuration.fsPath);
+    if (task[place] && scope === TaskScope.Workspace) return basename(workspace.configuration.path);
     if (multi()) return taskFolder(task, workspace)?.name;
   }
 
@@ -482,7 +482,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   }
 
   function configure(task) {
-    const file = task.source.scope === TaskScope.Workspace && workspace.configuration?.fsPath;
+    const file = task.source.scope === TaskScope.Workspace && workspace.configuration;
     const folder = taskFolder(task, workspace)?.uri ?? firstFolder(workspace);
     return openFile(file || fileUri(tasksOf(folder))).catch(report);
   }

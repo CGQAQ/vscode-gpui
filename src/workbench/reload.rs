@@ -124,7 +124,7 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(950))
                     .await;
-                let Ok((probes, books, is_behind)) = this.read_with(cx, |app, cx| {
+                let Ok((probes, books, is_behind, is_stale)) = this.read_with(cx, |app, cx| {
                     let docs = app.tabs.iter().filter_map(Tab::doc);
                     let probes = docs
                         .filter_map(Probe::new)
@@ -133,6 +133,7 @@ impl Workbench {
                         probes.collect::<Vec<_>>(),
                         app.watched_notebooks(),
                         app.has_notebooks_behind(cx),
+                        app.folder_changes.stale && !app.folder_changes.pending,
                     )
                 }) else {
                     break;
@@ -151,7 +152,7 @@ impl Workbench {
                         (checks, books)
                     })
                     .await;
-                if checks.is_empty() && books.is_empty() && !is_behind {
+                if checks.is_empty() && books.is_empty() && !is_behind && !is_stale {
                     continue;
                 }
                 if this
@@ -161,6 +162,9 @@ impl Workbench {
                         }
                         app.notebooks_changed(books);
                         app.follow_notebooks(cx);
+                        if is_stale {
+                            app.follow_workspace_file(window, cx);
+                        }
                     })
                     .is_err()
                 {

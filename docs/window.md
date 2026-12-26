@@ -80,6 +80,8 @@ There is no question when the last window closes or you choose **Exit**, because
 
 The text of a workspace file that isn't open has a button **Open Workspace** in its lower right corner. It opens the workspace in this window.
 
+If the list of folders in the open workspace file changes, because you edit it or another program does, Code GPUI asks whether to show the new list. If you say no, it asks again after the next change.
+
 If a new folder has workspace files, a message offers to open one. **Don't Show Again** is for this folder only. There is no message while you type or if the window had this folder before.
 
 ### Work on the same folders twice

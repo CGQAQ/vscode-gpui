@@ -224,6 +224,35 @@ pub fn name(path: &Path) -> String {
     last.map_or_else(place, str::to_owned)
 }
 
+/// What somebody has written for a path, seen from a folder.
+pub fn resolve(folder: &Path, text: &str) -> Option<PathBuf> {
+    let Some(authority) = authority(folder) else {
+        return Some(folder.join(text));
+    };
+    if is(Path::new(text)) {
+        return Some(text.into());
+    }
+    shells::folder(authority, text)
+        .or_else(|| path(authority, &format!("{}/{text}", there(folder)?)))
+}
+
+/// The way from a folder to another one on the same computer, with slashes.
+pub fn way(from: &Path, to: &Path) -> Option<String> {
+    let (from, to) = (there(from)?, there(to)?);
+    let parts = |path: &str| -> Vec<String> {
+        let parts = path.split('/').filter(|part| !part.is_empty());
+        parts.map(str::to_owned).collect()
+    };
+    let (from, to) = (parts(&from), parts(&to));
+    let same = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let up = std::iter::repeat_n("..", from.len() - same);
+    let way: Vec<_> = up.chain(to[same..].iter().map(String::as_str)).collect();
+    Some(match way.is_empty() {
+        true => ".".into(),
+        false => way.join("/"),
+    })
+}
+
 /// A path in the same place as another one. `there` starts with a slash.
 pub fn beside(path: &Path, there: &str) -> Option<PathBuf> {
     let (scheme, place, _) = split(path)?;

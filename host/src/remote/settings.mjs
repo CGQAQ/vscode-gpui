@@ -19,23 +19,29 @@ const SHARED = 'http.useLocalProxyConfiguration';
 export const proxySettings = [...USER_LOCAL_AND_REMOTE_SETTINGS, 'http.webSocketAdditionalSupport'];
 
 /** Which files have settings of a workspace that isn't on a disk. With one folder alone, they are those of the workspace. */
-export const ownSettings = ({ configuration, folders }) => configuration || folders.length > 1 ? { folders } : { folder: folders[0]?.uri };
+export function ownSettings({ configuration, folders }) {
+  if (!configuration && folders.length < 2) return { folder: folders[0]?.uri };
+  return { folders, file: configuration?.scheme === 'vscode-remote' ? configuration : undefined };
+}
 
 /**
  * `machine` and `folder` are addresses, and `files` is the service for all files. The settings of
- * `folder` are those of the workspace, and each of `folders` has some of its own. `shares` is what the
- * server says about the proxy, unless a setting does.
+ * `folder` or in the workspace `file` are those of the workspace, and each of `folders` has some of its
+ * own. `shares` is what the server says about the proxy, unless a setting does.
  */
-export function farSettings({ files, machine, shares = false, folder, folders = [] }) {
+export function farSettings({ files, machine, shares = false, folder, file, folders = [] }) {
   const places = new Map(machine ? [['userRemote', new Map([[undefined, machine]])]] : []);
   const inside = folder => new Map([[undefined, 'settings'], ...names.map(name => [name, name])]
     .map(([kind, name]) => [kind, URI.joinPath(folder, '.vscode', name + '.json')]));
-  if (folder) places.set('workspace', inside(folder));
+  if (file) places.set('workspace', new Map([[undefined, file]]));
+  else if (folder) places.set('workspace', inside(folder));
   folders = folders.map(({ uri }, index) => ({ uri, index }));
   for (const { uri, index } of folders) places.set(index, inside(uri));
   const following = new DisposableStore();
   return {
     has: scope => places.has(scope),
+    /** Whether the file has more than settings: that of a workspace. */
+    isShared: scope => !!file && scope === 'workspace',
     scopes: () => [...places.keys()],
     /** The files beside the settings that count as settings, too. */
     kinds: scope => [...places.get(scope).keys()].filter(Boolean),

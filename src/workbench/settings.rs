@@ -781,8 +781,12 @@ impl Workbench {
                     .file
                     .as_ref()
                     .context("Save the workspace to a file first.")?;
+                let is_there = match crate::remote::is(file) {
+                    true => kept::text(file).is_some(),
+                    false => file.is_file() && !file.is_symlink(),
+                };
                 ensure!(
-                    file.is_file() && !file.is_symlink(),
+                    is_there,
                     "Workspace file is missing or has been replaced by a symbolic link"
                 );
                 return Ok(file.clone());

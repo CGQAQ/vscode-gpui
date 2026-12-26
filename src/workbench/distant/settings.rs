@@ -21,7 +21,7 @@ fn lasting(text: String) -> &'static str {
 }
 
 /// As much as a file with settings may have.
-const MOST: u64 = 2 * 1024 * 1024;
+pub(super) const MOST: u64 = 2 * 1024 * 1024;
 const EMPTY: &[u8] = b"{\n}\n";
 
 impl Workbench {
@@ -74,6 +74,7 @@ impl Workbench {
         there
             .map(|folder| folder.path.join(".vscode").join("settings.json"))
             .chain(self.distant.machine.clone())
+            .chain(self.workspace_file_there().cloned())
             .collect()
     }
 
@@ -117,6 +118,7 @@ impl Workbench {
         let seen = self.settings_seen();
         if self.distant.settings != seen {
             self.distant.settings = seen;
+            self.folder_changes.stale |= self.workspace_file_there().is_some();
             self.reload_settings(cx);
         }
     }
@@ -138,9 +140,14 @@ impl Workbench {
                 let _ = this.update(cx, |app, cx| {
                     app.distant.sends.remove(&path);
                     if let Err(error) = written {
-                        let text = match app.distant.machine.as_ref() == Some(&path) {
-                            true => "Could not save the settings of the other computer.",
-                            false => "Could not save the settings of this folder.",
+                        let text = match Some(&path) {
+                            file if file == app.distant.machine.as_ref() => {
+                                "Could not save the settings of the other computer."
+                            }
+                            file if file == app.workspace_file_there() => {
+                                "Could not save the workspace file."
+                            }
+                            _ => "Could not save the settings of this folder.",
                         };
                         let text = format!("{} {error:#}", say(text));
                         app.message("error", text, cx);

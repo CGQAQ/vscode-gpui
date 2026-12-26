@@ -65,6 +65,7 @@ pub(super) fn there(project: &Project) -> Vec<PathBuf> {
     let folders = folders.filter(|folder| remote::is(&folder.path));
     folders
         .map(|folder| folder.path.join(".vscode").join("extensions.json"))
+        .chain(project.file.clone().filter(|file| remote::is(file)))
         .collect()
 }
 

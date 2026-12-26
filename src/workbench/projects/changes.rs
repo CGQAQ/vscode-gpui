@@ -9,6 +9,10 @@ pub(in crate::workbench) struct FolderChanges {
     pub revision: u64,
     pub host_revision: u64,
     pub pending: bool,
+    /// The file of the workspace has changed.
+    pub stale: bool,
+    /// The user doesn't want these folders, or can't have them now.
+    refused: Option<Project>,
     #[cfg(feature = "smoke")]
     pub decisions: VecDeque<bool>,
 }
@@ -169,6 +173,46 @@ impl Workbench {
         self.review_folders(plan, Some((edit.request_id, edit.extension_name)), w, cx);
     }
 
+    /// Somebody has changed the list of folders in the file of this workspace.
+    pub(in crate::workbench) fn follow_workspace_file(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.folder_changes.pending {
+            return;
+        }
+        self.folder_changes.stale = false;
+        if self.awaits_folders() {
+            return self.find_folders(w, cx);
+        }
+        let current = &self.workspace.project;
+        let Some(next) = current.renewed() else {
+            self.folder_changes.refused = None;
+            return;
+        };
+        if self.folder_changes.refused.as_ref() == Some(&next) {
+            return;
+        }
+        let plan = FolderChange::follow(current, next.clone());
+        self.folder_changes.refused = Some(next);
+        self.review_folders(plan, None, w, cx);
+    }
+
+    /// The first answer about the folders of a workspace file over there. No
+    /// question is needed, since nothing runs before the one about trust.
+    pub(in crate::workbench) fn adopt_folders(
+        &mut self,
+        project: Project,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let target = Target::read(&project, self)?;
+        let next = self.prepare_session_move(&project, false)?;
+        self.take_folders(project, target, next, w, cx);
+        Ok(())
+    }
+
     fn check_folder_edit(&self, cx: &gpui::App) -> Result<()> {
         self.check_folder_change()?;
         ensure!(
@@ -249,7 +293,11 @@ impl Workbench {
             overview(&plan.project)
         );
         if let Some(file) = &plan.project.file {
-            detail.push_str(&format!("\n\nThis updates {}", workspace::full_label(file)));
+            let file = workspace::full_label(file);
+            detail.push_str(&match plan.writes() {
+                true => format!("\n\nThis updates {file}"),
+                false => format!("\n\n{file} names these folders now."),
+            });
         }
         if trusted {
             detail.push_str("\n\nTrust allows settings, Git, tasks and extensions to run code from these folders. Loaded extensions stay active until reload.");
@@ -359,15 +407,27 @@ impl Workbench {
         );
         let next: session::SessionMove = self.prepare_session_move(&plan.project, false)?;
         plan.persist(&self.workspace.project)?;
+        self.take_folders(plan.project, target, next, w, cx);
+        Ok(())
+    }
 
+    /// From now on the window has these folders.
+    fn take_folders(
+        &mut self,
+        project: Project,
+        target: Target,
+        next: session::SessionMove,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.folder_changes.revision += 1;
-        self.move_trust(&plan.project);
+        self.move_trust(&project);
         self.installed = target.installed;
         self.gallery.profile = target.extensions;
         self.gallery.review_profile = false;
         self.gallery.disabled = target.disabled;
-        self.remap_git_folders(&plan.project);
-        self.workspace.replace_project(plan.project);
+        self.remap_git_folders(&project);
+        self.workspace.replace_project(project);
         self.apply_session_move(next, cx);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         self.start_routing(cx);
@@ -382,6 +442,7 @@ impl Workbench {
         }
         self.mount(true, w, cx);
         if self.is_off_disk() {
+            self.send_settings(cx);
             self.load_settings(cx);
         }
         if matches!(
@@ -438,6 +499,5 @@ impl Workbench {
         self.title(w);
         self.sync_window(w, cx);
         cx.notify();
-        Ok(())
     }
 }

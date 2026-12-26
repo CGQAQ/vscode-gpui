@@ -94,10 +94,12 @@ impl Workbench {
             let project = &self.workspace.project;
             match project.multi() {
                 true => {
-                    let file = project.file.as_deref().and_then(Path::to_str);
+                    let file = project.file.as_deref().and_then(|file| {
+                        remote::uri(file).or_else(|| Some(file.to_str()?.to_owned()))
+                    });
                     mode.layout = Some(Layout {
                         folders: self.far_folders(),
-                        file: file.map(str::to_owned),
+                        file,
                     });
                 }
                 false => mode.folder = self.far_folders().pop(),
