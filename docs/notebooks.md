@@ -184,7 +184,7 @@ A notebook has two modes. In the list you select whole cells, and letters are co
 | Key | In the list | In the text of a cell |
 | --- | --- | --- |
 | **Enter** | Edit the cell | Type a line break |
-| **Escape** | Select one cell instead of several | Go back to the list |
+| **Escape** | Select one cell instead of several | End the selection, then go back to the list |
 | **Up**, **Down** | Select the cell above or below | At the first or last line, go on to the next cell. The next press goes through a formatted Markdown cell |
 | **Shift+Up**, **Shift+Down** | Select several cells | Select text |
 | **Ctrl+Home**, **Ctrl+End** (⌘↑, ⌘↓) | First or last cell | Start or end of the text |

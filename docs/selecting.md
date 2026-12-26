@@ -16,6 +16,8 @@ Select text, columns or whole lines, move text by dragging it, and see where the
 
 Set `editor.doubleClickSelectsBlock` to `false` if a double-click should always select a word.
 
+Press **Escape** to end a selection. The cursor stays where it is.
+
 ## Move and copy text
 
 Drag selected text to another place, also in the same line. Hold Ctrl when you let go to make a copy, or Option on macOS. Press Esc to cancel. One undo takes the move back.

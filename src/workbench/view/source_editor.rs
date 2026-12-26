@@ -171,7 +171,7 @@ impl Workbench {
         };
         let margin = width.map(|_| word_wrap::column::beside(state, space.bar_width()));
         let bar = width.map(|width| scrolling::bar(state, space, (width, letter), &self.motion));
-        let (typed, held) = (state.clone(), state.clone());
+        let typed = state.clone();
         let mut style = self.settings.selection_style(path, language);
         if local.is_some_and(|doc| doc.large) {
             style.echo = None;
@@ -220,12 +220,6 @@ impl Workbench {
                     cx.propagate();
                 } else {
                     cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(move |app, _: &input::Escape, window, cx| {
-                match app.leave_cursors(&held, window, cx) {
-                    true => cx.stop_propagation(),
-                    false => cx.propagate(),
                 }
             }))
             .capture_any_mouse_down(cx.listener(move |app, _, _, _| {

@@ -531,13 +531,17 @@ impl Workbench {
         cursors.list[cursors.oldest].clone()
     }
 
-    /// Escape goes back to the oldest cursor. GPUI would keep the newest.
+    /// Escape cancels a drag of text, or goes back to the oldest cursor. GPUI
+    /// would keep the newest.
     pub(super) fn leave_cursors(
         &mut self,
         editor: &Entity<EditorState>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.pointer.cancel(cx) {
+            return true;
+        }
         let tab = self.tabs.get(self.active);
         let is_active = tab.and_then(Tab::text_editor) == Some(editor);
         let selections = editor.read(cx).selections();
@@ -551,6 +555,21 @@ impl Workbench {
             && is_known
             && !is_open
             && self.multi_cursor(SINGLE, window, cx)
+    }
+
+    /// Escape ends a selection where its cursor is.
+    pub(super) fn leave_selection(
+        &mut self,
+        editor: &Entity<EditorState>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let tab = self.tabs.get(self.active);
+        let is_active = tab.and_then(Tab::text_editor) == Some(editor);
+        let selections = editor.read(cx).selections();
+        is_active
+            && selections.iter().any(|(range, _)| !range.is_empty())
+            && self.editor_command("cancelSelection", &Value::Null, false, w, cx)
     }
 
     /// The cursors that a command puts into an editor, and how many may be there.

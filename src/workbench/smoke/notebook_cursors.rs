@@ -135,6 +135,16 @@ pub(super) async fn exercise(
     assert_eq!(cursors(cx, 2), one(0..0));
     assert_eq!(state(cx, STATE).as_deref(), Some("0"));
     press(cx, "escape");
+    // Then Escape ends the selection, and only then it leaves the text.
+    let writes =
+        |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.tabs[app.active].text().is_some());
+    let left = cursors(cx, 1);
+    assert!(left.len() == 1 && !left[0].is_empty() && writes(cx));
+    press(cx, "escape");
+    assert_eq!(cursors(cx, 1), one(left[0].end..left[0].end));
+    assert!(writes(cx));
+    press(cx, "escape");
+    assert!(!writes(cx));
     set(cx, "notebook.multiCursor.enabled", json!(true));
     assert!(!hides(cx));
 

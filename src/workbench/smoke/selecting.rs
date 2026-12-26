@@ -314,6 +314,31 @@ pub(super) async fn exercise(
     key(cx, "escape");
     draw(cx, "");
     assert_eq!(on(cx, "alpha", 1, FOUND), 0);
+    // Without the box, Escape ends the selection. The cursor stays.
+    assert_eq!(all(cx), ["alpha"]);
+    let cursor = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, cx| {
+            let state = editor(app).read(cx);
+            (state.cursor(), state.selections().len())
+        })
+    };
+    for (name, backwards) in [("escape", false), ("shift-escape", true)] {
+        select(cx, "ALPHA ", 0);
+        let from = text(cx).find("ALPHA ").unwrap();
+        if backwards {
+            view.update(cx, |app, cx| {
+                editor(app).clone().update(cx, |state, cx| {
+                    state.set_selections(vec![(from..from + 6, true)], cx);
+                });
+            });
+            draw(cx, "");
+        }
+        let at = if backwards { from } else { from + 6 };
+        key(cx, name);
+        assert_eq!((all(cx), cursor(cx)), (vec![String::new()], (at, 1)));
+        key(cx, name);
+        assert_eq!(cursor(cx), (at, 1));
+    }
 
     // Selected text moves with the mouse. A key makes a copy.
     let before = text(cx);

@@ -42,11 +42,12 @@ impl Keys {
         }
     }
 
-    /// Keys that change indentation, delete or move the cursor.
+    /// Keys that change indentation, delete, move the cursor or end a selection.
     pub(super) fn typing<T: InteractiveElement>(&self, area: T) -> T {
         use gpui_kit::base::actions::{SelectLeft, SelectRight};
         use input::{
-            Backspace, Delete, Indent, IndentInline, MoveLeft, MoveRight, Outdent, OutdentInline,
+            Backspace, Delete, Escape, Indent, IndentInline, MoveLeft, MoveRight, Outdent,
+            OutdentInline,
         };
         area.capture_action(self.handler::<IndentInline>(Workbench::tab_key))
             .capture_action(self.handler::<OutdentInline>(Workbench::back_tab_key))
@@ -58,6 +59,9 @@ impl Keys {
             .capture_action(self.handler::<MoveRight>(Workbench::step_right))
             .capture_action(self.handler::<SelectLeft>(Workbench::select_left))
             .capture_action(self.handler::<SelectRight>(Workbench::select_right))
+            .capture_action(self.handler::<Escape>(Workbench::leave_cursors))
+            // The editor closes its own lists, hovers and hints before.
+            .on_action(self.handler::<Escape>(Workbench::leave_selection))
     }
 
     /// All keys of an editor that has none of its own.

@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.750.0
+
+Escape ends a selection now, in files and in cells of notebooks. The cursor stays where it is. In a cell, press Escape once more to go back to the list of cells.
+
+Lists, boxes and several cursors still close first, and a drag of selected text ends without moving it.
+
 ## 0.749.0
 
 Pasting in cells of notebooks works as in files now. Extensions can offer several ways to paste, with the button to choose another one. An address that you paste over words in a Markdown cell makes a link of them.

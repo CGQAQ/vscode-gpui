@@ -262,7 +262,7 @@ impl Pointer {
     }
 
     /// Stop dragging text or scrolling.
-    fn cancel(&self, cx: &mut App) -> bool {
+    pub(in crate::workbench) fn cancel(&self, cx: &mut App) -> bool {
         let held =
             self.0.held.borrow_mut().take_if(|held| {
                 matches!(held.gesture, Gesture::Text { .. } | Gesture::Scroll { .. })
