@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.766.0
+
+Links in the Markdown cells of a notebook lead to more than web pages. A link with `#` goes to a heading in the same notebook, or to a place that has a name. Other links open a file beside the notebook, at a line or with a part of it selected. A folder shows in Explorer.
+
+Markdown and HTML in the outputs of cells have the same links. In a notebook of another computer, they lead to the files over there.
+
+If a heading is missing, the app says so. Links to other programs and to most commands stay plain text, because a notebook can come from anybody.
+
 ## 0.765.0
 
 Files that belong to a notebook type of an extension open as notebooks by themselves, from Explorer as well as from the command line, and also if they hold bytes instead of text.

@@ -139,6 +139,7 @@ fn decode(data: Vec<u8>, format: ImageFormat, budget: &Budget) -> Option<Raster>
 pub(super) struct RichText {
     text: String,
     runs: Vec<(Range<usize>, HighlightStyle)>,
+    links: links::Links,
     /// The text once all of it is there.
     whole: SharedString,
 }
@@ -150,15 +151,33 @@ impl RichText {
         if source.matches(['>', '[', '*', '_', '~']).take(512).count() >= 512 {
             return None;
         }
-        let root = markdown::to_mdast(&source, &Default::default()).ok()?;
+        let mut options = markdown::ParseOptions::default();
+        options.constructs.gfm_autolink_literal = true;
+        let root = markdown::to_mdast(&source, &options).ok()?;
         let mut result = Self::default();
-        result.append(&root, Default::default());
+        let named = root.children().into_iter().flatten();
+        let named = named.filter_map(|node| match node {
+            markdown::mdast::Node::Definition(place) => Some((&*place.identifier, &*place.url)),
+            _ => None,
+        });
+        result.append(&root, Default::default(), &named.collect());
         result.whole = std::mem::take(&mut result.text).into();
         (!result.whole.trim().is_empty()).then_some(result)
     }
 
-    fn append(&mut self, node: &markdown::mdast::Node, mut style: HighlightStyle) {
+    fn append(
+        &mut self,
+        node: &markdown::mdast::Node,
+        mut style: HighlightStyle,
+        named: &BTreeMap<&str, &str>,
+    ) {
         use markdown::mdast::Node;
+        let first = self.text.len();
+        let url = match node {
+            Node::Link(link) => Some(&*link.url),
+            Node::LinkReference(link) => named.get(&*link.identifier).copied(),
+            _ => None,
+        };
         match node {
             Node::Html(_) | Node::Definition(_) => return,
             Node::Heading(_) | Node::Strong(_) => style.font_weight = Some(FontWeight::BOLD),
@@ -179,7 +198,11 @@ impl RichText {
                 {
                     self.text.push('\n');
                 }
-                self.append(child, style);
+                self.append(child, style, named);
+            }
+            let words = first..self.text.len();
+            if let Some(target) = url.and_then(links::read).filter(|_| !words.is_empty()) {
+                self.links.push((words, target));
             }
             return;
         }
@@ -201,6 +224,10 @@ impl RichText {
 
     pub(super) fn runs(&self) -> &[(Range<usize>, HighlightStyle)] {
         &self.runs
+    }
+
+    pub(super) fn links(&self) -> &links::Links {
+        &self.links
     }
 
     pub(super) fn plain(&self) -> &str {
@@ -584,8 +611,26 @@ mod tests {
         let doc = RichText::parse(&data).unwrap();
         assert_eq!(doc.whole.trim(), "Hello 😀\nlink alt");
         assert_eq!(&doc.whole[doc.runs[0].0.clone()], "Hello 😀");
+        assert!(doc.links.is_empty());
         assert!(RichText::parse(&BASE64_STANDARD.encode("x".repeat(MAX_MARKDOWN + 1))).is_none());
         assert!(RichText::parse(&BASE64_STANDARD.encode(">".repeat(1024))).is_none());
         assert!(RichText::parse(&BASE64_STANDARD.encode([0xff, 0xfe])).is_none());
+    }
+
+    #[test]
+    fn markdown_outputs_have_links_to_pages_files_and_headings() {
+        let source = "See [*my* notes](notes.md), [the plan][p], https://a.test/x and [no](data:x).\n\n[p]: #plan\n";
+        let doc = RichText::parse(&BASE64_STANDARD.encode(source)).unwrap();
+        let links = doc.links().iter();
+        let links: Vec<_> = links
+            .map(|(at, to)| (&doc.whole[at.clone()], to.clone()))
+            .collect();
+        use links::Target::{File, Heading, Web};
+        let wanted = [
+            ("my notes", File("notes.md".into(), None)),
+            ("the plan", Heading("plan".into())),
+            ("https://a.test/x", Web("https://a.test/x".into())),
+        ];
+        assert_eq!(links, wanted);
     }
 }

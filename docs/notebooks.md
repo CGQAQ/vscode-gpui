@@ -376,7 +376,19 @@ Outputs that are web pages are shown as text in a comparison, so nothing in them
 
 ## Markdown cells
 
-A Markdown cell shows its text formatted. Press **Enter** or double-click to edit it. **Escape** or **Ctrl+Enter** formats it again. Attachments of the cell and PNG and JPEG files in the folder of the notebook or in the workspace are shown. Images from the web and HTML are not. Links open in the browser if they start with `https`.
+A Markdown cell shows its text formatted. Press **Enter** or double-click to edit it. **Escape** or **Ctrl+Enter** formats it again. Attachments of the cell and PNG and JPEG files in the folder of the notebook or in the workspace are shown. Images from the web and HTML are not.
+
+A click on a link opens what it leads to. Markdown and HTML in outputs have the same links.
+
+| Link | What opens |
+|---|---|
+| `[Results](#results)` | The heading "Results" in this notebook, at the top of the page. Names are in lower case, with `-` instead of blanks and without punctuation. A second heading with the same name is `#results-1`. |
+| `[Here](#here)` | The place in a Markdown cell that has `<a id="here"></a>` |
+| `[Notes](docs/notes.md)` | A file beside the notebook. A path with `/` at the start is a full path, and one with `~/` starts in your home folder. A folder shows in Explorer. |
+| `[Line 12](notes.md#L12)` or `notes.md:12:5` | The file at a line, or at a line and a column. `#L3,1-L5,9` selects a part. |
+| `[Page](https://example.com)` | The page in your browser, after a question. `mailto:` starts your mail program. |
+
+Links to other programs and to most commands are plain text.
 
 A heading starts a section, which goes on to the next heading of the same or a higher level. Click the arrow beside the heading to fold the section. It appears under the mouse and on the selected cell. Copying, cutting and moving treat a folded section as one. Deleting a folded heading keeps the cells below it. Folded sections and collapsed cells are not saved with the notebook.
 

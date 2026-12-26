@@ -257,7 +257,7 @@ impl Workbench {
             return;
         };
         let grew = book.take_growth();
-        let followed = book.follow_text(cx);
+        let followed = book.follow_text(cx) | book.follow_lead(cx);
         if book.arrive() || grew || followed {
             cx.defer_here(w, |_, _, cx| cx.notify());
         }

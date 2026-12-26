@@ -13,8 +13,27 @@ pub(super) enum Target {
     Web(String),
     /// A line and a column count from one.
     File(String, Option<(u32, u32)>),
+    /// A part of a file.
+    Part(String, Pos, Pos),
+    /// A file with a full address.
+    Known(PathBuf, Option<(Pos, Pos)>),
+    /// Something in a Markdown cell of the same notebook.
+    Heading(String),
+    /// A command that any text may start.
+    Command(String),
     /// The cell that ran as the nth one, and a line of it.
     Cell(u64, Option<u32>),
+}
+
+impl Target {
+    /// Whether it is a file or in this notebook.
+    pub fn is_near(&self) -> bool {
+        match self {
+            Self::Web(_) | Self::Command(_) => false,
+            Self::File(..) | Self::Part(..) | Self::Known(..) => true,
+            Self::Heading(_) | Self::Cell(..) => true,
+        }
+    }
 }
 
 pub(super) type Links = Vec<(Range<usize>, Target)>;
@@ -43,6 +62,91 @@ static STACK_CELL: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^\s*Cell\s*In\s*\[(\d+)\][\s,]+(line (\d+))"));
 static STACK_INPUT: LazyLock<Regex> = LazyLock::new(|| regex(r"Input\s+(In\s*\[(\d+)\])"));
 static STACK_LINE: LazyLock<Regex> = LazyLock::new(|| regex(r"^\s*-+>\s*(\d+)"));
+
+static LAST_PLACE: LazyLock<Regex> = LazyLock::new(|| regex(r":(\d+)(?::(\d+))?$"));
+static PART: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"^L?(\d+)(?:,(\d+))?(?:-L?(\d+)(?:,(\d+))?)?"));
+
+/// What texts of notebooks may do with a click.
+fn commands() -> host::Commands {
+    let ids = [
+        "_notebook.selectKernel",
+        "workbench.action.openSettings",
+        "workbench.extensions.search",
+    ];
+    host::Commands::Some(ids.map(str::to_owned).to_vec())
+}
+
+/// What a link in formatted text leads to. Nothing happens for other addresses.
+pub(super) fn read(link: &str) -> Option<Target> {
+    let link = link.trim();
+    let decode = |text: &str| {
+        let decoded = percent_encoding::percent_decode_str(text).decode_utf8();
+        decoded.map_or_else(|_| text.to_owned(), |text| text.into_owned())
+    };
+    if let Some(name) = link.strip_prefix('#') {
+        return Some(Target::Heading(decode(name)));
+    }
+    let is_word = |text: &&str| {
+        let mut signs = text.chars();
+        text.len() > 1 && signs.all(|sign| sign.is_ascii_alphanumeric() || "_-".contains(sign))
+    };
+    let scheme = link.split_once(':').map(|(scheme, _)| scheme);
+    if let Some(scheme) = scheme.filter(is_word) {
+        return match scheme.to_ascii_lowercase().as_str() {
+            "file" => {
+                if let Some((path, part)) = document_links::local_target(link) {
+                    return Some(Target::Known(path, part));
+                }
+                // No path of this system can still be one of another computer.
+                let url = url::Url::parse(link)
+                    .ok()
+                    .filter(|url| url.host().is_none())?;
+                let path = url.path();
+                (!path.starts_with("//")).then(|| Target::File(decode(path), None))
+            }
+            "vscode-remote" => Some(Target::Known(crate::remote::parse(link)?, None)),
+            "command" => {
+                let known = hovers::rules::command(link, &commands()).is_some();
+                known.then(|| Target::Command(link.to_owned()))
+            }
+            _ => hovers::rules::page(link).map(Target::Web),
+        };
+    }
+    let (path, part) = link.rsplit_once('#').unwrap_or((link, ""));
+    let mut path = decode(path);
+    let number = |hit: &regex::Captures, group| -> Option<usize> {
+        hit.get(group)?
+            .as_str()
+            .parse::<u32>()
+            .ok()
+            .map(|n| n as usize)
+    };
+    let place = |line: usize, column: Option<usize>| Pos {
+        line: line.saturating_sub(1),
+        character: column.unwrap_or(1).saturating_sub(1),
+    };
+    let mut found = PART.captures(part).and_then(|hit| {
+        let start = place(number(&hit, 1)?, number(&hit, 2));
+        let end = number(&hit, 3).map(|line| place(line, number(&hit, 4)));
+        Some((start, end.unwrap_or(start)))
+    });
+    let last = LAST_PLACE.captures(&path).and_then(|hit| {
+        let at = place(number(&hit, 1)?, number(&hit, 2));
+        Some((hit.get(0)?.start(), at))
+    });
+    if let Some((end, at)) = last {
+        path.truncate(end);
+        found = Some((at, at));
+    }
+    if path.is_empty() {
+        return None;
+    }
+    Some(match found {
+        Some((start, end)) => Target::Part(path, start, end),
+        None => Target::File(path, None),
+    })
+}
 
 /// Pages, and files if `files` is set.
 pub(super) fn find(text: &str, files: bool) -> Links {
@@ -130,7 +234,7 @@ pub(super) fn stack(text: &str) -> Links {
                 match target {
                     Target::Cell(count, _) => Target::Cell(*count, line),
                     Target::File(path, _) => Target::File(path.clone(), line.map(|line| (line, 1))),
-                    Target::Web(url) => Target::Web(url.clone()),
+                    other => other.clone(),
                 },
             );
         }
@@ -140,17 +244,23 @@ pub(super) fn stack(text: &str) -> Links {
     found
 }
 
-/// A file that a notebook in `folder` names.
+/// A file or folder that a notebook in `folder` names.
 fn local(path: &str, folder: &Path) -> Option<PathBuf> {
-    let is_share = |path: &str| path.starts_with(r"\\") || path.starts_with("//");
+    // A notebook on a share can name what is beside it.
+    let home = folder.components().next();
+    let is_share = |path: &Path| {
+        let text = path.to_str().unwrap_or(r"\\");
+        let names_one = text.starts_with(r"\\") || text.starts_with("//");
+        names_one && path.components().next() != home
+    };
     let path = match path.strip_prefix('~') {
         Some(rest) if rest.starts_with(['/', '\\']) => std::env::home_dir()?.join(&rest[1..]),
         Some(_) => return None,
         None => folder.join(path),
     };
     // Looking at a share tells its server who the user is.
-    let is_file = !is_share(path.to_str()?) && path.is_file();
-    is_file.then_some(path)
+    let is_there = !is_share(&path) && path.exists();
+    is_there.then(|| file_dialogs::clean(&path))
 }
 
 /// The same for a notebook of another computer. Nobody knows yet whether the
@@ -170,15 +280,48 @@ fn far(name: &str, folder: &Path) -> Option<PathBuf> {
 impl Workbench {
     /// Open what a click in an output of the active notebook asks for.
     pub(super) fn open_target(&mut self, target: &Target, w: &mut Window, cx: &mut Context<Self>) {
-        if let Target::Web(url) = target {
-            return self.open_page(&url.clone(), sites::From::Workspace, false, w, cx);
+        match target {
+            Target::Web(url) => {
+                return self.open_page(url, sites::From::Workspace, false, w, cx);
+            }
+            Target::Command(link) => return self.follow_hover(link, &commands(), w, cx),
+            _ => {}
         }
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
             return;
         };
+        let part = match target {
+            Target::Part(_, start, end) => Some((*start, *end)),
+            Target::File(_, Some((line, column))) => {
+                let at = Pos {
+                    line: line.saturating_sub(1) as usize,
+                    character: column.saturating_sub(1) as usize,
+                };
+                Some((at, at))
+            }
+            _ => None,
+        };
         match target {
-            Target::Web(_) => {}
-            Target::File(name, place) => {
+            Target::Web(_) | Target::Command(_) => {}
+            Target::Heading(name) => {
+                if book.go_to_heading(name, cx) {
+                    cx.notify();
+                } else {
+                    let text = format!("There is no heading #{name} in this notebook.");
+                    self.message("info", text, cx);
+                }
+            }
+            Target::Known(path, part) => {
+                // An address in a notebook of another computer means that one.
+                let folder = book.path.as_deref().and_then(Path::parent);
+                let folder = folder.filter(|folder| crate::remote::is(folder));
+                let there = folder.filter(|_| !crate::remote::is(path));
+                let there = there.and_then(|folder| far(path.to_str()?, folder));
+                let path = there.unwrap_or_else(|| path.clone());
+                let label = crate::remote::label(&path);
+                self.open_part(path, label, *part, w, cx);
+            }
+            Target::File(name, _) | Target::Part(name, ..) => {
                 let folder = book.path.as_deref().and_then(Path::parent);
                 let folder = folder.unwrap_or(&self.workspace.root);
                 let is_far = crate::remote::is(folder);
@@ -189,23 +332,7 @@ impl Workbench {
                 let Some(path) = found else {
                     return self.message("warn", format!("Cannot find {name}."), cx);
                 };
-                let place = place.map(|(line, column)| Pos {
-                    line: line.saturating_sub(1) as usize,
-                    character: column.saturating_sub(1) as usize,
-                });
-                let (file, name) = (path.clone(), name.clone());
-                let open = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
-                    let is_file = crate::disk::metadata(&file).is_ok_and(|meta| meta.file);
-                    match !is_far || is_file || app.key_index(&file).is_some() {
-                        true => _ = app.open_file(&file, place, w, cx),
-                        false => app.message("warn", format!("Cannot find {name}."), cx),
-                    }
-                };
-                if self.is_away(&path) {
-                    self.goes_later(&path, w, cx, open);
-                } else {
-                    open(self, w, cx);
-                }
+                self.open_part(path, name.clone(), part, w, cx);
             }
             Target::Cell(count, line) => {
                 let mut cells = book.cells.iter();
@@ -219,6 +346,37 @@ impl Workbench {
                 };
                 self.edit_cell_at(index, (start, start), w, cx);
             }
+        }
+    }
+
+    /// Open a file, and select a part of its text if there is one. A folder
+    /// shows in Explorer. The name is for the user.
+    fn open_part(
+        &mut self,
+        path: PathBuf,
+        name: String,
+        part: Option<(Pos, Pos)>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let file = path.clone();
+        let open = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            let found = crate::disk::metadata(&file).ok();
+            if found.as_ref().is_some_and(|found| found.folder) {
+                return app.paths_command(file_commands::SHOW, vec![file], w, cx);
+            }
+            if !found.is_some_and(|found| found.file) && app.key_index(&file).is_none() {
+                return app.message("warn", format!("Cannot find {name}."), cx);
+            }
+            let opened = app.open_file(&file, part.map(|(start, _)| start), w, cx);
+            if let Some((start, end)) = part.filter(|(start, end)| opened && start != end) {
+                app.set_selection(app.active, start, end, cx);
+            }
+        };
+        if self.is_away(&path) {
+            self.goes_later(&path, w, cx, open);
+        } else {
+            open(self, w, cx);
         }
     }
 
@@ -278,6 +436,52 @@ mod tests {
         links
             .map(|(range, target)| (&text[range], target))
             .collect()
+    }
+
+    #[test]
+    fn links_in_formatted_text_lead_to_files_headings_and_pages() {
+        let at = |line, character| Pos { line, character };
+        let file = |name: &str| Some(Target::File(name.into(), None));
+        let part = |name: &str, start, end| Some(Target::Part(name.into(), start, end));
+        assert_eq!(read("notes.md"), file("notes.md"));
+        assert_eq!(read("my%20notes%231.md"), file("my notes#1.md"));
+        assert_eq!(read("../a/b.md#some-heading"), file("../a/b.md"));
+        assert_eq!(read("a.md#L3"), part("a.md", at(2, 0), at(2, 0)));
+        assert_eq!(read("a.md#L3,4-L5,6"), part("a.md", at(2, 3), at(4, 5)));
+        assert_eq!(read("a.md:12:3"), part("a.md", at(11, 2), at(11, 2)));
+        assert_eq!(read(r"C:\a\b.md"), file(r"C:\a\b.md"));
+        assert_eq!(
+            read("#My-Plan%C3%A4"),
+            Some(Target::Heading("My-Planä".into()))
+        );
+        assert_eq!(read("#"), Some(Target::Heading("".into())));
+        assert_eq!(
+            read("https://a.test/#x"),
+            Some(Target::Web("https://a.test/#x".into()))
+        );
+        assert_eq!(
+            read("mailto:a@b.test"),
+            Some(Target::Web("mailto:a@b.test".into()))
+        );
+        let settings = "command:workbench.action.openSettings?%22zoom%22";
+        assert_eq!(read(settings), Some(Target::Command(settings.into())));
+        assert!(matches!(
+            read("file:///C:/a/b.md"),
+            Some(Target::Known(..) | Target::File(..))
+        ));
+        assert!(matches!(
+            read("file:///home/a%20b.md"),
+            Some(Target::Known(..) | Target::File(..))
+        ));
+        for text in [
+            "",
+            "file://server/share/a.md",
+            "command:workbench.action.quit",
+            "javascript:x",
+            "data:text/html,x",
+        ] {
+            assert_eq!(read(text), None, "{text}");
+        }
     }
 
     #[test]

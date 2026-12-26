@@ -3,7 +3,7 @@
 use super::*;
 use crate::workbench::locale::{NativeMenu, Tooltip};
 use crate::workbench::view::roles::{self, Spoken as _};
-use crate::workbench::{browsers::web_link, view::tool_button};
+use crate::workbench::view::tool_button;
 use gpui::{
     ClickEvent, Div, ElementId, MouseButton, Pixels, Point, Role, Stateful, div, point, px, rgb,
 };
@@ -419,8 +419,8 @@ pub(super) fn gap(
     gap.child(buttons.group_hover(id, |s| s.opacity(1.)))
 }
 
-/// Markdown as formatted text. It cannot run commands or load anything from
-/// the network, and only a click opens a page in the browser.
+/// Markdown as formatted text. It cannot load anything from the network, and
+/// only a click opens what a link leads to.
 pub(super) fn markdown(cell: &Cell, find: Option<&find::Find>, cx: &mut Context<Workbench>) -> Div {
     let colors = crate::theme::palette(cx);
     if cell.sent.trim().is_empty() {
@@ -436,13 +436,11 @@ pub(super) fn markdown(cell: &Cell, find: Option<&find::Find>, cx: &mut Context<
         .selectable(false)
         .text_color(rgb(colors.text))
         .image_source(cell.pictures.source())
-        .link(|link, _| web_link(&link.url).map(|url| link.clone().url(url)))
+        .link(|link, _| links::read(&link.url).map(|_| link.clone()))
         .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
         .on_link_click(move |url, _, w, cx| {
-            if let Some(url) = web_link(url) {
-                let _ = owner.update(cx, |app, cx| {
-                    app.open_page(&url, sites::From::Workspace, false, w, cx)
-                });
+            if let Some(target) = links::read(url) {
+                let _ = owner.update(cx, |app, cx| app.open_target(&target, w, cx));
             }
         });
     let seek = find.map(|find| find.seek.clone());

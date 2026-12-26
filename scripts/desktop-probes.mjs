@@ -982,6 +982,8 @@ export const probes = [
     'Verified breakpoints in cells: clicks, keys, a condition, moved lines, stops, an exception, a second editor, deleted cells, and a notebook that opens again.'],
   ['extensions', 'NOTEBOOK_UNDO', 'smoke/notebook_undo.rs',
     'Verified undo in notebooks: steps for each cell, one list for all of them, from a text and from the list of cells, in formatted text, and metadata from extensions.'],
+  ['extensions', 'CELL_LINKS', 'smoke/cell_links.rs',
+    'Verified links in cells: headings, a named place, files with parts, a command, and what is not there, also in Markdown and pages of outputs.'],
   ['extensions', 'NOTEBOOK_OUTLINE', 'smoke/notebook_outline.rs',
     'Verified the outline of a notebook, its breadcrumbs, Go to Symbol, headings that stay in view, and commands for sections.'],
   ['extensions', 'NOTEBOOK_SELECTIONS', 'smoke.rs',

@@ -45,7 +45,7 @@ pub fn cell_at(symbol: &Symbol) -> (usize, Option<Pos>) {
 }
 
 /// The text without marks, as it is read.
-fn plain(node: &Node, into: &mut String) {
+pub(in crate::workbench::notebook) fn plain(node: &Node, into: &mut String) {
     match node {
         Node::Text(text) => into.push_str(&text.value),
         Node::InlineCode(code) => into.push_str(&code.value),
@@ -64,7 +64,7 @@ fn tidy(text: &str) -> String {
     words.chars().take(LONGEST).collect()
 }
 
-fn parse(text: &str) -> Vec<Node> {
+pub(in crate::workbench::notebook) fn parse(text: &str) -> Vec<Node> {
     let root = std::panic::catch_unwind(|| markdown::to_mdast(text, &ParseOptions::gfm()));
     match root {
         Ok(Ok(Node::Root(root))) => root.children,

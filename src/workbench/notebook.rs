@@ -1,5 +1,6 @@
 //! The native tab owns text input and unsaved state. The extension host owns
 //! serializer data, binary outputs, and the association with the controller.
+mod anchors;
 mod ansi;
 mod arrange;
 mod cell_text;

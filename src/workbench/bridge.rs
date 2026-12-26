@@ -189,6 +189,7 @@ impl Workbench {
                 "CODE_GPUI_NOTEBOOK_TYPING_PROBE",
                 "CODE_GPUI_NOTEBOOK_WINDOWS_PROBE",
                 "CODE_GPUI_NOTEBOOK_OUTLINE_PROBE",
+                "CODE_GPUI_CELL_LINKS_PROBE",
                 "CODE_GPUI_REACH_BARS_PROBE",
                 "CODE_GPUI_REACH_NOTEBOOK_PROBE",
                 "CODE_GPUI_REMOTE_CHANGES_PROBE",

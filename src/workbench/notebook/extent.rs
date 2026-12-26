@@ -241,6 +241,7 @@ pub(super) struct Follow {
     wanted: Option<Wanted>,
     /// The cell with the keyboard, its cursor and the version of its text.
     last: Option<(u64, usize, u64)>,
+    pub lead: anchors::Lead,
 }
 
 /// How far to move the page so that some rows are on it.

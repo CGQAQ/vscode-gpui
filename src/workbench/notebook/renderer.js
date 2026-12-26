@@ -207,8 +207,10 @@
         if (!link || event.defaultPrevented) return;
         event.preventDefault();
         const name = link.getAttribute("href");
-        if (name.startsWith("#")) document.getElementById(name.slice(1))?.scrollIntoView();
-        else if (/^https?:/i.test(name)) send({ op: "link", href: link.href });
+        const place = name.startsWith("#") && document.getElementById(name.slice(1));
+        if (place) place.scrollIntoView();
+        else if (/^(https?|mailto):/i.test(name)) send({ op: "link", href: link.href });
+        else if (/^file:/i.test(name) || !/^[\w-]{2,}:/.test(name)) send({ op: "link", href: name });
     });
     // Keys that leave the page, unless it has a use for them.
     addEventListener("keydown", event => {

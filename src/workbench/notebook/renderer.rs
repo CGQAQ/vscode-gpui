@@ -396,6 +396,15 @@ impl Workbench {
             }
             Some("link") => {
                 let url = data["href"].as_str().unwrap_or_default();
+                let target = links::read(url);
+                if let Some(target) = target.filter(links::Target::is_near) {
+                    // Only a click gives the page the keyboard.
+                    if browser.panel.focus_handle(cx).is_focused(w) {
+                        self.activate(ix, w, cx);
+                        self.open_target(&target, w, cx);
+                    }
+                    return Next::Go;
+                }
                 if browsers::tab_link(&self.settings, url).is_some() {
                     return Next::Wait(links::ask_for_tab(url, w, cx));
                 }

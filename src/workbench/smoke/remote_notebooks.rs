@@ -290,6 +290,20 @@ pub(super) async fn exercise(
         let state = app.tabs[app.active].editor().unwrap().read(cx);
         state.cursor_position().line == 2
     });
+
+    // Links in Markdown cells mean the other computer, also with an address.
+    let whole = remote::there(&folder.join("notes.txt")).unwrap();
+    let whole = format!("file:///{}#L1", whole.trim_start_matches('/'));
+    for (link, line) in [("notes.txt#L2", 1), (whole.as_str(), 0)] {
+        open(cx, "birds.ipynb");
+        wait_for!(shows("birds.ipynb", &[BIRDS, "land()"], false));
+        update(cx, &|app, w, cx| app.click_link(link, w, cx));
+        wait_for!(text("notes.txt"));
+        wait_for!(|app: &Workbench, cx: &App| {
+            let state = app.tabs[app.active].editor().unwrap().read(cx);
+            state.cursor_position().line == line
+        });
+    }
     println!(
         "Verified notebooks of another computer: an extension there reads, runs and writes them, changes of other programs, a new name, unsaved cells after a restart, Save As, two of them side by side, and Jupyter notebooks with pictures and files beside them."
     );

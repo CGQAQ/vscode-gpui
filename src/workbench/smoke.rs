@@ -763,6 +763,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_outline_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CELL_LINKS_PROBE").is_some() {
+        let launch = cell_links_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_UNOPENED_PROBE").is_some() {
         let launch = unopened_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2597,6 +2601,8 @@ mod bulk_probe;
 mod cards_probe;
 #[path = "smoke/carousel.rs"]
 mod carousel_probe;
+#[path = "smoke/cell_links.rs"]
+mod cell_links_probe;
 #[path = "smoke/cell_texts.rs"]
 mod cell_texts_probe;
 #[path = "smoke/changes_view.rs"]
@@ -4327,6 +4333,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_OUTLINE_PROBE").is_some() {
         notebook_outline_probe::exercise(&view, cx, &root, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CELL_LINKS_PROBE").is_some() {
+        cell_links_probe::exercise(handle, &view, cx, &root, draw, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REMOTE_CONNECTION_PROBE").is_some() {

@@ -237,6 +237,55 @@ fn marks_match(text: gpui::TextLayout, at: usize, face: &Face) -> impl IntoEleme
     gpui::canvas(mark, |_, _, _, _| {}).absolute().size_0()
 }
 
+fn linked(color: u32) -> HighlightStyle {
+    HighlightStyle {
+        color: Some(rgb(color).into()),
+        underline: Some(UnderlineStyle {
+            thickness: px(1.),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+/// A click on a link opens what it leads to.
+fn with_links(
+    text: StyledText,
+    links: &super::links::Links,
+    place: &Place,
+    cx: &mut Context<Workbench>,
+) -> gpui::AnyElement {
+    if links.is_empty() {
+        return text.into_any_element();
+    }
+    let (ranges, targets): (Vec<_>, Vec<_>) = links.iter().cloned().unzip();
+    let app = cx.weak_entity();
+    #[cfg(feature = "smoke")]
+    let mark = {
+        let layout = text.layout().clone();
+        let ids = ranges.iter().enumerate().map(|(link, range)| {
+            let id = place.id(&format!("link {link}"));
+            (id, range.start.midpoint(range.end))
+        });
+        let ids: Vec<_> = ids.collect();
+        let mark = move |_, _: &mut Window, _: &mut App| {
+            for (id, at) in ids {
+                if let Some(at) = layout.position_for_index(at) {
+                    let place = gpui::Bounds::new(at, gpui::size(px(1.), layout.line_height()));
+                    LINKS.with_borrow_mut(|links| _ = links.insert(id, place));
+                }
+            }
+        };
+        gpui::canvas(mark, |_, _, _, _| {}).absolute().size_0()
+    };
+    let text = InteractiveText::new(place.id("linked"), text).on_click(ranges, move |at, w, cx| {
+        let _ = app.update(cx, |app, cx| app.open_target(&targets[at], w, cx));
+    });
+    #[cfg(feature = "smoke")]
+    let text = div().child(text).child(mark);
+    text.into_any_element()
+}
+
 /// Text with its colors and links.
 fn lines(
     shown: &std::rc::Rc<Shown>,
@@ -252,34 +301,16 @@ fn lines(
     };
     let styles = shown.styles.iter();
     let styles = styles.map(|(range, style)| (range.clone(), style.resolve(&colors)));
-    let marked = HighlightStyle {
-        color: Some(rgb(palette.link).into()),
-        underline: Some(UnderlineStyle {
-            thickness: px(1.),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    let ranges: Vec<_> = shown.links.iter().map(|(range, _)| range.clone()).collect();
-    let marks = ranges.iter().map(|range| (range.clone(), marked));
+    let marks = shown.links.iter();
+    let marks = marks.map(|(range, _)| (range.clone(), linked(palette.link)));
     let styles = combine_highlights(styles, marks).collect::<Vec<_>>();
     let (styles, current) = found(styles, place, face, cx);
     let styles = selected(styles, shown.text.len(), face);
     let text = StyledText::new(shown.text.clone()).with_highlights(styles);
     let mark = current.map(|at| marks_match(text.layout().clone(), at, face));
     // A text with links tells a screen reader about itself.
-    let plain = ranges.is_empty();
-    let text = if plain {
-        text.into_any_element()
-    } else {
-        let (app, shown) = (cx.weak_entity(), shown.clone());
-        InteractiveText::new(place.id("linked"), text)
-            .on_click(ranges, move |at, w, cx| {
-                let target = &shown.links[at].1;
-                let _ = app.update(cx, |app, cx| app.open_target(target, w, cx));
-            })
-            .into_any_element()
-    };
+    let plain = shown.links.is_empty();
+    let text = with_links(text, &shown.links, place, cx);
     let lines = (face.printed.clone())
         .style(div().id(place.id("printed")))
         .when(plain, |s| {
@@ -422,6 +453,7 @@ fn output(
         }
         Output::Error(_, stack) => printed(stack, part, place, face, scrolls, cx),
         Output::Markdown(text) => {
+            let text_links = text.links();
             let mut runs = text.runs().to_vec();
             // Only code has a background.
             for (_, style) in runs
@@ -433,14 +465,23 @@ fn output(
                 style.color = Some(rgb(front).into());
                 style.background_color = Some(theme::line(cx, "textPreformat.background").into());
             }
+            let color = theme::palette(cx).link;
+            let marks = text.links().iter();
+            let marks = marks.map(|(range, _)| (range.clone(), linked(color)));
+            let runs: Vec<_> = combine_highlights(runs, marks).collect();
             let (styles, current) = found(runs, place, face, cx);
             let shown = text.text();
             let styles = selected(styles, shown.len(), face);
             let text = StyledText::new(shown.clone()).with_highlights(styles);
             let mark = current.map(|at| marks_match(text.layout().clone(), at, face));
-            let markup = div().id(place.id("markup")).role(Role::Label);
-            let text = (face.markup.clone().style(markup.aria_value(shown)))
-                .child(text)
+            let markup = div().id(place.id("markup"));
+            // A text with links tells a screen reader about itself.
+            let markup = match text_links.is_empty() {
+                true => markup.role(Role::Label).aria_value(shown),
+                false => markup,
+            };
+            let text = (face.markup.clone().style(markup))
+                .child(with_links(text, text_links, place, cx))
                 .children(mark);
             div().child(text)
         }
@@ -732,6 +773,12 @@ impl Workbench {
 
 #[cfg(feature = "smoke")]
 impl Workbench {
+    /// As a click on a link in a Markdown cell of the notebook in front.
+    pub fn click_link(&mut self, link: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let target = super::links::read(link).unwrap();
+        self.open_target(&target, w, cx);
+    }
+
     /// As a click on the name of a file in an output of the notebook in front.
     pub fn click_file(&mut self, name: &str, line: u32, w: &mut Window, cx: &mut Context<Self>) {
         let target = super::links::Target::File(name.to_owned(), Some((line, 1)));
