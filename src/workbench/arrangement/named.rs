@@ -201,7 +201,7 @@ impl Workbench {
             Side::Panel => self.bottom_visible = open,
         }
         // A view that wasn't on the screen gets its content.
-        if open && !start && self.trust.trusted && (there || visible.is_some()) {
+        if open && !start && self.is_trusted() && (there || visible.is_some()) {
             let shown = shown.filter(|_| there).or_else(|| self.shown_in(side));
             if let Some(shown) = shown {
                 self.open_shown(&shown, w, cx);

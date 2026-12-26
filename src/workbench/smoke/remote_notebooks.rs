@@ -282,6 +282,34 @@ pub(super) async fn exercise(
     assert!(rows.iter().any(|row| row.contains("Modified")), "{rows:?}");
     draw(cx, "remote-notebooks-compared");
 
+    // A new one gets its name over there.
+    run(cx, "newNotebook");
+    wait_for!(|app: &Workbench, _: &App| app.picker.is_some() && !app.choices.is_empty());
+    choose(cx, "Text Notebook");
+    let fresh = |cells: usize| {
+        move |app: &Workbench, _: &App| {
+            let book = app.tabs.get(app.active).and_then(Tab::book);
+            book.is_some_and(|book| book.path.is_none() && book.texts().count() == cells)
+        }
+    };
+    wait_for!(fresh(0));
+    run(cx, "addCode");
+    wait_for!(fresh(1));
+    write(cx, 0, "new");
+    run(cx, "save");
+    wait_for!(|app: &Workbench, _: &App| match &app.picker {
+        Some(Picker::Path(dialog)) => dialog.busy.is_none() && !dialog.rows.is_empty(),
+        _ => false,
+    });
+    update(cx, &|app, w, cx| {
+        let text = remote::label(folder) + "/new.gpnb";
+        let query = app.query.clone();
+        query.update(cx, |query, cx| query.replace_all(text, w, cx));
+    });
+    key(cx, "enter");
+    wait_for!(shows("new.gpnb", &["new"], false));
+    assert_eq!(written("new.gpnb"), ["new"]);
+
     // The app reads Jupyter notebooks on this side. Pictures and files beside
     // the notebook come from there.
     const BIRDS: &str = "# Birds\n\n![A bird](pictures/a%20bird.png)";
@@ -328,6 +356,6 @@ pub(super) async fn exercise(
     });
     draw(cx, "remote-notebooks-saved");
     println!(
-        "Verified notebooks of another computer: an extension there reads, runs and writes them, changes of other programs, a new name, unsaved cells after a restart, Save As, two of them side by side, and Jupyter notebooks with pictures and files beside them."
+        "Verified notebooks of another computer: an extension there reads, runs and writes them, changes of other programs, a new name, unsaved cells after a restart, Save As, two of them side by side, a new one, and Jupyter notebooks with pictures and files beside them."
     );
 }

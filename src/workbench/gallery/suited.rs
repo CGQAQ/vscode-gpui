@@ -1,6 +1,7 @@
 //! Extensions that suit the files in this window. The list is part of the
 //! app, so finding them asks nobody.
-use crate::workspace::Project;
+use crate::{disk, remote, workspace::Project};
+use std::path::{Path, PathBuf};
 
 /// Files of a folder that are looked at.
 const MOST_FILES: usize = 2000;
@@ -125,15 +126,24 @@ pub(super) fn sort(all: &mut Vec<Suited>) {
     all.dedup_by_key(|item| item.id);
 }
 
+/// Of the files directly in a folder.
+fn names(folder: &Path) -> Vec<String> {
+    let name = |path: PathBuf| Some(path.file_name()?.to_str()?.to_owned());
+    if remote::is(folder) {
+        let items = disk::items_now(folder).unwrap_or_default();
+        let items = items.into_iter().take(MOST_FILES);
+        return items.filter_map(|item| name(item.path)).collect();
+    }
+    let items = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let items = items.take(MOST_FILES);
+    items.filter_map(|item| name(item.path())).collect()
+}
+
 /// What the files directly in the folders of a project need.
 pub(super) fn for_folders(project: &Project) -> Vec<Suited> {
     let mut found = Vec::new();
     for folder in &project.folders {
-        let entries = std::fs::read_dir(&folder.path).into_iter().flatten();
-        for entry in entries.flatten().take(MOST_FILES) {
-            let Ok(name) = entry.file_name().into_string() else {
-                continue;
-            };
+        for name in names(&folder.path) {
             let suited = by_name(&name).map(|id| Suited {
                 id,
                 file: name.clone(),

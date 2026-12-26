@@ -539,7 +539,7 @@ impl Workbench {
                 self.message("info", "Load a notebook extension first.", cx)
             }
             "newNotebook" => {
-                if self.require_trust(cx) {
+                if self.require_trust_in_folder(cx) {
                     self.send(json!({"type":"notebook","op":"new"}));
                 }
             }

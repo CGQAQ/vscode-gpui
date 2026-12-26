@@ -7767,7 +7767,7 @@ impl Workbench {
         this.watch_profiles(window, cx);
         this.watch_files(window, cx);
         this.watch_explorer(cx);
-        this.watch_there(cx);
+        this.watch_there(window, cx);
         this.watch_git(cx);
         this.refresh_git(cx);
         if !this.disable_extensions {

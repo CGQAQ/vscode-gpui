@@ -617,7 +617,7 @@ impl Workbench {
         }
         let paths: Vec<_> = kept.iter().map(|item| item.path().to_owned()).collect();
         self.send(restored_event(kept));
-        if self.trust.trusted && !self.along(|app| app.workspace_edit(edits, w, cx)) {
+        if self.is_trusted() && !self.along(|app| app.workspace_edit(edits, w, cx)) {
             self.message(
                 "warn",
                 "Files changed in the meantime. Additional edits were skipped.",

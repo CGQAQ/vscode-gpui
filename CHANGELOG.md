@@ -1,5 +1,18 @@
 # Milestones
 
+## 0.771.0
+
+What a folder on another computer asks for now works there as it does on your own computer:
+
+- Tasks that run when a folder opens wait for you in the **Tasks** panel. Each of them starts only after you have seen its command.
+- **Tasks: Configure Task** and the dialogs for the default build and test task change the file over there, or create it.
+- The extensions that the folder recommends show in the Extensions view, with a question in the corner. Adding and removing recommendations changes the file over there. This also works in folders that extensions provide.
+- **File → New File…** makes new notebooks, which you save over there.
+
+If another program changes files right after a window has connected, the window notices that too.
+
+The [guide for other computers](docs/remote.md#tasks) has more about tasks.
+
 ## 0.770.0
 
 Files on another computer, and in folders that extensions provide, can be dragged from the Explorer into an editor, a group or the row of tabs. Several files open together once they are here. Rows of extension views that stand for files can be dragged as well.

@@ -334,7 +334,7 @@ impl Workbench {
             // Nothing is installed yet, so these may help.
             Popular => self.installed.is_empty(),
             Recommended => {
-                self.trust.trusted
+                self.is_trusted()
                     && self.lists_recommendations()
                     && self.gallery.asked.sort != Some(Sort::UpdateDate)
                     && !self.all_recommendations().is_empty()

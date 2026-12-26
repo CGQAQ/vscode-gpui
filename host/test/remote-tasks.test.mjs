@@ -1,6 +1,7 @@
 // Tasks of a window with a folder of another computer. Nothing of them may
 // mean this one: no path, no variable, no shell and no program.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -190,8 +191,35 @@ test('tasks of a folder on another computer run there', async t => {
   exit(open.id, 0);
   await task('ended');
 
-  // What somebody chooses for the output of a task goes into the file over there.
+  // One that starts with the folder belongs to the file as it is over there.
   const file = join(files, '.vscode/tasks.json');
+  const write = command => writeFileSync(file, `\uFEFF{ // Stays.
+  "tasks": [{ "label": "Watch", "type": "process", "command": "${command}", "problemMatcher": [], "runOptions": { "runOn": "folderOpen" } }] }\n`);
+  let token = 0;
+  const begin = more => h.send({ type: 'task', op: 'folderOpen', token: ++token, folder: 0, index: 0, label: 'Watch', configPath: address(file),
+    digest: createHash('sha256').update(readFileSync(file)).digest('hex'), ...more });
+  write('watch');
+  begin({ digest: 'old' });
+  await task('folderReviewed');
+  assert.ok(!h.pendingTypes().includes('taskConfirm'));
+  begin();
+  confirm = await h.next('taskConfirm');
+  assert.deepEqual(confirm.command, ['watch']);
+  write('other');
+  h.result(confirm, true);
+  await task('folderReviewed');
+  begin();
+  // The one before didn't start.
+  confirm = await h.next('taskConfirm');
+  assert.deepEqual([confirm.folderToken, confirm.command], [token, ['other']]);
+  assert.match(confirm.source, /^Folder open · /);
+  h.result(confirm, true);
+  open = await terminal('open');
+  assert.equal(open.shell, 'other');
+  exit(open.id, 0);
+  await task('ended');
+
+  // What somebody chooses for the output of a task goes into the file over there.
   writeFileSync(file, '{\n  // Stays.\n  "tasks": [{ "label": "Quiet", "type": "process", "command": "quiet" }]\n}\n');
   h.send({ type: 'task', op: 'pick' });
   matches = false;

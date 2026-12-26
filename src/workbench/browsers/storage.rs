@@ -56,7 +56,7 @@ impl Workbench {
     pub(super) fn new_storage(&mut self, cx: &App) -> Result<Rc<Shared>> {
         let setting = self.settings.get(STORAGE, "");
         let has_folder = !self.workspace.project.is_empty() && self.storage_key().is_some();
-        let kind = choose(setting.as_str(), self.trust.trusted, has_folder);
+        let kind = choose(setting.as_str(), self.is_trusted(), has_folder);
         self.storage_of(kind, cx)
     }
 
@@ -69,7 +69,7 @@ impl Workbench {
         cx: &App,
     ) -> Result<Rc<Shared>> {
         let has_folder = !self.workspace.project.is_empty() && self.storage_key().is_some();
-        let kind = choose(Some(kind.name()), self.trust.trusted, has_folder);
+        let kind = choose(Some(kind.name()), self.is_trusted(), has_folder);
         let Some(key) = private.filter(|_| kind == Kind::Ephemeral) else {
             return self.storage_of(kind, cx);
         };

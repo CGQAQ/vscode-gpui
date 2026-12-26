@@ -2,12 +2,17 @@
 pub(super) mod edit;
 pub(super) mod ignored;
 use crate::{
+    disk,
     document::Stamp,
-    jsonc, registry,
+    jsonc, registry, remote,
     workspace::{Project, operations},
 };
 use serde_json::Value;
-use std::{collections::HashSet, io::Read, path::Path};
+use std::{
+    collections::HashSet,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 const MAX_FOLDERS: usize = 128;
 const MAX_FOLDER_BYTES: u64 = 128 * 1024;
@@ -15,6 +20,10 @@ const MAX_WORKSPACE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_IDS: usize = 4096;
 
 fn read(root: &Path, path: &Path, limit: u64) -> Option<Value> {
+    if remote::is(path) {
+        let bytes = disk::fetch(path, limit).ok()?.bytes?;
+        return jsonc::jsonc(&String::from_utf8(bytes).ok()?).ok();
+    }
     let file = operations::open_config(root, path).ok()?;
     if file.metadata().ok()?.len() > limit {
         return None;
@@ -50,6 +59,15 @@ pub(super) fn stamps(project: &Project) -> Vec<Option<Stamp>> {
         .collect()
 }
 
+/// The files over there that somebody has to load for `places`.
+pub(super) fn there(project: &Project) -> Vec<PathBuf> {
+    let folders = project.folders.iter().take(MAX_FOLDERS);
+    let folders = folders.filter(|folder| remote::is(&folder.path));
+    folders
+        .map(|folder| folder.path.join(".vscode").join("extensions.json"))
+        .collect()
+}
+
 /// A folder, or the workspace file, and what one of its lists holds.
 pub(super) struct Place {
     pub folder: Option<usize>,
@@ -67,7 +85,7 @@ pub(super) fn places(project: &Project, list: edit::List) -> Vec<Place> {
     let folders = project.folders.iter().enumerate().take(MAX_FOLDERS);
     let mut places: Vec<_> = folders
         .map(|(index, folder)| {
-            let file = folder.path.join(".vscode/extensions.json");
+            let file = folder.path.join(".vscode").join("extensions.json");
             let data = read(&folder.path, &file, MAX_FOLDER_BYTES).unwrap_or_default();
             Place {
                 folder: Some(index),
@@ -98,11 +116,8 @@ pub(super) fn load(project: &Project) -> Vec<String> {
         .iter()
         .take(MAX_FOLDERS)
         .filter_map(|folder| {
-            read(
-                &folder.path,
-                &folder.path.join(".vscode/extensions.json"),
-                MAX_FOLDER_BYTES,
-            )
+            let file = folder.path.join(".vscode").join("extensions.json");
+            read(&folder.path, &file, MAX_FOLDER_BYTES)
         });
     let mut seen = HashSet::new();
     let mut unwanted = HashSet::new();

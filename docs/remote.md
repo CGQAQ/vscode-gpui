@@ -66,6 +66,8 @@ If an extension is missing on one side, its row and its page have a button for t
 
 For several extensions at once, use **Remote: Install Local Extensions in** with the name of the computer. The button beside the title of its list does the same. You get a list of the extensions that are only on your own computer, and choose some of them. **Remote: Install Remote Extensions Locally…** goes the other way.
 
+If you trust the folder, the window also offers what its `.vscode/extensions.json` [recommends](extensions.md#recommend-extensions), and lists extensions that suit its files. Changes of the recommendations go into the file over there.
+
 `remote.defaultExtensionsIfInstalledLocally` in your settings is a list of extensions that you want on every computer. If one is installed here and missing there, the window offers to install it. VS Code installs them without a question.
 
 ```json
@@ -118,7 +120,9 @@ Files that you have open count with the text of their editor.
 
 A shell task runs in the usual shell of the other computer, or in the one that `terminal.integrated.automationProfile` names for its system.
 
-**Tasks: Configure Task** opens `.vscode/tasks.json` there, or creates it with an example. These two don't work there yet: tasks that run when a folder opens, and the dialogs that choose a default task. Set `"group": { "kind": "build", "isDefault": true }` in the file instead.
+**Tasks: Configure Task** and the dialogs for the [default build and test task](tasks.md#configure-tasks) change `.vscode/tasks.json` over there, or create it.
+
+Tasks that [run when a folder opens](tasks.md#review-folder-open-tasks) wait for you once the window is connected and you trust the folder. As on your own computer, each of them starts only after you have seen its command.
 
 ## Debugging
 
@@ -214,7 +218,7 @@ A player reads only what it needs, so a long video starts before all of it is he
 
 Editors of extensions, such as one for bytes or tables, show these files as well. Changes that you haven't saved come back at the next start, and **Reopen Editor With…**, **Save As** and comparisons work as they do for your own files. If somebody else changed the file, saving says so and keeps your changes in the editor.
 
-[Notebooks](notebooks.md) open once you trust the folder. Extensions that run over there can read them, run their cells and save them, and two notebooks can be [compared](comparisons.md). Pictures beside a notebook show in its Markdown cells, and paths in its outputs lead to files over there. Extensions that run over there can also [draw outputs](notebooks.md#extension-renderers), such as charts. In Restricted Mode a notebook opens as text.
+[Notebooks](notebooks.md) open once you trust the folder. Extensions that run over there can read them, run their cells and save them, and two notebooks can be [compared](comparisons.md). Pictures beside a notebook show in its Markdown cells, and paths in its outputs lead to files over there. Extensions that run over there can also [draw outputs](notebooks.md#extension-renderers), such as charts. In Restricted Mode a notebook opens as text. **File → New File…** also makes new ones, which you save over there.
 
 Definitions, references, problems, breakpoints and messages of tests lead into files over there, also into those that aren't open yet. **Go Back** and **Go Forward** open them again. If you go on to something else while such a file is still on its way, it stays closed.
 

@@ -1,6 +1,11 @@
 //! Reads and writes one configuration file of a folder, or the workspace file.
+//! One of another computer has to be here before (`Workbench::with_newest`).
 use super::*;
-use crate::document::{Encoding, FileContents, Stamp};
+use crate::{
+    disk,
+    document::{Conflict, Encoding, FileContents, Stamp},
+    remote,
+};
 use std::{
     fs,
     io::{ErrorKind, Read, Write},
@@ -18,7 +23,8 @@ pub(in crate::workbench) struct Target {
 struct Snapshot {
     bytes: String,
     stamp: Stamp,
-    permissions: fs::Permissions,
+    /// Another computer looks after them itself.
+    permissions: Option<fs::Permissions>,
 }
 
 pub(in crate::workbench) struct Source {
@@ -54,7 +60,31 @@ impl Target {
         self.path.parent().unwrap()
     }
 
+    /// Whether nothing is known about the file right now.
+    pub fn is_away(&self) -> bool {
+        remote::is(&self.path) && !disk::is_loaded(&self.path)
+    }
+
+    fn read_there(&self) -> Result<Option<Snapshot>> {
+        let file = match disk::fetch(&self.path, LIMIT as u64) {
+            Err(error) if error.kind() == ErrorKind::NotFound && self.folder.is_some() => {
+                return Ok(None);
+            }
+            file => file?,
+        };
+        ensure!(file.meta.file, "Expected a configuration file");
+        let bytes = file.bytes.context("Configuration exceeds 2 MiB")?;
+        Ok(Some(Snapshot {
+            bytes: String::from_utf8(bytes)?,
+            stamp: Stamp::there(&file.meta).context("Cannot read configuration timestamp")?,
+            permissions: None,
+        }))
+    }
+
     fn read(&self) -> Result<Option<Snapshot>> {
+        if remote::is(&self.path) {
+            return self.read_there();
+        }
         ensure!(
             workspace::canonicalize(&self.root)? == self.root,
             "The workspace root changed"
@@ -87,7 +117,7 @@ impl Target {
         Ok(Some(Snapshot {
             bytes,
             stamp,
-            permissions: meta.permissions(),
+            permissions: Some(meta.permissions()),
         }))
     }
 }
@@ -152,9 +182,10 @@ impl Source {
         edit::File::parse(self.text(), self.target.folder.is_none())
     }
 
+    /// A save on another computer looks at the file by itself.
     fn check_disk(&self) -> Result<()> {
         ensure!(
-            self.disk == self.target.read()?,
+            self.target.is_away() || self.disk == self.target.read()?,
             "{} changed on disk. Try again.",
             name(&self.target.path)
         );
@@ -188,13 +219,9 @@ impl Source {
             None => crate::document::unnamed(target.parent())?,
         };
         temp.write_all(text.as_bytes())?;
-        if let Some(old) = &self.disk {
-            ensure!(
-                !old.permissions.readonly(),
-                "{} is read-only",
-                name(&target.path)
-            );
-            temp.as_file().set_permissions(old.permissions.clone())?;
+        if let Some(old) = self.disk.as_ref().and_then(|disk| disk.permissions.clone()) {
+            ensure!(!old.readonly(), "{} is read-only", name(&target.path));
+            temp.as_file().set_permissions(old)?;
         }
         temp.as_file().sync_all()?;
         let stamp = Stamp::new(&temp.as_file().metadata()?)
@@ -216,22 +243,19 @@ impl Source {
         w: &mut Window,
         cx: &mut Context<Workbench>,
     ) -> Result<()> {
-        if let Some(text) = change {
-            self.save(text, app, w, cx)?;
-        } else {
-            self.verify(app, cx)?;
-        }
-        app.open_file_as(
-            &self.target.path,
-            position,
-            false,
-            host::Placement {
+        let path = self.target.path.clone();
+        let show = move |app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>| {
+            let placement = host::Placement {
                 preview: Some(false),
                 ..Default::default()
-            },
-            w,
-            cx,
-        );
+            };
+            app.open_file_as(&path, position, false, placement, w, cx);
+        };
+        if let Some(text) = change {
+            return self.save_then(text, app, w, cx, show);
+        }
+        self.verify(app, cx)?;
+        show(app, w, cx);
         Ok(())
     }
 
@@ -243,27 +267,93 @@ impl Source {
         w: &mut Window,
         cx: &mut Context<Workbench>,
     ) -> Result<()> {
+        self.save_then(text, app, w, cx, |_, _, _| {})
+    }
+
+    fn save_then(
+        &self,
+        text: String,
+        app: &mut Workbench,
+        w: &mut Window,
+        cx: &mut Context<Workbench>,
+        then: impl FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static,
+    ) -> Result<()> {
         self.verify(app, cx)?;
-        let path = &self.target.path;
+        let path = self.target.path.clone();
         if self.original() != Some(&text) {
+            if remote::is(&path) {
+                self.save_there(text, w, cx, then);
+                return Ok(());
+            }
             let stamp = self.write(&text)?;
-            if let Some(ix) = app.index(path) {
-                app.reload_encoded(
-                    ix,
-                    FileContents::from_disk(text, Encoding::Utf8, Some(stamp)),
-                    w,
-                    cx,
-                );
-            }
-            if self.disk.is_none() {
-                app.send(
-                    json!({"type":"fileOperation","operation":"create","path":path,"folder":false}),
-                );
-            }
-            app.workspace.refresh();
-            app.refresh_git(cx);
+            saved(&path, text, Some(stamp), self.disk.is_none(), app, w, cx);
         }
+        then(app, w, cx);
         Ok(())
+    }
+
+    fn save_there(
+        &self,
+        text: String,
+        w: &mut Window,
+        cx: &mut Context<Workbench>,
+        then: impl FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>) + 'static,
+    ) {
+        use disk::there;
+        let path = self.target.path.clone();
+        let before = self.disk.as_ref();
+        let before = before.map(|disk| (disk.stamp, disk.bytes.clone()));
+        cx.spawn_in(w, async move |this, cx| {
+            let is_new = before.is_none();
+            let bytes = text.as_bytes();
+            let written = match before {
+                Some((stamp, before)) => {
+                    let before = before.as_bytes();
+                    let meta = there::save(&path, bytes, Some(stamp), before, Default::default());
+                    meta.await.map(|meta| Stamp::there(&meta))
+                }
+                None => there::create(&path, Some(bytes)).await.map(|()| None),
+            };
+            let _ = this.update_here(cx, |app, w, cx| match written {
+                Ok(stamp) => {
+                    saved(&path, text, stamp, is_new, app, w, cx);
+                    then(app, w, cx);
+                }
+                Err(error) => {
+                    let why = match error.is::<Conflict>() {
+                        true => "It changed meanwhile. Try again.".to_owned(),
+                        false => format!("{error:#}"),
+                    };
+                    let text = format!("Could not save {}. {why}", name(&path));
+                    app.message("error", text, cx);
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+/// The file has a new text, and everybody should know.
+fn saved(
+    path: &Path,
+    text: String,
+    stamp: Option<Stamp>,
+    is_new: bool,
+    app: &mut Workbench,
+    w: &mut Window,
+    cx: &mut Context<Workbench>,
+) {
+    if let Some(ix) = app.index(path) {
+        let contents = FileContents::from_disk(text, Encoding::Utf8, stamp);
+        app.reload_encoded(ix, contents, w, cx);
+    }
+    if is_new {
+        app.send(json!({"type":"fileOperation","operation":"create","path":path,"folder":false}));
+    }
+    app.workspace.refresh();
+    app.refresh_git(cx);
+    if remote::is(path) && path.ends_with(".vscode/extensions.json") {
+        app.refresh_recommendations(cx);
     }
 }
 

@@ -197,6 +197,23 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     let text = "{\"editor.tabSize\": 7}";
     shown(cx, folder, "the written settings", shows(settings, text)).await;
 
+    // It recommends an extension that nobody has.
+    let list = "drawer:/.vscode/extensions.json";
+    let wanted = r#"{"recommendations": ["some.one"]}"#;
+    run(cx, &item, "change", json!([list, wanted]));
+    shown(cx, folder, "the recommendation", |app, _| {
+        app.recommended_extensions("") == ["some.one"]
+    })
+    .await;
+    with(cx, &item, |app, w, cx| {
+        let id = "workbench.extensions.action.removeExtensionFromWorkspaceRecommendations";
+        assert!(app.native_command(id, &json!("some.one"), w, cx));
+    });
+    shown(cx, folder, "no recommendation", |app, _| {
+        app.recommended_extensions("").is_empty()
+    })
+    .await;
+
     // New, renamed and deleted files.
     select(cx, &item, "drawer:/notes/later.txt");
     command(cx, &item, "explorer.file");

@@ -618,7 +618,9 @@ impl Workbench {
             IMPORT => self.import_profile(w, cx),
             EXPORT_SOME | IMPORT_SOME => {
                 // The extension host reads the values that it knows.
-                if self.require_trust(cx) && (self.host.is_some() || self.start_host(w, cx)) {
+                if self.require_trust_in_folder(cx)
+                    && (self.host.is_some() || self.start_host(w, cx))
+                {
                     self.execute(if id == EXPORT_SOME { EXPORT } else { IMPORT });
                 }
             }

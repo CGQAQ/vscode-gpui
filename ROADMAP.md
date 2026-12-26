@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.770.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.771.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.771** · [Startup tasks, default tasks](docs/remote.md#tasks) and recommended extensions work for folders on another computer.
 - [x] **0.770** · Files on another computer can be [dragged into editors](README.md#drop-files-into-an-editor), texts and views.
 - [x] **0.769** · Extensions on another computer draw the [outputs of notebooks](docs/notebooks.md#extension-renderers).
 - [x] **0.768** · [Notebooks can be compared](docs/notebooks.md#compare-notebooks) with their saved file and with copied text.

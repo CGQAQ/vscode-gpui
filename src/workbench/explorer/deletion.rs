@@ -411,7 +411,7 @@ impl Workbench {
                     app.did(std::mem::take(&mut origin), step, w, cx);
                 }
                 // Never overwrite typing that landed in the meantime.
-                if !items.is_empty() && app.trust.trusted {
+                if !items.is_empty() && app.is_trusted() {
                     if !app.along(|app| app.workspace_edit(edits, w, cx)) {
                         app.message(
                             "warn",

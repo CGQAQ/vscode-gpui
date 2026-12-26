@@ -109,7 +109,7 @@ impl Workbench {
     fn offers_for(&self, command: &'static str, id: &str) -> bool {
         match step(command) {
             Some(Step::Copy(what)) => self.text_about(what, id).is_some(),
-            Some(Step::Recommend(_)) => self.trust.trusted && !self.disable_extensions,
+            Some(Step::Recommend(_)) => self.is_trusted() && !self.disable_extensions,
             Some(Step::Named(everywhere::TOGGLE)) => self.can_be_everywhere(id),
             Some(Step::Version(command)) => self.release_available(command, id),
             Some(_) => true,

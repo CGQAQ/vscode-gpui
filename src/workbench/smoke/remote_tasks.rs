@@ -38,6 +38,10 @@ pub(super) fn launch(root: &Path, cx: &mut App) -> Launch {
             "label": "Check", "type": "process", "command": node, "args": [shell, "for ${workspaceFolderBasename}"],
             "options": {"cwd": "${workspaceFolder}/deep"},
             "group": {"kind": "test", "isDefault": true}, "problemMatcher": matcher
+        },
+        {
+            "label": "Watch", "type": "shell", "command": "watch ${env:CODE_GPUI_SIDE}",
+            "problemMatcher": [], "runOptions": {"runOn": "folderOpen"}
         }
     ]});
     fs::create_dir_all(there.join("deep")).unwrap();
@@ -72,6 +76,7 @@ pub(super) async fn exercise(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
     draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
 ) {
     macro_rules! wait_for {
         ($condition:expr) => {
@@ -117,6 +122,33 @@ pub(super) async fn exercise(
         app.bottom_height = 420.;
         cx.notify();
     });
+    let choose = |cx: &mut AsyncApp, title: &'static str| {
+        let row = view.read_with(cx, |app, _| {
+            let mut rows = app.choices.iter();
+            let row = rows.position(|row| row.title == title);
+            row.unwrap_or_else(|| {
+                let rows: Vec<_> = app.choices.iter().map(|row| row.title.clone()).collect();
+                panic!("{title} is not in {rows:?}")
+            })
+        });
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.choose(row, w, cx))
+            .unwrap();
+        draw(cx, "");
+    };
+    let lists = |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::TaskConfig(_)));
+
+    // One that starts with the folder waits until the user has seen it.
+    wait_for!(|app: &Workbench, _: &App| app.pending_folder_tasks() == 1);
+    run(cx, tasks::MANAGE);
+    draw(cx, "remote-tasks-waiting");
+    choose(cx, "Review Watch");
+    wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
+    answer(cx);
+    wait_for!(says("watch there"));
+    type_in(cx, "exit 0");
+    wait_for!(said("#1 Watch ended."));
+    view.read_with(cx, |app, _| assert_eq!(app.pending_folder_tasks(), 0));
 
     // The usual shell over there gets the line, with a variable that only that side has.
     run(cx, "buildTask");
@@ -130,7 +162,7 @@ pub(super) async fn exercise(
         assert!(term.read(cx).is_far() && term.read(cx).pid().is_none());
     });
     type_in(cx, "exit 3");
-    wait_for!(said("#1 Pack ended with exit code 3."));
+    wait_for!(said("#2 Pack ended with exit code 3."));
 
     // A program of its own, and an error in a file over there.
     run(cx, "testTask");
@@ -150,7 +182,7 @@ pub(super) async fn exercise(
     });
     draw(cx, "remote-tasks");
     type_in(cx, "exit 0");
-    wait_for!(said("#2 Check ended."));
+    wait_for!(said("#3 Check ended."));
     run(cx, "problems");
     draw(cx, "remote-tasks-problems");
 
@@ -165,34 +197,67 @@ pub(super) async fn exercise(
     press(cx, "workbench.action.tasks.runTask");
     wait_for!(|app: &Workbench, _: &App| app.tasks.reviewing().is_some());
     answer(cx);
-    wait_for!(said("#3 Check started."));
+    wait_for!(said("#4 Check started."));
     wait_for!(|app: &Workbench, cx: &App| {
         term(app).is_some_and(|term| term.read(cx).number().is_some())
     });
     press(cx, "workbench.action.tasks.terminate");
-    wait_for!(said("#3 Check was cancelled."));
+    wait_for!(said("#4 Check was cancelled."));
 
-    // Nothing starts by itself yet, and the window says so.
-    run(cx, tasks::MANAGE);
-    view.read_with(cx, |app, _| {
-        let mut all = app.notices.list.items().iter();
-        assert!(all.any(|notice| {
-            notice
-                .text
-                .raw
-                .contains("Tasks that run when a folder opens")
-        }));
+    // The dialogs change the file over there.
+    let file = there.join(".vscode/tasks.json");
+    let read = || -> Value { serde_json::from_slice(&fs::read(&file).unwrap()).unwrap() };
+    let wanted = folder.join(".vscode").join("tasks.json");
+    run(cx, tasks::DEFAULT_BUILD);
+    wait_for!(lists);
+    draw(cx, "remote-tasks-default");
+    choose(cx, "Watch");
+    choose(cx, "Save Task Configuration");
+    wait_for!(|app: &Workbench, _: &App| app.active_path() == Some(wanted.as_path()));
+    let group = json!({"kind": "build", "isDefault": true});
+    assert_eq!(read()["tasks"][2]["group"], group);
+    assert_eq!(read()["tasks"][0]["group"]["isDefault"], false);
+    // The tab shows what another program writes, and so does the next dialog.
+    let other =
+        json!({"version": "2.0.0", "tasks": [{"label": "Other", "type": "shell", "command": "a"}]});
+    fs::write(&file, other.to_string()).unwrap();
+    wait_for!(|app: &Workbench, _: &App| {
+        let doc = app.tabs[app.active].doc();
+        doc.is_some_and(|doc| doc.text.contains("Other"))
     });
+    run(cx, tasks::DEFAULT_TEST);
+    wait_for!(lists);
+    choose(cx, "Other");
+    choose(cx, "Save Task Configuration");
+    wait_for!(|app: &Workbench, _: &App| {
+        let doc = app.tabs[app.active].doc();
+        doc.is_some_and(|doc| doc.text.contains("isDefault"))
+    });
+    let group = json!({"kind": "test", "isDefault": true});
+    assert_eq!(read()["tasks"][0]["group"], group);
 
     // A new file with tasks is over there, too.
-    let file = there.join(".vscode/tasks.json");
+    run(cx, "close");
     fs::remove_file(&file).unwrap();
     run(cx, tasks::CONFIGURE);
-    let wanted = folder.join(".vscode").join("tasks.json");
+    wait_for!(lists);
+    choose(cx, "Create Shell Task…");
+    for text in ["Fresh", "echo Hello"] {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let query = app.query.clone();
+                query.update(cx, |query, cx| query.replace_all(text, w, cx));
+            })
+            .unwrap();
+        key(cx, "enter");
+        draw(cx, "");
+    }
+    assert!(!file.exists());
+    choose(cx, "Save Task Configuration");
     wait_for!(|app: &Workbench, _: &App| app.active_path() == Some(wanted.as_path()));
-    assert!(fs::read_to_string(&file).unwrap().contains("echo Hello"));
+    assert_eq!(read()["tasks"][0]["command"], "echo Hello");
     draw(cx, "remote-tasks-file");
     println!(
-        "Verified tasks of a folder on another computer: its file, the usual shell and a program there, errors in files there, an end by a key, and a new file with tasks."
+        "Verified tasks of a folder on another computer: one that starts with the folder, the usual shell and a program there, errors in files there, an end by a key, the dialogs for default tasks, and a new file with tasks."
     );
 }

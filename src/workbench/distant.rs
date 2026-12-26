@@ -54,6 +54,8 @@ pub(super) struct State {
     sends: std::collections::BTreeSet<PathBuf>,
     /// Nobody has heard of changes since another link went away.
     missed: bool,
+    /// Until the window looks at everything once more.
+    settles: u8,
     /// Which file the user wanted last.
     turn: u64,
     /// The home folder of the user over there.
@@ -117,8 +119,6 @@ fn lacks(id: &str) -> Option<&'static str> {
         id if projects::commands::finds(id) => return None,
         id if projects::commands::handles(id) => "A workspace with several folders",
         id if local_history::handles(id) => "Local history",
-        tasks::MANAGE => "Tasks that run when a folder opens",
-        tasks::DEFAULT_BUILD | tasks::DEFAULT_TEST => "A dialog for the default task",
         _ => return None,
     })
 }
@@ -279,7 +279,11 @@ impl Workbench {
         let connected = matches!(state, link::State::Connected { .. });
         self.distant.reached |= connected;
         self.distant.state = Some(state);
+        self.distant.settles = 0;
         if connected {
+            self.distant.settles = changes::SETTLES;
+            self.refresh_folder_tasks(cx);
+            self.refresh_recommendations(cx);
             self.ask_for_shells(w, cx);
             self.ask_git_again(cx);
         }
@@ -519,8 +523,32 @@ impl Workbench {
         cx: &mut Context<Self>,
         act: impl FnOnce(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let away = paths.iter().filter(|path| self.is_away(path));
-        let away: Vec<_> = away
+        let away: Vec<_> = paths.iter().filter(|path| self.is_away(path)).collect();
+        self.gather(away, w, cx, act);
+    }
+
+    /// The same for files that have to be as they are over there now, also if
+    /// a tab shows them.
+    pub(super) fn with_newest(
+        &mut self,
+        paths: &[PathBuf],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let away = paths.iter();
+        let away = away.filter(|path| remote::is(path) && !disk::is_loaded(path));
+        self.gather(away.collect(), w, cx, |app, _, w, cx| act(app, w, cx));
+    }
+
+    fn gather(
+        &mut self,
+        away: Vec<&PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let away: Vec<_> = (away.into_iter())
             .map(|path| {
                 let (path, limit) = (path.clone(), self.bytes_to_open(path));
                 let own = self.has_way_to(&path);
@@ -578,7 +606,6 @@ mod tests {
         for (id, what) in [
             (file_commands::REVEAL, file_commands::REVEAL_TITLE),
             (file_commands::CONSOLE, "A window with another terminal app"),
-            (tasks::DEFAULT_BUILD, "A dialog for the default task"),
         ] {
             assert_eq!(lacks(id), Some(what), "{id}");
         }
@@ -598,6 +625,8 @@ mod tests {
             "testing.runAll",
             FORWARD_PORT,
             tasks::CONFIGURE,
+            tasks::DEFAULT_BUILD,
+            tasks::MANAGE,
             file_commands::SHELL,
             file_commands::FIND,
             "workbench.action.findInFiles",

@@ -9,18 +9,6 @@ use gpui::App;
 pub(in crate::workbench) use source::{Source, Target};
 
 const LIMIT: usize = 2 * 1024 * 1024;
-/// A new file on another computer. There is no dialog that could fill it.
-const FRESH: &[u8] = br#"{
-    "version": "2.0.0",
-    "tasks": [
-        {
-            "label": "echo",
-            "type": "shell",
-            "command": "echo Hello"
-        }
-    ]
-}
-"#;
 pub(in crate::workbench) const CONFIGURE: &str = "workbench.action.tasks.configureTaskRunner";
 pub(in crate::workbench) const DEFAULT_BUILD: &str =
     "workbench.action.tasks.configureDefaultBuildTask";
@@ -151,6 +139,26 @@ impl Config {
         Ok(())
     }
 
+    /// Show the tasks of a file. One of another computer comes here first.
+    fn show(
+        mut self: Box<Self>,
+        target: Target,
+        app: &mut Workbench,
+        w: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) {
+        if target.is_away() {
+            let path = [target.path.clone()];
+            return app.with_newest(&path, w, cx, |app, w, cx| self.show(target, app, w, cx));
+        }
+        match (self.valid(app)).and_then(|()| self.select(target, app, cx)) {
+            Ok(()) => app.pick(Picker::TaskConfig(self), w, cx),
+            Err(error) => {
+                app.message("error", format!("Cannot configure task. {error:#}"), cx);
+            }
+        }
+    }
+
     fn select(&mut self, target: Target, app: &Workbench, cx: &App) -> Result<()> {
         self.items.clear();
         let source = Source::open(target, app, cx)?;
@@ -252,7 +260,7 @@ impl Config {
         w: &mut Window,
         cx: &mut Context<Workbench>,
     ) {
-        if !app.require_trust(cx) {
+        if !app.require_trust_there(cx) {
             return;
         }
         if let Err(err) = self.accept(app, item, query, w, cx) {
@@ -274,7 +282,10 @@ impl Config {
             .and_then(|i| std::mem::take(&mut self.items).into_iter().nth(i))
             .map(|(_, _, action)| action);
         match (step, action) {
-            (Step::Pick, Some(Choice::Target(target))) => self.select(target, app, cx)?,
+            (Step::Pick, Some(Choice::Target(target))) => {
+                self.show(target, app, w, cx);
+                return Ok(());
+            }
             (Step::Pick, Some(Choice::Existing(index))) if self.group.is_none() => {
                 let source = self.source.as_ref().unwrap();
                 return source.reveal(None, Some(source.file()?.position(index)), app, w, cx);
@@ -352,13 +363,6 @@ impl Workbench {
             return;
         }
         let project = self.workspace.project.clone();
-        if self.authority().is_some() {
-            if !project.folders.is_empty() {
-                let path = Target::new(&project, Some(0)).path;
-                self.open_or_make_there(&path, FRESH, Default::default(), w, cx);
-            }
-            return;
-        }
         let group = match command {
             DEFAULT_BUILD => Some("build"),
             DEFAULT_TEST => Some("test"),
@@ -366,10 +370,7 @@ impl Workbench {
         };
         let mut menu = Config::new(self, group);
         if project.file.is_none() && project.folders.len() == 1 {
-            if let Err(err) = menu.select(Target::new(&project, Some(0)), self, cx) {
-                self.message("error", format!("Cannot configure task. {err:#}"), cx);
-                return;
-            }
+            return menu.show(Target::new(&project, Some(0)), self, w, cx);
         } else {
             let active = self.active_path().and_then(|path| project.folder(path));
             let mut folders = project.folders.iter().enumerate().collect::<Vec<_>>();
@@ -430,7 +431,7 @@ impl Workbench {
             return;
         };
         self.focus_editor(w, cx);
-        if !self.require_trust(cx) {
+        if !self.require_trust_there(cx) {
             return;
         }
         if let Err(err) = menu

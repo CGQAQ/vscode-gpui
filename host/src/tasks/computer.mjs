@@ -48,7 +48,7 @@ export function folderAround({ folders }, path, computer) {
   return around.sort((a, b) => computer.path(b.uri).length - computer.path(a.uri).length)[0];
 }
 
-const isLocal = key => fileUri(key).scheme === 'file';
+export const isLocal = key => fileUri(key).scheme === 'file';
 
 /** The files that have tasks, by the names that the window has for them. */
 export function taskFiles(files) {

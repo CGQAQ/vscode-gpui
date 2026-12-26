@@ -123,6 +123,7 @@ impl Workbench {
         self.look_at_files(|path| provided::key(path) == Some(key), w, cx);
         self.read_failed(key, w, cx);
         self.load_settings(cx);
+        self.refresh_recommendations(cx);
         self.restore_there(w, cx);
     }
 

@@ -131,12 +131,14 @@ impl Workbench {
     /// Read the lists now, and again whenever one of their files changes.
     pub(in crate::workbench) fn refresh_recommendations(&mut self, cx: &mut Context<Self>) {
         self.gallery.recommendation_task = None;
-        if self.disable_extensions || !self.trust.trusted {
+        if self.disable_extensions || !self.is_trusted() {
             self.gallery.recommendations.clear();
             self.gallery.recommend.suited.clear();
             return;
         }
         let project = self.workspace.project.clone();
+        // Another computer says itself when something is new.
+        let told = !recommendations::there(&project).is_empty();
         self.gallery.recommendation_task = Some(cx.spawn(async move |this, cx| {
             let mut stamps = None;
             loop {
@@ -181,6 +183,9 @@ impl Workbench {
                         return;
                     }
                 }
+                if told {
+                    return;
+                }
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 if this.read_with(cx, |_, _| ()).is_err() {
                     return;
@@ -197,10 +202,10 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn is_recommended(&self, id: &str) -> bool {
-        self.trust.trusted
+        self.is_trusted()
             && self.listed_here(id)
             && !self.ignores(id)
-            && !self.is_installed(id)
+            && !self.is_anywhere(id)
             && self.local_info(id).is_none()
     }
 
@@ -220,7 +225,7 @@ impl Workbench {
             .iter()
             .filter(|id| terms.split_whitespace().all(|term| id.contains(term)))
             .filter(|id| !self.ignores(id))
-            .filter(|id| !self.is_installed(id) && self.local_info(id).is_none())
+            .filter(|id| !self.is_anywhere(id) && self.local_info(id).is_none())
             .take(100)
             .map(String::as_str)
             .collect()
@@ -235,7 +240,7 @@ impl Workbench {
     }
 
     fn suited_extensions(&self) -> Vec<Suited> {
-        if self.disable_extensions || !self.trust.trusted {
+        if self.disable_extensions || !self.is_trusted() {
             return vec![];
         }
         let state = &self.gallery.recommend;
@@ -254,7 +259,7 @@ impl Workbench {
             !self.listed_here(id)
                 && !self.ignores(id)
                 && !state.unwanted.iter().any(|own| own == id)
-                && !self.is_installed(id)
+                && !self.is_anywhere(id)
                 && self.local_info(id).is_none()
         });
         all
@@ -286,7 +291,7 @@ impl Workbench {
     /// The question about recommended extensions, while nobody answered it.
     pub(in crate::workbench) fn recommendation_notice(&self) -> Option<String> {
         if self.gallery.recommend.offer != Offer::Open
-            || !self.trust.trusted
+            || !self.is_trusted()
             || !self.lists_recommendations()
             || self.settings.get("extensions.ignoreRecommendations", "") == true
             || self.zen_option("silentNotifications")
@@ -394,6 +399,21 @@ impl Workbench {
         if self.workspace.project.is_empty() {
             return self.message("info", "Open a folder first.", cx);
         }
+        let id = id.to_owned();
+        let files = recommendations::there(&self.workspace.project);
+        self.with_newest(&files, w, cx, move |app, w, cx| {
+            app.turn_recommendation(&id, list, only, w, cx);
+        });
+    }
+
+    fn turn_recommendation(
+        &mut self,
+        id: &str,
+        list: List,
+        only: Option<bool>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut places = recommendations::places(&self.workspace.project, list);
         let add = !places.iter().any(|place| place.holds(id));
         if only.is_some_and(|only| only != add) {
@@ -459,9 +479,22 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) {
+        if !self.require_trust_in_folder(cx) {
             return;
         }
+        let files = recommendations::there(&self.workspace.project);
+        self.with_newest(&files, w, cx, move |app, w, cx| {
+            app.change_recommendations(folders, change, w, cx);
+        });
+    }
+
+    fn change_recommendations(
+        &mut self,
+        folders: Vec<Option<usize>>,
+        change: Change,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         for folder in folders {
             if let Err(error) = self.change_place(folder, &change, w, cx) {
                 let text = format!("Cannot change the recommendations. {error:#}");

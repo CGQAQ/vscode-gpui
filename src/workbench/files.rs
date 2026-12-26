@@ -558,7 +558,7 @@ impl Workbench {
         let view = view.and_then(|view| self.editor_types.iter().find(|kind| kind.id == view));
         let view = view.map(|kind| (kind.id.clone(), kind.notebook));
         if let Some((id, true)) = view {
-            if self.require_trust(cx) {
+            if self.require_trust_in_folder(cx) {
                 self.send(json!({"type": "notebook", "op": "new", "viewType": id}));
             }
             return;

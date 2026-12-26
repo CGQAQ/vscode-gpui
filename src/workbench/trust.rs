@@ -614,6 +614,7 @@ impl Workbench {
                 self.host_task = None;
                 self.clear_host(w, cx);
             }
+            self.refresh_recommendations(cx);
             // The way to the other computer can lead through an extension.
             // Then the connection goes away for a moment and comes back.
             match self.is_virtual() {

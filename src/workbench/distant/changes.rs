@@ -9,6 +9,8 @@ use std::collections::HashSet;
 
 /// How often the window looks whether something else has to be watched.
 const LOOK: Duration = Duration::from_millis(950);
+/// After so many of them, the other computer watches for sure.
+pub(super) const SETTLES: u8 = 3;
 const NO_SPACE: &str =
     "Unable to watch for file changes. Please follow the instructions link to resolve this issue.";
 
@@ -62,6 +64,13 @@ impl Touched {
         touched
     }
 
+    /// Whether other extensions may suit this folder now.
+    fn suits(&self, folder: &Path) -> bool {
+        let mut names = self.1.iter().map(|path| path.parent());
+        self.has(&folder.join(".vscode").join("extensions.json"))
+            || names.any(|parent| parent == Some(folder))
+    }
+
     fn has(&self, path: &Path) -> bool {
         self.0.contains(path) || path.ancestors().any(|path| self.1.contains(path))
     }
@@ -108,15 +117,16 @@ impl Workbench {
     }
 
     /// Tell the other computer what to watch, as long as the window is open.
-    pub(in crate::workbench) fn watch_there(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn watch_there(&mut self, w: &Window, cx: &mut Context<Self>) {
         if !self.is_off_disk() {
             return;
         }
         self.look_for_debugger(cx);
-        self.distant.watching = Some(cx.spawn(async move |this, cx| {
+        self.distant.watching = Some(cx.spawn_in(w, async move |this, cx| {
             loop {
                 cx.background_executor().timer(LOOK).await;
-                let looked = this.update(cx, |app, cx| {
+                let looked = this.update_here(cx, |app, w, cx| {
+                    app.look_once_more(w, cx);
                     app.follow_settings(cx);
                     if app.distant.stale && !app.explorer.busy() {
                         app.distant.stale = false;
@@ -139,6 +149,22 @@ impl Workbench {
                 }
             }
         }));
+    }
+
+    /// Nobody has told what changed between a new connection and the moment
+    /// when the other computer began to watch.
+    fn look_once_more(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.distant.settles == 0 {
+            return;
+        }
+        self.distant.settles -= 1;
+        if self.distant.settles == 0 {
+            known::outdated_below(&self.workspace.root);
+            self.distant.stale = true;
+            self.settings_touched(|_| true, cx);
+            self.refresh_recommendations(cx);
+            self.look_at_files(|_| true, w, cx);
+        }
     }
 
     pub(super) fn changed_there(
@@ -164,6 +190,11 @@ impl Workbench {
             self.workspace.refresh();
         }
         self.settings_touched(|path| touched.has(path), cx);
+        let folders = self.workspace.project.folders.iter();
+        let mut folders = folders.map(|folder| &folder.path);
+        if folders.any(|folder| touched.suits(folder)) {
+            self.refresh_recommendations(cx);
+        }
         self.look_at_files(|path| touched.has(path), w, cx);
     }
 

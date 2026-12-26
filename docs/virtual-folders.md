@@ -38,6 +38,8 @@ Editors that other extensions have for some kinds of files show these files as w
 
 Some extensions only let you read their files. The editor is read-only then, and commands that would change something say why. You can still copy files from there to another place.
 
+A virtual folder can [recommend extensions](extensions.md#recommend-extensions) as well, in a `.vscode/extensions.json` of its own.
+
 If the extension stops or takes its folder away, open files keep their text. The window reads everything again when the extension is back.
 
 ## Several folders

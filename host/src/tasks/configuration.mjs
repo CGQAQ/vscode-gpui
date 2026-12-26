@@ -10,7 +10,7 @@ import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { parse as parseTasks, TaskConfigSource } from 'vs/workbench/contrib/tasks/common/taskConfiguration.js';
 import { RunOnOptions, RuntimeType, TaskGroup } from 'vs/workbench/contrib/tasks/common/tasks.js';
 import { fileUri, keyOf } from '../texts.mjs';
-import { here, tasksOf } from './computer.mjs';
+import { here, isLocal, tasksOf } from './computer.mjs';
 import { place } from './customize.mjs';
 import { configured } from './definitions.mjs';
 import { inputDefinitions } from './inputs.mjs';
@@ -33,7 +33,8 @@ const digest = data => createHash('sha256').update(data).digest('hex');
 
 // Recheck the reviewed file after any asynchronous prompts. Do not block on
 // a device or a FIFO substituted for a regular .vscode/tasks.json.
-export async function unchanged(origin) {
+export async function unchanged(origin, files) {
+  if (!isLocal(origin.path)) return digest(await files.read(origin.path) ?? '') === origin.digest;
   const file = await open(origin.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await file.stat();
@@ -73,7 +74,7 @@ export async function workspaceTasks(workspace, warn, systems, userFile, compute
         error => warn(Object.assign(error, { message: shown + ': ' + error.message })));
       let hash;
       for (const task of read) {
-        if (!computer.far && task.runOptions.runOn === 'folderOpen' && source.scope !== TaskScope.Global) {
+        if (task.runOptions.runOn === 'folderOpen' && source.scope !== TaskScope.Global) {
           hash ??= digest(text);
           task[folderOrigin] = { folder, path, digest: hash, index: task.index };
         }

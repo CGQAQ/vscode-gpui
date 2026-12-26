@@ -393,7 +393,7 @@ impl Workbench {
                 let off = self.disabled_reason(&id).is_some();
                 let ready = self.developer.marks.has(developer::startup::READY);
                 let soon = self.host.is_some() && !ready;
-                let runs = built_in || installed && self.trust.trusted;
+                let runs = built_in || installed && self.is_trusted();
                 if !off && (soon || runs && self.host.is_none()) {
                     self.app_links.waiting.push((Instant::now(), id, url));
                     return;

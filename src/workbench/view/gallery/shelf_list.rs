@@ -397,7 +397,7 @@ impl Workbench {
                 notes
             }
             Shelf::Recommended => vec![],
-            Shelf::Workspace if !self.trust.trusted => {
+            Shelf::Workspace if !self.is_trusted() => {
                 let text = "Workspace recommendations";
                 vec![self.restricted_panel(text, cx).into_any_element()]
             }

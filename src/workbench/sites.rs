@@ -111,7 +111,7 @@ impl Workbench {
         // Another site can hide behind a name in front of an `@`.
         let plain = url.username().is_empty() && url.password().is_none();
         let known = match from {
-            From::Workspace => plain && self.trust.trusted && !self.asks_always(),
+            From::Workspace => plain && self.is_trusted() && !self.asks_always(),
             From::Elsewhere | From::Extension => false,
             From::User => true,
         };

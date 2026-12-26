@@ -6,7 +6,7 @@ use crate::{
     installed, remote,
     workbench::{
         distant::Reach,
-        gallery::shelves::Shelf,
+        gallery::{recommend, shelves::Shelf},
         installs::{sides, there::Aim},
     },
 };
@@ -18,6 +18,8 @@ const LOOK: &str = "remote.look";
 const BASE: &str = "remote.base";
 /// Installed on this computer from a file. The registry doesn't know it.
 const NEAR: &str = "local.near";
+const LIST: &str = "workbench.extensions.action.addExtensionToWorkspaceRecommendations";
+const UNLIST: &str = "workbench.extensions.action.removeExtensionFromWorkspaceRecommendations";
 const PLACE: &str = "Test: box";
 static NEWER: AtomicBool = AtomicBool::new(false);
 
@@ -275,12 +277,54 @@ pub(super) async fn exercise(
     expect(cx, "Install remote.base 1.0.0?", install);
     key(cx, "enter");
     wait_for!(|app: &Workbench, cx: &App| still(app, cx) && there(app, BASE, "1.0.0"));
+
+    // The folder over there recommends some of them. One is here already.
+    let list = side.join("files/.vscode/extensions.json");
+    let wanted = "{\n\t// For all\n\t\"recommendations\": [\n\t\t\"Remote.tool\",\n\t\t\"remote.look\"\n\t]\n}\n";
+    fs::create_dir_all(list.parent().unwrap()).unwrap();
+    fs::write(&list, wanted).unwrap();
+    let recommends = |all: &'static [&str]| {
+        move |app: &Workbench, _: &App| app.recommended_extensions("") == all
+    };
+    wait_for!(recommends(&[TOOL]));
+    view.read_with(cx, |app, _| {
+        let question = app.recommendation_notice().unwrap();
+        assert!(question.contains("the recommended extension remote.tool for"));
+    });
+    draw(cx, "");
+    draw(cx, "remote-installs-recommended");
+    let ask = |cx: &mut AsyncApp, id: &'static str| {
+        let run = |app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>| {
+            assert!(app.native_command(id, &json!(TOOL), w, cx));
+        };
+        view.downgrade().update_in(cx, run).unwrap();
+    };
+    ask(cx, UNLIST);
+    wait_for!(recommends(&[]));
+    let text = fs::read_to_string(&list).unwrap();
+    assert!(
+        text.contains("// For all") && !text.contains("tool"),
+        "{text}"
+    );
+    ask(cx, LIST);
+    wait_for!(recommends(&[TOOL]));
+    act!(|app, w, cx| app.command(&Cmd(recommend::CONFIGURE_FOLDER), w, cx));
+    let (folder, _) = folder();
+    let file = folder.join(".vscode").join("extensions.json");
+    wait_for!(|app: &Workbench, _: &App| app.active_path() == Some(&file));
+    draw(cx, "remote-installs-list");
+    expect(cx, "Look up the recommended extensions?", find);
+    expect(cx, "Install remote.tool 2.0.0?", install);
+    act!(|app, w, cx| app.command(&Cmd(recommend::INSTALL), w, cx));
+    wait_for!(|app: &Workbench, cx: &App| still(app, cx) && there(app, TOOL, "2.0.0"));
+    wait_for!(recommends(&[]));
+
     // The window has cut the connection a few times, which is no problem.
     view.read_with(cx, |app, _| {
         let mut all = app.notices.list.items().iter();
         assert!(!all.any(|notice| notice.text.raw.starts_with("Could not")));
     });
     println!(
-        "Verified extensions that are installed where they run, on both computers and from a file, their two lists, an update on their page, removing one that another needs, and several at once in both directions."
+        "Verified extensions that are installed where they run, on both computers and from a file, their two lists, an update on their page, removing one that another needs, several at once in both directions, and what the folder there recommends."
     );
 }

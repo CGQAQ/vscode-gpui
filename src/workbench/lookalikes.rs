@@ -526,7 +526,7 @@ impl Workbench {
     }
 
     pub(super) fn lookalikes_setup(&self, path: Option<&Path>, language: &str) -> Setup {
-        let is_trusted = self.trust.trusted;
+        let is_trusted = self.is_trusted();
         let setup = self
             .settings
             .lookalikes(path, language, is_trusted, &self.lookalikes.locale);

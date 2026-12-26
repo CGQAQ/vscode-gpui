@@ -2,12 +2,14 @@
 //! Discover from trusted local JSONC without activating any extension. Only
 //! a specific native selection may enter the host's normal review workflow.
 use super::*;
+use crate::workbench::distant::Reach;
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, fs};
+use std::{collections::BTreeSet, fs, io, time::Duration};
 
 pub(in crate::workbench) const MANAGE: &str = "workbench.action.tasks.manageAutomaticRunning";
 const SETTING: &str = "task.allowAutomaticTasks";
 const MAX_OFFERS: usize = 256;
+const AGAIN: Duration = Duration::from_secs(1);
 type Identity = (PathBuf, usize, String);
 
 #[derive(Clone)]
@@ -41,6 +43,11 @@ impl Offer {
             },
             "The workspace changed."
         );
+        // The extension host looks at a file over there before it asks, and
+        // again before the task starts.
+        if target.is_away() {
+            return Ok(());
+        }
         let source = Source::open(target.clone(), app, cx)?;
         ensure!(
             source.existing() && digest(source.text()) == self.digest,
@@ -64,6 +71,12 @@ fn is_for_worktrees(text: Vec<u8>) -> bool {
     let name = b"worktreeCreated";
     let mut parts = text.windows(name.len());
     parts.any(|part| part.eq_ignore_ascii_case(name))
+}
+
+/// Whether the connection to the other computer has ended meanwhile.
+fn is_cut(error: &anyhow::Error) -> bool {
+    let error = error.downcast_ref::<io::Error>();
+    error.is_some_and(|error| error.kind() == io::ErrorKind::NotConnected)
 }
 
 fn scan(target: Target) -> Result<Vec<Offer>> {
@@ -172,7 +185,7 @@ impl FolderMenu {
         let Some((_, _, action)) = item.and_then(|i| self.items.into_iter().nth(i)) else {
             return;
         };
-        if !app.require_trust(cx) || self.generation != app.tasks.folder.generation {
+        if !app.require_trust_there(cx) || self.generation != app.tasks.folder.generation {
             return;
         }
         match action {
@@ -230,7 +243,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) {
+        if !self.require_trust_there(cx) {
             return;
         }
         let folder = &self.tasks.folder;
@@ -315,7 +328,7 @@ impl Workbench {
         tree: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        if !self.trust.trusted || self.settings.user[SETTING] == "off" {
+        if !self.runs_programs() || self.settings.user[SETTING] == "off" {
             return;
         }
         let project = &self.workspace.project;
@@ -338,7 +351,7 @@ impl Workbench {
                 return;
             }
             let _ = this.update_here(cx, |app, w, cx| {
-                if app.trust.trusted && (app.host.is_some() || app.start_host(w, cx)) {
+                if app.runs_programs() && (app.host.is_some() || app.start_host(w, cx)) {
                     let path = crate::remote::label(&tree);
                     app.send(json!({"type":"task","op":"worktreeCreated","path":path}));
                 }
@@ -348,8 +361,10 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn refresh_folder_tasks(&mut self, cx: &mut Context<Self>) {
+        let runs = self.runs_programs();
+        let waits = self.authority().is_some() && self.distant.reach() != Reach::Here;
         let folder = &mut self.tasks.folder;
-        if !self.trust.trusted {
+        if !runs {
             folder.reset();
             folder.scope = None;
             folder.handled.clear();
@@ -373,7 +388,7 @@ impl Workbench {
             self.folder_changes.revision,
             targets.iter().map(|t| t.path.clone()).collect(),
         );
-        if folder.scope.as_ref() == Some(&scope) {
+        if waits || folder.scope.as_ref() == Some(&scope) {
             return;
         }
         folder.scope = Some(scope);
@@ -383,17 +398,32 @@ impl Workbench {
         }
         let generation = folder.generation;
         cx.spawn(async move |this, cx| {
-            let offers = cx
-                .background_spawn(async move {
-                    targets
-                        .into_iter()
-                        .flat_map(|target| scan(target).unwrap_or_default())
-                        .take(MAX_OFFERS)
-                        .collect::<Vec<_>>()
-                })
-                .await;
+            let offers = loop {
+                let all = targets.clone();
+                let offers = cx.background_spawn(async move {
+                    let mut offers = vec![];
+                    for target in all {
+                        match scan(target) {
+                            Ok(found) => offers.extend(found),
+                            Err(error) if is_cut(&error) => return None,
+                            Err(_) => {}
+                        }
+                    }
+                    offers.truncate(MAX_OFFERS);
+                    Some(offers)
+                });
+                if let Some(offers) = offers.await {
+                    break offers;
+                }
+                // The connection to the other computer comes back.
+                cx.background_executor().timer(AGAIN).await;
+                let waits = |app: &Self, _: &App| app.tasks.folder.generation == generation;
+                if !this.read_with(cx, waits).unwrap_or_default() {
+                    return;
+                }
+            };
             let _ = this.update(cx, |app, cx| {
-                if app.trust.trusted && app.tasks.folder.publish(generation, offers) {
+                if app.runs_programs() && app.tasks.folder.publish(generation, offers) {
                     // Never replace an active terminal or steal focus on launch.
                     if !app.bottom_visible {
                         app.raise_tab(Bottom::Tasks);

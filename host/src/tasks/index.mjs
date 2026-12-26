@@ -1,6 +1,6 @@
 import { slowTask, startsAnyway } from './before-debug.mjs';
 import { askForMatcher, asksForMatcher, saving } from './before-run.mjs';
-import { fileUri } from '../texts.mjs';
+import { fileUri, keyOf } from '../texts.mjs';
 import { folderAround, here, taskFiles, tasksOf, thereAt } from './computer.mjs';
 import { createCustomizer, place } from './customize.mjs';
 import { customize, means, taskDefinitions } from './definitions.mjs';
@@ -258,7 +258,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         if (!result.ok || result.value !== true || disconnected || group.cancelled) return;
       }
       if (folderToken) {
-        if (!group.reviews.length || !await unchanged(task[folderOrigin]).catch(() => false)) {
+        if (!group.reviews.length || !await unchanged(task[folderOrigin], files).catch(() => false)) {
           group.cancelled = true;
           warn(new Error('Folder-open task changed or is unavailable. Run Task to review it again.'));
           return;
@@ -600,11 +600,11 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         const origin = task[folderOrigin];
         if (!origin || origin.folder !== folder || origin.index !== index ||
           origin.digest !== digest || task.name !== label || typeof configPath !== 'string' ||
-          relative(origin.path, configPath) !== '') return false;
+          keyOf(fileUri(configPath)) !== origin.path && relative(origin.path, configPath) !== '') return false;
         return folder === null ? task.source.scope === TaskScope.Workspace :
           taskFolder(task, workspace) === workspace.folders[folder];
       });
-      if (!task || !await unchanged(task[folderOrigin]).catch(() => false)) {
+      if (!task || !await unchanged(task[folderOrigin], files).catch(() => false)) {
         warn(new Error('Folder-open task changed or is unavailable. Run Task to review it again.'));
         return;
       }
