@@ -5,7 +5,9 @@ import { basename, isAbsolute, relative, sep } from 'node:path';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { UriList } from 'vs/base/common/dataTransfer.js';
 import { getMediaOrTextMime } from 'vs/base/common/mime.js';
+import { extUri, relativePath } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
+import { isAddress, isThere } from './remote/authorities.mjs';
 import { containingFolder } from './workspace.mjs';
 
 const maxBytes = 16 * 1024 * 1024;
@@ -13,36 +15,57 @@ const maxBytes = 16 * 1024 * 1024;
 // Paths come from a drop or an approved native paste. An extension can
 // resolve bytes only for a file in this gesture, never by sending a path.
 // `part` is the place of a symbol that was dragged out of Outline.
-export async function transferFiles(paths, folders, part) {
-  if (!Array.isArray(paths) || !paths.length || paths.length > 64 ||
-      paths.some(path => typeof path !== 'string' || !isAbsolute(path))) return;
+// `service` finds the files that aren't on this computer, by their addresses.
+export async function transferFiles(paths, { folders, service }, part) {
+  const isKnown = path => typeof path === 'string' && (isAbsolute(path) || isAddress(path) && isThere(URI.parse(path, true)));
+  if (!Array.isArray(paths) || !paths.length || paths.length > 64 || !paths.every(isKnown)) return;
   paths = [...new Set(paths)];
-  const entries = await Promise.all(paths.map(async path => ({
-    path, uri: URI.file(path), stat: await lstat(path), folder: containingFolder(folders, path),
-  })));
+  const all = folders();
+  const entries = await Promise.all(paths.map(async path => isAbsolute(path)
+    ? { path, uri: URI.file(path), stat: await lstat(path), folder: containingFolder(all, path) }
+    : await elsewhere(URI.parse(path, true))));
+
+  async function elsewhere(uri) {
+    const folder = all.find(folder => extUri.isEqualOrParent(uri, URI.revive(folder.uri)));
+    return { uri, path: uri.path, folder, far: await service().stat(uri) };
+  }
   const uriListData = entries.map(e => part ? e.uri.with({ fragment: part }) : e.uri);
   const items = [['text/uri-list', { id: randomUUID(), uriListData, asString: UriList.create(uriListData) }]];
   const files = new Map();
   let remaining = maxBytes;
   for (const entry of entries) {
-    if (!entry.stat.isFile()) continue;
+    if (!(entry.far?.isFile ?? entry.stat?.isFile())) continue;
     const id = randomUUID();
     files.set(id, entry);
     const fileData = { id, name: basename(entry.path), uri: entry.uri };
     items.push([getMediaOrTextMime(entry.path) ?? 'application/octet-stream', { id, fileData, asString: '' }]);
   }
-  const plural = paths.length > 1 ? 's' : '';
-  const defaults = [{ kind: 'uri.path.absolute', edit: {
-    title: 'Insert Path' + plural, insertText: paths.join(' '),
-  } }];
-  if (entries.every(e => e.folder)) {
-    defaults.push({ kind: 'uri.path.relative', edit: {
-      title: 'Insert Relative Path' + plural,
-      insertText: entries.map(e => relative(e.folder.uri.fsPath, e.path).split(sep).join('/') || '.').join(' '),
-    } });
+  // As in VS Code, the path from the folder of the workspace comes first.
+  const plural = paths.length > 1 ? 's' : '', defaults = [];
+  const inside = entries.filter(e => e.folder);
+  const short = ({ far, folder, uri, path }) => (far ? relativePath(URI.revive(folder.uri), uri)
+    : relative(folder.uri.fsPath, path).split(sep).join('/')) || '.';
+  if (inside.length) {
+    defaults.push({ kind: 'uri.path.relative', edit: { title: 'Insert Relative Path' + plural, insertText: inside.map(short).join(' ') } });
+  }
+  defaults.push({ kind: 'uri.path.absolute', edit: {
+    title: (entries.some(e => e.far) ? 'Insert Uri' : 'Insert Path') + plural,
+    insertText: entries.map(e => e.far ? e.uri.toString() : e.path).join(' '),
+  } });
+
+  async function farBytes({ uri, far }) {
+    const tooMuch = () => { throw new Error('Transferred files exceed 16 MiB'); };
+    if (far.size > remaining) tooMuch();
+    const { mtime, size, value } = await service().readFile(uri, { limits: { size: remaining } });
+    if (mtime !== far.mtime || size !== far.size) throw new Error('Transferred file changed');
+    // Not every extension knows the size of its files before.
+    remaining -= value.byteLength;
+    if (remaining < 0) tooMuch();
+    return value;
   }
 
-  async function bytes({ path, stat }) {
+  async function bytes({ path, stat, uri, far }) {
+    if (far) return farBytes({ uri, far });
     if (stat.size > remaining) throw new Error('Transferred files exceed 16 MiB');
     remaining -= stat.size;
     const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));

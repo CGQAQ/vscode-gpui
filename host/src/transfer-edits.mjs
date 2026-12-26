@@ -50,7 +50,7 @@ function preferred(items, kinds) {
   return items[0];
 }
 
-export function createTransferEdits({ folders, ext, active, docs, providers, activate, send, request, applyEdits, selections,
+export function createTransferEdits({ places, ext, active, docs, providers, activate, send, request, applyEdits, selections,
   sameSelections, endpoints, versionsOfDocuments }) {
   const api = ext.ExtHostLanguageFeatures;
   const pasteSelectors = new Map(), dropSelectors = new Map(), registrations = new Map();
@@ -145,7 +145,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
       const clipboard = drop ? undefined : automatic ?? await readClipboard();
       if (!current()) return;
       const paths = drop?.paths ?? clipboard?.paths;
-      const files = paths ? await transferFiles(paths, folders, drop?.part) : clipboard?.image && clipboardImage(clipboard.image);
+      const files = paths ? await transferFiles(paths, places, drop?.part) : clipboard?.image && clipboardImage(clipboard.image);
       const value = clipboard?.text;
       if (!current() || (!files && !value)) return;
       const only = typeof args?.kind === 'string' ? args.kind : undefined;

@@ -173,6 +173,14 @@ impl Workbench {
         self.is_trusted_there(cx)
     }
 
+    /// The same for what belongs to the folder, wherever that is.
+    pub(in crate::workbench) fn require_trust_in_folder(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.is_off_disk() {
+            true => self.is_trusted_there(cx),
+            false => self.require_trust(cx),
+        }
+    }
+
     fn is_trusted_there(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.is_trusted() {
             let text = "Restricted Mode. Use Manage Workspace Trust to enable this action.";

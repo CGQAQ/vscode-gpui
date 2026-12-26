@@ -88,7 +88,7 @@ impl Workbench {
             return;
         }
         self.cancel_completion(cx);
-        if text_only || self.active_key().is_none() || !self.trust.trusted {
+        if text_only || self.active_key().is_none() || !self.is_trusted() {
             self.focus_editor(window, cx);
             self.extension_paste.bypass = true;
             window.dispatch_action(Box::new(gpui_kit::component::input::Paste), cx);

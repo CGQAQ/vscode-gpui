@@ -721,11 +721,11 @@ Use **Control+Space** for path and heading suggestions, **F12** to follow a link
 
 ## Drop files into an editor
 
-Drag files from Explorer or the system file manager into a text editor to open them, or to its edge to open them in a split. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. A hint above the text reminds you of the key. A matching extension decides what to insert. Otherwise, the paths appear at the pointer. Workspace files also offer a relative path.
+Drag files from Explorer or the system file manager into a text editor to open them, or to its edge to open them in a split. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. A hint above the text reminds you of the key. A matching extension decides what to insert. Otherwise, the path of a file in the workspace appears at the pointer, counted from its folder. The list of other ways has the full path. For other files, you get the full path.
 
-The first matching way is used, and a button below the text offers the others. Press **Ctrl+.** (⌘. on macOS) to open the list. `editor.dropIntoEditor.preferences` lists kinds to prefer, such as `uri.path.relative`. Set `editor.dropIntoEditor.showDropSelector` to `never` to hide the button. Set `editor.dropIntoEditor.enabled` to `false` to open dropped files even if you hold Shift. You can choose all of these for one language.
+The first matching way is used, and a button below the text offers the others. Press **Ctrl+.** (⌘. on macOS) to open the list. `editor.dropIntoEditor.preferences` lists kinds to prefer, such as `uri.path.absolute`. Set `editor.dropIntoEditor.showDropSelector` to `never` to hide the button. Set `editor.dropIntoEditor.enabled` to `false` to open dropped files even if you hold Shift. You can choose all of these for one language.
 
-Shift-drop gives matching extensions access to the dropped files. Drop up to 64 files at a time. The workbench reads at most 16 MiB of file data per gesture for extensions. Path insertion remains available for larger files.
+This also works for files on [another computer](docs/remote.md). Shift-drop gives matching extensions access to the dropped files. Drop up to 64 files at a time. The workbench reads at most 16 MiB of file data per gesture for extensions. Path insertion remains available for larger files.
 
 ## Paste with an extension
 

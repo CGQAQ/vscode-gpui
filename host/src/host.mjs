@@ -257,7 +257,7 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
   cellDocument: uri => notebooks.cellDocument(uri), shownCells: id => notebooks.shownCells(id), openCell: (uri, options) => notebooks.openCell(uri, options), saveNotebook: uri => saves.$save(uri),
   setCellLanguage: (uri, languageId) => notebooks.setCellLanguage(uri, languageId), extensions: init.extensions.allExtensions,
   closeTab: id => tabs.service.$closeTab([id], false),
-  saveAsPrompt: target => ui.saveAsPrompt(target),
+  saveAsPrompt: target => ui.saveAsPrompt(target), seenFolders: () => seenWorkspace()?.folders ?? [],
   confirm: (...args) => ui.modalMessage(...args),
   setFormatters: values => menus.setFormatters(values),
   openList: (...args) => ui.open(...args),
@@ -424,7 +424,8 @@ function viewProgress(location) {
   progress.$startProgress(id, { title: 'Loading...', location });
   return () => progress.$progressEnd(id);
 }
-const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders: init.workspace.folders, progress: viewProgress });
+const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate, log, progress: viewProgress,
+  places: { folders: () => seenWorkspace()?.folders ?? [], service: () => docs.files } });
 const tips = richTips({ send, sources: { ...ui.tips, tree: trees.tip, place: folderNames.tip } });
 const terminals = createTerminals({
   menus, configuration, taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,

@@ -57,8 +57,8 @@ test('a drop follows the preferences, and then takes the other ways', async t =>
   h.send({ type: 'changeTransfer', path, version: 2 });
   const pick = await h.next('pick');
   assert.deepEqual(pick.items.map(i => i.label),
-    ['Insert file info', 'Insert Path', 'Insert Relative Path', 'Configure preferred drop action...']);
-  assert.deepEqual(pick.items.map(i => i.description === 'current'), [false, false, true, false]);
+    ['Insert file info', 'Insert Relative Path', 'Insert Path', 'Configure preferred drop action...']);
+  assert.deepEqual(pick.items.map(i => i.description === 'current'), [false, true, false, false]);
   h.result(pick, 0);
   const undo = await h.next('nativeCommand');
   assert.equal(undo.id, 'undo');

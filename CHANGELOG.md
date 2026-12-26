@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.770.0
+
+Files on another computer, and in folders that extensions provide, can be dragged from the Explorer into an editor, a group or the row of tabs. Several files open together once they are here. Rows of extension views that stand for files can be dragged as well.
+
+Hold **Shift** to insert the files into the text. In Markdown you get links and pictures, and a picture from your own computer is copied next to the document over there. Pasting links, files and pictures works in the same way.
+
+With Shift, a file in the workspace now gives its path counted from its folder first, as in VS Code. The button below the text has the full path.
+
+If you select some files in the Explorer and then use the keyboard to go elsewhere, dragging one of them takes all of them along.
+
 ## 0.769.0
 
 Extensions that draw outputs of notebooks, such as charts, also do so when they run on another computer. Their scripts stay over there. The page of an output asks for each file when it needs it, and it only gets files from the folders of the extensions that may draw the output.

@@ -304,7 +304,7 @@ impl Terminal {
 
     /// How to write a path as one word for this shell.
     pub fn quote(&self, path: &Path) -> String {
-        let there = written(path).filter(|_| self.far_place().is_some());
+        let there = written(path);
         let path = there.as_deref().unwrap_or(path).to_string_lossy();
         self.shell.quoted(&path, self.on_windows())
     }

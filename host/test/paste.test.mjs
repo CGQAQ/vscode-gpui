@@ -245,7 +245,7 @@ test('copied files offer lazy file bytes, URI list and workspace-relative paths'
   writeFileSync(file, Buffer.from([31, 0, 99]));
   await paste({ paths: [file] });
   const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(i => i.label), ['Insert PNG details', 'Insert Path', 'Insert Relative Path']);
+  assert.deepEqual(pick.items.map(i => i.label), ['Insert PNG details', 'Insert Relative Path', 'Insert Path']);
   h.result(pick, 0);
   const edit = await h.next('edit');
   assert.equal(edit.text, '😀 a #.png / 31 / true tail\r\n');

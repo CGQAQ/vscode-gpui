@@ -167,7 +167,8 @@ impl Sender {
         self.push(event, Some(Body { text, crlf }))
     }
 
-    fn push(&self, event: Value, body: Option<Body>) -> Result<(), ()> {
+    fn push(&self, mut event: Value, body: Option<Body>) -> Result<(), ()> {
+        crate::remote::to_host(&mut event);
         let mut pending = self.pending.lock().unwrap();
         if pending.closed {
             return Err(());
@@ -289,6 +290,14 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn files_of_another_computer_have_their_address_in_every_message() {
+        let path = crate::remote::path("test+box", "/work/a b.txt").unwrap();
+        let event = json!({"type":"result","value":[path]});
+        let address = "vscode-remote://test%2Bbox/work/a%20b.txt";
+        assert_eq!(drain(vec![event])[0]["value"], json!([address]));
     }
 
     #[test]

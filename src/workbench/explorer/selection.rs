@@ -108,26 +108,15 @@ impl Selection {
         else {
             return vec![];
         };
-        let alone = !self.contains(cursor);
-        let mut paths = vec![];
-        for row in ws.rows() {
-            let before = paths.len();
-            paths.extend(
-                row.parts()
-                    .filter(|path| {
-                        if alone {
-                            *path == cursor
-                        } else {
-                            self.contains(path)
-                        }
-                    })
-                    .cloned(),
-            );
-            if nests && paths.len() > before && !row.expanded {
-                paths.extend(row.nested.iter().cloned());
-            }
+        match self.contains(cursor) {
+            true => self.chosen(ws, nests),
+            false => found(ws, nests, |path| path == cursor),
         }
-        paths
+    }
+
+    /// All that is selected, wherever the cursor is.
+    pub fn chosen(&self, ws: &Workspace, nests: bool) -> Vec<PathBuf> {
+        found(ws, nests, |path| self.contains(path))
     }
 
     /// The folder next to the cursor in a joined row that this key goes to.
@@ -150,6 +139,18 @@ impl Selection {
         self.single(paths.first().cloned());
         self.entries.extend(paths.iter().cloned());
     }
+}
+
+fn found(ws: &Workspace, nests: bool, wanted: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let mut paths = vec![];
+    for row in ws.rows() {
+        let before = paths.len();
+        paths.extend(row.parts().filter(|path| wanted(path)).cloned());
+        if nests && paths.len() > before && !row.expanded {
+            paths.extend(row.nested.iter().cloned());
+        }
+    }
+    paths
 }
 
 #[cfg(test)]
@@ -233,6 +234,7 @@ mod tests {
         // The cursor can move on without the selection.
         selection.cursor = Some(path("z.txt"));
         assert_eq!(selection.targets(&ws, true), [path("z.txt")]);
+        assert_eq!(selection.chosen(&ws, true), all);
         selection.cursor = None;
         assert!(selection.targets(&ws, true).is_empty());
         Ok(())

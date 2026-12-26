@@ -239,9 +239,10 @@ pub(super) async fn exercise(
         text(app, 0, 1, cx) == "lastone from vscode-notebook-cell"
     });
 
-    // With Shift, a file goes into the cell below the mouse.
+    // With Shift, the path of a file goes into the cell below the mouse. In the
+    // folder of the window, that is the short one.
     let file = base.join("list.txt");
-    let name = file.display().to_string();
+    let name = "list.txt";
     let end = place(cx, 0, 0, 3);
     shift(cx, true);
     drop(cx, "list.txt", end, "notebook-drop-shift");

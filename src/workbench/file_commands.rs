@@ -290,7 +290,7 @@ impl Workbench {
     }
 
     /// Whether this is a file. For another computer Explorer knows the folders.
-    fn shows_file(&self, path: &Path) -> bool {
+    pub(super) fn shows_file(&self, path: &Path) -> bool {
         if !crate::remote::is(path) {
             return path.is_file();
         }

@@ -482,14 +482,8 @@ impl Workbench {
         let path = path.to_owned();
         let own = self.has_way_to(&path);
         cx.spawn_in(w, async move |this, cx| {
-            let file = loop {
-                let Ok(links) = this.read_with(cx, |app, _| app.distant.links) else {
-                    return;
-                };
-                let file = disk::load(path.clone(), limit).await;
-                if !(own && file.is_cut_off() && Self::goes_on(&this, &path, links, cx).await) {
-                    break file;
-                }
+            let Some(file) = Self::bring(&this, &path, limit, own, cx).await else {
+                return;
             };
             let _ = this.update_here(cx, |app, w, cx| {
                 disk::with(file, || act(app, w, cx));
@@ -497,6 +491,60 @@ impl Workbench {
         })
         .detach();
         true
+    }
+
+    /// A file, also if the window gets another connection meanwhile.
+    async fn bring(
+        this: &gpui::WeakEntity<Self>,
+        path: &Path,
+        limit: u64,
+        own: bool,
+        cx: &mut gpui::AsyncWindowContext,
+    ) -> Option<disk::Loaded> {
+        loop {
+            let links = this.read_with(cx, |app, _| app.distant.links).ok()?;
+            let file = disk::load(path.to_owned(), limit).await;
+            if !(own && file.is_cut_off() && Self::goes_on(this, path, links, cx).await) {
+                return Some(file);
+            }
+        }
+    }
+
+    /// Go on once all these files are here. `act` hears whether the user has
+    /// gone on to another one meanwhile.
+    pub(super) fn with_files(
+        &mut self,
+        paths: &[PathBuf],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Self, bool, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let away = paths.iter().filter(|path| self.is_away(path));
+        let away: Vec<_> = away
+            .map(|path| {
+                let (path, limit) = (path.clone(), self.bytes_to_open(path));
+                let own = self.has_way_to(&path);
+                cx.spawn_in(w, async move |this, cx| {
+                    Self::bring(&this, &path, limit, own, cx).await
+                })
+            })
+            .collect();
+        if away.is_empty() {
+            return act(self, false, w, cx);
+        }
+        self.distant.turn += 1;
+        let turn = self.distant.turn;
+        cx.spawn_in(w, async move |this, cx| {
+            let mut files = vec![];
+            for file in away {
+                files.extend(file.await);
+            }
+            let _ = this.update_here(cx, |app, w, cx| {
+                let went_on = app.distant.turn != turn;
+                disk::with_all(files, || act(app, went_on, w, cx));
+            });
+        })
+        .detach();
     }
 
     /// After a connection has ended: whether the window gets the next one by

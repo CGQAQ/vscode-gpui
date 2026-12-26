@@ -19,7 +19,7 @@ export function treeDragOptions(id, options) {
 
 // GPUI carries only the gesture id and declared types. The upstream extension
 // host keeps the original DataTransferItems until the gesture is consumed.
-export function treeDrags(api, trees, dispatch, folders) {
+export function treeDrags(api, trees, dispatch, places) {
   let active, request = 0;
   const pending = new Set();
   const fileDrops = new Map();
@@ -106,7 +106,7 @@ export function treeDrags(api, trees, dispatch, folders) {
     const job = { target, request: ++request, cancel: new CancellationTokenSource() };
     pending.add(job);
     try {
-      const transfer = await transferFiles(paths, folders);
+      const transfer = await transferFiles(paths, places);
       if (!transfer || !pending.has(job) || trees.get(id) !== target || target.version !== version) return;
       const items = transfer.data.items.filter(([mime, item]) => inside && item.fileData ? false
         : target.dropTypes.includes(mime) || (item.fileData && target.dropTypes.includes('files')));

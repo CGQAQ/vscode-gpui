@@ -28,6 +28,8 @@ In the Explorer you can create, rename, copy, move and delete files and folders.
 
 Undo in the Explorer takes all of this back. Deleted files don't go to the trash. A file of up to 5 MB comes back with Undo, but a folder with files in it doesn't. The question before you delete something says so.
 
+Drag files into an editor to open them, or hold **Shift** to insert their path into the text.
+
 **Save As…** and **Open File…** show the folders of the extension. **Show Local** switches to the files of your own computer.
 
 The settings in `.vscode/settings.json` of the folder count, and **Preferences: Open Workspace Settings** changes them.

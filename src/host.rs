@@ -3739,14 +3739,12 @@ impl Host {
             .collect();
     }
 
-    pub fn send(&self, mut value: Value) {
-        crate::remote::to_host(&mut value);
+    pub fn send(&self, value: Value) {
         let _ = self.sender.send(value);
     }
 
     /// The same as `send` with a document's `snapshot`, without a copy.
-    pub fn send_document(&self, doc: &crate::document::Document, mut event: Value) {
-        crate::remote::to_host(&mut event);
+    pub fn send_document(&self, doc: &crate::document::Document, event: Value) {
         let _ = self.sender.send_text(event, doc.text.clone(), doc.crlf);
     }
 }

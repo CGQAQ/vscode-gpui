@@ -526,6 +526,8 @@ export const probes = [
     'Verified a folder of another computer: its files in Explorer, editors that read and write there, conflicts, new, renamed and deleted files, and a refusal from everything that would use this computer.'],
   ['editor', 'REMOTE_EDITORS', 'smoke/remote_editors.rs',
     'Verified editors of extensions for files of another computer: texts and bytes, unsaved changes after a restart, new names, Save As, comparisons and guessed encodings.'],
+  ['editor', 'REMOTE_DROPS', 'smoke/remote_drops.rs',
+    'Verified files of another computer that are dropped into editors, texts and views, and links and pictures that are pasted there.'],
   ['editor', 'REMOTE_MEDIA', 'smoke/remote_media.rs',
     'Verified sounds, videos, PDF files and pictures of another computer: they play from any place, follow changes, and have copies there and here.'],
   ['editor', 'REMOTE_NOTEBOOKS', 'smoke/remote_notebooks.rs',

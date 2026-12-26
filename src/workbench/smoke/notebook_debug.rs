@@ -321,19 +321,19 @@ pub(super) async fn exercise(
     run(cx, "notebook.cell.moveDown");
     // Two commands go from one to the next, also between cells.
     enter(cx, 0, 0);
-    let cursor = |cx: &mut AsyncApp| {
-        view.read_with(cx, |app, cx| {
+    let is_at = |cell: usize, line: usize| {
+        move |app: &Workbench, cx: &App| {
             let tab = &app.tabs[app.active];
-            let line = tab.text().unwrap().current_selection(cx).1.line;
-            (tab.book().unwrap().cell_in_use(), line)
-        })
+            tab.text().is_some_and(|doc| {
+                let here = doc.current_selection(cx).1.line;
+                (tab.book().unwrap().cell_in_use(), here) == (cell, line)
+            })
+        }
     };
-    let mut seen = vec![];
-    for _ in 0..4 {
+    for (cell, line) in [(0, 1), (1, 1), (3, 28), (0, 1)] {
         run(cx, "editor.debug.action.goToNextBreakpoint");
-        seen.push(cursor(cx));
+        wait_for!(is_at(cell, line));
     }
-    assert_eq!(seen, [(0, 1), (1, 1), (3, 28), (0, 1)]);
 
     // The program stops in a cell, which comes into view.
     run(cx, "notebook.execute");
@@ -344,7 +344,7 @@ pub(super) async fn exercise(
     press(cx, "enter");
     wait_for!(stops(1, 2));
     draw(cx, "notebook-stop");
-    assert_eq!(cursor(cx), (0, 1));
+    wait_for!(is_at(0, 1));
     // How long the cell runs says nothing now.
     view.read_with(cx, |app, _| {
         let frame = &app.debug.frames[1];
@@ -386,7 +386,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| {
         values(app, 0).is_empty() && values(app, 1) == ["stopped at red"]
     });
-    assert_eq!(cursor(cx), (1, 0));
+    wait_for!(is_at(1, 0));
     press(cx, "f5");
     wait_for!(stops(2, 2));
 
@@ -411,7 +411,7 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| assert!(app.debug.exception_box.is_none()));
     press(cx, "f5");
     wait_for!(stops(4, 29));
-    assert_eq!(cursor(cx), (3, 28));
+    wait_for!(is_at(3, 28));
     press(cx, "f5");
     wait_for!(|app: &Workbench, _: &App| app.debug.status == Status::Idle);
     draw(cx, "notebook-stop-end");
@@ -480,7 +480,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| {
         app.notebook_index(&path) == Some(app.active) && app.tabs[app.active].text().is_some()
     });
-    assert_eq!(cursor(cx), (2, 28));
+    wait_for!(is_at(2, 28));
     assert_eq!(listed(cx), [cell(1, 2), cell(3, 29)]);
     view.read_with(cx, |app, _| {
         let own: Vec<_> = book(app, 0).texts().map(Document::source).collect();

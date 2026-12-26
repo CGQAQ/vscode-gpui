@@ -161,8 +161,9 @@ pub(super) fn source(
             false => row.handle == handle,
         };
         let files = tree.rows.iter().filter(goes);
-        let files = files.filter_map(|row| row.resource.clone());
-        files.filter(|path| path.is_absolute()).collect()
+        files
+            .filter_map(|row| file(row.resource.as_deref()?))
+            .collect()
     })
 }
 
@@ -222,6 +223,14 @@ pub(super) fn target<T: InteractiveElement>(
         .on_drop(cx.listener(move |app, drag: &TreeDrag, _, _| {
             app.send(drag.dropped(&own));
         }))
+}
+
+/// What a row stands for, if that is a file. Another computer's has an address.
+fn file(resource: &Path) -> Option<PathBuf> {
+    match resource.is_absolute() {
+        true => Some(resource.to_owned()),
+        false => crate::remote::parse(resource.to_str()?),
+    }
 }
 
 /// Whether a tree takes rows of a tree, or files of a list.

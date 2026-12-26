@@ -137,7 +137,7 @@ pub(super) fn source(
             return vec![(path.clone(), None)];
         }
         let project = &app.workspace.project;
-        let mut paths = selection.targets(&app.workspace, true);
+        let mut paths = selection.chosen(&app.workspace, true);
         // The folders of a workspace never go with their files.
         paths.retain(|path| project.is_root(path) == is_root);
         paths.into_iter().map(|path| (path, None)).collect()
@@ -274,13 +274,15 @@ pub(super) fn folder_target(
     )
 }
 
-const TOO_MANY: &str = "Drop up to 64 files with valid local paths.";
+const TOO_MANY: &str = "Drop up to 64 files with valid paths.";
 
-// Only native, JSON-representable paths may cross the extension host pipe.
+// Only native, JSON-representable paths may cross the extension host pipe, and
+// addresses of files that aren't on a disk here.
 pub(super) fn valid_paths(paths: &[PathBuf]) -> bool {
     (1..=64).contains(&paths.len())
         && paths.iter().all(|path| {
-            path.is_absolute() && path.to_str().is_some_and(|name| !name.contains('\0'))
+            crate::remote::is(path)
+                || path.is_absolute() && path.to_str().is_some_and(|name| !name.contains('\0'))
         })
 }
 
@@ -310,10 +312,7 @@ pub(in crate::workbench) fn on_text(
     let (own, other) = (editor.clone(), editor.clone());
     area.on_drag_move(external_move)
         .on_drop(cx.listener(move |app, drag: &FileDrag, w, cx| {
-            if drag.owner == cx.entity_id()
-                && valid_paths(drag.paths())
-                && drag.paths().iter().all(|path| !path.is_dir())
-            {
+            if drag.owner == cx.entity_id() {
                 app.file_drop(&own, &drag.files(), w, cx);
             }
         }))
@@ -426,7 +425,7 @@ impl Workbench {
         }
         let position = Pos::at(state.text(), offset);
         let version = doc.version;
-        if !self.require_trust(cx) {
+        if !self.require_trust_in_folder(cx) {
             return;
         }
         if self.go_into_cell(editor, window, cx).is_none() {
@@ -476,41 +475,66 @@ impl Workbench {
         if outside && matches!(spot, Spot::Beside(..)) && self.open_dropped(&paths, w, cx) {
             return;
         }
-        let paths: Vec<_> = paths.into_iter().filter(|path| path.is_file()).collect();
+        let paths: Vec<_> = paths
+            .into_iter()
+            .filter(|path| self.shows_file(path))
+            .collect();
         if paths.is_empty() {
             return;
         }
         self.let_in(paths, w, cx, move |app, paths, w, cx| {
-            let (group, behind) = match spot {
-                Spot::Beside(group, side) => (app.group_beside(group, side).0, None),
-                Spot::Tabs(group, slot) => {
-                    let tabs = app.groups.indices(group).iter().skip(slot);
-                    let behind = tabs.map(|&ix| app.tabs[ix].tab_id());
-                    (group, Some(behind.collect::<Vec<_>>()))
-                }
-            };
-            let mut opened = vec![];
-            for path in &paths {
-                let placement = host::Placement {
-                    column: Some(group as i32),
-                    preview: Some(false),
-                    ..Default::default()
-                };
-                let place = part.map(|part| part.0);
-                let ix = app.open_file_as(path, place, true, placement, w, cx);
-                app.select_part(path, part, cx);
-                let ix = ix.filter(|&ix| app.groups.group_of(ix) == Some(group));
-                opened.extend(ix.map(|ix| app.tabs[ix].tab_id()));
-            }
-            if let Some(behind) = behind {
-                app.put_before(&opened, &behind, group);
-            }
-            let first = opened.first();
-            let first = first.and_then(|id| app.tabs.iter().position(|tab| tab.tab_id() == *id));
-            if let Some(ix) = first {
-                app.activate(ix, w, cx);
-            }
+            let (Spot::Beside(group, _) | Spot::Tabs(group, _)) = spot;
+            let id = app.groups.id(group);
+            app.with_files(&paths.clone(), w, cx, move |app, went_on, w, cx| {
+                // The group can have another place by now, or be gone.
+                let group = app.groups.with_id(id);
+                let group = group.unwrap_or_else(|| app.groups.focused());
+                app.open_at(&paths, part, (spot, group), went_on, w, cx);
+            });
         });
+    }
+
+    /// Files that are here open in this group. If the user has gone on to
+    /// another file, that one stays in front.
+    fn open_at(
+        &mut self,
+        paths: &[PathBuf],
+        part: Option<Part>,
+        (spot, group): (Spot, usize),
+        went_on: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (group, behind) = match spot {
+            Spot::Beside(_, side) => (self.group_beside(group, side).0, None),
+            Spot::Tabs(_, slot) => {
+                let tabs = self.groups.indices(group).iter().skip(slot);
+                let behind = tabs.map(|&ix| self.tabs[ix].tab_id());
+                (group, Some(behind.collect::<Vec<_>>()))
+            }
+        };
+        let mut opened = vec![];
+        for path in paths {
+            let placement = host::Placement {
+                column: Some(group as i32),
+                preview: Some(false),
+                background: went_on,
+                ..Default::default()
+            };
+            let place = part.map(|part| part.0);
+            let ix = self.open_file_as(path, place, true, placement, w, cx);
+            self.select_part(path, part, cx);
+            let ix = ix.filter(|&ix| self.groups.group_of(ix) == Some(group));
+            opened.extend(ix.map(|ix| self.tabs[ix].tab_id()));
+        }
+        if let Some(behind) = behind {
+            self.put_before(&opened, &behind, group);
+        }
+        let first = opened.first().filter(|_| !went_on);
+        let first = first.and_then(|id| self.tabs.iter().position(|tab| tab.tab_id() == *id));
+        if let Some(ix) = first {
+            self.activate(ix, w, cx);
+        }
     }
 
     /// Put tabs before the first of `behind` that isn't one of them.

@@ -232,6 +232,50 @@ test('an extension that needs a disk stays off', async t => {
   await h.stop();
 });
 
+test('files of such a folder can be dropped into a text and on a view', async t => {
+  const { h } = await open(t, [{ uri: 'drawer:/', name: '/' }], { more: [resolve('test/drop-fixture'), resolve('test/tree-drag-fixture')] });
+  const at = character => ({ line: 0, character }), path = 'drawer:/draw.js', later = 'drawer:/notes/later.txt', today = 'drawer:/notes/today.txt';
+  const doc = { type: 'document', path, languageId: 'javascript', version: 1, text: 'x', activePosition: at(0), anchor: at(0), active: true, dirty: false };
+  h.send(doc);
+  const drop = { type: 'dropFiles', path, version: 1, position: at(1), chooses: true };
+  // The extension reads the bytes, and finds each file by its address.
+  h.send({ ...drop, paths: [later, today] });
+  const edit = await h.next('edit');
+  assert.equal(edit.path, path);
+  assert.equal(edit.text, '// dropped\nx[1] later.txt:80,today.txt:77');
+  h.result(edit);
+  await h.next('transferChoices');
+  h.send({ ...doc, version: 2 });
+  h.send({ type: 'changeTransfer', path, version: 2 });
+  const pick = await h.next('pick');
+  assert.deepEqual(pick.items.map(item => item.label), ['Insert file info', 'Insert Relative Paths', 'Insert Uris', 'Configure preferred drop action...']);
+  h.result(pick, null, false);
+  const ways = [['relative', 'xnotes/later.txt notes/today.txt'], ['absolute', `x${later} ${today}`]];
+  for (const [way, text] of ways) {
+    h.send({ ...drop, version: 2, paths: [later, today], preferences: ['uri.path.' + way] });
+    const edit = await h.next('edit');
+    assert.equal(edit.text, text);
+    h.result(edit);
+    await h.next('transferChoices');
+  }
+  // Files of other places don't belong to this window.
+  for (const other of ['glass:/notes/today.txt', 'vscode-remote://box/a.txt', 'https://code-gpui.invalid/a.txt']) h.send({ ...drop, version: 2, paths: [other] });
+
+  const open_ = async id => {
+    h.command(id + '.focus');
+    for (;;) {
+      const { tree } = await h.next('tree');
+      if (tree.id === id && tree.rows.length) return tree;
+    }
+  };
+  const give = (tree, inside) => h.send({ type: 'treeAction', action: 'dropFiles', id: tree.id, version: tree.version, handle: tree.rows[1].handle, paths: [later], inside });
+  give(await open_('demo.Drag'), false);
+  assert.deepEqual(await h.message(), { place: 'target', files: [{ name: 'later.txt', type: 'text/plain', text: 'Paint\n' }] });
+  give(await open_('demo.Receive'), true);
+  assert.deepEqual((await h.message()).data, [['text/uri-list', later]]);
+  await h.stop();
+});
+
 const editors = resolve('../examples/custom-editors');
 /** The page that an extension shows for a file, and what it shows. */
 async function page(h, path) {

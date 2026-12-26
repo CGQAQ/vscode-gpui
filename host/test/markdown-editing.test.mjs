@@ -150,6 +150,29 @@ test('a dropped picture becomes a Markdown image, and can be left where it is', 
   await h.stop();
 });
 
+test('any other dropped file becomes a link, but not in code', async t => {
+  const { h, at, edit, supports } = await setup(t, { 'docs/plan b.txt': '' });
+  const text = 'x\n```\ncode\n```\n';
+  const doc = edit('a.md', text, pos(0, 0));
+  await supports('a.md');
+  const drop = { type: 'dropFiles', path: doc.path, version: doc.version, paths: [at('docs/plan b.txt')], chooses: true };
+  h.send({ ...drop, position: pos(0, 1) });
+  const link = await h.next('edit');
+  assert.equal(link.text, 'x[text](<docs/plan b.txt>)' + text.slice(1));
+  h.result(link);
+  await h.next('transferChoices');
+  h.send({ ...doc, version: 2 });
+  h.send({ type: 'changeTransfer', path: doc.path, version: 2 });
+  const pick = await h.next('pick');
+  assert.deepEqual(pick.items.map(item => item.label), ['Insert Markdown Link', 'Insert Relative Path', 'Insert Path', 'Configure preferred drop action...']);
+  h.result(pick, null, false);
+  h.send({ ...drop, version: 2, position: pos(2, 4) });
+  const path = await h.next('edit');
+  assert.equal(path.text, text.replace('code', 'codedocs/plan b.txt'));
+  h.result(path);
+  await h.stop();
+});
+
 test('links in copied text still lead to their files after a paste elsewhere', async t => {
   const { h, edit, supports, paste } = await setup(t, { 'page.md': '# Page' });
   async function choose(copyId) {

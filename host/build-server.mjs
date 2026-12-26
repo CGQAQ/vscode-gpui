@@ -53,6 +53,11 @@ const changes = {
     // Certificates for agents.
     ['if (parsedArgs[\'agent-host-ca\'] !== undefined) {', 'if (false) {'],
   ],
+  'vs/server/node/server.main.ts': [
+    // A test can give it extensions that a released server brings along.
+    ['const BUILTIN_EXTENSIONS_FOLDER_PATH = join(APP_ROOT, \'extensions\');',
+      'const BUILTIN_EXTENSIONS_FOLDER_PATH = [join(REMOTE_DATA_FOLDER, \'builtin\'), join(APP_ROOT, \'extensions\')].find(path => fs.existsSync(path))!;'],
+  ],
   'vs/server/node/serverServices.ts': [
     ['const githubEnvironment = readGithubEnvironmentOptions(process.env);', 'const githubEnvironment = undefined;'],
     ['\tif (spawnAgentHost) {', '\tif (true) {\n\t\tsocketServer.registerChannel(AgentHostIpcChannels.RemoteProxy, new UnavailableAgentHostChannel<RemoteAgentConnectionContext>());\n\t} else if (spawnAgentHost) {'],

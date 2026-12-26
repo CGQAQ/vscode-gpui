@@ -266,7 +266,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
 }
 
 export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, shownCells, openCell, saveNotebook, setCellLanguage, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels,
-  confirm, openList, setFormatters, updateSetting, fileChoice, trusted, encodingOf, schemaText }) {
+  confirm, openList, setFormatters, updateSetting, fileChoice, trusted, encodingOf, schemaText, seenFolders }) {
   const { folders } = workspace;
   const docs = new Map();
   const quiet = createQuietDocuments({
@@ -1248,7 +1248,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   } = createLanguage({
     ...context, elsewhere: seenText, request, execute, readDocument, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read, tokenKinds, offers,
   });
-  const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
+  const transfers = createTransferEdits({ places: { folders: seenFolders, service: () => disk.files }, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
   queries.push(apiQueries, transfers, renameSuggestions, codeActions, editorFeatures);
   const saves = createSavePipeline({ ...context, texts, actionProviders, applyEdits, execute, formatting, request, report });
 

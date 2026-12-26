@@ -86,7 +86,9 @@ impl Workbench {
             self.message("info", "Automatic extension paste disabled.", cx);
             return;
         }
-        if !self.require_trust(cx) || (self.host.is_none() && !self.start_host(window, cx)) {
+        if !self.require_trust_in_folder(cx)
+            || (self.host.is_none() && !self.start_host(window, cx))
+        {
             return;
         }
         let Some(host) = &self.host else { return };
@@ -101,7 +103,7 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             if matches!(prompt.await, Ok(1)) {
                 let _ = this.update(cx, |this, cx| {
-                    if this.trust.trusted
+                    if this.is_trusted()
                         && this
                             .host
                             .as_ref()
@@ -130,7 +132,7 @@ impl Workbench {
         let doc = self.tabs.get(self.active)?.text()?;
         let path = doc.key()?;
         if paste.bypass
-            || !self.trust.trusted
+            || !self.is_trusted()
             || paste.support.path.as_deref() != Some(path)
             || paste.support.language_id.as_deref() != Some(doc.language())
             || doc.editor.entity_id() != target

@@ -25,13 +25,13 @@ const soon = 150;
 
 // Items and converted command arguments live in the extension host. GPUI
 // receives only the current visible rows and returns opaque item handles.
-export function createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders, progress }) {
+export function createTrees({ ext, views, send, execute, dispatch, menus, activate, log, places, progress }) {
   // The host has trees of its own. They need no answers of an extension.
   const own = new Map();
   const api = new Proxy(ext.ExtHostTreeViews, { get: (all, name) => (id, ...args) =>
     !own.has(id) ? all[name](id, ...args) : name === '$getChildren' ? [[0, ...own.get(id)]] : undefined });
   const trees = new Map();
-  const drags = treeDrags(api, trees, dispatch, folders);
+  const drags = treeDrags(api, trees, dispatch, places);
   let visible = new Set(), generation = 0;
   // Views on the screen that had no provider when Code asked for them.
   const missed = new Set();
@@ -123,7 +123,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
   }
   function descriptionOf({ description, resourceUri }) {
     if (typeof description === 'string') return description || undefined;
-    if (description === true && resourceUri) return shortName(extUri.dirname(URI.revive(resourceUri)), folders) || undefined;
+    if (description === true && resourceUri) return shortName(extUri.dirname(URI.revive(resourceUri)), places.folders()) || undefined;
   }
   /** Some extensions find out about a tooltip or a command only when it is needed. */
   async function resolve(tree, item) {
