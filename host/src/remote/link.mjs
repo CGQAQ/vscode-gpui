@@ -65,7 +65,7 @@ export async function serve(input, output) {
     dead.reject(new Error(text));
     send({ type: 'state', state: 'failed', text, handled });
   }
-  let wait, home, system;
+  let wait, facts;
   function changed(state, event) {
     wait = state === 'wait' ? event : undefined;
     // How long nobody has heard from the other computer.
@@ -73,7 +73,7 @@ export async function serve(input, output) {
     if (state === 'lost') send({ type: 'state', state, quiet });
     else if (state === 'wait') send({ type: 'state', state: 'waiting', seconds: event.durationSeconds });
     else if (state === 'running') send({ type: 'state', state: 'connecting', quiet });
-    else if (state === 'connected') send({ type: 'state', state, system, home });
+    else if (state === 'connected') send({ type: 'state', state, ...facts });
     else fail(new Error(last ?? 'The connection was lost.'), event.handled);
   }
 
@@ -82,9 +82,9 @@ export async function serve(input, output) {
     let known = await begin();
     const ask = async () => { const place = known ?? await resolve(); known = undefined; return place; };
     const connection = await connect(ask, { authority, log, changed });
-    home = connection.environment.userHome.path;
-    system = systems[connection.environment.os];
-    send({ type: 'state', state: 'connected', system, home });
+    const { userHome, settingsPath, os } = connection.environment;
+    facts = { system: systems[os], home: userHome.path, settings: settingsPath.path };
+    send({ type: 'state', state: 'connected', ...facts });
     return connection;
   }
   let open, leave;

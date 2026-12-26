@@ -211,10 +211,7 @@ impl Workbench {
 
     /// The icon theme of the settings. No theme hides the icons of files.
     fn icon_theme(&self, kind: Kind) -> Option<&str> {
-        let get = |key| {
-            let workspace = self.settings.workspace.get(key);
-            workspace.or_else(|| self.settings.user.get(key))
-        };
+        let get = |key| self.settings.chosen(key);
         match kind {
             Kind::File => match get(SETTING) {
                 Some(Value::Null) => None,

@@ -203,8 +203,11 @@ impl Workbench {
         use view::cursor_layer::BLINKING;
         let settings = &self.settings;
         let folders = settings.folders.iter().map(|(_, own)| own);
-        let all = [&settings.user, &settings.workspace].into_iter();
-        let blocks = all.chain(folders).filter_map(Value::as_object).flatten();
+        let blocks = settings
+            .common()
+            .chain(folders)
+            .filter_map(Value::as_object)
+            .flatten();
         let mut blocks = blocks.filter(|(key, _)| key.starts_with('['));
         let varies = blocks.any(|(_, own)| own.get(BLINKING).is_some_and(|way| way != "solid"));
         let blink = if settings.get(BLINKING, "") == "solid" && !varies {

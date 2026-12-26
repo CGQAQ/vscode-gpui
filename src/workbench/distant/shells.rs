@@ -67,9 +67,11 @@ impl Workbench {
     fn settings_of_shells(&self) -> Value {
         let own = self.uses_own_shells();
         let groups = ["profiles", "defaultProfile"].map(|group| setting(group, ""));
-        let user = self.settings.user.as_object().into_iter().flatten();
-        user.filter(|(key, _)| own && groups.iter().any(|group| key.starts_with(group)))
-            .map(|(key, value)| (key.clone(), value.clone()))
+        let files = [Some(&self.settings.user), self.settings.there.as_ref()];
+        let keys = files.into_iter().flatten().filter_map(Value::as_object);
+        keys.flat_map(|file| file.keys())
+            .filter(|key| own && groups.iter().any(|group| key.starts_with(group)))
+            .filter_map(|key| Some((key.clone(), self.settings.own_there(key)?)))
             .collect()
     }
 
@@ -236,9 +238,9 @@ impl Workbench {
         });
         let env = setting("env", &shells.system);
         if self.uses_own_shells()
-            && let Some(value) = self.settings.user.get(&env)
+            && let Some(value) = self.settings.own_there(&env)
         {
-            settings[env] = value.clone();
+            settings[env] = value;
         }
         let on = |name: &str| self.terminal_setting(&format!("shellIntegration.{name}"));
         let folder = |path: &Path| remote::there(path).context("Folder unavailable.");

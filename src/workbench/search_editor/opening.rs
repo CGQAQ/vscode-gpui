@@ -109,8 +109,7 @@ pub(in crate::workbench) fn opens(cmd: &str) -> bool {
 
 impl Workbench {
     pub(in crate::workbench) fn context_lines(&self) -> Option<usize> {
-        let layers = [&self.settings.workspace, &self.settings.user];
-        match layers.iter().find_map(|layer| layer.get(LINES)) {
+        match self.settings.chosen(LINES) {
             Some(Value::Null) => None,
             Some(lines) => Some(lines.as_f64().map_or(1, |lines| lines.max(0.) as usize)),
             None => Some(1),

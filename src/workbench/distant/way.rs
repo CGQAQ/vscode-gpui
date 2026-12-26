@@ -191,6 +191,7 @@ mod tests {
         let connected = State::Connected {
             home: None,
             system: None,
+            settings: None,
             readonly: false,
             why: None,
         };

@@ -135,12 +135,11 @@ impl Excludes {
     pub fn update(
         &mut self,
         project: &Project,
-        user: &Value,
-        workspace: &Value,
+        common: &[&Value],
         folders: &[(PathBuf, Value)],
     ) -> bool {
         let mut next = HashMap::new();
-        let config = Config::merged([user, workspace]);
+        let config = Config::merged(common.iter().copied());
         let changed = config != self.others.config;
         if changed {
             self.others = Arc::new(Folder::new(config));
@@ -150,7 +149,7 @@ impl Excludes {
                 .iter()
                 .find(|(path, _)| *path == root.path)
                 .map(|(_, value)| value);
-            let config = Config::merged([user, workspace].into_iter().chain(folder));
+            let config = Config::merged(common.iter().copied().chain(folder));
             if config == self.others.config {
                 continue;
             }

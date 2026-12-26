@@ -431,7 +431,7 @@ impl Workbench {
         let settings = &self.settings;
         if named(&settings.workspace) {
             self.write_setting(true, &[&section, key], value, cx)
-        } else if named(&settings.user) {
+        } else if settings.there.as_ref().is_some_and(named) || named(&settings.user) {
             self.write_setting(false, &[&section, key], value, cx)
         } else {
             let workspace = settings.workspace.get(key).is_some();

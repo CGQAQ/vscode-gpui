@@ -85,6 +85,14 @@ impl Workbench {
                 all.push(one);
             }
         }
+        let machine = self.settings_of_computer().filter(|path| way(path));
+        if let Some(path) = machine.and_then(|path| link::name(path.parent()?)) {
+            all.push(Watched {
+                path,
+                recursive: false,
+                excludes: vec![],
+            });
+        }
         let files = self.tabs.iter().filter_map(Tab::path);
         let outside = files.filter(|path| way(path) && project.folder(path).is_none());
         for path in outside.filter_map(link::name) {

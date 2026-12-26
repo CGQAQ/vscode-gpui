@@ -568,6 +568,7 @@ export const nativeCommands = new Set([
   'workbench.scm.action.collapseAllRepositories', 'workbench.scm.action.expandAllRepositories',
   'workbench.action.openGlobalSettings', 'workbench.action.openWorkspaceSettings', 'workbench.action.openFolderSettings',
   'workbench.action.openFolderSettingsFile', 'workbench.action.openApplicationSettingsJson',
+  'workbench.action.openRemoteSettings', 'workbench.action.openRemoteSettingsFile',
   'workbench.action.openAccessibilitySettings', 'workbench.action.openRawDefaultSettings',
   'workbench.action.openDefaultKeybindingsFile', 'workbench.action.configureLanguageBasedSettings',
   'workbench.action.editListItem', 'workbench.action.removeListItem', 'workbench.action.resetListItem',

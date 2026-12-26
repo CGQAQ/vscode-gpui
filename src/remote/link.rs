@@ -45,6 +45,8 @@ pub enum State {
         home: Option<String>,
         /// What runs there, such as `Linux`.
         system: Option<String>,
+        /// The file that the server has for the settings of the user.
+        settings: Option<String>,
         /// Nobody can change these files, and what an extension says about it.
         #[serde(default)]
         readonly: bool,

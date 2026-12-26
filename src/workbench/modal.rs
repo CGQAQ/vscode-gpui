@@ -54,7 +54,7 @@ impl Mode {
 
 /// Shortcuts of the window that work above the editors as well. The others
 /// would change something that is behind.
-const ALLOWED: [&str; 36] = [
+const ALLOWED: [&str; 38] = [
     CLOSE,
     TO_MAIN,
     TO_WINDOW,
@@ -84,6 +84,8 @@ const ALLOWED: [&str; 36] = [
     "workbench.action.openRawDefaultSettings",
     "workbench.action.openWorkspaceSettings",
     "workbench.action.openWorkspaceSettingsFile",
+    distant::settings::PAGE,
+    distant::settings::FILE,
     "workbench.action.openFolderSettings",
     "workbench.action.openFolderSettingsFile",
     "workbench.action.openAccessibilitySettings",

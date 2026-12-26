@@ -133,6 +133,9 @@ fn others(all: &Value, keys: &[&str]) -> Value {
 pub(in crate::workbench) enum Scope {
     #[default]
     User,
+    /// Of the user on the computer that has the folder, if that is another
+    /// one.
+    There,
     Workspace,
     Folder(PathBuf),
 }
@@ -141,6 +144,10 @@ impl Scope {
     pub fn label(&self, project: &workspace::Project) -> String {
         match self {
             Self::User => "User".into(),
+            Self::There => {
+                let place = project.authority().map(remote::place);
+                format!("Remote [{}]", place.unwrap_or_default())
+            }
             Self::Workspace => "Workspace".into(),
             Self::Folder(root) => project
                 .folders
@@ -153,6 +160,9 @@ impl Scope {
 
     pub fn available(project: &workspace::Project) -> Vec<Scope> {
         let mut scopes = vec![Self::User];
+        if project.authority().is_some() {
+            scopes.push(Self::There);
+        }
         if !project.is_empty() || project.file.is_some() {
             scopes.push(Self::Workspace);
         }
@@ -168,6 +178,11 @@ impl Scope {
         }
         match self {
             Self::User => true,
+            // The list of shells is about this computer.
+            Self::There => {
+                preference.kind != "terminal-profile"
+                    && registered::is_for_there(&preference.key, &preference.scope)
+            }
             Self::Workspace => !matches!(preference.scope.as_str(), "application" | "machine"),
             Self::Folder(_) => matches!(
                 preference.scope.as_str(),
@@ -176,9 +191,16 @@ impl Scope {
         }
     }
 
+    /// Whether a value in this file has an effect in the window.
+    pub fn counts(&self, settings: &Settings, preference: &host::Preference) -> bool {
+        self.supports(preference, "")
+            && !(self == &Self::User && settings.is_there(&preference.scope))
+    }
+
     pub fn layer<'a>(&self, settings: &'a Settings) -> Option<&'a Value> {
         match self {
             Self::User => Some(&settings.user),
+            Self::There => settings.there.as_ref(),
             Self::Workspace => Some(&settings.workspace),
             Self::Folder(path) => settings
                 .folders
@@ -207,14 +229,14 @@ impl Scope {
         if let Some(value) = settings.policies.get(&preference.key) {
             return (value, "Policy".into());
         }
-        let mut scopes = vec![Scope::User, Scope::Workspace];
+        let mut scopes = vec![Scope::User, Scope::There, Scope::Workspace];
         if matches!(self, Self::Folder(_)) {
             scopes.push(self.clone());
         }
         let files = scopes.iter().map(|scope| {
             scope
                 .layer(settings)
-                .filter(|_| scope.supports(preference, ""))
+                .filter(|_| scope.counts(settings, preference))
         });
         let layers = std::iter::once(Some(&settings.defaults))
             .chain(files)
@@ -239,9 +261,20 @@ impl Scope {
         }
     }
 
-    /// `user` is the file for the settings of the user.
-    fn path(&self, project: &workspace::Project, user: &Path) -> Result<PathBuf> {
+    /// `user` is the file for the settings of the user, and `there` the one on
+    /// the other computer.
+    fn path(
+        &self,
+        project: &workspace::Project,
+        user: &Path,
+        there: Option<&Path>,
+    ) -> Result<PathBuf> {
         let root = match self {
+            Self::There => {
+                let place = project.authority().map(remote::place).unwrap_or_default();
+                let file = there.with_context(|| format!("Not connected to {place}."));
+                return file.map(Path::to_owned);
+            }
             Self::User => {
                 ensure!(
                     !user.parent().is_some_and(Path::is_symlink),
@@ -298,11 +331,12 @@ impl Scope {
         cx: &mut Context<Workbench>,
     ) -> Result<PathBuf> {
         ensure!(
-            self == &Self::User
+            matches!(self, Self::User | Self::There)
                 || (app.may_change_folder_settings(cx) && !app.folder_changes.pending),
             "Workspace settings are unavailable"
         );
-        let path = self.path(&app.workspace.project, &app.user_file(key)?)?;
+        let there = app.settings_of_computer().map(PathBuf::as_path);
+        let path = self.path(&app.workspace.project, &app.user_file(key)?, there)?;
         ensure!(!path.is_symlink(), "Cannot edit a linked settings file");
         Ok(path)
     }
@@ -323,7 +357,7 @@ impl Scope {
             Ok(())
         };
         let load = |scope: &Scope| -> Result<Value> {
-            let path = scope.path(project, &files.own)?;
+            let path = scope.path(project, &files.own, files.there.as_deref())?;
             check(&path)?;
             let (mut data, fault) = plain_object(&path)?;
             fault.map_or(Ok(()), Err)?;
@@ -341,7 +375,11 @@ impl Scope {
         };
         ensure!(settings.user.is_object(), "Settings must be an object.");
         super::spread(&mut settings.user);
-        if self != &Self::User && (!project.multi() || project.file.is_some()) {
+        if self != &Self::User && files.there.is_some() {
+            settings.there = Some(load(&Self::There)?);
+        }
+        let wide = matches!(self, Self::User | Self::There);
+        if !wide && (!project.multi() || project.file.is_some()) {
             settings.workspace = load(&Self::Workspace)?;
         }
         if let Self::Folder(folder) = self {
@@ -535,18 +573,96 @@ mod tests {
         fs::create_dir_all(&first)?;
         fs::create_dir_all(&second)?;
         let project = workspace::Project::open(vec![first.clone(), second.clone()])?;
-        assert!(Scope::Workspace.path(&project, &base).is_err());
-        assert!(Scope::Folder(base.clone()).path(&project, &base).is_err());
+        assert!(Scope::Workspace.path(&project, &base, None).is_err());
+        assert!(
+            Scope::Folder(base.clone())
+                .path(&project, &base, None)
+                .is_err()
+        );
         let target = Scope::Folder(second.clone());
         assert_eq!(
-            target.path(&project, &base)?,
+            target.path(&project, &base, None)?,
             second.join(".vscode/settings.json")
         );
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&first, second.join(".vscode"))?;
-            assert!(target.path(&project, &base).is_err());
+            assert!(target.path(&project, &base, None).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_window_for_another_computer_has_settings_of_the_user_there() -> Result<()> {
+        let root = remote::path("test+box", "/work").context("a folder over there")?;
+        let project = workspace::Project::single(root.clone());
+        let here = workspace::Project::single("here".into());
+        let scopes = [Scope::User, Scope::There, Scope::Workspace];
+        assert_eq!(Scope::available(&project), scopes);
+        assert_eq!(
+            Scope::available(&here),
+            [scopes[0].clone(), scopes[2].clone()]
+        );
+        assert_eq!(Scope::There.label(&project), "Remote [test+box]");
+        let base = Path::new("settings.json");
+        let file = remote::path("test+box", "/data/Machine/settings.json").unwrap();
+        let path = |file| Scope::There.path(&project, base, file);
+        assert_eq!(path(Some(&*file))?, file);
+        assert_eq!(
+            path(None).unwrap_err().to_string(),
+            "Not connected to test+box."
+        );
+
+        let mut settings = Settings {
+            user: json!({"demo.width": 2, "git.path": "here", "a.program": "here"}),
+            there: Some(json!({"demo.width": 3, "[rust]": {"demo.width": 4}})),
+            ..Default::default()
+        };
+        let row = |key: &str, scope: &str| host::Preference {
+            key: key.into(),
+            scope: scope.into(),
+            default: json!("usual"),
+            ..Default::default()
+        };
+        let width = row("demo.width", "language-overridable");
+        let found = |scope: &Scope, settings: &Settings, row: &host::Preference, lang: &str| {
+            let (value, source) = scope.effective(settings, row, lang, &project);
+            (value.clone(), source)
+        };
+        let own = "Remote [test+box]";
+        for scope in &scopes {
+            assert_eq!(found(scope, &settings, &width, ""), (json!(3), own.into()));
+            let rust = found(scope, &settings, &width, "rust");
+            assert_eq!(rust, (json!(4), format!("{own} [rust]")));
+        }
+        assert_eq!(settings.get("demo.width", "rust"), 4);
+        settings.workspace = json!({"demo.width": 5});
+        assert_eq!(settings.get("demo.width", ""), 5);
+        assert_eq!(settings.chosen("demo.width"), Some(&json!(5)));
+        assert_eq!(settings.own_there("demo.width"), Some(json!(3)));
+        // A change belongs to the file that has a value.
+        assert_eq!(settings.mine("demo.width"), Some(&json!(3)));
+        assert_eq!(settings.mine("a.program"), Some(&json!("here")));
+        assert!(settings.has_there("demo.width") && !settings.has_there("a.program"));
+
+        // A program here is none over there.
+        assert_eq!(settings.get("git.path", ""), &Value::Null);
+        for (key, scope) in [
+            ("git.path", "machine"),
+            ("a.program", "machine-overridable"),
+        ] {
+            let row = row(key, scope);
+            assert!(!Scope::User.counts(&settings, &row) && Scope::There.counts(&settings, &row));
+            assert_eq!(found(&Scope::User, &settings, &row, "").1, "Default");
+        }
+        assert!(!Scope::There.supports(&row("a.whole", "application"), ""));
+        assert!(!Scope::There.supports(&row("update.mode", "window"), ""));
+        // Only this app says that nobody else has a say in shells.
+        let shells = "terminal.integrated.profiles.linux";
+        assert!(Scope::There.supports(&row(shells, "application"), ""));
+        settings.there = None;
+        assert_eq!(settings.get("git.path", ""), "here");
+        assert!(Scope::User.counts(&settings, &row("git.path", "machine")));
         Ok(())
     }
 

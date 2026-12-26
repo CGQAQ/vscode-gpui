@@ -37,12 +37,11 @@ export const leftOut = [
     workbench.action.remote.showWebStartEntryActions workbench.action.resetUserData
     workbench.experimental.requestHidDevice workbench.experimental.requestSerialPort workbench.experimental.requestUsbDevice
     workbench.extensions.action.openInstalledWebExtensionsResource`],
-  ['Remote machines', 'This app opens folders of this computer. A window for another machine needs a server that only VS Code has.', `
-    http.useLocalProxyConfiguration notebook.experimental.remoteSave remote.autoForwardPorts* remote.defaultExtensionsIfInstalledLocally
-    remote.downloadExtensionsLocally remote.forwardOnOpen remote.localPortHost remote.restoreForwardedPorts
+  ['Remote machines', 'Windows for other computers work, but nobody has added this to them yet, or it belongs to a service of Microsoft.', `
+    http.useLocalProxyConfiguration notebook.experimental.remoteSave remote.defaultExtensionsIfInstalledLocally
+    remote.downloadExtensionsLocally
     remoteExplorer.toggleForwardedPortsView security.promptForRemoteFileProtocolHandling terminal.integrated.localEcho* workbench.action.files.openLocalFile
     workbench.action.files.openLocalFileFolder workbench.action.files.openLocalFolder workbench.action.files.saveLocalFile
-    workbench.action.openRemoteSettings workbench.action.openRemoteSettingsFile
     workbench.action.remote.extensions workbench.action.terminal.newLocal
     workbench.browser.enableRemoteProxy workbench.extensions.actions.installLocalExtensionsInRemote
     workbench.extensions.installLocalExtensions workbench.remote.action.closeUnusedPorts

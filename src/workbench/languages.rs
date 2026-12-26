@@ -247,11 +247,14 @@ impl Workbench {
     }
 
     fn associate_files(&mut self, pattern: String, id: String, cx: &mut Context<Self>) {
-        let rules = |layer: &Value| layer[ASSOCIATIONS].as_object().cloned().unwrap_or_default();
-        let mut own = rules(&self.settings.workspace);
+        let rules = |rules: Option<&Value>| {
+            let rules = rules.and_then(Value::as_object);
+            rules.cloned().unwrap_or_default()
+        };
+        let mut own = rules(self.settings.workspace.get(ASSOCIATIONS));
         let workspace = own.contains_key(&pattern);
         if !workspace {
-            own = rules(&self.settings.user);
+            own = rules(self.settings.mine(ASSOCIATIONS));
         }
         own.insert(pattern, id.into());
         self.set_preference(workspace, ASSOCIATIONS, own.into(), cx);
@@ -259,12 +262,10 @@ impl Workbench {
 
     /// Read `files.associations`, and give editors their new languages.
     pub(super) fn apply_associations(&mut self, cx: &mut Context<Self>) {
-        let user = self
-            .settings
-            .user
-            .get(ASSOCIATIONS)
-            .and_then(Value::as_object);
-        let user = user.cloned().unwrap_or_default();
+        let user = match self.settings.own_there(ASSOCIATIONS) {
+            Some(Value::Object(rules)) => rules,
+            _ => Default::default(),
+        };
         let folders = self.workspace.project.folders.iter();
         let roots = folders.map(|folder| folder.path.clone()).collect();
         let merged = self.settings.merged(None, ASSOCIATIONS);

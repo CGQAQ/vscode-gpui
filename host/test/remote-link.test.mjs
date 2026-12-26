@@ -31,13 +31,14 @@ async function start(t) {
 }
 
 test('files of another computer are read and written', async t => {
-  const { ask, files, states, logs } = await start(t);
+  const { ask, files, states, facts, logs } = await start(t);
   const at = name => join(files, name);
   // Nobody has to wait for the connection before asking.
   const side = await ask('read', at('side.txt'), { limit: 1000 });
   assert.equal(side.text, 'there\n');
   assert.deepEqual([side.type, side.size], [1, 6]);
   assert.deepEqual(states, ['connecting', 'connected']);
+  assert.match(facts[1].settings, /^\/.+\/data\/Machine\/settings\.json$/);
   assert.deepEqual(await ask('list', files), [['side.txt', 1]]);
   assert.deepEqual(await ask('stat', at('side.txt')), { type: 1, mtime: side.mtime, size: 6 });
 

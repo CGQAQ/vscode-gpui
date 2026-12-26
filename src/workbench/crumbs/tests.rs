@@ -1,4 +1,5 @@
 use super::*;
+use crate::remote;
 
 fn symbol(depth: usize, name: &str, kind: u32, from: usize, to: usize) -> host::Symbol {
     let at = |line| json!({"line":line, "character":0});
@@ -67,6 +68,26 @@ fn folders_know_where_they_are() {
     assert!(matches!(&parts[parts.len() - 3..], [
         Part::Folder { name, path: zoo }, Part::Folder { .. }, Part::File(_)
     ] if name == "zoo" && *zoo == root));
+    let first = match cfg!(windows) {
+        true => ("C:", PathBuf::from("C:\\")),
+        false => ("zoo", root.clone()),
+    };
+    assert!(
+        matches!(&parts[0], Part::Folder { name, path } if (&**name, path) == (first.0, &first.1))
+    );
+    for (there, name, top) in [
+        ("/c:/data/a.json", "c:", "/c:"),
+        ("/data/a.json", "data", "/data"),
+    ] {
+        let path = |text| remote::path("test+box", text).unwrap();
+        let project = Project::single(path("/work"));
+        let parts = place(&project, &path(there));
+        let folder = Part::Folder {
+            name: name.into(),
+            path: path(top),
+        };
+        assert_eq!(parts[0], folder, "{there}");
+    }
     // Other addresses have no folders that could be listed.
     let memo = PathBuf::from("memo:/zoo/one.notes");
     assert_eq!(place(&Project::single(root), &memo), [Part::File(memo)]);

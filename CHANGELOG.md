@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.754.0
+
+A window for another computer has the settings that you keep on that computer. They win over your own settings, and those of the workspace win over both. They count without trust, because they are yours.
+
+**Preferences: Open Remote Settings** shows them in the Settings page, on a tab with the name of the computer. **Preferences: Open Remote Settings (JSON)** opens the file, with suggestions and descriptions like your own `settings.json`. Changes are saved over there, and changes by other programs count at once.
+
+Settings about the programs and files of a computer, such as `git.path`, only come from there in such a window. The tab **User** leaves them out. If a command of the app changes a setting that has a value on the other computer, it changes that value.
+
+The path above a file outside of the folder starts with its drive or first folder, without a separator in front.
+
+This was tested with a server on the same computer.
+
 ## 0.753.0
 
 **Remote Explorer** has an icon in the activity bar when an installed extension has views for other computers. The list at its top chooses between the kinds of computers, such as SSH hosts and containers, and only the views of that kind are shown. The choice comes back at the next start. A window for another computer starts with its own kind.

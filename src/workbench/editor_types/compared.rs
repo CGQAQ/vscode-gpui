@@ -235,7 +235,7 @@ impl Workbench {
 
     fn set_default_editor(&mut self, path: &Path, id: &str, only: bool, cx: &mut Context<Self>) {
         let mut set = |key: &str, id: Option<&str>| {
-            let rules = self.settings.user.get(key);
+            let rules = self.settings.mine(key);
             let rules = rules.and_then(Value::as_object).cloned();
             let mut rules = rules.unwrap_or_default();
             let pattern = pattern(path);

@@ -33,6 +33,9 @@ pub(super) struct Settings {
     /// Other defaults that extensions bring. The files don't have them.
     pub defaults: Value,
     pub user: Value,
+    /// The settings that the user has on the computer with the folder, in a
+    /// window for another one. Its server keeps them.
+    pub there: Option<Value>,
     pub workspace: Value,
     pub folders: Vec<(PathBuf, Value)>,
     /// How the system of the other computer ends lines, if that has the
@@ -43,6 +46,7 @@ pub(super) struct Settings {
 #[derive(Debug, PartialEq)]
 pub(super) enum Place {
     User,
+    There,
     Workspace,
     Folder(PathBuf),
 }
@@ -66,6 +70,7 @@ impl Found {
         for place in &self.lost {
             match place {
                 Place::User => new.user = old.user.clone(),
+                Place::There => new.there = old.there.clone(),
                 Place::Workspace => new.workspace = old.workspace.clone(),
                 Place::Folder(path) => {
                     let known = old.folders.iter().find(|(dir, _)| dir == path);
@@ -205,6 +210,13 @@ impl Settings {
         let mut found = Self::scoped(project, trusted);
         let (user, faults, lost) = files.load_sound();
         found.settings.user = user;
+        if project.authority().is_some() {
+            // Nobody knows the file before the first connection.
+            let own = files.there.as_deref().map(object);
+            let mut own = found.sound(Place::There, own.unwrap_or_else(|| Ok((json!({}), None))));
+            registered::keep_elsewhere(&mut own);
+            found.settings.there = Some(own);
+        }
         found.faults.splice(0..0, faults);
         found.lost.extend(lost.then_some(Place::User));
         found
@@ -248,12 +260,50 @@ impl Settings {
     }
 
     pub fn update_excludes(&self, workspace: &mut Workspace) -> bool {
-        workspace.excludes.update(
-            &workspace.project,
-            &self.user,
-            &self.workspace,
-            &self.folders,
-        )
+        let common: Vec<_> = self.common().collect();
+        workspace
+            .excludes
+            .update(&workspace.project, &common, &self.folders)
+    }
+
+    /// The files that count for all folders, from the least to the most
+    /// specific.
+    pub fn common(&self) -> impl DoubleEndedIterator<Item = &Value> {
+        let there = self.there.as_ref();
+        [Some(&self.user), there, Some(&self.workspace)]
+            .into_iter()
+            .flatten()
+    }
+
+    /// What one of these files says, without a default.
+    pub fn chosen(&self, key: &str) -> Option<&Value> {
+        self.common().rev().find_map(|own| own.get(key))
+    }
+
+    /// What the user has chosen for everything on the computer with the
+    /// folder. No folder has a say in it.
+    pub fn own_there(&self, key: &str) -> Option<Value> {
+        let layers = [Some(&self.user), self.there.as_ref()];
+        language::joined(&layers, key, "")
+    }
+
+    /// Whether the user has set it on the other computer.
+    pub fn has_there(&self, key: &str) -> bool {
+        self.there
+            .as_ref()
+            .is_some_and(|own| own.get(key).is_some())
+    }
+
+    /// What the file of the user says where a change of this setting goes.
+    pub fn mine(&self, key: &str) -> Option<&Value> {
+        let there = self.there.as_ref().and_then(|own| own.get(key));
+        there.or_else(|| self.user.get(key))
+    }
+
+    /// Whether the user has to set it on the other computer, because it is
+    /// about the programs or files of one.
+    pub fn is_there(&self, scope: &str) -> bool {
+        self.there.is_some() && registered::is_of_machine(scope)
     }
 
     pub fn get(&self, key: &str, language: &str) -> &Value {
@@ -270,22 +320,24 @@ impl Settings {
             return value;
         }
         if let Some(book) = path.and_then(cells::book) {
-            let own = cells::own(&self.layers(book, ""), key);
+            let own = cells::own(&self.layers(book, key, ""), key);
             return own.unwrap_or_else(|| self.at(book, key, language));
         }
-        language::resolve(&self.layers(path, language), key, language)
+        language::resolve(&self.layers(path, key, language), key, language)
             .map_or(&Value::Null, |(_, _, value)| value)
     }
 
-    fn layers(&self, path: Option<&Path>, language: &str) -> [Option<&Value>; 5] {
+    fn layers(&self, path: Option<&Path>, key: &str, language: &str) -> [Option<&Value>; 6] {
         let folder = path
             .and_then(|p| self.folders.iter().find(|(dir, _)| p.starts_with(dir)))
             .map(|(_, v)| v);
         let own = (!language.is_empty()).then_some(&*language::DEFAULTS);
+        let elsewhere = self.is_there(registered::scope(key).unwrap_or_default());
         [
             own,
             Some(&self.defaults),
-            Some(&self.user),
+            (!elsewhere).then_some(&self.user),
+            self.there.as_ref(),
             Some(&self.workspace),
             folder,
         ]
@@ -306,10 +358,16 @@ impl Settings {
             return value.clone();
         }
         if let Some(book) = path.and_then(cells::book) {
-            let own = cells::own(&self.layers(book, ""), key).cloned();
+            let own = cells::own(&self.layers(book, key, ""), key).cloned();
             return own.unwrap_or_else(|| self.whole(book, key, language));
         }
-        language::joined(&self.layers(path, language), key, language).unwrap_or_default()
+        language::joined(&self.layers(path, key, language), key, language).unwrap_or_default()
+    }
+
+    /// The file of the other computer says this now.
+    fn take_there(&mut self, mut settings: Value) {
+        registered::keep_elsewhere(&mut settings);
+        self.there = Some(settings);
     }
 
     pub fn tab_size(&self, path: Option<&Path>, language: &str) -> TabSize {
@@ -444,6 +502,41 @@ mod tests {
         let found = Settings::read(&files, &folder, false);
         assert_eq!(found.faults.len(), 1);
         assert_eq!(found.settings.user[key], wish);
+        Ok(())
+    }
+
+    #[test]
+    fn the_file_of_another_computer_counts_without_trust() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let there = remote::path("test+layer", "/data/Machine/settings.json").unwrap();
+        let folder = remote::path("test+layer", "/work").unwrap();
+        let project = workspace::Project::single(folder);
+        let mut files = Files {
+            own: tmp.path().join("settings.json"),
+            ..Files::default()
+        };
+        fs::write(&files.own, r#"{"a":1,"b":1}"#)?;
+        // Nobody knows the file yet.
+        let read = |files: &Files| Settings::read(files, &project, false);
+        assert_eq!(read(&files).settings.there, Some(json!({})));
+        files.there = Some(there.clone());
+        let text = r#"{"a":2,"update.mode":"none","[x]":{"a":3,"update.mode":"none"}}"#;
+        kept::has(&there, text);
+        let good = read(&files);
+        assert!(good.faults.is_empty());
+        let own = json!({"a":2,"[x]":{"a":3}});
+        assert_eq!(good.settings.there, Some(own.clone()));
+        let get = |key, language| good.settings.get(key, language).clone();
+        assert_eq!([get("a", ""), get("a", "x"), get("b", "")], [2, 3, 1]);
+        // One that nobody can read changes nothing.
+        kept::has(&there, "[]");
+        let mut bad = read(&files);
+        assert_eq!(bad.faults.len(), 1);
+        bad.keep(&good.settings);
+        assert_eq!(bad.settings.there, Some(own));
+        // Windows for this computer don't have it.
+        let here = workspace::Project::single(tmp.path().join("one"));
+        assert_eq!(Settings::read(&files, &here, false).settings.there, None);
         Ok(())
     }
 
@@ -821,8 +914,11 @@ impl Workbench {
             !workspace || self.may_change_folder_settings(cx),
             "Workspace is in Restricted Mode."
         );
+        let there = (!workspace).then(|| self.wants_there(keys)).flatten();
         let path = if workspace {
             self.preference_path("settings.workspace")?
+        } else if let Some(file) = &there {
+            file.clone()
         } else {
             self.user_file(keys.last().copied().unwrap_or_default())?
         };
@@ -847,6 +943,8 @@ impl Workbench {
         put(&path, &next, &file, new, file.crlf)?;
         if workspace {
             self.settings.workspace = snapshot;
+        } else if there.is_some() {
+            self.settings.take_there(snapshot);
         } else {
             self.saved_user(snapshot)?;
         }

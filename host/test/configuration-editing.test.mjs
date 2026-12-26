@@ -102,6 +102,14 @@ test('settings have their names, texts, values and problems', async t => {
   const items = await problems(edit(user, '{\n  "workbench.colorTheme": "Other", "editor.tabSize": "wide"\n}'), 'Incorrect type');
   assert.equal(items.length, 1);
   await problems(edit(folder, '{\n  "sample.path": "C:/x"\n}'), 'only has an effect in your user settings');
+  // The server of another computer has the settings for its programs.
+  for (const start of ['/home/me/.vscode-server', '/c%3A/Users/me/.box-server']) {
+    const there = `vscode-remote://test%2Bbox${start}/data/Machine/settings.json`;
+    const names = await labels(edit(there, '{\n  "|"\n}'));
+    for (const key of ['editor.tabSize', 'sample.mode', 'sample.path', '[rust]']) assert.ok(names.includes(key), `${start}: ${key}`);
+    assert.ok(!names.includes('gpui.own'), start);
+    await problems(edit(there, '{\n  "gpui.own": false\n}'), 'only has an effect in your user settings');
+  }
   await h.stop();
 });
 

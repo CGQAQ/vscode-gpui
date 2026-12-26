@@ -21,7 +21,7 @@ pub(super) mod menu;
 mod mounts;
 mod ports;
 pub(super) mod search;
-mod settings;
+pub(super) mod settings;
 pub(super) mod shells;
 pub(super) mod way;
 
@@ -58,6 +58,8 @@ pub(super) struct State {
     turn: u64,
     /// The home folder of the user over there.
     pub home: Option<PathBuf>,
+    /// The settings of the user over there.
+    machine: Option<PathBuf>,
     /// The editors of the last session, until their files are here.
     pub earlier: Option<session::Earlier>,
     /// Somebody has looked whether the folder is there.
@@ -223,13 +225,22 @@ impl Workbench {
 
     fn link_state(&mut self, state: link::State, w: &mut Window, cx: &mut Context<Self>) {
         let authority = self.authority().unwrap_or_default().to_owned();
-        if let link::State::Connected { home, system, .. } = &state {
+        if let link::State::Connected {
+            home,
+            system,
+            settings,
+            ..
+        } = &state
+        {
             let is_windows = system.as_deref().map(|system| system == "Windows");
             self.settings.crlf_there = is_windows.or(self.settings.crlf_there);
             let home = home
                 .as_deref()
                 .and_then(|home| remote::path(&authority, home));
             self.distant.home = home.or(self.distant.home.take());
+            let machine = settings.as_deref();
+            let machine = machine.and_then(|file| remote::path(&authority, file));
+            self.distant.machine = machine.or(self.distant.machine.take());
             // Much can have happened meanwhile.
             known::outdated_below(&self.workspace.root);
             self.workspace.refresh();

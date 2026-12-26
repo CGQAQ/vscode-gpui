@@ -822,6 +822,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        distant::settings::PAGE,
+        "Preferences: Open Remote Settings",
+        "",
+    ),
+    (
+        distant::settings::FILE,
+        "Preferences: Open Remote Settings (JSON)",
+        "",
+    ),
+    (
         "workbench.action.openAccessibilitySettings",
         "Preferences: Open Accessibility Settings",
         "",

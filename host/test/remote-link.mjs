@@ -9,7 +9,7 @@ const program = resolve(import.meta.dirname, '../dist/link.mjs');
 /** The app's side of the connection. `address` answers like the resolver of an extension. */
 export async function link(address, authority = 'test+plain') {
   const child = spawn(process.execPath, [program], { stdio: ['pipe', 'pipe', 'inherit'] });
-  const states = [], logs = [], news = [], waiting = new Map(), changed = [], terminals = new Map();
+  const states = [], facts = [], logs = [], news = [], waiting = new Map(), changed = [], terminals = new Map();
   const send = (message, content) => {
     child.stdin.write(JSON.stringify({ ...message, bytes: content?.length }) + '\n');
     if (content) child.stdin.write(content);
@@ -39,7 +39,7 @@ export async function link(address, authority = 'test+plain') {
         one.waits.splice(0).forEach(done => done());
       }
       else if (type === 'unwatched') news.push(message.text);
-      else if (type === 'state') { states.push(state === 'failed' ? message.text : state); changed.splice(0).forEach(f => f()); }
+      else if (type === 'state') { facts.push(message); states.push(state === 'failed' ? message.text : state); changed.splice(0).forEach(f => f()); }
       else if (error) waiting.get(id)?.reject(Object.assign(new Error(error.text), { code: error.code }));
       else waiting.get(id)?.resolve(content === undefined ? value : { ...value, text: content.toString() });
     }
@@ -47,7 +47,7 @@ export async function link(address, authority = 'test+plain') {
   let last = 0, ended;
   send({ type: 'start', authority });
   return {
-    states, logs, news, child, send, terminal,
+    states, facts, logs, news, child, send, terminal,
     ask(type, path, more, content) {
       const answer = Promise.withResolvers();
       waiting.set(++last, answer);

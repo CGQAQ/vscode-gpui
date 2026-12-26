@@ -51,7 +51,10 @@ fn user_file_and_folder_scopes_merge_by_pattern_with_independent_search_override
         json!({"files.exclude":{"two.txt":true},"search.exclude":{"one.txt":false,"**/node_modules":false}}),
     )];
     let old = ws.excludes.clone();
-    assert!(ws.excludes.update(&ws.project, &user, &workspace, &folders));
+    assert!(
+        ws.excludes
+            .update(&ws.project, &[&user, &workspace], &folders)
+    );
     ws.refresh();
     let visible = |path: &Path| ws.rows().iter().any(|entry| entry.path == path);
     assert!(
@@ -88,7 +91,10 @@ fn user_file_and_folder_scopes_merge_by_pattern_with_independent_search_override
     assert_eq!(matches, expected);
     assert!(!ws.excludes.same_snapshot(&old));
     let old = ws.excludes.clone();
-    assert!(!ws.excludes.update(&ws.project, &user, &workspace, &folders));
+    assert!(
+        !ws.excludes
+            .update(&ws.project, &[&user, &workspace], &folders)
+    );
     assert!(ws.excludes.same_snapshot(&old));
     Ok(())
 }
@@ -125,8 +131,7 @@ fn anchored_globs_sibling_conditions_and_exceptions_match_both_views() -> Result
         },
         "explorer.excludeGitIgnore":true
     });
-    ws.excludes
-        .update(&ws.project, &settings, &Value::Null, &[]);
+    ws.excludes.update(&ws.project, &[&settings], &[]);
     ws.refresh();
     for path in ["nested", "temp", "temp/keep", "temp/a"] {
         ws.expand(&root.join(path));
@@ -171,7 +176,7 @@ fn exceptions_revive_only_matching_ancestor_chains_even_below_ignored_directorie
     fs::write(root.join(".gitignore"), "generated/\n")?;
     let mut ws = Workspace::new(root.clone());
     let config = json!({"files.exclude":{"generated":true,"!generated/src/pkg/*.ts":true}, "explorer.excludeGitIgnore":true});
-    ws.excludes.update(&ws.project, &config, &Value::Null, &[]);
+    ws.excludes.update(&ws.project, &[&config], &[]);
     ws.refresh();
     ws.expand(&root.join("generated/src/pkg"));
     assert!(ws.rows().iter().any(|r| r.path == keep));
@@ -210,7 +215,7 @@ fn bypass_preserves_manual_filters_dirty_buffers_and_repository_boundaries() -> 
     let mut ws = Workspace::new(root.clone());
     let config =
         json!({"files.exclude":{"hidden.txt":true},"search.exclude":{"only-search.txt":true}});
-    ws.excludes.update(&ws.project, &config, &Value::Null, &[]);
+    ws.excludes.update(&ws.project, &[&config], &[]);
     ws.refresh();
     assert!(ws.rows().iter().any(|r| r.path == root.join("ignored.txt")));
     let mut query = Query {
@@ -251,7 +256,7 @@ fn bypass_preserves_manual_filters_dirty_buffers_and_repository_boundaries() -> 
     query.only_open = false;
     let override_config = json!({"search.useIgnoreFiles":false, "explorer.excludeGitIgnore":true});
     ws.excludes
-        .update(&ws.project, &config, &override_config, &[]);
+        .update(&ws.project, &[&config, &override_config], &[]);
     ws.refresh();
     assert!(!ws.rows().iter().any(|r| r.path == root.join("ignored.txt")));
     assert_eq!(

@@ -61,7 +61,7 @@ Extensions on the other computer don't update by themselves. Use **Update** on t
 
 This needs a server with the same version of VS Code that Code GPUI follows, 1.150. With another server you can still edit files, and a message says that extensions can't run there.
 
-Settings that belong to a machine, such as the path of a compiler, come from the other computer. Its server keeps them in a file of its own.
+Settings that belong to a machine, such as the path of a compiler, come from the [settings of the other computer](#settings).
 
 ## Terminals
 
@@ -146,7 +146,7 @@ It needs Git on the other computer, and a server on which [extensions can run](#
 
 The name in new commits, the login, the hooks and the keys are those of the other computer. If Git asks for a password there, [this window shows the question](git.md#names-and-passwords). A commit without a message opens its editor here.
 
-`git.path` and `git.defaultCloneDirectory` come from the settings file that the server has for its computer, not from yours. The other settings for Git are yours, or those of the folder.
+`git.path` and `git.defaultCloneDirectory` come from the [settings of that computer](#settings), not from yours. The other settings for Git are yours, or those of the folder.
 
 The lists follow changes that other programs make. Each command waits for the connection, so a slow one makes Git slower. While the connection is lost, Source Control keeps what it knew, and commands say that they wait for Git. If the connection breaks off during a command, look at the repository afterwards: Git may have ended early or finished its work.
 
@@ -164,6 +164,20 @@ After three hours, or if the server was started again, the old connection can't 
 
 **Close Folder** closes the folder and keeps the connection. **File → Close Remote Connection** turns the window into an empty one for your own computer.
 
+## Settings
+
+Besides the settings on your own computer, you can have some on each other computer. Its server keeps them in a file, and they count in every window for that computer. They win over your own settings, and those of the workspace win over both.
+
+**Preferences: Open Remote Settings** shows them in the Settings page, on the tab with the name of the computer. **Preferences: Open Remote Settings (JSON)** opens the file. They count without trust, because they are yours.
+
+- Settings about the programs and files of a computer, such as `git.path` or the path of a compiler, only count from here. The tab **User** leaves them out in such a window.
+- Settings that belong to the whole app, such as `update.mode`, are only on the tab **User**.
+- If a command of the app changes a setting that has a value here, it changes that value.
+
+They count as soon as the window is connected. Until then you see your own settings.
+
+**Preferences: Open Workspace Settings** and its JSON file change the settings of the folder over there. This needs a [trusted folder](#trust).
+
 ## For extension authors
 
 Views in `contributes.views.remote` need the proposed API `contribViewsRemote`, as in VS Code. `group` puts them in order (`targets@1`, `details@1`, `help@1`), and `remoteName` or `virtualWorkspace` says which kind they belong to. The first view of a kind with a `targets` group gives the kind its name in the list. `selectedRemoteInExplorer` in a `when` clause is the present kind.
@@ -177,8 +191,6 @@ You can open, edit and save files, look at pictures, and create, rename and dele
 The Explorer and the editors follow changes that other programs make over there. `files.watcherExclude` and `files.watcherInclude` say which folders the other computer watches. A Linux computer can run out of watchers in a large folder. A message then leads to instructions.
 
 Open files and unsaved text come back at the next start, as soon as the computer answers. The unsaved text waits on your own computer until then.
-
-**Preferences: Open Workspace Settings** and its JSON file change the settings of the folder over there. This needs a [trusted folder](#trust).
 
 These parts say in the window that they don't work there yet:
 

@@ -246,7 +246,10 @@ impl Inherited {
         project: &workspace::Project,
     ) -> Result<Self> {
         let mut scopes = vec![Scope::User];
-        if scope != &Scope::User {
+        if scope != &Scope::User && settings.there.is_some() {
+            scopes.push(Scope::There);
+        }
+        if matches!(scope, Scope::Workspace | Scope::Folder(_)) {
             scopes.push(Scope::Workspace);
         }
         if matches!(scope, Scope::Folder(_)) {
@@ -254,7 +257,7 @@ impl Inherited {
         }
         let files = scopes
             .iter()
-            .map(|s| s.layer(settings).filter(|_| s.supports(item, "")));
+            .map(|s| s.layer(settings).filter(|_| s.counts(settings, item)));
         let layers: Vec<_> = std::iter::once(Some(&settings.defaults))
             .chain(files)
             .collect();

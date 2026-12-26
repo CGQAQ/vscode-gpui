@@ -516,10 +516,12 @@ impl Workbench {
     /// in the settings of the user.
     pub(super) fn save_theme(&mut self, key: &'static str, id: Value, cx: &mut Context<Self>) {
         let workspace = self.settings.workspace.get(key).is_some();
-        let own = self.settings.user.get(key);
+        let own = self.settings.mine(key);
+        // Below these two files, another value would count again.
+        let explicit = workspace || self.settings.has_there(key);
         let usual = setting(key).map(|(_, default)| json!(default));
         let usual = usual.or_else(|| file_icons::usual(key).map(Value::from));
-        let value = Some(id).filter(|id| workspace || usual.as_ref() != Some(id));
+        let value = Some(id).filter(|id| explicit || usual.as_ref() != Some(id));
         if !workspace && own == value.as_ref() {
             return;
         }

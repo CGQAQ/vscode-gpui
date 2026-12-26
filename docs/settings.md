@@ -76,7 +76,7 @@ Some settings are only for you or for your computer, such as the path of a progr
 | a window | Yes | Yes | No |
 | a file or a language | Yes | Yes | Yes |
 
-Settings only offers the scopes that a setting can have.
+Settings only offers the scopes that a setting can have. A window for another computer has one more, for [your settings on that computer](remote.md#settings).
 
 An administrator can [fix some settings for everybody](policies.md). They say **Managed by your organization**, and nobody else can change them.
 

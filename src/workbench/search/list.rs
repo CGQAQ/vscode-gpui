@@ -297,9 +297,7 @@ impl Workbench {
 
     pub(in crate::workbench) fn search_rules(&self) -> Rules {
         const LIMIT: &str = "search.maxResults";
-        let limit = [&self.settings.workspace, &self.settings.user]
-            .iter()
-            .find_map(|scope| scope.get(LIMIT));
+        let limit = self.settings.chosen(LIMIT);
         Rules {
             smart_case: self.settings.get("search.smartCase", "") == true,
             limit: match limit {

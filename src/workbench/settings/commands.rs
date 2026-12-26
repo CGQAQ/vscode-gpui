@@ -1,6 +1,7 @@
 //! The commands that open settings of one place, language or kind.
 use super::*;
 use collection::Command;
+use distant::settings::{FILE as THERE_FILE, PAGE as THERE};
 
 const USER: &str = "workbench.action.openGlobalSettings";
 pub(super) const WORKSPACE: &str = "workbench.action.openWorkspaceSettings";
@@ -15,8 +16,10 @@ const EDIT_ITEM: &str = "workbench.action.editListItem";
 const REMOVE_ITEM: &str = "workbench.action.removeListItem";
 const RESET_ITEM: &str = "workbench.action.resetListItem";
 
-const IDS: [&str; 12] = [
+const IDS: [&str; 14] = [
     USER,
+    THERE,
+    THERE_FILE,
     WORKSPACE,
     FOLDER,
     FOLDER_FILE,
@@ -105,6 +108,7 @@ impl Workbench {
         match id {
             WORKSPACE | ACCESSIBILITY | "settings.workspace" => empty,
             FOLDER | FOLDER_FILE => !project.multi(),
+            THERE | THERE_FILE => project.authority().is_none(),
             // These are the user settings of the default profile.
             APPLICATION_FILE => !self.profiles.has_own(Part::Settings),
             EDIT_ITEM | REMOVE_ITEM | RESET_ITEM => true,
@@ -137,6 +141,12 @@ impl Workbench {
                     self.message("info", NO_FOLDER, cx);
                 }
             }
+            THERE | THERE_FILE if self.authority().is_none() => {}
+            THERE if arg["jsonEditor"] != true => self.open_scope(Scope::There, query, w, cx),
+            THERE | THERE_FILE => match self.open_scope_file(&Scope::There, w, cx) {
+                Ok(()) => {}
+                Err(error) => self.message("error", format!("{error:#}"), cx),
+            },
             FOLDER | FOLDER_FILE => {
                 let folders: Vec<_> = (self.workspace.project.folders.iter())
                     .map(|folder| (folder.name.clone(), folder.path.clone()))

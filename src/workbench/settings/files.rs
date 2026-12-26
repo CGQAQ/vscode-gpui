@@ -60,6 +60,9 @@ impl Workbench {
         if [first, own].iter().flatten().any(|file| file == path) {
             return Some(Scope::User);
         }
+        if self.settings_of_computer().is_some_and(|own| own == path) {
+            return Some(Scope::There);
+        }
         let project = &self.workspace.project;
         let mut folders = project.folders.iter();
         let folder = folders.find(|folder| folder.path.join(".vscode/settings.json") == path)?;

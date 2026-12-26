@@ -169,7 +169,7 @@ impl Workbench {
         };
         let path = self.tabs[self.active].path();
         if let Some(path) = path.filter(|_| action.always) {
-            let rules = self.settings.user.get(ASSOCIATIONS);
+            let rules = self.settings.mine(ASSOCIATIONS);
             let mut rules = rules
                 .and_then(Value::as_object)
                 .cloned()

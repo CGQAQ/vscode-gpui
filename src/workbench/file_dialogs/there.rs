@@ -11,7 +11,10 @@ const BUSY: Duration = Duration::from_millis(800);
 impl Workbench {
     /// The home folder of the user on the other computer of this window.
     pub(super) fn home_there(&self) -> Option<PathBuf> {
-        let home = self.distant.home.clone();
+        let wanted = self.settings.there.as_ref();
+        let wanted = wanted.and_then(|own| own.get("files.dialog.defaultPath")?.as_str());
+        let wanted = wanted.and_then(|path| remote::shells::folder(self.authority()?, path));
+        let home = wanted.or_else(|| self.distant.home.clone());
         home.or_else(|| remote::path(self.authority()?, "/"))
     }
 

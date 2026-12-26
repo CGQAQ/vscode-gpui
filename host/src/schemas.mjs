@@ -88,7 +88,7 @@ function settingSchemas({ native, themes, defaults, extensions, languages }) {
     properties: { ...choose(wanted), ...blocks }, patternProperties: { '^(\\[[^\\]]+\\])+$': { $ref: '#/definitions/language' } },
   });
   const user = make(() => true), local = make(scope => !['application', 'machine'].includes(scope));
-  return { 'settings/user': user, 'settings/profile': user, 'settings/workspace': local, 'settings/folder': local };
+  return { 'settings/user': user, 'settings/profile': user, 'settings/machine': make(scope => scope !== 'application'), 'settings/workspace': local, 'settings/folder': local };
 }
 
 /** Later parts of a debugger add to the first one. */

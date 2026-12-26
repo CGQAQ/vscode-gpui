@@ -58,6 +58,41 @@ pub(in crate::workbench) fn scope(key: &str) -> Option<&'static str> {
     ALL.get(key)?.scope.as_deref()
 }
 
+/// Whether a setting is about the programs and files of one computer. Then the
+/// settings of the user here say nothing about another one.
+pub(super) fn is_of_machine(scope: &str) -> bool {
+    matches!(
+        scope,
+        "machine" | "machine-overridable" | "application-machine"
+    )
+}
+
+/// Whether the user can set it on another computer. Nobody else knows more
+/// than `scope` about the settings of extensions and of this app.
+pub(super) fn is_for_there(key: &str, scope: &str) -> bool {
+    match ALL.get(key) {
+        Some(fact) => match &fact.scope {
+            Some(scope) => scope != "application",
+            None => !is_application(key),
+        },
+        None => scope != "application" && !is_application(key),
+    }
+}
+
+/// Take away what counts for the whole application.
+pub(super) fn keep_elsewhere(settings: &mut Value) {
+    let Some(settings) = settings.as_object_mut() else {
+        return;
+    };
+    settings.retain(|key, value| {
+        if key.starts_with('[') && value.is_object() {
+            keep_elsewhere(value);
+            return true;
+        }
+        is_for_there(key, "")
+    });
+}
+
 /// Take away what the file of a workspace, or of one of its folders, has no
 /// say in. VS Code ignores that as well.
 pub(super) fn keep_allowed(settings: &mut Value, in_folder: bool) {

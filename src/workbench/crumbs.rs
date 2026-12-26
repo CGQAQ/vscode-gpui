@@ -163,10 +163,16 @@ fn place(project: &Project, path: &Path) -> Vec<Part> {
     let relative = project.relative(path);
     let mut parts = vec![Part::File(path.to_owned())];
     let mut at = path;
-    for name in relative.parent().into_iter().flat_map(Path::iter).rev() {
+    let folders = relative.parent().into_iter().flat_map(Path::components);
+    // The top of a disk is only a separator, and a drive in front of it
+    // stands for both.
+    for name in folders
+        .filter(|name| *name != std::path::Component::RootDir)
+        .rev()
+    {
         at = at.parent().unwrap_or(at);
         parts.push(Part::Folder {
-            name: name.to_string_lossy().into_owned(),
+            name: name.as_os_str().to_string_lossy().into_owned(),
             path: at.to_owned(),
         });
     }

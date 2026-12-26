@@ -37,8 +37,9 @@ function declaredSchema(name) {
 }
 
 // User files have no fixed place, and manifests name it with a variable.
-function place(pattern, home) {
+function place(pattern, home, machine) {
   if (!/^%[A-Z_]+%/.test(pattern)) return pattern;
+  if (machine && pattern.startsWith('%MACHINE_SETTINGS_HOME%')) return pattern.replace('%MACHINE_SETTINGS_HOME%', () => machine);
   // Services for JSON compare the text of a URI, and don't know all of a glob.
   const path = home?.replaceAll('\\', '/').replace(/^[A-Z]:/, drive => drive.toLowerCase()).replace(/[[\]{}!*]/g, '?');
   const result = path ? pattern.replace('%APP_SETTINGS_HOME%', () => path) : '';
@@ -46,7 +47,7 @@ function place(pattern, home) {
 }
 
 function serviceFor(job, dependencies, wanted) {
-  const { associations = [], home, made, loaded } = job;
+  const { associations = [], home, machine, made, loaded } = job;
   async function schemaRequestService(uri) {
     const url = new URL(uri);
     switch (url.protocol) {
@@ -65,7 +66,7 @@ function serviceFor(job, dependencies, wanted) {
     return found.text;
   }
   const schemas = associations.map(({ uri, fileMatch, folderUri, schema }) =>
-    ({ uri, folderUri, schema, fileMatch: fileMatch?.map(pattern => place(pattern, home)).filter(Boolean) }));
+    ({ uri, folderUri, schema, fileMatch: fileMatch?.map(pattern => place(pattern, home, machine)).filter(Boolean) }));
   const service = getLanguageService({
     clientCapabilities: ClientCapabilities.LATEST, schemaRequestService,
     workspaceContext: { resolveRelativePath: (path, resource) => new URL(path, resource).href },

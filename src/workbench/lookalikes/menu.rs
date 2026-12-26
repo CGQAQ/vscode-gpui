@@ -174,7 +174,7 @@ impl Workbench {
                 self.write_lookalikes(LETTERS, value.into(), cx);
             }
             Change::Language(name) => {
-                let value = self.settings.user[LANGUAGES].as_object();
+                let value = self.settings.mine(LANGUAGES).and_then(Value::as_object);
                 let mut value = value.cloned().unwrap_or_default();
                 value.insert((*name).into(), json!(true));
                 self.write_lookalikes(LANGUAGES, value.into(), cx);

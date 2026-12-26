@@ -1,19 +1,72 @@
-//! The settings of folders that aren't on a disk here. The newest files stay
-//! here, so that every part of the app can read them at once.
+//! The settings of folders that aren't on a disk here, and those that the user
+//! has on another computer. The newest files stay here, so that every part of
+//! the app can read them at once.
 use super::*;
 use disk::kept;
+use std::{collections::BTreeSet, sync::Mutex};
+
+pub(in crate::workbench) const PAGE: &str = "workbench.action.openRemoteSettings";
+pub(in crate::workbench) const FILE: &str = "workbench.action.openRemoteSettingsFile";
+
+/// The title of a command together with the name of a computer. The list of
+/// commands wants texts that stay, and there are only a few of these.
+fn titled(title: &str, place: &str) -> &'static str {
+    static ALL: Mutex<BTreeSet<&str>> = Mutex::new(BTreeSet::new());
+    let text = format!("{} ({place})", say(title));
+    let mut all = ALL.lock().unwrap_or_else(|lock| lock.into_inner());
+    all.get(text.as_str()).copied().unwrap_or_else(|| {
+        let text: &'static str = text.leak();
+        all.insert(text);
+        text
+    })
+}
 
 /// As much as a file with settings may have.
 const MOST: u64 = 2 * 1024 * 1024;
 const EMPTY: &[u8] = b"{\n}\n";
 
 impl Workbench {
-    /// The files of all folders that aren't here.
+    /// The settings of the user on the computer that has the folder. The server
+    /// says with the first connection where they are.
+    pub(in crate::workbench) fn settings_of_computer(&self) -> Option<&PathBuf> {
+        self.distant.machine.as_ref()
+    }
+
+    /// Where a new value for a setting of the user belongs, if that isn't
+    /// here. Code - OSS chooses the same way.
+    pub(in crate::workbench) fn wants_there(&self, keys: &[&str]) -> Option<PathBuf> {
+        let own = self.settings.there.as_ref()?;
+        let has = keys
+            .iter()
+            .try_fold(own, |all, key| all.get(*key))
+            .is_some();
+        let scope = crate::workbench::settings::registered::scope(keys.last()?);
+        let wants = has || scope.is_some_and(|scope| self.settings.is_there(scope));
+        self.distant.machine.clone().filter(|_| wants)
+    }
+
+    /// The commands for these settings say whose they are.
+    pub(in crate::workbench) fn title_there(
+        &self,
+        id: &str,
+        title: &'static str,
+    ) -> Option<&'static str> {
+        let place = self.authority().map(remote::place);
+        matches!(id, PAGE | FILE).then(|| titled(title, &place.unwrap_or_default()))
+    }
+
+    fn has_folders_there(&self) -> bool {
+        let mut folders = self.workspace.project.folders.iter();
+        folders.any(|folder| remote::is(&folder.path))
+    }
+
+    /// All of these files that aren't here.
     pub(super) fn settings_there(&self) -> Vec<PathBuf> {
         let folders = self.workspace.project.folders.iter();
         let there = folders.filter(|folder| remote::is(&folder.path));
         there
             .map(|folder| folder.path.join(".vscode").join("settings.json"))
+            .chain(self.distant.machine.clone())
             .collect()
     }
 
@@ -57,9 +110,7 @@ impl Workbench {
         let seen = self.settings_seen();
         if self.distant.settings != seen {
             self.distant.settings = seen;
-            if self.is_trusted() {
-                self.reload_settings(cx);
-            }
+            self.reload_settings(cx);
         }
     }
 
@@ -80,7 +131,11 @@ impl Workbench {
                 let _ = this.update(cx, |app, cx| {
                     app.distant.sends.remove(&path);
                     if let Err(error) = written {
-                        let text = format!("Could not save the settings of this folder. {error:#}");
+                        let text = match app.distant.machine.as_ref() == Some(&path) {
+                            true => "Could not save the settings of the other computer.",
+                            false => "Could not save the settings of this folder.",
+                        };
+                        let text = format!("{} {error:#}", say(text));
                         app.message("error", text, cx);
                         Self::load_settings_of(path, cx);
                         app.follow_settings(cx);
@@ -97,9 +152,9 @@ impl Workbench {
         &mut self,
         cx: &mut Context<Self>,
     ) -> bool {
-        match self.settings_there().is_empty() {
-            false => self.is_trusted_there(cx),
-            true => self.require_trust(cx),
+        match self.has_folders_there() {
+            true => self.is_trusted_there(cx),
+            false => self.require_trust(cx),
         }
     }
 

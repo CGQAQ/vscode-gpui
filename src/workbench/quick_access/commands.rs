@@ -336,6 +336,9 @@ impl Workbench {
                 return None;
             }
         }
+        if let Some(title) = self.title_there(id, title) {
+            return Some(title);
+        }
         Some(say(match id {
             "navigate.next" if self.active_merge().is_some() => "Go to Next Conflict",
             "navigate.prev" if self.active_merge().is_some() => "Go to Previous Conflict",

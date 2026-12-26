@@ -69,6 +69,22 @@ pub fn keep(file: Loaded) {
     }
 }
 
+/// Another computer has a file with this text.
+#[cfg(test)]
+pub fn has(path: &Path, text: &str) {
+    let meta = Meta {
+        folder: false,
+        file: true,
+        len: text.len() as u64,
+        modified: None,
+    };
+    let bytes = Some(text.as_bytes().to_vec());
+    keep(Loaded {
+        path: path.into(),
+        found: Ok(File { meta, bytes }),
+    });
+}
+
 /// It changes together with what the file says. It is 0 as long as nothing has
 /// come.
 pub fn version(path: &Path) -> u64 {

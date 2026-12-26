@@ -311,13 +311,7 @@ fn asks<'a>(chosen: impl Fn(&str) -> Option<&'a Value>) -> Option<bool> {
 impl Workbench {
     pub(super) fn is_modern(&self) -> bool {
         let settings = &self.settings;
-        let chosen = |key: &str| {
-            settings
-                .workspace
-                .get(key)
-                .or_else(|| settings.user.get(key))
-        };
-        asks(chosen).unwrap_or_else(|| settings.get(MODERN, "") == true)
+        asks(|key| settings.chosen(key)).unwrap_or_else(|| settings.get(MODERN, "") == true)
     }
 
     pub(super) fn is_compact(&self) -> bool {

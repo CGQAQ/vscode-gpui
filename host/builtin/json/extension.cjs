@@ -9,7 +9,7 @@ const trusted = require('./trusted.cjs');
 // The files of the editor itself. The host makes their schemas when somebody
 // opens one of them, because they name all settings and commands.
 const own = [
-  [/\/settings\.json$/, ['settings/user', 'settings/profile', 'settings/folder']],
+  [/\/settings\.json$/, ['settings/user', 'settings/profile', 'settings/machine', 'settings/folder']],
   [/\/keybindings\.json$/, ['keybindings']],
   [/\/launch\.json$/, ['launch', 'tasks']],
   [/\/tasks\.json$/, ['tasks']],
@@ -23,7 +23,9 @@ async function ownSchemas(doc) {
   const names = own.find(([pattern]) => pattern.test(doc.uri.path))?.[1];
   if (!names) return;
   const { home, schemas } = await makeSchemas();
-  return { home, made: Object.fromEntries(names.map(name => [name, schemas[name]])) };
+  // Every server of VS Code has its settings in such a folder.
+  const machine = doc.uri.scheme === 'vscode-remote' ? 'data/Machine' : undefined;
+  return { home, machine, made: Object.fromEntries(names.map(name => [name, schemas[name]])) };
 }
 
 const config = doc => v.workspace.getConfiguration('json', doc.uri);

@@ -29,6 +29,8 @@ pub(in crate::workbench) struct Files {
     pub shared: Option<PathBuf>,
     /// Settings of extensions that belong to the application.
     pub application: BTreeSet<String>,
+    /// The settings of the user on the computer that has the folder.
+    pub there: Option<PathBuf>,
 }
 
 impl Files {
@@ -144,6 +146,7 @@ mod tests {
             own: path("own.json"),
             shared: Some(path("shared.json")),
             application: BTreeSet::from(["demo.everywhere".to_owned()]),
+            there: None,
         };
         assert_eq!(files.load()?, json!({}));
         fs::write(

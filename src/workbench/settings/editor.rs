@@ -236,6 +236,11 @@ impl Page {
         self.scope == Scope::User && self.language.is_empty() && app.setting_per_profile(item)
     }
 
+    /// Whether a setting has a row now.
+    fn supports(&self, item: &Preference, settings: &Settings) -> bool {
+        self.scope.supports(item, &self.language) && self.scope.counts(settings, item)
+    }
+
     fn select(&mut self, index: usize) {
         self.selected = index.min(self.rows.len().saturating_sub(1));
         if !self.rows.is_empty() {
@@ -323,7 +328,7 @@ impl Workbench {
         page.rows = view::preferences::native()
             .chain(self.preferences.iter().cloned())
             .filter(|p| {
-                (advanced || is_wanted(p, &query)) && page.scope.supports(p, &page.language) && {
+                (advanced || is_wanted(p, &query)) && page.supports(p, &self.settings) && {
                     let managed = self.settings.policies.get(&p.key).is_some();
                     let slot = page.scope.slot(&self.settings, &p.key, &page.language);
                     matches(p, &query, slot.is_some() && !managed, managed)
@@ -425,6 +430,7 @@ impl Workbench {
         )?;
         match &scope {
             Scope::User => self.saved_user(snapshot)?,
+            Scope::There => self.settings.take_there(snapshot),
             Scope::Workspace => self.settings.workspace = snapshot,
             Scope::Folder(root) => {
                 self.settings
@@ -553,7 +559,9 @@ impl Workbench {
                         )
                         .0
                 });
-                if !reset && item.key == "files.encoding" && !matches!(page.scope, Scope::Folder(_))
+                if !reset
+                    && item.key == "files.encoding"
+                    && matches!(page.scope, Scope::User | Scope::Workspace)
                 {
                     let picker = Picker::Encoding(encoding::Menu::setting(
                         page.scope == Scope::Workspace,

@@ -221,11 +221,11 @@ impl Workbench {
         }
         for (key, value) in usual {
             for workspace in [true, false] {
-                let layer = match workspace {
-                    true => &self.settings.workspace,
-                    false => &self.settings.user,
+                let set = match workspace {
+                    true => self.settings.workspace.get(key),
+                    false => self.settings.mine(key),
                 };
-                if layer.get(key).is_some_and(|set| *set != value) {
+                if set.is_some_and(|set| *set != value) {
                     self.set_preference(workspace, key, value.clone(), cx);
                 }
             }

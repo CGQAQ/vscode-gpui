@@ -293,9 +293,11 @@ impl Current {
 impl Workbench {
     pub(super) fn user_files(&self) -> Result<Files> {
         let own = self.profiles.file(Part::Settings)?;
+        let there = self.settings_of_computer().cloned();
         if !self.profiles.has_own(Part::Settings) {
             return Ok(Files {
                 own,
+                there,
                 ..Default::default()
             });
         }
@@ -304,6 +306,7 @@ impl Workbench {
             own,
             shared: Some(settings::profile()?.join(Part::Settings.file())),
             application: everywhere.map(|p| p.key.clone()).collect(),
+            there,
         })
     }
 

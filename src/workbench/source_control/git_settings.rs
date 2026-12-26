@@ -314,8 +314,7 @@ impl Workbench {
         let read = |key: &str| self.git_setting(key).as_u64().map(|count| count as usize);
         let all = read("inputValidationLength").unwrap_or(72);
         let key = "git.inputValidationSubjectLength";
-        let layers = [&self.settings.workspace, &self.settings.user];
-        let chosen = layers.iter().find_map(|layer| layer.get(key));
+        let chosen = self.settings.chosen(key);
         let first = if chosen.is_some_and(Value::is_null) {
             all
         } else {
