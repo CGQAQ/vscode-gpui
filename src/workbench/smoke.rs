@@ -767,6 +767,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = remote_connection_probe::launch(cx);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REMOTE_EXPLORER_PROBE").is_some() {
+        let launch = remote_explorer_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REMOTE_EXTENSIONS_PROBE").is_some() {
         let launch = remote_extensions_probe::launch(&root, cx);
         return open_probe(project, root, file, launch, cx);
@@ -3025,6 +3029,8 @@ mod references_view_probe;
 mod remote_connection_probe;
 #[path = "smoke/remote_debug.rs"]
 mod remote_debug_probe;
+#[path = "smoke/remote_explorer.rs"]
+mod remote_explorer_probe;
 #[path = "smoke/remote_extension_shells.rs"]
 mod remote_extension_shells_probe;
 #[path = "smoke/remote_extensions.rs"]
@@ -4273,6 +4279,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REMOTE_CONNECTION_PROBE").is_some() {
         remote_connection_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REMOTE_EXPLORER_PROBE").is_some() {
+        remote_explorer_probe::exercise(&view, cx, draw, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REMOTE_EXTENSIONS_PROBE").is_some() {

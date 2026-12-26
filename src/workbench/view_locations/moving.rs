@@ -237,7 +237,8 @@ impl Workbench {
                     });
                 }
                 for view in self.view_locations.stack(&id).views {
-                    if self.view_locations.record(&view).is_some() {
+                    let layout = &self.view_locations;
+                    if layout.record(&view).is_some() && !layout.fixed(&view) {
                         items.push(Entry {
                             title: self.view_title(&view),
                             value: Subject::View(view),
@@ -596,6 +597,9 @@ impl Workbench {
             MOVE_UP | MOVE_DOWN | MOVE_LEFT | MOVE_RIGHT => self.step_view(id, w, cx),
             FOCUSED | RESET_FOCUSED => match self.focused_subject(w, cx) {
                 None => self.message("info", "There is no view currently focused.", cx),
+                Some(Subject::View(view)) if id == FOCUSED && self.view_locations.fixed(&view) => {
+                    self.message("error", "The currently focused view is not movable.", cx)
+                }
                 Some(subject) if id == FOCUSED => self.ask_place(subject, w, cx),
                 Some(Subject::View(view)) if self.view_locations.moved_away(&view) => {
                     self.reset_view(&view, w, cx)

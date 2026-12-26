@@ -35,6 +35,7 @@ pub(in crate::workbench) fn keeps(about: &str, at: Point<Pixels>) -> bool {
         "REACH",
         "REACH_BARS",
         "REACH_NOTEBOOK",
+        "REMOTE_EXPLORER",
         "ROW_BUTTONS",
         "SETTINGS_PAGE",
         "SHORTCUTS_PAGE",

@@ -14,6 +14,7 @@ import { barMenus, buttonMenus, lineKeys, nestMenus, placeResource, sideKeys } f
 import { gutterArguments, gutterKeys } from './diff-gutter.mjs';
 import { fileUri, isUntitled, resourceOf } from './texts.mjs';
 import { openBits } from './open-conditions.mjs';
+import { CONTAINER } from './remote/explorer.mjs';
 import { remoteEntries, remoteMenu } from './remote/menu.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
@@ -89,7 +90,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ contributedCommands, init, workspace = init.workspace, mode = { trusted: true }, configuration, send, activeDocument, activeNotebook, activePanel, activeTab = () => undefined, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged, guidesChanged, placesChanged }) {
+export function createMenus({ contributedCommands, init, workspace = init.workspace, mode = { trusted: true }, configuration, send, activeDocument, activeNotebook, activePanel, activeTab = () => undefined, activeDiff = () => undefined, views, containers, remotes, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged, guidesChanged, placesChanged }) {
   const custom = new Map();
   let taskContext, workbenchContext;
   let terminalProcessSupported = false;
@@ -223,6 +224,7 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
         ...explorer && inExplorer,
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
         explorerResourceReadonly: false, explorerResourceIsCut: false,
+        selectedRemoteInExplorer: remotes?.key() ?? '',
         workspaceFolderCount: workspace.folders.length, isWorkspaceTrusted: mode.trusted || !!mode.granted,
         workbenchState: workspace.configuration || workspace.folders.length > 1 ? 'workspace'
           : workspace.folders.length ? 'folder' : 'empty',
@@ -314,6 +316,8 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
       send({ type: 'explorerMenu', id: explorer.id, items: build('explorer/context') });
       return;
     }
+    // The choice decides about other views, so everything starts again.
+    if (remotes?.settle(raw => mask(raw))) return refresh();
     workbenchContext = contexts[0];
     if (!hasAsked) {
       hasAsked = true;
@@ -332,11 +336,11 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     const places = new Map(containers.map(({ id }) => [id, 0]));
     visibleViews.clear();
     for (const [id, view] of views) {
-      const { viewId, title, extensionId, place, context, art, collapsed, hidden, size } = view;
-      const entry = { viewId, title, extensionId, container: place, context, art, collapsed, hidden, size };
+      const { viewId, title, extensionId, place, context, art, collapsed, hidden, size, fixed } = view;
+      const entry = { viewId, title, extensionId, container: place, context, art, collapsed, hidden, size, fixed };
       const visible = mask(view.containerWhen) & mask(view.when);
       palette[id] = (palette[id] & visible) >>> 0;
-      if (!visible) continue;
+      if (!visible || remotes?.hides(view)) continue;
       if (places.has(place)) places.set(place, places.get(place) | visible);
       visibleViews.add(view);
       // Native placement can differ from the manifest without changing
@@ -360,11 +364,12 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     commentsChanged?.();
     guidesChanged?.();
     placesChanged?.();
-    const serialized = JSON.stringify([secondary, primary, panel]);
+    const told = remotes?.told(containers) ?? containers;
+    const serialized = JSON.stringify([secondary, primary, panel, told]);
     if (publishedViews !== serialized) {
       publishedViews = serialized;
       const declared = Array.from(views.values(), view => view.viewId);
-      send({ type: 'secondaryViews', views: secondary, primary, panel, declared, containers });
+      send({ type: 'secondaryViews', views: secondary, primary, panel, declared, containers: told });
     }
     const contents = welcome.filter(({ view, when }) => mask(when, view)).map(({ view, group, order, lines, enablement }) =>
       ({ view, group, order, lines, enabled: !!mask(enablement, view) }));
@@ -433,6 +438,11 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     },
     /** The first view of the container that a command opens. */
     findContainer(id) {
+      if (id === CONTAINER) {
+        const view = [...visibleViews].find(view => view.place === id);
+        if (!view) throw new Error('View container is unavailable: ' + id);
+        return view;
+      }
       if (!id.startsWith(containerPrefix) || nativeCommands.has(id) || resetsContainer(id)) return;
       const view = [...visibleViews].find(view => containerPrefix + view.container === id);
       if (!view) throw new Error('View container is unavailable: ' + id);

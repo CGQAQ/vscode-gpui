@@ -254,10 +254,22 @@ impl Locations {
             .unwrap_or_else(|| Builtin::with_content(view).map_or(1., Builtin::share))
     }
 
+    /// The only view of a container, if the head of the container stands for
+    /// both.
+    pub fn lone(&self, stack: &Stack) -> Option<String> {
+        let mut shown = self.shown(stack);
+        (shown.len() == 1 && stack.id != REMOTE).then(|| shown.remove(0))
+    }
+
+    /// Whether a view can't go to another container.
+    pub fn fixed(&self, view: &str) -> bool {
+        self.contribution(view).is_some_and(|view| view.fixed)
+    }
+
     /// Views with content. One view alone has no header that could close it.
     pub fn open(&self, stack: &Stack) -> Vec<String> {
         let mut views = self.shown(stack);
-        if views.len() > 1 || Builtin::named(&stack.id).is_some() {
+        if self.lone(stack).is_none() || Builtin::named(&stack.id).is_some() {
             views.retain(|view| !self.collapsed(view));
         }
         views
@@ -459,11 +471,8 @@ impl Workbench {
 
     /// The name of the place, with that of its view if there is just one.
     pub(in crate::workbench) fn stack_heading(&self, stack: &Stack) -> String {
-        let shown = self.view_locations.shown(stack);
-        let view = match shown.as_slice() {
-            [view] => Some(self.view_title(view)),
-            _ => None,
-        };
+        let view = self.view_locations.lone(stack);
+        let view = view.map(|view| self.view_title(&view));
         match (self.stack_name(stack), view) {
             (Some(place), Some(view)) if place != view => format!("{place}: {view}"),
             (Some(place), _) => place,
@@ -961,6 +970,7 @@ mod tests {
                 title: id.to_uppercase(),
                 art: None,
                 location: None,
+                choices: vec![],
             })
             .collect();
         let primary = vec![

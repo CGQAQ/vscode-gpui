@@ -10,7 +10,7 @@ export const leftOut = [
     notebook.rendering scm.input.lastActionId terminal.integrated.shellIntegration.showWelcome terminal.integrated.tabFocusMode
     update.cancelling update.checking update.downloading update.updating
     workbench.action.terminal.focusInstance workbench.action.terminal.revealCommand
-    workbench.debug.disassemblyView workbench.panel.testResults.view workbench.view.remote workbench.view.testCoverage`],
+    workbench.debug.disassemblyView workbench.panel.testResults.view workbench.view.testCoverage`],
   ['Developer tools of Electron', 'They look into the web page that a window of VS Code is. A window of this app is no web page.', `
     application.experimental.rendererProfiling debug.attachToCurrentCodeRenderer editor.action.debugEditorGpuRenderer
     execCopy execCut execPaste workbench.action.configureRuntimeArguments workbench.action.debugExtensionHostAndRenderer

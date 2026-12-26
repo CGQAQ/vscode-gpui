@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.753.0
+
+**Remote Explorer** has an icon in the activity bar when an installed extension has views for other computers. The list at its top chooses between the kinds of computers, such as SSH hosts and containers, and only the views of that kind are shown. The choice comes back at the next start. A window for another computer starts with its own kind.
+
+**Help and feedback** in Remote Explorer leads to the guides, the documentation and the issues of these extensions.
+
+`selectedRemoteInExplorer` works in the conditions of menus and shortcuts.
+
+This was tested with a small extension made for it, not with a published one.
+
 ## 0.752.0
 
 A folder that an extension provides is now called what the extension calls it. If it has a name for the place, the status bar shows that name, and so do the window title, Explorer and the list of recent folders, such as `photos [Photo Archive]`. The pointer on the name in the status bar shows more about it. Copied paths and tooltips are written the way the extension wants.

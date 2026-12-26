@@ -97,6 +97,9 @@ pub(super) struct Snapshot {
     shapes: BTreeMap<String, Shape>,
 }
 
+/// The container for the views of other computers.
+pub(super) const REMOTE: &str = "workbench.view.remote";
+
 /// The content of a view, by its position among the trees or pages.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Loaded {

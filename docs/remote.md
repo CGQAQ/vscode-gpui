@@ -19,6 +19,18 @@ The status bar shows the name of the computer at its left end. The title of the 
 
 In such a window, **Open File…**, **Open Folder…** and **Save As…** show the folders of the other computer. **Show Local** switches to the files of your own computer.
 
+### Remote Explorer
+
+Extensions can show the computers that they know in **Remote Explorer**. Its icon is in the activity bar as soon as an installed extension has something for it. **View: Show Remote Explorer** opens it too.
+
+If there are several kinds of computers, such as SSH hosts and containers, the list at the top says which kind you see. A window for another computer starts with its own kind, and other windows with your last choice. A view of another kind that you open from the Command Palette switches to that kind.
+
+**Help and feedback** at the bottom leads to the guides, the documentation and the issues of these extensions. If several of them have a page, Code GPUI asks which one you want.
+
+You can hide and reorder the views, but not move them to another place.
+
+### Extensions of a new window
+
 Each folder has its own extensions. A new window for another computer takes the extension that finds it from a folder where you installed it already. Extensions that you turned off don't come along.
 
 ## Trust
@@ -151,6 +163,12 @@ After three hours, or if the server was started again, the old connection can't 
 ## Close the connection
 
 **Close Folder** closes the folder and keeps the connection. **File → Close Remote Connection** turns the window into an empty one for your own computer.
+
+## For extension authors
+
+Views in `contributes.views.remote` need the proposed API `contribViewsRemote`, as in VS Code. `group` puts them in order (`targets@1`, `details@1`, `help@1`), and `remoteName` or `virtualWorkspace` says which kind they belong to. The first view of a kind with a `targets` group gives the kind its name in the list. `selectedRemoteInExplorer` in a `when` clause is the present kind.
+
+`contributes.remoteHelp` adds entries to **Help and feedback** and needs `contribRemoteHelp`. `getStarted`, `documentation` and `issues` are addresses or commands that return one. `getStarted` can also name a walkthrough of the extension: `{ "id": "start" }`.
 
 ## What works
 

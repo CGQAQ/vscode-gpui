@@ -12,7 +12,7 @@ export const conditionReasons = [
   { why: 'A file in a list of changes has no button that shows all of its lines.', names: ['multiDiffEditorItemAllUnchangedRegionsShown'] },
   { why: 'No language can compare the structure of files yet, also in VS Code.', names: ['scmViewHasStructuralDiffProvider', 'scmViewShowStructuralDiff'] },
   { why: 'Remote windows have them.', names: [
-    'selectedRemoteInExplorer', 'openPreviewEnabled', 'tunnelPrivacy', 'tunnelPrivacyEnabled',
+    'openPreviewEnabled', 'tunnelPrivacy', 'tunnelPrivacyEnabled',
   ] },
   { why: 'They are about one row of a view or one cell. Only its own menu and its buttons ask for them, no shortcut of VS Code.', names: [
     'customTreeView', 'viewContainerLocation', 'viewLocation', 'hasHiddenOutputs', 'notebook.diffEditor.*',

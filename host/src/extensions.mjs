@@ -25,6 +25,7 @@ import { collectSettings } from './setting-contributions.mjs';
 import { settingRegistry } from './setting-scopes.mjs';
 import { userTasks } from './standalone-settings.mjs';
 import { createStorage, sharedState } from './extension-storage.mjs';
+import { addRemoteExplorer, mayHaveViews, remoteCommands, remoteHelp, remoteView } from './remote/explorer.mjs';
 import { welcomeContents } from './views-welcome.mjs';
 import { walkthroughs } from './walkthroughs.mjs';
 import { hasWorkspace, workspaceLayout } from './workspace.mjs';
@@ -204,6 +205,7 @@ async function loadExtension(root, language, packs) {
   }
   const views = new Map();
   for (const [container, entries] of Object.entries(contributes.views ?? {})) {
+    if (!mayHaveViews(container, manifest)) continue;
     for (const view of many(entries)) {
       if (!view?.id) continue;
       const command = view.id + '.focus';
@@ -214,7 +216,8 @@ async function loadExtension(root, language, packs) {
         collapsed: view.visibility === 'collapsed' || undefined,
         hidden: view.visibility === 'hidden' || undefined,
         // Only the owner of a container shares out its room.
-        size: containers.has(container) && view.initialSize > 0 ? Number(view.initialSize) : undefined });
+        size: containers.has(container) && view.initialSize > 0 ? Number(view.initialSize) : undefined,
+        ...remoteView(container, view) });
       if (!commands.some(entry => entry.id === command)) commands.push({ id: command, title: 'Show ' + title });
     }
   }
@@ -1039,21 +1042,21 @@ export async function setup(workspace, roots, report, mode) {
   const views = new Map(extensions.flatMap(entry => [...entry.views]));
   const containers = new Map(extensions.flatMap(entry => [...entry.containers].map(([id, container]) =>
     [id, { ...container, art: artwork(container.icon, entry.rootIndex) }])));
-  for (const entry of extensions) {
-    for (const view of entry.views.values()) {
-      const container = containers.get(view.container);
-      view.containerWhen = container?.when;
-      if (container?.location === 'secondarySidebar') view.secondary = true;
-      if (container?.location === 'panel') view.below = true;
-      // There is no container for remote views. A name that nobody knows
-      // means Explorer.
-      const known = container || view.container === 'remote';
-      const own = known ? undefined : ownContainers.get(view.container) ?? ownContainers.get('explorer');
-      view.place = container?.id ?? own;
-      // These start closed below the content of Code itself.
-      if (own && own !== ownContainers.get('test')) view.collapsed = true;
-      view.art = artwork(view.icon, entry.rootIndex);
-    }
+  const help = remoteHelp(allExtensions);
+  const remote = addRemoteExplorer(views, help);
+  if (remote) containers.set(remote[0], { ...remote[1], art: artwork(remote[1].icon) });
+  const owners = new Map(extensions.flatMap(entry => Array.from(entry.views.values(), view => [view, entry])));
+  for (const view of views.values()) {
+    const container = containers.get(view.container);
+    view.containerWhen = container?.when;
+    if (container?.location === 'secondarySidebar') view.secondary = true;
+    if (container?.location === 'panel') view.below = true;
+    // A name that nobody knows means Explorer.
+    const own = container ? undefined : ownContainers.get(view.container) ?? ownContainers.get('explorer');
+    view.place = container?.id ?? own;
+    // These start closed below the content of Code itself.
+    if (own && own !== ownContainers.get('test')) view.collapsed = true;
+    view.art = artwork(view.icon, owners.get(view)?.rootIndex);
   }
   const modes = registerModes(allExtensions, settings.configuration, languages, report);
 
@@ -1063,11 +1066,11 @@ export async function setup(workspace, roots, report, mode) {
     info: extensions.filter(entry => !entry.description.isBuiltin).map(entry => entry.info),
     builtins: [...extensions.filter(entry => entry.description.isBuiltin), ...off]
       .map(entry => ({ ...entry.info, commands: [], path: entry.description.extensionLocation.fsPath })),
-    builtinCommands: extensions.filter(entry => entry.description.isBuiltin).flatMap(entry => entry.info.commands),
+    builtinCommands: [...extensions.filter(entry => entry.description.isBuiltin).flatMap(entry => entry.info.commands), ...remoteCommands(views)],
     customEditors: extensions.flatMap(entry => entry.customEditors.map(editor => (
       { ...editor, from: entry.description.isBuiltin ? undefined : entry.info.name }))),
     views, containers: [...containers.values()].map(({ id, title, art, location }) => ({ id, title, art, location })),
-    welcome: extensions.flatMap(entry => entry.welcome), guides: extensions.flatMap(entry => entry.guides),
+    remoteHelp: help, welcome: extensions.flatMap(entry => entry.welcome), guides: extensions.flatMap(entry => entry.guides),
     viewActions, icons,
     languages, modes,
     schemaSources: { extensions: extensions.map(({ description, label }) => ({ description, label })), defaults, languages, home: dataDir },

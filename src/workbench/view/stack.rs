@@ -18,7 +18,7 @@ impl Workbench {
         let layout = &self.view_locations;
         let shown = layout.shown(stack);
         let across = self.side_across(side);
-        if let [view] = shown.as_slice() {
+        if let Some(view) = &layout.lone(stack) {
             let targets = self.pane_targets(&stack.id, Some(view), across, cx);
             let body = self.pane_body(view, cx).relative().children(targets);
             return body.children(self.noted(format!("alone-{view}")));
@@ -102,6 +102,7 @@ impl Workbench {
         }
         if let Some(view) = view
             && self.view_locations.contribution(view).is_some()
+            && !self.view_locations.fixed(view)
         {
             menu = menu.menu("Move View…", act(view, PaneAction::Move));
             if self.view_locations.moved_away(view) {
@@ -532,12 +533,58 @@ impl Workbench {
             })
     }
 
+    /// The list of what a container can show, with the present choice.
+    fn container_choice(&self, id: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        const TITLE: &str = "Switch Remote";
+        let choices = &self.view_locations.container(id)?.choices;
+        if choices.is_empty() {
+            return None;
+        }
+        let colors = theme::palette(cx);
+        let now = choices.iter().find(|choice| choice.chosen);
+        let now = now.map_or("", |choice| &*choice.title);
+        let name = roles::words([TITLE, now]);
+        let now = if now.is_empty() { TITLE } else { now }.to_owned();
+        let container = id.to_owned();
+        let choice = row()
+            .id("container-choice")
+            .named(Role::ComboBox, name)
+            .min_w_0()
+            .max_w(px(150.))
+            .h(px(22.))
+            .pl(px(6.))
+            .pr(px(3.))
+            .gap(px(3.))
+            .rounded(px(3.))
+            .field(colors)
+            .cursor_pointer()
+            .hover(|s| s.hovered(colors))
+            .child(div().min_w_0().truncate().text_size(px(12.)).child(now))
+            .child(icon(icons::CHEVRON_DOWN, 12., colors.sidebar_text))
+            .tooltip(move |w, cx| Tooltip::new(TITLE).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
+            .on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                app.open_menu(TITLE, app.container_choices(&container), w, cx);
+            }));
+        Some(self.in_header(choice, cx))
+    }
+
+    pub(in crate::workbench) fn container_choices(&self, id: &str) -> NativeMenu {
+        let choices = self.view_locations.container(id).map(|own| &own.choices);
+        let choices = choices.into_iter().flatten();
+        choices.fold(NativeMenu::new(), |menu, choice| {
+            let act = PaneAction::Choose(choice.id.clone());
+            menu.menu_with_check(choice.title.clone(), choice.chosen, Box::new(act))
+        })
+    }
+
     /// The buttons next to the title of the bar.
     pub(super) fn stack_actions(&self, stack: &Stack, side: Side, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let shown = self.view_locations.shown(stack);
         let mut actions = row().gap(px(2.)).flex_shrink_0();
-        if let [view] = shown.as_slice() {
+        actions = actions.children(self.container_choice(&stack.id, cx));
+        if let Some(view) = &self.view_locations.lone(stack) {
             actions = actions.children(self.move_view_button(&stack.id, side, cx));
             actions = actions.child(self.view_actions(view, cx));
         }

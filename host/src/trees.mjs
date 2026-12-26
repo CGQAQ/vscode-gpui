@@ -26,7 +26,10 @@ const soon = 150;
 // Items and converted command arguments live in the extension host. GPUI
 // receives only the current visible rows and returns opaque item handles.
 export function createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders, progress }) {
-  const api = ext.ExtHostTreeViews;
+  // The host has trees of its own. They need no answers of an extension.
+  const own = new Map();
+  const api = new Proxy(ext.ExtHostTreeViews, { get: (all, name) => (id, ...args) =>
+    !own.has(id) ? all[name](id, ...args) : name === '$getChildren' ? [[0, ...own.get(id)]] : undefined });
   const trees = new Map();
   const drags = treeDrags(api, trees, dispatch, folders);
   let visible = new Set(), generation = 0;
@@ -279,7 +282,12 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
   function provided(id) {
     if (missed.delete(id)) send({ type: 'viewProvided', viewId: id });
   }
-  return {
+  const all = {
+    /** A tree of the host itself, with rows that don't change. */
+    add(id, rows) {
+      own.set(id, rows);
+      all.service.$registerTreeViewDataProvider(id);
+    },
     /** The tooltip of a row that has more than a line of text. */
     async tip({ id, handle }) {
       const tree = get(id), item = tree.items.get(handle);
@@ -346,4 +354,5 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
       $logResolveTreeNodeFailure(id) { log('Cannot resolve a tree node for extension ' + id); },
     },
   };
+  return all;
 }

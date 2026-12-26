@@ -1,0 +1,42 @@
+{
+  "publisher": "fixture",
+  "name": "remote-explorer",
+  "displayName": "Places",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "extension.cjs",
+  "activationEvents": ["onCommand:places.issues"],
+  "enabledApiProposals": ["contribViewsRemote", "contribRemoteHelp"],
+  "contributes": {
+    "views": {
+      "remote": [
+        { "id": "places.log", "name": "Log" },
+        { "id": "places.moon.files", "name": "Moon Files", "group": "details@2", "remoteName": "moon" },
+        { "id": "places.moon.ports", "name": "Moon Doors", "group": "details@1", "remoteName": "moon" },
+        { "id": "places.moon", "name": "Moons", "group": "targets@1", "remoteName": ["moon", "moonlight"] },
+        { "id": "places.jar", "name": "Jars", "group": "targets@2", "remoteName": "jar" },
+        { "id": "places.jar.files", "name": "Jar Files", "group": "details@1", "remoteName": "jar" },
+        { "id": "places.never", "name": "Never", "group": "targets@3", "remoteName": "never", "when": "places.unknown" },
+        { "id": "places.late", "name": "Late", "group": "targets@4", "remoteName": "late", "when": "places.late" }
+      ]
+    },
+    "remoteHelp": {
+      "remoteName": ["moon", "jar"],
+      "getStarted": { "id": "first" },
+      "documentation": "https://places.test/read",
+      "issues": "places.issues"
+    },
+    "walkthroughs": [
+      { "id": "first", "title": "First Steps on a Moon", "description": "Go there.", "steps": [{ "id": "go", "title": "Go", "description": "Go.", "media": { "markdown": "go.md" } }] }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "places.add", "group": "navigation", "when": "view == places.moon && selectedRemoteInExplorer == moon" }
+      ]
+    },
+    "commands": [
+      { "command": "places.add", "title": "Add a Place", "icon": "$(add)" },
+      { "command": "places.lateNow", "title": "Late Now" }
+    ]
+  }
+}

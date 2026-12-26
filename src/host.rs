@@ -1120,6 +1120,9 @@ pub struct ViewContribution {
     pub size: Option<f32>,
     #[serde(default)]
     pub actions: Vec<Contribution>,
+    /// Whether it stays in the container that its extension named.
+    #[serde(default)]
+    pub fixed: bool,
 }
 
 /// An icon of the activity bar, or a tab, for views of extensions.
@@ -1133,6 +1136,17 @@ pub struct ViewContainer {
     /// `panel`, `secondarySidebar` or else the activity bar.
     #[serde(default)]
     pub location: Option<String>,
+    /// What it can show, if that is one thing at a time.
+    #[serde(default)]
+    pub choices: Vec<ViewChoice>,
+}
+
+/// A command that changes what a container shows.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ViewChoice {
+    pub id: String,
+    pub title: String,
+    pub chosen: bool,
 }
 
 /// An icon of a theme, or a picture in the folder of an extension.

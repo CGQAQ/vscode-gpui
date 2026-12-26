@@ -88,6 +88,8 @@ import { placeOf } from './document-links.mjs';
 import { createDocumentTexts } from './document-texts.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createResourceLabels } from './resource-labels.mjs';
+import { createRemoteExplorer } from './remote/explorer.mjs';
+import { createRemoteHelp } from './remote/explorer-help.mjs';
 import { createFolderNames } from './remote/folder-names.mjs';
 import { transformPlaceholders } from './snippet-transforms.mjs';
 import { createSnippetFiles } from './snippet-files.mjs';
@@ -199,7 +201,7 @@ if (!workspaceArg) throw new Error('Expected a workspace path followed by extens
 const workspace = resolve(workspaceArg);
 const mode = readMode(process.env.CODE_GPUI_RESTRICTED);
 delete process.env.CODE_GPUI_RESTRICTED;
-const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, guides, viewActions, icons, customEditors, init, far, configuration, languages, modes, storage, settings, profileStorage, followStorage, dataDir } = await setup(workspace, roots, report, mode);
+const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, remoteHelp, welcome, guides, viewActions, icons, customEditors, init, far, configuration, languages, modes, storage, settings, profileStorage, followStorage, dataDir } = await setup(workspace, roots, report, mode);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -366,12 +368,13 @@ const walkthroughs = createWalkthroughs({
   exists: (...args) => search.methods.$checkExists(...args),
 });
 const titleVariables = createTitleVariables(send);
+const remotes = createRemoteExplorer({ views, storage, log, changed: () => menus.refresh() });
 const menus = createMenus({
   activeNotebook: notebooks.activeContext, activePanel() {
     const panel = ui.panels.activeEditor();
     return panel?.path ? { ...panel, languageId: docs.editorDocument(panel.path)?.languageId } : panel;
   },
-  contributedCommands, init, workspace: openWorkspace, mode, configuration, send, activeDocument: docs.activeDocument, activeTab: tabs.front, activeDiff: diff.active, views, containers, welcome, viewActions,
+  contributedCommands, init, workspace: openWorkspace, mode, configuration, send, activeDocument: docs.activeDocument, activeTab: tabs.front, activeDiff: diff.active, views, containers, remotes, welcome, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
   timelineChanged: () => timeline.refreshMenus(),
   toolsChanged(context, policy) {
@@ -798,6 +801,9 @@ async function execute(id, args = [], current) {
   if (id === '_resolveNotebookContentProvider') return notebooks.contentProviders();
   if (docs.api.has(id)) return docs.runApi(id, args);
   if (id === '_markdown.syntaxScopes') return docs.syntaxScopes(...args);
+  if (remotePages.has(id)) return remotePages.get(id)(...args);
+  if (remotes.run(id)) return;
+  remotes.reveal(views.get(id));
   const view = menus.findView(id);
   if (view) return openView(view);
   const operation = menus.findViewCommand(id);
@@ -969,7 +975,7 @@ const services = {
     $getCommands: () => [...new Set([...commands, ...declared, ...windowCommands.keys(), '_workbench.downloadResource', 'getContextKeyInfo', 'registerWindowTitleVariable', searchResults, ...multiDiff.commands.keys(), ...scm.lists.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
-      ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
+      ...[...views.values()].filter(view => !view.fixed).map(view => 'workbench.view.extension.' + view.container), ...remotes.commands(),
       ...accounts.commands.keys(), openUrl, resetChoice,
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
@@ -1098,6 +1104,8 @@ menus.refresh();
 tellEditorTypes();
 ui.start();
 walkthroughs.start().catch(report);
+const remotePages = createRemoteHelp({ trees, help: remoteHelp, guides, kinds: remotes.chosen, choose: ui.choose, run: execute,
+  open: url => ui.openExternal(URI.parse(url), url) });
 if (gate.isOpen('MainThreadDebugService')) debug.refreshLanguages();
 themes.publish();
 typing.publish();

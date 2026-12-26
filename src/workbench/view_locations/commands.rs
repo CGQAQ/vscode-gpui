@@ -24,6 +24,8 @@ pub(in crate::workbench) enum PaneAction {
     List(String),
     /// Show or hide the number of a container.
     Count(String),
+    /// Change what a container shows, with a command.
+    Choose(String),
 }
 
 impl Workbench {
@@ -62,6 +64,7 @@ impl Workbench {
                 self.keep_container(id, w, cx);
                 self.show_stack(id, w, cx);
             }
+            PaneAction::Choose(id) => self.execute(id),
             PaneAction::Count(id) => {
                 self.change_places(|places| places.toggle_count(id), w, cx);
             }
@@ -168,9 +171,10 @@ impl Workbench {
         }
         let views = arg["viewIds"].as_array().into_iter().flatten();
         let views = views.filter_map(Value::as_str);
-        let views: Vec<_> = (views.filter(|view| layout.record(view).is_some()))
-            .map(str::to_owned)
-            .collect();
+        let views: Vec<_> = (views
+            .filter(|view| layout.record(view).is_some() && !layout.fixed(view)))
+        .map(str::to_owned)
+        .collect();
         match views.is_empty() {
             true => self.show_stack(to, w, cx),
             false => self.move_views(&views, &To::Container(to.to_owned()), &Spot::End, w, cx),

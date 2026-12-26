@@ -1,0 +1,13 @@
+{
+  "publisher": "fixture",
+  "name": "remote-plain",
+  "displayName": "Plain Places",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "extension.cjs",
+  "enabledApiProposals": ["contribRemoteHelp"],
+  "contributes": {
+    "views": { "remote": [{ "id": "plain.list", "name": "Plain", "group": "targets@1", "remoteName": "plain" }] },
+    "remoteHelp": { "remoteName": "plain", "documentation": "https://plain.test/read" }
+  }
+}

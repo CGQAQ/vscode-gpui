@@ -185,10 +185,8 @@ impl Workbench {
             None => Some(self.stack_badge(&stack))
                 .filter(|count| *count > 0 && self.view_locations.counts(id)),
         };
-        let description = match self.view_locations.shown(&stack).as_slice() {
-            [view] if kind.is_none() => self.view_description(view),
-            _ => None,
-        };
+        let lone = self.view_locations.lone(&stack).filter(|_| kind.is_none());
+        let description = lone.and_then(|view| self.view_description(&view));
         let count = badge.map(|count| count.to_string());
         let spoken = roles::words([&*label, count.as_deref().unwrap_or_default()]);
         let open = id.to_owned();

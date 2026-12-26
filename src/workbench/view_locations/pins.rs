@@ -30,7 +30,11 @@ impl Locations {
         let builtin = Builtin::ALL.map(|kind| (kind.container().to_owned(), kind.rank()));
         let tabs = Bottom::TABS.into_iter();
         let tabs = tabs.filter_map(|tab| Some((tab.container().to_owned(), tab.rank()?)));
-        added.chain(builtin).chain(tabs).collect()
+        let mut ranks: BTreeMap<_, _> = added.chain(builtin).chain(tabs).collect();
+        if let Some(rank) = ranks.get_mut(REMOTE) {
+            *rank = 5;
+        }
+        ranks
     }
 }
 
@@ -46,7 +50,16 @@ impl Workbench {
                     stacks.partition(|id| Bottom::named(id).is_some());
                 tabs.into_iter().chain(builtin).chain(others).collect()
             }
-            _ => builtin.chain(stacks).collect(),
+            _ => {
+                // Remote Explorer has its place among the containers of Code itself.
+                let (remote, others): (Vec<_>, Vec<_>) = stacks.partition(|id| id == REMOTE);
+                let (first, last): (Vec<_>, Vec<_>) =
+                    builtin.partition(|id| id != Builtin::Testing.container());
+                (first.into_iter().chain(remote))
+                    .chain(last)
+                    .chain(others)
+                    .collect()
+            }
         }
     }
 

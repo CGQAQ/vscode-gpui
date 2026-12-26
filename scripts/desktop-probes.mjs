@@ -64,6 +64,8 @@ export const probes = [
     'Verified keyboard view placement, webview state, simultaneous trees, built-in Explorer and Search, restart, reset and disposal.'],
   ['layout', 'VIEW_CONTAINERS', 'smoke/view_containers.rs',
     'Verified the icons of extension containers before they start, views that open, close, share the room, hide, move and come back, missing providers and a restart.'],
+  ['layout', 'REMOTE_EXPLORER', 'smoke/remote_explorer.rs',
+    'Verified Remote Explorer with the kinds of an extension, their views, a view that brings its kind, help and the choice after a restart.'],
   ['layout', 'PANEL_CONTAINERS', 'smoke/panel_containers.rs',
     'Verified containers of extensions in the panel: tabs with badges, views side by side that size, close, hide and move, a page, conditions, quiet output and a restart.'],
   ['layout', 'MOVE_CONTAINERS', 'smoke/move_containers.rs',

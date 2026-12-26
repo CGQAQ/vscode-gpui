@@ -802,11 +802,8 @@ impl Workbench {
         let stack = self.shown_stack(Side::Primary);
         let (title, description, actions, body) = match &stack {
             Some(stack) => {
-                let shown = self.view_locations.shown(stack);
-                let description = match shown.as_slice() {
-                    [view] => self.view_description(view),
-                    _ => None,
-                };
+                let lone = self.view_locations.lone(stack);
+                let description = lone.and_then(|view| self.view_description(&view));
                 let about = self.shown_title(cx);
                 let actions = self.tool_row("side-bar", &about, cx, |cx| {
                     self.stack_actions(stack, Side::Primary, cx)

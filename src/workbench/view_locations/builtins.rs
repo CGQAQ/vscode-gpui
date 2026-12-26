@@ -22,7 +22,7 @@ impl Builtin {
         Self::Testing,
     ];
 
-    /// Its number in VS Code. Remote Explorer would be 5.
+    /// Its number in VS Code. Remote Explorer is 5.
     pub fn rank(self) -> usize {
         match self {
             Self::Explorer => 0,

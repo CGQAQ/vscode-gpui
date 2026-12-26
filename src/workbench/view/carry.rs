@@ -190,7 +190,8 @@ impl Workbench {
         view: &str,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        if self.view_locations.contribution(view).is_none() {
+        let layout = &self.view_locations;
+        if layout.contribution(view).is_none() || layout.fixed(view) {
             return head;
         }
         let head = head.children(self.noted(format!("head-{view}")));

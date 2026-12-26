@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.752.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.753.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.753** · [Remote Explorer](docs/remote.md#remote-explorer) shows the views that extensions have for other computers.
 - [x] **0.752** · [Folders of an extension](docs/virtual-folders.md) have the name that the extension gave them.
 - [x] **0.751** · Extensions with modes, such as Vim emulation, work in cells of notebooks. They [read the keys](docs/notebooks.md#extensions-that-read-keys) and choose the cursor and the line numbers.
 - [x] **0.750** · End a selection with **Escape**, in files and in cells of notebooks ([more](docs/selecting.md#select-with-the-mouse)).
