@@ -114,6 +114,12 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "Show the button below the message that commits the changes.",
             json!(true),
         ),
+        row(
+            "showInputActionButton",
+            "Show Input Action Button",
+            "Show the button that extensions add to the field for the message.",
+            json!(true),
+        ),
         lines(
             "inputMinLineCount",
             "Input Min Line Count",
@@ -237,7 +243,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 23);
+    assert_eq!(rows.len(), 24);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

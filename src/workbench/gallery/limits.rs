@@ -64,11 +64,18 @@ impl Limits {
         })
     }
 
+    /// Whether an extension can do less than usual in a window without trust,
+    /// or in one whose files are on no disk.
+    fn is_held(&self, id: &str, [free, virtual_]: [bool; 2], values: [&Value; 2]) -> bool {
+        let passes = |filter| self.passes(id, filter, values[0], values[1]);
+        !free && (passes(Filter::Untrusted) || passes(Filter::UntrustedPartly))
+            || virtual_ && (passes(Filter::Virtual) || passes(Filter::VirtualPartly))
+    }
+
     fn passes(&self, id: &str, filter: Filter, wishes: &Value, overrides: &Value) -> bool {
         let untrusted = |level| self.untrusted(id, wishes) == Some(level);
         let on_disk = |level| self.virtual_folders(id, overrides) == Some(level);
         match filter {
-            Filter::Unsupported => untrusted(Level::Limited) || self.needs_trust(id, wishes),
             Filter::Untrusted => self.needs_trust(id, wishes),
             Filter::UntrustedPartly => untrusted(Level::Limited),
             Filter::Virtual => on_disk(Level::Off),
@@ -86,7 +93,14 @@ impl Workbench {
         let overrides = self.settings.get(VIRTUAL, "");
         let limits = &self.gallery.limits;
         let wishes = &self.settings.user[SUPPORT];
-        on && limits.passes(&id.to_ascii_lowercase(), filter, wishes, overrides)
+        let id = id.to_ascii_lowercase();
+        on && match filter {
+            Filter::Unsupported => {
+                let window = [self.is_trusted(), self.is_virtual()];
+                limits.is_held(&id, window, [wishes, overrides])
+            }
+            _ => limits.passes(&id, filter, wishes, overrides),
+        }
     }
 
     /// Read the packages while a search asks for limits, and again when one of them changes.
@@ -181,9 +195,24 @@ mod tests {
         let found = |filter| found(filter, &Value::Null, &Value::Null);
         assert_eq!(found(Filter::Untrusted), ["a.needy", "a.off"]);
         assert_eq!(found(Filter::UntrustedPartly), ["a.some"]);
-        assert_eq!(found(Filter::Unsupported), ["a.needy", "a.off", "a.some"]);
+    }
+
+    #[test]
+    fn one_list_has_all_that_this_window_holds_back() {
         let none = &Value::Null;
-        assert!(!limits().passes("a.gone", Filter::Unsupported, none, none));
+        let held = |free, virtual_| {
+            let limits = limits();
+            let ids = limits.known.keys().cloned();
+            let held = |id: &String| limits.is_held(id, [free, virtual_], [none, none]);
+            ids.filter(held).collect::<Vec<_>>()
+        };
+        assert_eq!(held(true, false), [""; 0]);
+        assert_eq!(held(false, false), ["a.needy", "a.off", "a.some"]);
+        assert!(!limits().is_held("a.gone", [false, true], [none, none]));
+        let mut there = found(Filter::Virtual, none, none);
+        there.extend(found(Filter::VirtualPartly, none, none));
+        there.sort();
+        assert_eq!(held(true, true), there);
     }
 
     #[test]

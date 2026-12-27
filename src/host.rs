@@ -791,6 +791,9 @@ pub struct Menus {
     /// Whether extensions add to the menu beside a line.
     #[serde(default)]
     pub lines: bool,
+    /// Whether an extension can share something.
+    #[serde(default)]
+    pub shares: bool,
     #[serde(default)]
     pub bar: BarMenus,
     pub panel: Option<String>,

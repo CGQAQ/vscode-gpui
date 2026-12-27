@@ -582,6 +582,8 @@ export const probes = [
     'Verified new versions of the app from a local server: checks, broken downloads, the button in the title bar, the restart, metered connections, copies that were not installed, reminders and release notes.'],
   ['editor', 'TITLE_BAR', 'smoke/title_bar.rs',
     'Verified the title bar of the app with one of the system, its commands and its menu, the folders of a file, menus of a right click and questions that the app draws, and the title\'s names from extensions.'],
+  ['extensions', 'SHARE_BUTTON', 'smoke/share_button.rs',
+    'Verified the button beside the command center that shares a file, and its line in the menu.'],
   ['editor', 'TRUST_PAGE', 'smoke/trust_page.rs',
     'Verified the page about trust, folders that are trusted because of others, and the questions before strange files and computers.'],
   ['editor', 'SMALL_REST', 'smoke/small_rest.rs',

@@ -121,8 +121,11 @@ pub(super) async fn exercise(
         app.trust.trusted = false;
         app.extensions.clear();
     });
-    draw(cx, "");
-    assert_eq!(view.read_with(cx, |app, _| shown(app)).len(), 2);
+    draw(cx, "extension-limits-restricted");
+    // One more has all that can do less in this window.
+    let all = "Workspace Unsupported: local.careful local.needy local.partly";
+    let shelves = view.read_with(cx, |app, _| shown(app));
+    assert_eq!(shelves, [&[all], &limits[..]].concat());
     view.update(cx, |app, _| app.trust.trusted = true);
     search(cx, "@workspaceUnsupported:untrustedPartial");
     assert_eq!(view.read_with(cx, |app, _| shown(app)), limits[1..]);

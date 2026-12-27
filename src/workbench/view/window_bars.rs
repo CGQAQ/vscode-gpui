@@ -122,10 +122,27 @@ impl Workbench {
                     })
                     .when(center, |s| {
                         let field = self.command_field(w, cx);
+                        let share = self.share_button(cx);
                         s.child(self.in_header_as(own("search"), field, cx))
+                            .children(share.map(|s| self.in_header_as(own("share"), s, cx)))
                     })
             });
             bar.min_w_0()
+        })
+    }
+
+    /// The button beside the command center that shares something of the
+    /// window.
+    fn share_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let color = theme::palette(cx).text;
+        self.shows_share().then(|| {
+            let usual = icons::drawn('\u{eb14}');
+            let glyph = self.product_icons.get("link-external", usual);
+            tool_button("share-button", "Share...", cx)
+                .child(icon(glyph, 16., color))
+                .on_click(cx.listener(|app, _, _, _| {
+                    app.send(json!({"type":"command","id":"workbench.action.share"}));
+                }))
         })
     }
 

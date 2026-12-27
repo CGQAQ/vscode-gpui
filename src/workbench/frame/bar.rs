@@ -123,7 +123,7 @@ fn next(id: &str, now: Visibility, full_screen: bool) -> Option<&'static str> {
 }
 
 /// The switches in the menu of the title bar, with their settings and names.
-const PARTS: [(&str, &str, &str); 5] = [
+const PARTS: [(&str, &str, &str); 6] = [
     (
         "toggle.window.commandCenter",
         "window.commandCenter",
@@ -134,6 +134,7 @@ const PARTS: [(&str, &str, &str); 5] = [
         "workbench.navigationControl.enabled",
         "Navigation Controls",
     ),
+    (SHARE, SHARES, "Share"),
     (
         "toggle.workbench.layoutControl.enabled",
         "workbench.layoutControl.enabled",
@@ -151,6 +152,8 @@ const PARTS: [(&str, &str, &str); 5] = [
     ),
 ];
 const BELL: &str = "toggle.workbench.notifications.showInTitleBar";
+const SHARE: &str = "toggle.workbench.experimental.share.enabled";
+const SHARES: &str = "workbench.experimental.share.enabled";
 
 fn part(id: &str) -> Option<&'static str> {
     let part = PARTS.iter().find(|(command, ..)| *command == id)?;
@@ -180,13 +183,27 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         if let Some(key) = part(id) {
-            let on = self.settings.get(key, "") != false;
+            let on = match self.settings.get(key, "") {
+                Value::Bool(on) => *on,
+                _ => key != SHARES,
+            };
             return self.write_preference(false, key, json!(!on), cx);
         }
         match next(id, self.frame.visibility, screen::full(w)) {
             Some(value) => self.write_preference(false, VISIBILITY, json!(value), cx),
             None => Ok(()),
         }
+    }
+
+    /// Whether an extension can share something of this window.
+    fn can_share(&self) -> bool {
+        let menus = self.contributions.menus();
+        menus.is_some_and(|menus| menus.shares) && !self.workspace.project.is_empty()
+    }
+
+    /// Whether the button for that is beside the command center.
+    pub(in crate::workbench) fn shows_share(&self) -> bool {
+        self.can_share() && self.settings.get(SHARES, "") == true
     }
 
     /// Whether the drawn title bar is there, and how much room it takes. Call
@@ -240,7 +257,12 @@ impl Workbench {
         // Notifications have a button up there only next to them.
         let position = self.settings.get("workbench.notifications.position", "");
         let parts = PARTS.iter();
-        let parts = parts.filter(|(id, ..)| *id != BELL || position == "top-right");
+        let shares = self.can_share() && self.frame.command_center;
+        let parts = parts.filter(|(id, ..)| match *id {
+            BELL => position == "top-right",
+            SHARE => shares,
+            _ => true,
+        });
         let mut menu = parts.fold(NativeMenu::new(), |menu, (id, key, name)| {
             let on = self.settings.get(key, "") == true;
             menu.menu_with_check(*name, on, Box::new(Cmd(id)))

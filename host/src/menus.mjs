@@ -400,7 +400,7 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     const own = contexts.map(({ getValue }) => ({ getValue, known: key => mine.has(key) || key.startsWith('config.') || custom.has(key) }));
     const answers = userRules.filter(text => expression(text)).map(text => [text, openBits(expression(text), own)]);
     send({
-      type: 'menus', rules: answers.length ? Object.fromEntries(answers) : undefined, notebook, groups, lines: menus.has(lineMenu),
+      type: 'menus', rules: answers.length ? Object.fromEntries(answers) : undefined, notebook, groups, lines: menus.has(lineMenu), shares: shareProviderCount > 0,
       bar: Object.fromEntries(Object.entries(barMenus).map(([key, name]) => [key, build(name)])), fills: buttonMenus.filter(name => menus.has(name)),
       places: placed.map(place => ({ key: place.key, items: placeItems(place) })), panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || page || state.custom ? undefined : path, virtualUri,
       diffUri: list ?? diffUri, palette, editor: build('editor/context'), remote: remoteEntries(build(remoteMenu), commands, viewActions), title: currentTitle, modal: currentModal, create: build('file/newFile'),

@@ -301,8 +301,9 @@ Restart the extensions after a change. In these processes an extension can't sig
 
 In Restricted Mode you look at files that you don't trust. An extension says in its manifest whether it can work there. Only those that say so run, with all of their work or with a part. The others stay off until you trust the folder. So do extensions that need one of those, and extensions that come with the folder itself.
 
-The Extensions view shows how many are off. Point at an extension or open its page to see why it is off, or what it can't do. **Extensions: Show Extensions Unsupported By Workspace** lists your extensions in two views:
+The Extensions view shows how many are off. Point at an extension or open its page to see why it is off, or what it can't do. **Extensions: Show Extensions Unsupported By Workspace** lists your extensions in these views:
 
+- **Workspace Unsupported** has all that do less in this window. You see it in Restricted Mode and in virtual folders.
 - **Disabled in Restricted Mode** has those that need a trusted workspace, and those that need such an extension.
 - **Limited in Restricted Mode** has those that can do a part of their work without.
 

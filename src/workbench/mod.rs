@@ -5046,6 +5046,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.views.extensions.searchWorkspaceUnsupported.focus",
+        "Extensions: Focus on Workspace Unsupported View",
+        "",
+    ),
+    (
         "workbench.views.extensions.untrustedUnsupportedExtensions.focus",
         "Extensions: Focus on Disabled in Restricted Mode View",
         "",
@@ -6904,6 +6909,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Navigation Controls",
         "",
     ),
+    ("toggle.workbench.experimental.share.enabled", "Share", ""),
     (
         "toggle.workbench.layoutControl.enabled",
         "Layout Controls",

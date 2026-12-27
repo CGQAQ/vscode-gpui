@@ -814,7 +814,7 @@ export async function setup(workspace, roots, report, mode) {
     'scm.diffDecorationsIgnoreTrimWhitespace': 'false',
     'scm.defaultViewMode': 'list', 'scm.defaultViewSortKey': 'path', 'scm.compactFolders': true, 'scm.autoReveal': true,
     'scm.alwaysShowActions': false, 'scm.alwaysShowRepositories': false, 'scm.countBadge': 'all', 'scm.providerCountBadge': 'hidden',
-    'scm.showActionButton': true, 'scm.inputMinLineCount': 1, 'scm.inputMaxLineCount': 10,
+    'scm.showActionButton': true, 'scm.showInputActionButton': true, 'scm.inputMinLineCount': 1, 'scm.inputMaxLineCount': 10,
     'scm.repositories.sortOrder': 'discovery time', 'scm.repositories.selectionMode': 'multiple', 'scm.repositories.visible': 10, 'scm.repositories.explorer': false,
     'scm.graph.pageOnScroll': true, 'scm.graph.pageSize': 50, 'scm.graph.badges': 'filter',
     'scm.graph.showIncomingChanges': true, 'scm.graph.showOutgoingChanges': true,

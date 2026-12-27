@@ -55,8 +55,13 @@ test('independent stdio adapters share frame IDs but keep stacks, control, verif
   action('toggle', { path, line: 3 });
   await choose();
   const { sessions: [front, back], selected } = await both('paused');
-  assert.equal(selected, front.id);
   assert.notEqual(front.id, back.id);
+  // The one that stops first is in front.
+  if (selected !== front.id) {
+    assert.equal(selected, back.id);
+    action('focus', { id: front.id });
+    await until('stack', u => u.context.startsWith(front.id + ':'));
+  }
   action('next', { sessionId: front.id });
   await until('state', u => u.reason === 'step');
   await value(2);

@@ -210,7 +210,8 @@ impl Workbench {
         readonly: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let button = self.message_button(field, cx);
+        let shown = self.settings.get("scm.showInputActionButton", "") != false;
+        let button = shown.then(|| self.message_button(field, cx)).flatten();
         div()
             .relative()
             .flex_shrink_0()

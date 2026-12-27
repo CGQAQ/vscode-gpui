@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.804.0
+
+Three small parts of VS Code that were missing:
+
+- If an extension can share files, there is a button for it beside the search field in the title bar. See [Share a file](docs/extension-ui.md#share-a-file).
+- `scm.showInputActionButton` hides the button that extensions add to the field for the [message](docs/changes.md).
+- In Restricted Mode and in virtual folders, `@workspaceUnsupported` starts with a list of all [extensions that do less in this window](docs/extensions.md#extensions-in-restricted-mode). In a virtual folder it also shows those that need files on a disk.
+
 ## 0.803.0
 
 The debugger for JavaScript takes [performance profiles](docs/debugging-javascript.md#performance-profiles) of programs in Node.js and of pages in Chrome and Edge. Until now you needed other tools for that.

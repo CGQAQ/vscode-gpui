@@ -57,7 +57,7 @@ Entries of extensions have icons between their words, and tooltips with links. S
 
 ## Share a file
 
-An extension can make a link to a file, or to the text that you selected in it. Turn on `workbench.experimental.share.enabled`, then run **Share…** or press Ctrl+Alt+S, ⌥⌘S on macOS. The key only works while an extension can share something. You see the text before it goes to the clipboard, and you decide whether a link opens in the browser.
+An extension can make a link to a file, or to the text that you selected in it. Turn on `workbench.experimental.share.enabled`, then click **Share…** beside the search field in the title bar, or press Ctrl+Alt+S, ⌥⌘S on macOS. The button and the key are only there while an extension can share something. A right click on the title bar offers to hide the button. You see the text before it goes to the clipboard, and you decide whether a link opens in the browser.
 
 ## Differences from VS Code
 

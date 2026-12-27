@@ -47,6 +47,7 @@ A message that you did not commit is still there when you open the folder again.
 | `scm.countBadge` | `all` | What the number on the icon counts: the changes of `all` repositories, of the `focused` one, or nothing with `off` |
 | `scm.providerCountBadge` | `hidden` | Shows the number of changes beside each repository: `auto` if there are any, `visible` always |
 | `scm.showActionButton` | `true` | Shows the button that commits |
+| `scm.showInputActionButton` | `true` | Shows the button that extensions add to the field for the message |
 | `scm.inputMinLineCount` | `1` | Lines that the field for the message has at least |
 | `scm.inputMaxLineCount` | `10` | Lines that it grows to, up to 50 |
 | `scm.inputFontFamily`, `scm.inputFontSize` | `default`, `13` | Font of the message |

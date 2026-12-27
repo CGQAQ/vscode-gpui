@@ -16,6 +16,7 @@ static ACTIVE: LazyLock<bool> = LazyLock::new(|| {
         "EVERY_MENU",
         "LANGUAGE_DETECTION",
         "REMOTE_EXPLORER",
+        "SHARE_BUTTON",
     ];
     probes
         .iter()
@@ -343,6 +344,17 @@ pub(super) async fn exercise(
     draw(cx, "every-menu-git");
     let said = button!("scm/inputBox");
     assert_eq!(said[1], "file:every");
+    for shown in [false, true] {
+        let key = "scm.showInputActionButton";
+        view.update(cx, |app, cx| {
+            app.settings.user[key] = json!(shown);
+            cx.notify();
+        });
+        // Its name is another one while the command runs.
+        let mut names = ["scm/inputBox", "Cancel"].into_iter();
+        let is_there = names.any(|name| place_of(name, || draw(cx, "")).is_some());
+        assert_eq!(is_there, shown);
+    }
     let groups = json!([
         {"resourceGroupId":"merge", "resources":["file:both.md"]},
         {"resourceGroupId":"index", "resources":[]},

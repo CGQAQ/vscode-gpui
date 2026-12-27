@@ -34,6 +34,8 @@ pub(in crate::workbench) enum Shelf {
     Features,
     Themes,
     Languages,
+    /// Those that can do less in this window, or nothing.
+    Held,
     Unsupported,
     Limited,
     Virtual,
@@ -49,7 +51,7 @@ pub(in crate::workbench) const HEADER: f32 = 25.;
 pub(in crate::workbench) const LEAST: f32 = 80.;
 
 impl Shelf {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Installed,
         There,
         Session,
@@ -69,6 +71,7 @@ impl Shelf {
         Features,
         Themes,
         Languages,
+        Held,
         Unsupported,
         Limited,
         Virtual,
@@ -102,6 +105,7 @@ impl Shelf {
             Features => "workbench.views.extensions.builtinFeatureExtensions",
             Themes => "workbench.views.extensions.builtinThemeExtensions",
             Languages => "workbench.views.extensions.builtinProgrammingLanguageExtensions",
+            Held => "workbench.views.extensions.searchWorkspaceUnsupported",
             Unsupported => "workbench.views.extensions.untrustedUnsupportedExtensions",
             Limited => "workbench.views.extensions.untrustedPartiallySupportedExtensions",
             Virtual => "workbench.views.extensions.virtualUnsupportedExtensions",
@@ -132,6 +136,7 @@ impl Shelf {
             Features => "Features",
             Themes => "Themes",
             Languages => "Programming Languages",
+            Held => "Workspace Unsupported",
             Unsupported => "Disabled in Restricted Mode",
             Limited => "Limited in Restricted Mode",
             Virtual => "Disabled in Virtual Workspaces",
@@ -183,6 +188,7 @@ impl Shelf {
             Enabled | SearchEnabled => &[Filter::Enabled],
             Disabled | SearchDisabled => &[Filter::Disabled],
             Builtin | Features | Themes | Languages => &[Filter::Builtin],
+            Held => &[Filter::Unsupported],
             Unsupported => &[Filter::Untrusted],
             Limited => &[Filter::UntrustedPartly],
             Virtual => &[Filter::Virtual],
@@ -219,7 +225,7 @@ fn candidates(query: &Query) -> &'static [Shelf] {
             Some(Filter::Restart) => &[Restart],
             Some(Filter::Disabled) => &[SearchDisabled],
             Some(Filter::Enabled) => &[SearchEnabled],
-            Some(Filter::Unsupported) => &[Unsupported, Limited],
+            Some(Filter::Unsupported) => &[Held, Unsupported, Limited, Virtual, VirtualLimited],
             Some(Filter::Untrusted) => &[Unsupported],
             Some(Filter::UntrustedPartly) => &[Limited],
             Some(Filter::Virtual) => &[Virtual],
@@ -343,6 +349,10 @@ impl Workbench {
                 !self.shelf_ids(shelf).is_empty()
             }
             Features | Themes | Languages => !self.shelf_ids(shelf).is_empty(),
+            Held => !self.is_trusted() || self.is_virtual(),
+            Virtual | VirtualLimited if self.gallery.asked.has(Filter::Unsupported) => {
+                self.is_virtual()
+            }
             Enabled | Disabled => {
                 !self.installed.is_empty() || self.session_extensions().next().is_some()
             }
@@ -598,7 +608,10 @@ mod tests {
         assert_eq!(shelves("@recommended:keymaps"), [Registry]);
         assert_eq!(shelves("@recommended git"), [Workspace, Others]);
         assert_eq!(shelves("@recommended:workspace"), [Workspace]);
-        assert_eq!(shelves("@workspaceUnsupported"), [Unsupported, Limited]);
+        assert_eq!(
+            shelves("@workspaceUnsupported"),
+            [Held, Unsupported, Limited, Virtual, VirtualLimited]
+        );
         assert_eq!(shelves("@workspaceUnsupported:virtual"), [Virtual]);
         assert_eq!(shelves("@installed git"), [SearchInstalled]);
         assert_eq!(shelves("@updates"), [Outdated, RecentlyUpdated]);

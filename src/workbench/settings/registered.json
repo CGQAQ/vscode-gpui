@@ -756,6 +756,7 @@
 "scm.repositories.sortOrder": {"scope":"resource","default":"discovery time"},
 "scm.repositories.visible": {"scope":"resource","kind":"number","default":10},
 "scm.showActionButton": {"scope":"resource","default":true},
+"scm.showInputActionButton": {"scope":"resource","default":true},
 "scm.workingSets.default": {"scope":"resource","default":"current"},
 "scm.workingSets.enabled": {"scope":"resource","default":false},
 "screencastMode.fontSize": {"scope":"window","kind":"number","minimum":20,"maximum":100,"default":56},

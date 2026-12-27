@@ -93,7 +93,6 @@ export const reasons = [
   ['The text editor always joins cursors that meet.', 'editor.multiCursorMergeOverlapping'],
   ['It needs the console of Windows Terminal, which the app does not bring. It uses the one of Windows.', 'terminal.integrated.windowsReparentConsoleWindow'],
   ['A new file without a name has no other editor here, so the list would only have the language, which the line already offers.', 'workbench.editor.experimental.emptyEditorHintActions workbench.editor.experimental.emptyEditorHintOpenInMarkdownEditor'],
-  ['Extensions fill the menu of this button (`scm/inputBox`) with a proposal of the API, and mostly for Git. The view for Git has no menus of extensions yet.', 'scm.showInputActionButton'],
   ['The app draws the title bar of its windows itself, and the library below it then hides the tabs of macOS.', 'window.nativeTabs workbench.action.mergeAllWindowTabs workbench.action.moveWindowTabToNewWindow workbench.action.newWindowTab workbench.action.showNextWindowTab workbench.action.showPreviousWindowTab workbench.action.toggleWindowTabsBar'],
   ['The text editor always leaves the same small space after the longest line.', 'editor.scrollBeyondLastColumn'],
   ['The window draws all its text in one way, which the system chooses.', 'terminal.integrated.fontRendering'],
@@ -105,13 +104,11 @@ export const reasons = [
   ['It only adds something to the numbers that VS Code sends to Microsoft.', 'editor.inlineSuggest.experimental.emptyResponseInformation'],
   ['A sign at the edge of the text says where a suggested change outside of the screen is. There is no preview of its lines.', 'editor.inlineSuggest.edits.longDistanceHintContextLineCount editor.inlineSuggest.edits.showLongDistanceHint'],
   ['The report of an issue takes a picture of the whole window at once. There is no tool to choose a part, so there is no help for one.', 'accessibility.verbosity.screenshotTool'],
-  ['Sharing is a command here. The title bar has no button for it that could be hidden.', 'toggle.workbench.experimental.share.enabled'],
   ['The library that draws the windows cannot put anything on the Touch Bar of a Mac.', 'keyboard.touchbar.enabled keyboard.touchbar.ignored'],
   ['On macOS the window gets a swipe as the back and forward buttons of a mouse, so it cannot tell them apart. `workbench.editor.mouseBackForwardToNavigate` decides about both.', 'workbench.editor.swipeToNavigate'],
   ['The text editor has no space between its letters that could change.', 'editor.letterSpacing'],
   ['The text editor chooses itself where a long line goes on below. It measures the letters for that, and has no other rules for Chinese, Japanese and Korean text or for a written line break.', 'editor.wordBreak editor.wrapOnEscapedLineFeeds editor.wrappingStrategy'],
   ['The system tells the app which key was pressed and what it writes. The app can neither read the keys by their place nor choose another layout.', 'keyboard.dispatch workbench.action.openKeyboardLayoutPicker'],
-  ['For `@workspaceUnsupported`, VS Code shows one more list with the extensions that its groups below have too. The app only has the groups, and they have commands of their own.', 'workbench.views.extensions.searchWorkspaceUnsupported.focus'],
   ['The report of an issue can have screenshots, but the app cannot record the screen.', 'workbench.action.issueReporter.toggleRecording'],
 ].map(([why, names]) => ({ why, names: names.split(' ') }));
 

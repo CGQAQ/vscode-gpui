@@ -1010,6 +1010,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = js_profile_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SHARE_BUTTON_PROBE").is_some() {
+        let launch = share_button_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PAGE_DEBUG_PROBE").is_some() {
         let launch = page_debug_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3293,6 +3297,8 @@ mod settings_files_probe;
 mod settings_page_probe;
 #[path = "smoke/settings_rows.rs"]
 mod settings_rows_probe;
+#[path = "smoke/share_button.rs"]
+mod share_button_probe;
 #[path = "smoke/shortcuts_page.rs"]
 mod shortcuts_page_probe;
 #[path = "smoke/side_settings.rs"]
@@ -4733,6 +4739,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_JS_DEBUG_PROBE").is_some() {
         js_debug_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SHARE_BUTTON_PROBE").is_some() {
+        share_button_probe::exercise(&view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_JS_PROFILE_PROBE").is_some() {
