@@ -9,6 +9,7 @@ use gpui::{
     Div, HighlightStyle, InteractiveText, MouseButton, Role, Stateful, StyledText, UnderlineStyle,
     combine_highlights, div, px, rgb,
 };
+use gpui_kit::component::text::RenderedText;
 use options::Options;
 use parts::row;
 use preview::{Output, Part};
@@ -50,6 +51,8 @@ pub(super) struct Face<'a> {
 pub(super) enum Words {
     Printed(std::rc::Rc<Shown>),
     Rich(SharedString),
+    /// With formulas.
+    Formatted(RenderedText),
 }
 
 impl Words {
@@ -57,6 +60,7 @@ impl Words {
         match self {
             Self::Printed(shown) => &shown.text,
             Self::Rich(text) => text,
+            Self::Formatted(text) => text.as_str(),
         }
     }
 
@@ -65,6 +69,7 @@ impl Words {
         match (self, other) {
             (Self::Printed(a), Self::Printed(b)) => std::rc::Rc::ptr_eq(a, b),
             (Self::Rich(a), Self::Rich(b)) => a.as_ptr() == b.as_ptr() && a.len() == b.len(),
+            (Self::Formatted(a), Self::Formatted(b)) => a == b,
             _ => false,
         }
     }
@@ -131,7 +136,10 @@ impl Part {
 
     /// The text that is on the page. Pictures and web pages have none that can
     /// be searched here.
-    pub(super) fn words(&self, options: &Options, scrolls: bool) -> Option<Words> {
+    pub(super) fn words(&self, options: &Options, scrolls: bool, cx: &mut App) -> Option<Words> {
+        if let Some(state) = self.with_formulas(cx) {
+            return Some(Words::Formatted(state.read(cx).rendered_text()));
+        }
         let wish = wish(options, self.scrolls.unwrap_or(scrolls));
         let shown = match &self.output {
             Output::Error(header, stack) if options.short_errors && !header.is_empty() => {
@@ -444,6 +452,16 @@ fn output(
     cx: &mut Context<Workbench>,
 ) -> Div {
     let scrolls = part.scrolls.unwrap_or(scrolls);
+    if let Some(state) = part.with_formulas(cx) {
+        // It gets no pictures, like all outputs.
+        let text = parts::formatted(&state, &Default::default(), &part.formulas, face.find, cx);
+        let mark = face.all.map(|color| {
+            let mark = div().absolute().inset_0();
+            mark.bg(color.opacity(0.5))
+        });
+        let text = face.markup.clone().style(div()).child(text);
+        return div().relative().child(text).children(mark);
+    }
     match &part.output {
         Output::Text(text) => printed(text, part, place, face, scrolls, cx),
         Output::Error(header, stack) if face.options.short_errors && !header.is_empty() => {

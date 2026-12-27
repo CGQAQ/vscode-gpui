@@ -1,6 +1,7 @@
 // What the outputs of a cell show, and their text for the clipboard or an
 // editor. The model keeps every item of an output. The workbench gets one of
 // them, and its text for when it can't be drawn.
+import { asMarkdown } from './formulas/formulas.mjs';
 import { isTextStreamMime } from 'vs/base/common/mime.js';
 import { ACCESSIBLE_NOTEBOOK_DISPLAY_ORDER, MimeTypeDisplayOrder, NOTEBOOK_DISPLAY_ORDER } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 
@@ -12,12 +13,12 @@ const maxOutputs = 500;
 const maxCopy = 100_000;
 /** What the workbench draws itself, and how large it can be. */
 const native = new Map([
-  ['image/png', 8 * 1024 * 1024], ['image/jpeg', 8 * 1024 * 1024], ['text/markdown', 256 * 1024],
+  ['image/png', 8 * 1024 * 1024], ['image/jpeg', 8 * 1024 * 1024], ['text/markdown', 256 * 1024], ['text/latex', 256 * 1024],
   ['application/json', maxText], [errorMime, Infinity], ['text/plain', Infinity],
 ]);
 /** Stands for the cell of an output that an editor of its own shows. */
 const ALONE = -1;
-const drawn = new Set(['image/png', 'image/jpeg', 'text/markdown']);
+const drawn = new Set(['image/png', 'image/jpeg', 'text/markdown', 'text/latex']);
 const copied = ['text/latex', 'text/html', errorMime, 'application/vnd.code.notebook.stdout',
   'application/x.notebook.stdout', 'application/x.notebook.stream', 'application/vnd.code.notebook.stderr',
   'application/x.notebook.stderr', 'text/plain', 'text/markdown', 'application/json'];
@@ -144,7 +145,7 @@ export function createOutputs({ renderers, reader, displayOrder }) {
       } else if (drawn.has(way.mime)) {
         if (!size || size > budget.bytes) continue;
         budget.bytes -= size;
-        return { ...part, text: fallback(group), mime: way.mime, data: base64(item) };
+        return { ...part, text: fallback(group), mime: way.mime, data: way.mime === 'text/latex' ? Buffer.from(asMarkdown(decode(item))).toString('base64') : base64(item) };
       } else if (way.mime === errorMime) {
         const { header, stack } = readError(decode(item));
         return { ...part, mime: way.mime, text: stack ? cleanStack(stack) : header, ...(stack && { header }) };

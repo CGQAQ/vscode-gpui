@@ -159,6 +159,7 @@ impl Workbench {
                     "codeGPUI.markdown.enabled",
                     "CODE_GPUI_NOTEBOOK_PASTE_PROBE",
                 )
+                || enabled("codeGPUI.markdown.enabled", "CODE_GPUI_FORMULAS_PROBE")
                 || enabled("codeGPUI.markdown.enabled", "CODE_GPUI_POLICIES_PROBE"),
             html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE")
@@ -172,6 +173,7 @@ impl Workbench {
                 "CODE_GPUI_AUTO_SAVES_PROBE",
                 "CODE_GPUI_NOTEBOOK_COMPARE_PROBE",
                 "CODE_GPUI_COMPARED_READING_PROBE",
+                "CODE_GPUI_FORMULAS_PROBE",
                 "CODE_GPUI_LANGUAGE_DETECTION_PROBE",
                 "CODE_GPUI_NOTEBOOK_EDITORS_PROBE",
                 "CODE_GPUI_NOTEBOOK_FILES_PROBE",
@@ -1460,6 +1462,7 @@ impl Workbench {
                     self.focus_editor(window, cx);
                 }
             }
+            Event::Formulas { id, formulas } => self.receive_formulas(id, &formulas, cx),
             Event::WordSegments { id, lines } => self.receive_words(id, lines, window, cx),
             Event::RenameSuggestions { session, revision, names } => {
                 self.receive_rename_suggestions(session, revision, names, cx);

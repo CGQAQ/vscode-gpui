@@ -2722,6 +2722,11 @@ pub enum Event {
         options: Box<PickOptions>,
         notice: Option<CornerQuestion>,
     },
+    /// Formulas that a notebook shows: each as a tree, or why there is none.
+    Formulas {
+        id: u64,
+        formulas: Vec<(Option<String>, String)>,
+    },
     /// Where words start and end in some lines.
     WordSegments {
         id: u64,

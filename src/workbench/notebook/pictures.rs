@@ -16,6 +16,7 @@ const MOST: usize = 64;
 /// Decoded pictures by their address. One that can't be shown has none.
 type Shelf = Arc<Mutex<HashMap<String, Option<Raster>>>>;
 
+#[derive(Default)]
 pub(super) struct Pictures {
     attachments: Arc<BTreeMap<String, String>>,
     shelf: Shelf,
@@ -178,7 +179,8 @@ impl Pictures {
 }
 
 impl Workbench {
-    /// Load the pictures of the Markdown cells that show formatted text.
+    /// Load the pictures and formulas of the Markdown cells that show
+    /// formatted text.
     pub(super) fn sync_pictures(&mut self, ix: usize, cx: &mut Context<Self>) {
         let root = self.workspace.root.clone();
         let Some(book) = self.tabs[ix].book_mut() else {
@@ -186,8 +188,13 @@ impl Workbench {
         };
         let folder = book.path.as_deref().and_then(Path::parent);
         let folder = folder.unwrap_or(&root).to_owned();
+        let mut events = vec![];
+        for part in book.cells.iter_mut().flat_map(|cell| &mut cell.rendered) {
+            events.extend(part.load_formulas(&book.id));
+        }
         for cell in book.cells.iter_mut().filter(|cell| cell.is_formatted()) {
             let view = cell.formatted.get().cloned();
+            events.extend(cell.formulas.load(&cell.sent, &book.id));
             cell.pictures.load(
                 &cell.sent,
                 (folder.clone(), root.clone()),
@@ -200,6 +207,9 @@ impl Workbench {
                 },
                 cx,
             );
+        }
+        for event in events {
+            self.send(event);
         }
     }
 }

@@ -24,6 +24,37 @@ Images load from the folders of the workspace. If a file is outside of every fol
 
 Right-click an image to choose **Copy Image** or **Open Image**. The menu elsewhere on the page has **Copy**. On the table with the front matter, it also leads to the setting that shows or hides the table.
 
+## Formulas
+
+Write a formula in the language of LaTeX between two dollars, such as `$a^2 + b^2$`. Between double dollars, or in a block of code with the language `math`, it gets a line of its own:
+
+````markdown
+The area is $A = \pi r^2$, and it costs $5.
+
+$$
+x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+$$
+
+```math
+\begin{align}
+f(x) &= x^2 \\
+f'(x) &= 2x
+\end{align}
+```
+````
+
+There are fractions, roots, sums, integrals, accents, arrows, colors, letters in other fonts, matrices, cases, and aligned equations with numbers. `\newcommand` gives something a short name for the rest of the document. For names that you need everywhere, use the setting `markdown.math.macros`:
+
+```json
+{ "markdown.math.macros": { "\\R": "\\mathbb{R}", "\\half": "\\frac{1}{2}" } }
+```
+
+If the app can't read a formula, you see its source in red. Point at it to see what is wrong. To see all formulas as they are written, set `markdown.math.enabled` to `false`.
+
+The cells and outputs of [notebooks](notebooks.md) show formulas, too. There, an environment such as `\begin{align}` needs no dollars.
+
+Formulas use a font for mathematics that your computer has: Cambria Math on Windows and STIX Two Math on macOS. On Linux, install Latin Modern Math or STIX Two Math for the best look.
+
 ## Security
 
 A Markdown file can come from anyone, so its page can't run scripts and loads only over secure connections. If something was blocked, the page says so. Click the message, or run **Change Preview Security Settings**, to choose another level for this workspace:
@@ -131,4 +162,4 @@ Set `markdown.validate.enabled` to `true` to see links to files, headings and de
 
 ## What is missing
 
-Math and Mermaid diagrams don't appear in the preview. Links are checked and updated in up to 512 Markdown files with 8 MB together. If a workspace has more, a message says so when links are updated. To turn off Markdown support, set `codeGPUI.markdown.enabled` to `false` and reopen the workspace.
+Mermaid diagrams don't appear in the preview. Links are checked and updated in up to 512 Markdown files with 8 MB together. If a workspace has more, a message says so when links are updated. To turn off Markdown support, set `codeGPUI.markdown.enabled` to `false` and reopen the workspace.

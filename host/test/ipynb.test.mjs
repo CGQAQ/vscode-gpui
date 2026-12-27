@@ -118,12 +118,14 @@ test('outputs show their best form, and the text of printed pieces is one', asyn
   const parts = book.cells[0].previews;
   assert.deepEqual(parts.map(part => [part.mime, part.renderer?.id, part.choices]), [
     [undefined, undefined, undefined], ['application/vnd.code.notebook.error', undefined, undefined],
-    ['text/html', 'vscode.builtin-renderer', 2], ['application/json', undefined, 2], ['text/plain', undefined, 2],
+    ['text/html', 'vscode.builtin-renderer', 2], ['application/json', undefined, 2], ['text/latex', undefined, 2],
     ['application/vnd.unknown', undefined, undefined], ['text/markdown', undefined, undefined],
   ]);
   assert.equal(parts[0].text, `${esc}[32mgreen${esc}[0m\nwarning\n`);
   assert.equal(parts[1].header, 'ValueError: no');
   assert.equal(parts[1].text, `${esc}[0;31mValueError${esc}[0m\n${esc}[1;32m----> 1${esc}[0;31m ${esc}[39mraise${esc}[0mx\nValueError: no`);
+  // Formulas are drawn as in Markdown.
+  assert.deepEqual([parts[4].text, atob(parts[4].data)], ['x', '$x$']);
   assert.equal(parts[2].text, 'frame');
   assert.equal(parts[3].text, '{\n  "a": [\n    1\n  ]\n}');
 

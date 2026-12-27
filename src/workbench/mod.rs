@@ -67,6 +67,7 @@ pub(crate) mod finder;
 mod folding;
 mod fonts;
 mod formatters;
+mod formulas;
 pub(crate) mod frame;
 mod front;
 mod gallery;

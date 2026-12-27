@@ -64,6 +64,10 @@ impl Workbench {
         };
         if let Tab::Notebook(book) = &mut self.tabs[ix] {
             book.preview = part.map(Box::new);
+            let part = book.preview.as_mut();
+            if let Some(event) = part.and_then(|part| part.load_formulas(id)) {
+                self.send(event);
+            }
         }
         let is_new = self.tool_page(tool::Kind::Output).is_none();
         let ix = self.tool_tab(tool::Kind::Output, cx);
@@ -191,7 +195,11 @@ impl Workbench {
         };
         Some(match &book.preview.as_ref()?.output {
             Output::Text(text) | Output::Error(_, text) => format!("text: {}", text.plain()),
-            Output::Markdown(text) => format!("markdown: {}", text.text()),
+            Output::Markdown(text) => {
+                let (read, _) = book.preview.as_ref()?.formulas.counts();
+                let read = if read > 0 { " with formulas" } else { "" };
+                format!("markdown{read}: {}", text.text())
+            }
             Output::Raster(raster) => format!("picture {}x{}", raster.width, raster.height),
             Output::Page(page) => {
                 let live = matches!(page.live, Live::Shown(_));

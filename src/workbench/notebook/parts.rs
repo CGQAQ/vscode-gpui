@@ -310,12 +310,25 @@ pub(super) fn markdown(cell: &Cell, find: Option<&find::Find>, cx: &mut Context<
             .child("Empty markdown cell, double-click or press enter to edit.");
     }
     let state = &cell.formatted_text(cx);
+    formatted(state, &cell.pictures, &cell.formulas, find, cx)
+}
+
+/// Text that is parsed already, with its pictures and formulas.
+pub(super) fn formatted(
+    state: &Entity<TextViewState>,
+    pictures: &pictures::Pictures,
+    formulas: &formulas::Formulas,
+    find: Option<&find::Find>,
+    cx: &mut Context<Workbench>,
+) -> Div {
+    let colors = crate::theme::palette(cx);
     let link = crate::theme::named_color(cx, "textLink.foreground", colors.panel);
     let owner = cx.weak_entity();
     let view = TextView::new(state)
         .selectable(false)
         .text_color(rgb(colors.text))
-        .image_source(cell.pictures.source())
+        .image_source(pictures.source())
+        .markdown_extensions(formulas.extensions())
         .link(|link, _| links::read(&link.url).map(|_| link.clone()))
         .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
         .on_link_click(move |url, _, w, cx| {
@@ -335,11 +348,56 @@ pub(super) fn markdown(cell: &Cell, find: Option<&find::Find>, cx: &mut Context<
         .child(view)
 }
 
+impl Notebook {
+    /// Take the formulas of a cell. Whether it is one of this notebook.
+    pub(in crate::workbench) fn receive_formulas(
+        &mut self,
+        request: u64,
+        answers: &[(Option<String>, String)],
+        cx: &mut App,
+    ) -> bool {
+        let cells = self.cells.iter_mut().flat_map(|cell| {
+            let own = std::iter::once((&mut cell.formulas, &cell.formatted));
+            let parts = cell.rendered.iter_mut();
+            own.chain(parts.map(|part| (&mut part.formulas, &part.formatted)))
+        });
+        // The tab of one output.
+        let alone = self.preview.iter_mut();
+        let alone = alone.map(|part| (&mut part.formulas, &part.formatted));
+        let taken = cells.chain(alone).find_map(|(formulas, view)| {
+            let is_it = formulas.receive(request, answers);
+            is_it.then_some(view)
+        });
+        if let Some(view) = taken.and_then(|view| view.get()) {
+            view.update(cx, |_, cx| cx.notify());
+        }
+        taken.is_some()
+    }
+
+    /// How many formulas each cell shows, and how many of them have mistakes.
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn formula_counts(&self) -> Vec<(usize, usize)> {
+        let cells = self.cells.iter();
+        let counts = cells.map(|cell| {
+            let parts = cell.rendered.iter().map(|part| part.formulas.counts());
+            parts.fold(cell.formulas.counts(), |sum, own| {
+                (sum.0 + own.0, sum.1 + own.1)
+            })
+        });
+        counts.collect()
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn scroll_page_to(&self, y: f32) {
+        self.scroll.set_offset(point(px(0.), px(-y)));
+    }
+}
+
 impl Cell {
     /// The parsed text of a Markdown cell.
     pub(super) fn formatted_text(&self, cx: &mut App) -> Entity<TextViewState> {
         let state = self.formatted.get_or_init(|| {
-            let text = self.sent.clone();
+            let text = formulas::prepared(&self.sent);
             cx.new(|cx| TextViewState::markdown(&text, cx))
         });
         state.clone()

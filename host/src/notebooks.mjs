@@ -41,6 +41,7 @@ import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services
 import { NOTEBOOK_EDITOR_ID, INTERACTIVE_WINDOW_EDITOR_ID, REPL_EDITOR_ID, CellKind, CellUri, NotebookCellsChangeType as Change, compressOutputItemStreams } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { CellExecutionUpdateType as Update } from 'vs/workbench/contrib/notebook/common/notebookExecutionService.js';
 import { change, filePath } from './documents.mjs';
+import { readFormulas } from './formulas/formulas.mjs';
 import { isAddress, isThere } from './remote/authorities.mjs';
 import { reasons } from './save.mjs';
 
@@ -1172,6 +1173,11 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
             bytes => notify(book, 'contents', { text: bytes.toString(), other: event.other }),
             error => notify(book, 'failed', { message: error.message })));
         case 'draft': return dispatch(drafts.write(book, event));
+        case 'formulas': {
+          book.macros ??= new Map();
+          const macros = setting('markdown.math.macros');
+          return send({ type: 'formulas', id: event.request, formulas: readFormulas(event.formulas, { macros, globals: book.macros }) });
+        }
         case 'close': return close(book);
       }
     },

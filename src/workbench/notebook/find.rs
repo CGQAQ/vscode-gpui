@@ -139,8 +139,9 @@ pub(super) struct Find {
     seen: BTreeMap<u64, Seen>,
     hits: Vec<Hit>,
     current: Option<usize>,
-    /// What is marked in formatted Markdown.
-    marked: BTreeMap<u64, (RenderedText, Marks)>,
+    /// What is marked in formatted Markdown: the text of a cell, which has the
+    /// number 0, and its outputs.
+    marked: BTreeMap<(u64, usize), (gpui::EntityId, RenderedText, Marks)>,
     pub seek: Seek,
     settle: Option<Task<()>>,
     _events: [Subscription; 2],
@@ -232,7 +233,7 @@ impl Find {
         if whole && self.filters.outputs && cell.has_output() && !cell.look.output {
             let scrolls = cell.look.is_scrolling(options);
             let parts = cell.rendered.iter();
-            seen.outputs = parts.map(|part| part.words(options, scrolls)).collect();
+            seen.outputs = parts.map(|part| part.words(options, scrolls, cx)).collect();
         }
         Some(seen)
     }
@@ -323,19 +324,30 @@ impl Notebook {
             return false;
         };
         let mut changed = false;
-        for cell in &self.cells {
-            let Some(state) = cell.formatted.get() else {
-                find.marked.remove(&cell.handle);
+        let texts = self.cells.iter().flat_map(|cell| {
+            let outputs = cell.rendered.iter().enumerate();
+            let outputs = outputs.map(move |(ix, part)| {
+                let key = (cell.handle, ix + 1);
+                (key, Area::Output(ix), part.formatted.get(), true)
+            });
+            let text = (cell.handle, 0);
+            let shown = cell.is_formatted();
+            std::iter::once((text, Area::Formatted, cell.formatted.get(), shown)).chain(outputs)
+        });
+        for (key, area, state, shown) in texts {
+            let Some(state) = state else {
+                find.marked.remove(&key);
                 continue;
             };
-            let wanted = match find.visible && cell.is_formatted() {
-                true => find.marks(cell.handle, Area::Formatted),
+            let wanted = match find.visible && shown {
+                true => find.marks(key.0, area),
                 false => Vec::new(),
             };
             let text = state.read(cx).rendered_text();
-            let is_done = match find.marked.get(&cell.handle) {
-                Some((old, marks)) => *old == text && *marks == wanted,
-                None => wanted.is_empty(),
+            let id = state.entity_id();
+            let is_done = match find.marked.get(&key) {
+                Some((of, old, marks)) if *of == id => *old == text && *marks == wanted,
+                _ => wanted.is_empty(),
             };
             if is_done {
                 continue;
@@ -349,7 +361,7 @@ impl Notebook {
                 .collect();
             // Text that was parsed meanwhile is searched in the next frame.
             state.update(cx, |state, cx| _ = state.set_range_highlights(marks, cx));
-            find.marked.insert(cell.handle, (text, wanted));
+            find.marked.insert(key, (id, text, wanted));
         }
         changed
     }

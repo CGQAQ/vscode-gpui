@@ -177,7 +177,11 @@ export function createTerminals({ terminals, environment, authority, send, log }
           });
           know(id);
           const problem = await call('$start', id);
-          if (problem?.message) quiet(call('$shutdown', id, true));
+          if (problem?.message) {
+            // Its end comes later, when the terminal can have another program.
+            numbers.delete(id);
+            quiet(call('$shutdown', id, true));
+          }
           return { process: id, problem: problem?.message };
         };
         let { process, problem } = await create(start);

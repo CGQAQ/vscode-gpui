@@ -115,6 +115,7 @@ struct Cell {
     /// The parsed text of a Markdown cell, from when it was first shown.
     formatted: std::cell::OnceCell<Entity<TextViewState>>,
     pictures: pictures::Pictures,
+    formulas: formulas::Formulas,
     /// Only in a twin.
     source: Option<twins::Source>,
     _focus: Subscription,
@@ -440,6 +441,7 @@ impl Workbench {
             level: None,
             formatted: Default::default(),
             pictures: pictures::Pictures::new(data.attachments),
+            formulas: Default::default(),
             sent: SharedString::default(),
             editor: face.editor,
             doc: face.doc,

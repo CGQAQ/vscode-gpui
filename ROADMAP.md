@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.796.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.797.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.797** · [Formulas in Markdown](docs/markdown.md#formulas), in the preview and in notebooks.
 - [x] **0.796** · [Debug JavaScript and TypeScript](docs/debugging-javascript.md) in Node.js without an extension.
 - [x] **0.795** · [A roadmap that is true again](#where-we-stand): what works, what is missing, and what nobody has seen working yet.
 - [x] **0.794** · The app always [ends with its last window](docs/window.md) on Windows, even if it is busy.
@@ -623,7 +624,7 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 | [Tasks](docs/tasks.md) | Run the tasks of a folder, a workspace or an extension, and find their problems in the code. | Tasks that should [start with the folder](docs/tasks.md#review-folder-open-tasks) wait until you start them. |
 | [Run and debug](docs/debugging.md) | Set breakpoints, step, and read and change values, in several programs at once. | Only [JavaScript and TypeScript](docs/debugging-javascript.md) in Node.js work without an extension. |
 | [Tests](docs/testing.md) | Run, debug and repeat tests, and see which lines they ran. | The tests come from extensions. [Coverage of a single test](docs/testing.md#see-what-the-tests-ran) needs one that reports it. |
-| [Notebooks](docs/notebooks.md) | Edit and run cells, look at variables, and use a REPL. A notebook can be open in several editors. Unsaved changes come back after a restart. | The kernels come from extensions. [Formulas and diagrams](docs/markdown.md#what-is-missing) in Markdown stay text. |
+| [Notebooks](docs/notebooks.md) | Edit and run cells, look at variables, and use a REPL. A notebook can be open in several editors. Unsaved changes come back after a restart. | The kernels come from extensions. [Diagrams](docs/markdown.md#what-is-missing) in Markdown stay text. |
 | [Extensions](docs/extensions.md) | [Find](docs/install-extensions.md) them on Open VSX, install, update and go back to an older version. They can bring [views and pages](docs/extension-ui.md), editors and much more. Some also run in [folders that you don't trust](docs/extensions.md#extensions-in-restricted-mode). | Microsoft's Marketplace is only for its own products, so some extensions are missing. An extension that needs [something the app doesn't have](host/README.md#compatibility) can fail when it starts. |
 | [Browser tabs](docs/browser.md) | Read pages and try your own beside the code, also in the size of a phone. The tabs come back after a restart. | macOS can do less. Linux has no browser tabs and no pages of extensions. |
 | [Folders on other computers](docs/remote.md) | Open a folder through an extension that finds the computer. Extensions, terminals, search, Git, tasks, debugging and tests run over there, and [ports](docs/remote.md#ports) lead to this computer. An extension can also provide a folder [from anywhere else](docs/virtual-folders.md), beside your own ones. | Extensions over there can't use language models. Folders that an extension provides have [no Git, no ports and no shell](docs/virtual-folders.md#what-doesnt-work-yet). |

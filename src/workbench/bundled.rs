@@ -22,6 +22,7 @@ const PROBES: &[(&str, &str)] = &[
     ),
     ("CODE_GPUI_EXTENSION_TESTS", "*"),
     ("CODE_GPUI_EXTENSION_MENUS_PROBE", "merge-conflict"),
+    ("CODE_GPUI_FORMULAS_PROBE", "markdown-math"),
     ("CODE_GPUI_GIT_API_PROBE", "git-base"),
     ("CODE_GPUI_GIT_ASKING_PROBE", "git-base"),
     ("CODE_GPUI_GIT_CARDS_PROBE", "git-base"),

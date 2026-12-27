@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.797.0
+
+[Formulas](docs/markdown.md#formulas) in Markdown look like formulas, in the preview of a file and in notebooks. Write them between dollars as in LaTeX, such as `$\frac{a}{b}$`. The app draws fractions, roots, sums, matrices, aligned equations with numbers and much more by itself. It needs no extension and no connection.
+
+- Outputs of cells show formulas as well, also those that a program prints as LaTeX, such as the results of SymPy.
+- Give something a short name with `\newcommand` or with the setting `markdown.math.macros`.
+- A formula with a mistake shows its source in red. Point at it to see what is wrong.
+- Amounts such as $5 and $10 stay as they are.
+
+A terminal of another computer comes back after a restart even if its folder is gone. It starts in your home folder then. Until now it ended again right away.
+
 ## 0.796.0
 
 You can [debug JavaScript and TypeScript](docs/debugging-javascript.md) without an extension. Open a file, press F9 for a breakpoint and F5 to start. The app has its own debugger for programs in Node.js:

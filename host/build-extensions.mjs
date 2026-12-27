@@ -29,6 +29,9 @@ export const extensions = {
   grunt: { main: 'src/main.ts', files: ['images/grunt.png'] },
   gulp: { main: 'src/main.ts', files: ['images/gulp.png'] },
   jake: { main: 'src/main.ts', files: ['images/cowboy_hat.png'] },
+  // The library that VS Code has for formulas isn't here. The coloring comes from `build-textmate.mjs`.
+  'markdown-math': { main: resolve('extensions/markdown-math/extension.mjs'), files: ['icon.png'], own: ['math.css'],
+    describe: ({ contributes: { configuration }, ...rest }) => ({ ...rest, contributes: { configuration, 'markdown.markdownItPlugins': true, 'markdown.previewStyles': ['./math.css'] } }) },
   'merge-conflict': { main: 'src/mergeConflictMain.ts', files: ['media/icon.png'] },
   npm: { main: 'src/npmMain.ts', files: ['images/npm_icon.png'], packages: { child_process: 'npm-process.mjs' } },
   'php-language-features': { main: 'src/phpMain.ts', files: ['icons/logo.png'] },
@@ -134,15 +137,16 @@ export async function buildExtensions(license) {
       define: { 'import.meta.dirname': '__dirname' },
     });
   }));
-  await Promise.all(Object.entries(extensions).map(async ([name, { main, files, packages, plugins = [], changes }]) => {
+  await Promise.all(Object.entries(extensions).map(async ([name, { main, files, own = [], describe = about => about, packages, plugins = [], changes }]) => {
     const dir = join(source, 'extensions', name), target = join(output, name);
     const description = manifest(dir);
     if (description.publisher !== 'vscode' || description.name !== name) throw new Error('Review the manifest of ' + name);
     mkdirSync(target, { recursive: true });
-    writeFileSync(join(target, 'package.json'), JSON.stringify(description));
+    writeFileSync(join(target, 'package.json'), JSON.stringify(describe(description)));
     for (const file of ['package.nls.json', ...files]) cpSync(join(dir, file), join(target, file), { recursive: true });
+    for (const file of own) cpSync(join('extensions', name, file), join(target, file));
     await build({
-      entryPoints: [join(dir, main)], outfile: join(target, 'extension.cjs'),
+      entryPoints: [resolve(dir, main)], outfile: join(target, 'extension.cjs'),
       platform: 'node', format: 'cjs', target: 'node24', external: ['vscode'], bundle: true,
       tsconfigRaw: { compilerOptions: { experimentalDecorators: true } },
       // jsonc-parser's UMD entry resolves AMD modules dynamically.

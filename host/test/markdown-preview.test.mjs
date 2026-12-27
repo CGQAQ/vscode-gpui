@@ -95,6 +95,24 @@ test('built-in preview commands appear in Markdown menus and open a live side pa
   await h.stop();
 });
 
+test('formulas have styles, names from the settings and an own switch', async t => {
+  const p = project(t);
+  p.env = { CODE_GPUI_BUILTIN_MARKDOWN: '1', CODE_GPUI_BUILTIN_EXTENSIONS: 'markdown-math' };
+  mkdirSync(join(p.root, '.vscode'));
+  const set = enabled => writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify({ 'markdown.math.enabled': enabled, 'markdown.math.macros': { '\\half': '\\frac{1}{2}' } }));
+  set(true);
+  const h = await launch(t, p);
+  h.send({ type: 'document', path: join(p.root, 'a.md'), version: 1, languageId: 'markdown', text: 'One $\\half$ and $5 or $10.', dirty: true, active: true, anchor: pos(0), activePosition: pos(0) });
+  h.command('markdown.showPreviewToSide');
+  const first = await page(h);
+  assert.match(first.body, /One <span class="tex"><math .*<mfrac><mn>1<\/mn><mn>2<\/mn><\/mfrac>.* and \$5 or \$10\./);
+  assert.match(first.html, /<link [^>]*href="[^"]*markdown-math[^"]*math\.css"/);
+  assert.match(first.policy, /style-src [^;]*'unsafe-inline'/);
+  set(false);
+  assert.match((await page(h, first)).body, /One \$\\half\$ and/);
+  await h.stop();
+});
+
 test('an unlocked preview follows Markdown editors and a locked one keeps its file', async t => {
   const { h, edit } = await fixture(t);
   edit('first.md', '# First');

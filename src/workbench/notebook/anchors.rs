@@ -97,7 +97,7 @@ impl Notebook {
             .enumerate()
             .filter(|(_, cell)| cell.markup);
         let found = cells.find_map(|(index, cell)| Some((index, place(&cell.sent, name)?)));
-        let Some((index, at)) = found else {
+        let Some((index, mut at)) = found else {
             return false;
         };
         self.unfold_to(index);
@@ -109,6 +109,8 @@ impl Notebook {
             self.show_text(handle, Some(at));
             return true;
         }
+        // Formulas change the text that is shown.
+        at = place(&formulas::prepared(&cell.sent), name).unwrap_or(at);
         let state = cell.formatted_text(cx);
         state.update(cx, |state, cx| state.set_hit_testable(true, cx));
         self.follow.lead.0 = Some(Goal {
@@ -161,7 +163,7 @@ impl Notebook {
         cx: &mut App,
     ) -> Option<Bounds<Pixels>> {
         let cell = &self.cells[index];
-        let at = cell.sent.find(words)? + words.len() / 2;
+        let at = formulas::prepared(&cell.sent).find(words)? + words.len() / 2;
         let state = cell.formatted_text(cx);
         state.update(cx, |state, cx| state.set_hit_testable(true, cx));
         (state.read(cx)).bounds_for_source_offset(at, CaretAffinity::Downstream)

@@ -193,6 +193,10 @@ test('a terminal from the last time goes on or begins again', async t => {
   // Its folder is gone as well.
   await next.ask('open', '/', { ...order, terminal: 3, kept: { process: 999, pid: 1 }, start: order.root + '/nowhere', anywhere: true });
   await next.terminal(3).until('there 90x20 one');
+  // The end of the first try comes a moment later. It is not the end of this one.
+  await new Promise(done => setTimeout(done, 600));
+  next.send({ type: 'type', id: 0, terminal: 3, text: 'print still here\r' });
+  assert.equal(await Promise.race([next.terminal(3).until('still here').then(() => 'goes on'), next.terminal(3).ended.then(code => `ended with ${code}`)]), 'goes on');
 });
 
 test('`code` in a terminal asks the window that shows it', async t => {

@@ -1,0 +1,22 @@
+/* Formulas in Markdown. The page draws MathML itself, and this adds what it leaves to a style. */
+math { font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", "Noto Sans Math", math; font-size: 1.15em; }
+.tex-display { display: flex; align-items: center; overflow-x: auto; overflow-y: hidden; padding: 0.4em 0; margin: 0.6em 0; }
+.tex-display > math { flex: 1; }
+.tex-display > .tex-tag { padding-left: 1em; }
+.tex-display > .tex-tag math { font-size: 1.15em; }
+.tex-error { color: #cc0000; font-family: monospace; cursor: help; }
+mtable { --tex-row: 0.25em; border-collapse: collapse; }
+mtd { padding: var(--tex-row) 0.45em; }
+.tex-cases mtd { text-align: left; padding: 0.15em 1em 0.15em 0; }
+.tex-aligned mtd, .tex-gathered mtd { padding: 0.35em 0; }
+.tex-small mtd { padding: 0.1em 0.25em; }
+mtd.tex-tag { padding-left: 3em; text-align: right; text-align: -webkit-right; }
+.tex-over { border-top: 0.06em solid; padding-top: 0.14em; }
+.tex-under { border-bottom: 0.06em solid; padding-bottom: 0.16em; }
+.tex-hat { padding-top: 0.25em; background: linear-gradient(to bottom right, transparent calc(50% - 0.04em), currentColor calc(50% - 0.03em), currentColor calc(50% + 0.03em), transparent calc(50% + 0.04em)) left top / 50% 0.2em no-repeat, linear-gradient(to top right, transparent calc(50% - 0.04em), currentColor calc(50% - 0.03em), currentColor calc(50% + 0.03em), transparent calc(50% + 0.04em)) right top / 50% 0.2em no-repeat; }
+.tex-back { padding: 0.2em 0.3em; }
+.tex-frame { border: 1px solid; padding: 0.3em; }
+.tex-cancel { background: linear-gradient(to bottom right, transparent calc(50% - 0.04em), currentColor calc(50% - 0.03em), currentColor calc(50% + 0.03em), transparent calc(50% + 0.04em)); }
+.tex-bcancel { background: linear-gradient(to top right, transparent calc(50% - 0.04em), currentColor calc(50% - 0.03em), currentColor calc(50% + 0.03em), transparent calc(50% + 0.04em)); }
+.tex-xcancel { background: linear-gradient(to top right, transparent calc(50% - 0.04em), currentColor calc(50% - 0.03em), currentColor calc(50% + 0.03em), transparent calc(50% + 0.04em)), linear-gradient(to bottom right, transparent calc(50% - 0.04em), currentColor calc(50% - 0.03em), currentColor calc(50% + 0.03em), transparent calc(50% + 0.04em)); }
+.tex-sout { background: linear-gradient(transparent calc(55% - 0.03em), currentColor calc(55% - 0.03em), currentColor calc(55% + 0.03em), transparent calc(55% + 0.03em)); }

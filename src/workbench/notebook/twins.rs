@@ -195,6 +195,7 @@ impl Notebook {
             swap(&mut cell.look, &mut other.look);
             swap(&mut cell.told, &mut other.told);
             swap(&mut cell.formatted, &mut other.formatted);
+            swap(&mut cell.formulas, &mut other.formulas);
             swap(&mut cell.pictures, &mut other.pictures);
             swap(&mut cell.rendered, &mut other.rendered);
         }
@@ -326,6 +327,7 @@ impl Workbench {
             level: None,
             formatted: Default::default(),
             pictures: pictures::Pictures::new(own.pictures.attachments()),
+            formulas: Default::default(),
             source: Some(Source {
                 editor: own.editor.clone(),
                 start,

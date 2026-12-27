@@ -6,6 +6,7 @@ use base64::prelude::*;
 use gpui::{FontWeight, HighlightStyle, RenderImage, px};
 use image::{ImageDecoder, ImageFormat, ImageReader};
 use std::{
+    cell::OnceCell,
     io::Cursor,
     ops::Range,
     sync::{
@@ -68,6 +69,9 @@ pub(super) struct Part {
     pub forced: bool,
     pub scroll: ScrollHandle,
     pub output: Output,
+    /// Text with formulas looks like a Markdown cell once they are read.
+    pub formulas: formulas::Formulas,
+    pub formatted: OnceCell<Entity<TextViewState>>,
 }
 
 fn bytes(data: &str, max: usize) -> Option<Vec<u8>> {
@@ -142,6 +146,8 @@ pub(super) struct RichText {
     links: links::Links,
     /// The text once all of it is there.
     whole: SharedString,
+    /// What it was written as, if there are formulas in it.
+    source: Option<SharedString>,
 }
 
 impl RichText {
@@ -162,6 +168,7 @@ impl RichText {
         });
         result.append(&root, Default::default(), &named.collect());
         result.whole = std::mem::take(&mut result.text).into();
+        result.source = formulas::has_some(&source).then(|| source.into());
         (!result.whole.trim().is_empty()).then_some(result)
     }
 
@@ -233,6 +240,10 @@ impl RichText {
     pub(super) fn plain(&self) -> &str {
         &self.whole
     }
+
+    pub(super) fn source(&self) -> Option<&SharedString> {
+        self.source.as_ref()
+    }
 }
 
 /// What takes time to prepare.
@@ -245,7 +256,7 @@ fn draw(mime: &str, data: &str, budget: &Budget) -> Option<Drawing> {
     match mime {
         "image/png" => raster(data, ImageFormat::Png, budget).map(Drawing::Raster),
         "image/jpeg" => raster(data, ImageFormat::Jpeg, budget).map(Drawing::Raster),
-        "text/markdown" => RichText::parse(data).map(Drawing::Markdown),
+        "text/markdown" | "text/latex" => RichText::parse(data).map(Drawing::Markdown),
         _ => None,
     }
 }
@@ -309,7 +320,30 @@ impl Part {
             forced: false,
             scroll,
             output,
+            formulas: Default::default(),
+            formatted: Default::default(),
         }
+    }
+
+    /// What the host has to read for the formulas in this output.
+    pub(super) fn load_formulas(&mut self, book: &str) -> Option<Value> {
+        let Output::Markdown(text) = &self.output else {
+            return None;
+        };
+        self.formulas.load(text.source()?, book)
+    }
+
+    /// The text with formulas in it, once they can be drawn.
+    pub(super) fn with_formulas(&self, cx: &mut App) -> Option<Entity<TextViewState>> {
+        let Output::Markdown(text) = &self.output else {
+            return None;
+        };
+        let source = text.source().filter(|_| self.formulas.is_read())?;
+        let state = self.formatted.get_or_init(|| {
+            let text = formulas::prepared(source);
+            cx.new(|cx| TextViewState::markdown(&text, cx))
+        });
+        Some(state.clone())
     }
 
     /// The same output for another editor.
@@ -333,6 +367,8 @@ impl Part {
             forced: false,
             scroll,
             output,
+            formulas: Default::default(),
+            formatted: Default::default(),
         }
     }
 
@@ -348,6 +384,12 @@ impl Part {
         self.forced = old.forced;
         if let (Output::Page(page), Output::Page(old)) = (&mut self.output, &old.output) {
             page.height = old.height;
+        }
+        if let (Output::Markdown(text), Output::Markdown(before)) = (&self.output, &old.output)
+            && text.source() == before.source()
+        {
+            self.formulas = old.formulas.clone();
+            self.formatted = old.formatted.clone();
         }
     }
 }
