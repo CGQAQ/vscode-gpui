@@ -74,7 +74,9 @@ impl Workbench {
             let hints = self.policy_hints(path, doc.editor.read(cx).text());
             let markers = by_path.get(path).map(Vec::as_slice).unwrap_or_default();
             let markers: Vec<_> = markers.iter().copied().chain(&hints).collect();
-            let on = |key| self.settings.at(Some(path), key, doc.language()) != false;
+            // Few texts have tags, and there can be thousands of cells.
+            let has_tags = markers.iter().any(|problem| !problem.tags.is_empty());
+            let on = |key| has_tags && self.settings.at(Some(path), key, doc.language()) != false;
             let shown = Shown {
                 unused: on("editor.showUnused"),
                 deprecated: on("editor.showDeprecated"),

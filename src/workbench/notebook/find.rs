@@ -116,7 +116,7 @@ impl Seen {
 /// Where the current match was drawn. The page scrolls there in the frames
 /// after a step, because a cell can only then have opened.
 #[derive(Clone, Default)]
-pub(super) struct Seek(Rc<(Slot<u8>, Place)>);
+pub(super) struct Seek(Rc<(Slot<u8>, Place, Slot<Option<Pixels>>)>);
 
 type Place = Slot<Option<Bounds<Pixels>>>;
 
@@ -126,6 +126,7 @@ impl Seek {
     fn start(&self) {
         self.0.0.set(Self::FRAMES);
         self.0.1.set(None);
+        self.0.2.set(None);
     }
 
     pub(super) fn is_on(&self) -> bool {
@@ -139,6 +140,12 @@ impl Seek {
     fn next(&self) -> Option<Bounds<Pixels>> {
         self.0.0.set(self.0.0.get().saturating_sub(1));
         self.0.1.take()
+    }
+
+    /// How far a cell moved since the last frame. Formatted text tells its
+    /// place while it is painted, and by then the page is where it is.
+    fn moved(&self, top: Option<Pixels>) -> Option<Pixels> {
+        Some(top? - self.0.2.replace(top)?)
     }
 }
 
@@ -270,18 +277,16 @@ fn color(is_current: bool, cx: &App) -> gpui::Hsla {
     rgba(color).into()
 }
 
-/// Scroll so far that a place is on the screen, below what lies over the page.
-/// Returns whether that moved something.
-fn scroll_to(scroll: &ScrollHandle, place: Bounds<Pixels>, covered: Pixels) -> bool {
+/// How far to scroll so that a place is on the screen, below what lies over the
+/// page.
+fn missing(scroll: &gpui::ScrollHandle, place: Bounds<Pixels>, covered: Pixels) -> Pixels {
     let view = scroll.bounds();
     if place.top() >= view.top() + covered && place.bottom() <= view.bottom() {
-        return false;
+        return px(0.);
     }
-    let offset = scroll.offset();
-    let to = offset.y + view.center().y - place.center().y;
-    let to = to.clamp(-scroll.max_offset().y, px(0.));
-    scroll.set_offset(gpui::point(offset.x, to));
-    to != offset.y
+    let now = scroll.offset().y;
+    let to = now + view.center().y - place.center().y;
+    to.clamp(-scroll.max_offset().y, px(0.)) - now
 }
 
 impl Notebook {
@@ -381,15 +386,21 @@ impl Notebook {
         };
         let place = finder.seek().next();
         let cell = finder.goal().and_then(|hit| {
-            let cell = self.cells.iter().find(|cell| cell.handle == hit.cell)?;
-            Some((hit, cell))
+            let index = (self.cells.iter()).position(|cell| cell.handle == hit.cell)?;
+            Some((hit, index, &self.cells[index]))
         });
-        let Some((hit, cell)) = cell else {
+        let Some((hit, index, cell)) = cell else {
             return false;
         };
         let place = match hit.area {
+            _ if !self.scroll.is_laid(index) => None,
             Area::Text => cell.editor.read(cx).range_to_bounds(&hit.range),
-            _ => place,
+            Area::Formatted => {
+                let moved = finder.seek().moved(self.scroll.top_of(index));
+                let (place, moved) = (place.zip(moved)).unzip();
+                place.map(|place| place + gpui::point(px(0.), moved.unwrap_or_default()))
+            }
+            Area::Output(_) => place,
         };
         let Some(place) = place else {
             return finder.seek().is_on();
@@ -400,9 +411,18 @@ impl Notebook {
             _ => None,
         };
         let inner = inner.filter(|inner| inner.max_offset().y > px(0.));
-        if !inner.is_some_and(|inner| scroll_to(inner, place, px(0.))) {
+        let moved = inner.is_some_and(|inner| {
+            let (by, now) = (missing(inner, place, px(0.)), inner.offset());
+            inner.set_offset(gpui::point(now.x, now.y + by));
+            by != px(0.)
+        });
+        if !moved {
             let covered = self.find.as_deref().filter(|find| find.visible);
-            scroll_to(&self.scroll, place, px(covered.map_or(0., view::height)));
+            let covered = px(covered.map_or(0., view::height));
+            let by = missing(self.scroll.handle(), place, covered);
+            if by != px(0.) {
+                self.scroll.shift(index, by);
+            }
         }
         finder.seek().is_on()
     }

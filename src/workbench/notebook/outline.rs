@@ -113,7 +113,8 @@ pub(super) struct Outline {
 /// Where a notebook was before a list showed other places in it.
 pub(in crate::workbench) struct Before {
     id: String,
-    offset: Point<Pixels>,
+    /// The first cell of the page, unless that is at its start.
+    place: Option<(u64, f32)>,
 }
 
 impl Outline {
@@ -242,14 +243,15 @@ impl Notebook {
     /// Scroll to the middle unless all of the cell is in view.
     fn show_in_middle(&mut self, index: usize) {
         let view = self.scroll.bounds();
-        let Some(cell) = self.scroll.bounds_for_item(index) else {
+        let Some(cell) = self.place_of(index) else {
             return;
         };
-        let top = cell.top() + self.scroll.offset().y;
         if cell.size.height > view.size.height {
             self.scroll.scroll_to_top_of_item(index);
-        } else if top < view.top() || top + cell.size.height > view.bottom() {
-            self.center(index);
+        } else if cell.top() < view.top() - look::SLACK
+            || cell.bottom() > view.bottom() + look::SLACK
+        {
+            self.scroll.scroll_to_middle(index);
         }
     }
 }
@@ -444,6 +446,21 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Choose the first entry of a cell in the active notebook.
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn show_entry_of_cell(
+        &mut self,
+        index: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let book = self.tabs[self.active].book().unwrap();
+        let mut entries = book.outline.entries.iter();
+        let entry = entries.find(|entry| entries::cell_at(entry).0 == index);
+        let (id, entry) = (book.id.clone(), entry.unwrap().clone());
+        self.show_entry(&id, &entry, true, w, cx);
+    }
+
     /// Let the notebook show the cell of an entry while a list is open.
     pub(in crate::workbench) fn point_at_entry(
         &mut self,
@@ -471,7 +488,7 @@ impl Workbench {
         match self.tabs.get(self.active) {
             Some(Tab::Notebook(book)) => Some(Before {
                 id: book.id.clone(),
-                offset: book.scroll.offset(),
+                place: book.anchor(),
             }),
             _ => None,
         }
@@ -480,7 +497,8 @@ impl Workbench {
     pub(in crate::workbench) fn return_to_book(&mut self, before: &Before) {
         if let Some(book) = self.book_by_id_mut(&before.id) {
             book.outline.pointed = None;
-            book.scroll.set_offset(before.offset);
+            book.scroll.set_offset(Default::default());
+            book.stay_at(before.place);
         }
     }
 

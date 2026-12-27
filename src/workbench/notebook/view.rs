@@ -3,13 +3,21 @@ use crate::workbench::view::{
     control_layer, cursor_layer, decoration_layer, file_drop, fold_tips, guide_layer, hover_card,
     lines, notebook_button, pointer, roles::Spoken, selection_layer,
 };
-use gpui::{Div, Role, Stateful, div, px, rgb};
+use gpui::{AnyElement, Div, Role, Stateful, div, px, rgb};
 use gpui_kit::component::{
     Sizable,
     input::{self, Editor, RopeExt},
 };
 use options::{Shows, Side};
 use parts::row;
+
+/// What the cells of a frame have in common.
+struct Frame {
+    width: f32,
+    options: options::Options,
+    /// By the index of their heading, and whether each is folded.
+    sections: BTreeMap<usize, (std::ops::Range<usize>, bool)>,
+}
 
 fn stop_color(cx: &App) -> u32 {
     theme::named(cx, "debugIcon.stopForeground", theme::palette(cx).editor)
@@ -47,7 +55,6 @@ impl Notebook {
     ) -> Div {
         let colors = crate::theme::palette(cx);
         let selected = self.selection.indices();
-        let running = selected.iter().any(|&index| self.cells[index].running);
         let status = if self.disconnected {
             "Extension host disconnected".to_string()
         } else if self.saving.is_some() {
@@ -189,28 +196,16 @@ impl Notebook {
                 }),
             )
         });
-        let cell_buttons = app.notebook_cell_buttons(&self.id, width);
-        let mut cell_tools = cell_menu::Tools::new(app, self, &options);
-        let visibility = app
-            .settings
-            .at(self.path.as_deref(), "notebook.showCellStatusBar", "")
-            .as_str();
         let view = self.view.clone();
-        let hidden = self.hidden();
-        let mut sections = self.all_sections();
-        let find = self.finder();
-        let searched = crate::theme::ink(
-            cx,
-            "editor.findRangeHighlightBackground",
-            0x3a3d4166,
-            0xb4b4b44d,
-        );
-        let pointed = crate::theme::ink(
-            cx,
-            "notebook.symbolHighlightBackground",
-            0xffffff0b,
-            0xfdff0033,
-        );
+        let frame = Frame {
+            width,
+            options,
+            sections: self.all_sections(),
+        };
+        let draw = move |book: &Self, app: &Workbench, cells: &[usize], cx: &mut Context<_>| {
+            book.cells_at(app, &frame, cells, cx)
+        };
+        let sheet = self.sheet(draw, cx);
         let headings = self.headings_view(options.indents_headings, cx);
         let all_keys = parts::Keys {
             app,
@@ -218,12 +213,12 @@ impl Notebook {
         };
         let list = div()
             .id(SharedString::from(self.view.clone()))
-            .track_scroll(&self.scroll)
+            .track_scroll(self.scroll.handle())
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .px(px(20.))
-            .py(px(12.))
+            .px(px(page::SIDE))
+            .py(px(page::END))
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|app, _, w, cx| app.touch_list(w, cx)),
@@ -237,244 +232,7 @@ impl Notebook {
                 )
                 .child(parts::gap(None, &options, Some(all_keys), cx))
             })
-            .children(self.cells.iter().enumerate().map(|(ix, cell)| {
-                // Positions in the list are those of the cells.
-                if hidden.contains(&ix) {
-                    return div().id(("cell", cell.handle));
-                }
-                let included = selected.contains(&ix);
-                let multiple = included && selected.len() > 1;
-                let color = if included {
-                    colors.accent
-                } else {
-                    colors.border
-                };
-                let stop = if multiple { running } else { cell.running };
-                let handle = cell.handle;
-                // Outputs don't follow the settings for the texts of cells.
-                let path = self.path.as_deref();
-                let metrics = app.metrics(path, &cell.language);
-                let printed = app.settings.output_font(metrics, cx);
-                let markup = app.settings.markup_font(metrics, cx);
-                let caption = if cell.markup {
-                    "Markdown"
-                } else {
-                    &cell.language
-                };
-                let bulb = app.language_bulb(self, ix, cx);
-                let section = sections.remove(&ix);
-                let focused = ix == self.selection.focus;
-                let keys = focused.then_some(all_keys);
-                let list_focus = self.list.as_ref().filter(|_| focused);
-                let bar =
-                    app.row_buttons(format!("notebook-cell-{}", self.view), list_focus, &handle);
-                let group = SharedString::from(format!("cell-{handle}"));
-                let mut heading = row()
-                    .id(("cell-heading", handle))
-                    .cursor_pointer()
-                    .hover(|s| s.hovered(colors));
-                if options.drags && !self.disconnected {
-                    heading = self.draggable(heading, ix);
-                }
-                let shown = options.cell_tools != Side::Hidden
-                    && (focused || options.tools != Shows::Never);
-                // In the order that they have in the row.
-                let arrow = section.as_ref().map(|(_, folded)| *folded);
-                let arrow = arrow.filter(|_| options.arrows != Shows::Never);
-                let arrow = arrow.map(|folded| {
-                    let hides = options.arrows == Shows::Hover && !folded && !focused;
-                    let arrow = app.beside_text("fold", parts::arrow(handle, folded, cx), cx);
-                    arrow.when(hides, |arrow| {
-                        let group = group.clone();
-                        arrow.invisible().group_hover(group, |s| s.visible())
-                    })
-                });
-                let adds_runs = !cell.markup
-                    && (app.cell_run_menu(&self.id, (ix, handle), NativeMenu::new())).is_some();
-                let runs = !cell.markup && !kernel.busy && !interactive;
-                let run = runs.then(|| {
-                    let label = match (multiple, stop) {
-                        (true, true) => "■  Stop Selected",
-                        (true, false) => "▶  Run Selected",
-                        (false, true) => "■  Stop",
-                        (false, false) => "▶  Run",
-                    };
-                    let button = action("runCell", Some(handle), label, cx);
-                    let button = button.text_color(rgb(match stop {
-                        true => stop_color(cx),
-                        false => theme::named(cx, "debugIcon.startForeground", colors.editor),
-                    }));
-                    app.beside_text("run", button, cx)
-                });
-                let run_menu = options.run_menu && self.can_run();
-                let run_more = (runs && (run_menu || adds_runs)).then(|| {
-                    let cell = (ix, handle);
-                    let button = parts::run_arrow(&self.id, cell, run_menu, cx);
-                    app.beside_text("run-more", button, cx)
-                });
-                let own_tools = if !shown || width < 500. || interactive {
-                    vec![]
-                } else {
-                    cell_tools.draw(cell, section.is_some(), cx)
-                };
-                let mut buttons =
-                    row()
-                        .gap(px(6.))
-                        .flex_shrink_0()
-                        .children(own_tools)
-                        .when(shown, |row| {
-                            row.children(cell_buttons.row(ix, handle).into_iter().enumerate().map(
-                                |(i, button)| {
-                                    let (id, enabled) = (button.label.clone(), button.enabled);
-                                    let button = notebook_button(i, button, cx);
-                                    match enabled {
-                                        true => app.beside_text(id, button, cx),
-                                        false => button,
-                                    }
-                                },
-                            ))
-                            .when(!interactive || cell_buttons.has_more(ix, handle), |row| {
-                                let button = cell_menu::more_of_cell(app, handle, width, cx);
-                                row.child(app.beside_text("more", button, cx))
-                            })
-                            .child({
-                                let label = match multiple {
-                                    true => "Delete Selected",
-                                    false => "Delete",
-                                };
-                                let button = action("deleteCell", Some(handle), label, cx);
-                                app.beside_text("delete", button, cx)
-                            })
-                        });
-                if !focused {
-                    let buttons_there = buttons.invisible();
-                    buttons = buttons_there.group_hover(group.clone(), |s| s.visible());
-                }
-                let mut left = None;
-                if options.cell_tools == Side::Left {
-                    left = Some(std::mem::replace(&mut buttons, row()));
-                }
-                let tools = parts::selects(heading, handle, cx)
-                    .text_size(px(12.))
-                    .h(px(31.))
-                    .gap(px(6.))
-                    .text_color(rgb(colors.dim))
-                    .children(arrow)
-                    .children(cell.count(kernel).map(|count| {
-                        div()
-                            .when(focused, |d| d.text_color(rgb(colors.bright)))
-                            .child(count)
-                    }))
-                    .children(run)
-                    .children(run_more)
-                    .children(timing::view(cell, &options, cx))
-                    .children(left)
-                    .child(div().flex_1())
-                    .children(bulb)
-                    .child(div().min_w_0().truncate().child(caption.to_owned()))
-                    .child(buttons);
-                // A button gives the other keys back to the list.
-                let tools = div()
-                    .key_context("NotebookList")
-                    .child(bar.close(tools, cx));
-                let shows_text = cell.shows_text();
-                let typing = self.in_text && !self.asks() && ix == self.selection.focus;
-                let border = if typing { colors.accent } else { colors.border };
-                let text_box = shows_text.then(|| self.text_box(app, cell, &options, border, cx));
-                let text_box = match text_box {
-                    Some(text) => text.into_any_element(),
-                    None if cell.look.input => {
-                        parts::collapsed_text(cell, keys, cx).into_any_element()
-                    }
-                    None => {
-                        let view = markup.clone().style(parts::markdown(cell, find, cx));
-                        parts::selects(div().id(("formatted", handle)), handle, cx)
-                            .px(px(11.))
-                            .py(px(4.))
-                            .child(view)
-                            .into_any_element()
-                    }
-                };
-                let count = section.filter(|(_, folded)| *folded);
-                let count = count.map(|(section, _)| section.len() - 1);
-                // More space at the left of code than of Markdown.
-                let margin = match options.compact || cell.markup {
-                    true => 0.,
-                    false => 16.,
-                };
-                let output = cell.has_output().then(|| {
-                    if cell.look.output {
-                        return parts::collapsed_output(handle, keys, cx).into_any_element();
-                    }
-                    let face = outputs::Face {
-                        options: &options,
-                        printed: &printed,
-                        markup: &markup,
-                        find,
-                        all: (self.all_outputs == Some(handle))
-                            .then(|| rgb(colors.selection).into()),
-                        // Without the space around the list and the frames.
-                        width: width - 56. - margin,
-                        keys,
-                    };
-                    let area = outputs::area(cell, &face, cx);
-                    let area = area.border_1().border_color(gpui::transparent_black());
-                    let keyboard = self.outputs.as_ref().filter(|_| focused);
-                    area.when_some(keyboard, |area, keyboard| {
-                        area.track_focus(keyboard)
-                            .focus(|s| s.border_color(rgb(colors.accent)))
-                            .on_key_down(cx.listener(Workbench::scroll_outputs))
-                    })
-                    .into_any_element()
-                });
-                let frame = div()
-                    .ml(px(margin))
-                    .map(|frame| match options.framed {
-                        // Both are equally wide.
-                        true => frame
-                            .border_1()
-                            .rounded(px(4.))
-                            .px(px(6.))
-                            .pb(px(6.))
-                            .when(included, |frame| frame.border_color(rgb(color)))
-                            .when(!included, |frame| {
-                                frame.border_color(gpui::transparent_black())
-                            }),
-                        false => frame.border_l_2().border_color(rgb(color)).pl(px(12.)),
-                    })
-                    .when(
-                        find.is_some_and(|find| find.has_in_scope(handle)),
-                        |frame| frame.bg(gpui::rgba(searched)),
-                    )
-                    .when(self.outline.pointed == Some(handle), |frame| {
-                        frame.bg(gpui::rgba(pointed))
-                    })
-                    .child(tools)
-                    .child(text_box)
-                    .when_some(
-                        cell.status
-                            .as_deref()
-                            .filter(|bar| shows_text && bar.visible(visibility, ix, cell)),
-                        |row, bar| row.child(bar.render(app, width, keys, cx)),
-                    )
-                    .children(output)
-                    .children(app.cell_comments(&cell.doc, cx));
-                div()
-                    .id(("cell", handle))
-                    .group(group)
-                    .relative()
-                    .child(frame)
-                    .when_some(count, |cell, count| {
-                        cell.child(parts::folded(handle, count, keys, cx))
-                    })
-                    // Tab goes to the buttons of the cell first.
-                    .when(ix == 0, |cell| {
-                        let top = parts::gap(None, &options, keys, cx);
-                        cell.child(top.absolute().top(px(-13.)))
-                    })
-                    .child(parts::gap(Some(handle), &options, keys, cx))
-                    .children(self.drop_areas(ix, &options, cx))
-            }));
+            .child(sheet);
         let cell = self.cells.get(self.selection.focus);
         let has_outputs = cell.is_some_and(|cell| cell.has_output() && !cell.look.output);
         div()
@@ -545,10 +303,286 @@ impl Notebook {
                     app.settle_place(&view, w, cx);
                     app.sync_headings(&view, w, cx);
                     app.sync_run_times(&view, cx);
-                    app.follow_cells(&view, cx);
                     app.show_reached(&view, w, cx);
                 },
             ))
+    }
+
+    /// Some cells of the page.
+    fn cells_at(
+        &self,
+        app: &Workbench,
+        frame: &Frame,
+        cells: &[usize],
+        cx: &mut Context<Workbench>,
+    ) -> Vec<AnyElement> {
+        let Frame {
+            width,
+            options,
+            sections,
+        } = frame;
+        let (width, kernel, interactive) = (*width, &self.kernel, self.is_interactive());
+        let colors = crate::theme::palette(cx);
+        let selected = self.selection.indices();
+        let running = selected.iter().any(|&index| self.cells[index].running);
+        let cell_buttons = app.notebook_cell_buttons(&self.id, width);
+        let mut cell_tools = cell_menu::Tools::new(app, self, options);
+        let visibility = app
+            .settings
+            .at(self.path.as_deref(), "notebook.showCellStatusBar", "")
+            .as_str();
+        let find = self.finder();
+        let searched = crate::theme::ink(
+            cx,
+            "editor.findRangeHighlightBackground",
+            0x3a3d4166,
+            0xb4b4b44d,
+        );
+        let pointed = crate::theme::ink(
+            cx,
+            "notebook.symbolHighlightBackground",
+            0xffffff0b,
+            0xfdff0033,
+        );
+        let all_keys = parts::Keys {
+            app,
+            view: &self.view,
+        };
+        let mut drawn = Vec::with_capacity(cells.len());
+        for &ix in cells {
+            let cell = &self.cells[ix];
+            let included = selected.contains(&ix);
+            let multiple = included && selected.len() > 1;
+            let color = if included {
+                colors.accent
+            } else {
+                colors.border
+            };
+            let stop = if multiple { running } else { cell.running };
+            let handle = cell.handle;
+            // Outputs don't follow the settings for the texts of cells.
+            let path = self.path.as_deref();
+            let metrics = app.metrics(path, &cell.language);
+            let printed = app.settings.output_font(metrics, cx);
+            let markup = app.settings.markup_font(metrics, cx);
+            let caption = if cell.markup {
+                "Markdown"
+            } else {
+                &cell.language
+            };
+            let bulb = app.language_bulb(self, ix, cx);
+            let section = sections.get(&ix).cloned();
+            let focused = ix == self.selection.focus;
+            let keys = focused.then_some(all_keys);
+            let list_focus = self.list.as_ref().filter(|_| focused);
+            let bar = app.row_buttons(format!("notebook-cell-{}", self.view), list_focus, &handle);
+            let group = SharedString::from(format!("cell-{handle}"));
+            let mut heading = row()
+                .id(("cell-heading", handle))
+                .cursor_pointer()
+                .hover(|s| s.hovered(colors));
+            if options.drags && !self.disconnected {
+                heading = self.draggable(heading, ix);
+            }
+            let shown =
+                options.cell_tools != Side::Hidden && (focused || options.tools != Shows::Never);
+            // In the order that they have in the row.
+            let arrow = section.as_ref().map(|(_, folded)| *folded);
+            let arrow = arrow.filter(|_| options.arrows != Shows::Never);
+            let arrow = arrow.map(|folded| {
+                let hides = options.arrows == Shows::Hover && !folded && !focused;
+                let arrow = app.beside_text("fold", parts::arrow(handle, folded, cx), cx);
+                arrow.when(hides, |arrow| {
+                    let group = group.clone();
+                    arrow.invisible().group_hover(group, |s| s.visible())
+                })
+            });
+            let adds_runs = !cell.markup
+                && (app.cell_run_menu(&self.id, (ix, handle), NativeMenu::new())).is_some();
+            let runs = !cell.markup && !kernel.busy && !interactive;
+            let run = runs.then(|| {
+                let label = match (multiple, stop) {
+                    (true, true) => "■  Stop Selected",
+                    (true, false) => "▶  Run Selected",
+                    (false, true) => "■  Stop",
+                    (false, false) => "▶  Run",
+                };
+                let button = action("runCell", Some(handle), label, cx);
+                let button = button.text_color(rgb(match stop {
+                    true => stop_color(cx),
+                    false => theme::named(cx, "debugIcon.startForeground", colors.editor),
+                }));
+                app.beside_text("run", button, cx)
+            });
+            let run_menu = options.run_menu && self.can_run();
+            let run_more = (runs && (run_menu || adds_runs)).then(|| {
+                let cell = (ix, handle);
+                let button = parts::run_arrow(&self.id, cell, run_menu, cx);
+                app.beside_text("run-more", button, cx)
+            });
+            let own_tools = if !shown || width < 500. || interactive {
+                vec![]
+            } else {
+                cell_tools.draw(cell, section.is_some(), cx)
+            };
+            let mut buttons =
+                row()
+                    .gap(px(6.))
+                    .flex_shrink_0()
+                    .children(own_tools)
+                    .when(shown, |row| {
+                        row.children(cell_buttons.row(ix, handle).into_iter().enumerate().map(
+                            |(i, button)| {
+                                let (id, enabled) = (button.label.clone(), button.enabled);
+                                let button = notebook_button(i, button, cx);
+                                match enabled {
+                                    true => app.beside_text(id, button, cx),
+                                    false => button,
+                                }
+                            },
+                        ))
+                        .when(!interactive || cell_buttons.has_more(ix, handle), |row| {
+                            let button = cell_menu::more_of_cell(app, handle, width, cx);
+                            row.child(app.beside_text("more", button, cx))
+                        })
+                        .child({
+                            let label = match multiple {
+                                true => "Delete Selected",
+                                false => "Delete",
+                            };
+                            let button = action("deleteCell", Some(handle), label, cx);
+                            app.beside_text("delete", button, cx)
+                        })
+                    });
+            if !focused {
+                let buttons_there = buttons.invisible();
+                buttons = buttons_there.group_hover(group.clone(), |s| s.visible());
+            }
+            let mut left = None;
+            if options.cell_tools == Side::Left {
+                left = Some(std::mem::replace(&mut buttons, row()));
+            }
+            let tools = parts::selects(heading, handle, cx)
+                .text_size(px(12.))
+                .h(px(31.))
+                .gap(px(6.))
+                .text_color(rgb(colors.dim))
+                .children(arrow)
+                .children(cell.count(kernel).map(|count| {
+                    div()
+                        .when(focused, |d| d.text_color(rgb(colors.bright)))
+                        .child(count)
+                }))
+                .children(run)
+                .children(run_more)
+                .children(timing::view(cell, options, cx))
+                .children(left)
+                .child(div().flex_1())
+                .children(bulb)
+                .child(div().min_w_0().truncate().child(caption.to_owned()))
+                .child(buttons);
+            // A button gives the other keys back to the list.
+            let tools = div()
+                .key_context("NotebookList")
+                .child(bar.close(tools, cx));
+            let shows_text = cell.shows_text();
+            let typing = self.in_text && !self.asks() && ix == self.selection.focus;
+            let border = if typing { colors.accent } else { colors.border };
+            let text_box = shows_text.then(|| self.text_box(app, cell, options, border, cx));
+            let text_box = match text_box {
+                Some(text) => text.into_any_element(),
+                None if cell.look.input => parts::collapsed_text(cell, keys, cx).into_any_element(),
+                None => {
+                    let view = markup.clone().style(parts::markdown(cell, find, cx));
+                    parts::selects(div().id(("formatted", handle)), handle, cx)
+                        .px(px(11.))
+                        .py(px(4.))
+                        .child(view)
+                        .into_any_element()
+                }
+            };
+            let count = section.filter(|(_, folded)| *folded);
+            let count = count.map(|(section, _)| section.len() - 1);
+            // More space at the left of code than of Markdown.
+            let margin = match options.compact || cell.markup {
+                true => 0.,
+                false => 16.,
+            };
+            let output = cell.has_output().then(|| {
+                if cell.look.output {
+                    return parts::collapsed_output(handle, keys, cx).into_any_element();
+                }
+                let face = outputs::Face {
+                    options,
+                    printed: &printed,
+                    markup: &markup,
+                    find,
+                    all: (self.all_outputs == Some(handle)).then(|| rgb(colors.selection).into()),
+                    // Without the space around the list and the frames.
+                    width: width - 56. - margin,
+                    keys,
+                };
+                let area = outputs::area(cell, &face, cx);
+                let area = area.border_1().border_color(gpui::transparent_black());
+                let keyboard = self.outputs.as_ref().filter(|_| focused);
+                area.when_some(keyboard, |area, keyboard| {
+                    area.track_focus(keyboard)
+                        .focus(|s| s.border_color(rgb(colors.accent)))
+                        .on_key_down(cx.listener(Workbench::scroll_outputs))
+                })
+                .into_any_element()
+            });
+            let frame = div()
+                .ml(px(margin))
+                .map(|frame| match options.framed {
+                    // Both are equally wide.
+                    true => frame
+                        .border_1()
+                        .rounded(px(4.))
+                        .px(px(6.))
+                        .pb(px(6.))
+                        .when(included, |frame| frame.border_color(rgb(color)))
+                        .when(!included, |frame| {
+                            frame.border_color(gpui::transparent_black())
+                        }),
+                    false => frame.border_l_2().border_color(rgb(color)).pl(px(12.)),
+                })
+                .when(
+                    find.is_some_and(|find| find.has_in_scope(handle)),
+                    |frame| frame.bg(gpui::rgba(searched)),
+                )
+                .when(self.outline.pointed == Some(handle), |frame| {
+                    frame.bg(gpui::rgba(pointed))
+                })
+                .child(tools)
+                .child(text_box)
+                .when_some(
+                    cell.status
+                        .as_deref()
+                        .filter(|bar| shows_text && bar.visible(visibility, ix, cell)),
+                    |row, bar| row.child(bar.render(app, width, keys, cx)),
+                )
+                .children(output)
+                .children(app.cell_comments(&cell.doc, cx));
+            let cell = div()
+                .id(("cell", handle))
+                .w_full()
+                .group(group)
+                .relative()
+                .child(frame)
+                .when_some(count, |cell, count| {
+                    cell.child(parts::folded(handle, count, keys, cx))
+                })
+                // Tab goes to the buttons of the cell first.
+                .when(ix == 0, |cell| {
+                    let top = parts::gap(None, options, keys, cx);
+                    cell.child(top.absolute().top(px(-13.)))
+                })
+                .child(parts::gap(Some(handle), options, keys, cx))
+                .children(self.drop_areas(ix, options, cx));
+            drawn.push(cell.into_any_element());
+        }
+        drawn
     }
 
     /// The editor of a cell with everything that is drawn below and above it.

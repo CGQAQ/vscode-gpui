@@ -207,7 +207,9 @@ impl Notebook {
     fn has_text_at(&self, at: Point<Pixels>, cx: &App) -> bool {
         let is_at =
             |cell: &Cell| cell.shows_text() && cell.editor.read(cx).input_bounds().contains(&at);
-        let in_list = self.scroll.bounds().contains(&at) && self.cells.iter().any(is_at);
+        let mut cells = self.cells.iter().enumerate();
+        let in_list = self.scroll.bounds().contains(&at)
+            && cells.any(|(ix, cell)| self.scroll.is_laid(ix) && is_at(cell));
         in_list || self.prompt.iter().any(|prompt| is_at(&prompt.cell))
     }
 }
@@ -390,8 +392,6 @@ impl Workbench {
             Box::new(prompt.twin(shown, self.twin_cell(&prompt.cell, &shown.cell, w, cx)))
         });
         let focus = shown.selection.focus;
-        let scroll = ScrollHandle::default();
-        scroll.set_offset(shown.scroll.offset());
         let mut outline = outline::Outline::default();
         outline.follow(&own.outline);
         Notebook {
@@ -430,7 +430,7 @@ impl Workbench {
             picked: None,
             all_outputs: None,
             preview: None,
-            scroll,
+            scroll: shown.scroll.copy(),
             going: None,
             last_place: None,
             outline,

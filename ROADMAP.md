@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.801.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.802.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.802** · [Long notebooks](docs/notebooks.md#long-notebooks) are as quick as short ones.
 - [x] **0.801** · [The Search view finds the cells of notebooks](docs/search.md#search-in-notebooks), with their formatted text and outputs.
 - [x] **0.800** · [Type in both sides](docs/comparisons.md#edit-both-sides) of a comparison of two files.
 - [x] **0.799** · [Debug pages in Chrome and Edge](docs/debugging-pages.md) without an extension.

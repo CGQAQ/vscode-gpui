@@ -402,7 +402,7 @@ impl Workbench {
                 book.show_in_list(last);
             }
             "notebook.centerActiveCell" => {
-                book.center(focus);
+                book.scroll.scroll_to_middle(focus);
                 then.reveal = Reveal::No;
             }
             "notebook.fold" | "notebook.unfold" => {

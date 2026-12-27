@@ -3,7 +3,7 @@
 use super::*;
 use gpui::{
     AnyElement, AvailableSpace, Bounds, Element, ElementId, GlobalElementId, InspectorElementId,
-    LayoutId, Pixels, Style, point, px, relative,
+    LayoutId, Pixels, Style, px, relative,
 };
 use gpui_kit::component::input::RopeExt as _;
 use std::rc::Rc;
@@ -244,6 +244,13 @@ pub(super) struct Follow {
     pub lead: anchors::Lead,
 }
 
+impl Follow {
+    /// The cell with a text that the page goes to.
+    pub(super) fn cell(&self) -> Option<u64> {
+        self.wanted.map(|wanted| wanted.cell)
+    }
+}
+
 /// How far to move the page so that some rows are on it.
 fn distance(view: (f32, f32), row: (f32, f32), kind: u8) -> f32 {
     let is_above = row.0 < view.0;
@@ -278,28 +285,27 @@ impl Notebook {
         self.in_text && !self.asks()
     }
 
-    /// After a frame: cells above the page got another height than it had for
-    /// them, and what is on the page stays there.
+    /// After a frame: whether texts need another height than they had in it.
+    /// The page keeps its place when cells above it grow. In the first cell of
+    /// the page the text can be above it, too.
     pub(super) fn take_growth(&mut self) -> bool {
         let view = self.scroll.bounds();
-        let (mut above, mut any) = (0., false);
-        for cell in self.faces() {
+        let first = self.scroll.top_item();
+        let mut any = false;
+        for (index, cell) in self.faces().enumerate() {
+            let in_box = index == self.cells.len();
+            if !in_box && !self.scroll.is_laid(index) {
+                continue;
+            }
             let mut known = cell.extent.0.get();
-            any |= known.left > 0;
+            any |= known.left > 0 || known.grew != 0.;
             if known.grew != 0. {
-                any = true;
-                if known.area.bottom() <= view.top() {
-                    above += known.grew;
+                if index == first && !in_box && known.area.bottom() <= view.top() {
+                    self.scroll.grow(index, known.grew);
                 }
                 known.grew = 0.;
                 cell.extent.0.set(known);
             }
-        }
-        if above != 0. {
-            let now = self.scroll.offset();
-            let y = (now.y - px(above)).min(px(0.));
-            self.scroll.set_offset(point(now.x, y));
-            self.go_on();
         }
         any
     }
@@ -333,13 +339,20 @@ impl Notebook {
         let Some(wanted) = self.follow.wanted.take() else {
             return false;
         };
-        let Some(cell) = self.cells.iter().find(|cell| cell.handle == wanted.cell) else {
+        let index = (self.cells.iter()).position(|cell| cell.handle == wanted.cell);
+        let Some(index) = index.filter(|index| !self.scroll.is_hidden(*index)) else {
             return false;
         };
+        let cell = &self.cells[index];
         let known = cell.extent.0.get();
         let view = self.scroll.bounds();
-        if !cell.shows_text() || known.laid.is_none() || view.size.height <= px(0.) {
+        if !cell.shows_text() || view.size.height <= px(0.) {
             return false;
+        }
+        if !self.scroll.is_laid(index) || known.left > 0 {
+            // It gets its rows first.
+            self.follow.wanted = Some(wanted);
+            return true;
         }
         let state = cell.editor.read(cx);
         let at = wanted.at.unwrap_or_else(|| state.cursor());
@@ -374,10 +387,10 @@ impl Notebook {
                 ..wanted
             });
         }
-        if y == now.y {
+        if (y - now.y).abs() < px(0.1) {
             return looks;
         }
-        self.scroll.set_offset(point(now.x, y));
+        self.scroll.shift(index, y - now.y);
         self.go_on();
         true
     }
@@ -405,7 +418,7 @@ impl Notebook {
             height: known.area.size.height.into(),
             page: self.scroll.bounds().size.height.into(),
             line: known.line,
-            drawn: known.drawn,
+            drawn: known.drawn && self.scroll.is_laid(index),
         }
     }
 

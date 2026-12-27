@@ -116,12 +116,9 @@ impl CellPlace {
 impl Notebook {
     fn place_now(&self, own: Own, cx: &App) -> Place {
         let first = self.scroll.top_item();
-        let top = match (&self.going, self.scroll.bounds_for_item(first)) {
+        let top = match (&self.going, self.scroll.top_of(first)) {
             (Some(going), _) => (going.cell, going.top),
-            (None, Some(bounds)) => {
-                let top = bounds.top() + self.scroll.offset().y - self.scroll.bounds().top();
-                (first, f32::from(top))
-            }
+            (None, Some(top)) => (first, f32::from(top)),
             (None, None) => (0, 0.),
         };
         let cells = self.cells.iter().enumerate();
@@ -197,12 +194,10 @@ impl Notebook {
         }
         self.unfold_to(self.selection.focus);
         self.last_place = None;
-        self.going = (len > 0).then(|| Going {
-            cell: place.top.0.min(len - 1),
-            top: place.top.1,
-            offset: None,
-            until: Instant::now() + SETTLES,
-        });
+        self.going = None;
+        if len > 0 && !self.scroll.follows_end() {
+            self.stay(place.top.0.min(len - 1), place.top.1);
+        }
     }
 
     /// The first cell in view and how far below the start of the list it is,
@@ -212,9 +207,19 @@ impl Notebook {
             return None;
         }
         let first = self.scroll.top_item();
-        let bounds = self.scroll.bounds_for_item(first)?;
-        let top = bounds.top() + self.scroll.offset().y - self.scroll.bounds().top();
+        let top = self.scroll.top_of(first)?;
         Some((self.cells.get(first)?.handle, f32::from(top)))
+    }
+
+    /// Show a cell at a place from the next frame on.
+    fn stay(&mut self, cell: usize, top: f32) {
+        self.scroll.put(cell, top);
+        self.going = Some(Going {
+            cell,
+            top,
+            offset: None,
+            until: Instant::now() + SETTLES,
+        });
     }
 
     /// Keep a cell where it was, although there are others above it now.
@@ -225,12 +230,7 @@ impl Notebook {
             Some((cell?, top))
         });
         if let Some((cell, top)) = anchor {
-            self.going = Some(Going {
-                cell,
-                top,
-                offset: None,
-                until: Instant::now() + SETTLES,
-            });
+            self.stay(cell, top);
         }
     }
 
@@ -246,25 +246,24 @@ impl Notebook {
         let Some(going) = &mut self.going else {
             return false;
         };
-        let now = self.scroll.offset();
-        let moved = going
-            .offset
-            .is_some_and(|y| (y - f32::from(now.y)).abs() > 1.);
+        let steady = self.scroll.steady();
+        let moved = going.offset.is_some_and(|y| (y - steady).abs() > 1.);
         if moved || Instant::now() > going.until {
             self.going = None;
             return false;
         }
-        let Some(bounds) = self.scroll.bounds_for_item(going.cell) else {
+        let Some(top) = self.scroll.top_of(going.cell) else {
             return false;
         };
-        let start = f32::from(bounds.top() - self.scroll.bounds().top());
+        let now = f32::from(self.scroll.offset().y);
         let most = f32::from(self.scroll.max_offset().y);
-        let y = (going.top - start).clamp(-most, 0.);
-        going.offset = Some(y);
-        if (y - f32::from(now.y)).abs() < 0.5 {
+        let y = (now + going.top - f32::from(top)).clamp(-most, 0.);
+        if (y - now).abs() < 0.5 {
+            going.offset = Some(steady);
             return false;
         }
-        self.scroll.set_offset(gpui::point(now.x, px(y)));
+        going.offset = None;
+        self.scroll.put(going.cell, going.top);
         true
     }
 }
@@ -287,7 +286,8 @@ impl Workbench {
         };
         let grew = book.take_growth();
         let followed = book.follow_text(cx) | book.follow_lead(cx);
-        if book.arrive() || grew || followed {
+        let has_new = book.scroll.take_new();
+        if book.arrive() || grew || followed || has_new {
             cx.defer_here(w, |_, _, cx| cx.notify());
         }
         let Some(ix) = self.notebook_view(view) else {

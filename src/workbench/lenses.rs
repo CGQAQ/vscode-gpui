@@ -313,7 +313,7 @@ impl Workbench {
                 Tab::Virtual(doc) => vec![doc.editor.clone()],
                 Tab::Search(page) => vec![page.doc.editor.clone()],
                 Tab::Notebook(book) | Tab::Twin(book) => {
-                    book.texts().map(|doc| doc.editor.clone()).collect()
+                    book.near_texts().map(|doc| doc.editor.clone()).collect()
                 }
                 _ => continue,
             };

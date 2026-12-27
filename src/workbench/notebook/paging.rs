@@ -176,7 +176,7 @@ impl Workbench {
         let own = parts
             .iter()
             .find(|part| part.scroll.max_offset().y > px(0.));
-        let scroll = own.map_or(&book.scroll, |part| &part.scroll);
+        let scroll = own.map_or(book.scroll.handle(), |part| &part.scroll);
         let line = px(self.metrics(book.path.as_deref(), "").height);
         let whole = scroll.bounds().size.height;
         let most = scroll.max_offset().y;

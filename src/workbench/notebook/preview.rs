@@ -3,7 +3,7 @@
 use super::*;
 use crate::host::notebook::Preview;
 use base64::prelude::*;
-use gpui::{FontWeight, HighlightStyle, RenderImage, px};
+use gpui::{FontWeight, HighlightStyle, RenderImage, ScrollHandle, px};
 use image::{ImageDecoder, ImageFormat, ImageReader};
 use std::{
     cell::{LazyCell, OnceCell},

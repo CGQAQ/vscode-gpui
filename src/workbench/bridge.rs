@@ -187,6 +187,7 @@ impl Workbench {
                 "CODE_GPUI_NOTEBOOK_OUTPUTS_PROBE",
                 "CODE_GPUI_NOTEBOOK_CURSORS_PROBE",
                 "CODE_GPUI_NOTEBOOK_UNDO_PROBE",
+                "CODE_GPUI_NOTEBOOK_LONG_PROBE",
                 "CODE_GPUI_NOTEBOOK_TALL_PROBE",
                 "CODE_GPUI_NOTEBOOK_FOLDS_PROBE",
                 "CODE_GPUI_NOTEBOOK_PEEK_PROBE",

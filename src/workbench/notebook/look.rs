@@ -8,6 +8,8 @@ use std::cell::OnceCell;
 
 /// Rows of the first line, with the heading of the cell above it.
 const FIRST_LINE: Pixels = px(64.);
+/// Rounded places can be so far beside each other.
+pub(super) const SLACK: Pixels = px(0.5);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Look {
@@ -145,15 +147,9 @@ impl Notebook {
         self.sticky.keep(index);
         let view = self.scroll.bounds();
         let cell = self.scroll.bounds_for_item(index);
-        if let Some(cell) = cell.filter(|_| how == Reveal::FirstLine) {
-            let offset = self.scroll.offset();
-            let line = cell.top() + offset.y + FIRST_LINE.min(cell.size.height);
-            if cell.top() + offset.y >= view.top() {
-                let beyond = (line - view.bottom()).max(px(0.));
-                let to = gpui::point(offset.x, offset.y - beyond);
-                self.scroll.set_offset(to);
-                return;
-            }
+        let is_below = (self.scroll.top_of(index)).is_some_and(|top| top >= -SLACK);
+        if is_below && how == Reveal::FirstLine {
+            return self.scroll.scroll_to_start(index, FIRST_LINE);
         }
         // The start of a long cell says more than its end, and the cursor even
         // more.
@@ -172,20 +168,19 @@ impl Notebook {
         const CENTER_IF_OUTSIDE: u8 = 2;
         const TOP: u8 = 3;
         let view = self.scroll.bounds();
-        let Some(cell) = self.scroll.bounds_for_item(index).filter(|_| place != 0) else {
+        let Some(cell) = self.place_of(index).filter(|_| place != 0) else {
             // This one may still have to be laid out.
             self.scroll.scroll_to_item(index);
             return self.sticky.keep(index);
         };
-        let top = cell.top() + self.scroll.offset().y;
-        let is_inside = top >= view.top() && top + cell.size.height <= view.bottom();
+        let is_inside = cell.top() >= view.top() - SLACK && cell.bottom() <= view.bottom() + SLACK;
         match place {
             TOP => {
                 self.scroll.scroll_to_top_of_item(index);
                 self.sticky.keep(index);
             }
             CENTER_IF_OUTSIDE if is_inside => {}
-            CENTER | CENTER_IF_OUTSIDE => self.center(index),
+            CENTER | CENTER_IF_OUTSIDE => self.scroll.scroll_to_middle(index),
             _ => {}
         }
     }
@@ -197,16 +192,6 @@ impl Notebook {
         index: usize,
     ) -> Option<[gpui::Bounds<gpui::Pixels>; 2]> {
         Some([self.scroll.bounds(), self.place_of(index)?])
-    }
-
-    pub(super) fn center(&mut self, index: usize) {
-        let view = self.scroll.bounds();
-        if let Some(cell) = self.scroll.bounds_for_item(index) {
-            let middle = view.top() + (view.size.height - cell.size.height) / 2.;
-            let to = (middle - cell.top()).clamp(-self.scroll.max_offset().y, px(0.));
-            self.scroll
-                .set_offset(gpui::point(self.scroll.offset().x, to));
-        }
     }
 }
 

@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.802.0
+
+[Long notebooks](docs/notebooks.md#long-notebooks) are quick now. The app only lays out the cells near the page. Before that, a notebook with 2,000 cells took more than two seconds for each step of the mouse wheel in a debug build, and now it takes about 40 ms.
+
+- The arrow keys, the outline, breadcrumbs, problems and both searches find cells that you have not seen yet.
+- What you see stays in its place when cells above it change, come or go.
+
 ## 0.801.0
 
 The Search view [looks into the cells of open notebooks](docs/search.md#search-in-notebooks). Until now it searched the text of their files and opened that.

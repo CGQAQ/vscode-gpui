@@ -124,6 +124,15 @@ impl Notebook {
         self.faces().map(|cell| &cell.doc)
     }
 
+    /// The texts near the page and that with the keyboard. Marks for the
+    /// others can wait until they come near it, too.
+    pub(in crate::workbench) fn near_texts(&self) -> impl Iterator<Item = &Document> {
+        let cells = self.faces().enumerate();
+        cells
+            .filter(|(index, _)| *index == self.cells.len() || self.scroll.is_laid(*index))
+            .map(|(_, cell)| &cell.doc)
+    }
+
     /// The texts that are on the page.
     pub(in crate::workbench) fn shown_texts(&self) -> impl Iterator<Item = &Document> {
         let hidden = self.hidden();

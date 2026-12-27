@@ -264,6 +264,12 @@ A cell is as tall as its text, and the notebook scrolls. The page follows the cu
 
 Long lines have a scroll bar below the text. Press **Alt+Z** (**View: Toggle Word Wrap**) in a cell to continue its lines in the next row, or use the setting `editor.wordWrap` for all cells, also with [a column](line-display.md#long-lines). `"[python]": { "editor.wordWrap": "on" }` is for the cells and files in one language.
 
+### Long notebooks
+
+A notebook with thousands of cells scrolls like one with a few, because the app only lays out the cells near the page. It guesses the height of the others, so the scroll bar can move a little when you get to them. What you see stays where it is, also when a cell above it gets longer or another program adds one there.
+
+The app still keeps the text and the outputs of all cells in memory.
+
 ### Fold lines in a cell
 
 Code in a cell [folds like code in a file](languages.md#fold-code): with the arrows that appear while the mouse is beside the text, and with the commands that fold and unfold lines while the cursor is in the cell. The cell gets as small as what is left of its text. When a search, a link or a symbol leads to a folded line, it opens.

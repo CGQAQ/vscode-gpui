@@ -29,6 +29,7 @@ mod options;
 mod outline;
 pub(super) mod output_preview;
 mod outputs;
+mod page;
 mod paging;
 mod parts;
 mod pictures;
@@ -82,7 +83,7 @@ use crate::host::notebook::{
     Action, Address, Cell as CellData, Edit, Kernel, LastRun, NotebookEvent,
 };
 use cell_text::Home;
-use gpui::{App, ScrollHandle, Subscription};
+use gpui::{App, Subscription};
 use gpui_kit::component::text::TextViewState;
 use std::collections::BTreeSet;
 
@@ -175,7 +176,7 @@ pub(super) struct Notebook {
     all_outputs: Option<u64>,
     /// The output that the tab for one shows.
     preview: Option<Box<preview::Part>>,
-    scroll: ScrollHandle,
+    scroll: page::Page,
     going: Option<places::Going>,
     last_place: Option<Place>,
     outline: outline::Outline,
@@ -937,8 +938,10 @@ impl Workbench {
             if let Some(path) = &path {
                 self.workspace.reveal(path);
             }
-            let scroll = ScrollHandle::default();
-            if !cells.is_empty() {
+            let scroll = page::Page::default();
+            if input.is_some() {
+                scroll.follow_end();
+            } else if !cells.is_empty() {
                 scroll.scroll_to_item(selection.focus);
             }
             let prompt = input.map(|input| Box::new(self.make_prompt(*input, &home, window, cx)));
@@ -1305,11 +1308,6 @@ impl Notebook {
             .collect()
     }
 
-    pub(super) fn place_of(&self, index: usize) -> Option<gpui::Bounds<gpui::Pixels>> {
-        let bounds = self.scroll.bounds_for_item(index)?;
-        Some(bounds + self.scroll.offset())
-    }
-
     pub(super) fn has_output(&self, text: &str) -> bool {
         self.cells
             .iter()
@@ -1356,7 +1354,7 @@ mod tests {
             picked: None,
             all_outputs: None,
             preview: None,
-            scroll: ScrollHandle::default(),
+            scroll: page::Page::default(),
             going: None,
             last_place: None,
             viewport: None,

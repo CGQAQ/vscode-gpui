@@ -103,6 +103,11 @@ impl<'a> Finder<'a> {
         }
     }
 
+    /// The cell that the page scrolls to.
+    pub fn goal_cell(self) -> Option<u64> {
+        self.goal().map(|hit| hit.cell)
+    }
+
     pub fn has_in_scope(self, cell: u64) -> bool {
         matches!(self, Self::Find(find) if find.has_in_scope(cell))
     }

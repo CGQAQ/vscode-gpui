@@ -488,7 +488,7 @@ impl Workbench {
                 Tab::Linked(view) => add(&view.editor, view.path.as_deref(), &view.language),
                 Tab::Virtual(doc) => add(&doc.editor, None, &doc.language),
                 Tab::Notebook(book) | Tab::Twin(book) => {
-                    for doc in book.texts() {
+                    for doc in book.near_texts() {
                         add(&doc.editor, doc.place(), doc.language());
                     }
                 }

@@ -6,10 +6,15 @@ use gpui::{App, Pixels, px};
 use gpui_kit::component::text::CaretAffinity;
 use markdown::mdast::Node;
 use regex::Regex;
-use std::sync::LazyLock;
+use std::{
+    sync::LazyLock,
+    time::{Duration, Instant},
+};
 
 /// In so many frames cells above can still change their heights.
 const FRAMES: u8 = 10;
+/// A long text can take so long until it has its places.
+const READS: Duration = Duration::from_secs(3);
 /// Signs that names of headings leave out, as in VS Code.
 const SIGNS: &str = "][!/'\"#$%&()*+,.:;<=>?@\\^{|}~`。，、；：？！…—·ˉ¨‘’“”々～‖∶＂＇｀｜〃〔〕〈〉《》「」『』．〖〗【】（）［］｛｝";
 
@@ -74,11 +79,19 @@ struct Goal {
     at: usize,
     /// How many frames are left.
     left: u8,
-    /// Where the page was in the last frame. A text only knows its place in
+    until: Instant,
+    /// Where the cell was in the last frame. A text only knows its place in
     /// that one.
     drawn: Option<Pixels>,
     /// Where the page has to be, unless the user scrolls.
-    wanted: Option<Pixels>,
+    wanted: Option<f32>,
+}
+
+impl Lead {
+    /// The cell that the page goes to.
+    pub(super) fn cell(&self) -> Option<u64> {
+        self.0.as_ref().map(|goal| goal.cell)
+    }
 }
 
 impl Notebook {
@@ -117,6 +130,7 @@ impl Notebook {
             cell: handle,
             at,
             left: FRAMES,
+            until: Instant::now() + READS,
             drawn: None,
             wanted: None,
         });
@@ -128,26 +142,31 @@ impl Notebook {
         let Some(mut goal) = self.follow.lead.0.take() else {
             return false;
         };
-        let now = self.scroll.offset();
-        let is_near = |place: Pixels| (place - now.y).abs() < px(1.);
-        let cell = self.cells.iter().find(|cell| cell.handle == goal.cell);
-        let Some(state) = cell.and_then(|cell| cell.formatted.get()) else {
+        let index = (self.cells.iter()).position(|cell| cell.handle == goal.cell);
+        let found = index.and_then(|index| {
+            let top = self.scroll.top_of(index)?;
+            Some((index, top, self.cells[index].formatted.get()?))
+        });
+        let Some((index, top, state)) = found else {
             return false;
         };
-        if goal.left == 0 || goal.wanted.is_some_and(|wanted| !is_near(wanted)) {
+        let steady = self.scroll.steady();
+        let moved = (goal.wanted).is_some_and(|wanted| (wanted - steady).abs() > 1.);
+        if goal.left == 0 || moved || Instant::now() > goal.until {
             return false;
         }
-        if goal.drawn.is_some_and(is_near)
+        if goal.drawn.is_some_and(|place| (place - top).abs() < px(1.))
             && let Some(place) =
                 (state.read(cx)).bounds_for_source_offset(goal.at, CaretAffinity::Downstream)
         {
-            let y = now.y + self.scroll.bounds().top() - place.top();
+            let now = self.scroll.offset().y;
+            let y = now + self.scroll.bounds().top() - place.top();
             let y = y.clamp(-self.scroll.max_offset().y, px(0.));
-            goal.wanted = Some(y);
-            self.scroll.set_offset(gpui::point(now.x, y));
+            goal.wanted = Some(steady + f32::from(y - now));
+            goal.left -= 1;
+            self.scroll.shift(index, y - now);
         }
-        goal.drawn = Some(now.y);
-        goal.left -= 1;
+        goal.drawn = Some(top);
         self.follow.lead.0 = Some(goal);
         true
     }

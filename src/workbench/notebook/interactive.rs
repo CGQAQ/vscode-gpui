@@ -4,7 +4,7 @@
 use super::*;
 use crate::{host::notebook::Input, workbench::view::tool_button};
 use arrange::{Draft, Entry, Origin};
-use gpui::{Div, Pixels, div, prelude::*, px, rgb};
+use gpui::{Div, div, prelude::*, px, rgb};
 use gpui_kit::component::input::RopeExt;
 use std::collections::VecDeque;
 
@@ -155,10 +155,6 @@ pub(super) struct Prompt {
     past: Past,
     /// The file that brings the window back after a restart.
     backup: Option<PathBuf>,
-    /// Whether the end of the cells stays on the screen while they grow.
-    follows: bool,
-    /// How far the cells could scroll when they were last drawn.
-    extent: Pixels,
 }
 
 impl Prompt {
@@ -173,17 +169,12 @@ impl Prompt {
             grew: None,
             past: Past::new(""),
             backup: self.backup.clone(),
-            follows: shown.follows,
-            extent: shown.extent,
         }
     }
 
     /// Swap what belongs to the editor.
     pub(super) fn exchange(&mut self, other: &mut Self) {
-        use std::mem::swap;
-        swap(&mut self.asks, &mut other.asks);
-        swap(&mut self.follows, &mut other.follows);
-        swap(&mut self.extent, &mut other.extent);
+        std::mem::swap(&mut self.asks, &mut other.asks);
     }
 }
 
@@ -320,9 +311,8 @@ impl Notebook {
 
     /// Show the end of the cells and stay there.
     pub(super) fn follow(&mut self) {
-        if let Some(prompt) = &mut self.prompt {
-            prompt.follows = true;
-            self.scroll.scroll_to_bottom();
+        if self.prompt.is_some() {
+            self.scroll.follow_end();
         }
     }
 
@@ -331,23 +321,6 @@ impl Notebook {
         if self.sees_last() || settings.get(ALWAYS_SCROLL, "") != false {
             self.follow();
         }
-    }
-
-    /// The cells were drawn. Tells whether they have to scroll further.
-    fn settle(&mut self) -> bool {
-        let (at, extent) = (self.scroll.offset().y, self.scroll.max_offset().y);
-        let Some(prompt) = &mut self.prompt else {
-            return false;
-        };
-        let grown = std::mem::replace(&mut prompt.extent, extent) != extent;
-        if !grown {
-            prompt.follows &= at <= px(1.) - extent;
-            return false;
-        }
-        if prompt.follows {
-            self.scroll.scroll_to_bottom();
-        }
-        prompt.follows
     }
 
     /// Whether the code of a cell is hidden from the start.
@@ -516,8 +489,6 @@ impl Workbench {
             grew: None,
             past,
             backup,
-            follows: true,
-            extent: px(0.),
         }
     }
 
@@ -805,13 +776,6 @@ impl Workbench {
         }
         if had_keys {
             w.focus(&self.focus, cx);
-        }
-    }
-
-    /// Outputs and pages of a window can get taller at any time.
-    pub(super) fn follow_cells(&mut self, view: &str, cx: &mut Context<Self>) {
-        if self.view_mut(view).is_some_and(Notebook::settle) {
-            cx.notify();
         }
     }
 }
