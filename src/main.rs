@@ -269,7 +269,7 @@ fn main() -> Result<()> {
             cx.on_window_closed(|cx, _| {
                 windows::closed(cx);
                 if cx.windows().is_empty() {
-                    cx.quit()
+                    windows::end(cx)
                 }
             })
             .detach();

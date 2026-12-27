@@ -2582,7 +2582,12 @@ fn open_probe(
             drop(project);
             std::process::exit(1);
         }
-        cx.update(|cx| cx.quit());
+        cx.update(|cx| {
+            windows::end(cx);
+            // Work that follows must not get in its way.
+            cx.spawn(async |_| std::thread::sleep(Duration::from_millis(20)))
+                .detach();
+        });
         drop(project);
         Ok::<_, anyhow::Error>(())
     })

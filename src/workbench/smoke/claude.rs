@@ -100,7 +100,7 @@ pub(super) fn run(project: tempfile::TempDir, root: PathBuf, vsix: PathBuf, cx: 
         });
         println!("Verified the real Claude Code sidebar and interactive login or composer.");
         drop(project);
-        cx.update(|cx| cx.quit());
+        cx.update(crate::windows::end);
         Ok::<_, anyhow::Error>(())
     })
     .detach_and_log_err(cx);

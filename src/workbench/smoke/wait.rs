@@ -343,7 +343,7 @@ pub(crate) fn window(args: &[OsString], reply: Reply, cx: &mut App) {
             std::process::exit(1);
         }
         drop(project);
-        cx.update(|cx| cx.quit());
+        cx.update(crate::windows::end);
     })
     .detach();
 }

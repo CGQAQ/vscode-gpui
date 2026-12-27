@@ -472,6 +472,26 @@ fn write(list: &[Saved], cx: &mut App) {
     }
 }
 
+/// End the app.
+///
+/// Windows hands out the request to quit only once, to whoever takes the next
+/// message. After long work, GPUI looks for input in the middle of its tasks,
+/// and a web page takes messages while it starts. Both throw the request away.
+/// So it is made again until the app has ended.
+pub(crate) fn end(cx: &mut App) {
+    cx.quit();
+    #[cfg(windows)]
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(100))
+                .await;
+            cx.update(|cx| cx.quit());
+        }
+    })
+    .detach();
+}
+
 /// Call this when windows have closed.
 pub(crate) fn closed(cx: &mut App) {
     if !cx.has_global::<Windows>() {

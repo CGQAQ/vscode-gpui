@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.794.0
+
+On Windows, the app always ends when you close its last window or choose **File → Exit**. If it was busy at that moment, it could miss this. Then it kept running, even without a window.
+
 ## 0.793.0
 
 A screen reader says the place that wrote a line in the [Debug Console](docs/debugging.md#debug-console), such as `app.js:2`. Before, it only said that there was a link.

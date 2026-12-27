@@ -248,7 +248,7 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
             #[cfg(target_os = "macos")]
             std::process::exit(1);
         }
-        cx.update(|cx| cx.quit());
+        cx.update(super::end);
         drop(project);
     })
     .detach();
