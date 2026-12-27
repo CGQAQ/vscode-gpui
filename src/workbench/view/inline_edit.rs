@@ -68,7 +68,7 @@ impl Colors {
 }
 
 /// Where a UTF-16 column of a line is.
-fn byte_at(line: &str, column: usize) -> usize {
+pub(super) fn byte_at(line: &str, column: usize) -> usize {
     let mut left = column;
     for (at, ch) in line.char_indices() {
         if left < ch.len_utf16() {
@@ -93,7 +93,7 @@ fn indentation(line: &str, tab: usize) -> Option<usize> {
 }
 
 /// A part of a line with spaces for its tabs, and how long each style is.
-fn expand(
+pub(super) fn expand(
     line: &str,
     part: Range<usize>,
     tab: usize,
@@ -537,6 +537,8 @@ impl Workbench {
         let can_be_beside = self.change_setting(change, edits::BESIDE) != "never";
         let (beside, has_room) = (change.beside.clone(), change.has_room.clone());
         let area = change.area.clone();
+        let far_area = change.far.clone();
+        let far = self.far_edit(change, step, tab, cx);
         let tint = self.inline.tint.clone();
         let (letters, owner) = (letters.clone(), cx.weak_entity());
         let glyphs = [
@@ -653,6 +655,31 @@ impl Workbench {
                         .child("Tab to jump")
                         .on_click(press(owner.clone()));
                     signs.push((point(x + px(6.), y), hint.into_any_element()));
+                }
+                far_area.set(None);
+                if let Some(far) = far.filter(|_| points != Sign::Here) {
+                    let mut rows = vec![];
+                    for line in far.near() {
+                        let Some(place) = page.editor.row_bounds(line) else {
+                            continue;
+                        };
+                        // A long line that goes on below leaves no room.
+                        let count = (place.size.height / height).round().max(1.) as usize;
+                        let end = match count {
+                            1 => page.right(line..line + 1),
+                            _ => clip.right(),
+                        };
+                        let tops = (0..count).map(|ix| place.top() + height * ix as f32);
+                        rows.extend(tops.map(|top| (line, top, end)));
+                    }
+                    let sizes = (page.layout.cell, height);
+                    let line = rgba(back).into();
+                    let shown = far.draw(&rows, sizes, clip, (&letters, line), cx);
+                    if let Some((place, width, element)) = shown {
+                        far_area.set(Some(Bounds::new(place, size(width, far.height(height)))));
+                        let element = element.on_click(press(owner.clone()));
+                        signs.push((place, element.into_any_element()));
+                    }
                 }
                 let space = size(AvailableSpace::MinContent, AvailableSpace::MinContent);
                 for (place, sign) in &mut signs {

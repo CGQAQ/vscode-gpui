@@ -1687,6 +1687,11 @@ pub struct InlineChange {
 }
 
 impl InlineChange {
+    /// Whether no new text comes, also for a mere place to go to.
+    pub fn only_removes(&self) -> bool {
+        self.changes.iter().all(|part| part.new[0] == part.new[1])
+    }
+
     /// Whether it does the same, however it is drawn.
     pub fn is_same(&self, other: &Self) -> bool {
         let of = |change: &Self| (change.target, change.start, change.count);

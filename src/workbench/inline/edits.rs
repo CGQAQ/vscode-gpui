@@ -13,6 +13,11 @@ pub(in crate::workbench) const TOGGLE: &str = "editor.action.inlineSuggest.toggl
 pub(in crate::workbench) const COLLAPSED: &str = "editor.inlineSuggest.edits.showCollapsed";
 pub(in crate::workbench) const SHIFTING: &str = "editor.inlineSuggest.edits.allowCodeShifting";
 pub(in crate::workbench) const BESIDE: &str = "editor.inlineSuggest.edits.renderSideBySide";
+/// Whether a box beside the cursor shows a change outside of the screen, and
+/// with how many lines around it.
+pub(in crate::workbench) const FAR: &str = "editor.inlineSuggest.edits.showLongDistanceHint";
+pub(in crate::workbench) const AROUND: &str =
+    "editor.inlineSuggest.edits.longDistanceHintContextLineCount";
 /// A click this soon after the picture came was meant for something else.
 const PATIENCE: Duration = Duration::from_millis(350);
 
@@ -30,6 +35,8 @@ pub(in crate::workbench) struct Change {
     pub id: u64,
     pub editor: Entity<EditorState>,
     pub what: Rc<InlineChange>,
+    /// The line of the cursor when it came.
+    pub from: usize,
     path: Option<PathBuf>,
     language: String,
     jumped: bool,
@@ -41,9 +48,19 @@ pub(in crate::workbench) struct Change {
     /// Whether the line has room for new letters in it.
     pub has_room: Rc<Cell<bool>>,
     pub area: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Where the box for a change outside of the screen is.
+    pub far: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl Change {
+    pub fn jumped(&self) -> bool {
+        self.jumped
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
     pub fn is_accepted(&self) -> bool {
         self.accepting
     }
@@ -228,15 +245,18 @@ impl Workbench {
         let is_new = !again.is_some_and(|old| old.is_same(&what));
         let seen = |rows: Range<usize>| what.target[0].line < rows.end && rows.start <= last;
         let was_seen = state.visible_row_range().is_some_and(seen);
-        if what.look != Look::Jump {
-            let text = with_lines(state.text(), what.start, what.count, &what.lines);
-            let place = (path.as_deref(), language.as_str());
-            self.tint_inline((id, 0), text, what.start, place, None, cx);
-        }
+        let from = state.cursor_position().line as usize;
+        let text = match what.only_removes() {
+            true => state.text().clone(),
+            false => with_lines(state.text(), what.start, what.count, &what.lines),
+        };
+        let place = (path.as_deref(), language.as_str());
+        self.tint_inline((id, 0), text, what.start, place, None, cx);
         self.inline.change = Some(Change {
             id,
             editor: editor.clone(),
             what,
+            from,
             path,
             language,
             jumped: false,
@@ -246,6 +266,7 @@ impl Workbench {
             beside: Default::default(),
             has_room: Default::default(),
             area: Default::default(),
+            far: Default::default(),
         });
         editor.update(cx, |state, cx| state.refresh(cx));
         self.send(json!({"type":"shownInlineCompletion","session":id}));

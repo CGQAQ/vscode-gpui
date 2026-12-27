@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.806.0
+
+If an extension [suggests a change](docs/suggestions.md#accept-changes-elsewhere) outside of the screen, a box near the cursor shows it, as in VS Code. Until now there was only an arrow at the edge.
+
+- The box has the new line in the colors of its language, and the function or class around it. **Tab** or a click goes there.
+- `editor.inlineSuggest.edits.longDistanceHintContextLineCount` adds lines around the change. `editor.inlineSuggest.edits.showLongDistanceHint` turns the box off.
+
 ## 0.805.0
 
 You can stage a part of a file that is not saved, as in VS Code. Until now you had to save it first.

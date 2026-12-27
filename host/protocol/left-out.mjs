@@ -102,7 +102,6 @@ export const reasons = [
   ['The symbols that changed in a file come from an extension that uses an unfinished part of the API (`structuralDiff`). VS Code brings none along, and shows nothing without one.', 'scm.structuralDiff.enabled workbench.scm.action.toggleShowStructuralDiff'],
   ['VS Code always uses `accessibility.verbosity.inlineCompletions` in its place, which this app has too.', 'editor.inlineCompletionsAccessibilityVerbose'],
   ['It only adds something to the numbers that VS Code sends to Microsoft.', 'editor.inlineSuggest.experimental.emptyResponseInformation'],
-  ['A sign at the edge of the text says where a suggested change outside of the screen is. There is no preview of its lines.', 'editor.inlineSuggest.edits.longDistanceHintContextLineCount editor.inlineSuggest.edits.showLongDistanceHint'],
   ['The report of an issue takes a picture of the whole window at once. There is no tool to choose a part, so there is no help for one.', 'accessibility.verbosity.screenshotTool'],
   ['The library that draws the windows cannot put anything on the Touch Bar of a Mac.', 'keyboard.touchbar.enabled keyboard.touchbar.ignored'],
   ['On macOS the window gets a swipe as the back and forward buttons of a mouse, so it cannot tell them apart. `workbench.editor.mouseBackForwardToNavigate` decides about both.', 'workbench.editor.swipeToNavigate'],

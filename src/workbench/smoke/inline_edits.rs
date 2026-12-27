@@ -29,8 +29,15 @@ pub(super) fn launch(root: &Path) -> Launch {
     fs::write(
         extension.join("extension.cjs"),
         r#"
-const { languages, InlineCompletionItem, Position, Range } = require('vscode');
+const { languages, DocumentSymbol, InlineCompletionItem, Position, Range, SymbolKind } = require('vscode');
 exports.activate = context => context.subscriptions.push(
+  languages.registerDocumentSymbolProvider('javascript', {
+    provideDocumentSymbols(doc) {
+      const from = doc.getText().split('\n').indexOf('function last() {');
+      const whole = new Range(from, 0, doc.lineCount - 1, 0);
+      return [new DocumentSymbol('last', '', SymbolKind.Function, whole, new Range(from, 9, from, 13))];
+    },
+  }),
   languages.registerInlineCompletionItemProvider('javascript', {
     provideInlineCompletionItems(doc, position) {
       const text = doc.getText();
@@ -196,9 +203,44 @@ pub(super) async fn exercise(
         |app: &Workbench, cx: &App| seen(app, cx) == Some((Look::Wide, Some(Step::Jump), false))
     );
     draw(cx, "edits-far");
-    key(cx, "tab");
+    // A box near the cursor shows it, with the symbol around it.
+    let far = |app: &Workbench, cx: &App| {
+        let change = app.change_in(&doc(app).editor, cx);
+        change.and_then(|(change, ..)| change.far.get())
+    };
+    wait_for!(|app: &Workbench, cx: &App| far(app, cx).is_some());
+    let mut tall = vec![];
+    for (is_on, around) in [(true, 0), (true, 2), (false, 2), (true, 0)] {
+        view.update(cx, |app, cx| {
+            for (name, value) in [
+                (inline::edits::FAR, json!(is_on)),
+                (inline::edits::AROUND, json!(around)),
+            ] {
+                app.write_preference(false, name, value, cx).unwrap();
+            }
+        });
+        pause(cx, 1_000).await;
+        wait_for!(|app: &Workbench, cx: &App| {
+            seen(app, cx).is_some_and(|seen| seen.0 == Look::Wide)
+        });
+        draw(
+            cx,
+            if around == 2 && is_on {
+                "edits-far-lines"
+            } else {
+                ""
+            },
+        );
+        tall.push(view.read_with(cx, far).map(|area| area.size.height));
+    }
+    // Lines around the change make the box taller.
+    assert!(tall[0].is_some() && tall[1] > tall[0]);
+    assert_eq!(tall[2..], [None, tall[0]]);
+    let at = view.read_with(cx, |app, cx| far(app, cx).unwrap().center());
+    click(cx, at.x.into(), at.y.into());
     draw(cx, "");
     draw(cx, "edits-beside");
+    assert!(view.read_with(cx, far).is_none());
     let old = view
         .read_with(cx, |app, _| {
             doc(app).text.lines().position(|line| line == "  old(1);")

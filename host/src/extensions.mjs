@@ -947,6 +947,7 @@ export async function setup(workspace, roots, report, mode) {
     'inlineSuggest.minShowDelay': 0, 'inlineSuggest.suppressInSnippetMode': true,
     'inlineSuggest.experimental.suppressInlineSuggestions': '', 'inlineSuggest.experimental.showOnSuggestConflict': 'never',
     'inlineSuggest.edits.allowCodeShifting': 'always', 'inlineSuggest.edits.renderSideBySide': 'auto', 'inlineSuggest.edits.showCollapsed': false,
+    'inlineSuggest.edits.showLongDistanceHint': true, 'inlineSuggest.edits.longDistanceHintContextLineCount': 0,
     'inlineSuggest.syntaxHighlightingEnabled': true, 'inlineSuggest.fontFamily': 'default', 'inlineSuggest.triggerCommandOnProviderChange': false,
     'dropIntoEditor.enabled': true, 'dropIntoEditor.showDropSelector': 'afterDrop', 'dropIntoEditor.preferences': [],
     'pasteAs.enabled': true, 'pasteAs.showPasteSelector': 'afterPaste', 'pasteAs.preferences': [],

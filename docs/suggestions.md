@@ -47,9 +47,9 @@ Grey text needs one cursor at the end of a line that does not wrap. It continues
 
 ## Accept changes elsewhere
 
-An extension can also suggest a change in another place of the file, for example the other uses of a name that you just changed. The old text gets a color, and the new text is in the line, below it or beside it. A sign at the left edge tells where the change is, also when that is outside of the screen.
+An extension can also suggest a change in another place of the file, for example the other uses of a name that you just changed. The old text gets a color, and the new text is in the line, below it or beside it. A sign at the left edge tells where the change is, also when that is outside of the screen. Then a box near the cursor shows the changed line and the function or class around it.
 
-**Tab** goes to the change, and **Tab** again accepts it. If you are already there, one **Tab** is enough. After you accept one, the next one comes by itself. **Esc** rejects it. You can also click the sign or the new text.
+**Tab** goes to the change, and **Tab** again accepts it. If you are already there, one **Tab** is enough. After you accept one, the next one comes by itself. **Esc** rejects it. You can also click the sign, the box or the new text.
 
 If the extension allows it, **Shift+Tab** renames the symbol everywhere instead.
 
@@ -57,6 +57,8 @@ If the extension allows it, **Shift+Tab** renames the symbol everywhere instead.
 | --- | --- | --- |
 | `editor.inlineSuggest.edits.showCollapsed` | `false` | Shows only the sign until you go to the change. **Toggle Inline Suggestions Show Collapsed** changes this too |
 | `editor.inlineSuggest.edits.renderSideBySide` | `auto` | Shows several new lines beside the old ones if there is room. With `never` they are always below |
+| `editor.inlineSuggest.edits.showLongDistanceHint` | `true` | Shows a change outside of the screen in a box near the cursor |
+| `editor.inlineSuggest.edits.longDistanceHintContextLineCount` | `0` | How many lines above and below the change that box has, up to 10 |
 | `editor.inlineSuggest.edits.allowCodeShifting` | `always` | Moves lines and letters to make room. `horizontal` moves only letters, and with `never` the new text lies over the lines below |
 | `editor.inlineSuggest.triggerCommandOnProviderChange` | `false` | Asks only for such changes, not for text at the cursor, when an extension says it has something new |
 

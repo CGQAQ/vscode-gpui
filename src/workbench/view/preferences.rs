@@ -2998,6 +2998,18 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.inlineSuggest.edits.showLongDistanceHint",
+        title: "Editor · Inline Suggest · Edits: Show Long Distance Hint",
+        help: "Show a suggested change that is outside of the screen in a box beside the cursor.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.inlineSuggest.edits.longDistanceHintContextLineCount",
+        title: "Editor · Inline Suggest · Edits: Long Distance Hint Context Line Count",
+        help: "How many lines above and below the change this box has, from 0 to 10.",
+        values: &["0", "1", "3", "5"],
+    },
+    Setting {
         key: "editor.inlineSuggest.syntaxHighlightingEnabled",
         title: "Editor · Inline Suggest: Syntax Highlighting Enabled",
         help: "Show suggested text in the colors of its language.",

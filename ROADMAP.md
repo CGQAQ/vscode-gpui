@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.805.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.806.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -41,7 +41,7 @@ The calls above are for extensions. A [second list](host/protocol/parity.md) com
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
 | Commands | 1941/1950 (99.5%) | 9 |
-| Settings | 1038/1066 (97.4%) | 28 |
+| Settings | 1040/1066 (97.6%) | 26 |
 <!-- parity:end -->
 
 Known means that the app has the command, or reads the setting. It can still behave differently. The guides in [docs](docs) say where. The list has a reason for most of the names that are missing.
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.806** · [A box near the cursor](docs/suggestions.md#accept-changes-elsewhere) for a suggested change outside of the screen.
 - [x] **0.805** · [Stage parts of a file](docs/comparisons.md#edit-both-sides) that is not saved.
 - [x] **0.804** · [A button to share a file](docs/extension-ui.md#share-a-file) in the title bar, and two more small parts of VS Code.
 - [x] **0.803** · [Performance profiles](docs/debugging-javascript.md#performance-profiles) of JavaScript programs and pages, with tables, a flame chart and heap snapshots.

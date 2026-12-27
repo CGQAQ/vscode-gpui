@@ -42,7 +42,11 @@ impl Tint {
 
     /// The styles of a line of the suggestion.
     pub fn line(&self, ix: usize, cx: &App) -> Rc<[Colored]> {
-        let row = self.first + ix;
+        self.row(self.first + ix, cx)
+    }
+
+    /// The styles of a line of the whole text.
+    pub fn row(&self, row: usize, cx: &App) -> Rc<[Colored]> {
         if self.of.is_none() || self.is_plain || row >= self.text.lines_len() {
             return Rc::from([]);
         }

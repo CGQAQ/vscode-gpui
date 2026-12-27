@@ -35,6 +35,7 @@ mod empty_view;
 mod explorer_roots;
 mod explorer_row;
 mod extension;
+mod far_edit;
 pub(super) mod far_tabs;
 pub(super) mod file_drop;
 mod file_marks;

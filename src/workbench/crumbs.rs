@@ -334,6 +334,11 @@ impl Crumbs {
         self.panes.iter().find(|pane| pane.group == group)
     }
 
+    /// The symbols of a file that is in front of a group.
+    pub fn of(&self, path: &Path) -> Option<&Pane> {
+        self.panes.iter().find(|pane| pane.path() == path)
+    }
+
     /// Whether the editor shows a symbol of the list.
     pub fn previews(&self) -> bool {
         (self.list.as_ref()).is_some_and(|list| list.before.is_some())
