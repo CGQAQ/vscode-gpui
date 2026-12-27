@@ -83,7 +83,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     // Search is done here, with one index for all problems.
     getProvider() {},
   };
-  const uriProvider = computer.far ? path => computer.uri(path) : undefined;
+  const uriProvider = computer.far || computer.provided ? path => computer.uri(path) : undefined;
   const resolve = (...parts) => computer.paths.resolve(...parts);
   const reportStatus = extensions.some(e => e.enabledApiProposals?.includes('taskProblemMatcherStatus'));
   const closed = new Emitter();

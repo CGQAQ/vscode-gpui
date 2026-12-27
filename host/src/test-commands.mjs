@@ -7,7 +7,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
 import { ExtTestRunProfileKind as Kind, TestItemExpandState as Expand, TestRunProfileBitset as Group } from 'vs/workbench/contrib/testing/common/testTypes.js';
 import { groupNames } from './testing-profiles.mjs';
-import { resourceOf } from './texts.mjs';
+import { fileKey, resourceOf } from './texts.mjs';
 
 const fits = (profile, { extId, tags }) =>
   !profile.tag || TestId.isRoot(extId) || !!tags?.includes(profile.tag);
@@ -123,7 +123,7 @@ export function testCommands({ api, files, nodes, profiles, execute, request, se
     await show(id, { open: false, focus: false });
     await execute('editor.closeTestPeek');
     const folder = uri.scheme === 'file' ? (await stat(uri.fsPath).catch(() => undefined))?.isDirectory()
-      : uri.scheme === 'vscode-remote' && (await files().stat(uri).catch(() => undefined))?.isDirectory;
+      : fileKey(uri) && (await files().stat(uri).catch(() => undefined))?.isDirectory;
     if (folder) return void await execute('revealInExplorer', [uri]);
     const selection = range && { startLineNumber: range.startLineNumber, startColumn: range.startColumn,
       endLineNumber: range.startLineNumber, endColumn: range.startColumn };

@@ -124,7 +124,7 @@ impl Workbench {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.require_trust_there(cx)
+        if self.require_trust_in_folder(cx)
             && self.debug.supports_data
             && self.debug.context.as_ref() == Some(&target.context)
             && match target.parent {
@@ -155,7 +155,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust_there(cx) {
+        if !self.require_trust_in_folder(cx) {
             return;
         }
         let Some(bp) = self.debug.data.iter().find(|bp| bp.id == action.id) else {

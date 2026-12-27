@@ -904,7 +904,7 @@ impl Workbench {
                     | "workbench.action.tasks.restartTask"
             );
         if task_filter
-            && (!self.require_trust_there(cx)
+            && (!self.require_trust_in_folder(cx)
                 || (self.host.is_none() && !self.start_host(window, cx)))
         {
             return;

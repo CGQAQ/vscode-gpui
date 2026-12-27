@@ -472,7 +472,7 @@ impl Workbench {
             self.dismiss(w, cx);
         }
         self.coverage.clear(cx);
-        if self.runs_programs() {
+        if self.is_trusted() {
             self.test_action("closeCoverage", None, cx);
         }
         self.close_history(w, cx);

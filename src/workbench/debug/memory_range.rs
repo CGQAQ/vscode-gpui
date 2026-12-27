@@ -64,7 +64,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust_there(cx) {
+        if !self.require_trust_in_folder(cx) {
             return;
         }
         if !self.debug.supports_bytes {

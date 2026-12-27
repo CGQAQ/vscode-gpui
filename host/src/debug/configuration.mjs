@@ -1,9 +1,9 @@
 import { collectInputs } from '../configuration-inputs.mjs';
 import { homedir } from 'node:os';
-import { basename, dirname, extname, relative, sep } from 'node:path';
+import { dirname } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { firstFolder, namedFolder } from '../workspace.mjs';
-import { folderAround, here } from '../tasks/computer.mjs';
+import { folderAround } from '../tasks/computer.mjs';
 import { programPaths, unresolved } from '../tasks/configuration.mjs';
 import { hostTokens } from '../tasks/inputs.mjs';
 import { isSame, platformOptions, targetOf, visible } from './choices.mjs';
@@ -31,8 +31,9 @@ function asked(config, isThere) {
   return hostTokens(texts).filter(token => !inFolder.test(token.slice(2, -1)) && !/^\$\{file/.test(token));
 }
 
-function substitute(config, workspace, folder, file, inputs, isThere) {
-  const fileRoot = !isThere && file && folderAround(workspace, file, here)?.uri.fsPath;
+function substitute(config, workspace, folder, file, inputs, computer) {
+  const { basename, dirname, extname, relative, sep } = computer.paths;
+  const around = !computer.far && file && folderAround(workspace, file, computer), fileRoot = around && computer.path(around.uri);
   const vars = {
     file, fileBasename: file && basename(file), fileDirname: file && dirname(file),
     fileExtname: file && extname(file), fileBasenameNoExtension: file && basename(file, extname(file)),
@@ -43,7 +44,7 @@ function substitute(config, workspace, folder, file, inputs, isThere) {
   function variable(_, key) {
     if (inputs.has(key)) return inputs.get(key);
     // What this computer would say is wrong over there.
-    if (isThere) return unresolved(key, file, workspace.folders.length > 1);
+    if (computer.far) return unresolved(key, file, workspace.folders.length > 1);
     if (key.startsWith('env:')) return process.env[key.slice(4)] ?? '';
     if (Object.hasOwn(vars, key) && vars[key] != null) return vars[key];
     const scoped = inFolder.exec(key);
@@ -51,7 +52,7 @@ function substitute(config, workspace, folder, file, inputs, isThere) {
       const [, kind, name] = scoped;
       // A .code-workspace launch is deliberately unscoped. Never silently
       // substitute the first folder when a workspace variable is ambiguous.
-      const root = name ? namedFolder(workspace, name) : folder?.uri.fsPath;
+      const root = name ? namedFolder(workspace, name, computer.path) : folder && computer.path(folder.uri);
       if (kind === 'relativeFile' && file) return root ? relative(root, file) : file;
       if (kind === 'relativeFileDirname' && file) return root ? relative(root, dirname(file)) || '.' : dirname(file);
       if (root) return kind === 'workspaceFolderBasename' || kind === 'workspaceRootFolderName' ? basename(root) : root;
@@ -225,7 +226,8 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
       await activate('onDebugAdapterProtocolTracker');
       await activate('onDebugAdapterProtocolTracker:' + type);
       // Without a folder over there the debugger chooses a place.
-      const base = computer.far ? folder && computer.path(folder.uri) : folder?.uri.fsPath ?? (workspace.configuration ? dirname(workspace.configuration.fsPath) : homedir());
+      // Nothing can start in a folder of an extension.
+      const base = computer.provided ? undefined : computer.far ? folder && computer.path(folder.uri) : folder?.uri.fsPath ?? (workspace.configuration ? dirname(workspace.configuration.fsPath) : homedir());
       // Extension-supplied configurations can also reference inputs declared
       // by the selected folder. Avoid touching launch.json for unrelated runs.
       if (inputs == null && folder && JSON.stringify(config).includes('${input:')) {
@@ -246,14 +248,14 @@ export function launchPicker({ workspace, computer, contributions, types, isOn, 
         for (const [key, value] of found) values.set(key, value);
       }
       if (!await resolveInputs(prompts, token)) return;
-      config = substitute(config, workspace, folder, file, values, computer.far);
+      config = substitute(config, workspace, folder, file, values, computer);
       // A launch such as ${workspaceFolder}/app.js must match native breakpoint paths.
       if (computer.platform === 'win32' && typeof config.program === 'string' && /^[a-z]:[\\/]/i.test(config.program)) {
         config.program = config.program.replaceAll('/', '\\');
       }
       // Resolve local working directories without changing the host process cwd.
       if (config.request === 'launch' && config.cwd === undefined) config.cwd = base;
-      else if (typeof config.cwd === 'string') config.cwd = computer.paths.resolve(base ?? '/', config.cwd);
+      else if (typeof config.cwd === 'string' && !computer.provided) config.cwd = computer.paths.resolve(base ?? '/', config.cwd);
       const { request: asks } = config;
       for (const wanted of [type, '*']) {
         for (const [handle, provider] of providers) {

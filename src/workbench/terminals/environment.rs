@@ -128,7 +128,8 @@ impl Workbench {
     /// What extensions add to the shells of a folder.
     fn contribution(&self, root: &Path) -> Option<&Contribution> {
         let elsewhere = self.authority().is_some() && !crate::remote::is(root);
-        if !self.runs_programs() || elsewhere {
+        // Those of a virtual folder are only for the shells of its extensions.
+        if !self.is_trusted() || self.is_virtual() || elsewhere {
             return None;
         }
         let folders = &self.workspace.project.folders;

@@ -296,7 +296,7 @@ impl Workbench {
         bar: &Bar,
         cx: &mut Context<Self>,
     ) -> Vec<Stateful<Div>> {
-        if !self.runs_programs() || self.all_repositories().is_empty() {
+        if !self.is_trusted() || self.all_repositories().is_empty() {
             let views = self.guests_button(Builtin::Git, bar, cx);
             return views.into_iter().collect();
         }

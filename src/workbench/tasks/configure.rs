@@ -260,7 +260,7 @@ impl Config {
         w: &mut Window,
         cx: &mut Context<Workbench>,
     ) {
-        if !app.require_trust_there(cx) {
+        if !app.require_trust_in_folder(cx) {
             return;
         }
         if let Err(err) = self.accept(app, item, query, w, cx) {
@@ -359,7 +359,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust_there(cx) {
+        if !self.require_trust_in_folder(cx) {
             return;
         }
         let project = self.workspace.project.clone();
@@ -374,7 +374,7 @@ impl Workbench {
         } else {
             let active = self.editor_file();
             let active = active.as_deref().and_then(|path| project.folder(path));
-            let mut folders = project.on_disks().collect::<Vec<_>>();
+            let mut folders = project.with_tasks().collect::<Vec<_>>();
             folders.sort_by_key(|(_, folder)| Some(*folder) != active);
             for (i, folder) in folders {
                 menu.add(
@@ -432,7 +432,7 @@ impl Workbench {
             return;
         };
         self.focus_editor(w, cx);
-        if !self.require_trust_there(cx) {
+        if !self.require_trust_in_folder(cx) {
             return;
         }
         if let Err(err) = menu

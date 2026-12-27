@@ -119,6 +119,10 @@ export const OPEN_THERE = new Set([...OPEN].filter(name => !UNNAMED.includes(nam
 const PROGRAMS = new Set(['MainThreadDebugService', 'MainThreadTask', 'MainThreadTerminalService', 'MainThreadTerminalShellIntegration',
   'MainThreadTesting', 'MainThreadTunnelService']);
 const PARTS = ['debug', 'ports', 'tasks', 'terminals', 'tests'], MESSAGES = ['task', 'cancelInput', 'debug', 'terminal', 'testing'];
+// Open for the folder of an extension if the user trusts it. Everything there
+// is what extensions do themselves, so no shell can start.
+const OWN = new Set(['MainThreadDebugService', 'MainThreadTask', 'MainThreadTesting']), OWN_PARTS = ['debug', 'tasks', 'tests'];
+const TERMINALS = 'MainThreadTerminalService';
 // Notebooks also open in the folder of an extension, if the user trusts it.
 const NOTEBOOKS = new Set(['Notebook', 'NotebookDocuments', 'NotebookEditors', 'NotebookKernels', 'NotebookRenderers'].map(name => 'MainThread' + name));
 const BOOK_MESSAGES = ['notebook', 'notebookToolbarCommand', 'notebookCellCommand'];
@@ -159,6 +163,7 @@ const TEXTS = {
   ports: "Extensions can't forward ports in Restricted Mode.",
   models: "Extensions can't use language models in Restricted Mode.",
 };
+const NO_SHELL = "Extensions can't start a shell in a virtual folder yet.";
 const THERE = ' in a folder of another computer yet.', PROVIDED = ' in a virtual folder yet.';
 const LATER = ' You trust this folder now, so restart the extensions first.';
 
@@ -173,15 +178,18 @@ const GIT = new Set(['gitUpdated', 'gitOutput', 'gitMessage', 'gitAsk']);
 export function createGate(mode, { ext, send, git }) {
   const { restricted } = mode;
   // Trust that comes later needs a new host.
-  const starts = mode.remote !== undefined && mode.granted, books = mode.granted;
+  const starts = mode.remote !== undefined && mode.granted, books = mode.granted, owns = mode.folders !== undefined && mode.granted;
   // In a remote window, only the extension that finds the computer runs. It
   // may carry the connection itself.
-  const isOpen = name => !restricted || OPEN.has(name) || (starts && PROGRAMS.has(name)) || (books && NOTEBOOKS.has(name)) || (mode.remote !== undefined && name === 'MainThreadManagedSockets');
-  let sequence = 0;
+  const isOpen = name => !restricted || OPEN.has(name) || (starts && PROGRAMS.has(name)) || (owns && OWN.has(name)) || (books && NOTEBOOKS.has(name)) || (mode.remote !== undefined && name === 'MainThreadManagedSockets');
+  // The terminals that open have small numbers.
+  let sequence = 1e9;
   const say = what => {
-    const place = what !== 'notebooks' && (mode.remote === undefined ? mode.folders && PROVIDED : !PARTS.includes(what) && THERE);
-    const known = place ? TEXTS[what].replace(' in Restricted Mode.', place) : TEXTS[what];
-    const text = known + (mode.trusted ? LATER : '');
+    // Trust opens these also for the folder of an extension.
+    const opens = what === 'notebooks' || mode.folders !== undefined && OWN_PARTS.includes(what);
+    const place = !opens && (mode.remote === undefined ? mode.folders && PROVIDED : !PARTS.includes(what) && THERE);
+    const known = owns && what === 'terminals' ? NO_SHELL : place ? TEXTS[what].replace(' in Restricted Mode.', place) : TEXTS[what];
+    const text = known + (mode.trusted || opens && mode.granted ? LATER : '');
     send({ type: 'message', level: 'warn', text });
     return text;
   };
@@ -203,10 +211,15 @@ export function createGate(mode, { ext, send, git }) {
   const shut = own => new Proxy({}, {
     get: (_, method) => typeof method !== 'string' ? undefined : own && Object.hasOwn(own, method) ? own[method] : nothing,
   });
+  // A terminal that an extension writes itself starts nothing.
+  const written = service => new Proxy(service, {
+    get: (all, method) => method !== '$createTerminal' ? all[method]
+      : (alias, config) => (config?.isExtensionCustomPtyTerminal ? all : closed[TERMINALS]).$createTerminal(alias, config),
+  });
   return {
     restricted,
     /** The service that extensions get. */
-    service: (name, service) => isOpen(name) ? service : shut(closed[name]),
+    service: (name, service) => isOpen(name) ? service : owns && name === TERMINALS ? written(service) : shut(closed[name]),
     /** The same for those that run on another computer. */
     there: (name, service) => OPEN_THERE.has(name) || (starts && (PROGRAMS.has(name) || NOTEBOOKS.has(name))) ? service : shut(closed[name]),
     isOpen,
@@ -214,10 +227,10 @@ export function createGate(mode, { ext, send, git }) {
       if (!restricted) return false;
       // Editors of extensions keep their changes wherever the user trusts the folder.
       if (type === 'customRecovery') return !mode.granted;
-      return DROPPED.has(type) && !(starts && MESSAGES.includes(type)) && !(books && BOOK_MESSAGES.includes(type)) || !git && GIT.has(type);
+      return DROPPED.has(type) && !((starts || owns) && MESSAGES.includes(type)) && !(books && BOOK_MESSAGES.includes(type)) || !git && GIT.has(type);
     },
     /** Whether the commands of a part are closed. */
-    closes: what => restricted && !(what === 'notebooks' ? books : starts && PARTS.includes(what)),
+    closes: what => restricted && !(what === 'notebooks' ? books : starts && PARTS.includes(what) || owns && OWN_PARTS.includes(what)),
     /** A command of a part that is closed. */
     refuse: what => refuse(what)(),
   };

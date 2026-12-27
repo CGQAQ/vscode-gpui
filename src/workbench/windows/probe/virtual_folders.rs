@@ -277,7 +277,7 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
 
     // What would use this computer says so.
     for (id, words) in [
-        ("workbench.action.tasks.build", "A task"),
+        ("git.commit", "Git"),
         (file_commands::SHELL, "A terminal"),
         (file_commands::REVEAL_ACTIVE, file_commands::REVEAL_TITLE),
     ] {

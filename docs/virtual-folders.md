@@ -88,6 +88,19 @@ If it can't, a search covers the files that are open in an editor, and a line un
 
 Extension authors offer both with `workspace.registerFileSearchProvider` and `workspace.registerTextSearchProvider`. These are proposed parts of VS Code's API (`fileSearchProvider` and `textSearchProvider`). The editor itself leaves out what the settings and the fields of a search exclude.
 
+## Tasks, debugging and tests
+
+Programs can't start in a virtual folder, because their computer doesn't know its files. Extensions can do the work themselves, and then these parts work as in a folder of your computer:
+
+- **[Tasks](tasks.md)** that an extension runs, also with entries in `.vscode/tasks.json` of the folder. **Tasks: Run Task** leaves out tasks that need a shell or a program. Problems that a task reports lead to the files.
+- **[Debugging](debugging.md)** with a debugger that is part of an extension, with breakpoints and `.vscode/launch.json`.
+- **[Tests](testing.md)** with their results and coverage.
+- Terminals in which an extension writes itself.
+
+If the workspace also has a [folder of your computer](#together-with-folders-of-your-computer), tasks and debug configurations come only from that one.
+
+In `tasks.json` and `launch.json`, `${workspaceFolder}` and `${file}` are paths without the name of the extension, such as `/notes/today.txt`. Debuggers get the whole address of a file with a breakpoint.
+
 ## Trust
 
 You don't have to [trust](trust.md) a virtual folder. You trusted the extension that provides it when you installed it. A question comes only for addresses with `http:`, `https:` and `vscode-vfs:`, and for a workspace file, as with any other workspace.
@@ -114,6 +127,6 @@ Commands in the menu `statusBar/remoteIndicator` need a group such as `virtualfs
 
 These parts say so in the window, or for the file. [Folders of your computer](#together-with-folders-of-your-computer) in the same workspace have all of them.
 
-- Tasks, debugging, testing, Git and terminals. **Terminal: Create New Integrated Terminal (Local)** opens a [shell of your own computer](remote.md#terminals) that doesn't know the folder.
+- Git and port forwarding, and terminals with a shell. **Terminal: Create New Integrated Terminal (Local)** opens a [shell of your own computer](remote.md#terminals) that doesn't know the folder.
 
 An extension can say that it doesn't work with virtual folders. It's off in such a window, and the Extensions view says why. [You can turn it on there](extensions.md#extensions-that-need-files-on-a-disk) if you know better.

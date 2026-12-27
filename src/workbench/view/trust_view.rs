@@ -29,7 +29,7 @@ impl Workbench {
             false => "You are in Restricted Mode".into(),
         };
         let about = match trusted {
-            true if self.is_virtual() => "Most features can't be used in a virtual folder yet.",
+            true if self.is_virtual() => "Some features can't be used in a virtual folder yet.",
             true if self.authority().is_some() => {
                 "Some features can't be used in a folder of another computer yet."
             }

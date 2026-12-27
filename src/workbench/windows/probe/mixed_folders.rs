@@ -106,7 +106,7 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
         |app: &Workbench, _: &App| row(app, "drawer:/notes") && row(app, "drawer:/read%20me.md");
     until(cx, &item, "the files of both", both).await;
     with(cx, &item, |app, w, cx| {
-        assert!(app.trust.trusted && !app.is_virtual() && app.runs_programs());
+        assert!(app.trust.trusted && !app.is_virtual());
         assert!(app.active_path() == Some(&paper), "{:?}", app.active_path());
         let title = app.window_title(app.active, w, cx);
         assert!(title.contains("Untitled (Workspace)"), "{title}");

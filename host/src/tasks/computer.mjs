@@ -42,6 +42,30 @@ export function thereAt(authority) {
   return there;
 }
 
+/**
+ * This computer, for the folders of extensions. They are on no disk, so only
+ * extensions can start something for them. They get paths without the scheme.
+ */
+export function forProvided(workspace) {
+  const folders = () => workspace.folders.map(({ uri }) => uri);
+  const provided = {
+    far: false, provided: true, paths: posix,
+    get platform() { return process.platform; },
+    has: ({ scheme, authority }) => folders().some(uri => uri.scheme === scheme && uri.authority === authority),
+    path: ({ path }) => path,
+    uri(path) {
+      const around = folders().filter(uri => isWithin(uri.path, path, posix)).sort((a, b) => b.path.length - a.path.length);
+      return (around[0] ?? folders()[0]).with({ path });
+    },
+    /** Files of this computer can be open as well. */
+    fileOf(key) {
+      const uri = key ? fileUri(key) : undefined;
+      return uri?.scheme === 'file' ? uri.fsPath : uri && provided.has(uri) ? uri.path : undefined;
+    },
+  };
+  return provided;
+}
+
 /** The folder around a file. The nearest one counts. */
 export function folderAround({ folders }, path, computer) {
   const around = folders.filter(folder => isWithin(computer.path(folder.uri), path, computer.paths));

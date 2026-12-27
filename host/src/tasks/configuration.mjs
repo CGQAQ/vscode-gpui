@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, extname, relative, sep } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { parse } from 'vs/base/common/json.js';
 import { Platform } from 'vs/base/common/platform.js';
 import { URI } from 'vs/base/common/uri.js';
@@ -10,13 +10,13 @@ import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { parse as parseTasks, TaskConfigSource } from 'vs/workbench/contrib/tasks/common/taskConfiguration.js';
 import { RunOnOptions, RuntimeType, TaskGroup } from 'vs/workbench/contrib/tasks/common/tasks.js';
 import { fileKey, fileUri, keyOf } from '../texts.mjs';
-import { here, isLocal, tasksOf } from './computer.mjs';
+import { folderAround, here, isLocal, tasksOf } from './computer.mjs';
 import { place } from './customize.mjs';
 import { configured } from './definitions.mjs';
 import { inputDefinitions } from './inputs.mjs';
 import { Reporter, taskIssues, taskMatchers } from './matchers.mjs';
 import { commandLine, promptLine, shellName } from './quoting.mjs';
-import { containingFolder, firstFolder, namedFolder } from '../workspace.mjs';
+import { firstFolder, namedFolder } from '../workspace.mjs';
 
 const platforms = { darwin: { name: 'osx', system: Platform.Mac }, linux: { name: 'linux', system: Platform.Linux }, win32: { name: 'windows', system: Platform.Windows } };
 const generic = new Set([
@@ -184,11 +184,12 @@ function substitutions(layout, workspace, file, inputs, lenient, computer) {
     if (typeof value !== 'string') throw new Error('Expected a string in the command, arguments or environment');
     return value.replace(/\$\{([^}]+)\}/g, (all, key) => inputs?.get(key) ?? (lenient ? all : unresolved(key)));
   };
-  const folder = layout.folders.length ? workspace : undefined;
+  const { basename, dirname, extname, relative, sep } = computer.paths;
+  const folder = layout.folders.length ? workspace : undefined, around = file && folderAround(layout, file, computer);
   const variables = {
     workspaceFolder: folder, workspaceRoot: folder, workspaceFolderBasename: folder && basename(folder),
     userHome: homedir(), pathSeparator: sep, '/': sep, file,
-    fileWorkspaceFolder: file && containingFolder(layout.folders, file)?.uri.fsPath,
+    fileWorkspaceFolder: around && computer.path(around.uri),
     relativeFile: file && (folder ? relative(folder, file) : file), fileDirname: file && dirname(file),
     fileBasename: file && basename(file), fileExtname: file && extname(file),
     fileBasenameNoExtension: file && basename(file, extname(file)),
@@ -201,7 +202,7 @@ function substitutions(layout, workspace, file, inputs, lenient, computer) {
       if (key.startsWith('env:')) return process.env[key.slice(4)] ?? '';
       const scoped = /^(workspaceFolder|workspaceRoot|workspaceFolderBasename):(.+)$/.exec(key);
       if (scoped) {
-        const path = namedFolder(layout, scoped[2]);
+        const path = namedFolder(layout, scoped[2], computer.path);
         return scoped[1] === 'workspaceFolderBasename' ? basename(path) : path;
       }
       if (Object.hasOwn(variables, key) && variables[key] != null) return variables[key];

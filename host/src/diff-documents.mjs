@@ -2,7 +2,7 @@ import { isAbsolute, normalize } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { languageOf } from './modes.mjs';
 import { openEncoding } from './text-encoding.mjs';
-import { keyOf, sideKey } from './texts.mjs';
+import { fileKey, keyOf, sideKey } from './texts.mjs';
 
 // The editor names what it reads from Git itself. Extensions know these texts
 // by the addresses that the Git extension of VS Code gives them.
@@ -87,7 +87,7 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
       if (staged && staged.modified === view.modified && staged.version === view.diffVersion) {
         view.sides ??= staged.sides;
         // The editor of a comparison shows its modified file.
-        if (view.uri.scheme === 'file' || view.uri.scheme === 'vscode-remote') view.snapshot ??= staged.sides[1];
+        if (fileKey(view.uri)) view.snapshot ??= staged.sides[1];
       }
     }
     pending.clear();

@@ -314,7 +314,7 @@ impl Workbench {
     }
 
     fn toggle_generated(&mut self, target: &Target, line: usize, cx: &mut Context<Self>) {
-        if self.require_trust_there(cx) {
+        if self.require_trust_in_folder(cx) {
             self.send(target.event("toggle", line));
         }
     }

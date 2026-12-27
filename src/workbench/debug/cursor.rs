@@ -91,7 +91,7 @@ impl Workbench {
             current.position = target.position;
             current.is_line = true;
         }
-        if current.as_ref() != Some(target) || !self.require_trust_there(cx) {
+        if current.as_ref() != Some(target) || !self.require_trust_in_folder(cx) {
             return;
         }
         let action = if target.jump {

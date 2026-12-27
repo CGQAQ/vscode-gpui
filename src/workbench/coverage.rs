@@ -250,7 +250,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.coverage.clear(cx);
-        if files.is_empty() || !self.require_trust_there(cx) {
+        if files.is_empty() || !self.require_trust_in_folder(cx) {
             return;
         }
         let project = self.workspace.project.clone();
@@ -271,7 +271,7 @@ impl Workbench {
                 reports.extend(report.await);
             }
             let _ = this.update(cx, |app, cx| {
-                if app.workspace.project != project || !app.require_trust_there(cx) {
+                if app.workspace.project != project || !app.require_trust_in_folder(cx) {
                     return;
                 }
                 app.coverage.files = reports;
@@ -387,7 +387,7 @@ impl Workbench {
         self.coverage.loading = Some(cx.spawn(async move |this, cx| {
             let hits = worker.await;
             let _ = this.update(cx, |app, cx| {
-                if !app.require_trust_there(cx) {
+                if !app.require_trust_in_folder(cx) {
                     return;
                 }
                 let Some(current) = &app.coverage.selection else {
@@ -432,7 +432,7 @@ impl Workbench {
     }
 
     pub(super) fn open_coverage(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.require_trust_there(cx) {
+        if !self.require_trust_in_folder(cx) {
             return;
         }
         let Some(report) = self.coverage.visible().find(|r| r.file.id == id) else {

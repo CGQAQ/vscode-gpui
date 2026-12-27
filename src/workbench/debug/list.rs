@@ -250,7 +250,7 @@ impl Workbench {
                 cx.notify();
             }
             Row::Instruction(id) => self.open_instruction_point(id, window, cx),
-            Row::Generated(id) if self.require_trust_there(cx) => {
+            Row::Generated(id) if self.require_trust_in_folder(cx) => {
                 self.send(json!({"type":"debug","action":"revealGenerated","id":id,
                     "sessionId":self.debug.session_id}));
             }

@@ -219,7 +219,9 @@ impl Workbench {
                 false => "debug.start",
             };
             self.command(&Cmd(id), w, cx);
-        } else if self.require_trust_there(cx) && (self.host.is_some() || self.start_host(w, cx)) {
+        } else if self.require_trust_in_folder(cx)
+            && (self.host.is_some() || self.start_host(w, cx))
+        {
             self.send(json!({"type": "command", "id": START_WITH, "args": [arg],
                 "written": written}));
         }

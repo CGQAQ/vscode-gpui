@@ -11,6 +11,7 @@ function proposal(session, params, workspace, computer) {
   if (!params || !['integrated', 'external', undefined].includes(params.kind)) {
     return { message: 'This kind of debug terminal is not supported.' };
   }
+  if (computer.provided) return { message: 'A debugger can\'t start a program in a terminal for a virtual folder yet.' };
   // Nobody would see its window.
   if (params.kind === 'external' && computer.far) return { message: 'A program on another computer can only run in the integrated terminal.' };
   if (params.argsCanBeInterpretedByShell !== undefined && params.argsCanBeInterpretedByShell !== false) {

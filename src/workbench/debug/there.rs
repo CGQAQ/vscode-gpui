@@ -106,7 +106,10 @@ fn path_there(root: &Path, home: Option<&Path>, text: &str) -> Option<PathBuf> {
         b'~' => Some(home?.join(text[1..].trim_start_matches('/'))),
         b'.' => folder_from(root, &text),
         _ if text.starts_with("//") => None,
-        _ => remote::shells::folder(remote::authority(root)?, &text),
+        _ => match remote::authority(root) {
+            Some(authority) => remote::shells::folder(authority, &text),
+            None => remote::beside(root, &text),
+        },
     }
 }
 

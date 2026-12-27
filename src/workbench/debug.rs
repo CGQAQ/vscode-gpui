@@ -899,7 +899,7 @@ impl Workbench {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.require_trust_there(cx)
+        if self.require_trust_in_folder(cx)
             && self.debug.supports_restart
             && self.debug.context.as_ref() == Some(&target.context)
             && self
@@ -978,7 +978,7 @@ impl Workbench {
                 }
             }
             "start" | "run" | "restart" | "selectAndStart" if !self.can_start_there(cx) => {}
-            _ if !self.require_trust_there(cx) => {}
+            _ if !self.require_trust_in_folder(cx) => {}
             _ if self.host.is_none() => {
                 self.show_side(Sidebar::Debug, window, cx);
                 self.message(

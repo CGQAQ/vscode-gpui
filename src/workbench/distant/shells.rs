@@ -205,7 +205,7 @@ impl Workbench {
             self.message("error", self.unconnected(), cx);
             return false;
         }
-        self.require_trust_there(cx)
+        self.require_trust_in_folder(cx)
     }
 
     /// Everything about starting a program over there, except the program.

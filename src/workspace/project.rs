@@ -321,6 +321,14 @@ impl Project {
         folders.filter(|(_, folder)| !folder.is_provided())
     }
 
+    /// The folders that tasks are for. Beside folders on a disk, where
+    /// programs run, those of extensions have none.
+    pub fn with_tasks(&self) -> impl Iterator<Item = (usize, &Folder)> {
+        let all = self.on_disks().next().is_none();
+        let folders = self.folders.iter().enumerate();
+        folders.filter(move |(_, folder)| all || !folder.is_provided())
+    }
+
     /// Where dialogs and terminals start. Without a folder this is a place
     /// to begin from, never one to list, watch or change.
     pub fn root(&self) -> PathBuf {

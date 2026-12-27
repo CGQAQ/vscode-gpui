@@ -90,12 +90,17 @@ test('every service is open or closed on purpose, and a new one is closed', asyn
     }
     assert.deepEqual([far.drops('terminal'), far.drops('task'), far.drops('debug'), far.drops('testing'), far.drops('notebook')], Array(5).fill(!granted));
     assert.deepEqual([far.closes('terminals'), far.closes('tasks'), far.closes('debug'), far.closes('tests'), far.closes('notebooks')], Array(5).fill(!granted));
-    // Nothing starts for the folder of an extension, but its notebooks open.
+    // Extensions can start something for the folder of another one, but no shell.
     const provided = createGate(readMode(JSON.stringify({ support: {}, inside: [], folders: [{ uri: 'memfs:/', name: '/' }], granted })), { send: () => {} });
     assert.equal(provided.service('MainThreadNotebook', service) === service, granted);
-    assert.notEqual(provided.service('MainThreadTask', service), service);
-    assert.deepEqual([provided.drops('task'), provided.drops('notebook')], [true, !granted]);
-    assert.deepEqual([provided.closes('tasks'), provided.closes('notebooks')], [true, !granted]);
+    for (const name of ['Task', 'DebugService', 'Testing']) assert.equal(provided.service('MainThread' + name, service) === service, granted);
+    for (const name of ['TunnelService', 'TerminalShellIntegration']) assert.equal(provided.service('MainThread' + name, service).$run(), undefined);
+    const terminals = provided.service('MainThreadTerminalService', { $createTerminal: (_, { name }) => name, $show: () => 'shown' });
+    assert.equal(terminals.$show(), granted ? 'shown' : undefined);
+    if (granted) assert.equal(terminals.$createTerminal('a', { name: 'Own', isExtensionCustomPtyTerminal: true }), 'Own');
+    assert.deepEqual(['task', 'debug', 'testing', 'terminal', 'notebook'].map(provided.drops), Array(5).fill(!granted));
+    assert.deepEqual(['tasks', 'debug', 'tests', 'notebooks'].map(provided.closes), Array(4).fill(!granted));
+    assert.deepEqual(['terminals', 'ports'].map(provided.closes), [true, true]);
   }
   const open = createGate(readMode(undefined), {});
   assert.equal(open.service('MainThreadTask', service), service);

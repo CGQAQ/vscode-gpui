@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.790.0
+
+In a window that has only folders of extensions, tasks, debuggers and tests of extensions work now. This needs an extension that does the work itself, because programs of your computer don't know the files of such a folder.
+
+**Tasks: Run Task** offers the tasks that extensions run, also with entries in the folder's `.vscode/tasks.json`. It leaves out tasks that need a shell or a program. As everywhere, you see what a task does before it runs, and its problems lead to the files.
+
+Debuggers that are part of an extension start with the folder's `.vscode/launch.json` and stop at breakpoints. The breakpoints are still there at the next start.
+
+The Testing view shows the tests of extensions, their failures appear in the text, and coverage colors the lines.
+
+Extensions can also open terminals that they write themselves. They still can't start a shell in such a folder, and Git and port forwarding don't work there yet.
+
+If the workspace also has a folder of your computer, tasks and debug configurations come only from that one.
+
 ## 0.789.0
 
 [Local history](docs/local-history.md#files-on-other-computers) also keeps the text of files in folders that an extension provides. Compare an entry with the file, bring it back, or find the entries of a file that is gone. They follow a file or folder that gets another name in the window.

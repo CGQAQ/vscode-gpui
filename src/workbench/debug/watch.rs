@@ -94,7 +94,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust_there(cx) {
+        if !self.require_trust_in_folder(cx) {
             return;
         }
         self.bring_inner(Inner::Watch, w, cx);
@@ -149,7 +149,7 @@ impl Workbench {
         query: &str,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust_there(cx) {
+        if !self.require_trust_in_folder(cx) {
             return;
         }
         match input {

@@ -7,7 +7,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { ExecutableDebugAdapter } from 'vs/workbench/contrib/debug/node/debugAdapter.js';
 import { filePath } from '../documents.mjs';
 import { here, taskFiles } from '../tasks/computer.mjs';
-import { fileUri, keyOf } from '../texts.mjs';
+import { fileUri, isSource, keyOf } from '../texts.mjs';
 import { launchChoices, launchPath, ownLaunch, targetOf, visible } from './choices.mjs';
 import { childConfiguration, launchPicker } from './configuration.mjs';
 import { chooseDataPoint, dataRows, findDataPoint, memoryDataPoint, validDataPoint } from './data.mjs';
@@ -269,7 +269,7 @@ export function createDebug({ ext, extensions, configuration, docs, computer = h
           bp.generated = generated.resolve(uri);
           if (!bp.generated) throw new Error('Generated source is no longer available.');
           bp.owner = bp.generated.owner;
-        } else bp.path = ['vscode-remote', 'vscode-notebook-cell'].includes(uri.scheme) ? keyOf(uri) : filePath(uri);
+        } else bp.path = isSource(keyOf(uri)) ? keyOf(uri) : filePath(uri);
       }
       changedGroup(bp);
       breakpoints.set(dto.id, bp);

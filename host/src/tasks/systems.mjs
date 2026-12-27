@@ -11,7 +11,7 @@ const PATIENCE = 20_000;
 export function createTaskSystems(api, workspace, menus, computer) {
   const systems = new Map();
   const first = firstFolder(workspace);
-  const local = workspace.folders.every(folder => computer.has(folder.uri));
+  const local = !computer.provided && workspace.folders.every(folder => computer.has(folder.uri));
   let custom = false, shell = false, processTasks = false;
   const known = Promise.withResolvers();
   const isKnown = () => !computer.far || !!system() && shell && processTasks;
@@ -66,7 +66,8 @@ export function createTaskSystems(api, workspace, menus, computer) {
     },
     async resolveVariables(uri, variables) {
       const values = new Map();
-      if (!variables.length || !system(uri)) return values;
+      // Nobody registers a system for the folders of extensions, and they can still use these.
+      if (!variables.length || !(computer.provided || system(uri))) return values;
       const resolved = await api.$resolveVariables(uri, { variables });
       for (const token of variables) {
         const value = resolved.variables[token];

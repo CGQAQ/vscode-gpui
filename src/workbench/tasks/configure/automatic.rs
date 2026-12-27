@@ -185,7 +185,7 @@ impl FolderMenu {
         let Some((_, _, action)) = item.and_then(|i| self.items.into_iter().nth(i)) else {
             return;
         };
-        if !app.require_trust_there(cx) || self.generation != app.tasks.folder.generation {
+        if !app.require_trust_in_folder(cx) || self.generation != app.tasks.folder.generation {
             return;
         }
         match action {
@@ -243,7 +243,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust_there(cx) {
+        if !self.require_trust_in_folder(cx) {
             return;
         }
         let folder = &self.tasks.folder;
@@ -328,7 +328,7 @@ impl Workbench {
         tree: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        if !self.runs_programs() || self.settings.user[SETTING] == "off" {
+        if !self.is_trusted() || self.settings.user[SETTING] == "off" {
             return;
         }
         let project = &self.workspace.project;
@@ -351,7 +351,7 @@ impl Workbench {
                 return;
             }
             let _ = this.update_here(cx, |app, w, cx| {
-                if app.runs_programs() && (app.host.is_some() || app.start_host(w, cx)) {
+                if app.is_trusted() && (app.host.is_some() || app.start_host(w, cx)) {
                     let path = crate::remote::label(&tree);
                     app.send(json!({"type":"task","op":"worktreeCreated","path":path}));
                 }
@@ -361,8 +361,8 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn refresh_folder_tasks(&mut self, cx: &mut Context<Self>) {
-        let runs = self.runs_programs();
-        let waits = self.authority().is_some() && self.distant.reach() != Reach::Here;
+        let runs = self.is_trusted();
+        let waits = self.is_off_disk() && self.reach_of(&self.workspace.root) != Reach::Here;
         let folder = &mut self.tasks.folder;
         if !runs {
             folder.reset();
@@ -372,7 +372,7 @@ impl Workbench {
         }
         let project = &self.workspace.project;
         let mut targets = project
-            .on_disks()
+            .with_tasks()
             .map(|(i, _)| Target::new(project, Some(i)))
             .collect::<Vec<_>>();
         if project.file.is_some() {
@@ -413,7 +413,8 @@ impl Workbench {
                 if let Some(offers) = offers.await {
                     break offers;
                 }
-                // The connection to the other computer comes back.
+                // The connection to the other computer comes back, or the
+                // extension with the files.
                 cx.background_executor().timer(AGAIN).await;
                 let waits = |app: &Self, _: &App| app.tasks.folder.generation == generation;
                 if !this.read_with(cx, waits).unwrap_or_default() {
@@ -421,7 +422,7 @@ impl Workbench {
                 }
             };
             let _ = this.update(cx, |app, cx| {
-                if app.runs_programs() && app.tasks.folder.publish(generation, offers) {
+                if app.is_trusted() && app.tasks.folder.publish(generation, offers) {
                     // Never replace an active terminal or steal focus on launch.
                     if !app.bottom_visible {
                         app.raise_tab(Bottom::Tasks);

@@ -96,7 +96,7 @@ impl Workbench {
         let Some(terminal) = terminal else {
             return self.message("info", "The active terminal has no task.", cx);
         };
-        if self.require_trust_there(cx) {
+        if self.require_trust_in_folder(cx) {
             self.send(json!({"type":"task","op":"rerunTerminal","terminal":terminal}));
         }
     }

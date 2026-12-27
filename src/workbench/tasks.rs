@@ -409,7 +409,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let trusted = self.runs_programs();
+        let trusted = self.is_trusted();
         let Some(item) = self.tasks.items.iter_mut().find(|r| r.key == key) else {
             return;
         };
@@ -489,7 +489,9 @@ impl Workbench {
             self.send(json!({"type":"task","op":"stopAll"}));
             return;
         }
-        if !self.require_trust_there(cx) || (self.host.is_none() && !self.start_host(window, cx)) {
+        if !self.require_trust_in_folder(cx)
+            || (self.host.is_none() && !self.start_host(window, cx))
+        {
             return;
         }
         match command {
@@ -515,7 +517,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.runs_programs()
+        if !self.is_trusted()
             || !self.check_folder_task(review.folder_token, cx)
             || !self.tasks.review(id, review)
         {
@@ -534,7 +536,7 @@ impl Workbench {
             _ => None,
         });
         let approved =
-            approved && self.require_trust_there(cx) && self.check_folder_task(token, cx);
+            approved && self.require_trust_in_folder(cx) && self.check_folder_task(token, cx);
         if self.terminals.answer_debug(id, approved) {
             // Terminal reviews own no task. Drop all review text immediately.
             self.tasks.input_done(id, true);

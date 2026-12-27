@@ -7905,7 +7905,7 @@ impl Workbench {
         );
         let allowed = match runs || matches!(op, "runUsing" | "watch") {
             true => Self::can_start_there,
-            false => Self::require_trust_there,
+            false => Self::require_trust_in_folder,
         };
         if self.host.is_some() && allowed(self, cx) {
             if runs || matches!(op, "cancel" | "clear") {

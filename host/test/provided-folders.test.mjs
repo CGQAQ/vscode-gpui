@@ -348,7 +348,14 @@ test('an extension that needs a disk stays off', async t => {
   for (const folders of [{}, ['a'], [{ uri: 'a:/' }]]) assert.throws(() => mode({ folders }));
   assert.throws(() => mode({ remote: 'test+box' }));
   const said = [], gate = createGate(mode({ granted: true }), { send: ({ text }) => said.push(text) });
-  assert.throws(() => gate.refuse('tasks'), /can't run tasks in a virtual folder yet/);
+  assert.throws(() => gate.refuse('terminals'), /can't start a shell in a virtual folder yet/);
+  assert.throws(() => gate.refuse('ports'), /can't forward ports in a virtual folder yet/);
+  assert.deepEqual(['tasks', 'debug', 'tests', 'terminals', 'ports'].map(gate.closes), [false, false, false, true, true]);
+  // Trust that comes later opens them for the next host.
+  const early = mode({}), closed = createGate(early, { send: ({ text }) => said.push(text) });
+  assert.throws(() => closed.refuse('tasks'), /can't run tasks in Restricted Mode\.$/);
+  early.granted = true;
+  assert.throws(() => closed.refuse('tasks'), /restart the extensions first/);
 
   const root = join(project(t).dir, 'disk');
   mkdirSync(root);

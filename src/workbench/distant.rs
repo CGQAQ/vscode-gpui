@@ -136,21 +136,12 @@ fn needs_shell(id: &str) -> bool {
 
 /// The same for a folder that an extension provides.
 fn lacks_virtual(id: &str) -> Option<&'static str> {
-    let starts = |starts: &[&str]| starts.iter().any(|start| id.starts_with(start));
     Some(match id {
         terminals::profiles::local::NEW => return None,
         file_commands::SHELL | "terminalNew" | "terminal" => "A terminal",
         id if super::ports::handles(id) => "Port forwarding",
-        _ if starts(&["workbench.action.terminal."]) => "A terminal",
-        _ if starts(&["workbench.action.tasks."])
-            || id.ends_with("Task")
-            || id.ends_with("Tasks") =>
-        {
-            "A task"
-        }
-        _ if starts(&["workbench.action.debug.", "debug.", "editor.debug."]) => "A debugger",
-        _ if starts(&["testing."]) => "Testing",
-        _ if starts(&["git."]) => "Git",
+        _ if id.starts_with("workbench.action.terminal.") => "A terminal",
+        _ if id.starts_with("git.") => "Git",
         _ => return lacks(id),
     })
 }
@@ -682,10 +673,10 @@ mod tests {
             ("openWith", None),
             ("save", None),
             (file_commands::COMPARE_WITH, None),
-            ("runTask", Some("A task")),
-            (tasks::CONFIGURE, Some("A task")),
-            ("debug.start", Some("A debugger")),
-            ("testing.runAll", Some("Testing")),
+            ("runTask", None),
+            (tasks::CONFIGURE, None),
+            ("debug.start", None),
+            ("testing.runAll", None),
             (FORWARD_PORT, Some("Port forwarding")),
             ("workbench.action.findInFiles", None),
             ("search.action.openNewEditor", None),

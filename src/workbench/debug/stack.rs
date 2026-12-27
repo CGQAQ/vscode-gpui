@@ -277,7 +277,7 @@ impl Workbench {
     /// Loaded Scripts always stays in Run and Debug.
     fn focus_scripts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_side(Sidebar::Debug, window, cx);
-        if !self.runs_programs() {
+        if !self.is_trusted() {
             return;
         }
         self.debug.collapsed[scripts::SECTION] = false;

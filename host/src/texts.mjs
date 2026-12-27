@@ -19,7 +19,10 @@ export const isCell = key => !!key?.startsWith('vscode-notebook-cell:');
 export const fileUri = path => isAddress(path) || isCell(path) ? URI.parse(path, true) : URI.file(path);
 export const keyOf = uri => uri.scheme === 'file' ? uri.fsPath : uri.toString();
 /** The same, if it is a file at all. */
-export const fileKey = uri => ['file', 'vscode-remote'].includes(uri.scheme) ? keyOf(uri) : undefined;
+export function fileKey(uri) {
+  const key = keyOf(uri);
+  return uri.scheme === 'file' || isAddress(key) ? key : undefined;
+}
 export const isUntitled = key => !!key?.startsWith('untitled:');
 export const isFile = key => !!key && isAbsolute(key);
 /** A file of this computer, of the other one, or in the folder of an extension. */

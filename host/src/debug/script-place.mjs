@@ -16,7 +16,7 @@ function decoded(path) {
  * The folders around a source and its name, as the list of loaded scripts
  * shows them. Folders of the workspace come first and `<…>` last.
  */
-export function placeOf(path, folders, computer, home = computer.far ? undefined : homedir()) {
+export function placeOf(path, folders, computer, home = computer.far || computer.provided ? undefined : homedir()) {
   const { isAbsolute, relative } = computer.paths;
   const [, host, rest] = HOST.exec(path) ?? [];
   if (host) return { parts: [host, ...decoded(rest).split('/')], rank: LAST - 1 };

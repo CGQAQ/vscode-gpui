@@ -266,7 +266,7 @@ impl Workbench {
                             } else if let Some(item) = this
                                 .tasks
                                 .current()
-                                .filter(|r| r.key == key && r.repeatable && this.runs_programs())
+                                .filter(|r| r.key == key && r.repeatable && this.is_trusted())
                             {
                                 this.send(json!({"type":"task","op":"rerun","run":item.id}));
                             }

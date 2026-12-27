@@ -5,7 +5,7 @@ impl Workbench {
     pub(in crate::workbench::view) fn launcher(&self, cx: &mut Context<Self>) -> Option<Div> {
         let hides = self.debug_flag("debug.hideLauncherWhileDebugging")
             || self.debug_toolbar_location() == Toolbar::Docked;
-        if !self.runs_programs() || self.host.is_none() || !self.debug.has_launcher(hides) {
+        if !self.is_trusted() || self.host.is_none() || !self.debug.has_launcher(hides) {
             return None;
         }
         let colors = theme::palette(cx);

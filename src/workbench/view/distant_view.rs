@@ -91,8 +91,6 @@ impl Workbench {
         Some(match side {
             _ if !self.is_virtual() => return None,
             Sidebar::Git => "SOURCE CONTROL",
-            Sidebar::Debug => "RUN AND DEBUG",
-            Sidebar::Testing => "TESTING",
             _ => return None,
         })
     }
@@ -100,9 +98,9 @@ impl Workbench {
     /// The same for a tab of the panel.
     pub(in crate::workbench) fn tab_waits_there(&self, tab: Bottom) -> bool {
         let runs = match tab {
-            // There can be shells of this computer.
+            // There can be shells of this computer, and terminals of extensions.
             Bottom::Terminal => self.active_terminal().is_none(),
-            Bottom::Tasks | Bottom::Ports | Bottom::Debug | Bottom::TestResults => true,
+            Bottom::Ports => true,
             _ => false,
         };
         runs && self.is_virtual()

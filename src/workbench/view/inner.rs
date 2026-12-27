@@ -9,8 +9,9 @@ impl Workbench {
         let body = col().flex_1().min_h_0();
         match inner.home() {
             Builtin::Explorer => {}
-            Builtin::Git if !self.runs_programs() => return self.restricted_panel("Git", cx),
-            _ if !self.runs_programs() => return self.restricted_panel("Debugging", cx),
+            Builtin::Git if !self.is_trusted() => return self.restricted_panel("Git", cx),
+            Builtin::Git if self.is_virtual() => return body.child(self.not_there(cx)),
+            _ if !self.is_trusted() => return self.restricted_panel("Debugging", cx),
             _ => {}
         }
         let note = |text: &'static str| {

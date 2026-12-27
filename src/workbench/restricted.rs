@@ -6,9 +6,15 @@ use crate::{
     host::{
         Event,
         restricted::{KINDS, Layout, Limits, Mode, VIRTUAL},
+        terminals::{Action, TerminalEvent},
     },
     remote,
 };
+
+/// Whether a program of this computer would run in a terminal.
+fn starts_shell(event: &TerminalEvent) -> bool {
+    matches!(&event.action, Action::Open { config } if !config.custom)
+}
 
 /// What only a trusted folder may bring about, and the request that waits for
 /// an answer. The extension host sends none of these in Restricted Mode.
@@ -40,18 +46,21 @@ impl Workbench {
     /// Whether an event has to wait for trust in the folder.
     pub(super) fn refuses(&self, event: &Event) -> bool {
         let there = match event {
-            // The user trusts the other computer, and these programs run there.
-            Event::Terminal { .. }
-            | Event::TerminalEnvironment { .. }
-            | Event::Task { .. }
-            | Event::TaskConfirm { .. }
+            // The user trusts the other computer, and these programs run
+            // there. For a virtual folder, extensions are the programs.
+            Event::Task { .. }
             | Event::Debug { .. }
-            | Event::DebugTerminalReview { .. }
-            | Event::StartDebugTerminal { .. }
             | Event::Testing { .. }
             | Event::TestResults { .. }
             | Event::TestCoverage { .. }
-            | Event::TestCoverageDetails(_) => self.authority().is_some(),
+            | Event::TestCoverageDetails(_) => true,
+            Event::Terminal { event } => !(self.is_virtual() && starts_shell(event)),
+            Event::TaskConfirm { review, .. } => {
+                !self.is_virtual() || review.definition.is_some() || review.input_command
+            }
+            Event::TerminalEnvironment { .. }
+            | Event::DebugTerminalReview { .. }
+            | Event::StartDebugTerminal { .. } => self.authority().is_some(),
             Event::WorkspaceFolders(_) => self.is_virtual(),
             // Notebooks also open in the folders of extensions.
             Event::Notebook { .. } | Event::NotebookEdits { .. } => true,
@@ -166,6 +175,23 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_terminal_of_an_extension_starts_nothing() {
+        let starts = |more: Value| {
+            let mut value = json!({"id":1, "op":"open", "name":"A", "cwd":"/", "args":[], "env":{}, "strict":false});
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            starts_shell(&serde_json::from_value(value).unwrap())
+        };
+        assert!(starts(json!({"custom":false, "shell":"tool"})));
+        assert!(!starts(json!({"custom":true})));
+        assert!(!starts_shell(
+            &serde_json::from_value(json!({"op":"close", "id":1})).unwrap()
+        ));
+    }
 
     #[test]
     fn whatever_runs_something_waits_for_trust() {

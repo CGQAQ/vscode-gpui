@@ -116,7 +116,7 @@ impl Workbench {
     /// Links in a text of the program that runs, and whether that are all. On
     /// another computer some files are not known at first.
     pub(in crate::workbench) fn debug_links(&self, text: &str) -> (Links, bool) {
-        if self.authority().is_some() {
+        if self.is_off_disk() {
             return self.links_there(text);
         }
         let root = Some(&*self.workspace.root);

@@ -686,7 +686,7 @@ impl Workbench {
     }
 
     pub(super) fn debug_view(&self, cx: &mut Context<Self>) -> Div {
-        if !self.runs_programs() {
+        if !self.is_trusted() {
             return self.restricted_panel("Debugging", cx);
         }
         let colors = theme::palette(cx);

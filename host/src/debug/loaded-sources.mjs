@@ -26,7 +26,7 @@ export function loadedSources({ session, docs, send, request, load, sourceInfo, 
     // Never interpret a relative or remote path against the host process cwd.
     const uri = typeof path === 'string' ? !computer.far && isAbsolute(path) && URI.file(path) : path && URI.revive(path);
     if (!uri) return;
-    const isThere = computer.far && computer.has(uri);
+    const isThere = (computer.far || computer.provided) && computer.has(uri);
     if (!isThere && (uri.scheme !== 'file' || uri.authority || !isAbsolute(uri.fsPath))) return;
     const detail = isThere ? computer.path(uri) : uri.fsPath;
     if (detail.includes('\0')) return;

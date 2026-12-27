@@ -27,12 +27,6 @@ impl Workbench {
         provided::key(&self.workspace.root).is_some()
     }
 
-    /// Whether tasks, debuggers and tests may start for the folder. Nothing
-    /// runs for one that an extension provides.
-    pub(in crate::workbench) fn runs_programs(&self) -> bool {
-        self.is_trusted() && !self.is_virtual()
-    }
-
     /// What a view says that has to wait for a later version.
     pub(in crate::workbench) fn not_yet(&self) -> &'static str {
         match self.is_virtual() {
@@ -126,6 +120,7 @@ impl Workbench {
         self.read_failed(key, w, cx);
         self.load_settings(cx);
         self.refresh_recommendations(cx);
+        self.refresh_folder_tasks(cx);
         self.restore_there(w, cx);
     }
 

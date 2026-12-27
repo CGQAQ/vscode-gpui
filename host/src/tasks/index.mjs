@@ -1,7 +1,7 @@
 import { slowTask, startsAnyway } from './before-debug.mjs';
 import { askForMatcher, asksForMatcher, saving } from './before-run.mjs';
 import { fileUri, keyOf } from '../texts.mjs';
-import { folderAround, here, taskFiles, tasksOf, thereAt } from './computer.mjs';
+import { folderAround, forProvided, here, taskFiles, tasksOf, thereAt } from './computer.mjs';
 import { createCustomizer, place } from './customize.mjs';
 import { customize, means, taskDefinitions } from './definitions.mjs';
 import { finishedText, isLong, taskEvents } from './events.mjs';
@@ -45,8 +45,8 @@ const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).
 
 export function createTasks({ ext, menus, activate, resolveInputs, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
   userFile, send, request, report, dispatch: run, setting, ownSetting, ui, openFile, showProblems,
-  recent, isDirty, saveAll, isUnsaved, textOf, saveSetting, execute, authority, files: allFiles, usualShell }) {
-  const computer = authority === undefined ? here : thereAt(authority), files = taskFiles(allFiles);
+  recent, isDirty, saveAll, isUnsaved, textOf, saveSetting, execute, authority, isProvided, files: allFiles, usualShell }) {
+  const computer = isProvided ? forProvided(workspace) : authority === undefined ? here : thereAt(authority), files = taskFiles(allFiles);
   const api = { __proto__: ext.ExtHostTask, $onDidStartTask: ({ id, task }, ...about) =>
     ext.ExtHostTask.$onDidStartTask({ id, task: told(task, workspace) }, ...about) };
   const systems = createTaskSystems(api, workspace, menus, computer);
@@ -235,7 +235,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       if (!await reserve(group, folderToken)) return;
       for (const job of group.ordered) job.earlier = plans?.get(planKey(job.execution.task));
       group.cancel = debug?.token.onCancellationRequested(() => stopGroup(group).catch(report));
-      const file = debug ? debug.file : activeFile();
+      const file = computer.fileOf(debug ? debug.file : activeFile());
       const source = task => [folderToken ? 'Folder open' : debug?.phase, sourceLabel(task, task.source.extensionId ?? task.source.label)]
         .filter(Boolean).join(' · ');
       const folder = task => taskFolder(task, workspace)?.uri ?? firstFolder(workspace);

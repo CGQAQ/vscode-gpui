@@ -271,7 +271,7 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
 // Folders that extensions provide are only for extensions and what follows them. So are those of another computer, but programs start there, too.
 const openWorkspace = mode.folders ? providedWorkspace(init.workspace, mode.folders) : workspaceThere(mode, init.workspace.id) ?? wholeWorkspace(init.workspace);
 const isElsewhere = mode.folders !== undefined || mode.remote !== undefined;
-const programWorkspace = mode.remote === undefined ? init.workspace : openWorkspace;
+const programWorkspace = isElsewhere ? openWorkspace : init.workspace;
 const folderNames = createFolderNames({ workspace: openWorkspace, labels, send });
 const seenWorkspace = () => sharedWorkspace(openWorkspace, labels.suffix);
 const mounts = createMounts({ files: docs.files, send, reached: () => dispatch(followProvided()) });
@@ -306,7 +306,7 @@ const languageModelTools = createLanguageModelTools({ ext, activate, extensions:
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 // The file of the active editor of any kind, for variables, tasks and terminals.
-const activeFile = () => tabs.front() ? tabs.activeFile() : mode.remote === undefined ? docs.activeFile() : docs.activeDocument()?.path;
+const activeFile = () => tabs.front() ? tabs.activeFile() : isElsewhere ? docs.activeDocument()?.path : docs.activeFile();
 const browsers = createBrowserTabs({ ext, request });
 const diff = createDiff({ docs, request, configuration, editors: customEditors });
 const multiDiff = createMultiDiff({ diff, docs, send, request });
@@ -437,7 +437,9 @@ const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate
 const tips = richTips({ send, sources: { ...ui.tips, tree: trees.tip, place: folderNames.tip } });
 const terminals = createTerminals({
   menus, configuration, taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
-  ext, send, dispatch, workspace: programWorkspace, activeFile,
+  ext, send, dispatch, activeFile,
+  // No terminal can be in the folder of an extension.
+  workspace: mode.folders ? init.workspace : programWorkspace,
   report, activate, request, extensions: gate.isOpen('MainThreadTerminalService') ? init.extensions.allExtensions : [], storage,
   far: mode.remote !== undefined ? { authority: mode.remote, workspace: openWorkspace, files: () => docs.files, home: () => there.home() } : undefined,
 });
@@ -447,7 +449,7 @@ const inputs = createInputResolver({ request, execute, send,
 const shellThere = usualShellThere();
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: programWorkspace, terminals,
   extensions: gate.isOpen('MainThreadTask') ? init.extensions.allExtensions : [],
-  authority: mode.remote, files: () => docs.files, usualShell: shellThere.wait,
+  authority: mode.remote, isProvided: mode.folders !== undefined, files: () => docs.files, usualShell: shellThere.wait,
   diagnostics: ui.problems, isOpen: docs.has,
   activeFile, userFile: userTasks(dataDir), send, request, report, dispatch, ui,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),

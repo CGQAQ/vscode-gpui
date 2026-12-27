@@ -139,6 +139,8 @@ export const probes = [
     'Verified searches in folders of an extension: closed and open files, replacements, one folder, a Search Editor, files and texts in lists, a comparison, an error, and a folder where only open files can be searched.'],
   ['layout', 'VIRTUAL_HISTORY', 'windows/probe/virtual_history.rs',
     'Verified local history in folders of an extension: entries of saves, a comparison, a version that comes back, a new name, another window with its entries, and a deleted file that comes back.'],
+  ['layout', 'VIRTUAL_TOOLS', 'windows/probe/virtual_tools.rs',
+    'Verified tools of extensions in a folder of another one: a task and its problems, a debugger, tests with their places and lines, a terminal without a shell, and a breakpoint after a restart.'],
   ['layout', 'MIXED_FOLDERS', 'windows/probe/mixed_folders.rs',
     'Verified a window with a folder of this computer and one of an extension: settings and files of both, a search, a task, a shell and a repository in the first, copies and moves between them, restarts with and without the extension, and the first one alone.'],
   ['terminals', 'REMOTE_SESSIONS', 'windows/probe/computer_shells.rs',

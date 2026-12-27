@@ -1,0 +1,21 @@
+{
+  "name": "tools",
+  "displayName": "Tools",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onStartupFinished", "onDebug"],
+  "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": true },
+  "contributes": {
+    "commands": [{ "command": "tools.terminal", "title": "Open a Terminal", "category": "Tools" }],
+    "taskDefinitions": [{ "type": "tools", "required": ["file"], "properties": { "file": { "type": "string" } } }],
+    "problemMatchers": [{ "name": "tools", "owner": "tools", "fileLocation": ["relative", "${workspaceFolder}"], "pattern": { "regexp": "^(.+):(\\d+): (.*)$", "file": 1, "line": 2, "message": 3 } }],
+    "breakpoints": [{ "language": "plaintext" }],
+    "debuggers": [{
+      "type": "tools", "label": "Tools", "languages": ["plaintext"],
+      "initialConfigurations": [{ "type": "tools", "request": "launch", "name": "Read a File", "program": "${file}" }],
+      "configurationAttributes": { "launch": { "properties": { "program": { "type": "string" } } } }
+    }]
+  }
+}

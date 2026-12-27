@@ -7,6 +7,7 @@ import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
+import { isLocal } from '../tasks/computer.mjs';
 import { fileUri } from '../texts.mjs';
 import { launchPath } from './choices.mjs';
 
@@ -144,7 +145,7 @@ export function launchFiles({ workspace, computer, files, contributions, isOn, p
     const { insertSpaces, tabSize } = indentation();
     const spaces = insertSpaces ? ' '.repeat(tabSize) : '\t';
     const text = launchText(configurations, { indent: spaces, eol: computer.platform === 'win32' ? '\r\n' : '\n' });
-    if (computer.far) await files.write(path, text);
+    if (!isLocal(path)) await files.write(path, text);
     else {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, text, { flag: 'wx' });

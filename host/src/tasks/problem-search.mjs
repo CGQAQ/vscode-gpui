@@ -22,7 +22,7 @@ function directories(value, folder, layout, substitute, computer) {
 
 /** Each entry of a folder. An alias has none. */
 async function* entries(path, computer, files) {
-  if (computer.far) return yield* await files.list(computer.uri(path));
+  if (computer.far || computer.provided) return yield* await files.list(computer.uri(path));
   // Includes can contain a symlink, and directories can change after
   // their parent was inspected. Skip aliases before opening a directory.
   if (relative(path, await realpath(path))) return;

@@ -457,7 +457,7 @@ impl Workbench {
         };
         let event = json!({"type":"debug","action":"toggleInstruction","reference":reference,
             "offset":offset,"address":entry.item.address});
-        if self.require_trust_there(cx) {
+        if self.require_trust_in_folder(cx) {
             self.send(event);
         }
     }

@@ -427,7 +427,7 @@ impl Workbench {
     }
 
     fn submit_console(&mut self, expression: &str, cx: &mut Context<Self>) -> bool {
-        if expression.trim().is_empty() || !self.require_trust_there(cx) {
+        if expression.trim().is_empty() || !self.require_trust_in_folder(cx) {
             return false;
         }
         self.send(
