@@ -170,7 +170,9 @@ impl Workbench {
         if self.far_version(&listing.id).is_some() {
             return self.far_extension_action(page, cx);
         }
-        if self.is_bundled(&listing.id) && self.gallery.installing.is_none() {
+        if (self.is_bundled(&listing.id) || self.turns_there(&listing.id))
+            && self.gallery.installing.is_none()
+        {
             let id = listing.id.clone();
             let label = if self.explicitly_disabled(&id) {
                 "Enable"

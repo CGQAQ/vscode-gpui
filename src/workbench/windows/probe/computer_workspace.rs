@@ -63,7 +63,15 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     let own = there.join("Team.code-workspace");
     let first = "{\n  // Ours\n  \"folders\": [{\"path\": \"api\"}],\n  \"settings\": {\"editor.tabSize\": 7}\n}\n";
     fs::write(&own, first).unwrap();
-    let read = |path: &Path| crate::jsonc::jsonc(&fs::read_to_string(path).unwrap()).unwrap();
+    // The server can be in the middle of writing it.
+    let read = |path: &Path| {
+        let look = || crate::jsonc::jsonc(&fs::read_to_string(path).ok()?).ok();
+        let mut looks = (0..100).map(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            look()
+        });
+        look().or_else(|| looks.find_map(|found| found)).unwrap()
+    };
     let text = there.to_str().unwrap().replace('\\', "/");
     let text = format!("/{}", text.trim_start_matches('/'));
     let folder = remote::path(PLACE, &text).unwrap();

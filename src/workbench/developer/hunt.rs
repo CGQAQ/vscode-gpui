@@ -323,8 +323,8 @@ impl Workbench {
 
     fn finish_hunt(&mut self, hunt: Hunt, end: End, w: &mut Window, cx: &mut Context<Self>) {
         let title = hunt.name();
-        let file = match &end {
-            End::Extension(id) => self.installed_package(id).cloned(),
+        let own = match &end {
+            End::Extension(id) if self.is_anywhere(id) => Some(id.clone()),
             _ => None,
         };
         let text = match &end {
@@ -343,7 +343,7 @@ impl Workbench {
         };
         self.log(format!("{title}: {text}"));
         // The last button of a problem that others should know about.
-        let buttons: &[&str] = match (&file, &end) {
+        let buttons: &[&str] = match (&own, &end) {
             (Some(_), _) => &["Enable Again", "Keep Disabled", REPORT],
             (None, End::Settings) => &["OK"],
             _ => &["OK", REPORT],
@@ -362,8 +362,8 @@ impl Workbench {
                 if app.developer.hunt.as_ref() != Some(&hunt) {
                     return;
                 }
-                if let Some(path) = file.filter(|_| keep) {
-                    app.keep_disabled(hunt, path, w, cx);
+                if let Some(id) = own.filter(|_| keep) {
+                    app.keep_disabled(hunt, &id, w, cx);
                 } else {
                     // The form reads about the extension while it is known.
                     if report {
@@ -376,13 +376,17 @@ impl Workbench {
         .detach();
     }
 
-    fn keep_disabled(&mut self, hunt: Hunt, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
-        let id = path.file_stem().unwrap_or_default().to_string_lossy();
-        let id = id.into_owned();
-        let stamp = crate::document::Stamp::read(&path);
+    fn keep_disabled(&mut self, hunt: Hunt, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let path = self.installed_package(id).cloned();
         self.developer.hunt = None;
-        let result = self.set_extensions_enabled(&[(path, stamp)], false, w, cx);
-        if !self.explicitly_disabled(&id) {
+        let result = match path {
+            Some(path) => {
+                let stamp = crate::document::Stamp::read(&path);
+                self.change_enablement(&[(path, stamp)], &[], false, w, cx)
+            }
+            None => self.change_enablement(&[], &[id], false, w, cx),
+        };
+        if !self.explicitly_disabled(id) {
             self.developer.hunt = Some(hunt);
         }
         if let Err(error) = result {

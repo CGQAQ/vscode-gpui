@@ -14,6 +14,7 @@ pub(super) use rollback::RollbackMenu;
 pub(super) mod sides;
 pub(super) mod there;
 mod uninstall;
+mod updates;
 mod versions;
 pub(super) use asked::Answer;
 pub(super) use profiles::PROFILES;
@@ -273,66 +274,6 @@ impl Workbench {
             window,
             cx,
         )
-    }
-
-    pub(super) fn update_all_extensions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.installed.is_empty() {
-            self.message(
-                "info",
-                format!(
-                    "No extensions are installed for {}.",
-                    self.gallery.profile.scope()
-                ),
-                cx,
-            );
-            return;
-        }
-        let disabled = self.gallery.disabled.clone();
-        let ids = self
-            .installed
-            .iter()
-            .filter_map(|path| path.file_stem()?.to_str())
-            .filter(|id| {
-                self.local_info(id)
-                    .is_none_or(|ext| ext.root >= self.extension_paths.len())
-            })
-            .map(|id| {
-                if disabled.contains(id) {
-                    format!("{id} · Disabled")
-                } else {
-                    id.to_owned()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        if ids.is_empty() {
-            self.message(
-                "info",
-                "Reopen without session overrides to update these extensions.",
-                cx,
-            );
-            return;
-        }
-        let scope = self.gallery.profile.scope();
-        let detail = format!(
-            "Code GPUI will send these extension IDs from {scope} to Open VSX and download \
-             newer compatible versions for review: stable ones, and pre-releases only of \
-             extensions that you switched to them. Disabled extensions stay disabled. \
-             Nothing is installed until you approve the complete list.\n\n{ids}"
-        );
-        let question = Question {
-            ask: Some(("Check for extension updates?", detail)),
-            nothing: "No newer compatible versions found on Open VSX.".to_owned(),
-            aim: Aim::Here,
-            ..Default::default()
-        };
-        self.prepare_install(
-            format!("extensions for {scope}"),
-            question,
-            move |dir, paths, session| Plan::updates(dir, paths, session, &disabled),
-            window,
-            cx,
-        );
     }
 
     /// Look up and install these extensions. `all` counts those that the
@@ -822,18 +763,27 @@ impl Workbench {
             return;
         }
         let path = self.installed_package(id).cloned();
-        if path.is_none() && !self.is_bundled(id) {
+        let far = path.is_none() && self.turns_there(id);
+        if path.is_none() && !self.is_bundled(id) && !far {
             return;
         }
         let enabled = self.explicitly_disabled(id);
         let action = if enabled { "Enable" } else { "Disable" };
-        let detail = if path.is_none() {
-            "This extension belongs to the editor. The extension host will restart and close its panels and terminals."
-        } else if enabled {
-            "This extension and any extensions that require it can run as your user. The extension host will restart and close its panels and terminals."
-        } else {
-            "The package and settings will stay installed. Extensions that require it will also stop loading. The extension host will restart and close its panels and terminals."
+        let what = match (far, enabled) {
+            (true, true) => {
+                let place = self.far_place();
+                format!("This extension and any extensions that require it can run on {place} as your user there.")
+            }
+            (true, false) => {
+                let place = self.far_place();
+                format!("It stays installed on {place}, and windows of other folders can go on with it. Extensions that require it will also stop loading.")
+            }
+            _ if path.is_none() => "This extension belongs to the editor.".to_owned(),
+            (_, true) => "This extension and any extensions that require it can run as your user.".to_owned(),
+            _ => "The package and settings will stay installed. Extensions that require it will also stop loading.".to_owned(),
         };
+        let detail =
+            format!("{what} The extension host will restart and close its panels and terminals.");
         let before = path.as_deref().and_then(document::Stamp::read);
         let bundled = id.to_owned();
         let revision = self.folder_changes.revision;
@@ -841,7 +791,7 @@ impl Workbench {
         let prompt = window.ask(
             PromptLevel::Warning,
             &format!("{action} {id} for {}?", profile.scope()),
-            Some(detail),
+            Some(&detail),
             &["Cancel", action],
             cx,
         );
@@ -891,7 +841,8 @@ impl Workbench {
         self.change_enablement(files, &[], enabled, w, cx)
     }
 
-    /// Turn installed packages and extensions of the editor on or off.
+    /// Turn installed packages on or off, and by their IDs those that belong
+    /// to the editor or are only on the other computer.
     pub(super) fn change_enablement(
         &mut self,
         files: &[(PathBuf, Option<document::Stamp>)],
@@ -914,7 +865,8 @@ impl Workbench {
         let mut ids = bundled.to_vec();
         for id in bundled {
             ensure!(
-                self.is_bundled(id) && self.explicitly_disabled(id) == enabled,
+                (self.is_bundled(id) || self.turns_there(id))
+                    && self.explicitly_disabled(id) == enabled,
                 "The list of extensions changed. Try again."
             );
         }

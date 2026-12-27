@@ -399,6 +399,7 @@ mod tests {
 
     #[test]
     fn the_parser_alone_explains_a_token() {
+        crate::document::grammars::adapt();
         let line = "const a = 1;";
         let parsed = syntax_tokens::inspect("javascript", line, 1).unwrap();
         let facts = facts(line, Some(&parsed), None);

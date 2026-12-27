@@ -115,7 +115,9 @@ If you trust the folder, the window also offers what its `.vscode/extensions.jso
 
 You can install an extension there before you trust the folder. It stays off until you do.
 
-Extensions on the other computer don't update by themselves. Use **Update** on their page.
+[Updates](extensions.md#check-for-updates) work as they do for your own extensions, and one check looks at both computers. If you let extensions update themselves, those over there do that too. **Restart Extensions** then installs what is ready on both. Every window with a folder of that computer gets the new version.
+
+**Disable** turns an extension off for this folder. It stays on the other computer, and other folders there can go on with it.
 
 This needs a server with the same version of VS Code that Code GPUI follows, 1.150. With another server you can still edit files, and a message says that extensions can't run there.
 
@@ -275,5 +277,4 @@ Open files and unsaved text come back at the next start, as soon as the computer
 
 These parts say in the window that they don't work there yet:
 
-- Automatic updates of extensions on the other computer, and turning them off one by one
 - Language models for extensions that run on the other computer

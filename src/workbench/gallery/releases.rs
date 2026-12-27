@@ -65,7 +65,7 @@ impl Workbench {
 
     /// Whether the menu and the palette offer such a command.
     pub(in crate::workbench) fn release_available(&self, command: &str, id: &str) -> bool {
-        let installed = self.is_installed(id);
+        let installed = self.is_anywhere(id);
         // The registry may not know the others.
         let known = installed || self.listing(id).is_some();
         let previews = self.gallery.channels.previews(id);
@@ -90,7 +90,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let installed = self.is_installed(id);
+        let installed = self.is_anywhere(id);
         match command {
             TO_PREVIEW | TO_RELEASE | SWITCH if !installed => return false,
             TO_PREVIEW => self.switch_channel(id, true, w, cx),
@@ -121,9 +121,15 @@ impl Workbench {
         true
     }
 
-    fn packages_folder(&self) -> Option<PathBuf> {
-        let first = self.installed.first()?;
-        first.parent().map(Path::to_owned)
+    /// Where the packages of this window are, or would be.
+    pub(in crate::workbench) fn packages_folder(&self) -> Option<PathBuf> {
+        match self.installed.first() {
+            Some(first) => first.parent().map(Path::to_owned),
+            None => {
+                let workspace = self.workspace.project.profile().ok()?;
+                self.gallery.profile.checked_dir(&workspace).ok()
+            }
+        }
     }
 
     /// Read which versions the user wants, after anything changed them.
@@ -147,7 +153,8 @@ impl Workbench {
         let Some(dir) = self.packages_folder() else {
             return;
         };
-        match channels::change(&dir, change) {
+        let made = std::fs::create_dir_all(&dir).map_err(Into::into);
+        match made.and_then(|()| channels::change(&dir, change)) {
             Ok(channels) => self.gallery.channels = channels,
             Err(error) => {
                 let text = format!("Could not save which versions to use. {error:#}");
@@ -191,6 +198,9 @@ impl Workbench {
             ..Default::default()
         };
         let path = self.installed_package(id).cloned();
+        let far = self.far_version(id).filter(|_| path.is_none());
+        let far = far.map(str::to_owned);
+        let folder = self.packages_folder();
         let id = id.to_owned();
         self.install_as(id.clone(), question, wish, w, cx, move |dir| {
             let target = crate::installed::plan::VersionTarget::capture(dir, &id, path.as_deref())?;
@@ -198,11 +208,13 @@ impl Workbench {
             let choice = choice
                 .with_context(|| format!("Open VSX has no {kind} of {id} for this editor"))?;
             let version = choice.version.to_string();
-            let current = target.current().unwrap_or_default();
+            let current = far.as_deref().or(target.current()).unwrap_or_default();
             // Going back to releases can mean an older version.
             let other = crate::installed::plan::newer(&version, current)
                 || (!previews && crate::installed::plan::newer(current, &version));
             if !other {
+                let dir = folder.as_deref().unwrap_or(dir);
+                std::fs::create_dir_all(dir)?;
                 channels::change(dir, |all| all.wish(&id, wish))?;
                 return Ok(None);
             }

@@ -236,7 +236,7 @@ impl Workbench {
             false => ["Enable (Workspace)", "Disable (Workspace)"],
         };
         let (here, there) = (self.is_installed(id), self.far_version(id).is_some());
-        let turns = here || self.is_bundled(id);
+        let turns = here || self.is_bundled(id) || self.turns_there(id);
         let off = self.explicitly_disabled(id);
         let versions = there || (here && self.release_available(releases::ANOTHER, id));
         let (uninstall, step) = match here || !there {

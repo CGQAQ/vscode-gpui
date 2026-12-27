@@ -31,13 +31,12 @@ impl Workbench {
     /// What the icon of the view counts, and what that number means. An update
     /// that comes by itself in some hours is not among them.
     pub(in crate::workbench) fn extension_badge(&self) -> (u64, String) {
-        let ids = || {
-            let all = self.installed.iter();
-            all.filter_map(|path| path.file_stem()?.to_str())
-        };
-        let updates = ids().filter(|id| self.needs_update(id) && self.hours_to_wait(id).is_none());
+        let updates = self.all_installed();
+        let updates =
+            updates.filter(|id| self.needs_update(id) && self.hours_to_wait(id).is_none());
         let updates = updates.count();
-        let restarts = ids().filter(|id| self.ready_version(id).is_some());
+        let restarts = self.all_installed();
+        let restarts = restarts.filter(|id| self.ready_version(id).is_some());
         let restarts = restarts.count();
         ((updates + restarts) as u64, words(updates, restarts))
     }

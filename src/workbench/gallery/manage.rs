@@ -182,6 +182,11 @@ impl Workbench {
                 ids.push(id.into_owned());
             }
         }
+        let far = self.far_packages().map(|(id, ..)| id);
+        let far = far.filter(|id| !self.is_installed(id));
+        let far = far.filter(|id| self.explicitly_disabled(id) == enabled);
+        let far: Vec<_> = far.map(str::to_owned).collect();
+        ids.extend(far.iter().cloned());
         if ids.is_empty() {
             let text = format!("All installed extensions are already {state}.");
             return self.message("info", text, cx);
@@ -213,7 +218,8 @@ impl Workbench {
                 if app.folder_changes.revision != revision || app.gallery.profile != profile {
                     return;
                 }
-                if let Err(error) = app.set_extensions_enabled(&files, enabled, w, cx) {
+                let far: Vec<_> = far.iter().map(String::as_str).collect();
+                if let Err(error) = app.change_enablement(&files, &far, enabled, w, cx) {
                     let text = format!("Could not change the extensions. {error:#}");
                     app.message("error", text, cx);
                 }

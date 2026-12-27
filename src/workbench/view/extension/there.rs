@@ -32,6 +32,18 @@ impl Workbench {
             return div().text_color(rgb(dim)).child(text).into_any_element();
         }
         let mut actions = row().gap(px(8.)).flex_wrap();
+        let scope = self.gallery.profile.scope();
+        let label = match self.explicitly_disabled(&id) {
+            true => "Enable",
+            false => "Disable",
+        };
+        let own = id.clone();
+        let turn = action(label, cx)
+            .tooltip(move |w, cx| Tooltip::new(format!("{label} for {scope}")).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay());
+        actions = actions.child(turn.on_click(cx.listener(move |app, _, w, cx| {
+            app.request_enablement(&own, w, cx);
+        })));
         actions = actions.children(self.other_side_action(&id, cx));
         let listing = page.listing.clone();
         if page.local && !listing.version.is_empty() {

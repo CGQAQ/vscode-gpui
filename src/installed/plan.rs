@@ -47,6 +47,50 @@ fn stamp(path: &Path) -> Result<Stamp> {
     Stamp::read(path).context("Cannot verify the installed extension")
 }
 
+/// Let an update through that needs no answer from the user. For the others
+/// `left` gets the reason.
+fn silent(
+    id: &str,
+    found: Result<Option<(Staged, String)>>,
+    old: impl FnOnce() -> Result<Manifest>,
+    present: &BTreeSet<String>,
+    left: &mut Refused,
+) -> Result<Option<(Staged, String)>> {
+    let found = match found {
+        Ok(Some(found)) => found,
+        Ok(None) => return Ok(None),
+        Err(error) => {
+            left.push((id.to_owned(), format!("{error:#}")));
+            return Ok(None);
+        }
+    };
+    let new = &found.0;
+    let lacks = (new.dependencies.iter())
+        .map(|id| id.to_ascii_lowercase())
+        .any(|id| !present.contains(&id) && built_in::version(&id).is_none());
+    let policy = policy::current();
+    let refused = policy.allowed.refusal(new.candidate());
+    let reason = if let Some(reason) = &refused {
+        left.push((
+            id.to_owned(),
+            format!("It cannot be installed because {reason}."),
+        ));
+        return Ok(None);
+    } else if new.runs && !old()?.runs() {
+        "It has code now, which the installed version does not have."
+    } else if lacks {
+        "It needs another extension that is not installed."
+    } else if !policy.verify {
+        "Signatures are not checked."
+    } else if !new.origin.is_signed() {
+        "Open VSX has no signature for it."
+    } else {
+        return Ok(Some(found));
+    };
+    left.push((id.to_owned(), reason.to_owned()));
+    Ok(None)
+}
+
 struct Package {
     staged: Staged,
     source: String,
@@ -279,7 +323,11 @@ impl Plan {
 
     /// The packages go to another computer that has these IDs and versions.
     pub fn send_there(&mut self, known: &BTreeMap<String, String>) -> Result<()> {
-        let chosen = matches!(self.wish, channels::Wish::Exactly(_));
+        // Going back to releases can mean an older version.
+        let chosen = matches!(
+            self.wish,
+            channels::Wish::Exactly(_) | channels::Wish::Releases
+        );
         for Package { staged, .. } in &self.packages {
             let Some(version) = known.get(&staged.id) else {
                 continue;
@@ -346,41 +394,55 @@ impl Plan {
             .chain(session.iter().cloned())
             .collect();
         let plan = Self::updates_with(dir, installed, session, disabled, |id, current, dir| {
-            let found = match fetch(id, current, dir) {
-                Ok(Some(found)) => found,
-                Ok(None) => return Ok(None),
-                Err(error) => {
-                    left.push((id.to_owned(), format!("{error:#}")));
-                    return Ok(None);
-                }
-            };
-            let old = details::manifest(&dir.join(format!("{id}.vsix")))?;
-            let new = &found.0;
-            let lacks =
-                (new.dependencies.iter()).any(|id| !present.contains(&id.to_ascii_lowercase()));
-            let policy = policy::current();
-            let refused = policy.allowed.refusal(new.candidate());
-            let reason = if let Some(reason) = &refused {
-                left.push((
-                    id.to_owned(),
-                    format!("It cannot be installed because {reason}."),
-                ));
-                return Ok(None);
-            } else if new.runs && !old.runs() {
-                "It has code now, which the installed version does not have."
-            } else if lacks {
-                "It needs another extension that is not installed."
-            } else if !policy.verify {
-                "Signatures are not checked."
-            } else if !new.origin.is_signed() {
-                "Open VSX has no signature for it."
-            } else {
-                return Ok(Some(found));
-            };
-            left.push((id.to_owned(), reason.to_owned()));
-            Ok(None)
+            let old = || details::manifest(&dir.join(format!("{id}.vsix")));
+            silent(id, fetch(id, current, dir), old, &present, &mut left)
         })?;
         Ok((plan, left))
+    }
+
+    /// Newer versions of what another computer has. Some of them stay out,
+    /// with the reason, because nobody is asked about this set. `known` has
+    /// a folder with the manifest of each version there.
+    pub(crate) fn quiet_there(
+        dir: &Path,
+        known: &BTreeMap<String, (String, PathBuf)>,
+        present: &BTreeSet<String>,
+        mut fetch: impl FnMut(&str, &Path) -> Result<Option<(Staged, String)>>,
+    ) -> Result<(Option<Self>, Refused)> {
+        let mut left = vec![];
+        let versions = known.iter();
+        let versions = versions.map(|(id, (version, _))| (id.clone(), version.clone()));
+        let plan = Self::updates_there(dir, &versions.collect(), |id, _, dir| {
+            let old = || {
+                let text = details::text(&known[id].1, "package.json", details::MANIFEST_LIMIT)?;
+                Ok(serde_json::from_str(text.trim_start_matches('\u{feff}'))?)
+            };
+            silent(id, fetch(id, dir), old, present, &mut left)
+        })?;
+        Ok((plan, left))
+    }
+
+    /// Newer versions for another computer, which has these IDs and versions.
+    pub(crate) fn updates_there(
+        dir: &Path,
+        known: &BTreeMap<String, String>,
+        mut fetch: impl FnMut(&str, &Version, &Path) -> Result<Option<(Staged, String)>>,
+    ) -> Result<Option<Self>> {
+        let mut plan = Self::capture(dir, &[], BTreeSet::new())?;
+        for (id, version) in known {
+            let current = Version::parse(version)
+                .with_context(|| format!("Invalid installed version of {id}"))?;
+            let found = fetch(id, &current, dir).with_context(|| format!("Cannot update {id}"))?;
+            let Some((staged, source)) = found else {
+                continue;
+            };
+            ensure!(
+                staged.id.eq_ignore_ascii_case(id) && newer(&staged.version, version),
+                "Unexpected update for {id}"
+            );
+            plan.add_root(staged, source, None)?;
+        }
+        Ok((plan.roots > 0).then_some(plan))
     }
 
     /// A copy of a package in another folder, if it fits other systems too.

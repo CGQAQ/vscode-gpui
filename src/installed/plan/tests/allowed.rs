@@ -103,6 +103,54 @@ fn quiet_updates_need_the_list_and_a_check_of_signatures() -> Result<()> {
 }
 
 #[test]
+fn updates_for_another_computer_say_why_they_wait() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let (dir, copy) = (dir.path().join("own"), dir.path().join("copy"));
+    fs::create_dir_all(&dir)?;
+    fs::create_dir_all(&copy)?;
+    let kept = json!({"publisher": "local", "name": "root", "version": "1.0.0", "main": "a.js", "engines": {"vscode": "*"}});
+    fs::write(copy.join("package.json"), kept.to_string())?;
+    let known = BTreeMap::from([("local.root".to_owned(), ("1.0.0".to_owned(), copy))]);
+    let find = |needs: &[&str]| {
+        choose(json!({}));
+        let present = BTreeSet::from(["local.root".to_owned(), "local.base".to_owned()]);
+        Plan::quiet_there(&dir, &known, &present, |id, dir| {
+            assert_eq!(id, "local.root");
+            Ok(Some((stage(dir, "root", "2.0.0", needs)?, "local".into())))
+        })
+    };
+    for (needs, reason) in [
+        (&["local.base"][..], "Open VSX has no signature for it."),
+        (
+            &["local.other"][..],
+            "It needs another extension that is not installed.",
+        ),
+    ] {
+        let (plan, left) = find(needs)?;
+        assert!(plan.is_none());
+        assert_eq!(left, [("local.root".to_owned(), reason.to_owned())]);
+    }
+
+    // The user can still ask for it, and then sees the old version.
+    let versions = BTreeMap::from([("local.root".to_owned(), "1.0.0".to_owned())]);
+    let update = |version: &'static str| {
+        Plan::updates_there(&dir, &versions, |_, current, dir| {
+            assert_eq!(current.to_string(), "1.0.0");
+            Ok(Some((stage(dir, "root", version, &[])?, "local".into())))
+        })
+    };
+    let mut plan = update("2.0.0")?.unwrap();
+    plan.send_there(&versions)?;
+    let change = ("local.root", "1.0.0", "2.0.0");
+    let change = (change.0.into(), change.1.into(), change.2.into());
+    assert_eq!(plan.changes(), [change]);
+    assert!(update("1.0.0").is_err() && list(&dir)?.is_empty());
+    let nothing = Plan::updates_there(&dir, &versions, |_, _, _| Ok(None))?;
+    assert!(nothing.is_none());
+    Ok(())
+}
+
+#[test]
 fn an_installed_package_says_who_it_is_by_its_manifest() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let dir = dir.path();

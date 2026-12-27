@@ -262,7 +262,8 @@ impl Workbench {
             Shelf::Outdated => {
                 let all = (count > 0 && !busy)
                     .then(|| tool(installs::UPDATE_ALL, DOWNLOAD, "Update All Extensions…", cx));
-                let check = (!self.installed.is_empty() && !self.gallery.updates.checking)
+                let check = (self.all_installed().next().is_some()
+                    && !self.gallery.updates.checking)
                     .then(|| tool(updates::CHECK, refresh, "Check for Updates", cx));
                 all.into_iter().chain(check).collect()
             }

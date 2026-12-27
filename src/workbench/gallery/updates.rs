@@ -1,6 +1,7 @@
 //! Which installed extensions have a newer version, and which got one lately.
 use super::*;
 use crate::installed::channels::Wish;
+use installs::there::Aim;
 use registry::versions::{Choice, News};
 use std::{
     collections::HashMap,
@@ -14,14 +15,22 @@ pub(in crate::workbench) const AUTO: &str = "extensions.autoCheckUpdates";
 const INTERVAL: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// How long an update stays in the list of recent ones.
+/// What a check knows about each ID, and those that it could not check.
+pub(in crate::workbench) type Found = (HashMap<String, News>, Vec<(String, String)>);
+
 const RECENT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 #[derive(Default)]
 pub(in crate::workbench) struct Updates {
     /// What the last check found out about each ID.
     found: HashMap<String, News>,
+    /// The same for what is on the computer that has the folder. It can have
+    /// other versions, and its system can need other packages.
+    there: HashMap<String, News>,
     /// When a package replaced another version.
     replaced: HashMap<String, SystemTime>,
+    /// The same for the other computer, since this window is open.
+    replaced_there: HashMap<String, SystemTime>,
     /// Whether the list of updates means anything yet.
     pub checked: bool,
     pub checking: bool,
@@ -61,12 +70,30 @@ impl Workbench {
     }
 
     pub(super) fn newer_choice(&self, id: &str) -> Option<&Choice> {
-        let choice = self.news(id)?.update.as_ref()?;
-        let current = &self.local_info(id)?.version;
+        self.newer_here(id).or_else(|| self.newer_there(id))
+    }
+
+    /// An update for this computer.
+    pub(super) fn newer_here(&self, id: &str) -> Option<&Choice> {
+        let news = self.gallery.updates.found.get(&id.to_ascii_lowercase())?;
+        let own = self.local_info(id).filter(|_| self.is_installed(id))?;
+        // Its other copy runs in this window. Nobody uses the one here.
+        self.fitting(id, news, &own.version)
+            .filter(|_| own.far.is_none())
+    }
+
+    /// An update for the computer that has the folder.
+    pub(super) fn newer_there(&self, id: &str) -> Option<&Choice> {
+        let news = self.gallery.updates.there.get(&id.to_ascii_lowercase())?;
+        self.fitting(id, news, self.far_version(id)?)
+    }
+
+    fn fitting<'a>(&self, id: &str, news: &'a News, current: &str) -> Option<&'a Choice> {
+        let choice = news.update.as_ref()?;
         let newer = crate::installed::plan::newer(&choice.version.to_string(), current);
         // A pre-release may be left from before the user went back.
         let fits = !choice.is_preview() || self.gallery.channels.previews(id);
-        (self.is_installed(id) && newer && fits).then_some(choice)
+        (newer && fits).then_some(choice)
     }
 
     /// Whether the last check saw a pre-release.
@@ -75,7 +102,16 @@ impl Workbench {
     }
 
     fn news(&self, id: &str) -> Option<&News> {
-        self.gallery.updates.found.get(&id.to_ascii_lowercase())
+        let (updates, id) = (&self.gallery.updates, id.to_ascii_lowercase());
+        updates.found.get(&id).or_else(|| updates.there.get(&id))
+    }
+
+    /// Everything that the user has installed, on both computers.
+    pub(in crate::workbench) fn all_installed(&self) -> impl Iterator<Item = &str> {
+        let own = self.installed.iter();
+        let own = own.filter_map(|path| path.file_stem()?.to_str());
+        let far = self.far_packages().map(|(id, ..)| id);
+        own.chain(far.filter(|id| !self.is_installed(id)))
     }
 
     /// Whether the last check said that nobody maintains it any more.
@@ -84,16 +120,22 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn outdated_count(&self) -> usize {
-        let ids = self.installed.iter();
-        ids.filter_map(|path| path.file_stem()?.to_str())
-            .filter(|id| self.newer_version(id).is_some())
-            .count()
+        let ids = self.all_installed();
+        ids.filter(|id| self.newer_version(id).is_some()).count()
     }
 
     pub(super) fn recently_updated(&self, id: &str) -> bool {
-        let date = self.gallery.updates.replaced.get(&id.to_ascii_lowercase());
-        self.newer_version(id).is_none()
-            && date.is_some_and(|date| recent(*date, SystemTime::now()))
+        let (updates, id) = (&self.gallery.updates, id.to_ascii_lowercase());
+        let far = self.far_version(&id).and(updates.replaced_there.get(&id));
+        let mut dates = updates.replaced.get(&id).into_iter().chain(far);
+        self.newer_version(&id).is_none() && dates.any(|date| recent(*date, SystemTime::now()))
+    }
+
+    /// The other computer has these versions now.
+    pub(in crate::workbench) fn note_updated_there(&mut self, plan: &crate::installed::plan::Plan) {
+        let ids = plan.changes().into_iter().map(|(id, ..)| id);
+        let dates = ids.map(|id| (id.to_ascii_lowercase(), SystemTime::now()));
+        self.gallery.updates.replaced_there.extend(dates);
     }
 
     pub(super) fn package_date(&self, id: &str) -> Option<SystemTime> {
@@ -138,9 +180,10 @@ impl Workbench {
                     if again || app.settings.user[AUTO] != true {
                         last = None;
                     } else if last.is_none_or(|at| at.elapsed() >= INTERVAL)
-                        && app.trust.trusted
+                        && app.is_trusted()
+                        && app.knows_far_extensions()
                         && !app.disable_extensions
-                        && !app.installed.is_empty()
+                        && app.all_installed().next().is_some()
                         && !app.gallery.updates.checking
                     {
                         last = Some(Instant::now());
@@ -188,9 +231,10 @@ impl Workbench {
             .filter_map(|path| {
                 let id = path.file_stem()?.to_str()?;
                 let known = self.local_info(id);
-                // A copy that was loaded for this session hides the package.
+                // A copy that was loaded for this session hides the package,
+                // and so does one that runs on the other computer.
                 known
-                    .is_none_or(|ext| ext.root >= self.extension_paths.len())
+                    .is_none_or(|ext| ext.root >= self.extension_paths.len() && ext.far.is_none())
                     .then(|| {
                         let version = known.map(|ext| ext.version.clone());
                         (id.to_owned(), version, path.clone())
@@ -199,8 +243,10 @@ impl Workbench {
             .collect::<Vec<_>>();
         self.gallery.updates.checking = true;
         let channels = self.gallery.channels.clone();
+        let far = self.far_updates_check();
         cx.notify();
         let check = cx.background_spawn(async move {
+            let there = far.map(|check| check(&channels)).unwrap_or_default();
             let mut found = HashMap::new();
             let mut failed = Vec::new();
             for (id, version, path) in packages {
@@ -224,13 +270,15 @@ impl Workbench {
                     Err(error) => failed.push((id, format!("{error:#}"))),
                 }
             }
-            (found, failed)
+            (found, failed, there)
         });
         self.gallery.updates.task = Some(cx.spawn_in(window, async move |this, cx| {
-            let (found, failed) = check.await;
+            let (found, mut failed, (there, more)) = check.await;
             let _ = this.update_here(cx, |app, w, cx| {
                 let updates = &mut app.gallery.updates;
                 updates.found = merged(std::mem::take(&mut updates.found), found, &failed);
+                updates.there = merged(std::mem::take(&mut updates.there), there, &more);
+                failed.extend(more);
                 updates.checking = false;
                 updates.checked = true;
                 for (id, error) in &failed {
@@ -265,24 +313,28 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(version) = self.local_info(id).map(|ext| ext.version.clone()) else {
-            return;
+        let far = self.far_version(id).map(str::to_owned);
+        let far = far.filter(|_| self.newer_here(id).is_none());
+        let aim = match far {
+            Some(_) => Aim::There,
+            None => Aim::Usual,
         };
+        let version = far.or_else(|| Some(self.local_info(id)?.version.clone()));
+        let Some(version) = version else { return };
         let id = id.to_owned();
         let previews = self.gallery.channels.previews(&id);
-        self.install_package(
-            id.clone(),
-            None,
-            Wish::Next,
-            move |dir| {
-                let current = semver::Version::parse(&version)?;
-                registry::versions::update(&id, &current, previews, dir)?.ok_or_else(|| {
-                    anyhow::anyhow!("Open VSX has no newer version of {id} any more.")
-                })
-            },
-            window,
-            cx,
-        );
+        let question = installs::Question {
+            aim,
+            ..Default::default()
+        };
+        self.install_as(id.clone(), question, Wish::Next, window, cx, move |dir| {
+            let current = semver::Version::parse(&version)?;
+            let found = registry::versions::update(&id, &current, previews, dir)?;
+            let (package, source) = found.ok_or_else(|| {
+                anyhow::anyhow!("Open VSX has no newer version of {id} any more.")
+            })?;
+            Ok(Some((package, source, None)))
+        });
     }
 }
 

@@ -526,6 +526,8 @@ export const probes = [
     'Verified searches on another computer: results, a changed and an open file, replacements, names and text in Quick Open, a Search Editor and its file, a lost connection, and nothing of this computer.'],
   ['editor', 'REMOTE_TASKS', 'smoke/remote_tasks.rs',
     'Verified tasks of a folder on another computer: one that starts with the folder, the usual shell and a program there, errors in files there, an end by a key, the dialogs for default tasks, and a new file with tasks.'],
+  ['editor', 'REMOTE_UPDATES', 'smoke/remote_updates.rs',
+    'Verified newer versions of extensions on another computer: a check for both computers, updates that come by themselves after one restart, one that is off for a folder and on again, an older version that stays, and all updates after one question.'],
   ['editor', 'REMOTE_TERMINALS', 'smoke/remote_terminals.rs',
     'Verified terminals of another computer: its shells and folders, links to files there, a profile, a connection that comes back or is new, a server that forgot them, and a shell of this computer only with the command for it.'],
   ['editor', 'REMOTE_GIT', 'smoke/remote_git.rs',

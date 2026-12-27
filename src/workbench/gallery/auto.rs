@@ -2,11 +2,13 @@
 //! only follow a check for updates, and wait until the user restarts the
 //! extensions.
 use super::*;
-use crate::installed::plan::{MAX_PACKAGES, Plan};
+use crate::installed::plan::{MAX_PACKAGES, Plan, Refused};
 use choices::Choices;
+use installs::there::{Aim, Load};
 use registry::versions::Choice;
 use std::collections::{BTreeMap, HashMap};
 mod choices;
+mod there;
 
 pub(in crate::workbench) const AUTO_UPDATE: &str = "extensions.autoUpdate";
 pub(in crate::workbench) const RESTART: &str = "extensions.autoRestart";
@@ -27,8 +29,11 @@ pub(in crate::workbench) struct Auto {
     choices: Choices,
     /// Packages that wait for a restart of the extensions.
     ready: Option<Plan>,
-    /// Versions that need the user, or that did not work.
-    refused: HashMap<String, String>,
+    /// The same for the computer that has the folder.
+    there: Option<Load>,
+    /// Versions that need the user, or that did not work. The first word says
+    /// whether it is about the other computer.
+    refused: HashMap<(bool, String), String>,
     /// The user closed the message about what is ready.
     pub closed: bool,
     /// The installation that runs is one of these updates.
@@ -48,7 +53,19 @@ impl Auto {
     }
 
     pub fn is_ready(&self) -> bool {
-        self.ready.is_some()
+        self.ready.is_some() || self.there.is_some()
+    }
+
+    fn plans(&self) -> impl Iterator<Item = &Plan> {
+        let far = self.there.iter().map(|load| &load.plan);
+        self.ready.iter().chain(far)
+    }
+
+    fn plan(&self, there: bool) -> Option<&Plan> {
+        match there {
+            true => self.there.as_ref().map(|load| &load.plan),
+            false => self.ready.as_ref(),
+        }
     }
 
     /// Other versions may be allowed now.
@@ -56,6 +73,9 @@ impl Auto {
         self.refused.clear();
         if self.ready.as_ref().is_some_and(|plan| !plan.is_current()) {
             self.ready = None;
+        }
+        if self.plan(true).is_some_and(|plan| !plan.is_current()) {
+            self.there = None;
         }
     }
 }
@@ -95,18 +115,18 @@ impl Workbench {
     pub(in crate::workbench) fn updates_itself(&self, id: &str) -> bool {
         let on = self.auto_updates_on();
         let kept = on && (self.gallery.channels.pinned(id) || self.explicitly_disabled(id));
-        self.is_installed(id) && !kept && self.gallery.auto.choices.wants(on, id)
+        self.is_anywhere(id) && !kept && self.gallery.auto.choices.wants(on, id)
     }
 
     /// The version that waits for a restart of the extensions.
     pub(in crate::workbench) fn ready_version(&self, id: &str) -> Option<&str> {
-        self.gallery.auto.ready.as_ref()?.staged_version(id)
+        let mut plans = self.gallery.auto.plans();
+        plans.find_map(|plan| plan.staged_version(id))
     }
 
     /// What is ready: ID, installed version and next version.
     pub(in crate::workbench) fn ready_updates(&self) -> Vec<(String, String, String)> {
-        let plan = self.gallery.auto.ready.as_ref();
-        plan.map(Plan::changes).unwrap_or_default()
+        self.gallery.auto.plans().flat_map(Plan::changes).collect()
     }
 
     /// For how many hours an update that comes by itself still has to wait.
@@ -139,44 +159,122 @@ impl Workbench {
             || self.gallery.pending_install.is_some()
             || self.gallery.review_profile
             || self.disable_extensions
-            || !self.trust.trusted
+            || !self.is_trusted()
             || self.is_metered()
         {
             return;
         }
         self.recall_choices();
+        let [near, far] = [false, true].map(|there| self.wanted_updates(there));
+        let versions = |wanted: &BTreeMap<String, Choice>| -> HashMap<_, _> {
+            let wanted = wanted.iter();
+            wanted
+                .map(|(id, choice)| (id.clone(), choice.version.to_string()))
+                .collect()
+        };
+        let known = [versions(&near), versions(&far)];
+        let near = (!near.is_empty()).then(|| self.fetch_updates(near, cx));
+        let far = (!far.is_empty()).then(|| self.fetch_updates_there(far, cx));
+        let far = far.flatten();
+        if near.is_none() && far.is_none() {
+            return;
+        }
+        self.gallery.auto.task = Some(cx.spawn_in(w, async move |this, cx| {
+            let near = match near {
+                Some(near) => Some(near.await),
+                None => None,
+            };
+            let far = match far {
+                Some(far) => Some(far.await),
+                None => None,
+            };
+            let _ = this.update_here(cx, |app, w, cx| {
+                app.gallery.auto.task = None;
+                let near = near.and_then(|result| app.fetched(result, false, &known[0]));
+                let far = far.and_then(|result| app.fetched(result, true, &known[1]));
+                // Somebody may have changed the packages meanwhile.
+                let near = near.filter(Plan::is_current);
+                let far = far.filter(|load| app.fits_there(&load.plan));
+                if near.is_some() || far.is_some() {
+                    let auto = &mut app.gallery.auto;
+                    auto.ready = near.or(auto.ready.take());
+                    auto.there = far.or(auto.there.take());
+                    auto.closed = false;
+                    let seen = app.is_in_use(w);
+                    app.restart_unseen(seen, w, cx);
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    /// The updates that should come by themselves now, for one computer.
+    fn wanted_updates(&self, there: bool) -> BTreeMap<String, Choice> {
         let (now, delay) = (now(), self.update_delay());
-        let ids = self
-            .installed
-            .iter()
-            .filter_map(|path| path.file_stem()?.to_str());
-        let wanted: BTreeMap<_, _> = ids
+        let auto = &self.gallery.auto;
+        let wanted: BTreeMap<_, _> = (self.all_installed())
             .filter_map(|id| {
-                let choice = self.newer_choice(id)?;
-                let known = self.gallery.auto.refused.get(id);
-                let fits = self.updates_itself(id)
-                    && !self.is_deprecated(id)
+                let choice = match there {
+                    true => self.newer_there(id)?,
+                    false => self.newer_here(id)?,
+                };
+                let id = id.to_ascii_lowercase();
+                let known = auto.refused.get(&(there, id.clone()));
+                let fits = self.updates_itself(&id)
+                    && !self.is_deprecated(&id)
                     && known.is_none_or(|version| *version != choice.version.to_string())
                     && hours_left(choice, now, delay).is_none();
-                fits.then(|| (id.to_ascii_lowercase(), choice.clone()))
+                fits.then(|| (id, choice.clone()))
             })
             .take(MAX_PACKAGES)
             .collect();
-        let done = (wanted.iter())
-            .all(|(id, choice)| self.ready_version(id) == Some(&*choice.version.to_string()));
-        if done {
-            return;
+        let ready = auto.plan(there);
+        let done = wanted.iter().all(|(id, choice)| {
+            let version = ready.and_then(|plan| plan.staged_version(id));
+            version == Some(&*choice.version.to_string())
+        });
+        match done {
+            true => BTreeMap::new(),
+            false => wanted,
         }
+    }
+
+    /// Packages that need no answer. The others keep the reason.
+    fn fetched<T>(
+        &mut self,
+        result: anyhow::Result<(Option<T>, Refused)>,
+        there: bool,
+        versions: &HashMap<String, String>,
+    ) -> Option<T> {
+        match result {
+            Ok((packages, left)) => {
+                for (id, reason) in left {
+                    self.log(format!("{id} did not update itself. {reason}"));
+                    if let Some(version) = versions.get(&id) {
+                        let refused = &mut self.gallery.auto.refused;
+                        refused.insert((there, id), version.clone());
+                    }
+                }
+                packages
+            }
+            Err(error) => {
+                self.log(format!("Extensions did not update. {error:#}"));
+                None
+            }
+        }
+    }
+
+    fn fetch_updates(
+        &self,
+        wanted: BTreeMap<String, Choice>,
+        cx: &mut Context<Self>,
+    ) -> Task<anyhow::Result<(Option<Plan>, Refused)>> {
         let project = self.workspace.project.clone();
         let profile = self.gallery.profile.clone();
         let paths = self.installed.clone();
         let session = self.session_ids();
         let disabled = self.gallery.disabled.clone();
-        let versions = wanted.iter();
-        let versions: HashMap<_, _> = versions
-            .map(|(id, choice)| (id.clone(), choice.version.to_string()))
-            .collect();
-        let fetch = cx.background_spawn(async move {
+        cx.background_spawn(async move {
             let dir = profile.checked_dir(&project.profile()?)?;
             let fetch = |id: &str, _: &semver::Version, dir: &Path| {
                 let choice = wanted.get(id);
@@ -192,33 +290,8 @@ impl Workbench {
             }
             let reason = format!("These extensions are missing: {}", missing.join(", "));
             left.extend((plan.root_ids()).map(|id| (id.to_owned(), reason.clone())));
-            Ok::<_, anyhow::Error>((None, left))
-        });
-        self.gallery.auto.task = Some(cx.spawn_in(w, async move |this, cx| {
-            let result = fetch.await;
-            let _ = this.update_here(cx, |app, w, cx| {
-                app.gallery.auto.task = None;
-                match result {
-                    Ok((plan, left)) => {
-                        for (id, reason) in left {
-                            app.log(format!("{id} did not update itself. {reason}"));
-                            if let Some(version) = versions.get(&id) {
-                                app.gallery.auto.refused.insert(id, version.clone());
-                            }
-                        }
-                        // Somebody may have changed the packages meanwhile.
-                        if let Some(plan) = plan.filter(Plan::is_current) {
-                            app.gallery.auto.ready = Some(plan);
-                            app.gallery.auto.closed = false;
-                            let seen = app.is_in_use(w);
-                            app.restart_unseen(seen, w, cx);
-                        }
-                    }
-                    Err(error) => app.log(format!("Extensions did not update. {error:#}")),
-                }
-                cx.notify();
-            });
-        }));
+            Ok((None, left))
+        })
     }
 
     /// Restart the extensions with the versions that are ready.
@@ -226,9 +299,11 @@ impl Workbench {
         if self.gallery.installing.is_some() || !self.can_restart_host(cx) {
             return;
         }
-        let Some(plan) = self.gallery.auto.ready.take() else {
-            return;
-        };
+        let near = self.gallery.auto.ready.take();
+        if let Some(load) = self.gallery.auto.there.take() {
+            return self.update_there(load, near, w, cx);
+        }
+        let Some(plan) = near else { return };
         self.gallery.auto.applying = true;
         if let Err(error) = self.test_install(plan, w, cx) {
             self.gallery.auto.applying = false;
@@ -240,7 +315,7 @@ impl Workbench {
     /// Whether updates start by themselves as soon as the user looks elsewhere.
     pub(in crate::workbench) fn restarts_itself(&self) -> bool {
         self.settings.get(RESTART, "") == true
-            && self.trust.trusted
+            && self.is_trusted()
             && self.gallery.installing.is_none()
             && self.hindrance().is_none()
             && !self.has_extension_terminals()
@@ -283,10 +358,16 @@ impl Workbench {
     ) -> bool {
         let applied = std::mem::take(&mut self.gallery.auto.applying);
         if applied && !worked {
-            let refused = changes.into_iter().map(|(id, _, version)| (id, version));
-            self.gallery.auto.refused.extend(refused);
+            self.refuse(false, changes);
         }
         applied
+    }
+
+    /// These versions didn't work, so they don't come by themselves again.
+    fn refuse(&mut self, there: bool, changes: Vec<(String, String, String)>) {
+        let refused = changes.into_iter();
+        let refused = refused.map(|(id, _, version)| ((there, id), version));
+        self.gallery.auto.refused.extend(refused);
     }
 
     /// Forget packages that no longer fit what is installed.
@@ -295,12 +376,17 @@ impl Workbench {
         if ready.as_ref().is_some_and(|plan| !plan.is_current()) {
             *ready = None;
         }
+        let far = self.gallery.auto.plan(true);
+        if far.is_some_and(|plan| !self.fits_there(plan)) {
+            self.gallery.auto.there = None;
+        }
     }
 
     /// Unused packages must not stay on the disk.
     pub(in crate::workbench) fn drop_ready_updates(&mut self) {
         self.gallery.auto.task = None;
         self.gallery.auto.ready = None;
+        self.gallery.auto.there = None;
     }
 
     fn recall_choices(&mut self) {
@@ -326,7 +412,7 @@ impl Workbench {
 
     /// Whether the page of an extension has a box for this.
     pub(in crate::workbench) fn can_choose_updates(&self, id: &str) -> bool {
-        self.is_installed(id)
+        self.is_anywhere(id)
             && self.refusal(id).is_none()
             && !(self.auto_updates_on() && self.explicitly_disabled(id))
     }
@@ -337,7 +423,7 @@ impl Workbench {
         &mut self,
         id: &str,
     ) -> Vec<(&'static str, &'static str, bool, bool)> {
-        if !self.is_installed(id) {
+        if !self.is_anywhere(id) {
             return vec![];
         }
         self.recall_choices();

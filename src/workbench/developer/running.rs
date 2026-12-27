@@ -381,7 +381,8 @@ impl Workbench {
             enabled: true,
             checked: false,
         };
-        let turns = self.is_installed(id) && !self.explicitly_disabled(id);
+        let turns = self.is_installed(id) || self.turns_there(id);
+        let turns = turns && !self.explicitly_disabled(id);
         let disable = match self.gallery.profile.name() {
             Some(_) => "Disable",
             None => "Disable (Workspace)",

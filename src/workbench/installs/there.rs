@@ -22,6 +22,8 @@ pub(in crate::workbench) enum Aim {
     Usual,
     Here,
     There,
+    /// Updates for both.
+    Both,
 }
 
 /// Where the extension host says that an extension belongs.
@@ -68,10 +70,17 @@ impl<T> Prepare for T where
 }
 
 /// Packages for the other computer. They wait in a folder of their own.
-pub(super) struct Load {
+pub(in crate::workbench) struct Load {
     pub plan: Plan,
-    pub system: &'static str,
-    _dir: tempfile::TempDir,
+    pub(super) system: &'static str,
+    pub(super) _dir: tempfile::TempDir,
+}
+
+/// What an update over there replaces: a version with a copy of its manifest.
+pub(in crate::workbench) struct Old {
+    pub version: String,
+    pub root: PathBuf,
+    pub next: registry::versions::Choice,
 }
 
 /// What one installation brings to each computer.
@@ -83,13 +92,13 @@ pub(super) struct Sides {
 
 /// The way to the other computer, for one installation.
 #[derive(Clone)]
-pub(super) struct Way {
+pub(in crate::workbench) struct Way {
     pub place: String,
     aim: Aim,
     door: Door,
     root: PathBuf,
     /// What is installed there, with its versions.
-    known: BTreeMap<String, String>,
+    pub(super) known: BTreeMap<String, String>,
     kinds: Value,
 }
 
@@ -100,7 +109,7 @@ fn is_ours(manifest: &Value) -> bool {
 }
 
 impl Way {
-    fn link(&self) -> Result<&Arc<Link>> {
+    pub(super) fn link(&self) -> Result<&Arc<Link>> {
         match &self.door {
             Door::Open(link) => Ok(link),
             Door::Closed(reason) => bail!("{reason}"),
@@ -112,6 +121,11 @@ impl Way {
         let answer = self.link()?.ask(what, &self.root, question, None);
         let answer = answer.recv_blocking();
         Ok(answer.context("The connection has ended.")??.value)
+    }
+
+    /// The system over there, which not all packages fit.
+    pub(super) fn target(&self) -> Result<&'static str> {
+        Ok(self.sides(None)?.0)
     }
 
     /// The system over there, and where these packages belong.
@@ -136,8 +150,14 @@ impl Way {
     }
 
     /// Get what the user asked for, for the computer where it belongs.
-    pub fn prepare(&self, own: &Own, prepare: &impl Prepare) -> Result<Sides> {
+    pub(super) fn prepare(&self, own: &Own, prepare: &impl Prepare) -> Result<Sides> {
         let near = |near| Sides { far: None, near };
+        if self.aim == Aim::Both {
+            return Ok(Sides {
+                near: own.plan(prepare)?,
+                far: self.updates(prepare)?,
+            });
+        }
         if self.aim == Aim::Here {
             return Ok(near(own.plan(prepare)?));
         }
@@ -189,11 +209,11 @@ impl Way {
 
     /// Add what belongs on both computers, and what the packages over there
     /// need from this one.
-    pub fn share(&self, load: &Load, near: Option<Plan>, own: &Own) -> Result<Option<Plan>> {
+    pub(super) fn share(&self, load: &Load, near: Option<Plan>, own: &Own) -> Result<Option<Plan>> {
         let (_, sides) = self.sides(Some(&load.plan))?;
         let roots = match self.aim {
             // The user has said where these go.
-            Aim::There => load.plan.roots(),
+            Aim::There | Aim::Both => load.plan.roots(),
             _ => 0,
         };
         let is_here = |id: &str| {
@@ -277,7 +297,7 @@ impl Workbench {
     }
 
     /// The way that a package goes, if the folder is on another computer.
-    pub(super) fn way(&self, label: &str, aim: Aim) -> Option<Way> {
+    pub(in crate::workbench) fn way(&self, label: &str, aim: Aim) -> Option<Way> {
         self.authority()?;
         let aim = match aim {
             // An update replaces what is there.
@@ -372,11 +392,17 @@ impl Workbench {
     ) {
         let near = match sent {
             Ok(()) => {
-                let words = match load.plan.roots() {
-                    1 => format!("Installing extension {} is completed.", load.plan.root().id),
-                    count => format!("Installing {count} extensions is completed."),
+                let words = match (&*load.plan.changes(), load.plan.roots()) {
+                    ([(id, _, version)], 1) => {
+                        format!("Updating extension {id} to version {version} completed.")
+                    }
+                    (_, 1) => format!("Installing extension {} is completed.", load.plan.root().id),
+                    (_, count) => format!("Installing {count} extensions is completed."),
                 };
                 self.speak(&words, cx);
+                self.note_updated_there(&load.plan);
+                let roots: Vec<_> = load.plan.root_ids().map(str::to_owned).collect();
+                self.keep_wish(&roots, load.plan.wish, cx);
                 near
             }
             Err(error) => {

@@ -13,10 +13,10 @@ fn matches_terms(texts: &[&str], terms: &str) -> bool {
 impl Workbench {
     fn passes(&self, id: &str, filter: Filter) -> bool {
         match filter {
-            Filter::Installed => self.is_installed(id) || self.far_version(id).is_some(),
+            Filter::Installed => self.is_anywhere(id),
             Filter::Outdated => self.newer_version(id).is_some(),
             Filter::RecentlyUpdated => self.recently_updated(id),
-            Filter::Deprecated => self.is_installed(id) && self.is_deprecated(id),
+            Filter::Deprecated => self.is_anywhere(id) && self.is_deprecated(id),
             Filter::Restart => self.ready_version(id).is_some(),
             Filter::Updates => self.newer_version(id).is_some() || self.recently_updated(id),
             Filter::Disabled => self.disabled_reason(id).is_some(),

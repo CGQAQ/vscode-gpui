@@ -830,6 +830,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = remote_installs_probe::launch(&root, cx);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REMOTE_UPDATES_PROBE").is_some() {
+        let launch = remote_updates_probe::launch(&root, cx);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REMOTE_GIT_PROBE").is_some() {
         let launch = remote_git_probe::launch(cx);
         return open_probe(project, root, file, launch, cx);
@@ -3134,6 +3138,8 @@ mod remote_suggestions_probe;
 mod remote_tasks_probe;
 #[path = "smoke/remote_terminals.rs"]
 mod remote_terminals_probe;
+#[path = "smoke/remote_updates.rs"]
+mod remote_updates_probe;
 #[path = "smoke/rename_conflicts.rs"]
 mod rename_conflicts;
 #[path = "smoke/repl.rs"]
@@ -4426,6 +4432,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REMOTE_INSTALLS_PROBE").is_some() {
         remote_installs_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REMOTE_UPDATES_PROBE").is_some() {
+        remote_updates_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REMOTE_GIT_PROBE").is_some() {

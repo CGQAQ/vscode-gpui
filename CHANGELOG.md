@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.777.0
+
+Extensions on another computer get updates like those on your own. One check looks at both computers, **Update All** asks about all of them in one step, and extensions that you let update themselves do that over there too. **Install Another Version…** and pre-releases work there as well.
+
+You can turn an extension over there off for one folder. It stays installed, and other folders of that computer can go on with it.
+
 ## 0.776.0
 
 Terminals on another computer have suggestions. They come from the extensions over there, with the names of files and folders of that computer. The extension of VS Code that knows commands, their options and arguments is part of the server.

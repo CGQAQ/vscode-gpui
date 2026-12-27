@@ -182,6 +182,32 @@ impl Workbench {
         Some(&item.version)
     }
 
+    /// What the user has installed over there: ID, version and its copy.
+    pub(in crate::workbench) fn far_packages(&self) -> impl Iterator<Item = (&str, &str, &Path)> {
+        self.far_items()
+            .map(|item| (&*item.id, &*item.version, &*item.root))
+    }
+
+    /// All that is over there, also what the server has brought.
+    pub(in crate::workbench) fn server_ids(&self) -> impl Iterator<Item = String> {
+        let server = self.distant.extensions.server.iter();
+        let items = server.flat_map(|server| &server.extensions);
+        items.map(|item| item.id.to_ascii_lowercase())
+    }
+
+    /// Whether the user can turn it off, also if the server has brought it.
+    pub(in crate::workbench) fn turns_there(&self, id: &str) -> bool {
+        let server = self.distant.extensions.server.iter();
+        let mut items = server.flat_map(|server| &server.extensions);
+        // Git belongs to the editor itself. It has a setting.
+        !id.eq_ignore_ascii_case("vscode.git") && items.any(|item| item.id.eq_ignore_ascii_case(id))
+    }
+
+    /// The server has said what it has, or nobody can ask it now.
+    pub(in crate::workbench) fn knows_far_extensions(&self) -> bool {
+        self.authority().is_none() || self.distant.extensions.server.is_some()
+    }
+
     /// The copies of the extensions over there.
     pub(in crate::workbench) fn far_roots(&self) -> impl Iterator<Item = &PathBuf> {
         let server = self.distant.extensions.server.iter();
@@ -215,6 +241,9 @@ impl Workbench {
         if let Err(error) = self.test_install(plan, w, cx) {
             self.message("error", format!("Install failed. {error:#}"), cx);
             self.settle_extensions(w, cx);
+        }
+        if self.gallery.pending_install.is_none() {
+            self.updated_itself(vec![], true);
         }
     }
 
@@ -264,6 +293,8 @@ impl Workbench {
             self.message("warn", format!("Extensions can't run on {place}. Its server is {version}, and this app needs one for {API}."), cx);
         }
         self.distant.extensions.server = Some(list.unwrap_or_default());
+        self.read_channels();
+        self.check_ready_updates();
         if answer.fits && !std::mem::replace(&mut self.distant.extensions.offered, true) {
             self.offer_defaults_there(cx);
         }
