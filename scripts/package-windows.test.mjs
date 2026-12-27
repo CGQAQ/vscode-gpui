@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
-  mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { version as codeOSS } from '../host/code-oss.mjs';
 import { hostFiles, hostFolders, iconFiles, licenses, stageResources } from './package-resources.mjs';
-import { checkPE, programs, publish, seal, verify } from './windows-bundle.mjs';
+import { checkPE, move, programs, publish, seal, verify } from './windows-bundle.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
 const version = '1.2.3';
@@ -114,6 +114,53 @@ test('a failed smoke or late write preserves the installed bundle and added file
   assert.throws(() => publish(dist, assemble), /modified/);
   assert.equal(readFileSync(local, 'utf8'), 'keep');
   assert.deepEqual(readdirSync(dist), ['Code GPUI']);
+});
+
+// A program that has a file of a folder open for a while. It returns once the
+// file is open.
+function hold(dir, file, time) {
+  const sign = join(dir, 'open');
+  rmSync(sign, { force: true });
+  const code = 'const fs = require("node:fs"); const [file, sign, time] = process.argv.slice(1);' +
+    'fs.openSync(file); fs.writeFileSync(sign, ""); setTimeout(() => {}, +time);';
+  const child = spawn(process.execPath, ['-e', code, file, sign, time], { stdio: 'ignore', windowsHide: true });
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; i < 1000 && !existsSync(sign); i++) Atomics.wait(wait, 0, 0, 10);
+  assert.ok(existsSync(sign));
+  return child;
+}
+
+test('a file that another program still reads delays the bundle', { skip: process.platform !== 'win32' }, t => {
+  const { dir, output, dist, assemble } = fixture(t);
+  const busy = root => {
+    assemble(root);
+    hold(dir, join(root, 'bin/node.exe'), 1500);
+  };
+  publish(dist, busy);
+  assert.equal(verify(output).arch, 'x64');
+  // The same for the one before it.
+  hold(dir, join(output, 'bin/node.exe'), 1500);
+  publish(dist, root => assemble(root, arm64));
+  assert.equal(verify(output).arch, 'arm64');
+  assert.deepEqual(readdirSync(dist), ['Code GPUI']);
+});
+
+test('waiting for another program ends', { skip: process.platform !== 'win32' }, async t => {
+  const { dir } = fixture(t);
+  const from = join(dir, 'from');
+  put(join(from, 'file'));
+  const child = hold(dir, join(from, 'file'), 60000);
+  const ended = new Promise(done => child.once('close', done));
+  assert.throws(() => move(from, join(dir, 'to'), 600), /EPERM|EACCES|EBUSY/);
+  child.kill();
+  await ended;
+  move(from, join(dir, 'to'));
+  assert.deepEqual(readdirSync(join(dir, 'to')), ['file']);
+  // A folder that is there is no reason to wait.
+  put(join(from, 'other'));
+  const start = Date.now();
+  assert.throws(() => move(from, join(dir, 'to')));
+  assert.ok(Date.now() - start < 5000);
 });
 
 test('unrelated directories, changed scripts and redirected outputs are refused', t => {

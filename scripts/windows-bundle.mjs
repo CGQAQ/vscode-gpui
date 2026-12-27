@@ -17,6 +17,10 @@ export const programs = ['code-gpui.exe', 'code-gpui-window.exe'];
 const product = 'local.code-gpui.editor/windows/1';
 const machines = new Map([['x64', 0x8664], ['arm64', 0xaa64]]);
 const info = path => lstatSync(path, { throwIfNoEntry: false });
+const pause = time => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, time);
+const taken = ['EACCES', 'EBUSY', 'EPERM'];
+// How long another program can keep a new bundle where it is.
+const patience = 2 * 60 * 1000;
 
 export function checkPE(path, arch) {
   const fd = openSync(path, 'r');
@@ -107,6 +111,21 @@ export function verify(root) {
   return manifest;
 }
 
+// Windows does not move a folder while a file in it is open. A virus scanner can
+// read new files for a while, and so can a checked program that is just ending.
+export function move(from, to, time = patience) {
+  const end = Date.now() + time;
+  for (;;) {
+    try {
+      return renameSync(from, to);
+    } catch (error) {
+      const waits = process.platform === 'win32' && taken.includes(error.code) && !info(to);
+      if (!waits || Date.now() >= end) throw error;
+      pause(250);
+    }
+  }
+}
+
 // All potentially failing assembly and smoke checks precede publication.
 // Never remove a displaced bundle if a racing writer prevents rollback.
 export function publish(dist, prepare) {
@@ -123,19 +142,19 @@ export function publish(dist, prepare) {
     prepare(root);
     verify(root);
     if (previous) {
-      renameSync(output, backup);
+      move(output, backup);
       keepBackup = true;
       if (!isDeepStrictEqual(verify(backup), previous)) throw new Error('Previous bundle changed during packaging');
     }
     if (info(output)) throw new Error('Another bundle appeared during packaging');
-    renameSync(root, output);
+    move(root, output);
     keepBackup = false;
     return output;
   } catch (error) {
     if (keepBackup) {
       try {
         if (info(output)) throw new Error('Destination occupied');
-        renameSync(backup, output);
+        move(backup, output);
         keepBackup = false;
       } catch (rollback) {
         throw new Error('Previous bundle retained at ' + backup + '. ' + rollback.message, { cause: error });
@@ -143,6 +162,6 @@ export function publish(dist, prepare) {
     }
     throw error;
   } finally {
-    if (!keepBackup) rmSync(stage, { recursive: true, force: true, maxRetries: 3 });
+    if (!keepBackup) rmSync(stage, { recursive: true, force: true, maxRetries: 10 });
   }
 }
