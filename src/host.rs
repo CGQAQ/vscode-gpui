@@ -1123,6 +1123,9 @@ pub struct ViewContribution {
     /// Whether it stays in the container that its extension named.
     #[serde(default)]
     pub fixed: bool,
+    /// Markdown that says how to use it, with `<keybinding:command>` for keys.
+    #[serde(default)]
+    pub help: Option<String>,
 }
 
 /// An icon of the activity bar, or a tab, for views of extensions.
@@ -1991,6 +1994,9 @@ pub struct EditorType {
     pub compares: u8,
     #[serde(default)]
     pub notebook: bool,
+    /// Markdown that says how to use it, with `<keybinding:command>` for keys.
+    #[serde(default)]
+    pub help: Option<String>,
     pub include: Vec<String>,
     #[serde(default)]
     pub exclude: Vec<String>,

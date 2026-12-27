@@ -5,17 +5,23 @@ use std::collections::HashMap;
 
 pub(super) struct Help {
     pub text: String,
-    pub commands: [Vec<&'static str>; 2],
+    pub commands: [Vec<String>; 2],
+}
+
+/// Remember a command in one of the two lists.
+pub(super) fn note(lists: &mut [Vec<String>; 2], name: &str, has_key: bool) {
+    let list = &mut lists[usize::from(!has_key)];
+    let id = canonical(name);
+    if !list.iter().any(|known| known == id) {
+        list.push(id.to_owned());
+    }
 }
 
 /// Put the keys in. The commands come back in two lists: those with a key and
 /// those without.
-fn fill(
-    guide: &'static str,
-    key: &dyn Fn(&str) -> Option<String>,
-) -> (String, [Vec<&'static str>; 2]) {
+fn fill(guide: &str, key: &dyn Fn(&str) -> Option<String>) -> (String, [Vec<String>; 2]) {
     let mut out = String::new();
-    let mut commands: [Vec<&str>; 2] = Default::default();
+    let mut commands: [Vec<String>; 2] = Default::default();
     let mut rest = guide;
     while let Some((before, after)) = rest.split_once('{') {
         let Some((name, after)) = after.split_once('}') else {
@@ -23,17 +29,10 @@ fn fill(
         };
         out.push_str(before);
         rest = after;
-        if let Some(label) = key(name) {
-            out.push_str(&label);
-        } else {
-            out.push_str("has no key");
-        }
+        let label = key(name);
+        out.push_str(label.as_deref().unwrap_or("has no key"));
         if !name.starts_with("key:") {
-            let list = &mut commands[usize::from(key(name).is_none())];
-            let id = canonical(name);
-            if !list.contains(&id) {
-                list.push(id);
-            }
+            note(&mut commands, name, label.is_some());
         }
     }
     out.push_str(rest);
@@ -69,11 +68,24 @@ impl Workbench {
     pub(super) fn help_text(&self, topic: Topic, setting: Option<&str>, cx: &App) -> Help {
         let keys = self.key_names(cx.platform_info().os);
         let key = |id: &str| self.key_of(&keys, id, cx);
-        let (mut text, commands) = fill(guides::guide(topic), &key);
+        let (text, commands) = fill(guides::guide(topic), &key);
+        let hints = setting.is_some_and(|key| self.verbose(key));
+        self.with_end(Help { text, commands }, hints, topic.link().is_some(), &key)
+    }
+
+    /// Say at the end what there is to do with the help itself.
+    pub(super) fn with_end(
+        &self,
+        help: Help,
+        hints: bool,
+        link: bool,
+        key: &dyn Fn(&str) -> Option<String>,
+    ) -> Help {
+        let Help { mut text, commands } = help;
         text.push_str("\n\n## This help\n");
         let mut more = |guide| {
             text.push_str("\n- ");
-            text.push_str(&fill(guide, &key).0);
+            text.push_str(&fill(guide, key).0);
         };
         more("Close it: {key:escape}");
         more(match self.reader_optimized() {
@@ -84,12 +96,12 @@ impl Workbench {
                 "The window doesn't serve a screen reader now. To change that: {editor.action.toggleScreenReaderAccessibilityMode}"
             }
         });
-        if setting.is_some_and(|key| self.verbose(key)) {
+        if hints {
             more(
                 "No more hints that there is a help here: {editor.action.accessibleViewDisableHint}",
             );
         }
-        if topic.link().is_some() {
+        if link {
             more("Open a page with more about it: {editor.action.accessibilityHelpOpenHelpLink}");
         }
         if !commands[1].is_empty() {
@@ -110,7 +122,7 @@ impl Workbench {
 mod tests {
     use super::*;
 
-    const TOPICS: [Topic; 17] = [
+    const TOPICS: [Topic; 21] = [
         Topic::Editor,
         Topic::Diff,
         Topic::Merge,
@@ -124,6 +136,10 @@ mod tests {
         Topic::Files,
         Topic::Search,
         Topic::Find,
+        Topic::TerminalFind,
+        Topic::PageFind,
+        Topic::ProblemFilter,
+        Topic::OutputFilter,
         Topic::Shortcuts,
         Topic::Walkthrough,
         Topic::Notes,
@@ -135,7 +151,7 @@ mod tests {
         let key = |id: &str| (id != "b").then(|| format!("<{id}>"));
         let (text, commands) = fill("- A: {a}\n- B: {b}, {key:x} or {a}", &key);
         assert_eq!(text, "- A: <a>\n- B: has no key, <key:x> or <a>");
-        assert_eq!(commands, [vec!["a"], vec!["b"]]);
+        assert_eq!(commands, [["a".to_owned()], ["b".to_owned()]]);
     }
 
     #[test]

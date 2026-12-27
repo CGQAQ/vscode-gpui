@@ -316,7 +316,7 @@ pub(in crate::workbench) struct Keys {
     terminals: terminals::commands::Keys,
     terminal_editor_focus: bool,
     /// What the Accessible View shows.
-    read: Option<&'static str>,
+    read: Option<String>,
     quick: quick_access::keys::Context,
     notebook: Option<notebook::State>,
     interactive_open: bool,
@@ -490,7 +490,7 @@ impl Keys {
                 .collect(),
             parts: wb.part_facts(window, cx),
             merge_layout: wb.merge_layout(),
-            read: wb.accessible_provider(),
+            read: wb.accessible_provider().map(str::to_owned),
             diff: wb.diff_uri().is_some(),
             diff_side: wb.compared_side(window, cx),
             pair: matches!(wb.front_tab(), Some(Tab::Images(_))),
@@ -661,7 +661,7 @@ impl Keys {
         let yes = match key {
             "mergeEditorLayout" => return self.merge_layout,
             "browserStorageScope" => return Some(self.browser_storage),
-            "accessibleViewCurrentProviderId" => return Some(self.read.unwrap_or("")),
+            "accessibleViewCurrentProviderId" => return Some(self.read.as_deref().unwrap_or("")),
             // Dots are written like this in conditions, see `normalized`.
             "activeEditor" if self.notebook.is_some() => {
                 let state = self.notebook.as_ref();

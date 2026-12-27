@@ -946,6 +946,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = developer_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PART_HELPS_PROBE").is_some() {
+        let launch = part_helps_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_ACCESSIBLE_VIEW_PROBE").is_some() {
         let launch = accessible_view_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3061,6 +3065,8 @@ mod pairs_probe;
 mod panel_containers_probe;
 #[path = "smoke/panel_icon.rs"]
 mod panel_icon_probe;
+#[path = "smoke/part_helps.rs"]
+mod part_helps_probe;
 #[path = "smoke/parts.rs"]
 mod parts_probe;
 #[path = "smoke/paste_choices.rs"]
@@ -4590,6 +4596,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DEVELOPER_PROBE").is_some() {
         developer_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PART_HELPS_PROBE").is_some() {
+        part_helps_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_ACCESSIBLE_VIEW_PROBE").is_some() {

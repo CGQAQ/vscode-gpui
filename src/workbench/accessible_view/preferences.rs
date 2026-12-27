@@ -73,7 +73,7 @@ const HINTS: [(&str, &str, &str); 17] = [
     (
         "find",
         "Find",
-        "that there is help for Find and for Search when you go to them",
+        "that there is help for Search, for Find and for the filters of Problems and Output when you go to them",
     ),
     (
         "emptyEditorHint",
@@ -232,6 +232,10 @@ fn every_topic_has_a_row_for_its_hints() {
         Topic::Files,
         Topic::Search,
         Topic::Find,
+        Topic::TerminalFind,
+        Topic::PageFind,
+        Topic::ProblemFilter,
+        Topic::OutputFilter,
         Topic::Shortcuts,
         Topic::Walkthrough,
         Topic::Hover,

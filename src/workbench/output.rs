@@ -124,6 +124,8 @@ pub(super) struct Channels {
     marks: Option<TextDecorationCollection>,
     /// Where the app put the cursor. Elsewhere the user did.
     placed: Range<usize>,
+    /// The filter whose lines were counted last.
+    told: String,
     /// Counts the texts in the editor.
     pub version: u64,
     files: Option<files::Files>,
@@ -176,6 +178,7 @@ impl Channels {
             filter: Default::default(),
             marks: None,
             placed: 0..0,
+            told: String::new(),
             version: 0,
             files,
             defaults,
@@ -347,6 +350,15 @@ pub(super) fn letters(cx: &App) -> (fonts::Letters, gpui::Pixels) {
     (letters, gpui::px(18.))
 }
 
+/// What a screen reader says about the lines that a filter leaves.
+fn left(lines: usize) -> String {
+    match lines {
+        0 => "No results".into(),
+        1 => "1 line".into(),
+        _ => format!("{lines} lines"),
+    }
+}
+
 impl Workbench {
     pub(super) fn choose_output(
         &mut self,
@@ -403,6 +415,7 @@ impl Workbench {
         let log = self.channels.is_log();
         let (content, found) = self.channels.filter.apply(text, log);
         let len = content.len();
+        let lines = content.lines().count();
         self.channels.version += 1;
         if let Some(editor) = &self.channels.editor {
             let old = editor.read(cx).text().clone();
@@ -443,6 +456,19 @@ impl Workbench {
             self.channels.editor = Some(editor);
         }
         self.mark_output(found, cx);
+        self.say_output_left(lines, window, cx);
+    }
+
+    /// Say what a new filter leaves. Lines that come later say nothing.
+    fn say_output_left(&mut self, lines: usize, w: &Window, cx: &mut Context<Self>) {
+        let filter = self.channels.filter.text.trim();
+        if self.channels.told == filter {
+            return;
+        }
+        self.channels.told = filter.to_owned();
+        if !filter.is_empty() && self.filters_output(w, cx) {
+            self.speak(&left(lines), cx);
+        }
     }
 
     /// Show the words of the filter like matches of a search.

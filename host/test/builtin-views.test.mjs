@@ -24,9 +24,9 @@ test('views name the built-in container that shows them, and start closed in mos
     ['closed', testing, true, false, undefined],
     // Views in a container that nobody declared go to Explorer.
     ['lost', explorer, true, false, undefined],
-    ['remote', undefined, false, false, undefined],
+    // The one for Remote Explorer needs a proposed API.
   ]);
-  assert.ok(declared.includes('guest.never'));
+  assert.ok(declared.includes('guest.never') && !primary.some(view => view.viewId === 'guest.remote'));
   h.command(testing);
   const { type, id } = await h.next('nativeCommand');
   assert.deepEqual([type, id], ['nativeCommand', testing]);

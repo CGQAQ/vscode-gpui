@@ -57,3 +57,32 @@ test('the Accessible View has the defaults of VS Code and native commands', asyn
   assert.equal(await h.message(), 'shown');
   await h.stop();
 });
+
+for (const allowed of [true, false]) {
+  test(`the help of an extension ${allowed ? 'comes with its views and editors' : 'needs the proposed part of the manifest'}`, async t => {
+    const p = project(t), root = join(p.dir, 'rows');
+    mkdirSync(root);
+    writeFileSync(join(root, 'package.nls.json'), JSON.stringify({ rows: 'Add<keybinding:rows.add>.' }));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({
+      name: 'rows', publisher: 'test', version: '1.0.0', engines: { vscode: '^1.100.0' },
+      ...allowed && { enabledApiProposals: ['contribAccessibilityHelpContent'] },
+      contributes: {
+        views: { explorer: [
+          { id: 'rows.list', name: 'Rows', accessibilityHelpContent: '%rows%' },
+          { id: 'rows.odd', name: 'Odd', accessibilityHelpContent: 7 },
+          { id: 'rows.plain', name: 'Plain' }] },
+        customEditors: [
+          { viewType: 'rows.board', displayName: 'Board', selector: [{ filenamePattern: '*.board' }], accessibilityHelpContent: 'Move it.' },
+          { viewType: 'rows.card', displayName: 'Card', selector: [{ filenamePattern: '*.card' }] }],
+      },
+    }));
+    const h = await launch(t, p, root);
+    const { types } = await h.next('editorTypes');
+    const editors = types.filter(({ id }) => id.startsWith('rows.')).map(({ id, help }) => [id, help]);
+    assert.deepEqual(editors, [['rows.board', allowed ? 'Move it.' : undefined], ['rows.card', undefined]]);
+    const { primary } = await h.next('secondaryViews');
+    assert.deepEqual(primary.map(({ viewId, help }) => [viewId, help]), [
+      ['rows.list', allowed ? 'Add<keybinding:rows.add>.' : undefined], ['rows.odd', undefined], ['rows.plain', undefined]]);
+    await h.stop();
+  });
+}

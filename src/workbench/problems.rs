@@ -182,6 +182,11 @@ impl Panel {
         }
     }
 
+    /// How many problems are in the list.
+    pub fn count(&self) -> usize {
+        self.rows.indices.len()
+    }
+
     /// How many problems the filter leaves, while it leaves some out.
     pub fn filtered(&self) -> Option<String> {
         let (shown, all) = (self.rows.indices.len(), self.rows.total());
@@ -469,6 +474,12 @@ impl Workbench {
         }
     }
 
+    /// Whether the keyboard is in the filter.
+    pub(super) fn filters_problems(&self, w: &Window, cx: &App) -> bool {
+        let query = self.problem_view.query.focus_handle(cx);
+        self.problems_visible() && query.is_focused(w)
+    }
+
     /// Names of the state of this view for the conditions of shortcuts.
     pub(super) fn problem_context(&self, w: &Window, cx: &App) -> Vec<(&'static str, bool)> {
         let panel = &self.problem_view;
@@ -477,7 +488,7 @@ impl Workbench {
         let row = panel.tree.selected.filter(|_| listed);
         let row = row.map(|row| panel.tree.rows[row]);
         let [errors, warnings, infos] = panel.filter.hidden;
-        let typing = visible && panel.query.focus_handle(cx).is_focused(w);
+        let typing = self.filters_problems(w, cx);
         vec![
             ("problemsVisibility", visible),
             ("problemFocus", matches!(row, Some(Row::Marker { .. }))),

@@ -600,6 +600,8 @@ export const probes = [
     'Verified language features in new files and in files of a provided file system, with links, places, changes and problems across them.'],
   ['editor', 'ACCESSIBLE_VIEW', 'smoke/accessible_view.rs',
     'Verified the Accessible View for hovers, suggestions, notifications, comments, terminals, the debug console, comparisons, notebooks and release notes, the way from one piece of code to the next, the help for each part, hints for a screen reader, and their settings.'],
+  ['editor', 'PART_HELPS', 'smoke/part_helps.rs',
+    'Verified the help of extensions for their views and editors with its keys, the help for find in pages and terminals and for the filters of Problems and Output, and what a screen reader says about the rows that a filter leaves.'],
   ['editor', 'SCREEN_READER', 'smoke/screen_reader.rs',
     'Verified names, places and states of tabs, bars, lists and problems for a screen reader, the row and the cursor that it says, watched values, the title, faded views and lines below links.'],
   ['editor', 'SIGNALS', 'smoke/signals.rs',
@@ -1115,7 +1117,7 @@ export const probes = [
 // Linux has no view for web pages, and these open one.
 const pages = new Set([
   'BROWSER', 'CUSTOM_NAVIGATION', 'CUSTOM_RESTORE', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
-  'MOVE_VIEWS', 'MOVED_PAGES', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
+  'MOVE_VIEWS', 'MOVED_PAGES', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PART_HELPS', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
   'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
 ]);
 

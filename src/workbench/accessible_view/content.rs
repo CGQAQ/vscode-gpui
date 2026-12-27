@@ -96,8 +96,17 @@ impl Workbench {
                 .any(|(name, yes)| *name == "scmRepository" && *yes);
         if self.accessible.shown.is_some() {
             return Topic::View;
-        } else if self.focused_terminal(w, cx).is_some() {
-            return Topic::Terminal;
+        } else if let Some(term) = self.focused_terminal(w, cx) {
+            return match term.focus_handle(cx).is_focused(w) {
+                true => Topic::Terminal,
+                false => Topic::TerminalFind,
+            };
+        } else if self.finds_in_page(w, cx) {
+            return Topic::PageFind;
+        } else if self.filters_problems(w, cx) {
+            return Topic::ProblemFilter;
+        } else if self.filters_output(w, cx) {
+            return Topic::OutputFilter;
         } else if self.find_has_keys(w, cx) {
             return Topic::Find;
         } else if self.search.focused(w, cx) || self.found.focus.is_focused(w) {
@@ -112,6 +121,8 @@ impl Workbench {
             return Topic::Changes;
         } else if self.focused_contents(w).is_some() {
             return Topic::Files;
+        } else if self.own_help(w, cx).is_some() {
+            return Topic::Own;
         } else if self.active_merge().is_some() {
             return Topic::Merge;
         }

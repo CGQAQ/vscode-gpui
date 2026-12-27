@@ -2,6 +2,14 @@
 use super::*;
 
 impl Workbench {
+    /// The view of an extension that has the keyboard, with its title and the
+    /// help that it brings.
+    pub(in crate::workbench) fn view_help(&self) -> Option<(&str, &str, &str)> {
+        let focused = self.view_locations.panes.focused.as_ref()?;
+        let view = &self.view_locations.record(focused)?.view;
+        Some((&view.view_id, &view.title, view.help.as_deref()?))
+    }
+
     pub(in crate::workbench) fn view_context(&self) -> Vec<(String, String)> {
         let views = self.view_locations.available.iter();
         let mut keys: Vec<_> = views

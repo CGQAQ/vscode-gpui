@@ -267,6 +267,11 @@ impl Workbench {
         ]
     }
 
+    /// Whether the keyboard is in the field that searches a page.
+    pub(super) fn finds_in_page(&self, w: &Window, cx: &App) -> bool {
+        self.page_find_state(w, cx)[2] || self.page_finder_facts(w, cx)[1].1
+    }
+
     pub(super) fn page_find(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.page_with_find().map(|pane| pane.id.clone()) else {
             return;

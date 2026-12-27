@@ -11,6 +11,7 @@ const SUGGESTION: &str = "editor.screenReaderAnnounceInlineSuggestion";
 #[derive(Default)]
 pub(super) struct Last {
     topic: Option<Topic>,
+    own: Option<String>,
     diff: Option<u64>,
     empty: Option<gpui::EntityId>,
     hover: Option<(gpui::EntityId, Range<usize>)>,
@@ -75,6 +76,8 @@ impl Workbench {
             return;
         }
         let topic = self.accessible_topic(w, cx);
+        let own = (topic == Topic::Own).then(|| self.own_help(w, cx));
+        let own = own.flatten();
         let compared = self.active_comparison().map(|diff| diff.version);
         let editor = self.tabs.get(self.active).and_then(Tab::editor);
         let empty = editor.filter(|editor| self.has_empty_hint(editor, cx));
@@ -89,6 +92,14 @@ impl Workbench {
         if changes(&mut self.accessible.hints.topic, Some(topic)) {
             let hint = self.hint(topic, cx);
             said.extend(hint.map(|hint| format!("{}. {hint}", topic.name())));
+        }
+        let id = own.as_ref().map(|own| own.id.clone());
+        if changes(&mut self.accessible.hints.own, id)
+            && let Some(own) = own
+            && !self.accessible.helped.has(&own.id)
+        {
+            let way = self.way_to(HELP, "for help", cx);
+            said.push(format!("{}. {way}", own.title));
         }
         if changes(&mut self.accessible.hints.empty, empty) && self.verbose(EMPTY) {
             let way = self.way_to("languageMode", "to choose a language", cx);

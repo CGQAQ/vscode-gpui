@@ -271,6 +271,89 @@ Type a text to find it. The cursor of the editor goes to the match.
 - Select all matches: {editor.action.selectAllMatches}
 - Back to the text: {closeFindWidget}";
 
+const TERMINAL_FIND: &str = "\
+# Find in the terminal
+
+Type a text to find it in the output, also in lines that have moved out of sight. The search begins with the newest line and goes up.
+
+- The match above: {key:enter}
+- The match below: {key:shift-enter}
+- Match upper and lower case: {workbench.action.terminal.toggleFindCaseSensitive}
+- Match whole words: {workbench.action.terminal.toggleFindWholeWord}
+- Regular expression: {workbench.action.terminal.toggleFindRegex}
+- Back to the terminal: {workbench.action.terminal.hideFind}
+
+The keyboard stays in the field, and the terminal scrolls to the match. A screen reader says which match it is and how many there are.";
+
+const PAGE_FIND: &str = "\
+# Find in the page
+
+Type a text to find it in the page of this editor.
+
+- Next match: {key:enter}
+- Previous match: {key:shift-enter}
+- Back to the page: {key:escape}
+
+The keyboard stays in the field, and the page scrolls to the match.";
+
+const PROBLEM_FILTER: &str = "\
+# The filter of Problems
+
+This field doesn't go from match to match. The list below it only shows the problems that fit, and it changes while you type. A screen reader says how many are left.
+
+- Go to the list: {problems.action.focusProblemsFromFilter}
+- Earlier filters: up and down arrow. Below the newest one, the down arrow goes to the list
+- Remove the text: {problems.action.clearFilterText}
+- Show everything again, also what the buttons hide: {problems.action.clearFilters}
+
+## What you can type
+
+- A part of a message, or letters of a file name, a source or a code
+- An exclamation mark and a text, to hide what the text finds
+- Names of files with wildcards and commas between them, for example *.ts, !**/generated/**
+- @source: and the name of a tool, to see only its problems
+
+## What else the list can hide
+
+- Errors: {workbench.actions.workbench.panel.markers.view.toggleErrors}
+- Warnings: {workbench.actions.workbench.panel.markers.view.toggleWarnings}
+- Infos: {workbench.actions.workbench.panel.markers.view.toggleInfos}
+- Problems of other files than the active one: {workbench.actions.workbench.panel.markers.view.toggleActiveFile}
+
+## Without the list
+
+- Next problem in all files: {editor.action.marker.nextInFiles}
+- Previous problem in all files: {editor.action.marker.prevInFiles}
+
+Set problems.autoReveal to false if the list should not follow the file that you edit.";
+
+const OUTPUT_FILTER: &str = "\
+# The filter of Output
+
+This field doesn't go from match to match. The text below it only has the lines that fit, and it changes while you type. New output is filtered as well. A screen reader says how many lines are left.
+
+- Go to the text: down arrow
+- Remove what you typed: {workbench.actions.workbench.panel.output.clearFilterText}
+
+## What you can type
+
+- A text, to see the lines that have it in upper or lower case
+- Several texts with commas between them, to see the lines that have one of them
+- An exclamation mark and a text, to hide the lines that have it
+- A text in quotes, if it has a comma
+
+## In a log
+
+- Trace: {workbench.actions.workbench.panel.output.toggle.trace}
+- Debug: {workbench.actions.workbench.panel.output.toggle.debug}
+- Info: {workbench.actions.workbench.panel.output.toggle.info}
+- Warnings: {workbench.actions.workbench.panel.output.toggle.warning}
+- Errors: {workbench.actions.workbench.panel.output.toggle.error}
+
+A message with several lines stays or goes as a whole.
+
+Set output.smartScroll.enabled to false if new output should not scroll into view by itself.";
+
 const SHORTCUTS: &str = "\
 # Keyboard shortcuts
 
@@ -345,10 +428,16 @@ pub(super) fn guide(topic: Topic) -> &'static str {
         Topic::Files => FILES,
         Topic::Search => SEARCH,
         Topic::Find => FIND,
+        Topic::TerminalFind => TERMINAL_FIND,
+        Topic::PageFind => PAGE_FIND,
+        Topic::ProblemFilter => PROBLEM_FILTER,
+        Topic::OutputFilter => OUTPUT_FILTER,
         Topic::Shortcuts => SHORTCUTS,
         Topic::Walkthrough => WALKTHROUGH,
         Topic::Notes => NOTES,
         Topic::View => VIEW,
-        Topic::Editor | Topic::Hover | Topic::Suggestion | Topic::Notification => EDITOR,
+        Topic::Editor | Topic::Hover | Topic::Suggestion | Topic::Notification | Topic::Own => {
+            EDITOR
+        }
     }
 }

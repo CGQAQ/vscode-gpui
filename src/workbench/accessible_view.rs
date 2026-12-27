@@ -11,6 +11,7 @@ mod help;
 mod hints;
 mod keys;
 mod lists;
+mod own;
 mod plain;
 mod preferences;
 mod symbols;
@@ -61,6 +62,10 @@ enum Topic {
     Files,
     Search,
     Find,
+    TerminalFind,
+    PageFind,
+    ProblemFilter,
+    OutputFilter,
     Shortcuts,
     Walkthrough,
     Hover,
@@ -68,6 +73,8 @@ enum Topic {
     Notification,
     Notes,
     View,
+    /// A view or an editor whose extension brings the help.
+    Own,
 }
 
 impl Topic {
@@ -86,6 +93,10 @@ impl Topic {
             Self::Files => "Changed Files",
             Self::Search => "Search",
             Self::Find => "Find",
+            Self::TerminalFind => "Find in the Terminal",
+            Self::PageFind => "Find in the Page",
+            Self::ProblemFilter => "Filter of Problems",
+            Self::OutputFilter => "Filter of Output",
             Self::Shortcuts => "Keyboard Shortcuts",
             Self::Walkthrough => "Walkthrough",
             Self::Hover => "Hover",
@@ -93,6 +104,7 @@ impl Topic {
             Self::Notification => "Notification",
             Self::Notes => "Release Notes",
             Self::View => "Accessible View",
+            Self::Own => "Extension",
         }
     }
 
@@ -107,14 +119,19 @@ impl Topic {
             Self::Comments => "accessibility.verbosity.comments",
             Self::Changes => "accessibility.verbosity.sourceControl",
             Self::Files => "accessibility.verbosity.multiDiffEditorFileList",
-            Self::Search | Self::Find => "accessibility.verbosity.find",
+            Self::Search
+            | Self::Find
+            | Self::TerminalFind
+            | Self::PageFind
+            | Self::ProblemFilter
+            | Self::OutputFilter => "accessibility.verbosity.find",
             Self::Shortcuts => "accessibility.verbosity.keybindingsEditor",
             Self::Walkthrough => "accessibility.verbosity.walkthrough",
             Self::Hover => "accessibility.verbosity.hover",
             Self::Suggestion => "accessibility.verbosity.inlineCompletions",
             Self::Notification => "accessibility.verbosity.notification",
             Self::Notes => "accessibility.verbosity.releaseNotes",
-            Self::Editor | Self::Merge | Self::View => return None,
+            Self::Editor | Self::Merge | Self::View | Self::Own => return None,
         })
     }
 
@@ -153,7 +170,9 @@ struct Shown {
     under: Option<Box<Shown>>,
     terminal: Option<terminal::Source>,
     /// The commands of a help that have a key, and those that have none.
-    commands: [Vec<&'static str>; 2],
+    commands: [Vec<String>; 2],
+    /// The view or the editor of an extension that this is the help for.
+    own: Option<String>,
     /// What a screen reader says when the keyboard comes here.
     label: String,
 }
@@ -207,6 +226,7 @@ pub(super) struct State {
     shown: Option<Box<Shown>>,
     terminals: terminal::Memory,
     hints: hints::Last,
+    helped: own::Seen,
 }
 
 impl State {
@@ -308,9 +328,15 @@ impl Workbench {
             Some(shown) => shown.verbosity(),
             None => topic.verbosity(),
         };
-        let help = self.help_text(topic, setting, cx);
+        let own = (topic == Topic::Own).then(|| self.own_help(w, cx));
+        let own = own.flatten();
+        let help = match &own {
+            Some(own) => self.own_help_text(own, cx),
+            None => self.help_text(topic, setting, cx),
+        };
+        let name = own.as_ref().map_or(topic.name(), |own| &own.title);
         let page = Page {
-            title: format!("{} Help", topic.name()),
+            title: format!("{name} Help"),
             text: help.text,
             ..Page::default()
         };
@@ -322,6 +348,10 @@ impl Workbench {
         self.open_accessible(found, true, w, cx);
         if let Some(shown) = &mut self.accessible.shown {
             shown.commands = help.commands;
+            shown.own = own.map(|own| own.id);
+            if let Some(id) = &shown.own {
+                self.accessible.helped.add(id);
+            }
         }
     }
 
@@ -357,6 +387,7 @@ impl Workbench {
             under,
             terminal: None,
             commands: Default::default(),
+            own: None,
             label: String::new(),
         }));
         self.show_page(w, cx);
@@ -565,9 +596,14 @@ impl Workbench {
     }
 
     /// The name that VS Code has for what is shown.
-    pub(super) fn accessible_provider(&self) -> Option<&'static str> {
+    pub(super) fn accessible_provider(&self) -> Option<&str> {
         let shown = self.accessible.shown.as_ref()?;
         Some(match (shown.topic, shown.help) {
+            (Topic::Own, _) => shown.own.as_deref()?,
+            (Topic::TerminalFind, _) => "terminalFindHelp",
+            (Topic::PageFind, _) => "webviewFindHelp",
+            (Topic::ProblemFilter, _) => "problemsFilterHelp",
+            (Topic::OutputFilter, _) => "outputFindHelp",
             (Topic::Terminal, false) => "terminal",
             (Topic::Terminal, true) => "terminal-help",
             (Topic::Console, false) => "repl",

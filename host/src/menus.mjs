@@ -336,8 +336,8 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     const places = new Map(containers.map(({ id }) => [id, 0]));
     visibleViews.clear();
     for (const [id, view] of views) {
-      const { viewId, title, extensionId, place, context, art, collapsed, hidden, size, fixed } = view;
-      const entry = { viewId, title, extensionId, container: place, context, art, collapsed, hidden, size, fixed };
+      const { viewId, title, extensionId, place, context, art, collapsed, hidden, size, fixed, help } = view;
+      const entry = { viewId, title, extensionId, container: place, context, art, collapsed, hidden, size, fixed, help };
       const visible = mask(view.containerWhen) & mask(view.when);
       palette[id] = (palette[id] & visible) >>> 0;
       if (!visible || remotes?.hides(view)) continue;

@@ -738,6 +738,11 @@ impl Workbench {
         self.channels.level().map(|level| entries::NAMES[level])
     }
 
+    /// Whether the keyboard is in the filter.
+    pub(in crate::workbench) fn filters_output(&self, w: &Window, cx: &App) -> bool {
+        self.channels.query.focus_handle(cx).is_focused(w)
+    }
+
     /// Names of the state of the view for the conditions of shortcuts.
     pub(in crate::workbench) fn output_context(
         &self,
@@ -746,13 +751,12 @@ impl Workbench {
     ) -> Vec<(&'static str, bool)> {
         let [trace, debug, info, warning, error] = self.channels.filter.hidden;
         let channel = self.channels.shown();
-        let query = self.channels.query.focus_handle(cx);
         let level = self.channels.level();
         let is_default =
             channel.sources.is_empty() && level == Some(self.channels.default_for(channel));
         vec![
             ("inOutput", self.output_focused(w, cx)),
-            ("outputFilterFocus", query.is_focused(w)),
+            ("outputFilterFocus", self.filters_output(w, cx)),
             ("activeLogOutput", channel.sources.is_empty()),
             ("activeLogOutput.isLog", channel.is_log()),
             ("activeLogOutput.levelSettable", level.is_some()),

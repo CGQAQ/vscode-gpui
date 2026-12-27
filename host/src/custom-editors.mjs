@@ -233,7 +233,7 @@ const patterns = list => list.filter(pattern => typeof pattern === 'string' && p
 export function editorTypes(contributions, notebooks) {
   return [
     ...contributions.map(editor => ({
-      id: editor.viewType, label: editor.displayName, from: editor.from, optional: rank(editor) < 3, compares: comparedRank(editor),
+      id: editor.viewType, label: editor.displayName, from: editor.from, optional: rank(editor) < 3, compares: comparedRank(editor), help: editor.help,
       include: patterns((editor.selector ?? []).map(({ filenamePattern }) => filenamePattern)),
     })),
     ...notebooks.map(({ type, displayName, priority, selector = [] }) => ({

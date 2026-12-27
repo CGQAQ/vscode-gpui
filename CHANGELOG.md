@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.781.0
+
+**Alt+F1** opens a help for more places: the filter of Problems, the filter of Output, and Find in terminals and in web pages. It says what you can type there and which keys work. On Linux the key is **Shift+Alt+F1**.
+
+While you type in the filter of Problems or Output, a screen reader says how many problems or lines are left.
+
+Views and editors of extensions can bring a help of their own. It opens with the same key and has your keys in it. A screen reader says that it is there until you have opened it once.
+
 ## 0.780.0
 
 A folder that an extension provides and folders of your computer can be in one workspace. An extension can add such a folder to an open window, and **Remove Folder from Workspace** takes it out again. The window goes on as it is and asks nothing when only folders of extensions come, go or change places.

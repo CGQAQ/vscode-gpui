@@ -90,6 +90,11 @@ impl Workbench {
             let words = found(&count, &term);
             return Some((term, words));
         }
+        if self.filters_problems(w, cx) {
+            let term = self.problem_view.query.read(cx).value().trim().to_owned();
+            let words = results(self.problem_view.count(), false);
+            return (!term.is_empty()).then_some((term, words));
+        }
         if let Some(found) = self.tree_count(w, cx) {
             return Some(found);
         }

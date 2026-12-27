@@ -169,8 +169,11 @@ async function loadExtension(root, language, packs) {
     if (typeof provider?.vendor === 'string' && provider.vendor) events.add('onLanguageModelChatProvider:' + provider.vendor);
   }
   for (const language of many(contributes.languages)) events.add('onLanguage:' + language.id);
+  // The help for people who use a screen reader is a proposed part of the manifest.
+  const mayHelp = !!manifest.enabledApiProposals?.includes('contribAccessibilityHelpContent');
+  const help = ({ accessibilityHelpContent: text }) => mayHelp && typeof text === 'string' && label(text) || undefined;
   const customEditors = many(contributes.customEditors).filter(editor => editor?.viewType)
-    .map(editor => ({ ...editor, displayName: label(editor.displayName) || editor.viewType }));
+    .map(editor => ({ ...editor, displayName: label(editor.displayName) || editor.viewType, help: help(editor) }));
   for (const editor of customEditors) events.add('onCustomEditor:' + editor.viewType);
   for (const notebook of many(contributes.notebooks)) {
     if (notebook.type) events.add('onNotebookSerializer:' + notebook.type);
@@ -217,6 +220,7 @@ async function loadExtension(root, language, packs) {
         hidden: view.visibility === 'hidden' || undefined,
         // Only the owner of a container shares out its room.
         size: containers.has(container) && view.initialSize > 0 ? Number(view.initialSize) : undefined,
+        help: help(view),
         ...remoteView(container, view) });
       if (!commands.some(entry => entry.id === command)) commands.push({ id: command, title: 'Show ' + title });
     }

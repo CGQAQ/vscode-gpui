@@ -74,12 +74,16 @@ impl Workbench {
         let Some(shown) = &self.accessible.shown else {
             return;
         };
-        let ids = &shown.commands[usize::from(!assigned)];
-        let items: Vec<_> = ids
-            .iter()
-            .filter_map(|id| {
-                let ix = COMMANDS.iter().position(|entry| entry.0 == *id)?;
-                Some(item(ix, COMMANDS[ix].1.to_owned()))
+        // The commands without a key are behind the others.
+        let [with, without] = &shown.commands;
+        let (ids, before) = match assigned {
+            true => (with, 0),
+            false => (without, with.len()),
+        };
+        let items: Vec<_> = (ids.iter().enumerate())
+            .map(|(ix, id)| {
+                let title = self.command_title(id).unwrap_or(id);
+                item(before + ix, title.to_owned())
             })
             .collect();
         if items.is_empty() {
@@ -115,9 +119,11 @@ impl Workbench {
                 shown.go_to(symbol.line, cx);
                 self.announce(symbol.name.clone(), cx);
             }
-        } else if let Some((id, _, _)) = COMMANDS.get(item) {
+        } else if let Some(shown) = &self.accessible.shown
+            && let Some(id) = shown.commands.iter().flatten().nth(item).cloned()
+        {
             self.close_accessible(false, w, cx);
-            self.configure_keys(id, w, cx);
+            self.configure_keys(&id, w, cx);
         }
         true
     }

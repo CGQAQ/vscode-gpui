@@ -104,9 +104,27 @@ On Linux the sounds need one of the programs `pw-play`, `paplay` or `aplay`.
 
 ## Help for each part of the window
 
-**Alt+F1**, or **Shift+Alt+F1** on Linux, opens a help for the part that has the keyboard: the text editor, a comparison, the merge editor, a notebook, a terminal, the debug console, Run and Debug, comments, Source Control, Search, Find, the keyboard shortcuts, the release notes or a walkthrough. It is a text with what you can do there and the keys for it, also those that you have changed. **Escape** closes it.
+**Alt+F1**, or **Shift+Alt+F1** on Linux, opens a help for the part that has the keyboard: the text editor, a comparison, the merge editor, a notebook, a terminal, the debug console, Run and Debug, comments, Source Control, Search, Find, the filters of Problems and Output, the keyboard shortcuts, the release notes or a walkthrough. It is a text with what you can do there and the keys for it, also those that you have changed. **Escape** closes it.
 
 In the help, **Alt+K** lists the commands that have no key, and **Alt+A** those that have one. Choose a command to go to it in the keyboard shortcuts. The help for the editor and the one for terminals have a page with more: **Alt+H** opens it in the browser.
+
+Editors, terminals and pages each have their own help for Find.
+
+### Help that extensions bring
+
+A view or an editor of an extension can have a help too. **Alt+F1** opens it while the view or the editor has the keyboard. A screen reader says that it is there until you have opened it once.
+
+An extension puts it into `package.json` as in VS Code. It names `contribAccessibilityHelpContent` in `enabledApiProposals`, and gives an entry of `contributes.views` or `contributes.customEditors` the text `accessibilityHelpContent`:
+
+```json
+{
+  "id": "rows.list",
+  "name": "Rows",
+  "accessibilityHelpContent": "Add a row<keybinding:rows.add>."
+}
+```
+
+`<keybinding:rows.add>` becomes the key of that command, for example `(Ctrl+Alt+B)`. **Alt+K** and **Alt+A** list these commands.
 
 ## Read something line by line
 
@@ -169,12 +187,14 @@ When you go to another part of the window, a screen reader says that there is he
 
 | Setting after `accessibility.verbosity.` | The hint |
 | --- | --- |
-| `terminal`, `diffEditor`, `notebook`, `replEditor`, `comments`, `debug`, `sourceControl`, `find`, `keybindingsEditor`, `multiDiffEditorFileList`, `releaseNotes` | There is help for this part. `debug` is for the debug console and Run and Debug, `find` is also for Search, and `multiDiffEditorFileList` is for the list of [changed files](comparisons.md#the-list-of-files) |
+| `terminal`, `diffEditor`, `notebook`, `replEditor`, `comments`, `debug`, `sourceControl`, `find`, `keybindingsEditor`, `multiDiffEditorFileList`, `releaseNotes` | There is help for this part. `debug` is for the debug console and Run and Debug, `find` is also for Search and the filters of Problems and Output, and `multiDiffEditorFileList` is for the list of [changed files](comparisons.md#the-list-of-files) |
 | `diffEditorActive` | The editor in front is a comparison |
 | `hover`, `notification`, `inlineCompletions`, `walkthrough` | How to read it as a text |
 | `emptyEditorHint` | What you can do in an empty editor |
 
 `editor.screenReaderAnnounceInlineSuggestion` turns off that a screen reader says the inline suggestion itself.
+
+While you type in the filter of Problems or Output, a screen reader says how many problems or lines are left. Find says which match you are at and how many there are.
 
 ## Dictate, and let a selection be read aloud
 
