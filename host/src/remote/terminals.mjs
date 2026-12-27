@@ -11,6 +11,7 @@ import { TitleEventSource } from 'vs/platform/terminal/common/terminal.js';
 import { registerTerminalPlatformConfiguration } from 'vs/platform/terminal/common/terminalPlatformConfiguration.js';
 import { getSingleFolderWorkspaceIdentifier } from 'vs/platform/workspaces/node/workspaces.js';
 import { UrlFinder } from 'vs/workbench/contrib/remote/browser/urlFinder.js';
+import { orderOf } from './code.mjs';
 
 const PATIENCE = 1000;
 const systems = { [OperatingSystem.Windows]: 'windows', [OperatingSystem.Macintosh]: 'osx', [OperatingSystem.Linux]: 'linux' };
@@ -80,10 +81,14 @@ export function createTerminals({ terminals, environment, authority, send, log }
     // Another window wants to know whether this one still shows it.
     on('$onProcessOrphanQuestion', (_, __, id) => quiet(call('$orphanQuestionReply', id)));
     // Someone has started `code` in the terminal.
-    terminals.listen('$onExecuteCommand')(({ reqId, persistentProcessId }) => {
-      if (numbers.has(persistentProcessId)) quiet(call('$sendCommandResult', reqId, true, 'This window can\'t do that yet.'));
+    terminals.listen('$onExecuteCommand')(({ reqId: request, persistentProcessId, commandId, commandArgs }) => {
+      if (!numbers.has(persistentProcessId)) return;
+      const order = orderOf(commandId, commandArgs);
+      if (order) send({ type: 'code', request, ...order });
+      else answer({ request, error: `Invalid remote cli command: ${commandId}` });
     });
   }
+  const answer = ({ request, error, text }) => quiet(call('$sendCommandResult', request, error !== undefined, error ?? text));
 
   /** What is asked before the program runs has to wait for it. */
   async function begin(terminal, start) {
@@ -221,6 +226,11 @@ export function createTerminals({ terminals, environment, authority, send, log }
         isActive: selected != null, activePersistentProcessId: selected ?? null,
         terminals: terminals.map(({ process, width }) => ({ terminal: process, relativeSize: width })),
       })) }));
+      return {};
+    },
+    /** What `code` in a terminal prints, or why the window can't do it. */
+    async answers(said) {
+      await answer(said);
       return {};
     },
     type: ({ terminal, text }) => then(terminal, id => call('$input', id, text)),

@@ -2,6 +2,7 @@
 //! contains the client of VS Code. Both sides write lines of JSON. The bytes
 //! of a file follow the line that says how many there are.
 use super::{
+    code::Order,
     known::{self, Row},
     provided,
     shells::{self, Told},
@@ -88,6 +89,11 @@ pub enum Event {
         host: String,
         port: u16,
     },
+    /// Someone has started `code` in a terminal. It waits for an answer.
+    Code {
+        request: u64,
+        order: Order,
+    },
     Log(String),
 }
 
@@ -155,6 +161,11 @@ enum Line {
     Printed {
         host: String,
         port: u16,
+    },
+    Code {
+        request: u64,
+        #[serde(flatten)]
+        order: Order,
     },
     Log {
         text: String,
@@ -470,6 +481,16 @@ impl Link {
         self.send(&answer, None);
     }
 
+    /// What `code` prints over there, or why this can't be done.
+    pub fn answer_code(&self, request: u64, answer: Result<String, String>) {
+        let mut said = json!({"type": "answers", "id": 0, "request": request});
+        match answer {
+            Ok(text) => said["text"] = text.into(),
+            Err(error) => said["error"] = error.into(),
+        }
+        self.send(&said, None);
+    }
+
     /// Its process ends with an error. `child` can be a program that only has
     /// started Node.js.
     #[cfg(feature = "smoke")]
@@ -592,6 +613,7 @@ fn read(
             Line::Changed { changes } => Event::Changed(changes),
             Line::Unwatched { text } => Event::Unwatched(text),
             Line::Printed { host, port } => Event::Printed { host, port },
+            Line::Code { request, order } => Event::Code { request, order },
             Line::Terminal {
                 terminal,
                 bytes,

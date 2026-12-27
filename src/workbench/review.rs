@@ -116,11 +116,14 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let title = format!("{} ↔ {}", left.name(), right.name());
-        let files = matches!((&left, &right), (Side::File(_), Side::File(_)));
-        let compared = (left.uri().zip(right.uri())).filter(|_| files);
+        let files = match (&left, &right) {
+            (Side::File(left), Side::File(right)) => Some([left.clone(), right.clone()]),
+            _ => None,
+        };
+        let compared = (left.uri().zip(right.uri())).filter(|_| files.is_some());
         let compared = compared.map(|(left, right)| Compared::both(title.clone(), [left, right]));
-        if self.sides_in_pages(compared.as_ref(), false, &placement, window, cx) {
-            return;
+        if let Some(ix) = self.sides_in_pages(compared.as_ref(), false, &placement, window, cx) {
+            return self.comparison_shown(ix, &files);
         }
         if let (Side::File(before), Side::File(after)) = (&left, &right)
             && self.compares_images(after)
@@ -133,10 +136,7 @@ impl Workbench {
                 origin: Default::default(),
             };
             let index = self.show_images(versions, placement, window, cx);
-            if let Some(wait) = &mut self.cli_wait {
-                wait.diff_opened(&self.tabs[index]);
-            }
-            return;
+            return self.comparison_shown(index, &files);
         }
         let (Some(original), Some(modified), Some(left), Some(right)) = (
             left.uri(),
@@ -144,7 +144,7 @@ impl Workbench {
             self.source(&left),
             self.source(&right),
         ) else {
-            self.cli_wait = None;
+            self.comparison_failed(&files);
             return self.message("error", "Cannot compare these file paths.", cx);
         };
         let active = self.tabs.get(self.active).map(Tab::tab_id);
@@ -160,13 +160,13 @@ impl Workbench {
                 let (prepared, encoding) = match result {
                     Ok(value) => value,
                     Err(err) => {
-                        let binary = is_binary(&err);
-                        if binary
-                            && this.sides_in_pages(compared.as_ref(), true, &placement, window, cx)
-                        {
-                            return;
+                        let compared = compared.as_ref().filter(|_| is_binary(&err));
+                        if let Some(ix) = compared.and_then(|compared| {
+                            this.sides_in_pages(Some(compared), true, &placement, window, cx)
+                        }) {
+                            return this.comparison_shown(ix, &files);
                         }
-                        this.cli_wait = None;
+                        this.comparison_failed(&files);
                         return this.message("error", format!("{err:#}"), cx);
                     }
                 };
@@ -177,12 +177,22 @@ impl Workbench {
                     ..placement
                 };
                 let index = this.show_diff(editor, placement, window, cx);
-                if let Some(wait) = &mut this.cli_wait {
-                    wait.diff_opened(&this.tabs[index]);
-                }
+                this.comparison_shown(index, &files);
             });
         })
         .detach();
+    }
+
+    fn comparison_shown(&mut self, ix: usize, files: &Option<[PathBuf; 2]>) {
+        if let Some([left, right]) = files {
+            self.comparison_opened(ix, [left, right]);
+        }
+    }
+
+    fn comparison_failed(&mut self, files: &Option<[PathBuf; 2]>) {
+        if let Some([left, right]) = files {
+            self.wait_failed(&[left, right]);
+        }
     }
 
     fn sides_in_pages(
@@ -192,15 +202,9 @@ impl Workbench {
         placement: &host::Placement,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
-        let shown = compared.and_then(|compared| {
-            let origin = Default::default();
-            self.compare_in_pages(compared, binary, origin, placement.clone(), w, cx)
-        });
-        if let (Some(ix), Some(wait)) = (shown, &mut self.cli_wait) {
-            wait.diff_opened(&self.tabs[ix]);
-        }
-        shown.is_some()
+    ) -> Option<usize> {
+        let origin = Default::default();
+        self.compare_in_pages(compared?, binary, origin, placement.clone(), w, cx)
     }
 
     pub(super) fn diff_uri(&self) -> Option<&str> {

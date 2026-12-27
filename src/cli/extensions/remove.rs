@@ -1,8 +1,13 @@
 //! Removes extensions as the command line of VS Code does it: a pack goes with
 //! its members, and an extension that another one needs stays.
-use super::{Run, USE_ID, install::id_of, is_built_in, place::Package, registry::Registry};
-use anyhow::{Result, bail};
-use std::ffi::OsString;
+use super::{
+    Run, USE_ID,
+    install::is_file,
+    place::{Package, Store},
+    registry::Registry,
+};
+use anyhow::{Context as _, Result, bail};
+use std::ffi::{OsStr, OsString};
 
 /// A package, the installed members of its pack, and those of their packs.
 fn with_members<'a>(id: &str, all: &'a [Package]) -> Vec<&'a Package> {
@@ -48,21 +53,36 @@ fn refusal(going: &[&Package], all: &[Package]) -> Option<String> {
     })
 }
 
-impl<R: Registry> Run<'_, R> {
+impl<R: Registry, S: Store> Run<'_, R, S> {
+    /// The ID in a file, or what the user wrote.
+    fn id_of(&self, name: &OsStr) -> Result<String> {
+        if is_file(name) {
+            let source = self.place.open(name)?;
+            let package = Package::read(&source.file);
+            return Ok(package
+                .with_context(|| format!("Cannot read {}", source.shown))?
+                .id);
+        }
+        Ok(name.to_string_lossy().into_owned())
+    }
+
     pub fn uninstall(&mut self, names: &[OsString]) -> Result<()> {
         let _lock = self.place.hold()?;
         for name in names {
-            let id = id_of(name)?;
+            let id = self.id_of(name)?;
             let all = self.packages()?;
             let mut going = with_members(&id, &all);
             if going.is_empty() {
-                if is_built_in(&id) {
+                if self.place.built_in(&id).is_some() {
                     self.info(format!(
                         "Extension '{id}' is a Built-in extension and cannot be uninstalled"
                     ));
                     continue;
                 }
-                bail!("Extension '{id}' is not installed.\n{USE_ID}");
+                match self.place.computer() {
+                    Some(place) => bail!("Extension '{id}' is not installed on {place}."),
+                    None => bail!("Extension '{id}' is not installed.\n{USE_ID}"),
+                }
             }
             self.info(format!("Uninstalling {id}..."));
             if let Some(reason) = refusal(&going, &all) {
@@ -70,7 +90,11 @@ impl<R: Registry> Run<'_, R> {
             }
             going.reverse();
             self.place.remove(&going)?;
-            self.info(format!("Extension '{id}' was successfully uninstalled!"));
+            let from = self.place.computer().map(|place| format!(" from {place}"));
+            let from = from.unwrap_or_default();
+            self.info(format!(
+                "Extension '{id}' was successfully uninstalled{from}!"
+            ));
         }
         Ok(())
     }

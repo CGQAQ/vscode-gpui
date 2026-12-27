@@ -114,45 +114,122 @@ impl Target {
 pub(super) struct Wait {
     target: Target,
     reply: Reply,
+    /// The files of a comparison, or the result of a merge.
+    about: Vec<PathBuf>,
 }
 
 impl Wait {
     pub(super) fn new(editors: &[StartupEditor], reply: Reply) -> Self {
+        let about = match editors {
+            [StartupEditor::Diff(left, right)] => vec![left.clone(), right.clone()],
+            [StartupEditor::Merge(paths)] => vec![paths.result.clone()],
+            _ => vec![],
+        };
         Self {
             target: Target::new(editors),
             reply,
+            about,
         }
     }
-    pub(super) fn diff_opened(&mut self, tab: &Tab) {
-        if let Target::Diff(id) = &mut self.target {
-            *id = Some(tab.tab_id());
-        }
+
+    fn is_about(&self, files: &[&Path]) -> bool {
+        self.about
+            .iter()
+            .map(PathBuf::as_path)
+            .eq(files.iter().copied())
     }
-    pub(super) fn merge_opened(&mut self, key: u64) {
-        if let Target::Merge { editor, .. } = &mut self.target {
-            *editor = Some(key);
-        }
-    }
+
     fn needs_provider(&self) -> bool {
-        matches!(&self.target,Target::Files(files) if !files.pending.is_empty())
+        // Another computer can take its time.
+        let here = |path: &PathBuf| !crate::remote::is(path);
+        matches!(&self.target,Target::Files(files) if files.pending.iter().any(here))
+    }
+
+    fn is_over(&mut self, tabs: &[Tab], merges: impl Fn(u64) -> bool) -> bool {
+        match &self.target {
+            Target::Merge {
+                editor: Some(id), ..
+            } => !merges(*id),
+            _ => self.target.closed(tabs),
+        }
+    }
+
+    fn finish(self) {
+        if self.target.ready() {
+            self.reply.complete();
+        } else if matches!(self.target, Target::Merge { .. }) {
+            self.reply.cancel_merge();
+        }
     }
 }
 
 impl Workbench {
+    /// Someone waits for these editors, which open in a moment.
+    pub(super) fn wait_for(&mut self, editors: &[StartupEditor], reply: Option<Reply>) {
+        let wait = reply.map(|reply| Wait::new(editors, reply));
+        match wait {
+            // Such a program doesn't wait for a window.
+            Some(wait) if wait.reply.is_there() => {
+                self.waits_there
+                    .extend((!editors.is_empty()).then_some(wait));
+            }
+            wait => self.cli_wait = wait,
+        }
+    }
+
+    fn waits(&mut self) -> impl Iterator<Item = &mut Wait> {
+        self.cli_wait.iter_mut().chain(&mut self.waits_there)
+    }
+
+    /// The comparison of these files has a tab now.
+    pub(super) fn comparison_opened(&mut self, ix: usize, files: [&Path; 2]) {
+        let tab = self.tabs[ix].tab_id();
+        for wait in self.waits().filter(|wait| wait.is_about(&files)) {
+            if let Target::Diff(id) = &mut wait.target {
+                *id = Some(tab.clone());
+            }
+        }
+    }
+
+    /// The merge for this file has an editor now.
+    pub(super) fn merge_opened(&mut self, key: u64, result: &Path) {
+        for wait in self.waits().filter(|wait| wait.is_about(&[result])) {
+            if let Target::Merge { editor, .. } = &mut wait.target {
+                *editor = Some(key);
+            }
+        }
+    }
+
+    /// A comparison or a merge of these files doesn't open.
+    pub(super) fn wait_failed(&mut self, files: &[&Path]) {
+        self.cli_wait.take_if(|wait| wait.is_about(files));
+        self.waits_there.retain(|wait| !wait.is_about(files));
+    }
+
+    /// A file of another computer doesn't open. Nobody has to wait for it.
+    pub(super) fn file_failed(&mut self, path: &Path) {
+        let waits = |wait: &mut Wait| matches!(&wait.target, Target::Files(files) if files.pending.contains(path));
+        self.cli_wait.take_if(waits);
+        for wait in &mut self.waits_there {
+            if let Target::Files(files) = &mut wait.target {
+                files.pending.remove(path);
+            }
+        }
+        self.sync_cli_wait();
+    }
+
     // A merge-tool caller must only receive success after an explicit,
     // successful publish. Save As, Abort, tab and window close all cancel.
     pub(super) fn complete_cli_merge(&mut self, key: u64) {
-        if let Some(Wait {
-            target:
-                Target::Merge {
-                    editor: Some(id),
-                    published,
-                },
-            ..
-        }) = &mut self.cli_wait
-            && key == *id
-        {
-            *published = true;
+        for wait in self.waits() {
+            if let Target::Merge {
+                editor: Some(id),
+                published,
+            } = &mut wait.target
+                && key == *id
+            {
+                *published = true;
+            }
         }
     }
 
@@ -160,40 +237,22 @@ impl Workbench {
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         self.routes.sync(&self.tabs);
         self.git_helpers.sync(&self.tabs);
-        if let Some(Wait {
-            target: Target::Merge {
-                editor: Some(id), ..
-            },
-            ..
-        }) = &self.cli_wait
-            && !self.git_merges.contains_key(id)
-        {
-            self.finish_launch_wait();
-            return;
-        }
-        if self
-            .cli_wait
-            .as_mut()
-            .is_some_and(|w| w.target.closed(&self.tabs))
-        {
-            self.finish_launch_wait();
-        }
+        let (tabs, merges) = (&self.tabs, |id| self.git_merges.contains_key(&id));
+        let over = |wait: &mut Wait| wait.is_over(tabs, merges);
+        let own = self.cli_wait.take_if(over);
+        let there = self.waits_there.extract_if(.., over);
+        own.into_iter().chain(there).for_each(Wait::finish);
     }
 
     pub(super) fn finish_cli_wait(&mut self) {
-        self.finish_launch_wait();
+        let there = self.waits_there.drain(..);
+        self.cli_wait
+            .take()
+            .into_iter()
+            .chain(there)
+            .for_each(Wait::finish);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         self.routes.finish();
-    }
-
-    fn finish_launch_wait(&mut self) {
-        if let Some(wait) = self.cli_wait.take() {
-            if wait.target.ready() {
-                wait.reply.complete();
-            } else if matches!(wait.target, Target::Merge { .. }) {
-                wait.reply.cancel_merge();
-            }
-        }
     }
 
     pub(super) fn await_cli_providers(&mut self, cx: &mut Context<Self>) {

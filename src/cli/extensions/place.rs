@@ -2,7 +2,7 @@
 //! have, those of one profile, or those of a folder.
 use crate::{
     installed::{
-        self, channels, details, enablement, everywhere, features,
+        self, Staged, built_in, channels, details, enablement, everywhere, features,
         plan::{self, Plan, offline},
         profiles::Selection,
     },
@@ -13,6 +13,7 @@ use crate::{
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 use std::{
+    ffi::OsStr,
     fs::{self, TryLockError},
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -56,7 +57,11 @@ pub(super) struct Package {
 impl Package {
     pub fn read(path: &Path) -> Result<Self> {
         let text = details::text(path, "package.json", details::MANIFEST_LIMIT)?;
-        let manifest: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+        let manifest = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+        Self::of(&manifest, path)
+    }
+
+    pub fn of(manifest: &Value, path: &Path) -> Result<Self> {
         let field = |name: &str| {
             let text = manifest[name].as_str();
             text.with_context(|| format!("The package has no {name}"))
@@ -84,6 +89,53 @@ impl Package {
     pub fn name(&self) -> String {
         features::title(&self.path).map_or_else(|_| self.id.clone(), |title| title.0)
     }
+}
+
+/// A package that somebody has in a file.
+pub(super) struct Source {
+    /// Where it is on this computer now.
+    pub file: PathBuf,
+    /// Its path for people.
+    pub shown: String,
+}
+
+/// Where the packages of a command are, and will be.
+pub(super) trait Store {
+    /// The other computer, if it is about that one.
+    fn computer(&self) -> Option<&str> {
+        None
+    }
+
+    /// Nobody else changes the packages as long as this is there.
+    fn hold(&self) -> Result<Option<ProfileLock>>;
+
+    /// A folder for new packages.
+    fn create(&self) -> Result<PathBuf>;
+
+    /// The packages, and why some of them can't be read.
+    fn packages(&self) -> Result<(Vec<Package>, Vec<String>)>;
+
+    /// The version of an extension that nobody can remove.
+    fn built_in(&self, id: &str) -> Option<String>;
+
+    fn open(&self, name: &OsStr) -> Result<Source>;
+
+    /// Why a package can't run there.
+    fn refuses(&self, _: &Staged) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    /// Tell a plan what is there already. It still needs the other packages.
+    fn prepare(&self, _: &mut Plan) -> Result<()> {
+        Ok(())
+    }
+
+    /// Put the new packages where they belong. No extension host has seen
+    /// them, so the caller has checked that they are for this editor.
+    fn commit(&mut self, plan: Plan) -> Result<()>;
+
+    /// Remove these packages, those that need another one first.
+    fn remove(&mut self, packages: &[&Package]) -> Result<()>;
 }
 
 /// Some of these packages, and all that they need or bring along.
@@ -127,8 +179,18 @@ impl Place {
         Self { workspace, set }
     }
 
+    /// Where the packages are, or will be.
+    pub fn folder(&self) -> Result<PathBuf> {
+        match &self.set {
+            Some(set) => set.checked_dir(&self.workspace),
+            None => everywhere::folder(&self.workspace),
+        }
+    }
+}
+
+impl Store for Place {
     /// Commands that change something wait for each other.
-    pub fn hold(&self) -> Result<ProfileLock> {
+    fn hold(&self) -> Result<Option<ProfileLock>> {
         let approved = self.set.as_ref().filter(|set| set.approved().is_some());
         if let Some(set) = approved {
             bail!(
@@ -142,17 +204,10 @@ impl Place {
             let busy = "Another command is changing extensions";
             ProfileLock::acquire(root.join(".command-lock"), busy)
         })
+        .map(Some)
     }
 
-    /// Where the packages are, or will be.
-    pub fn folder(&self) -> Result<PathBuf> {
-        match &self.set {
-            Some(set) => set.checked_dir(&self.workspace),
-            None => everywhere::folder(&self.workspace),
-        }
-    }
-
-    pub fn create(&self) -> Result<PathBuf> {
+    fn create(&self) -> Result<PathBuf> {
         match &self.set {
             Some(set) => set.create_dir(&self.workspace)?,
             None => fs::create_dir_all(self.folder()?)?,
@@ -160,8 +215,7 @@ impl Place {
         self.folder()
     }
 
-    /// The packages, and why some of them can't be read.
-    pub fn packages(&self) -> Result<(Vec<Package>, Vec<String>)> {
+    fn packages(&self) -> Result<(Vec<Package>, Vec<String>)> {
         if let Some(set) = &self.set {
             patient(WINDOW, || set.adopt(&self.workspace))?;
         }
@@ -176,9 +230,17 @@ impl Place {
         Ok((good, bad))
     }
 
-    /// Put the new packages where they belong. No extension host has seen
-    /// them, so the caller has checked that they are for this editor.
-    pub fn commit(&mut self, plan: Plan) -> Result<()> {
+    fn built_in(&self, id: &str) -> Option<String> {
+        built_in::version(id).map(str::to_owned)
+    }
+
+    fn open(&self, name: &OsStr) -> Result<Source> {
+        let file = PathBuf::from(name);
+        let shown = file.display().to_string();
+        Ok(Source { file, shown })
+    }
+
+    fn commit(&mut self, plan: Plan) -> Result<()> {
         let dir = self.create()?;
         let ids: Vec<_> = plan.packages().map(|new| new.id.clone()).collect();
         let roots: Vec<_> = plan.root_ids().map(str::to_owned).collect();
@@ -226,8 +288,7 @@ impl Place {
         Ok(())
     }
 
-    /// Remove these packages, those that need another one first.
-    pub fn remove(&mut self, packages: &[&Package]) -> Result<()> {
+    fn remove(&mut self, packages: &[&Package]) -> Result<()> {
         let dir = self.folder()?;
         let ids: Vec<_> = packages.iter().map(|package| &*package.id).collect();
         let delete = || {

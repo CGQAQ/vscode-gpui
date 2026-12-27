@@ -249,6 +249,11 @@ fn look(cx: &mut App) -> bool {
     true
 }
 
+fn editors(files: Vec<(PathBuf, Option<Pos>)>) -> Vec<StartupEditor> {
+    let file = |(path, position)| StartupEditor::File(path, position);
+    files.into_iter().map(file).collect()
+}
+
 impl Workbench {
     /// Do what another start asks of this window.
     fn answer(&mut self, request: Request, w: &mut Window, cx: &mut Context<Self>) {
@@ -266,23 +271,18 @@ impl Workbench {
         if let Some(place) = place.filter(|place| self.authority() != Some(place.as_str())) {
             let project = workspace::Project::empty_at(window_id(), &place);
             let project = project.with_context(|| format!("Invalid name of a computer: {place}"));
-            let files = files.into_iter().map(|(path, _)| path).collect();
-            return self.open_with(project, files, Place::Same, w, cx);
+            return self.open_for(project, editors(files), None, Place::Same, w, cx);
         }
         if !open.is_empty() {
             let project = workspace::Project::open(open);
-            let mut all = cx.global::<Windows>().open.iter();
-            let own = all.find(|open| open.view.entity_id() == cx.entity_id());
-            let shown = (own.zip(project.as_ref().ok()))
-                .is_some_and(|(own, project)| own.saved.shows(project));
-            if !shown {
+            let shown = project.as_ref();
+            if !shown.is_ok_and(|project| self.shows_project(project, cx)) {
                 if let Ok(project) = &project
                     && forget
                 {
                     recent::Quiet::expect(project, cx);
                 }
-                let files = files.into_iter().map(|(path, _)| path).collect();
-                return self.open_with(project, files, Place::Same, w, cx);
+                return self.open_for(project, editors(files), None, Place::Same, w, cx);
             }
         }
         recent::Quiet::set(forget, cx);
@@ -291,6 +291,28 @@ impl Workbench {
             self.open_named(&path, position, w, cx);
         }
         recent::Quiet::set(false, cx);
+        self.change_roots(add, remove, w, cx);
+    }
+
+    /// Whether this is the project of this window.
+    pub(in crate::workbench) fn shows_project(
+        &self,
+        project: &workspace::Project,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut all = cx.global::<Windows>().open.iter();
+        let own = all.find(|open| open.view.entity_id() == cx.entity_id());
+        own.is_some_and(|own| own.saved.shows(project))
+    }
+
+    /// Add these folders to the window, or remove them.
+    pub(in crate::workbench) fn change_roots(
+        &mut self,
+        add: Vec<PathBuf>,
+        remove: Vec<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let project = &self.workspace.project;
         let has = |path: &Path| project.folders.iter().any(|folder| folder.path == path);
         let new: Vec<_> = add.into_iter().filter(|path| !has(path)).collect();

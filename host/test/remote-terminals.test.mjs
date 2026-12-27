@@ -194,3 +194,55 @@ test('a terminal from the last time goes on or begins again', async t => {
   await next.ask('open', '/', { ...order, terminal: 3, kept: { process: 999, pid: 1 }, start: order.root + '/nowhere', anywhere: true });
   await next.terminal(3).until('there 90x20 one');
 });
+
+test('`code` in a terminal asks the window that shows it', async t => {
+  const { open, order, files } = await start(t);
+  const c = await open(), said = c.terminal(1), other = await open(), another = other.terminal(1);
+  await c.ask('open', '/', order);
+  await other.ask('open', '/', order);
+  await Promise.all([said.until('there'), another.until('there')]);
+  const uri = path => 'vscode-remote://test%2Bplain' + pathToFileURL(join(files, path)).pathname.replace(/^\/([A-Z]):/, (_, drive) => `/${drive.toLowerCase()}%3A`);
+  const local = path => pathToFileURL(join(files, path)).href;
+  const type = order => c.send({ type: 'type', id: 0, terminal: 1, text: `code ${JSON.stringify(order)}\r` });
+  const plain = { diff: false, merge: false, add: false, remove: false, goto: false, reuse: false, fresh: false, roams: true, local: false };
+
+  type({ type: 'open', fileURIs: [local('x.code-workspace'), local('a b.txt') + ':3'], folderURIs: [local('.')], gotoLineMode: true });
+  const { request, ...first } = await c.order();
+  assert.deepEqual(first, { type: 'code', command: 'open', ...plain, goto: true, targets: [
+    { kind: 'folder', uri: uri('.') }, { kind: 'workspace', uri: uri('x.code-workspace') }, { kind: 'file', uri: uri('a b.txt') + '%3A3' } ] });
+  await said.until('code 200');
+  await c.ask('answers', '/', { request, text: '' });
+
+  // It waits for the end of an editor, so nothing roams.
+  const marker = join(files, 'marker');
+  type({ type: 'open', fileURIs: [local('1'), local('2')], diffMode: true, waitMarkerFilePath: marker, remoteAuthority: null });
+  const second = await c.order();
+  assert.deepEqual([second.diff, second.roams, second.marker, second.local], [true, false, uri('marker'), true]);
+  await c.ask('answers', '/', { request: second.request, text: '' });
+  await c.ask('delete', marker);
+  await said.until('code goes on');
+
+  type({ type: 'openExternal', uris: ['https://example.com/a?b=c%20d#e'] });
+  const link = await c.order();
+  assert.deepEqual([link.command, link.link], ['external', 'https://example.com/a?b=c%20d#e']);
+  await c.ask('answers', '/', { request: link.request, text: '' });
+
+  type({ type: 'extensionManagement', list: { showVersions: true }, force: true });
+  const list = await c.order();
+  assert.deepEqual([list.command, list.list, list.install, list.uninstall, list.force], ['extensions', { versions: true }, [], [], true]);
+  await c.ask('answers', '/', { request: list.request, text: 'one\ntwo' });
+  await said.until('code 200 one\r\ntwo');
+  type({ type: 'extensionManagement', install: ['a.b@1.2.3', local('c.vsix')], uninstall: ['d.e'] });
+  const install = await c.order();
+  assert.deepEqual([install.list, install.install, install.uninstall], [undefined, ['a.b@1.2.3', uri('c.vsix')], ['d.e']]);
+  await c.ask('answers', '/', { request: install.request, error: 'Not now.' });
+  await said.until('code 500 "Not now."');
+
+  type({ type: 'status' });
+  const status = await c.order();
+  assert.equal(status.command, 'status');
+  await c.ask('answers', '/', { request: status.request, text: 'fine' });
+  await said.until('code 200 fine');
+  // The other window has its own terminal, and heard nothing of this one.
+  assert.deepEqual([other.orders, c.orders, c.logs], [[], [], []]);
+});

@@ -3,6 +3,7 @@
 //! starts with these copies, and their code runs over there.
 use super::*;
 use crate::{
+    cli::extensions::there::Known,
     host::restricted::{Copied, Far, Place},
     installed,
 };
@@ -186,6 +187,19 @@ impl Workbench {
     pub(in crate::workbench) fn far_packages(&self) -> impl Iterator<Item = (&str, &str, &Path)> {
         self.far_items()
             .map(|item| (&*item.id, &*item.version, &*item.root))
+    }
+
+    /// The same with those that the server has brought.
+    pub(super) fn known_there(&self) -> Vec<Known> {
+        let server = self.distant.extensions.server.iter();
+        let items = server.flat_map(|server| &server.extensions);
+        let known = |item: &Item| Known {
+            id: item.id.clone(),
+            version: item.version.clone(),
+            copy: item.root.clone(),
+            builtin: item.copied.builtin,
+        };
+        items.map(known).collect()
     }
 
     /// All that is over there, also what the server has brought.

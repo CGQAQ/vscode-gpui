@@ -18,6 +18,12 @@ impl Page {
     fn text(&self) -> String {
         let mut text = format!("|  Window ({})", self.name);
         for folder in &self.project.folders {
+            // Counting would ask another computer for each of its folders.
+            if crate::remote::is(&folder.path) {
+                let place = crate::remote::full_label(&folder.path);
+                let _ = write!(text, "\n|    Folder ({}): {place}", folder.name);
+                continue;
+            }
             let own = Project::single(folder.path.clone());
             let files = crate::workspace::list_files(&own, &self.excludes);
             let _ = write!(
@@ -65,8 +71,19 @@ fn table(facts: &[(&str, String)]) -> String {
     lines.collect()
 }
 
-/// Collect the text without holding the windows up, and write it there.
+/// Write the text there as soon as it is ready.
 pub(in crate::workbench) fn write(file: PathBuf, cx: &mut App) {
+    let text = collect(cx);
+    cx.background_spawn(async move {
+        if let Err(error) = store(&file, &text.await) {
+            eprintln!("Could not write the report. {error:#}");
+        }
+    })
+    .detach();
+}
+
+/// Collect the text without holding the windows up.
+pub(in crate::workbench) fn collect(cx: &mut App) -> Task<String> {
     let own = std::process::id();
     let mut head = String::new();
     let mut names = BTreeMap::new();
@@ -101,14 +118,10 @@ pub(in crate::workbench) fn write(file: PathBuf, cx: &mut App) {
                 Err(error) => format!("{error:#}"),
             };
             let pages: Vec<_> = pages.iter().map(Page::text).collect();
-            let text = format!("{head}\n{list}\n\nWorkspace Stats:\n{}", pages.join("\n"));
-            if let Err(error) = store(&file, &text) {
-                eprintln!("Could not write the report. {error:#}");
-            }
+            format!("{head}\n{list}\n\nWorkspace Stats:\n{}", pages.join("\n"))
         })
-        .await;
+        .await
     })
-    .detach();
 }
 
 /// The other start must not read half of it.

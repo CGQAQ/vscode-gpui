@@ -3,12 +3,14 @@
 use super::{repository::partial::merge as review, *};
 use crate::{
     cli::MergePaths,
+    disk,
     document::{Encoding, FileContents, Stamp},
+    remote,
 };
 use anyhow::{Context as _, Result, ensure};
 use std::{
     fs,
-    io::{Read, Write},
+    io::{ErrorKind, Read, Write},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
@@ -17,7 +19,8 @@ const STALE: &str = "A merge file or the result directory changed. Reopen the me
 
 struct Snapshot {
     file: FileContents,
-    permissions: fs::Permissions,
+    /// Missing on another computer. The server keeps them.
+    permissions: Option<fs::Permissions>,
     identity: PathBuf,
 }
 
@@ -34,6 +37,9 @@ fn check_text(raw: &str) -> Result<()> {
 
 fn parent_id(path: &Path) -> Result<PathBuf> {
     let parent = path.parent().context("Missing parent directory")?;
+    if remote::is(path) {
+        return Ok(parent.to_owned());
+    }
     ensure!(workspace::canonicalize(parent)? == parent, STALE);
     crate::installed::for_workspace(parent)
 }
@@ -41,6 +47,18 @@ fn parent_id(path: &Path) -> Result<PathBuf> {
 impl Snapshot {
     fn read(path: &Path) -> Result<Self> {
         let identity = parent_id(path)?;
+        if remote::is(path) {
+            let file = disk::fetch(path, review::MOST as u64)?;
+            let bytes = file.bytes.context("Expected a smaller regular file")?;
+            let raw = String::from_utf8(bytes)?;
+            check_text(&raw)?;
+            let stamp = Stamp::there(&file.meta);
+            return Ok(Self {
+                file: FileContents::from_disk(raw, Encoding::Utf8, stamp),
+                permissions: None,
+                identity,
+            });
+        }
         let file = workspace::operations::open_config(path.parent().unwrap(), path)?;
         let meta = file.metadata()?;
         let stamp = Stamp::new(&meta).context("Missing file timestamp")?;
@@ -51,14 +69,20 @@ impl Snapshot {
         ensure!(Stamp::read(path) == Some(stamp), STALE);
         Ok(Self {
             file: FileContents::from_disk(raw, Encoding::Utf8, Some(stamp)),
-            permissions: meta.permissions(),
+            permissions: Some(meta.permissions()),
             identity,
         })
     }
 
     fn target(path: &Path) -> Result<Option<Self>> {
+        if remote::is(path) {
+            return match disk::now(async { Ok(disk::look(path).await) })? {
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+                _ => Self::read(path).map(Some),
+            };
+        }
         match fs::symlink_metadata(path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
             meta => {
                 ensure!(
                     !meta?.permissions().readonly() && local_history::single_file(path),
@@ -87,7 +111,8 @@ pub(super) struct Local {
 impl Local {
     pub(super) fn open(paths: MergePaths, advanced: bool) -> Result<(Self, Start)> {
         let source = |path: &Path| {
-            Snapshot::read(path).with_context(|| format!("Cannot read {}", path.display()))
+            Snapshot::read(path)
+                .with_context(|| format!("Cannot read {}", workspace::full_label(path)))
         };
         let sources = [
             source(&paths.current)?,
@@ -171,33 +196,58 @@ impl Local {
         let raw = document::serialized(text, style, style.crlf, style.format());
         check_text(&raw)?;
         let folder = self.path().parent().unwrap();
+        let bytes = document::checked_bytes(&raw, style.format())?;
+        if remote::is(folder) {
+            // The other computer only gets the text of a finished merge.
+            let draft = Draft::There(bytes.into_owned());
+            let saved = FileContents::from_disk(raw, Encoding::Utf8, None);
+            return Ok(Pending { draft, saved });
+        }
         let mut temp = match self.destination {
             Some(_) => NamedTempFile::new_in(folder)?,
             None => document::unnamed(folder)?,
         };
-        temp.write_all(&document::checked_bytes(&raw, style.format())?)?;
-        if let Some(old) = &self.destination {
-            temp.as_file().set_permissions(old.permissions.clone())?;
+        temp.write_all(&bytes)?;
+        let old = self.destination.as_ref();
+        if let Some(permissions) = old.and_then(|old| old.permissions.clone()) {
+            temp.as_file().set_permissions(permissions)?;
         }
         temp.as_file().sync_all()?;
         let meta = temp.as_file().metadata()?;
         let stamp = Stamp::new(&meta).context("Missing draft timestamp")?;
         let saved = FileContents::from_disk(raw, Encoding::Utf8, Some(stamp));
-        Ok(Pending {
-            temp,
-            saved,
-            permissions: meta.permissions(),
-        })
+        let draft = Draft::Here(temp, meta.permissions());
+        Ok(Pending { draft, saved })
+    }
+
+    /// The same as at the end of `publish`, over there.
+    fn publish_there(&self, bytes: &[u8]) -> Result<Stamp> {
+        let path = self.path();
+        let meta = disk::now(async {
+            let Some(old) = &self.destination else {
+                disk::there::create(path, Some(bytes)).await?;
+                return Ok(disk::look(path).await?);
+            };
+            let old = &old.file;
+            let before = document::checked_bytes(&old.original, old.format())?;
+            let replace = Default::default();
+            disk::there::save(path, bytes, old.stamp, &before, replace).await
+        })?;
+        Stamp::there(&meta).context("Missing file timestamp")
     }
 
     pub(super) fn publish(&self, update: Pending) -> Result<(Option<FileContents>, FileContents)> {
         self.validate()?;
         let path = self.path();
-        let Pending {
-            temp,
-            saved,
-            permissions,
-        } = update;
+        let Pending { draft, mut saved } = update;
+        let before = self.destination.as_ref().map(|old| old.file.clone());
+        let (temp, permissions) = match draft {
+            Draft::Here(temp, permissions) => (temp, permissions),
+            Draft::There(bytes) => {
+                saved.stamp = Some(self.publish_there(&bytes)?);
+                return Ok((before, saved));
+            }
+        };
         // The staged file lives in the output directory during the handoff
         // to the window. Reopen by identity and check the reviewed bytes too.
         let draft = temp.reopen()?;
@@ -221,19 +271,82 @@ impl Local {
         } else {
             crate::long_path::persist_new(temp, path)?;
         }
-        Ok((self.destination.as_ref().map(|s| s.file.clone()), saved))
+        Ok((before, saved))
     }
 }
 
+/// Where the text waits.
+enum Draft {
+    Here(NamedTempFile, fs::Permissions),
+    There(Vec<u8>),
+}
+
 pub(super) struct Pending {
-    temp: NamedTempFile,
+    draft: Draft,
     saved: FileContents,
-    permissions: fs::Permissions,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn draft_of(pending: &Pending) -> &Path {
+        match &pending.draft {
+            Draft::Here(temp, _) => temp.path(),
+            Draft::There(_) => panic!("on another computer"),
+        }
+    }
+
+    #[test]
+    fn files_of_another_computer_merge_and_stay_there() -> Result<()> {
+        let place = "test+merge";
+        let files = [
+            ("/a/local.txt", "one\r\nleft\r\n"),
+            ("/a/other.txt", "one\nright\n"),
+            ("/a/base.txt", "one\nbase\n"),
+            ("/a/result.txt", "\u{feff}before\r\n"),
+        ];
+        let computer = remote::fake::Fake::computer(place, &files);
+        let at = |path| remote::path(place, path).unwrap();
+        let paths = |result| MergePaths {
+            current: at("/a/local.txt"),
+            incoming: at("/a/other.txt"),
+            base: at("/a/base.txt"),
+            result: at(result),
+        };
+        let text = |path: &str| {
+            let files = computer.files.lock().unwrap();
+            files
+                .get(path)
+                .map(|bytes| String::from_utf8(bytes.clone().unwrap()).unwrap())
+        };
+        let (review, start) = Local::open(paths("/a/result.txt"), true)?;
+        assert_eq!(start.model.open_count(), 1);
+        assert_eq!(start.titles, ["local.txt", "other.txt"]);
+        let (before, after) = review.publish(review.prepare("one\nboth\n")?)?;
+        assert_eq!(before.unwrap().original.as_ref(), files[3].1);
+        assert!(after.stamp.is_some());
+        let merged = "\u{feff}one\r\nboth\r\n";
+        assert_eq!(text("/a/result.txt").unwrap(), merged);
+
+        // A new file gets the line ends of the first one.
+        let (review, _) = Local::open(paths("/a/new.txt"), true)?;
+        let pending = review.prepare("one\nleft\n")?;
+        assert!(text("/a/new.txt").is_none());
+        assert!(review.publish(pending)?.0.is_none());
+        assert_eq!(text("/a/new.txt").unwrap(), files[0].1);
+
+        // Somebody has changed a side meanwhile.
+        let (review, _) = Local::open(paths("/a/result.txt"), true)?;
+        let pending = review.prepare("late\n")?;
+        let changed = Some(b"one\nchanged\n".to_vec());
+        let mut all = computer.files.lock().unwrap();
+        all.insert("/a/other.txt".into(), changed);
+        drop(all);
+        assert!(review.publish(pending).is_err());
+        assert_eq!(text("/a/result.txt").unwrap(), merged);
+        Ok(())
+    }
 
     fn fixture() -> Result<(tempfile::TempDir, MergePaths)> {
         let tmp = tempfile::tempdir()?;
@@ -333,10 +446,10 @@ mod tests {
         fs::write(&paths.result, "original")?;
         let (review, _) = Local::open(paths, true)?;
         let pending = review.prepare("reviewed")?;
-        fs::write(pending.temp.path(), "modified")?;
+        fs::write(draft_of(&pending), "modified")?;
         assert!(review.publish(pending).is_err());
         let pending = review.prepare("reviewed")?;
-        fs::hard_link(pending.temp.path(), review.path().with_extension("link"))?;
+        fs::hard_link(draft_of(&pending), review.path().with_extension("link"))?;
         assert!(review.publish(pending).is_err());
         assert_eq!(fs::read_to_string(review.path())?, "original");
         Ok(())

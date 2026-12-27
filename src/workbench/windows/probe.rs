@@ -13,6 +13,7 @@ use std::fs;
 mod arrivals;
 pub(in crate::workbench) mod command_line;
 mod commands;
+mod computer_code;
 mod computer_files;
 mod computer_folders;
 mod computer_shells;
@@ -194,6 +195,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 computer_folders::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_REMOTE_WORKSPACE_PROBE").is_some() {
                 computer_workspace::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_REMOTE_CODE_PROBE").is_some() {
+                computer_code::exercise(cx).await;
             } else if std::env::var_os("CODE_GPUI_REMOTE_CHANGES_PROBE").is_some() {
                 computer_files::exercise(cx).await;
             } else if std::env::var_os("CODE_GPUI_VIRTUAL_FOLDERS_PROBE").is_some() {

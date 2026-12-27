@@ -10,7 +10,10 @@ pub(crate) mod wake;
 
 use super::placement::{Mode, Placement};
 use super::*;
-use crate::workbench::file_dialogs::{Ask, Kind};
+use crate::{
+    cli::{StartupEditor, wait::Reply},
+    workbench::file_dialogs::{Ask, Kind},
+};
 use anyhow::{Context as _, Result};
 use gpui::{
     AnyWindowHandle, App, Bounds, Global, TaskExt as _, WeakEntity, WindowBounds, WindowId,
@@ -99,7 +102,7 @@ pub(super) enum Next {
     Close,
     Open {
         project: Box<workspace::Project>,
-        files: Vec<PathBuf>,
+        files: Vec<StartupEditor>,
     },
     Reload {
         disable_extensions: bool,
@@ -220,7 +223,7 @@ pub(crate) fn start(
 pub(crate) fn open(
     launch: Launch,
     ask: profiles::Ask,
-    reply: Option<crate::cli::wait::Reply>,
+    reply: Option<Reply>,
     startup: Option<std::fs::File>,
     cx: &mut App,
 ) {
@@ -247,6 +250,20 @@ pub(super) fn views(cx: &App) -> Vec<(AnyWindowHandle, WeakEntity<Workbench>)> {
     let windows = cx.try_global::<Windows>().map(|windows| &windows.open);
     let all = windows.into_iter().flatten();
     all.map(|open| (open.handle, open.view.clone())).collect()
+}
+
+/// Bring a window to the front, with these editors.
+pub(super) fn give(
+    handle: AnyWindowHandle,
+    view: &WeakEntity<Workbench>,
+    editors: Vec<StartupEditor>,
+    reply: Option<Reply>,
+    cx: &mut App,
+) {
+    let _ = handle.update(cx, |_, w, cx| {
+        crate::workbench::front::bring(w, cx);
+        let _ = view.update(cx, |app, cx| app.open_editors(editors, reply, w, cx));
+    });
 }
 
 fn placement(settings: &Value, cx: &mut App) -> Option<Placement> {
@@ -298,7 +315,7 @@ fn show(
     launch: Launch,
     ask: profiles::Ask,
     placement: Option<Placement>,
-    reply: Option<crate::cli::wait::Reply>,
+    reply: Option<Reply>,
     startup: Option<std::fs::File>,
     cx: &mut App,
 ) {
@@ -348,7 +365,7 @@ fn show(
         false => options,
     };
     // A terminal waits for its window. That one never opens by itself again.
-    let recorded = reply.is_none();
+    let recorded = reply.as_ref().is_none_or(Reply::is_there);
     gpui_kit::open_window(options, cx, move |w, cx| {
         let view = cx.new(|cx| Workbench::with_profile(launch, ask, reply, w, cx));
         if let Some((launch, ask, reply)) = waiting {
@@ -830,7 +847,7 @@ impl Workbench {
         };
         let launch = Launch {
             project,
-            files: files.into_iter().map(Into::into).collect(),
+            files,
             extensions: std::mem::take(&mut self.extension_paths),
             disable_extensions,
         };
@@ -842,7 +859,7 @@ impl Workbench {
         &mut self,
         launch: Launch,
         ask: profiles::Ask,
-        reply: Option<crate::cli::wait::Reply>,
+        reply: Option<Reply>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -859,7 +876,7 @@ impl Workbench {
         w.spawn(cx, async move |cx| {
             let _ = cx.update(|w, cx| {
                 // A terminal waits for its window, which never opens again.
-                let recorded = reply.is_none();
+                let recorded = reply.as_ref().is_none_or(Reply::is_there);
                 let view = cx.new(|cx| Workbench::with_profile(launch, ask, reply, w, cx));
                 if recorded {
                     register(&view, w, cx);
@@ -891,17 +908,33 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let editors = files.into_iter().map(Into::into).collect();
+        self.open_for(project, editors, None, place, w, cx);
+    }
+
+    /// Open a project with some editors. Somebody can wait for those.
+    pub(super) fn open_for(
+        &mut self,
+        project: Result<workspace::Project>,
+        editors: Vec<StartupEditor>,
+        reply: Option<Reply>,
+        place: Place,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let project = match project {
             Ok(project) => project,
             Err(error) => return self.message("error", format!("{error:#}"), cx),
         };
-        let folders = project.folders.iter().map(|folder| &folder.path);
-        let mut paths = project.file.iter().chain(folders).chain(&files);
+        let folders = project.folders.iter().map(|folder| &*folder.path);
+        let files = editors.iter().map(StartupEditor::path);
+        let own = project.file.iter().map(PathBuf::as_path);
+        let mut paths = own.chain(folders).chain(files);
         if let Some((path, host)) =
-            paths.find_map(|path| Some((path.clone(), crate::unc::refused(path)?)))
+            paths.find_map(|path| Some((path.to_owned(), crate::unc::refused(path)?)))
         {
             return self.ask_about_host(&path, host, w, cx, move |app, w, cx| {
-                app.open_with(Ok(project), files, place, w, cx);
+                app.open_for(Ok(project), editors, reply, place, w, cx);
             });
         }
         if let Some(open) = cx.try_global::<Windows>().and_then(|windows| {
@@ -912,10 +945,8 @@ impl Workbench {
                     && open.saved.shows(&project)
             })
         }) {
-            let handle = open.handle;
-            cx.defer(move |cx| {
-                let _ = handle.update(cx, |_, w, cx| crate::workbench::front::bring(w, cx));
-            });
+            let (handle, view) = (open.handle, open.view.clone());
+            cx.defer(move |cx| give(handle, &view, editors, reply, cx));
             return;
         }
         let new = match place {
@@ -927,15 +958,38 @@ impl Workbench {
         if new || self.cli_wait.is_some() || !cx.has_global::<Windows>() {
             let launch = Launch {
                 project,
-                files: files.into_iter().map(Into::into).collect(),
+                files: editors,
                 extensions: vec![],
                 disable_extensions: self.disable_extensions,
             };
-            cx.defer(move |cx| open(launch, Default::default(), None, None, cx));
+            cx.defer(move |cx| open(launch, Default::default(), reply, None, cx));
         } else {
+            // The shells of this window go, and with them whoever waits.
             let project = Box::new(project);
             self.keep_guide(&project, cx);
+            let files = editors;
             self.leave(Next::Open { project, files }, w, cx);
+        }
+    }
+
+    /// Open these editors here. Somebody can wait for them.
+    pub(super) fn open_editors(
+        &mut self,
+        editors: Vec<StartupEditor>,
+        reply: Option<Reply>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (known, strange) = self.known_startup(editors, reply.is_some());
+        if reply.is_some() {
+            self.wait_for(&known, reply);
+        }
+        for editor in known {
+            self.open_startup(editor, w, cx);
+            self.keep_preview(self.active, cx);
+        }
+        if !strange.is_empty() {
+            self.let_in_startup(strange, w, cx);
         }
     }
 

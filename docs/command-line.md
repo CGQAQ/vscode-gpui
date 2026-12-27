@@ -38,6 +38,8 @@ git config --global difftool.code-gpui.cmd 'code-gpui --wait --diff "$LOCAL" "$R
 
 You can name a folder beside the two files of `--diff` or the four of `--merge`. The window then has this folder.
 
+A terminal on another computer has [a command of its own](remote.md#the-code-command-there) for the window that shows it.
+
 ## Windows
 
 | Option | What it does |

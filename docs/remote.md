@@ -137,6 +137,21 @@ Extensions of both sides open their terminals over there, too, once you trust th
 
 **Terminal: Create New Integrated Terminal (Local)** opens a shell of your own computer in such a window, in your home folder. It is the usual shell of the system, without your profiles. Its first line says that it runs here, and the list calls it **Local**. Extensions can't see it or type into it, and it doesn't come back after a restart.
 
+### The `code` command there
+
+The server brings a command for its terminals. Its name comes from the server, such as `code` or `codium`. It works with the window that shows the terminal:
+
+- `code notes.txt` opens a file, and `code -g notes.txt:12:3` opens it at a line. A file that doesn't exist yet is made when you save it.
+- `code --wait notes.txt` waits until you close the file. So `git config --global core.editor "code --wait"` works over there.
+- `code --diff old.txt new.txt` compares two files, and `code --merge` with four files opens the merge editor and writes the result over there.
+- `code .` opens a folder, and `code --add web` adds one to the window. A folder that already has a window gets that one. `-n` and `-r` choose a new window or this one, and otherwise `window.openFoldersInNewWindow` decides.
+- `code --install-extension publisher.name` installs an extension there. A `.vsix` file over there works too. `--list-extensions` and `--uninstall-extension` do what they say.
+- `code --status` tells about the app and its windows.
+
+As in VS Code, these commands don't ask before they install or remove an extension. One that only runs on your own computer is refused. Links that a program opens this way [ask first](links.md) unless you trust the site.
+
+A program that waits goes on when the window leaves the folder or closes.
+
 ### Terminals that come back
 
 As [on your own computer](terminal.md#terminals-that-come-back), your shells and their programs go on while the window reloads. What they print meanwhile is there afterwards. When you close the last window or quit the app, they end. The next start shows their text again, with new shells below it.

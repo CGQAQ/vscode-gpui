@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.778.0
+
+The `code` command in a terminal of another computer works with the window that shows the terminal. It opens files, also at a line, compares two files, merges, opens or adds folders, and opens an empty window. With `--wait` it goes on once you close the files, so it can be the editor of Git over there.
+
+It also installs, lists and removes extensions on that computer, also from a `.vsix` file there. As in VS Code, that happens without a question. An extension that can only run on your own computer is refused.
+
+The list of extensions on the other computer stays visible while extensions start again.
+
 ## 0.777.0
 
 Extensions on another computer get updates like those on your own. One check looks at both computers, **Update All** asks about all of them in one step, and extensions that you let update themselves do that over there too. **Install Another Version…** and pre-releases work there as well.

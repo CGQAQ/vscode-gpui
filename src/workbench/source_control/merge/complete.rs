@@ -263,7 +263,7 @@ impl Workbench {
             {
                 detail.push_str(&format!(
                     "\n{label}    {}",
-                    input.to_string_lossy().escape_debug()
+                    workspace::full_label(input).escape_debug()
                 ));
             }
         }

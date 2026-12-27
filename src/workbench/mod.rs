@@ -7198,6 +7198,8 @@ pub struct Workbench {
     folder_changes: projects::FolderChanges,
     tabs: Vec<Tab>,
     cli_wait: Option<wait::Wait>,
+    /// Programs of the other computer that wait for some of the editors.
+    waits_there: Vec<wait::Wait>,
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     routes: routing::State,
     app_links: app_links::Links,
@@ -7532,6 +7534,7 @@ impl Workbench {
             folder_changes: Default::default(),
             tabs: vec![],
             cli_wait: None,
+            waits_there: vec![],
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             routes: Default::default(),
             app_links: app_links::Links::new(),
@@ -7801,11 +7804,12 @@ impl Workbench {
         this.title(window);
         let files = launch.files.into_iter();
         let files: Vec<_> = files.map(|file| file.of(&this.workspace.schemes)).collect();
-        this.cli_wait = reply.map(|reply| wait::Wait::new(&files, reply));
+        let waits = reply.is_some();
+        this.wait_for(&files, reply);
         if files.is_empty() {
             this.open_startup_editor(window, cx);
         }
-        let (files, strange) = this.known_startup(files, this.cli_wait.is_some());
+        let (files, strange) = this.known_startup(files, waits);
         if !strange.is_empty() {
             cx.defer_here(window, |app, w, cx| app.let_in_startup(strange, w, cx));
         }
@@ -7833,8 +7837,19 @@ impl Workbench {
             crate::cli::StartupEditor::File(path, position) => {
                 return self.open_named(&path, position, w, cx);
             }
-            crate::cli::StartupEditor::Merge(paths) => self.open_cli_merge(*paths, w, cx),
-            crate::cli::StartupEditor::Diff(left, right) => self.compare_files(left, right, w, cx),
+            crate::cli::StartupEditor::Merge(paths) => {
+                let files = [&paths.current, &paths.incoming, &paths.base].map(PathBuf::clone);
+                // Files of another computer wait for the connection.
+                self.with_newest(&files, w, cx, |app, w, cx| {
+                    app.open_cli_merge(*paths, w, cx);
+                });
+            }
+            crate::cli::StartupEditor::Diff(left, right) => {
+                let files = [left.clone(), right.clone()];
+                self.with_newest(&files, w, cx, |app, w, cx| {
+                    app.compare_files(left, right, w, cx);
+                });
+            }
         }
         true
     }

@@ -3,12 +3,12 @@
 //! wrong signature. What a window would ask about is said instead.
 use super::{
     Run,
-    place::Package,
+    place::{Package, Place, Source, Store},
     registry::{Found, Registry, Want},
 };
 use crate::{
     installed::{
-        self, Staged, built_in,
+        self, Staged,
         channels::{self, Wish},
         plan::{Plan, VersionTarget, newer},
     },
@@ -20,7 +20,7 @@ use semver::Version;
 use std::{
     collections::{BTreeSet, VecDeque},
     ffi::{OsStr, OsString},
-    path::{Path, PathBuf},
+    path::Path,
     thread,
 };
 
@@ -92,17 +92,26 @@ fn refusal(found: &Found, id: &str) -> String {
     }
 }
 
-impl<R: Registry> Run<'_, R> {
+impl<R: Registry, S: Store> Run<'_, R, S> {
     /// False if something could not be installed. The errors are printed.
     pub fn install(&mut self, names: &[OsString], options: Options) -> Result<bool> {
-        self.info("Installing extensions...");
+        self.info(match self.place.computer() {
+            Some(place) => format!("Installing extensions on {place}..."),
+            None => "Installing extensions...".to_owned(),
+        });
         let _lock = self.place.hold()?;
         let mut failed = vec![];
         let (files, ids): (Vec<_>, Vec<_>) = names.iter().partition(|name| is_file(name));
         for file in files {
-            if let Err(error) = self.install_file(Path::new(file), options.force) {
+            let source = self.place.open(file);
+            let name = match &source {
+                Ok(source) => source.shown.clone(),
+                Err(_) => file.to_string_lossy().into_owned(),
+            };
+            let done = source.and_then(|source| self.install_file(&source, options.force));
+            if let Err(error) = done {
                 self.error(format!("{error:#}"));
-                failed.push(file.to_string_lossy().into_owned());
+                failed.push(name);
             }
         }
         for name in ids {
@@ -128,11 +137,15 @@ impl<R: Registry> Run<'_, R> {
         Ok(failed.is_empty())
     }
 
-    fn install_file(&mut self, file: &Path, force: bool) -> Result<()> {
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
+    fn install_file(&mut self, Source { file, shown }: &Source, force: bool) -> Result<()> {
+        let name = Path::new(shown).file_name().unwrap_or_default();
+        let name = name.to_string_lossy();
         let dir = self.place.create()?;
-        let staged = installed::stage(file, &dir)
-            .with_context(|| format!("Cannot install {}", file.display()))?;
+        let staged =
+            installed::stage(file, &dir).with_context(|| format!("Cannot install {shown}"))?;
+        if self.refuses(&staged)? {
+            return Ok(());
+        }
         if let Some(own) = self.installed(&staged.id)?
             && !force
             && newer(&own.version, &staged.version)
@@ -156,11 +169,19 @@ impl<R: Registry> Run<'_, R> {
         self.install_members(members, previews)
     }
 
+    /// Whether a package can't run there. That is printed.
+    fn refuses(&mut self, staged: &Staged) -> Result<bool> {
+        let reason = self.place.refuses(staged)?;
+        reason.iter().for_each(|reason| self.info(reason));
+        Ok(reason.is_some())
+    }
+
     /// False if the registry has nothing to install. That is printed.
     fn install_asked(&mut self, asked: &Asked, force: bool) -> Result<bool> {
         let Asked { id, version, .. } = asked;
         let own = self.installed(id)?;
-        if let Some(version) = built_in::version(id).filter(|_| own.is_none()) {
+        let built_in = self.place.built_in(id);
+        if let Some(version) = built_in.filter(|_| own.is_none()) {
             self.info(format!(
                 "Extension '{id}' v{version} is a built-in extension and not allowed to be updated."
             ));
@@ -230,6 +251,9 @@ impl<R: Registry> Run<'_, R> {
     fn get(&mut self, id: &str, choice: &Choice, wish: Wish, previews: bool) -> Result<()> {
         let dir = self.place.create()?;
         let staged = self.registry.fetch(id, choice, &dir)?;
+        if self.refuses(&staged)? {
+            return Ok(());
+        }
         let (done, members) = self.put(staged, wish, previews)?;
         self.done(&done, "installed");
         self.install_members(members, previews)
@@ -257,12 +281,15 @@ impl<R: Registry> Run<'_, R> {
         let id = staged.id.clone();
         // A member that the user removed doesn't come back with an update.
         let before = self.installed(&id)?;
+        // One on another computer isn't in this folder.
         let own = before.as_ref().map(|package| &*package.path);
+        let own = own.filter(|_| self.place.computer().is_none());
         let target = VersionTarget::capture(&dir, &id, own)?.or_again();
         let selection = Some((target, staged.version.clone()));
         let session = BTreeSet::new();
         let mut plan = Plan::new(&dir, &paths, session, staged, String::new(), selection)?;
         plan.wish = wish;
+        self.place.prepare(&mut plan)?;
         loop {
             let missing = plan.missing()?;
             if missing.is_empty() {
@@ -335,6 +362,9 @@ impl<R: Registry> Run<'_, R> {
             self.info(format!("Installing extension '{id}'..."));
             let dir = self.place.create()?;
             let staged = self.registry.fetch(&id, &choice, &dir)?;
+            if self.refuses(&staged)? {
+                continue;
+            }
             let wish = if previews {
                 Wish::PreReleases
             } else {
@@ -346,7 +376,9 @@ impl<R: Registry> Run<'_, R> {
         }
         Ok(())
     }
+}
 
+impl<R: Registry> Run<'_, R, Place> {
     pub fn update(&mut self) -> Result<()> {
         let _lock = self.place.hold()?;
         let channels = channels::read(&self.place.folder()?)?;
@@ -403,18 +435,6 @@ impl<R: Registry> Run<'_, R> {
         self.done(&done, "updated");
         self.install_members(members, previews)
     }
-}
-
-/// The ID in a file, or what the user wrote.
-pub(super) fn id_of(name: &OsStr) -> Result<String> {
-    if is_file(name) {
-        let file = PathBuf::from(name);
-        let package = Package::read(&file);
-        return Ok(package
-            .with_context(|| format!("Cannot read {}", file.display()))?
-            .id);
-    }
-    Ok(name.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]

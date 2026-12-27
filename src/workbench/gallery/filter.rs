@@ -50,9 +50,13 @@ impl Workbench {
             let off = all || filters.contains(&Filter::Disabled);
             let builtins = self.gallery.builtins.iter().filter(|_| off);
             let packages = self.installed.iter();
+            // They also stay in the list while the extensions start again.
+            let known = |id: &str| self.is_installed(id) || self.local_info(id).is_some();
+            let far = self.far_packages().map(|(id, ..)| id);
             packages
                 .filter_map(|path| path.file_stem()?.to_str())
                 .chain(session.filter(|id| !self.is_installed(id)))
+                .chain(far.filter(|id| !known(id)))
                 .chain(builtins.map(|ext| ext.id.as_str()))
                 .collect()
         };

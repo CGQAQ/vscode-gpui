@@ -82,9 +82,26 @@ fn receive(nonce: &Nonce, mut reader: impl Read) -> Result<()> {
     Ok(())
 }
 
-pub struct Reply(Option<Nonce>);
+/// How the program that waits hears that it is over.
+enum Way {
+    Pipe(Nonce),
+    /// `code` in a terminal of another computer looks whether this file of its
+    /// own is still there.
+    Marker(PathBuf),
+}
+
+pub struct Reply(Option<Way>);
 
 impl Reply {
+    pub fn there(marker: PathBuf) -> Self {
+        Self(Some(Way::Marker(marker)))
+    }
+
+    /// Whether the program runs on another computer.
+    pub fn is_there(&self) -> bool {
+        matches!(self.0, Some(Way::Marker(_)))
+    }
+
     pub fn connect() -> Result<Self> {
         ensure!(
             !io::stdin().is_terminal() && !io::stdout().is_terminal(),
@@ -94,7 +111,7 @@ impl Reply {
         io::stdin()
             .read_exact(&mut nonce)
             .context("Missing --wait launcher")?;
-        Ok(Self(Some(nonce)))
+        Ok(Self(Some(Way::Pipe(nonce))))
     }
 
     pub fn complete(mut self) {
@@ -106,8 +123,11 @@ impl Reply {
     }
 
     fn send(&mut self, status: u8) {
-        let Some(nonce) = self.0.take() else {
-            return;
+        let nonce = match self.0.take() {
+            Some(Way::Pipe(nonce)) => nonce,
+            // That program doesn't hear how it went.
+            Some(Way::Marker(file)) => return crate::remote::code::release(file),
+            None => return,
         };
         let mut output = io::stdout().lock();
         // A cancelled shell invocation must never close the workbench.

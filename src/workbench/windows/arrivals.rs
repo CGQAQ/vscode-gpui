@@ -3,7 +3,6 @@
 //! file beside the list of the process with that window, which looks for the
 //! file, deletes it and opens them.
 use super::*;
-use crate::cli::StartupEditor;
 use serde::{Deserialize, Serialize};
 use std::{fs, thread, time::Instant};
 
@@ -147,16 +146,7 @@ pub(super) fn look(cx: &mut App) {
     };
     let _ = handle.update(cx, |_, w, cx| {
         crate::workbench::front::bring_app(w, cx);
-        let _ = view.update(cx, |app, cx| {
-            let (known, strange) = app.known_startup(editors, false);
-            for editor in known {
-                app.open_startup(editor, w, cx);
-                app.keep_preview(app.active, cx);
-            }
-            if !strange.is_empty() {
-                app.let_in_startup(strange, w, cx);
-            }
-        });
+        let _ = view.update(cx, |app, cx| app.open_editors(editors, None, w, cx));
     });
 }
 

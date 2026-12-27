@@ -9,12 +9,13 @@ mod registry;
 mod remove;
 #[cfg(test)]
 mod tests;
+pub(crate) mod there;
 
 use super::argv::Args;
-use crate::{installed::built_in, workspace};
+use crate::workspace;
 use anyhow::Result;
 use install::Options;
-use place::{Package, Place};
+use place::{Package, Place, Store};
 use registry::{OpenVsx, Registry};
 use std::{
     ffi::OsString,
@@ -59,8 +60,8 @@ const COMMANDS: [&str; 5] = [
 ];
 
 /// One command: what it works with, and where its words go.
-struct Run<'a, R> {
-    place: Place,
+struct Run<'a, R, S = Place> {
+    place: S,
     registry: &'a R,
     out: &'a mut dyn Write,
     err: &'a mut dyn Write,
@@ -141,7 +142,7 @@ fn project(paths: &[OsString], err: &mut dyn Write) -> Result<Option<workspace::
     workspace::Project::open(good).map(Some)
 }
 
-impl<R: Registry> Run<'_, R> {
+impl<R: Registry, S: Store> Run<'_, R, S> {
     /// Nobody may read this any more, which is no reason to stop.
     fn info(&mut self, text: impl AsRef<str>) {
         let _ = writeln!(self.out, "{}", text.as_ref());
@@ -149,32 +150,6 @@ impl<R: Registry> Run<'_, R> {
 
     fn error(&mut self, text: impl AsRef<str>) {
         let _ = writeln!(self.err, "{}", text.as_ref());
-    }
-
-    /// False if a part of it failed.
-    fn command(&mut self, args: &Args) -> Result<bool> {
-        let install = args.all("install-extension");
-        let uninstall = args.all("uninstall-extension");
-        let locate = args.all("locate-extension");
-        if args.has("list-extensions") {
-            self.list(args.has("show-versions"), args.text("category").as_deref())?;
-        } else if !install.is_empty() {
-            let options = Options {
-                previews: args.has("pre-release"),
-                force: args.has("force"),
-            };
-            return self.install(install, options);
-        } else if !uninstall.is_empty() {
-            self.uninstall(uninstall)?;
-        } else if args.has("update-extensions") {
-            self.update()?;
-        } else if !locate.is_empty() {
-            self.locate(locate)?;
-        } else {
-            // An option without its value. That was said already.
-            return Ok(false);
-        }
-        Ok(true)
     }
 
     fn packages(&mut self) -> Result<Vec<Package>> {
@@ -202,6 +177,10 @@ impl<R: Registry> Run<'_, R> {
             }
             _ => {}
         }
+        if let Some(place) = self.place.computer() {
+            let title = format!("Extensions installed on {place}:");
+            self.info(title);
+        }
         for package in self.packages()? {
             let listed = category.as_ref().is_none_or(|name| {
                 let mut own = package.categories.iter();
@@ -215,6 +194,34 @@ impl<R: Registry> Run<'_, R> {
         }
         Ok(())
     }
+}
+
+impl<R: Registry> Run<'_, R, Place> {
+    /// False if a part of it failed.
+    fn command(&mut self, args: &Args) -> Result<bool> {
+        let install = args.all("install-extension");
+        let uninstall = args.all("uninstall-extension");
+        let locate = args.all("locate-extension");
+        if args.has("list-extensions") {
+            self.list(args.has("show-versions"), args.text("category").as_deref())?;
+        } else if !install.is_empty() {
+            let options = Options {
+                previews: args.has("pre-release"),
+                force: args.has("force"),
+            };
+            return self.install(install, options);
+        } else if !uninstall.is_empty() {
+            self.uninstall(uninstall)?;
+        } else if args.has("update-extensions") {
+            self.update()?;
+        } else if !locate.is_empty() {
+            self.locate(locate)?;
+        } else {
+            // An option without its value. That was said already.
+            return Ok(false);
+        }
+        Ok(true)
+    }
 
     fn locate(&mut self, names: &[OsString]) -> Result<()> {
         let packages = self.packages()?;
@@ -226,9 +233,4 @@ impl<R: Registry> Run<'_, R> {
         }
         Ok(())
     }
-}
-
-/// An extension of the editor that nobody can remove.
-fn is_built_in(id: &str) -> bool {
-    built_in::version(id).is_some()
 }

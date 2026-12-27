@@ -93,7 +93,9 @@ impl Workbench {
             link::Event::Changed(changes) => self.changed_there(&changes, w, cx),
             link::Event::Unwatched(text) | link::Event::Log(text) => self.log(text),
             link::Event::State(state) => self.mount_state(key, state, w, cx),
-            link::Event::Address { .. } | link::Event::Printed { .. } => {}
+            link::Event::Address { .. }
+            | link::Event::Printed { .. }
+            | link::Event::Code { .. } => {}
         }
         cx.notify();
     }

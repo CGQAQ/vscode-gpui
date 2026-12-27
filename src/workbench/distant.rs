@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 mod begin;
 mod changes;
+mod code;
 pub(super) mod extensions;
 pub(super) mod menu;
 mod mounts;
@@ -227,6 +228,7 @@ impl Workbench {
             link::Event::Printed { host, port } => {
                 self.send(json!({"type": "portPrinted", "host": host, "port": port}));
             }
+            link::Event::Code { request, order } => self.code_there(request, order, w, cx),
             link::Event::Log(text) => self.log(text),
             link::Event::State(state) => self.link_state(state, w, cx),
         }
@@ -279,6 +281,7 @@ impl Workbench {
             }
             self.workspace.refresh();
             self.log(format!("Connected to {authority}."));
+            remote::code::release_left(&authority);
             if std::mem::take(&mut self.distant.missed) {
                 self.look_at_files(|_| true, w, cx);
             }

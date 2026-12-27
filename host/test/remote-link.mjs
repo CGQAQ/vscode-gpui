@@ -9,7 +9,7 @@ const program = resolve(import.meta.dirname, '../dist/link.mjs');
 /** The app's side of the connection. `address` answers like the resolver of an extension. */
 export async function link(address, authority = 'test+plain') {
   const child = spawn(process.execPath, [program], { stdio: ['pipe', 'pipe', 'inherit'] });
-  const states = [], facts = [], logs = [], news = [], waiting = new Map(), changed = [], terminals = new Map();
+  const states = [], facts = [], logs = [], news = [], orders = [], waiting = new Map(), changed = [], terminals = new Map();
   const send = (message, content) => {
     child.stdin.write(JSON.stringify({ ...message, bytes: content?.length }) + '\n');
     if (content) child.stdin.write(content);
@@ -39,6 +39,7 @@ export async function link(address, authority = 'test+plain') {
         one.waits.splice(0).forEach(done => done());
       }
       else if (type === 'unwatched') news.push(message.text);
+      else if (type === 'code') { orders.push(message); changed.splice(0).forEach(f => f()); }
       else if (type === 'state') { facts.push(message); states.push(state === 'failed' ? message.text : state); changed.splice(0).forEach(f => f()); }
       else if (error) waiting.get(id)?.reject(Object.assign(new Error(error.text), { code: error.code }));
       else waiting.get(id)?.resolve(content === undefined ? value : { ...value, text: content.toString() });
@@ -47,7 +48,7 @@ export async function link(address, authority = 'test+plain') {
   let last = 0, ended;
   send({ type: 'start', authority });
   return {
-    states, facts, logs, news, child, send, terminal,
+    states, facts, logs, news, orders, child, send, terminal,
     ask(type, path, more, content) {
       const answer = Promise.withResolvers();
       waiting.set(++last, answer);
@@ -57,6 +58,11 @@ export async function link(address, authority = 'test+plain') {
     /** Wait until a state has come so many times. */
     async until(state, times = 1) {
       while (states.filter(it => it === state).length < times) await new Promise(done => changed.push(done));
+    },
+    /** What `code` in a terminal wants next. */
+    async order() {
+      while (!orders.length) await new Promise(done => changed.push(done));
+      return orders.shift();
     },
     /** Watch these folders and files. Nobody hears an answer. */
     watch: wanted => send({ type: 'watch', id: 0, wanted }),

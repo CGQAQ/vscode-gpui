@@ -379,6 +379,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let advanced = options::advanced(&self.settings);
+        let target = paths.result.clone();
         // Independent of Git diff cancellation and provider startup.
         cx.spawn_in(w, async move |this, cx| {
             let result = cx
@@ -389,7 +390,7 @@ impl Workbench {
                     app.show_merge(Review::Local(Box::new(review)), start, w, cx)
                 }
                 Err(error) => {
-                    app.cli_wait = None;
+                    app.wait_failed(&[&target]);
                     app.message("error", format!("Cannot open --merge. {error:#}"), cx);
                 }
             });
@@ -398,10 +399,10 @@ impl Workbench {
     }
 
     fn show_merge(&mut self, review: Review, start: Start, w: &mut Window, cx: &mut Context<Self>) {
-        let local = matches!(review, Review::Local(_));
+        let local = matches!(review, Review::Local(_)).then(|| review.path().to_owned());
         if !self.merge_target_ready(&review, cx) {
-            if local {
-                self.cli_wait = None;
+            if let Some(result) = &local {
+                self.wait_failed(&[result]);
             }
             return;
         }
@@ -419,8 +420,8 @@ impl Workbench {
         {
             merge.panes.start_at(first);
         }
-        if local && let Some(wait) = &mut self.cli_wait {
-            wait.merge_opened(key);
+        if let Some(result) = &local {
+            self.merge_opened(key, result);
         }
     }
 
