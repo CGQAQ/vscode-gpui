@@ -8344,7 +8344,7 @@ impl Workbench {
             "scm.openChanges" => {
                 if self.host.is_none() {
                     self.message("info", "No source control extension is running.", cx);
-                } else if self.require_trust_there(cx) {
+                } else if self.require_trust_in_folder(cx) {
                     self.execute(cmd.0);
                 }
             }

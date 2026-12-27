@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.790.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.791.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.791** · [Search for a name](docs/explorer.md#search-for-a-name) in the Explorer also finds files on other computers and in folders of extensions.
 - [x] **0.790** · [Tasks, debuggers and tests](docs/virtual-folders.md#tasks-debugging-and-tests) of extensions also work in folders that an extension provides.
 - [x] **0.789** · [Local history](docs/virtual-folders.md) also counts for files in folders that an extension provides.
 - [x] **0.788** · [Search finds texts and files](docs/virtual-folders.md#search) in folders that an extension provides.

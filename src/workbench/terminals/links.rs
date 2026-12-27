@@ -347,7 +347,9 @@ impl Workbench {
         cx.spawn_in(w, async move |this, cx| {
             let mut found = look.await;
             if far && found.is_none() && !word.is_empty() {
-                let files = Self::names_there(&this, cx).await.unwrap_or_default();
+                let files = Self::names_there(&this, false, cx)
+                    .await
+                    .unwrap_or_default();
                 found = only(files.paths, inside(&word)).map(|path| Target::File(path, None));
             }
             let _ = this.update_here(cx, |app, w, cx| match found {

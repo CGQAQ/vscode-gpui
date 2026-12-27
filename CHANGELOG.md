@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.791.0
+
+Press **F3** in the Explorer to find [files and folders by name](docs/explorer.md#search-for-a-name) in a folder on another computer. The other computer lists the files, so closed folders count as well.
+
+This also works in [folders that an extension provides](docs/virtual-folders.md#search), if the extension can find files by name. If it can't, the search covers the folders that you had open before, and a line under the field says so.
+
+Source Control shows the changes that an extension keeps track of in such a folder. You can compare a file, write a message and commit, if the extension offers that. Without a repository of Git, these changes show by themselves.
+
+If an extension compares a file from one of these places while it is open, the comparison shows the text of the editor, also with changes that you haven't saved.
+
 ## 0.790.0
 
 In a window that has only folders of extensions, tasks, debuggers and tests of extensions work now. This needs an extension that does the work itself, because programs of your computer don't know the files of such a folder.

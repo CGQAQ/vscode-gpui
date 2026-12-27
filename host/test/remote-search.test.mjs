@@ -105,11 +105,17 @@ test('searches look in the folder of another computer', async t => {
   assert.deepEqual(await names({ include: './docs' }), ['docs/a.md']);
 
   // Quick Open has a list of all names.
-  h.send({ type: 'listThere', id: 90 });
-  assert.equal((await h.next('searchedThere')).error, undefined);
-  const listed = [];
-  for await (const { paths } of all('namesThere')) listed.push(...paths.map(short));
-  assert.deepEqual(listed.sort(), ['.gitignore', '.vscode/settings.json', 'docs/a.md', 'side.txt', 'src/main.ts', 'src/open.ts']);
+  const list = async (id, ignored) => {
+    h.send({ type: 'listThere', id, ignored });
+    assert.equal((await h.next('searchedThere')).error, undefined);
+    const listed = [];
+    for await (const { paths } of all('namesThere')) listed.push(...paths.map(short));
+    return listed.sort();
+  };
+  const listed = ['.gitignore', '.vscode/settings.json', 'docs/a.md', 'side.txt', 'src/main.ts', 'src/open.ts'];
+  assert.deepEqual(await list(90, false), listed);
+  // Explorer also finds what Git ignores, but not what the settings exclude.
+  assert.deepEqual((await list(91, true)).filter(name => !listed.includes(name)), ['out/main.ts']);
 
   for (const side of ['far', 'near']) {
     h.send({ type: 'command', id: side + '.run', args: [] });

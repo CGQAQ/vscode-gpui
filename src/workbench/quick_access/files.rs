@@ -167,7 +167,7 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             let mut names = distant::search::Names::default();
             if root.authority().is_some() || root.has_provided() {
-                names = (Self::names_there(&this, cx).await).unwrap_or_else(|error| {
+                names = (Self::names_there(&this, false, cx).await).unwrap_or_else(|error| {
                     distant::search::Names {
                         note: Some(format!("{error:#}")),
                         ..Default::default()

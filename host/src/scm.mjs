@@ -9,17 +9,19 @@ import { createScmLists, isCompared } from './scm-lists.mjs';
 import { messageRows } from './message-rows.mjs';
 import { opensEditor, withClick } from './click-options.mjs';
 import { URI } from 'vs/base/common/uri.js';
-import { basename, dirname, relative } from 'node:path';
+import { basename, dirname, posix, relative } from 'node:path';
+import { fileKey } from './texts.mjs';
 
 function resource(root, [handle, source, icons, tooltip, strike, faded, contextValue, command, original, modified]) {
   const uri = URI.revive(source);
-  const path = uri.scheme === 'file' ? uri.fsPath : uri.path;
-  const folder = root && root.scheme === uri.scheme && root.authority === uri.authority
-    ? relative(root.fsPath, dirname(path)) : dirname(path);
+  const local = uri.scheme === 'file', path = local ? uri.fsPath : uri.path;
+  const isInside = root && root.scheme === uri.scheme && root.authority === uri.authority;
+  const around = local ? dirname(path) : posix.dirname(path);
+  const folder = !isInside ? around : local ? relative(root.fsPath, around) : posix.relative(root.path, around);
   const sides = [original, modified].map(side => URI.revive(side)?.toString());
   // The first one is for light themes, the second one for dark themes.
   const looks = icons?.some(Boolean) ? icons.map(icon => iconPicture(icon) ?? null) : undefined;
-  return { uri, command, contextValue, sides, row: { handle, path, name: basename(path) || uri.toString(), folder,
+  return { uri, command, contextValue, sides, row: { handle, path: fileKey(uri) ?? path, name: basename(path) || uri.toString(), folder,
     tooltip: [uri.scheme === 'file' ? path : uri.toString(), tooltip].filter(Boolean).join('\n'),
     strike: !!strike, faded: !!faded, icons: looks } };
 }
@@ -69,7 +71,7 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, place
       p.previousMenus = JSON.stringify(actions);
       const count = p.count ?? groups.reduce((n, g) => n + g.resources.length, 0);
       const status = p.status.map(c => ({ ...statusLabel(c.title, p.label), tooltip: c.tooltip }));
-      send({ type: 'scm', handle, provider: { label: p.label, root: p.root?.fsPath,
+      send({ type: 'scm', handle, provider: { label: p.label, root: p.root && (fileKey(p.root) ?? p.root.fsPath),
         primary: p.primary?.label, secondary: p.secondary?.label, diffVersion: p.diffVersion,
         status, statusVersion: p.statusVersion,
         hasHistoryProvider: !!p.hasHistoryProvider, hasArtifactProvider: !!p.hasArtifactProvider,

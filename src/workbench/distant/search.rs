@@ -42,11 +42,13 @@ pub(in crate::workbench) struct End {
 pub(in crate::workbench) struct Names {
     pub paths: Vec<PathBuf>,
     pub note: Option<String>,
+    /// Nobody lists the files of these.
+    pub unable: Vec<String>,
 }
 
 /// The names of the folders with these schemes, as a part of a sentence, and
 /// whether there are more than one.
-fn named(project: &Project, schemes: &[String]) -> Option<(String, bool)> {
+pub(in crate::workbench) fn named(project: &Project, schemes: &[String]) -> Option<(String, bool)> {
     let folders = project.folders.iter().filter(|folder| {
         let scheme = provided::scheme(&folder.path);
         scheme.is_some_and(|own| schemes.iter().any(|scheme| scheme == own))
@@ -215,19 +217,23 @@ impl Workbench {
         found
     }
 
-    /// All files over there that Quick Open can show.
+    /// All files over there that Quick Open can show, or with `ignored` also
+    /// those that Git ignores.
     pub(in crate::workbench) async fn names_there(
         this: &WeakEntity<Self>,
+        ignored: bool,
         cx: &mut AsyncApp,
     ) -> Result<Names> {
-        let answer = Self::answer_there(this, json!({"type": "listThere"}), cx).await?;
+        let question = json!({"type": "listThere", "ignored": ignored});
+        let answer = Self::answer_there(this, question, cx).await?;
         let mut names = Names {
             paths: answer.names,
             note: None,
+            unable: answer.unable,
         };
         this.read_with(cx, |app, _| {
             let project = &app.workspace.project;
-            let Some((folders, _)) = named(project, &answer.unable) else {
+            let Some((folders, _)) = named(project, &names.unable) else {
                 return;
             };
             names.note = Some(format!(
@@ -237,7 +243,7 @@ impl Workbench {
             let open = app.tabs.iter().filter_map(Tab::file);
             let open = open.filter(|path| {
                 let scheme = provided::scheme(path);
-                scheme.is_some_and(|own| answer.unable.iter().any(|scheme| scheme == own))
+                scheme.is_some_and(|own| names.unable.iter().any(|scheme| scheme == own))
                     && project.folder(path).is_some()
             });
             names.paths.extend(open.map(Into::into));

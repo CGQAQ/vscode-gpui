@@ -90,7 +90,8 @@ impl Workbench {
         }
         Some(match side {
             _ if !self.is_virtual() => return None,
-            Sidebar::Git => "SOURCE CONTROL",
+            // Extensions can have changes of their own there.
+            Sidebar::Git if self.scm.entries.is_empty() => "SOURCE CONTROL",
             _ => return None,
         })
     }

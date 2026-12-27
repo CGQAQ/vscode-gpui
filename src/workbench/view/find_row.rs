@@ -72,10 +72,11 @@ impl Workbench {
         }
         let note = match &find.found {
             _ if find.searching() => None,
-            Some(found) if found.is_empty() => Some("No results found."),
             Some(found) if found.more => {
                 Some("There are more matches. Type more letters to narrow them down.")
             }
+            Some(_) if find.note().is_some() => find.note(),
+            Some(found) if found.is_empty() => Some("No results found."),
             _ => None,
         };
         let (filter, fuzzy) = (self.filters_files(), self.files_fuzzy());
@@ -191,7 +192,7 @@ impl Workbench {
     }
 }
 
-fn with_note(field: Div, note: Option<&'static str>, cx: &gpui::App) -> Div {
+fn with_note(field: Div, note: Option<&str>, cx: &gpui::App) -> Div {
     col()
         .flex_shrink_0()
         .child(field)
@@ -201,7 +202,7 @@ fn with_note(field: Div, note: Option<&'static str>, cx: &gpui::App) -> Div {
                 .pb(px(3.))
                 .text_size(px(12.))
                 .text_color(rgb(theme::palette(cx).dim))
-                .child(note)
+                .child(note.to_owned())
         }))
 }
 

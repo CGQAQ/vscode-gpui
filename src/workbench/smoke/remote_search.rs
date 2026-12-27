@@ -290,6 +290,67 @@ pub(super) async fn exercise(
             })
     });
 
+    // Explorer finds names in closed folders, also what Git ignores.
+    let names = |cx: &mut AsyncApp, text: &str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.show_side(Sidebar::Explorer, w, cx);
+                app.find_in_files_tree(tree_find::FIND, w, cx);
+                if !app.filters_files() {
+                    app.find_in_files_tree(tree_find::MODE, w, cx);
+                }
+            })
+            .unwrap();
+        typed(cx, |app| &app.explorer.find.input, text);
+    };
+    let tree = |app: &Workbench| {
+        let rows = app.workspace.rows().iter();
+        let rows = rows.filter_map(|row| row.path.strip_prefix(folder).ok());
+        let rows = rows.map(|path| path.to_str().unwrap().replace('\\', "/"));
+        match app.explorer.find.searching() {
+            true => vec![],
+            false => rows.collect::<Vec<_>>(),
+        }
+    };
+    names(cx, "out");
+    wait_for!(|app: &Workbench, _: &App| tree(app) == ["built", "built/out.js"]);
+    names(cx, "o");
+    wait_for!(|app: &Workbench, _: &App| {
+        tree(app)
+            == [
+                "built",
+                "built/out.js",
+                "docs",
+                "src",
+                "src/dog.ts",
+                ".gitignore",
+                "top.txt",
+            ]
+    });
+    draw(cx, "remote-search-tree");
+    names(cx, "owl");
+    wait_for!(|app: &Workbench, _: &App| {
+        app.explorer
+            .find
+            .found
+            .as_ref()
+            .is_some_and(|found| found.is_empty())
+            && !app.explorer.find.searching()
+    });
+    // A new file over there shows up while the search is open.
+    write(there, "docs/deep/owl.txt", "");
+    wait_for!(
+        |app: &Workbench, _: &App| tree(app) == ["docs", "docs/deep", "docs/deep/owl.txt"]
+            || tree(app) == ["docs/deep", "docs/deep/owl.txt"]
+    );
+    fs::remove_file(there.join("docs/deep/owl.txt")).unwrap();
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.find_in_files_tree(tree_find::CLOSE, w, cx)
+        })
+        .unwrap();
+    draw(cx, "");
+
     // The results in an editor lead to their files.
     typed(cx, |app| &app.search.query, "bird");
     wait_for!(|app: &Workbench, _: &App| found(app, 7));
@@ -395,6 +456,6 @@ pub(super) async fn exercise(
         assert_eq!(fs::read_to_string(root.join(name)).unwrap(), HERE);
     }
     println!(
-        "Verified searches on another computer: results, a changed and an open file, replacements, names and text in Quick Open, a Search Editor and its file, a lost connection, and nothing of this computer."
+        "Verified searches on another computer: results, a changed and an open file, replacements, names and text in Quick Open, names in Explorer, a Search Editor and its file, a lost connection, and nothing of this computer."
     );
 }

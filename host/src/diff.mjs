@@ -8,6 +8,7 @@ import { resource } from './diff-documents.mjs';
 import { documentSettings } from './settings.mjs';
 import { targetColumn } from './tabs.mjs';
 import { decodeText } from './text-encoding.mjs';
+import { fileKey } from './texts.mjs';
 
 const limit = 50 * 1024 * 1024;
 const imageLimit = 64 * 1024 * 1024;
@@ -52,6 +53,9 @@ export function createDiff({ docs, request, configuration, editors = [] }) {
 
   async function readSource(uri) {
     if (uri.scheme !== 'file') {
+      // Files that aren't on this computer can be open as well.
+      const key = fileKey(uri), own = key && docs.has(key) && docs.editorDocument(key);
+      if (own) return text(own.text, undefined, own.encoding);
       const doc = docs.virtual.get(uri.toString());
       return text(doc?.dirty ? doc.text : await docs.virtual.read(uri, true));
     }
@@ -134,7 +138,8 @@ export function createDiff({ docs, request, configuration, editors = [] }) {
         if (item.original !== tab.original || item.modified !== tab.modified) continue;
         for (const [key, value] of [[tab.original, item.before], [tab.modified, item.after]]) {
           const uri = URI.parse(key, true);
-          if (uri.scheme !== 'file') await docs.virtual.adopt(uri, value, true);
+          // The window tells the texts of files, as for one on this computer.
+          if (!fileKey(uri)) await docs.virtual.adopt(uri, value, true);
         }
       }
     }

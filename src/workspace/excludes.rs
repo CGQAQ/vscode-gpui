@@ -189,6 +189,12 @@ impl Excludes {
         self.folder(root).explorer.excluded_with_parents(root, path)
     }
 
+    /// Whether Explorer has a row for it, if its folder is open.
+    pub fn shows(&self, root: &Path, path: &Path, is_dir: bool) -> bool {
+        let parent = path.parent().unwrap_or(root);
+        self.folder(root).explorer(root, parent)(path, is_dir)
+    }
+
     pub fn same_snapshot(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.folders, &other.folders) && Arc::ptr_eq(&self.others, &other.others)
     }

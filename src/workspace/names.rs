@@ -1,7 +1,8 @@
 //! Find files and folders by name for the search field in Explorer.
 use super::{Excludes, Project, Visit};
+use crate::remote;
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
 };
 
@@ -48,7 +49,40 @@ pub struct Found {
     pub more: bool,
 }
 
+/// Files and folders that aren't on this computer, as somebody else has listed
+/// them, and whether each is a folder.
+pub type Listed = BTreeMap<PathBuf, bool>;
+
+/// A list of files has no folders, but each file is in some.
+pub fn listed(project: &Project, files: impl IntoIterator<Item = PathBuf>) -> Listed {
+    let mut all = Listed::new();
+    for file in files {
+        let Some(root) = project.folder(&file) else {
+            continue;
+        };
+        let around = file.ancestors().skip(1);
+        for folder in around.take_while(|path| *path != root.path) {
+            if all.insert(folder.to_owned(), true).is_some() {
+                break;
+            }
+        }
+        all.entry(file).or_insert(false);
+    }
+    all
+}
+
 impl Found {
+    fn extend(&mut self, root: &Path, matches: impl Iterator<Item = (PathBuf, bool)>) {
+        let mut count = 0;
+        for (path, folder) in matches {
+            if count == MOST {
+                self.more = true;
+                break;
+            }
+            count += usize::from(self.add(root, &path, folder));
+        }
+    }
+
     /// Returns whether this is a new match.
     fn add(&mut self, root: &Path, path: &Path, folder: bool) -> bool {
         if self.matches.insert(path.to_owned(), folder).is_some() {
@@ -103,28 +137,32 @@ impl Found {
 pub fn find(
     project: &Project,
     excludes: &Excludes,
+    elsewhere: &Listed,
     query: &str,
     fuzzy: bool,
     cancelled: impl Fn() -> bool,
 ) -> Option<Found> {
     let mut found = Found::default();
-    for (_, folder) in project.on_disks() {
+    let fits = |name: &std::ffi::OsStr| letters(&name.to_string_lossy(), query, fuzzy).is_some();
+    for folder in &project.folders {
         let root = &folder.path;
-        let mut count = 0;
-        for entry in super::walk(project, excludes, root, Visit::Names, &cancelled) {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy();
-            if entry.depth() == 0 || letters(&name, query, fuzzy).is_none() {
-                continue;
-            }
-            if count == MOST {
-                found.more = true;
-                break;
-            }
-            let folder = entry
-                .file_type()
-                .is_some_and(|kind| kind.is_dir() || kind.is_symlink() && path.is_dir());
-            count += usize::from(found.add(root, path, folder));
+        if remote::is(root) {
+            let matches = elsewhere.iter().filter(|(path, _)| {
+                path.file_name().is_some_and(fits)
+                    && project.folder(path).is_some_and(|own| own.path == *root)
+            });
+            found.extend(root, matches.map(|(path, folder)| (path.clone(), *folder)));
+        } else {
+            let entries = super::walk(project, excludes, root, Visit::Names, &cancelled);
+            let matches = entries.filter(|entry| entry.depth() > 0 && fits(entry.file_name()));
+            let matches = matches.map(|entry| {
+                let kind = entry.file_type();
+                let is_folder = kind.is_some_and(|kind| {
+                    kind.is_dir() || kind.is_symlink() && entry.path().is_dir()
+                });
+                (entry.into_path(), is_folder)
+            });
+            found.extend(root, matches);
         }
         if cancelled() {
             return None;
@@ -165,8 +203,13 @@ mod tests {
             fs::write(root.join(file), "ignored\n").unwrap();
         }
         let project = Project::open(vec![root.clone()]).unwrap();
-        let search =
-            |query, fuzzy| find(&project, &Excludes::default(), query, fuzzy, || false).unwrap();
+        let none = Listed::new();
+        let search = |query, fuzzy| {
+            find(&project, &Excludes::default(), &none, query, fuzzy, || {
+                false
+            })
+            .unwrap()
+        };
         let found = search("VIEW", false);
         let at = |path: &str| root.join(path);
         for path in [
@@ -189,10 +232,28 @@ mod tests {
         );
         assert!(search("mdl", false).is_empty());
         assert!(search("mdl", true).is_match(&at("src/model.rs")));
-        assert!(find(&project, &Excludes::default(), "v", true, || true).is_none());
+        assert!(find(&project, &Excludes::default(), &none, "v", true, || true).is_none());
         for n in 0..MOST {
             fs::write(root.join(format!("view{n}")), "").unwrap();
         }
         assert!(search("view", false).more);
+    }
+
+    #[test]
+    fn a_list_from_elsewhere_has_the_folders_around_its_files() {
+        let at = |path: &str| remote::path("test+box", path).unwrap();
+        let project = Project::single(at("/work"));
+        let files = ["/work/src/view/a.rs", "/work/src/b.rs", "/other/view.rs"];
+        let all = listed(&project, files.map(at));
+        let found = |query| {
+            let excludes = Excludes::default();
+            find(&project, &excludes, &all, query, false, || false).unwrap()
+        };
+        let view = found("view");
+        assert!(view.is_match(&at("/work/src/view")) && view.len() == 1);
+        assert_eq!(view.inside(&at("/work/src")), 1);
+        assert_eq!(view.shown()[&at("/work")], [(at("/work/src"), true)]);
+        assert!(found("work").is_empty());
+        assert_eq!(found("rs").len(), 2);
     }
 }

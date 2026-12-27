@@ -136,6 +136,21 @@ pub fn row(path: &Path) -> Option<Option<Row>> {
     Some(rows.iter().find(|row| row.name == name).cloned())
 }
 
+/// Everything below a folder that has come so far, and whether it is a folder
+/// too.
+pub fn below(root: &Path) -> Vec<(PathBuf, bool)> {
+    let mut all = folders();
+    let all = all.get().iter();
+    let known = all.filter(|(folder, _)| folder.starts_with(root));
+    let known = known.filter_map(|(folder, known)| Some((folder, known.rows.as_ref()?)));
+    known
+        .flat_map(|(folder, rows)| {
+            let row = |row: &Row| (folder.join(&row.name), row.folder);
+            rows.iter().map(row).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// An answer. Says whether anybody sees a difference. Without rows, those that
 /// came before stay.
 pub fn arrived(folder: &Path, rows: Option<Vec<Row>>) -> bool {

@@ -193,6 +193,7 @@ impl Workbench {
         if self.distant.stale && !self.explorer.busy() {
             self.distant.stale = false;
             self.workspace.refresh();
+            self.search_names_again(cx);
         }
         self.settings_touched(|path| touched.has(path), cx);
         let folders = self.workspace.project.folders.iter();

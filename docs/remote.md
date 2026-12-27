@@ -174,6 +174,8 @@ Replacing loads the files, changes them and saves them over there. If a file has
 
 Files that you have open count with the text of their editor.
 
+[Search for a name](explorer.md#search-for-a-name) in the Explorer finds files and folders over there too, also in closed folders. A folder without any files in it is missing.
+
 In the settings and shortcuts of Search Editors, `${userHome}` means your home folder over there. `${env:NAME}` stays a variable of your own computer.
 
 ## Tasks

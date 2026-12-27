@@ -36,6 +36,8 @@ The settings in `.vscode/settings.json` of the folder count, and **Preferences: 
 
 Editors that other extensions have for some kinds of files show these files as well, and **Compare with Selected** in the Explorer compares two of them.
 
+Source Control lists the changes that an extension keeps track of. Click a file to compare it, write a message and commit, if the extension offers that. Git itself doesn't work here.
+
 Some extensions only let you read their files. The editor is read-only then, and commands that would change something say why. You can still copy files from there to another place.
 
 A virtual folder can [recommend extensions](extensions.md#recommend-extensions) as well, in a `.vscode/extensions.json` of its own.
@@ -85,6 +87,8 @@ A workspace with a folder on [another computer](remote.md) can't have virtual fo
 Only an extension can look through all files of its folder. If yours can, the [Search view](search.md), Search Editors, and files and text in [Quick Open](quick-open.md) work as in a folder of your computer. You can also replace what you find, unless the files are only there to read.
 
 If it can't, a search covers the files that are open in an editor, and a line under the fields says so. Quick Open shows files that you opened before. The Explorer has all of them.
+
+[Search for a name](explorer.md#search-for-a-name) in the Explorer finds files and folders by name. Without help from the extension it only knows the folders that you had open before, and says so.
 
 Extension authors offer both with `workspace.registerFileSearchProvider` and `workspace.registerTextSearchProvider`. These are proposed parts of VS Code's API (`fileSearchProvider` and `textSearchProvider`). The editor itself leaves out what the settings and the fields of a search exclude.
 

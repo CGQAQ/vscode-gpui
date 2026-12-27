@@ -1,11 +1,24 @@
 //! Search the names of all files in the workspace from the field above the
 //! file tree. Matches in closed folders count for the folder.
 use super::*;
+use crate::remote::{self, known, provided};
+use gpui::{AsyncApp, WeakEntity};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use workspace::names::{self, Found};
+use workspace::names::{self, Found, Listed};
+
+/// Files elsewhere that change all the time are listed only so often.
+const AGAIN: Duration = Duration::from_secs(1);
+
+/// The files of folders that aren't on this computer.
+#[derive(Default)]
+struct Elsewhere {
+    names: Arc<Listed>,
+    /// Why some are missing.
+    note: Option<String>,
+}
 
 pub(in crate::workbench) struct Find {
     pub input: Entity<InputState>,
@@ -16,6 +29,11 @@ pub(in crate::workbench) struct Find {
     pub query: String,
     pub found: Option<Found>,
     search: Option<Search>,
+    elsewhere: Option<Elsewhere>,
+    /// All letters wait for the first list. Later ones replace it.
+    listing: Option<Task<()>>,
+    /// Something has changed since somebody asked for the list.
+    outdated: bool,
 }
 
 /// Stops the search when another one takes its place.
@@ -47,11 +65,23 @@ impl Find {
             query: String::new(),
             found: None,
             search: None,
+            elsewhere: None,
+            listing: None,
+            outdated: false,
         }
     }
 
     pub fn searching(&self) -> bool {
-        self.search.is_some()
+        self.search.is_some() || self.waits()
+    }
+
+    fn waits(&self) -> bool {
+        self.listing.is_some() && self.elsewhere.is_none()
+    }
+
+    /// Why matches are missing.
+    pub fn note(&self) -> Option<&str> {
+        self.elsewhere.as_ref()?.note.as_deref()
     }
 }
 
@@ -71,7 +101,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match id {
-            tree_find::FIND if self.is_distant("The search for file names", cx) => {}
             tree_find::FIND if !self.workspace.project.is_empty() => {
                 self.expanded = true;
                 let find = &mut self.explorer.find;
@@ -79,6 +108,7 @@ impl Workbench {
                 let input = find.input.clone();
                 input.update(cx, |input, cx| input.select_all(w, cx));
                 w.focus(&input.focus_handle(cx), cx);
+                self.list_elsewhere(Duration::ZERO, cx);
                 self.search_names(Duration::ZERO, cx);
             }
             tree_find::MODE => {
@@ -106,6 +136,7 @@ impl Workbench {
         find.open = false;
         find.found = None;
         find.search = None;
+        (find.listing, find.elsewhere, find.outdated) = (None, None, false);
         find.query.clear();
         if !self.workspace.filtered() {
             return;
@@ -120,10 +151,82 @@ impl Workbench {
     }
 
     /// Files came or went.
-    pub(super) fn search_names_again(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn search_names_again(&mut self, cx: &mut Context<Self>) {
         if self.explorer.find.open {
+            self.list_elsewhere(Duration::ZERO, cx);
             self.search_names(Duration::ZERO, cx);
         }
+    }
+
+    /// Ask for the files that aren't on this computer. The search goes on once
+    /// they are here.
+    fn list_elsewhere(&mut self, pause: Duration, cx: &mut Context<Self>) {
+        let mut folders = self.workspace.project.folders.iter();
+        let find = &mut self.explorer.find;
+        if !folders.any(|folder| remote::is(&folder.path)) {
+            (find.listing, find.elsewhere) = (None, None);
+            return;
+        }
+        // A slow list would never end if each change started it again.
+        if find.listing.is_some() {
+            find.outdated = true;
+            return;
+        }
+        find.listing = Some(cx.spawn(async move |this, cx| {
+            if !pause.is_zero() {
+                cx.background_executor().timer(pause).await;
+            }
+            let _ = this.update(cx, |app, _| app.explorer.find.outdated = false);
+            let elsewhere = Self::names_elsewhere(&this, cx).await;
+            let _ = this.update(cx, |app, cx| {
+                let find = &mut app.explorer.find;
+                (find.elsewhere, find.listing) = (Some(elsewhere), None);
+                if find.outdated {
+                    app.list_elsewhere(AGAIN, cx);
+                }
+                app.search_names(Duration::ZERO, cx);
+            });
+        }));
+    }
+
+    async fn names_elsewhere(this: &WeakEntity<Self>, cx: &mut AsyncApp) -> Elsewhere {
+        let ignored = this.read_with(cx, |app, _| {
+            app.settings.get("explorer.excludeGitIgnore", "") != true
+        });
+        let answer = Self::names_there(this, ignored.unwrap_or_default(), cx).await;
+        let found = this.read_with(cx, |app, _| {
+            let project = &app.workspace.project;
+            let (paths, unable, note) = match answer {
+                Ok(names) => {
+                    let note = distant::search::named(project, &names.unable).map(|(names, _)| {
+                        format!("No extension can find files in {names} by name, so only folders that were open before count.")
+                    });
+                    (names.paths, Some(names.unable), note)
+                }
+                Err(error) => (vec![], None, Some(format!("{error:#}"))),
+            };
+            let mut names = names::listed(project, paths);
+            // What the tree had is known without anybody's help.
+            for folder in &project.folders {
+                let root = &folder.path;
+                let scheme = provided::scheme(root);
+                let has_list = unable.as_ref().is_some_and(|unable| {
+                    !unable.iter().any(|unable| scheme == Some(unable))
+                });
+                if has_list || !remote::is(root) {
+                    continue;
+                }
+                let shown = |(path, is_folder): &(PathBuf, bool)| {
+                    app.workspace.excludes.shows(root, path, *is_folder)
+                };
+                names.extend(known::below(root).into_iter().filter(shown));
+            }
+            Elsewhere {
+                names: names.into(),
+                note,
+            }
+        });
+        found.unwrap_or_default()
     }
 
     fn search_names(&mut self, pause: Duration, cx: &mut Context<Self>) {
@@ -136,11 +239,16 @@ impl Workbench {
             find.found = None;
             return self.workspace.filter(None);
         }
+        if find.waits() {
+            return;
+        }
         let stop = Arc::new(AtomicBool::new(false));
         find.search = Some(Search(stop.clone()));
         let fuzzy = self.files_fuzzy();
         let project = self.workspace.project.clone();
         let excludes = self.workspace.excludes.clone();
+        let elsewhere = self.explorer.find.elsewhere.as_ref();
+        let elsewhere = elsewhere.map(|all| all.names.clone()).unwrap_or_default();
         cx.spawn(async move |this, cx| {
             if !pause.is_zero() {
                 cx.background_executor().timer(pause).await;
@@ -149,7 +257,7 @@ impl Workbench {
             let flag = stop.clone();
             let found = cx
                 .background_spawn(async move {
-                    names::find(&project, &excludes, &wanted, fuzzy, || {
+                    names::find(&project, &excludes, &elsewhere, &wanted, fuzzy, || {
                         flag.load(Ordering::Relaxed)
                     })
                 })

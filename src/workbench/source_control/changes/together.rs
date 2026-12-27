@@ -368,6 +368,15 @@ impl Workbench {
             cx.notify();
         }
         if !on {
+            // Without a repository, the changes of an extension are all there is.
+            let repos = &self.repositories;
+            let waits = self.git_may_run() || self.git_is_awaited();
+            let looked = repos.finding.looked || !waits;
+            let alone = self.scm.active.is_none() && repos.all.is_empty() && looked;
+            let first = self.scm.entries.keys().next().copied();
+            if let Some(first) = first.filter(|_| alone && self.is_trusted()) {
+                self.show_provider(Some(first), cx);
+            }
             return;
         }
         self.sync_fields(w, cx);

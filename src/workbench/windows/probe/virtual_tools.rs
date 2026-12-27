@@ -209,6 +209,36 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
         assert_eq!(probe::count(app), before + 1)
     });
 
+    // Changes of an extension, without a repository of Git.
+    with(cx, &item, |app, w, cx| {
+        app.show_side(Sidebar::Git, w, cx);
+        app.execute("tools.changes");
+    });
+    let row = |app: &Workbench| {
+        let entry = app.scm.entries.get(&app.scm.active?)?;
+        let group = entry.model.groups.first()?;
+        let row = group.resources.first()?;
+        let here = row.path == at(app, TODAY) && row.folder == "notes";
+        here.then_some((group.handle, row.handle))
+    };
+    shown(cx, FOLDER, "changes of an extension", move |app, _| {
+        row(app).is_some()
+    })
+    .await;
+    with(cx, &item, |app, _, _| {
+        let (group, resource) = row(app).unwrap();
+        app.send(
+            json!({"type":"scm", "op":"resource", "handle":app.scm.active,
+            "group":group, "resource":resource}),
+        );
+    });
+    shown(cx, FOLDER, "what is different", |app, _| {
+        matches!(app.front_tab(), Some(Tab::Diff(diff, _))
+            if diff.title == "today.txt (Changes)" && diff.new_text() == "Milk\nJam\n")
+    })
+    .await;
+    draw(cx, &item, "virtual-tools-changes");
+
     // Breakpoints come back with the next start.
     drop(item);
     cx.update(super::super::quit);
@@ -218,6 +248,6 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     })
     .await;
     println!(
-        "Verified tools of extensions in a folder of another one: a task and its problems, a debugger, tests with their places and lines, a terminal without a shell, and a breakpoint after a restart."
+        "Verified tools of extensions in a folder of another one: a task and its problems, a debugger, tests with their places and lines, a terminal without a shell, changes of an extension, and a breakpoint after a restart."
     );
 }

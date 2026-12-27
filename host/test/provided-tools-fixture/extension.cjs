@@ -94,8 +94,25 @@ function testing(context) {
   covers.loadDetailedCoverage = async () => [new vscode.StatementCoverage(1, new Position(0, 0)), new vscode.StatementCoverage(0, new Position(1, 0))];
 }
 
+/** Changes that nobody but this extension knows. */
+function changes(context) {
+  const [today, later] = ['today', 'later'].map(name => Uri.joinPath(root(), `notes/${name}.txt`));
+  const source = vscode.scm.createSourceControl('tools', 'Drawer Notes', root()), group = source.createResourceGroup('changes', 'Changes');
+  group.resourceStates = [{ resourceUri: today, command: { command: 'vscode.diff', title: 'Compare', arguments: [later, today, 'today.txt (Changes)'] } }];
+  source.quickDiffProvider = { provideOriginalResource: uri => uri.path === today.path ? later : undefined };
+  source.inputBox.placeholder = 'What is new?';
+  source.acceptInputCommand = { command: 'tools.commit', title: 'Commit' };
+  context.subscriptions.push(source, vscode.commands.registerCommand('tools.commit', () => {
+    window.showInformationMessage(`Committed ${source.inputBox.value}.`);
+    source.inputBox.value = '';
+    group.resourceStates = [];
+  }));
+}
+
 exports.activate = context => {
   context.subscriptions.push(
+    vscode.commands.registerCommand('tools.changes', () => changes(context)),
+    vscode.commands.registerCommand('tools.texts', () => window.showInformationMessage(JSON.stringify(vscode.workspace.textDocuments.map(doc => String(doc.uri))))),
     vscode.commands.registerCommand('tools.terminal', async (shell, options) => {
       const made = shell ? window.createTerminal(options ?? 'A shell') : window.createTerminal({ name: 'Written', pty: terminal(say => say('Nobody started a program.')) });
       made.show();

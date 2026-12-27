@@ -170,6 +170,47 @@ test('tests of the folder run, fail and count', async t => {
   await h.stop();
 });
 
+test('an extension has changes of its own for the folder', async t => {
+  const { h, command } = await setup(t);
+  command('tools.changes');
+  const until = async check => {
+    for (;;) {
+      const event = await h.next('scm');
+      if (check(event.provider)) return event;
+    }
+  };
+  const { handle, provider } = await until(({ groups, accept }) => groups.length && accept);
+  const [group] = provider.groups, [row] = group.resources;
+  assert.deepEqual([provider.root, row.path, row.name, row.folder], ['drawer:/', TODAY, 'today.txt', 'notes']);
+  h.send({ type: 'scm', op: 'select', handle });
+  const compare = async () => {
+    h.send({ type: 'scm', op: 'resource', handle, group: group.handle, resource: row.handle });
+    return h.next('diff');
+  };
+  const closed = await compare();
+  assert.deepEqual([closed.title, closed.before, closed.after], ['today.txt (Changes)', 'Paint\n', 'Milk\nBread\n']);
+  h.result(closed);
+  // An open file has the text of its editor, and stays the same document.
+  const text = 'Milk\nJam\n', file = { id: 'file', kind: 'text', title: 'today.txt', path: TODAY };
+  h.send({ type: 'document', active: true, path: TODAY, text, version: 1, dirty: true, languageId: 'plaintext' });
+  const show = tabs => h.send({ type: 'tabs', active: tabs.length - 1, tabs, groups: [{ id: 1, active: tabs.length - 1, indices: tabs.map((_, i) => i) }] });
+  show([file]);
+  const diff = await compare(), { original, modified, title } = diff;
+  assert.deepEqual([original, modified, diff.after], ['drawer:/notes/later.txt', TODAY, text]);
+  const tab = { id: 'review', kind: 'diff', title, original, modified, diffVersion: 5 };
+  h.send({ type: 'diffDocument', tabId: tab.id, original, modified, version: 5, before: diff.before, text });
+  show([file, tab]);
+  h.result(diff);
+  command('tools.texts');
+  assert.equal((await h.message()).filter(uri => uri === TODAY).length, 1);
+  const field = { handle, text: 'the jam', revision: provider.input.revision, commandVersion: provider.commandVersion };
+  h.send({ type: 'scm', op: 'input', ...field });
+  h.send({ type: 'scm', op: 'accept', ...field });
+  assert.equal((await h.next('message')).text, 'Committed the jam.');
+  await until(({ groups }) => !groups[0].resources.length);
+  await h.stop();
+});
+
 test('nothing of it runs before the user trusts the folder', async t => {
   const { h } = await setup(t, undefined, false);
   assert.ok(!h.ready.extensions.some(({ id }) => id === 'test.tools'));

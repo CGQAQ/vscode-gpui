@@ -120,8 +120,8 @@ export function searchThere({ workspace, configuration, virtual, ext, send, prov
     return { paths, unable, limited: limitHit, notes: messages.map(({ text }) => text) };
   }
 
-  async function names({ id }, token) {
-    const { unable } = await ask('files', builder.file(own(), rules()), token, batch => { send({ type: 'namesThere', id, paths: pathsOf(batch) }); });
+  async function names({ id, ignored }, token) {
+    const { unable } = await ask('files', builder.file(own(), rules({ disregardIgnoreFiles: ignored || undefined })), token, batch => { send({ type: 'namesThere', id, paths: pathsOf(batch) }); });
     return { unable };
   }
 

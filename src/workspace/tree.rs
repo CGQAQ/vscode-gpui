@@ -384,7 +384,10 @@ impl Workspace {
         if let Some(filter) = &self.filter {
             let shown = filter.shown.get(folder).into_iter().flatten();
             let mut items: Vec<_> = shown
-                .filter(|(path, _)| path.symlink_metadata().is_ok())
+                .filter(|(path, _)| {
+                    // Nobody here can look whether that one still exists.
+                    crate::remote::is(path) || path.symlink_metadata().is_ok()
+                })
                 .map(|(path, is_dir)| Listed {
                     path: path.clone(),
                     is_dir: *is_dir,

@@ -56,6 +56,8 @@ Press **F3** or **Ctrl+Alt+F** in the tree and type part of a file or folder nam
 
 The first button next to the field hides everything that does not match. The second one also finds names that contain the letters with others between them, such as `rme` in `readme.txt`. Set `workbench.list.defaultFindMode` to `filter` or `workbench.list.defaultFindMatchType` to `contiguous` to start the other way. Each root shows up to 512 matches. Files that Explorer hides are left out.
 
+This also works in a [folder on another computer](remote.md#search) and in a [virtual folder](virtual-folders.md#search).
+
 Files that other programs add, rename or remove show up within about a second. Folders you opened are open again when you return to a workspace.
 
 ## Show other views

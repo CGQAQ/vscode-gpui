@@ -116,6 +116,10 @@ impl Workbench {
         {
             return;
         }
+        self.show_provider(handle, cx);
+    }
+
+    pub(super) fn show_provider(&mut self, handle: Option<usize>, cx: &mut Context<Self>) {
         self.scm.active = handle;
         if let Some(id) = handle {
             self.scm_input(id, false, cx);

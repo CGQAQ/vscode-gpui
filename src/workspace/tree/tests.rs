@@ -97,7 +97,11 @@ fn a_folder_opens_again_with_the_folders_in_it() {
     ];
     assert_eq!(show(&ws), open);
     // A search has folders of its own.
-    let found = super::super::names::find(&ws.project, &ws.excludes, "o.txt", true, || false);
+    let find = |ws: &Workspace, query, fuzzy| {
+        let none = Default::default();
+        super::super::names::find(&ws.project, &ws.excludes, &none, query, fuzzy, || false)
+    };
+    let found = find(&ws, "o.txt", true);
     ws.filter(Some(found.unwrap().shown()));
     ws.toggle_all(&src);
     assert_eq!(show(&ws), ["+src"]);
@@ -174,7 +178,9 @@ fn a_filter_has_open_folders_of_its_own() {
     let before = show(&ws);
     assert_eq!(before, ["-docs/x/y", "   one.md", "+src", " top"]);
     let find = |ws: &Workspace, query| {
-        let found = super::super::names::find(&ws.project, &ws.excludes, query, false, || false);
+        let none = Default::default();
+        let find = super::super::names::find;
+        let found = find(&ws.project, &ws.excludes, &none, query, false, || false);
         Some(found.unwrap().shown())
     };
     ws.filter(find(&ws, "one"));

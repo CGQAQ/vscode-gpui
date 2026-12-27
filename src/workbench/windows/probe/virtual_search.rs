@@ -56,6 +56,32 @@ pub(super) fn shows(uri: &'static str, text: &'static str) -> impl Fn(&Workbench
     }
 }
 
+/// Searches for a name above the tree, which hides everything else.
+fn names(cx: &mut AsyncApp, item: &Item, text: &'static str) {
+    with(cx, item, |app, w, cx| {
+        app.show_side(Sidebar::Explorer, w, cx);
+        w.focus(&app.explorer.focus, cx);
+        app.find_in_files_tree(tree_find::FIND, w, cx);
+        if !app.filters_files() {
+            app.find_in_files_tree(tree_find::MODE, w, cx);
+        }
+        let input = app.explorer.find.input.clone();
+        input.update(cx, |input, cx| {
+            input.set_value("", w, cx);
+            input.insert(text, w, cx);
+        });
+    });
+    draw(cx, item, "");
+}
+
+fn rows(app: &Workbench) -> Vec<String> {
+    if app.explorer.find.searching() || app.explorer.find.query.is_empty() {
+        return vec![];
+    }
+    let rows = app.workspace.rows().iter();
+    rows.filter_map(|row| remote::uri(&row.path)).collect()
+}
+
 pub(super) async fn exercise(cx: &mut AsyncApp) {
     let set = installed::without_folder().unwrap();
     fs::create_dir_all(&set).unwrap();
@@ -171,6 +197,24 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     .await;
     draw(cx, &item, "virtual-search-compared");
 
+    // Names in the tree, also in folders that nobody has opened.
+    names(cx, &item, "LATER");
+    shown(cx, folder, "a name in a closed folder", |app, _| {
+        rows(app) == ["drawer:/notes", LATER] && app.explorer.find.note().is_none()
+    })
+    .await;
+    draw(cx, &item, "virtual-search-tree");
+    names(cx, &item, "note");
+    shown(cx, folder, "a folder by name", |app, _| {
+        rows(app) == ["drawer:/notes"]
+    })
+    .await;
+    command(cx, &item, tree_find::CLOSE);
+    shown(cx, folder, "all files again", |app, _| {
+        row(app, readme) && row(app, "drawer:/notes")
+    })
+    .await;
+
     // What goes wrong in the extension is a message below the fields.
     command(cx, &item, find_view::FIND);
     fill(cx, &item, "", "stuck");
@@ -209,7 +253,16 @@ pub(super) async fn exercise(cx: &mut AsyncApp) {
     let missing = "No extension can find files in “/” by name. Explorer shows them.";
     shown(cx, glass, "why no file is found", lists(missing)).await;
     draw(cx, &item, "virtual-search-nameless");
+    keys(cx, &item, &["escape"]);
+    names(cx, &item, "read");
+    let note =
+        "No extension can find files in “/” by name, so only folders that were open before count.";
+    shown(cx, glass, "a name that the tree has", |app, _| {
+        rows(app) == ["glass:/read%20me.md"] && app.explorer.find.note() == Some(note)
+    })
+    .await;
+    draw(cx, &item, "virtual-search-tree-nobody");
     println!(
-        "Verified searches in folders of an extension: closed and open files, replacements, one folder, a Search Editor, files and texts in lists, a comparison, an error, and a folder where only open files can be searched."
+        "Verified searches in folders of an extension: closed and open files, replacements, one folder, a Search Editor, files and texts in lists, names in Explorer, a comparison, an error, and a folder where only open files can be searched."
     );
 }
