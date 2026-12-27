@@ -20,6 +20,11 @@ impl model::File {
     }
 
     fn preview_uri(&self) -> String {
+        let there = self.place.path.as_deref();
+        let there = there.filter(|path| crate::remote::authority(path).is_some());
+        if let Some(uri) = there.and_then(|path| crate::address::with(PREVIEW, path)) {
+            return uri;
+        }
         let (_, path) = self.place.uri.split_once(':').unwrap_or_default();
         format!("{PREVIEW}{path}")
     }

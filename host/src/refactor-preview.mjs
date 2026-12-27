@@ -1,31 +1,37 @@
-import { stat } from 'node:fs/promises';
-import { relative } from 'node:path';
 import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
+import { relative } from 'node:path';
+import { relativePath } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { codicon } from './extensions.mjs';
+import { isAnyFile, keyOf } from './texts.mjs';
 import { containingFolder } from './workspace.mjs';
 
-const exists = path => stat(path).then(() => true, () => false);
 const plain = text => text?.replace(/\r\n?/g, '\n');
-const isFile = uri => uri.scheme === 'file';
 
 /** Whether an edit of an extension asks to be seen before it is made. */
 export const wantsReview = edits => edits.some(e => e.metadata?.needsConfirmation);
 
 /** Lets the user choose between the changes of a refactoring before they are made. */
-export function createRefactorPreview({ docs, virtual, folders, fromDisk, request, send }) {
+export function createRefactorPreview({ docs, virtual, folders, readText, exists, request, send }) {
+  // The file, also one of another computer, unless an extension has this text open.
+  const fileOf = uri => {
+    const key = keyOf(uri);
+    return isAnyFile(key) && !virtual.get(key) ? key : undefined;
+  };
+
   async function read(uri) {
-    if (!isFile(uri)) return plain(virtual.get(uri.toString())?.text);
-    const doc = docs.get(uri.fsPath);
-    return plain(doc ? doc.text : (await fromDisk(uri.fsPath).catch(() => undefined))?.text);
+    const file = fileOf(uri);
+    if (!file) return plain(virtual.get(uri.toString())?.text);
+    const doc = docs.get(file);
+    return plain(doc ? doc.text : await readText(file).catch(() => undefined));
   }
 
   // A soft operation that finds its file in the wanted state does nothing.
   async function idle({ oldResource, newResource, options = {} }) {
     const uri = URI.revive(newResource ?? oldResource);
-    if (!isFile(uri)) return false;
-    if (!newResource) return !!options.ignoreIfNotExists && !await exists(uri.fsPath);
-    return options.overwrite === undefined && !!options.ignoreIfExists && await exists(uri.fsPath);
+    if (!fileOf(uri)) return false;
+    if (!newResource) return !!options.ignoreIfNotExists && !await exists(uri);
+    return options.overwrite === undefined && !!options.ignoreIfExists && await exists(uri);
   }
 
   function describe(edit, index) {
@@ -34,7 +40,7 @@ export function createRefactorPreview({ docs, virtual, folders, fromDisk, reques
       ...typeof iconPath?.id === 'string' && codicon('$(' + iconPath.id + ')') };
     const place = resource => {
       const uri = URI.revive(resource);
-      return { uri: uri.toString(), path: isFile(uri) ? uri.fsPath : undefined };
+      return { uri: uri.toString(), path: fileOf(uri) };
     };
     if (edit.textEdit) {
       const { range, text, insertAsSnippet } = edit.textEdit;
@@ -52,8 +58,9 @@ export function createRefactorPreview({ docs, virtual, folders, fromDisk, reques
   }
 
   function name(uri) {
-    const folder = isFile(uri) && containingFolder(folders, uri.fsPath);
-    return folder ? relative(folder.uri.fsPath, uri.fsPath) : uri.fsPath;
+    const folder = fileOf(uri) && containingFolder(folders(), keyOf(uri));
+    if (uri.scheme === 'file') return folder ? relative(folder.uri.fsPath, uri.fsPath) : uri.fsPath;
+    return folder && relativePath(folder.uri, uri) || uri.path;
   }
 
   /** The edits that were accepted, or `undefined` if all were discarded. */

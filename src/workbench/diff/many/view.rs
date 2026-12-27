@@ -1158,7 +1158,7 @@ impl Workbench {
     }
 
     /// The path of a side for its icon, and its folder in the workspace.
-    pub(super) fn change_label(&self, uri: &str) -> (PathBuf, String) {
+    pub(in crate::workbench) fn change_label(&self, uri: &str) -> (PathBuf, String) {
         let Some(path) = super::super::commands::place(uri) else {
             let path = PathBuf::from(path_of(uri));
             let folder = path.parent().map(|folder| folder.to_string_lossy());

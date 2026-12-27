@@ -804,6 +804,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = remote_snippets_probe::launch(cx);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REMOTE_REFACTOR_PROBE").is_some() {
+        let launch = remote_refactor_probe::launch(cx);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REMOTE_JUMPS_PROBE").is_some() {
         let launch = remote_jumps_probe::launch(cx);
         return open_probe(project, root, file, launch, cx);
@@ -3156,6 +3160,8 @@ mod remote_media_probe;
 mod remote_notebooks_probe;
 #[path = "smoke/remote_ports.rs"]
 mod remote_ports_probe;
+#[path = "smoke/remote_refactor.rs"]
+mod remote_refactor_probe;
 #[path = "smoke/remote_renderers.rs"]
 mod remote_renderers_probe;
 #[path = "smoke/remote_search.rs"]
@@ -4436,6 +4442,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REMOTE_SNIPPETS_PROBE").is_some() {
         remote_snippets_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REMOTE_REFACTOR_PROBE").is_some() {
+        remote_refactor_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REMOTE_JUMPS_PROBE").is_some() {

@@ -520,6 +520,8 @@ export const probes = [
     'Verified local history of files on another computer: entries of saves, a comparison, a version that comes back, an entry with a name, a text of somebody else that a save replaces, a renamed file and folder, and a deleted file that comes back.'],
   ['editor', 'REMOTE_JUMPS', 'smoke/remote_jumps.rs',
     'Verified places in closed files of another computer: definitions, references, going back and forward, a deleted file, problems, breakpoints and messages of tests.'],
+  ['editor', 'REMOTE_REFACTOR', 'smoke/remote_refactor.rs',
+    'Verified refactorings of files on another computer: a preview with closed files, a new name in all of them, and new and moved files.'],
   ['editor', 'REMOTE_EXTENSION_SHELLS', 'smoke/remote_extension_shells.rs',
     'Verified terminals of extensions on both sides that run on another computer: the usual shell, a program, one that is missing, one without a program, their ends, and variables for the shells of the user.'],
   ['editor', 'REMOTE_SUGGESTIONS', 'smoke/remote_suggestions.rs',

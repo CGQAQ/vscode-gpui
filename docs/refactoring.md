@@ -28,6 +28,8 @@ Some extensions sort their changes into groups. The button in the title of the p
 
 If you change one of the files while its preview is open, nothing is applied. Start the refactoring again.
 
+All of this works for files on [another computer](remote.md), too.
+
 ## Files that you have not opened
 
 A refactoring that changes several files saves them when it is done. Files that were not open are closed again. Set `files.refactoring.autoSave` to `false` to keep them open and unsaved.

@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.786.0
+
+**Refactor Preview** reads closed files on another computer. It shows what a refactoring changes in them, with their folder in the workspace, and makes the changes there. Files that were not open are closed again afterwards.
+
+If you choose a default formatter in a notebook on another computer, the setting stays with its folder when the folder has one for the language.
+
 ## 0.785.0
 
 In a window for a folder on another computer, **Load Extension Directory…** takes a folder of that computer. The extension runs from there, also after a restart, until you uninstall it. The folder stays as it is.

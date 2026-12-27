@@ -1111,22 +1111,31 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     docs, virtual, diffDocuments, settle, fromDisk, editTransaction, request, participant: () => saves.participant(),
   });
 
-  const refactorPreview = createRefactorPreview({ docs, virtual, folders, fromDisk, request, send });
+  const refactorPreview = createRefactorPreview({
+    docs, virtual, folders: seenFolders, request, send,
+    exists: uri => uri.scheme === 'file' ? stat(uri.fsPath).then(() => true, () => false) : disk.files.exists(uri),
+    async readText(file) {
+      if (isFile(file)) return (await fromDisk(file)).text;
+      const { value } = await disk.files.readFile(resourceOf(file), { limits: { size: mostText } });
+      return decodeText(Buffer.from(value.buffer), encodingAt(file)).text;
+    },
+  });
 
   // Files that a refactoring changed are saved, so that others see all of it.
   // Tabs that only appeared because of it can go.
-  async function saveRefactored(edits, versions) {
+  async function saveRefactored(edits, before) {
     if (documentSettings(configuration, {}).getValue('files.refactoring.autoSave') === false) return;
     const uris = edits.map(e => URI.revive(e.resource ?? e.newResource ?? e.oldResource));
     const paths = [...new Set(uris.filter(isReal).map(keyOf))];
     if (paths.length < 2) return;
     await Promise.all(paths.filter(path => docs.get(path)?.dirty).map(save));
-    const opened = paths.filter(path => !versions.has(path) && docs.has(path));
+    const opened = paths.filter(path => !before.has(path) && docs.has(path));
     if (opened.length) send({ type: 'refactored', paths: opened });
   }
 
   // Resolves with null if the user looked at the changes and discarded them.
   async function applyEdits(edits, versions = versionsOfDocuments(), guard, { preview, refactoring, title } = {}) {
+    const before = new Set(versions.keys());
     if ((preview || wantsReview(edits)) && !saves.participant() && !edits.some(e => e.cellEdit)) {
       edits = await refactorPreview.review(edits);
       if (!edits) return null;
@@ -1134,7 +1143,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       guard = undefined;
       if (!await makeEdits(edits, versions, guard, { title, reviewed: true })) return false;
     } else if (!await makeEdits(edits, versions, guard, { title })) return false;
-    if (refactoring) await saveRefactored(edits, versions);
+    if (refactoring) await saveRefactored(edits, before);
     return true;
   }
 
