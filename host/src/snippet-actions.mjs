@@ -7,6 +7,7 @@ import { CodeActionKind } from 'vs/editor/contrib/codeAction/common/types.js';
 import { URI } from 'vs/base/common/uri.js';
 import { documentSettings } from './settings.mjs';
 import { FILL, SURROUND, surrounds, whole } from './snippet-commands.mjs';
+import { keyOf } from './texts.mjs';
 
 const SETTING = 'editor.snippets.codeActions.enabled';
 const MOST = 4;
@@ -25,7 +26,7 @@ function list(snippets, title, edit, more) {
 export function withSnippetActions(features, { docs, snippetFiles, configuration }) {
   async function provide(resource, range) {
     const uri = URI.revive(resource);
-    const doc = uri.scheme === 'file' && docs.get(uri.fsPath);
+    const doc = docs.get(keyOf(uri));
     if (!doc || documentSettings(configuration, doc).getValue(SETTING) === false) return [];
     const edit = where => text => ({
       versionId: doc.version, resource: uri, textEdit: { range: where, text, insertAsSnippet: true },

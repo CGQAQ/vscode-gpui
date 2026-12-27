@@ -1,12 +1,14 @@
 // Load the snippets of extensions, without activating any of their code, and
 // those of the user and the workspace.
 import { readContribution } from './contribution-file.mjs';
-import { basename, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { match } from 'vs/base/common/glob.js';
 import { parse } from 'vs/base/common/json.js';
 import { SnippetSource } from 'vs/workbench/contrib/snippets/browser/snippetsFile.js';
 import { createOwnSnippets } from './own-snippets.mjs';
+import { isAddress } from './remote/authorities.mjs';
 import { withFields } from './snippet-fields.mjs';
+import { resourceOf } from './texts.mjs';
 
 const TOTAL_LIMIT = 16 * 1024 * 1024;
 const allowance = () => ({ input: TOTAL_LIMIT, output: TOTAL_LIMIT, count: 10_000 });
@@ -69,7 +71,7 @@ function patterns(value) {
 }
 
 async function load(file, budget) {
-  const content = await readContribution(file, budget);
+  const content = await (file.read?.() ?? readContribution(file, budget));
   if (!content) return [];
   const errors = [];
   const data = parse(content, errors, { allowTrailingComma: true });
@@ -136,8 +138,8 @@ export function createSnippetFiles(extensions, own, bundled = [], memory) {
   // The snippets that fit a file, of all languages or those that `accepts`.
   async function find(path, accepts, visit, { all = false, recent = true } = {}) {
     const { hidden, used } = memory?.read() ?? { hidden: [], used: [] };
-    const filename = basename(path);
-    const matchesFile = pattern => match(pattern, pattern.includes('/') ? path : filename, { ignoreCase: true });
+    const place = isAddress(path) ? resourceOf(path).path : path, filename = place.split(/[\\/]/).at(-1);
+    const matchesFile = pattern => match(pattern, pattern.includes('/') ? place : filename, { ignoreCase: true });
     const result = [];
     for (const file of [...await ownFiles?.() ?? [], ...contributed]) {
       if (!file.global && !accepts(file.languages)) continue;

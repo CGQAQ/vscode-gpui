@@ -1209,6 +1209,9 @@ pub struct MessageSource {
 pub struct CornerQuestion {
     pub level: String,
     pub source: Option<MessageSource>,
+    /// Several windows have the same question. The one used last asks it.
+    #[serde(default)]
+    pub shared: bool,
 }
 
 #[derive(Debug, Deserialize)]

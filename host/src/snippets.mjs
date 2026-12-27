@@ -1,11 +1,10 @@
 import syntax from './comment-syntax.json' with { type: 'json' };
-import { basename, dirname, parse, relative } from 'node:path';
 import { normalizeIndentation } from 'vs/editor/common/core/misc/indentation.js';
 import { Placeholder, TextmateSnippet, Variable } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 import {
   RandomBasedVariableResolver, TimeBasedVariableResolver, WorkspaceBasedVariableResolver,
 } from 'vs/editor/contrib/snippet/browser/snippetVariables.js';
-import { containingFolder } from './workspace.mjs';
+import { fileVariables, workspaceVariables } from './snippet-places.mjs';
 import { CheckedParser, describeTransform, padLines, replaceMatches, timedRender } from './snippet-transforms.mjs';
 
 const lf = text => text.replace(/\r\n|\r/g, '\n');
@@ -41,8 +40,7 @@ function validate(template) {
   return markers;
 }
 
-function variables({ path, lineIndex, currentLine, currentWord, cursorIndex = 0, workspace, languageId, comments, clipboard }) {
-  const folder = workspace && path && containingFolder(workspace.folders, path);
+function variables({ path, lineIndex, currentLine, currentWord, cursorIndex = 0, workspace, label, languageId, comments, clipboard }) {
   const { line: LINE_COMMENT, block = [] } = comments ?? syntax[languageId] ?? {};
   const [BLOCK_COMMENT_START, BLOCK_COMMENT_END] = block;
   return {
@@ -50,12 +48,8 @@ function variables({ path, lineIndex, currentLine, currentWord, cursorIndex = 0,
     CURSOR_INDEX: String(cursorIndex),
     CURSOR_NUMBER: String(cursorIndex + 1),
     TM_CURRENT_WORD: currentWord,
-    RELATIVE_FILEPATH: folder ? relative(folder.uri.fsPath, path) : path,
-    TM_FILENAME: path && basename(path),
-    TM_FILENAME_BASE: path && parse(path).name,
-    TM_FILEPATH: path,
-    TM_DIRECTORY: path && dirname(path),
-    TM_DIRECTORY_BASE: path && basename(dirname(path)),
+    ...fileVariables(path, workspace?.folders, label),
+    ...workspace && workspaceVariables(workspace, label),
     TM_CURRENT_LINE: currentLine,
     TM_LINE_INDEX: lineIndex == null ? undefined : String(lineIndex),
     TM_LINE_NUMBER: lineIndex == null ? undefined : String(lineIndex + 1),

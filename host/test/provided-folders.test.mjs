@@ -435,3 +435,30 @@ test('a notebook of such a folder opens, is saved there, and goes along with its
   assert.deepEqual([event.op, event.path, event.dirty, event.cells.map(cell => cell.text)], ['opened', copy, true, ['not saved', 'too']]);
   await again.stop();
 });
+
+test('snippets in the folder of an extension count, and know its paths', async t => {
+  const { h, ask } = await open(t, [{ uri: 'drawer://third/', name: 'third' }]);
+  const show = path => h.send({ type: 'document', path, version: 1, languageId: 'rust', explicitLanguage: true, text: '',
+    anchor: { line: 0, character: 0 }, activePosition: { line: 0, character: 0 }, dirty: false, active: true });
+  show('drawer://third/notes/today.rs');
+  const body = '$TM_FILEPATH\n$TM_DIRECTORY_BASE\n$RELATIVE_FILEPATH\n$WORKSPACE_NAME\n$WORKSPACE_FOLDER';
+  const text = JSON.stringify({ Where: { prefix: 'where', body } });
+  await ask('write', 'drawer://third/.vscode/team.code-snippets', { create: true }, text);
+  for (let left = 40; ; left--) {
+    h.command('editor.action.showSnippets');
+    const pick = await h.next('pick').catch(() => undefined);
+    const row = pick?.items.findIndex(({ label }) => label === 'where') ?? -1;
+    if (row < 0) {
+      if (pick) h.result(pick, null, false);
+      assert.ok(left);
+      await setTimeout(50);
+      continue;
+    }
+    h.result(pick, row);
+    break;
+  }
+  const edit = await h.next('edit');
+  assert.equal(edit.text, 'third drawer/notes/today.rs\nnotes\nnotes/today.rs\n\nthird drawer/');
+  h.result(edit, null, false);
+  await h.stop();
+});

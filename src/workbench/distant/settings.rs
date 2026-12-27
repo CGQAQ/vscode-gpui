@@ -210,17 +210,16 @@ impl Workbench {
     pub(in crate::workbench) fn open_or_make_there(
         &mut self,
         path: &Path,
-        fresh: &'static [u8],
+        fresh: &[u8],
         placement: crate::host::Placement,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let path = path.to_owned();
+        let (path, fresh) = (path.to_owned(), fresh.to_vec());
         cx.spawn_in(w, async move |this, cx| {
             let made = match disk::load(path.clone(), 0).await.is_gone() {
-                true => {
-                    (disk::there::save(&path, fresh, None, b"", Default::default()).await).map(drop)
-                }
+                true => (disk::there::save(&path, &fresh, None, b"", Default::default()).await)
+                    .map(drop),
                 false => Ok(()),
             };
             let _ = this.update_here(cx, |app, w, cx| match made {

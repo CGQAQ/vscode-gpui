@@ -172,6 +172,8 @@ Replacing loads the files, changes them and saves them over there. If a file has
 
 Files that you have open count with the text of their editor.
 
+In the settings and shortcuts of Search Editors, `${userHome}` means your home folder over there. `${env:NAME}` stays a variable of your own computer.
+
 ## Tasks
 
 [Tasks](tasks.md) of such a folder run on the other computer, also your own ones and those of extensions. The review before a task names the computer. Values such as `${env:PATH}` and the parts for `linux`, `osx` or `windows` are those of that computer, and the errors in **Problems** open the files there. Tasks need a server that runs extensions, because it knows these values.
@@ -204,7 +206,7 @@ A program of the other computer that listens on a port, such as a development se
 
 Ports come by themselves, too, once you trust the folder:
 
-- If a program prints an address such as `http://localhost:3000` in a terminal, its port is forwarded, and a message offers to open it.
+- If a program prints an address such as `http://localhost:3000` in a terminal, its port is forwarded, and a message offers to open it. If you have several windows, it appears in the one that you used last.
 - On Linux, a server that runs extensions also finds the programs that listen on a port and print nothing. Their ports go when the programs end. That hasn't been tested with a real server yet.
 - If you open a link such as `http://localhost:3000` in a terminal, its port is forwarded first. `remote.forwardOnOpen` turns this off, and the link then means your own computer.
 
@@ -283,6 +285,8 @@ Definitions, references, problems, breakpoints and messages of tests lead into f
 Drag files from the Explorer into an editor, a group or the row of tabs to open them there. With **Shift** they are [inserted into the text](../README.md#drop-files-into-an-editor) instead. Pasting links, files and pictures works too. In a Markdown file, a picture from your own computer is copied next to the document over there. Extensions on both sides can take dropped files and give you files from their views.
 
 With `files.autoGuessEncoding` the letters of a file over there [tell its encoding](file-encoding.md) too.
+
+Your own [snippets](snippets.md) count for these files, and so do those in the `.vscode` folder over there. **Snippets: Configure Snippets** lists both and creates new files in either place. Variables such as `$TM_FILEPATH` give the path as it is written over there.
 
 [Local history](local-history.md#files-on-other-computers) keeps the text of files that you save over there. You can compare the entries, bring one back and find those of a deleted file.
 

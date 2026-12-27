@@ -79,5 +79,6 @@ exports.activate = context => {
       },
     }),
   );
-  if (workspace.workspaceFolders) testing(context);
+  // The copy for this computer only debugs.
+  if (workspace.workspaceFolders && type === 'boxed') testing(context);
 };

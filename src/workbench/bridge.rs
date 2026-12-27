@@ -1477,6 +1477,10 @@ impl Workbench {
                 notice: Some(notice),
                 ..
             } => {
+                if notice.shared && !windows::is_last(cx.entity_id(), cx) {
+                    self.reply(request_id, false, Value::Null);
+                    return Ok(());
+                }
                 let source = notice.source.map(Into::into);
                 self.ask_in_corner(request_id, &notice.level, text, source, items, cx);
             }

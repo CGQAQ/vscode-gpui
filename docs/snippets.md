@@ -1,6 +1,6 @@
 # Snippets
 
-A snippet is a piece of text with fields to fill in. Many [languages](languages.md) have some, extensions bring more, and you can write your own. Snippets work in saved files. In Restricted Mode those of the folder don't count.
+A snippet is a piece of text with fields to fill in. Many [languages](languages.md) have some, extensions bring more, and you can write your own. In Restricted Mode those of the folder don't count.
 
 ## Write your own
 
@@ -28,6 +28,8 @@ A new file explains the format. Here is one that logs the selected text:
 Save the file and the snippet works right away. Type its `prefix` to find it in the [suggestions](suggestions.md). Indent the lines of `body` with `\t`. The snippet gets the indentation of your file, with tabs or spaces.
 
 The fields are `$1`, `$2` and so on, and `$0` is where the cursor ends. `${1:name}` is a field with a text in it. You can also write `${name}`, if no variable has this name. The same number or name is the same field.
+
+This works the same way for a folder on [another computer](remote.md) and for one that [an extension provides](virtual-folders.md). The files of the folder are over there, and your own ones stay on your computer.
 
 Use `include` and `exclude` to offer a snippet only in files with certain names, for example `"include": "*.test.js"`.
 

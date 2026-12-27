@@ -32,7 +32,7 @@ Drag files into an editor to open them, or hold **Shift** to insert their path i
 
 **Save As…** and **Open File…** show the folders of the extension. **Show Local** switches to the files of your own computer.
 
-The settings in `.vscode/settings.json` of the folder count, and **Preferences: Open Workspace Settings** changes them.
+The settings in `.vscode/settings.json` of the folder count, and **Preferences: Open Workspace Settings** changes them. [Snippets](snippets.md) in its `.vscode` folder count as well, and **Snippets: Configure Snippets** creates new files there.
 
 Editors that other extensions have for some kinds of files show these files as well, and **Compare with Selected** in the Explorer compares two of them.
 

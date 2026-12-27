@@ -795,6 +795,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = remote_history_probe::launch(cx);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REMOTE_SNIPPETS_PROBE").is_some() {
+        let launch = remote_snippets_probe::launch(cx);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REMOTE_JUMPS_PROBE").is_some() {
         let launch = remote_jumps_probe::launch(cx);
         return open_probe(project, root, file, launch, cx);
@@ -805,6 +809,10 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_REMOTE_DEBUG_PROBE").is_some() {
         let launch = remote_debug_probe::launch(&root, cx);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_REMOTE_DEBUGGERS_PROBE").is_some() {
+        let launch = remote_debuggers_probe::launch(&root, cx);
         return open_probe(project, root, file, launch, cx);
     }
     if std::env::var_os("CODE_GPUI_REMOTE_SEARCH_PROBE").is_some() {
@@ -3101,6 +3109,8 @@ mod references_view_probe;
 mod remote_connection_probe;
 #[path = "smoke/remote_debug.rs"]
 mod remote_debug_probe;
+#[path = "smoke/remote_debuggers.rs"]
+mod remote_debuggers_probe;
 #[path = "smoke/remote_drops.rs"]
 mod remote_drops_probe;
 #[path = "smoke/remote_editors.rs"]
@@ -3133,6 +3143,8 @@ mod remote_renderers_probe;
 mod remote_search_probe;
 #[path = "smoke/remote_settings.rs"]
 mod remote_settings_probe;
+#[path = "smoke/remote_snippets.rs"]
+mod remote_snippets_probe;
 #[path = "smoke/remote_suggestions.rs"]
 mod remote_suggestions_probe;
 #[path = "smoke/remote_tasks.rs"]
@@ -4399,6 +4411,10 @@ async fn exercise(
         remote_history_probe::exercise(&view, cx, draw, key).await;
         return;
     }
+    if std::env::var_os("CODE_GPUI_REMOTE_SNIPPETS_PROBE").is_some() {
+        remote_snippets_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_REMOTE_JUMPS_PROBE").is_some() {
         remote_jumps_probe::exercise(&view, cx, draw).await;
         return;
@@ -4409,6 +4425,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REMOTE_DEBUG_PROBE").is_some() {
         remote_debug_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REMOTE_DEBUGGERS_PROBE").is_some() {
+        remote_debuggers_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REMOTE_SEARCH_PROBE").is_some() {

@@ -266,7 +266,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
 }
 
 export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, shownCells, openCell, saveNotebook, setCellLanguage, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels,
-  confirm, openList, setFormatters, updateSetting, fileChoice, trusted, encodingOf, schemaText, seenFolders }) {
+  confirm, openList, setFormatters, updateSetting, fileChoice, trusted, encodingOf, schemaText, seenFolders, snippetPlaces }) {
   const { folders } = workspace;
   const docs = new Map();
   const quiet = createQuietDocuments({
@@ -282,7 +282,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const snippetContext = (positions, path, ...offsets) => {
     const { languageId, indentation } = texts.get(path) ?? {}, context = positions.snippetContext(path, ...offsets);
     const currentWord = lookup.word(languageId, context.currentLine, context.column)?.word;
-    return { ...context, currentWord, workspace, languageId, indentation, comments: comments.get(languageId) };
+    return { ...context, currentWord, ...snippetPlaces(), languageId, indentation, comments: comments.get(languageId) };
   };
   const editTransaction = (source, edits, eol, path, currentCrlf, tracking) =>
     composeEdits(source, edits, eol, path, snippetContext, currentCrlf, tracking);

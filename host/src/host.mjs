@@ -245,6 +245,7 @@ const profiler = createProfiler({ extensions: init.extensions.allExtensions, sen
   folder: URI.revive(init.logsLocation).fsPath });
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions, {
   home: process.env.CODE_GPUI_USER_SNIPPETS || join(dataDir, 'snippets'), folders: () => mode.trusted ? init.workspace.folders.map(folder => folder.uri.fsPath) : [],
+  there: () => ({ files: docs.files, folders: mode.granted ? openWorkspace.folders.map(({ uri }) => uri).filter(uri => uri.scheme !== 'file') : [] }),
 }, languageSnippets, createSnippetMemory(join(sharedState(dataDir, process.env.CODE_GPUI_USER_STATE), 'snippets.json')));
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send, language => lookup.changed(language));
@@ -265,6 +266,7 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
   encodingOf: (...args) => encodings.read(...args), schemaText: name => schemas.text(name),
   openLink: (uri, beside, token) => uri.scheme === 'mailto' ? ui.openExternal(uri, encodeURI(uri.toString(true)), true)
     : openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside, clicked: true }, token),
+  snippetPlaces: () => ({ workspace: openWorkspace, label: uri => labels.format(uri)?.resourceLabel }),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 // Folders that extensions provide are only for extensions and what follows them. So are those of another computer, but programs start there, too.
 const openWorkspace = mode.folders ? providedWorkspace(init.workspace, mode.folders) : workspaceThere(mode, init.workspace.id) ?? init.workspace;

@@ -77,7 +77,7 @@ export function createForwarder({ explorer, model, tunnels, settings, store, com
     const closed = (async () => {
       if (store.get(NEVER)) return;
       const items = ['Open in Browser', 'Preview in Editor', "Don't Show Again"].map((label, handle) => ({ handle, label }));
-      const { ok, value } = await request({ type: 'pick', title: text, items, notice: { level: 'info' } }, source.token);
+      const { ok, value } = await request({ type: 'pick', title: text, items, notice: { level: 'info', shared: true } }, source.token);
       const now = ok ? find(item.remote) : undefined;
       if (value === 0 && now) visit(commands.link(now), true);
       if (value === 1 && now) preview(commands.link(now));

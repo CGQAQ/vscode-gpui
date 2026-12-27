@@ -1,7 +1,7 @@
 //! Snippet files of the user and of the folders in the workspace: the list
 //! that opens or creates one. The extension host reads what is in them.
 use super::*;
-use crate::jsonc;
+use crate::{disk, jsonc, remote};
 use anyhow::{Context as _, Result, ensure};
 use std::{collections::HashSet, fs};
 
@@ -67,6 +67,46 @@ fn extension(path: &Path) -> &str {
 fn file_name(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default();
     name.to_string_lossy().into_owned()
+}
+
+/// A shared file of a folder, and what is in it.
+struct Shared {
+    path: PathBuf,
+    data: Value,
+}
+
+/// As much as such a file can have. The extension host reads no larger one.
+const MOST: u64 = 2 * 1024 * 1024;
+
+/// The shared files in a folder that isn't on this computer. This waits for it.
+fn shared_there(folder: &Path) -> Vec<Shared> {
+    let items = disk::items_now(folder).unwrap_or_default().into_iter();
+    // Those of a project must not lead out of it, as in the host.
+    let files = items.filter(|item| !item.folder && !item.link);
+    let files = files.filter(|item| extension(&item.path) == SHARED);
+    let read = |path: PathBuf| {
+        let bytes = disk::read(&path, MOST).unwrap_or_default();
+        let data = jsonc::jsonc(&String::from_utf8_lossy(&bytes)).unwrap_or_default();
+        Shared { path, data }
+    };
+    let mut found: Vec<_> = files.map(|item| read(item.path)).collect();
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
+}
+
+/// Whether there is a file with this name. The list has asked for those of
+/// other computers.
+fn is_taken(path: &Path) -> bool {
+    if !remote::is(path) {
+        return path.try_exists().unwrap_or(true);
+    }
+    let name = file_name(path);
+    let same = |other: &Path| match remote::on_windows(path) {
+        true => file_name(other).eq_ignore_ascii_case(&name),
+        false => file_name(other) == name,
+    };
+    let items = path.parent().map(disk::items).and_then(Result::ok);
+    items.is_some_and(|items| items.iter().any(|item| same(&item.path)))
 }
 
 fn files(folder: &Path, accepts: impl Fn(&str) -> bool) -> Vec<PathBuf> {
@@ -216,8 +256,7 @@ impl Menu {
         if workspace::operations::validate_name(name).is_err() {
             return Some(format!("'{name}' is not a valid file name"));
         }
-        let taken = target(folder, name).try_exists().unwrap_or(true);
-        taken.then(|| format!("'{name}' already exists"))
+        is_taken(&target(folder, name)).then(|| format!("'{name}' already exists"))
     }
 
     pub fn shown_mistake(&self, name: &str) -> Option<String> {
@@ -243,9 +282,14 @@ fn target(folder: &Path, name: &str) -> PathBuf {
 }
 
 impl Workbench {
-    fn shared_snippets(&self) -> Vec<PathBuf> {
+    fn snippet_folders(&self) -> impl Iterator<Item = PathBuf> {
         let folders = self.workspace.project.folders.iter();
-        let found = folders.map(|folder| folder.path.join(".vscode"));
+        folders.map(|folder| folder.path.join(".vscode"))
+    }
+
+    /// Those of folders on this computer.
+    fn shared_snippets(&self) -> Vec<PathBuf> {
+        let found = self.snippet_folders().filter(|dir| !remote::is(dir));
         let found = found.filter(|dir| !dir.is_symlink());
         let found = found.flat_map(|dir| files(&dir, |ext| ext == SHARED));
         // Those of a project must not lead out of it, as in the host.
@@ -305,31 +349,67 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let there: Vec<_> = (self.snippet_folders())
+            .filter(|dir| remote::is(dir))
+            .collect();
+        if there.is_empty() {
+            return self.list_snippet_files(home, vec![], w, cx);
+        }
+        let home = home.to_owned();
+        cx.spawn_in(w, async move |this, cx| {
+            let found = cx.background_spawn(async move {
+                let found = there.iter().flat_map(|dir| shared_there(dir));
+                found.collect()
+            });
+            let found = found.await;
+            let _ = this.update_here(cx, |app, w, cx| app.list_snippet_files(&home, found, w, cx));
+        })
+        .detach();
+    }
+
+    fn list_snippet_files(
+        &mut self,
+        home: &Path,
+        there: Vec<Shared>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let languages = document::languages::list();
         let languages: Vec<_> = languages.into_iter().map(|language| language.id).collect();
         let active = self.tabs.get(self.active).and_then(Tab::doc);
         let active = active.map(|doc| doc.language().to_owned());
-        let menu = self.snippet_menu(home, &languages, active.as_deref());
+        let menu = self.snippet_menu(home, there, &languages, active.as_deref());
         self.pick(Picker::SnippetFiles(Box::new(menu)), w, cx);
     }
 
-    fn snippet_menu(&self, home: &Path, languages: &[String], active: Option<&str>) -> Menu {
+    fn snippet_menu(
+        &self,
+        home: &Path,
+        there: Vec<Shared>,
+        languages: &[String],
+        active: Option<&str>,
+    ) -> Menu {
         let project = &self.workspace.project;
         let known: HashSet<_> = languages.iter().map(String::as_str).collect();
         let own = files(home, |ext| ext == SHARED);
-        let shared: Vec<_> = (own.into_iter().map(|path| (path, "Global User Snippet")))
-            .chain((self.shared_snippets().into_iter()).map(|path| (path, "Workspace Snippet")))
+        let read = |path: PathBuf| {
+            let data = jsonc::read(&path, Value::Null).unwrap_or_default();
+            Shared { path, data }
+        };
+        let folders = self.shared_snippets().into_iter().map(read).chain(there);
+        let shared: Vec<_> = (own.into_iter().map(read))
+            .map(|file| (file, "Global User Snippet"))
+            .chain(folders.map(|file| (file, "Workspace Snippet")))
             .collect();
         let twice = |path: &Path| {
             let same = shared
                 .iter()
-                .filter(|(other, _)| other.file_name() == path.file_name());
+                .filter(|(other, _)| other.path.file_name() == path.file_name());
             same.count() > 1
         };
         let mut entries: Vec<_> = (shared.iter())
-            .map(|(path, source)| {
-                let data = jsonc::read(path, Value::Null).unwrap_or_default();
-                let mut detail = scopes(&data, &known);
+            .map(|(Shared { path, data }, source)| {
+                let mut detail = scopes(data, &known);
                 if twice(path) {
                     detail += &format!(" · ({source}) {}", project.label(path));
                 }
@@ -440,6 +520,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        if remote::is(path) {
+            self.open_or_make_there(path, text.as_bytes(), Default::default(), w, cx);
+            return Ok(());
+        }
         // Another window can have made it since the list opened.
         if !path.try_exists()? {
             let folder = path.parent().context("Missing folder")?;

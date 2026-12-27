@@ -252,6 +252,12 @@ pub(super) fn views(cx: &App) -> Vec<(AnyWindowHandle, WeakEntity<Workbench>)> {
     all.map(|open| (open.handle, open.view.clone())).collect()
 }
 
+/// Whether no other window was used after this one.
+pub(super) fn is_last(this: gpui::EntityId, cx: &App) -> bool {
+    let all = views(cx);
+    all.last().is_none_or(|(_, view)| view.entity_id() == this)
+}
+
 /// Bring a window to the front, with these editors.
 pub(super) fn give(
     handle: AnyWindowHandle,

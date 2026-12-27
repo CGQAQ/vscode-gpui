@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.779.0
+
+Snippets in the `.vscode` folder of a folder on another computer appear in the suggestions, in **Insert Snippet** and in **Quick Fix**. The same goes for folders that an extension provides. **Snippets: Configure Snippets** lists their files, creates new ones over there and says when a name is taken. A saved snippet works right away.
+
+Variables such as `$TM_FILEPATH` and `$WORKSPACE_FOLDER` give paths as they are written on the other computer. In Search Editors, `${userHome}` means the home folder over there.
+
+If several windows are open, the message about a new port appears only in the one that you used last.
+
 ## 0.778.0
 
 The `code` command in a terminal of another computer works with the window that shows the terminal. It opens files, also at a line, compares two files, merges, opens or adds folders, and opens an empty window. With `--wait` it goes on once you close the files, so it can be the editor of Git over there.

@@ -79,15 +79,13 @@ pub(in crate::workbench) struct Place {
     pub root: Option<PathBuf>,
     pub file: Option<PathBuf>,
     pub selection: Option<String>,
+    /// The home folder of the user where the folders are, once it is known.
+    pub home: Option<PathBuf>,
     /// Line and column, which start at one.
     pub cursor: Option<(usize, usize)>,
 }
 
 impl Place {
-    fn is_far(&self) -> bool {
-        self.folders.iter().any(|(_, path)| remote::is(path))
-    }
-
     /// Variables with other names stay in the text. Paths in a list of
     /// patterns stand for themselves.
     pub fn resolve(&self, text: &str, pattern: bool) -> Result<String, String> {
@@ -158,15 +156,8 @@ impl Place {
                 Some(extension) => format!(".{}", extension.to_string_lossy()),
                 None => String::new(),
             },
-            // Only the other computer knows these.
-            "userHome" if self.is_far() => {
-                return Err("The home folder is on another computer.".into());
-            }
-            "env" if scope.is_some() && self.is_far() => {
-                return Err("The variables are those of another computer.".into());
-            }
-            "userHome" => match std::env::home_dir() {
-                Some(home) => text(&home),
+            "userHome" => match &self.home {
+                Some(home) => text(home),
                 None => return Err("UserHome path is not defined".into()),
             },
             "pathSeparator" | "/" => {
@@ -190,6 +181,7 @@ impl Place {
                 let why = format!("Make sure to have a {kind} selected in the active editor.");
                 return number.map(|number| Some(number.to_string())).ok_or(why);
             }
+            // As in Code - OSS, they are always those of this computer.
             "env" if scope.is_some() => {
                 let value = std::env::var(scope.unwrap_or_default());
                 return Ok(Some(value.unwrap_or_default()));
@@ -231,6 +223,10 @@ impl Workbench {
                 .collect(),
             file,
             selection: selected.filter(|text| !text.is_empty()),
+            home: match self.authority() {
+                Some(_) => self.distant.home.clone(),
+                None => std::env::home_dir(),
+            },
             cursor: editor.map(|editor| {
                 let at = Pos::at(editor.text(), editor.cursor());
                 (at.line + 1, at.character + 1)
@@ -244,7 +240,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn variables_of_another_computer_never_come_from_this_one() {
+    fn paths_of_another_computer_are_written_as_they_are_there() {
         let far = |path| remote::path("test+box", path).unwrap();
         let place = Place {
             folders: vec![("work".into(), far("/work"))],
@@ -252,11 +248,16 @@ mod tests {
             file: Some(far("/work/src/one.rs")),
             ..Default::default()
         };
+        let known = Place {
+            home: Some(far("/home/me")),
+            ..Default::default()
+        };
         let resolved = |text| place.resolve(text, false);
         assert_eq!(resolved("${file}").unwrap(), "/work/src/one.rs");
         assert_eq!(resolved("${relativeFile}").unwrap(), "src/one.rs");
         assert_eq!(resolved("a${/}b").unwrap(), "a/b");
-        assert!(resolved("${userHome}").is_err() && resolved("${env:PATH}").is_err());
+        assert!(resolved("${userHome}").is_err());
+        assert_eq!(known.resolve("${userHome}/a", false).unwrap(), "/home/me/a");
     }
 
     fn place(base: &Path) -> Place {
@@ -273,6 +274,7 @@ mod tests {
                     .join("page.test.ts"),
             ),
             selection: Some("a(b)".into()),
+            home: None,
             cursor: Some((3, 8)),
         }
     }
