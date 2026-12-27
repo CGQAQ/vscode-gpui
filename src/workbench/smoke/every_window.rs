@@ -375,7 +375,7 @@ pub(super) async fn exercise(
     // An editor of an extension keeps its page and changes its file.
     open(cx, "four.card");
     wait_for!(|app: &Workbench, _: &App| matches!(app.tabs[app.active], Tab::Custom(_)));
-    wait_page!("(window.kept = 6) === 6");
+    wait_page!("(window.field?.value ?? null) !== null && (window.kept = 6) === 6");
     let _ = ask(view, cx, "field.value = 'typed'; true").await;
     run(cx, auxiliary::MOVE);
     wait_for!(count(3));
@@ -399,7 +399,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| matches!(app.tabs[app.active], Tab::Custom(_)));
     assert_ne!(place(cx), MAIN);
     // When its window closes, one that isn't saved goes to the main window.
-    wait_page!("(window.kept = 9) === 9");
+    wait_page!("(window.field?.value ?? null) !== null && (window.kept = 9) === 9");
     let _ = ask(view, cx, "say('and '); true").await;
     wait_for!(|app: &Workbench, _: &App| app.tabs[app.active].dirty());
     dispatch(cx, fourth, crate::workbench::windows::CLOSE);

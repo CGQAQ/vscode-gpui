@@ -153,8 +153,10 @@ impl Document {
     }
 
     pub fn dirty(&self) -> bool {
-        // A new text that is empty has nothing to save.
-        if self.path.is_none() && !self.unwritten && self.text.is_empty() {
+        // A new text that is empty has nothing to save. An extension's file
+        // has no path either, but it had a text before.
+        let is_empty = self.text.is_empty() && self.saved.text.is_empty();
+        if self.path.is_none() && !self.unwritten && is_empty {
             return false;
         }
         self.unwritten

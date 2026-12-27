@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.793.0
+
+A screen reader says the place that wrote a line in the [Debug Console](docs/debugging.md#debug-console), such as `app.js:2`. Before, it only said that there was a link.
+
+If an extension shows you one of its files without the folder around it, and you delete all of its text, that counts as a change again. Since 0.681.0 the app thought that there was nothing to save. Auto Save left such a file out, and it closed without a question.
+
 ## 0.792.0
 
 [Share…](docs/extension-ui.md#share-a-file) has the key of VS Code, Ctrl+Alt+S or ⌥⌘S on macOS, while an extension can share a file.

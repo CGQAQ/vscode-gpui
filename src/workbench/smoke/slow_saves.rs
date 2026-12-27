@@ -192,6 +192,12 @@ pub(super) async fn exercise(
     run(cx, "save");
     wait_for!(|app: &Workbench, _: &App| !is_dirty(app));
     assert_eq!(on_disk(&far), "# quick two\n");
+    // Without any text it has changed as well.
+    write(cx, "");
+    view.read_with(cx, |app, _| assert!(is_dirty(app)));
+    run(cx, "save");
+    wait_for!(|app: &Workbench, _: &App| !is_dirty(app));
+    assert_eq!(on_disk(&far), "# ");
 
     // A new name does not wait for all extensions either.
     let renames = "Running 'File Rename' participants...";

@@ -482,7 +482,15 @@ impl Workbench {
     pub(super) fn tell_recovered(&mut self, recall: &Recall, cx: &mut Context<Self>) {
         let (conflicts, recovered) = (recall.conflicts, recall.recovered);
         if conflicts > 0 {
-            self.message("warn", format!("Recovered {conflicts} drafts with changed or missing files. Use Save As to keep both versions."), cx);
+            let drafts = match conflicts {
+                1 => "a draft whose file has changed or is missing".to_owned(),
+                count => format!("{count} drafts whose files have changed or are missing"),
+            };
+            self.message(
+                "warn",
+                format!("Recovered {drafts}. Use Save As to keep both versions."),
+                cx,
+            );
         } else if recovered > 0 {
             self.message(
                 "info",

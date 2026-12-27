@@ -170,6 +170,8 @@ test('stored data stays, and no process does', async t => {
 
 test('the others go on if a host ends', async t => {
   const { h, p, ask } = await start(t);
+  // The one for the web can start later than the others.
+  assert.equal(await ask('node.call', 'web.where'), 'web');
   process.kill(await ask('node.call', 'apart.where'), 'SIGKILL');
   const lost = await h.next('pick');
   assert.match(lost.title, /^Extension Host 2 terminated unexpectedly.*running: sample\.apart\.$/);

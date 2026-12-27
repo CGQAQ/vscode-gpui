@@ -258,6 +258,7 @@ pub(super) async fn exercise(
         draw(cx, "");
     };
     let row = |app: &Workbench, cx: &App| editor(app).read(cx).cursor_position().line as usize;
+    let is_read = |_: &mut Workbench, w: &mut Window, _: &mut Context<_>| w.is_a11y_active();
     run(cx, "group.first");
     set(cx, "editor.stickyScroll.enabled", json!(false));
     for around in [0, 4] {
@@ -320,8 +321,6 @@ pub(super) async fn exercise(
             } else {
                 caret(cx, 120);
                 // With a screen reader the first frame is not drawn again.
-                let is_read =
-                    |_: &mut Workbench, w: &mut Window, _: &mut Context<_>| w.is_a11y_active();
                 if !view.downgrade().update_in(cx, is_read).unwrap() {
                     assert_eq!(spot(cx).1 < 1., smooth, "{:?}", spot(cx));
                 }
@@ -378,6 +377,10 @@ pub(super) async fn exercise(
             })
             .unwrap();
         draw(cx, "");
+        // A build for tests shows the top for one frame while it is read.
+        if view.downgrade().update_in(cx, is_read).unwrap() {
+            draw(cx, "");
+        }
         let (above, below) = view.read_with(cx, |app, cx| room(app, cx, at.line));
         assert!((above - below).abs() <= 1.5, "{index}: {above} {below}");
         draw(cx, "");

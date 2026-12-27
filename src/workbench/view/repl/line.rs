@@ -169,6 +169,7 @@ impl Workbench {
         div()
             .id("source")
             .role(Role::Link)
+            .says(place_label(place))
             .flex_shrink_0()
             .max_w(px(150.))
             .truncate()
