@@ -6,6 +6,7 @@ use base64::prelude::*;
 use gpui::{ImageCacheError, ImageSource};
 use preview::{Budget, Raster};
 use std::{
+    cell::LazyCell,
     collections::{BTreeSet, HashMap},
     fs,
     sync::{Arc, Mutex},
@@ -179,8 +180,8 @@ impl Pictures {
 }
 
 impl Workbench {
-    /// Load the pictures and formulas of the Markdown cells that show
-    /// formatted text.
+    /// Load the pictures, formulas and diagrams of the Markdown cells that
+    /// show formatted text.
     pub(super) fn sync_pictures(&mut self, ix: usize, cx: &mut Context<Self>) {
         let root = self.workspace.root.clone();
         let Some(book) = self.tabs[ix].book_mut() else {
@@ -189,12 +190,17 @@ impl Workbench {
         let folder = book.path.as_deref().and_then(Path::parent);
         let folder = folder.unwrap_or(&root).to_owned();
         let mut events = vec![];
-        for part in book.cells.iter_mut().flat_map(|cell| &mut cell.rendered) {
-            events.extend(part.load_formulas(&book.id));
+        let look = LazyCell::new(|| formulas::look(&self.settings, self.editor_zoom, cx));
+        for cell in &mut book.cells {
+            let parts = cell.rendered.iter_mut();
+            events.extend(parts.filter_map(|part| part.load_formulas(&book.id, &look)));
+            if cell.is_formatted() {
+                events.extend(cell.formulas.load(&cell.sent, &book.id, &look));
+            }
         }
+        drop(look);
         for cell in book.cells.iter_mut().filter(|cell| cell.is_formatted()) {
             let view = cell.formatted.get().cloned();
-            events.extend(cell.formulas.load(&cell.sent, &book.id));
             cell.pictures.load(
                 &cell.sent,
                 (folder.clone(), root.clone()),

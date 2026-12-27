@@ -89,7 +89,10 @@ impl Workbench {
             let _ = this.update_here(cx, |wb, window, cx| {
                 if let Some(request) = &wb.contributions.page {
                     let items = own_entries(&request.context);
-                    wb.page_menu_reply(id, &items, window, cx);
+                    // An empty menu is worse than one that comes late.
+                    if !items.is_empty() {
+                        wb.page_menu_reply(id, &items, window, cx);
+                    }
                 }
             });
         });
@@ -110,9 +113,16 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let request = (self.contributions.page).take_if(|request| request.id == id);
-        let Some(request) = request.filter(|request| self.page(&request.panel).is_some()) else {
+        let Some(request) = request else {
             return;
         };
+        let Some(page) = self.page(&request.panel) else {
+            return;
+        };
+        // What somebody chooses goes to the place with the keyboard.
+        if window.focused(cx).is_none() {
+            window.focus(&page.panel.focus_handle(cx), cx);
+        }
         let menu = Contributions::build_menu(items, 1, &|item, command| {
             let action = PageCommand {
                 menu: id,
@@ -122,7 +132,10 @@ impl Workbench {
             (item.title.clone(), Box::new(action))
         });
         #[cfg(feature = "smoke")]
-        if std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some() {
+        if ["MARKDOWN_PREVIEW", "DIAGRAMS"]
+            .iter()
+            .any(|name| std::env::var_os(format!("CODE_GPUI_{name}_PROBE")).is_some())
+        {
             let entries = items.iter().filter_map(|item| {
                 let action = PageCommand {
                     menu: id,

@@ -4,6 +4,7 @@
 import { build } from 'esbuild';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { buildPages } from './build-diagrams.mjs';
 import { root, sha256, source } from './code-oss.mjs';
 import { unpack } from './unpack.mjs';
 
@@ -12,7 +13,8 @@ const output = 'dist/extensions';
 /**
  * The entry point of each extension, and the files that its manifest names.
  * `packages` are stand-ins that only this extension gets, and `changes`
- * are texts to replace, by the end of the path of a file.
+ * are texts to replace, by the end of the path of a file. `pages` builds the
+ * scripts that run in pages.
  */
 export const extensions = {
   'configuration-editing': { main: 'src/configurationEditingMain.ts', files: ['images/icon.png', 'schemas'], changes: {
@@ -32,6 +34,22 @@ export const extensions = {
   // The library that VS Code has for formulas isn't here. The coloring comes from `build-textmate.mjs`.
   'markdown-math': { main: resolve('extensions/markdown-math/extension.mjs'), files: ['icon.png'], own: ['math.css'],
     describe: ({ contributes: { configuration }, ...rest }) => ({ ...rest, contributes: { configuration, 'markdown.markdownItPlugins': true, 'markdown.previewStyles': ['./math.css'] } }) },
+  // The drawings are those of this project. Chat, notebooks and the editor for Markdown with pages don't need it here.
+  'mermaid-markdown-features': { main: 'src/extension.ts', files: [], own: ['icon.png'], pages: buildPages,
+    packages: { mermaid: 'mermaid.mjs', '@mermaid-js/layout-tidy-tree': 'mermaid-parts.mjs', '@mermaid-js/mermaid-zenuml': 'mermaid-parts.mjs', '@iconify-json/logos': 'mermaid-parts.mjs', '@iconify-json/mdi': 'mermaid-parts.mjs' },
+    describe: ({ enabledApiProposals, contributes: { chatOutputRenderers, languageModelTools, notebookRenderer, 'markdown.codeBlockEditorProviders': editors, ...contributes }, ...rest }) => ({ ...rest, icon: 'icon.png', contributes }),
+    changes: { 'extension.ts': [
+      ["import { registerChatSupport } from './chatOutputRenderer';\n", ''],
+      ["import { MermaidCodeBlockEditorProvider, mermaidCodeBlockEditorProviderId } from './markdownEditor/mermaidCodeBlockEditorProvider';\n", ''],
+      ['\tconst codeBlockEditorProvider = new MermaidCodeBlockEditorProvider(context.extensionUri);\n\tcontext.subscriptions.push(codeBlockEditorProvider);\n', ''],
+      ['\t// Register chat support\n\tcontext.subscriptions.push(registerChatSupport(context, webviewManager, editorManager));\n', `	context.subscriptions.push(vscode.commands.registerCommand('_mermaid-markdown.openInEditor', (ctx?: MermaidCommandContext) => {
+		const known = ctx?.mermaidWebviewId ? webviewManager.getWebview(ctx.mermaidWebviewId) : webviewManager.activeWebview;
+		const source = ctx?.mermaidSource ?? known?.mermaidSource;
+		if (source) editorManager.openPreview(source, ctx?.title ?? known?.title);
+	}));
+`],
+      ['\t\tmarkdownCodeBlockEditors: {\n\t\t\tapiV1: {\n\t\t\t\tgetProvider: (id: string) => id === mermaidCodeBlockEditorProviderId ? codeBlockEditorProvider : undefined,\n\t\t\t},\n\t\t},\n', ''],
+    ] } },
   'merge-conflict': { main: 'src/mergeConflictMain.ts', files: ['media/icon.png'] },
   npm: { main: 'src/npmMain.ts', files: ['images/npm_icon.png'], packages: { child_process: 'npm-process.mjs' } },
   'php-language-features': { main: 'src/phpMain.ts', files: ['icons/logo.png'] },
@@ -137,7 +155,7 @@ export async function buildExtensions(license) {
       define: { 'import.meta.dirname': '__dirname' },
     });
   }));
-  await Promise.all(Object.entries(extensions).map(async ([name, { main, files, own = [], describe = about => about, packages, plugins = [], changes }]) => {
+  await Promise.all(Object.entries(extensions).map(async ([name, { main, files, own = [], describe = about => about, packages, plugins = [], changes, pages }]) => {
     const dir = join(source, 'extensions', name), target = join(output, name);
     const description = manifest(dir);
     if (description.publisher !== 'vscode' || description.name !== name) throw new Error('Review the manifest of ' + name);
@@ -145,6 +163,8 @@ export async function buildExtensions(license) {
     writeFileSync(join(target, 'package.json'), JSON.stringify(describe(description)));
     for (const file of ['package.nls.json', ...files]) cpSync(join(dir, file), join(target, file), { recursive: true });
     for (const file of own) cpSync(join('extensions', name, file), join(target, file));
+    const alias = Object.fromEntries(Object.entries({ ...standIns, ...packages }).map(([id, file]) => [id, resolve('stand-ins', file)]));
+    await pages?.(dir, target, { alias, license });
     await build({
       entryPoints: [resolve(dir, main)], outfile: join(target, 'extension.cjs'),
       platform: 'node', format: 'cjs', target: 'node24', external: ['vscode'], bundle: true,
@@ -153,7 +173,7 @@ export async function buildExtensions(license) {
       mainFields: ['module', 'main'], logLevel: 'warning',
       banner: { js: `/* Code - OSS ${name}\n${license}\n*/` },
       plugins: changes ? [...plugins, change(changes)] : plugins,
-      alias: Object.fromEntries(Object.entries({ ...standIns, ...packages }).map(([id, file]) => [id, resolve('stand-ins', file)])),
+      alias,
     });
   }));
 }

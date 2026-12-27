@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.798.0
+
+[Diagrams](docs/markdown.md#diagrams) in Markdown are drawn, in the preview of a file and in notebooks. Write them as for Mermaid, in a block of code with the language `mermaid`. The app draws 22 kinds by itself: flowcharts, sequences, classes, states, plans, mind maps, charts and more. It needs no extension and no connection.
+
+- The colors follow your theme. A diagram can also choose one of Mermaid's.
+- In the preview, buttons at the corner move a diagram and make it larger. Right-click it to open it in a tab of its own, or to copy its text.
+- In a notebook, point at a diagram to open it in a tab or to copy its text. Outputs of cells show diagrams, too.
+- If a text has a mistake, the message says in which line.
+
+The context menu of a page also comes if the extensions are busy. Until now it could stay away when a page has only entries of extensions.
+
 ## 0.797.0
 
 [Formulas](docs/markdown.md#formulas) in Markdown look like formulas, in the preview of a file and in notebooks. Write them between dollars as in LaTeX, such as `$\frac{a}{b}$`. The app draws fractions, roots, sums, matrices, aligned equations with numbers and much more by itself. It needs no extension and no connection.

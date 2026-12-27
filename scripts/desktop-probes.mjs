@@ -1028,6 +1028,8 @@ export const probes = [
     'Verified undo in notebooks: steps for each cell, one list for all of them, from a text and from the list of cells, in formatted text, and metadata from extensions.'],
   ['extensions', 'CELL_LINKS', 'smoke/cell_links.rs',
     'Verified links in cells: headings, a named place, files with parts, a command, and what is not there, also in Markdown and pages of outputs.'],
+  ['extensions', 'DIAGRAMS', 'smoke/diagrams.rs',
+    'Verified diagrams in the cells and outputs of a notebook, in another theme, in the preview of a Markdown file and in a tab, with one that has a mistake.'],
   ['extensions', 'FORMULAS', 'smoke/formulas.rs',
     'Verified formulas in the cells and outputs of a notebook and in the preview of a Markdown file, with macros, mistakes, and dollars that are none.'],
   ['extensions', 'NOTEBOOK_OUTLINE', 'smoke/notebook_outline.rs',
@@ -1134,7 +1136,7 @@ export const probes = [
 
 // Linux has no view for web pages, and these open one.
 const pages = new Set([
-  'BROWSER', 'CUSTOM_NAVIGATION', 'CUSTOM_RESTORE', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'FORMULAS', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
+  'BROWSER', 'CUSTOM_NAVIGATION', 'CUSTOM_RESTORE', 'DIAGRAMS', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'FORMULAS', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
   'MOVE_VIEWS', 'MOVED_PAGES', 'PAGE_DIFFS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PART_HELPS', 'PDF', 'PLAYERS', 'PLAYER_DIFFS', 'SAVE', 'SECONDARY', 'SPLIT',
   'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
 ]);

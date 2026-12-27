@@ -35,6 +35,21 @@ use std::{
     time::Duration,
 };
 
+/// A diagram in Markdown as a picture, or why there is none.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Diagram {
+    Drawn {
+        svg: String,
+        name: String,
+        width: f32,
+        height: f32,
+    },
+    Wrong {
+        problem: String,
+    },
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommentSyntax {
@@ -2726,6 +2741,8 @@ pub enum Event {
     Formulas {
         id: u64,
         formulas: Vec<(Option<String>, String)>,
+        #[serde(default)]
+        diagrams: Vec<Diagram>,
     },
     /// Where words start and end in some lines.
     WordSegments {

@@ -16,6 +16,7 @@ const PROBES: &[(&str, &str)] = &[
         "configuration-editing",
     ),
     ("CODE_GPUI_CONFLICT_ACTIONS_PROBE", "merge-conflict"),
+    ("CODE_GPUI_DIAGRAMS_PROBE", "mermaid-markdown-features"),
     (
         "CODE_GPUI_EXTENSION_EDITING_PROBE",
         "extension-editing,git-base",

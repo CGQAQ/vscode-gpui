@@ -1,5 +1,7 @@
 //! Formulas in Markdown that the window draws itself. The extension host reads
-//! their source, as it does for the preview of a Markdown file.
+//! their source, as it does for the preview of a Markdown file. Diagrams go the
+//! same way.
+mod diagrams;
 mod layout;
 mod shape;
 mod source;
@@ -11,20 +13,23 @@ use crate::theme;
 use crate::workbench::locale::Tooltip;
 use crate::workbench::view::roles::Spoken as _;
 use gpui::{
-    AnyElement, App, Div, Font, Pixels, Role, Stateful, canvas, div, font, point, prelude::*, px,
-    rgb,
+    AnyElement, App, Div, Font, Pixels, Role, Stateful, Task, WeakEntity, canvas, div, font, point,
+    prelude::*, px, rgb,
 };
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::text::{
     InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
     MarkdownPlugin,
 };
+use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::{
     Arc, Mutex, OnceLock, PoisonError,
     atomic::{AtomicU64, Ordering},
 };
 
+use crate::host::Diagram;
+pub(super) use diagrams::{Look, look};
 pub(super) use source::{has_some, prepared};
 
 /// A formula in a text, and whether it stands in a line of its own.
@@ -51,13 +56,16 @@ enum State {
 
 type Shelf = Arc<Mutex<HashMap<Wanted, State>>>;
 
-/// The formulas of one text.
+/// The formulas and diagrams of one text.
 #[derive(Clone, Default)]
 pub(super) struct Formulas {
     text: Option<SharedString>,
     asked: Vec<Wanted>,
     request: u64,
+    /// Whether the host has answered for this text.
+    ready: bool,
     shelf: Shelf,
+    diagrams: diagrams::Diagrams,
 }
 
 /// The fonts for formulas that there can be, the best first.
@@ -140,22 +148,37 @@ fn mistake(node: &MarkdownNode, wanted: &Wanted, problem: SharedString, cx: &App
 }
 
 impl Formulas {
-    /// Read a new text. This is what the host has to do for it.
-    pub(super) fn load(&mut self, text: &SharedString, book: &str) -> Option<Value> {
-        if self.text.as_ref() == Some(text) {
+    /// Read a new text, or the same one with diagrams that look different now.
+    /// This is what the host has to do for it.
+    pub(super) fn load<F: FnOnce() -> Look>(
+        &mut self,
+        text: &SharedString,
+        book: &str,
+        look: &LazyCell<Look, F>,
+    ) -> Option<Value> {
+        let is_same = self.text.as_ref() == Some(text);
+        if is_same && (self.diagrams.is_empty() || !self.diagrams.is_old(look)) {
             return None;
         }
         static NEXT: AtomicU64 = AtomicU64::new(1);
         self.text = Some(text.clone());
-        self.asked = source::all(&prepared(text));
+        self.ready &= is_same;
+        let (formulas, diagrams) = source::all(&prepared(text));
+        self.asked = formulas;
         self.request = NEXT.fetch_add(1, Ordering::Relaxed);
+        let diagrams = if diagrams.is_empty() {
+            self.diagrams = Default::default();
+            Value::Null
+        } else {
+            self.diagrams.ask(diagrams, look)
+        };
         let wanted = self.asked.iter();
         let wanted: Vec<_> = wanted
             .map(|wanted| (&*wanted.text, wanted.display))
             .collect();
-        (!wanted.is_empty()).then(|| {
+        (!wanted.is_empty() || !diagrams.is_null()).then(|| {
             json!({"type":"notebook", "op":"formulas", "id":book, "request":self.request,
-                "formulas":wanted})
+                "formulas":wanted, "diagrams":diagrams})
         })
     }
 
@@ -164,6 +187,7 @@ impl Formulas {
         if self.request != request {
             return false;
         }
+        self.ready = true;
         let mut shelf = self.shelf.lock().unwrap_or_else(PoisonError::into_inner);
         shelf.clear();
         for (wanted, (tree, problem)) in self.asked.drain(..).zip(answers) {
@@ -182,13 +206,18 @@ impl Formulas {
         true
     }
 
+    /// Take the diagrams that came with an answer. They are pictures later.
+    pub(super) fn receive_diagrams(&self, answers: Vec<Diagram>, cx: &App) -> Task<()> {
+        self.diagrams.receive(answers, cx)
+    }
+
     /// Whether the host has answered.
     pub(super) fn is_read(&self) -> bool {
-        self.text.is_some() && self.asked.is_empty()
+        self.ready
     }
 
     /// What a text needs to show them.
-    pub(super) fn extensions(&self) -> MarkdownExtensions {
+    pub(super) fn extensions(&self, owner: WeakEntity<Workbench>) -> MarkdownExtensions {
         let find = |shelf: &Shelf, node: &MarkdownNode| {
             let wanted = node.data::<Wanted>()?.clone();
             let shelf = shelf.lock().unwrap_or_else(PoisonError::into_inner);
@@ -199,6 +228,8 @@ impl Formulas {
         MarkdownExtensions::default()
             .plugin(Inline(Box::new(move |node| find(&inline, node))))
             .block_parser(source::parse_block)
+            .block_parser(diagrams::parse)
+            .block_renderer(diagrams::BLOCK, self.diagrams.renderer(owner))
             .block_renderer(source::BLOCK, move |node, w, cx| {
                 match find(&block, node) {
                     Some((_, Some(State::Read(formula)))) => large(node, &formula, w, cx),
@@ -217,6 +248,16 @@ impl Formulas {
         let read = |state: &&State| matches!(state, State::Read(_));
         let good = shelf.values().filter(read).count();
         (good, shelf.len() - good)
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn diagram_counts(&self) -> (usize, usize) {
+        self.diagrams.counts()
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn diagram_images(&self) -> Vec<usize> {
+        self.diagrams.images()
     }
 }
 
@@ -304,14 +345,29 @@ impl Workbench {
         &mut self,
         request: u64,
         answers: &[(Option<String>, String)],
+        diagrams: Vec<Diagram>,
         cx: &mut Context<Self>,
     ) {
-        let books = self.tabs.iter_mut().filter_map(Tab::book_mut);
-        for book in books {
-            if book.receive_formulas(request, answers, cx) {
-                cx.notify();
-                return;
+        let mut books = self.tabs.iter_mut().filter_map(Tab::book_mut);
+        let taken = books.find_map(|book| book.receive_formulas(request, answers));
+        let Some((formulas, view)) = taken else {
+            return;
+        };
+        let show = move |cx: &mut Context<Self>| {
+            if let Some(view) = &view {
+                view.update(cx, |_, cx| cx.notify());
             }
+            cx.notify();
+        };
+        show(cx);
+        if diagrams.is_empty() {
+            return;
         }
+        let draw = formulas.receive_diagrams(diagrams, cx);
+        cx.spawn(async move |this, cx| {
+            draw.await;
+            let _ = this.update(cx, |_, cx| show(cx));
+        })
+        .detach();
     }
 }

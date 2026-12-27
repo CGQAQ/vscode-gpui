@@ -6,7 +6,7 @@ use base64::prelude::*;
 use gpui::{FontWeight, HighlightStyle, RenderImage, px};
 use image::{ImageDecoder, ImageFormat, ImageReader};
 use std::{
-    cell::OnceCell,
+    cell::{LazyCell, OnceCell},
     io::Cursor,
     ops::Range,
     sync::{
@@ -146,7 +146,7 @@ pub(super) struct RichText {
     links: links::Links,
     /// The text once all of it is there.
     whole: SharedString,
-    /// What it was written as, if there are formulas in it.
+    /// What it was written as, if there are formulas or diagrams in it.
     source: Option<SharedString>,
 }
 
@@ -325,12 +325,16 @@ impl Part {
         }
     }
 
-    /// What the host has to read for the formulas in this output.
-    pub(super) fn load_formulas(&mut self, book: &str) -> Option<Value> {
+    /// What the host has to do for the formulas and diagrams in this output.
+    pub(super) fn load_formulas<F: FnOnce() -> formulas::Look>(
+        &mut self,
+        book: &str,
+        look: &LazyCell<formulas::Look, F>,
+    ) -> Option<Value> {
         let Output::Markdown(text) = &self.output else {
             return None;
         };
-        self.formulas.load(text.source()?, book)
+        self.formulas.load(text.source()?, book, look)
     }
 
     /// The text with formulas in it, once they can be drawn.

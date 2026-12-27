@@ -1,6 +1,8 @@
 //! Formulas in the text of Markdown: `$…$`, `$$…$$`, blocks of code in the
-//! language `math`, and environments that stand on their own.
-use super::Wanted;
+//! language `math`, and environments that stand on their own. And diagrams:
+//! blocks of code in the language `mermaid`, also between colons.
+use super::{Wanted, diagrams};
+use gpui::SharedString;
 use gpui_kit::component::text::{MarkdownNode, MarkdownParseContext};
 use markdown::{ParseOptions, mdast::Node};
 use std::borrow::Cow;
@@ -20,6 +22,10 @@ fn has_any(text: &str) -> bool {
             || text.contains("\\begin{")
             || text.contains("```math")
             || text.contains("~~~math"))
+}
+
+fn has_blocks(text: &str) -> bool {
+    text.len() <= MOST && ["```", "~~~", ":::"].iter().any(|mark| text.contains(mark))
 }
 
 fn options() -> ParseOptions {
@@ -113,25 +119,30 @@ fn read(text: &str) -> Option<Node> {
     std::panic::catch_unwind(parse).ok().flatten()
 }
 
-/// All formulas of a prepared text, in their order.
-pub(super) fn all(text: &str) -> Vec<Wanted> {
-    let mut found = vec![];
-    if has_any(text)
+/// All formulas and diagrams of a prepared text, in their order.
+pub(super) fn all(text: &str) -> (Vec<Wanted>, Vec<SharedString>) {
+    let (mut found, mut drawings) = (vec![], vec![]);
+    if (has_any(text) || has_blocks(text))
         && let Some(root) = read(text)
     {
         walk(&root, &mut |node| {
+            if let Some(diagram) = diagrams::find(node) {
+                drawings.push(diagram);
+                return true;
+            }
             let wanted = block(node, text).or_else(|| inline(node, text));
             let is_one = wanted.is_some();
             found.extend(wanted);
             is_one
         });
     }
-    found
+    (found, drawings)
 }
 
-/// Whether a text that nobody has prepared has formulas.
+/// Whether a text that nobody has prepared has formulas or diagrams.
 pub(in crate::workbench) fn has_some(text: &str) -> bool {
-    !all(&prepared(text)).is_empty()
+    let (formulas, diagrams) = all(&prepared(text));
+    !formulas.is_empty() || !diagrams.is_empty()
 }
 
 /// The start of a line that belongs to a quote or a list, and the rest.
@@ -148,10 +159,18 @@ fn environment(line: &str) -> Option<&str> {
     is_name.then_some(name)
 }
 
-/// Every formula with lines of its own gets the form that the parser knows,
-/// and dollars that belong to no formula get a backslash.
+/// How many colons there are around the diagram that starts here.
+fn colons(line: &str) -> Option<usize> {
+    let rest = line.trim_start_matches(':');
+    let count = line.len() - rest.len();
+    let name = rest.split_whitespace().next()?;
+    (count >= 3 && name.eq_ignore_ascii_case("mermaid")).then_some(count)
+}
+
+/// Every formula with lines of its own and every diagram gets the form that
+/// the parser knows, and dollars that belong to no formula get a backslash.
 pub(in crate::workbench) fn prepared(text: &str) -> Cow<'_, str> {
-    if !has_any(text) {
+    if !has_any(text) && !text.contains(":::") || text.len() > MOST {
         return text.into();
     }
     let mut result = blocks(text);
@@ -213,6 +232,21 @@ fn blocks(text: &str) -> Cow<'_, str> {
             result.push((*line).into());
             continue;
         }
+        if let Some(count) = colons(rest) {
+            let ends = |line: &&str| {
+                let line = split(line).1.trim_end();
+                line.len() >= count && line.bytes().all(|sign| sign == b':')
+            };
+            let end = lines[ix..].iter().position(ends);
+            let end = end.map_or(lines.len(), |more| ix + more);
+            let inner = lines[ix..end].iter().map(|line| (*line).into());
+            result.push(format!("{before}~~~~~~mermaid").into());
+            result.extend(inner);
+            result.push(format!("{before}~~~~~~").into());
+            changed = true;
+            ix = end + 1;
+            continue;
+        }
         let end = match rest.trim_end().strip_prefix("$$") {
             Some(first) if first.ends_with("$$") => {
                 (!first.trim_end_matches('$').trim().is_empty()
@@ -267,7 +301,7 @@ mod tests {
     use super::*;
 
     fn found(text: &str) -> Vec<(String, bool)> {
-        let wanted = all(&prepared(text)).into_iter();
+        let wanted = all(&prepared(text)).0.into_iter();
         wanted
             .map(|wanted| (wanted.text.to_string(), wanted.display))
             .collect()
@@ -311,6 +345,21 @@ mod tests {
         );
         assert_eq!(found("> $$a$$\n> text"), [own("a")]);
         assert_eq!(found("$$\nnever closed"), [own("never closed")]);
+    }
+
+    #[test]
+    fn diagrams_are_blocks_of_code_or_stand_between_colons() {
+        let found = |text: &str| all(&prepared(text)).1;
+        assert_eq!(found("```mermaid\nA-->B\n```"), ["A-->B"]);
+        assert_eq!(found("~~~Mermaid {a=b}\npie\n~~~\n\n$x$"), ["pie"]);
+        assert_eq!(
+            found("::: mermaid\nA-->B\n\nC\n:::\n\nText\n\n- a\n  :::mermaid\n  D\n  :::"),
+            ["A-->B\n\nC", "D"]
+        );
+        assert_eq!(found(":::::mermaid\nA\n:::\nB"), ["A\n:::\nB"]);
+        assert!(found("```js\nmermaid\n```\n\n::: note\nmermaid\n:::").is_empty());
+        assert!(found("```\n:::mermaid\nA\n:::\n```\n\n```mermaid\n\n```").is_empty());
+        assert!(has_some("a\n\n```mermaid\npie\n```"));
     }
 
     #[test]

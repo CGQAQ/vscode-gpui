@@ -82,7 +82,7 @@ impl Page<'_> {
     }
 
     #[cfg(windows)]
-    async fn click(&self, cx: &mut AsyncApp, element: &str, count: usize) {
+    pub async fn click(&self, cx: &mut AsyncApp, element: &str, count: usize) {
         self.press(cx, element, "left", count).await;
     }
 
@@ -102,7 +102,7 @@ impl Page<'_> {
     }
 
     #[cfg(windows)]
-    async fn menu(&self, cx: &mut AsyncApp, element: &str) -> menus::Shown {
+    pub async fn menu(&self, cx: &mut AsyncApp, element: &str) -> menus::Shown {
         let view = self.view;
         view.update(cx, |app, _| app.contributions.shown = None);
         self.press(cx, element, "right", 1).await;

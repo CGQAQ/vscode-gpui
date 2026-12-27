@@ -313,7 +313,7 @@ pub(super) fn markdown(cell: &Cell, find: Option<&find::Find>, cx: &mut Context<
     formatted(state, &cell.pictures, &cell.formulas, find, cx)
 }
 
-/// Text that is parsed already, with its pictures and formulas.
+/// Text that is parsed already, with its pictures, formulas and diagrams.
 pub(super) fn formatted(
     state: &Entity<TextViewState>,
     pictures: &pictures::Pictures,
@@ -328,7 +328,7 @@ pub(super) fn formatted(
         .selectable(false)
         .text_color(rgb(colors.text))
         .image_source(pictures.source())
-        .markdown_extensions(formulas.extensions())
+        .markdown_extensions(formulas.extensions(owner.clone()))
         .link(|link, _| links::read(&link.url).map(|_| link.clone()))
         .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
         .on_link_click(move |url, _, w, cx| {
@@ -349,13 +349,13 @@ pub(super) fn formatted(
 }
 
 impl Notebook {
-    /// Take the formulas of a cell. Whether it is one of this notebook.
+    /// Take the formulas of a cell, if it is one of this notebook. Also the
+    /// text that shows them.
     pub(in crate::workbench) fn receive_formulas(
         &mut self,
         request: u64,
         answers: &[(Option<String>, String)],
-        cx: &mut App,
-    ) -> bool {
+    ) -> Option<(&formulas::Formulas, Option<Entity<TextViewState>>)> {
         let cells = self.cells.iter_mut().flat_map(|cell| {
             let own = std::iter::once((&mut cell.formulas, &cell.formatted));
             let parts = cell.rendered.iter_mut();
@@ -364,14 +364,10 @@ impl Notebook {
         // The tab of one output.
         let alone = self.preview.iter_mut();
         let alone = alone.map(|part| (&mut part.formulas, &part.formatted));
-        let taken = cells.chain(alone).find_map(|(formulas, view)| {
+        cells.chain(alone).find_map(|(formulas, view)| {
             let is_it = formulas.receive(request, answers);
-            is_it.then_some(view)
-        });
-        if let Some(view) = taken.and_then(|view| view.get()) {
-            view.update(cx, |_, cx| cx.notify());
-        }
-        taken.is_some()
+            is_it.then(|| (&*formulas, view.get().cloned()))
+        })
     }
 
     /// How many formulas each cell shows, and how many of them have mistakes.
@@ -387,6 +383,24 @@ impl Notebook {
         counts.collect()
     }
 
+    /// The same for diagrams.
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn diagram_counts(&self) -> Vec<(usize, usize)> {
+        let counts = self.cells.iter().map(|cell| {
+            let all = cell.all_formulas();
+            all.map(formulas::Formulas::diagram_counts)
+                .fold((0, 0), |sum, own| (sum.0 + own.0, sum.1 + own.1))
+        });
+        counts.collect()
+    }
+
+    /// The names of all pictures of diagrams.
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn diagram_images(&self) -> Vec<usize> {
+        let all = self.cells.iter().flat_map(Cell::all_formulas);
+        all.flat_map(formulas::Formulas::diagram_images).collect()
+    }
+
     #[cfg(feature = "smoke")]
     pub(in crate::workbench) fn scroll_page_to(&self, y: f32) {
         self.scroll.set_offset(point(px(0.), px(-y)));
@@ -394,6 +408,12 @@ impl Notebook {
 }
 
 impl Cell {
+    #[cfg(feature = "smoke")]
+    fn all_formulas(&self) -> impl Iterator<Item = &formulas::Formulas> {
+        let parts = self.rendered.iter().map(|part| &part.formulas);
+        std::iter::once(&self.formulas).chain(parts)
+    }
+
     /// The parsed text of a Markdown cell.
     pub(super) fn formatted_text(&self, cx: &mut App) -> Entity<TextViewState> {
         let state = self.formatted.get_or_init(|| {

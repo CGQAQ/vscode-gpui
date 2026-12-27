@@ -779,6 +779,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_outline_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DIAGRAMS_PROBE").is_some() {
+        let launch = diagrams_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_FORMULAS_PROBE").is_some() {
         let launch = formulas_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2674,6 +2678,8 @@ mod bulk_probe;
 mod cards_probe;
 #[path = "smoke/carousel.rs"]
 mod carousel_probe;
+#[path = "smoke/diagrams.rs"]
+mod diagrams_probe;
 #[path = "smoke/formulas.rs"]
 mod formulas_probe;
 
@@ -4445,6 +4451,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_OUTLINE_PROBE").is_some() {
         notebook_outline_probe::exercise(&view, cx, &root, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DIAGRAMS_PROBE").is_some() {
+        diagrams_probe::exercise(handle, &view, cx, &root, draw, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_FORMULAS_PROBE").is_some() {

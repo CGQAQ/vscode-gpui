@@ -1,6 +1,6 @@
 # Extensions that come with the editor
 
-Code GPUI includes some of the small extensions of VS Code. They have the same IDs and, except for the formulas, the same code. Search for `@builtin` in the Extensions view to see them. Most of them also run in [Restricted Mode](extensions.md#extensions-in-restricted-mode). They load after the window is open, and most of them only when you need them.
+Code GPUI includes some of the small extensions of VS Code. They have the same IDs and, except for the formulas and the drawing of diagrams, the same code. Search for `@builtin` in the Extensions view to see them. Most of them also run in [Restricted Mode](extensions.md#extensions-in-restricted-mode). They load after the window is open, and most of them only when you need them.
 
 To turn one off, right-click it in the list and choose **Disable (Workspace)**, or open its page and use the button there. This counts for the workspace or for your named profile. The extension stays in the list, and **Enable (Workspace)** brings it back. With a named profile, the entries are **Disable** and **Enable**.
 
@@ -13,6 +13,7 @@ To turn one off, right-click it in the list and choose **Disable (Workspace)**, 
 | `vscode.php-language-features` | [Help with PHP](#php) |
 | `vscode.simple-browser` | [Pages in a tab](#pages-in-a-tab) for other extensions |
 | `vscode.markdown-math` | [Formulas](markdown.md#formulas) in the preview of Markdown |
+| `vscode.mermaid-markdown-features` | [Diagrams](markdown.md#diagrams) in the preview of Markdown |
 | `vscode.configuration-editing` | [Help with settings, shortcuts, tasks and launch files](#settings-and-other-configuration-files) |
 | `vscode.debug-server-ready` | [Opens the page of a server](debugging.md#open-the-page-of-a-server) when it is ready |
 | `gpui.javascript-debug` | [Debugs JavaScript and TypeScript](debugging-javascript.md) in Node.js |

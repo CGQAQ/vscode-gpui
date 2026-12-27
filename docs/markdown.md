@@ -55,6 +55,47 @@ The cells and outputs of [notebooks](notebooks.md) show formulas, too. There, an
 
 Formulas use a font for mathematics that your computer has: Cambria Math on Windows and STIX Two Math on macOS. On Linux, install Latin Modern Math or STIX Two Math for the best look.
 
+## Diagrams
+
+A block of code in the language `mermaid` is a diagram, in the preview and in [notebooks](notebooks.md). You write what is in it, and the app finds a place for everything:
+
+````markdown
+```mermaid
+flowchart LR
+  write[Write] --> good{Good?}
+  good -->|yes| keep[(Keep)]
+  good -->|no| write
+```
+````
+
+The text is the one of [Mermaid](https://mermaid.js.org/intro/). The lines `:::mermaid` and `:::` around it do the same. The app draws these kinds by itself, without an extension or a connection:
+
+| For | First word |
+| --- | --- |
+| Steps and decisions | `flowchart`, `stateDiagram-v2`, `block-beta` |
+| Who does what, in order | `sequenceDiagram`, `journey` |
+| Programs and data | `classDiagram`, `erDiagram`, `requirementDiagram`, `packet-beta` |
+| Systems | `C4Context` and the other C4 diagrams, `architecture-beta` |
+| Plans and history | `gantt`, `timeline`, `gitGraph`, `kanban` |
+| Ideas | `mindmap`, `quadrantChart` |
+| Numbers | `pie`, `xychart-beta`, `radar-beta`, `sankey-beta`, `treemap-beta` |
+
+The drawings are not the same as those of Mermaid in every detail, such as the exact place of a box. If a text has a mistake, the message says in which line.
+
+To look at a diagram more closely, point at it in the preview. The buttons at its corner move it and make it larger. Drag its lower edge to give it more room. Right-click it and choose **Open Diagram in Editor** to see it in a tab of its own, or **Copy Diagram Source**. In a notebook, both are buttons at the corner of the diagram.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `markdown-mermaid.lightModeTheme`, `markdown-mermaid.darkModeTheme` | `vscode` | The colors in light and dark themes. `vscode` takes those of your theme |
+| `markdown-mermaid.languages` | `["mermaid"]` | Languages whose blocks are diagrams in the preview |
+| `markdown-mermaid.controls.show` | `onHoverOrFocus` | When the buttons show: also `always` or `never` |
+| `markdown-mermaid.mouseNavigation.enabled` | `alt` | Whether dragging and the mouse wheel move a diagram: with Alt, `always` or `never` |
+| `markdown-mermaid.resizable` | `true` | Whether you can drag the lower edge |
+| `markdown-mermaid.maxHeight` | | The most height in the preview, such as `400px` |
+| `markdown-mermaid.maxTextSize` | `50000` | Longer texts are not drawn |
+
+A flowchart can have up to 500 links, as in Mermaid.
+
 ## Security
 
 A Markdown file can come from anyone, so its page can't run scripts and loads only over secure connections. If something was blocked, the page says so. Click the message, or run **Change Preview Security Settings**, to choose another level for this workspace:
@@ -162,4 +203,4 @@ Set `markdown.validate.enabled` to `true` to see links to files, headings and de
 
 ## What is missing
 
-Mermaid diagrams don't appear in the preview. Links are checked and updated in up to 512 Markdown files with 8 MB together. If a workspace has more, a message says so when links are updated. To turn off Markdown support, set `codeGPUI.markdown.enabled` to `false` and reopen the workspace.
+[Diagrams](#diagrams) can't have ZenUML, the layouts ELK and tidy tree, or pictures from icon packs. Links in a diagram don't open. Links are checked and updated in up to 512 Markdown files with 8 MB together. If a workspace has more, a message says so when links are updated. To turn off Markdown support, set `codeGPUI.markdown.enabled` to `false` and reopen the workspace.

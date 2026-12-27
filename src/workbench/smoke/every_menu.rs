@@ -11,7 +11,12 @@ use std::{cell::RefCell, collections::HashMap, net::TcpListener, sync::LazyLock}
 
 /// The workflows that click buttons by their names.
 static ACTIVE: LazyLock<bool> = LazyLock::new(|| {
-    let probes = ["EVERY_MENU", "LANGUAGE_DETECTION", "REMOTE_EXPLORER"];
+    let probes = [
+        "DIAGRAMS",
+        "EVERY_MENU",
+        "LANGUAGE_DETECTION",
+        "REMOTE_EXPLORER",
+    ];
     probes
         .iter()
         .any(|name| std::env::var_os(format!("CODE_GPUI_{name}_PROBE")).is_some())

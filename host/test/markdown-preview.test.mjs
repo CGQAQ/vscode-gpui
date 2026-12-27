@@ -113,6 +113,37 @@ test('formulas have styles, names from the settings and an own switch', async t 
   await h.stop();
 });
 
+test('diagrams have a script, and a menu that opens a tab with one of them', async t => {
+  const p = project(t);
+  p.env = { CODE_GPUI_BUILTIN_MARKDOWN: '1', CODE_GPUI_BUILTIN_EXTENSIONS: 'mermaid-markdown-features' };
+  const h = await launch(t, p);
+  h.send({ type: 'document', path: join(p.root, 'a.md'), version: 1, languageId: 'markdown', text: '```mermaid\nA<br>B\n```\n\n:::mermaid\npie\n:::\n\n```js\nmermaid\n```', dirty: true, active: true, anchor: pos(0), activePosition: pos(0) });
+  h.command('markdown.showPreviewToSide');
+  const first = await page(h);
+  assert.equal(first.body.match(/<div class="mermaid">/g).length, 2);
+  assert.match(first.body, /<div class="mermaid">A&lt;br&gt;B<\/div>/);
+  assert.match(first.html, /<script [^>]*src="[^"]*mermaid-markdown-features[^"]*markdown-preview\.js"/);
+  const menu = async (id, context) => {
+    h.send({ type: 'pageMenu', id, panel: first.id, context });
+    return (await h.next('pageMenu')).items.map(({ id, title }) => [id, title]);
+  };
+  const context = { webviewSection: 'mermaid', mermaidSource: 'pie\n"<a>": 1', preventDefaultContextMenuItems: true };
+  const [open, copy] = await menu(1, context);
+  assert.deepEqual([open[1], copy[1]], ['Open Diagram in Editor', 'Copy Diagram Source']);
+  // The tab can open again after somebody has closed it.
+  for (const round of [1, 2]) {
+    h.send({ type: 'pageCommand', id: 1, command: open[0] });
+    let tab;
+    do tab = await h.next('panel'); while (!tab.html);
+    assert.equal(tab.viewType, 'vscode.mermaid-markdown-features.preview');
+    assert.match(tab.html, /&lt;a&gt;/);
+    assert.notEqual(tab.id, first.id);
+    h.send({ type: 'dispose', id: tab.id });
+  }
+  assert.deepEqual(await menu(2, { preventDefaultContextMenuItems: true }), []);
+  await h.stop();
+});
+
 test('an unlocked preview follows Markdown editors and a locked one keeps its file', async t => {
   const { h, edit } = await fixture(t);
   edit('first.md', '# First');

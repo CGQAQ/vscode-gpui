@@ -8,6 +8,7 @@ use crate::{
 use gpui::{Div, Role, div, px, rgb};
 use preview::{Output, Part};
 use renderer::Live;
+use std::cell::LazyCell;
 
 pub(in crate::workbench) const OPEN: &str = "notebook.cellOutput.openInOutputPreview";
 /// Takes the place of the cell in the names of elements.
@@ -65,7 +66,8 @@ impl Workbench {
         if let Tab::Notebook(book) = &mut self.tabs[ix] {
             book.preview = part.map(Box::new);
             let part = book.preview.as_mut();
-            if let Some(event) = part.and_then(|part| part.load_formulas(id)) {
+            let look = LazyCell::new(|| formulas::look(&self.settings, self.editor_zoom, cx));
+            if let Some(event) = part.and_then(|part| part.load_formulas(id, &look)) {
                 self.send(event);
             }
         }
