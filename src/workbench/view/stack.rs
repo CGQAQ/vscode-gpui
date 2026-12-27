@@ -334,24 +334,25 @@ impl Workbench {
     ) -> Stateful<Div> {
         let views = [above, below].map(str::to_owned);
         let middle = px(-self.sash_size() / 2.);
-        self.sash(SharedString::from(format!("pane-edge-{below}")), across, cx)
+        let press = move |app: &mut Self,
+                          event: &gpui::MouseDownEvent,
+                          _: &mut Window,
+                          cx: &mut Context<Self>| {
+            cx.stop_propagation();
+            match event.click_count {
+                2 => app.even_panes(views.clone(), across),
+                _ => app.start_pane_drag(views.clone(), across, event.position),
+            }
+            cx.notify();
+        };
+        let id = SharedString::from(format!("pane-edge-{below}"));
+        self.edge(id, across, press, cx)
             .absolute()
             .map(|s| match across {
                 // Pages cover what they are next to.
                 true => (s.top_0().bottom_0().left(middle)).children(webview_cutout(cx)),
                 false => s.left_0().right_0().top(middle),
             })
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |app, event: &gpui::MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    match event.click_count {
-                        2 => app.even_panes(views.clone(), across),
-                        _ => app.start_pane_drag(views.clone(), across, event.position),
-                    }
-                    cx.notify();
-                }),
-            )
     }
 
     /// Enter and Space also count as a click when they are released, but

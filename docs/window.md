@@ -366,7 +366,9 @@ Three dots mark the edges beside the side bars and the panel. Point at an edge b
 
 Drag the edge of a side bar or the panel far enough and it closes. As long as you hold the button, you can also drag it open again. Later, take the place where the edge went and drag it back. If a command opens the part, it has the size from before.
 
-Double-click an edge for the usual size. For a side bar, that is 300 pixels, or more if a name in Explorer needs it. The panel gets 40% of the window. Between two views in a side bar, a double click makes both equally high.
+Where two edges meet, you can drag both at once, for example at the corner between the side bar and the panel, or in the middle of four groups of editors. Four groups in two rows and two columns keep their borders in one line: drag one, and the border opposite follows.
+
+Double-click an edge for the usual size. For a side bar, that is 300 pixels, or more if a name in Explorer needs it. The panel gets 40% of the window. Between two views in a side bar, a double click makes both equally high. Where edges meet, it does so for all of them.
 
 | Setting | What it does |
 | --- | --- |
@@ -540,6 +542,8 @@ Separators disappear when there is nothing beside them. These variables have a v
 - **Workspace** · `rootName`, `rootNameShort`, `rootPath`, `folderName` and `folderPath`
 - **Git** · `activeRepositoryName` and `activeRepositoryBranchName`
 - **Window** · `appName`, `focusedView` and `profileName`, which is empty for the Default profile
+
+On macOS, right-click the command box or the title in the title bar, or click it while you hold ⌘. A menu lists the file and all folders above it. Choose one to see it in Finder.
 
 Extensions can add variables of their own with the command `registerWindowTitleVariable`. It takes the name for the title and the name of a context key, whose text it shows.
 

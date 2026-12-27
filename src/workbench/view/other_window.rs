@@ -109,6 +109,7 @@ impl Workbench {
                 .child(app.motion.start(app.settings.list_wheel()))
                 .children(title)
                 .child(editors)
+                .child(app.edge_corners(cx))
                 .children(status)
                 .children(tools)
                 .children(app.language_status_popup(id, w, cx))

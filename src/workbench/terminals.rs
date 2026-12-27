@@ -494,8 +494,25 @@ impl Workbench {
             let right = pair[1].id;
             let start = pair[0].width;
             offset += start;
+            let press = move |this: &mut Self,
+                              event: &MouseDownEvent,
+                              _: &mut Window,
+                              cx: &mut Context<Self>| {
+                if event.click_count == 2 {
+                    this.terminals.layout.even(left);
+                    this.resizing = None;
+                } else {
+                    this.resizing = Some(Resize::Terminal {
+                        left,
+                        right,
+                        start,
+                        origin: this.along_terminals(event.position),
+                    });
+                }
+                cx.notify();
+            };
             body = body.child(
-                self.sash(("terminal-split", i), !stacked, cx)
+                self.edge(("terminal-split", i), !stacked, press, cx)
                     .absolute()
                     .occlude()
                     .flex()
@@ -510,24 +527,7 @@ impl Workbench {
                             false => (s.top_0().bottom_0().left(relative(offset)).ml(back))
                                 .child(line.w(px(1.)).h_full()),
                         }
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            if event.click_count == 2 {
-                                this.terminals.layout.even(left);
-                                this.resizing = None;
-                            } else {
-                                this.resizing = Some(Resize::Terminal {
-                                    left,
-                                    right,
-                                    start,
-                                    origin: this.along_terminals(event.position),
-                                });
-                            }
-                            cx.notify();
-                        }),
-                    ),
+                    }),
             );
         }
         div()

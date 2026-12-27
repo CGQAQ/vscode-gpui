@@ -32,6 +32,8 @@ struct Session {
     editor: Entity<EditorState>,
     /// A comparison asked, which has a setting of its own.
     compared: bool,
+    /// An extension has others now.
+    outdated: bool,
     _timer: Task<()>,
     rows: Rc<LensRows>,
     lines: Option<Rc<[usize]>>,
@@ -39,7 +41,8 @@ struct Session {
 
 impl Session {
     fn matches(&self, doc: &Document) -> bool {
-        self.editor == doc.editor
+        !self.outdated
+            && self.editor == doc.editor
             && self.version == doc.version
             && self.language == doc.language()
             && Some(self.path.as_path()) == doc.key()
@@ -161,8 +164,14 @@ impl Workbench {
 
     pub(super) fn refresh_lenses(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.lenses.enabled = enabled;
-        for session in self.lenses.visible.drain(..) {
+        for session in &mut self.lenses.visible {
             session.dismiss(self.host.as_ref());
+            session.outdated = true;
+        }
+        // Otherwise `sync_lenses` asks again. Until then their rows stay free,
+        // or the text would jump.
+        if !enabled {
+            self.lenses.visible.clear();
         }
         cx.notify();
     }
@@ -234,6 +243,7 @@ impl Workbench {
                 path,
                 language,
                 compared,
+                outdated: false,
                 rows: Default::default(),
                 lines,
                 _timer: timer,
@@ -253,7 +263,7 @@ impl Workbench {
             .lenses
             .visible
             .iter_mut()
-            .find(|s| s.id == id && s.path == path && s.version == version)
+            .find(|s| s.id == id && s.path == path && s.version == version && !s.outdated)
         else {
             return;
         };

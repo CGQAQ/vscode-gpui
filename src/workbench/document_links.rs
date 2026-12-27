@@ -338,6 +338,7 @@ impl Workbench {
             || self.is_on_peek(event.position)
             || self.is_on_exception(event.position)
             || self.is_on_point_widget(event.position)
+            || self.is_on_sticky(event.position)
         {
             return;
         }

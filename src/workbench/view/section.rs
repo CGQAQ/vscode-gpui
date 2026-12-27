@@ -90,26 +90,26 @@ impl Workbench {
     }
 
     fn section_edge(&self, section: Section, rows: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.sash(("section-edge", section as usize), false, cx)
+        let press = move |app: &mut Self,
+                          event: &MouseDownEvent,
+                          _: &mut Window,
+                          cx: &mut Context<Self>| {
+            cx.stop_propagation();
+            if event.click_count == 2 {
+                app.even_section(section);
+                return cx.notify();
+            }
+            app.resizing = Some(Resize::Section(Drag {
+                section,
+                height: rows,
+                from: f32::from(event.position.y),
+            }));
+        };
+        self.edge(("section-edge", section as usize), false, press, cx)
             .absolute()
             .top(px(-self.sash_size() / 2.))
             .left_0()
             .right_0()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |app, event: &gpui::MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    if event.click_count == 2 {
-                        app.even_section(section);
-                        return cx.notify();
-                    }
-                    app.resizing = Some(Resize::Section(Drag {
-                        section,
-                        height: rows,
-                        from: f32::from(event.position.y),
-                    }));
-                }),
-            )
     }
 
     /// Without the files, the first open section below them takes their room.

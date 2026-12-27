@@ -162,19 +162,16 @@ impl Workbench {
             .h_full()
             .overflow_hidden()
             .child(self.results_tree(spot, cx));
+        let press = |app: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
+            cx.stop_propagation();
+            app.resizing = Some(Resize::Results);
+        };
         let edge = self
-            .sash(("results-edge", spot as usize), true, cx)
+            .edge(("results-edge", spot as usize), true, press, cx)
             .h_full()
             .flex_shrink_0()
             .border_l_1()
-            .border_color(rgb(colors.border))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|app, _, _, cx| {
-                    cx.stop_propagation();
-                    app.resizing = Some(Resize::Results);
-                }),
-            );
+            .border_color(rgb(colors.border));
         if left {
             whole.child(tree).child(edge).child(content)
         } else {

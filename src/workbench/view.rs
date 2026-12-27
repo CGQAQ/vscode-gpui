@@ -539,13 +539,14 @@ impl Workbench {
             )
             .when_some(menus, |s, menus| s.pl(px(6.)).child(menus))
             .child(spacer())
-            .children(self.command_center(groups::MAIN, window, cx))
+            .children(
+                self.command_center(groups::MAIN, window, cx)
+                    .map(|center| self.with_path_menu(center, cx)),
+            )
             .when(!self.frame.command_center, |s| {
-                s.child(div().truncate().px(px(10.)).child(self.window_title(
-                    self.active,
-                    window,
-                    cx,
-                )))
+                let title = self.window_title(self.active, window, cx);
+                let title = div().truncate().px(px(10.)).child(title);
+                s.child(self.with_path_menu(title, cx))
             })
             .when(
                 self.debug_toolbar_location() == Toolbar::CommandCenter,
@@ -901,13 +902,13 @@ impl Workbench {
     }
 
     fn primary_edge(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.sash("sidebar-edge", true, cx)
+        let press =
+            |app: &mut Self, event: &MouseDownEvent, w: &mut Window, cx: &mut Context<_>| {
+                app.press_side_edge(Side::Primary, event, w, cx);
+            };
+        self.edge("sidebar-edge", true, press, cx)
             .children(webview_cutout(cx))
             .children(self.grip("sidebar-edge", true, cx))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|app, event, w, cx| app.press_side_edge(Side::Primary, event, w, cx)),
-            )
     }
 
     fn extension_tree(&self, ix: usize, cx: &mut Context<Self>) -> Div {
@@ -1306,32 +1307,32 @@ impl Workbench {
             (centered::Side::Left, widths.left),
             (centered::Side::Right, widths.left + widths.editor),
         ] {
+            let press = move |this: &mut Self,
+                              event: &MouseDownEvent,
+                              _: &mut Window,
+                              cx: &mut Context<Self>| {
+                if event.click_count == 2 {
+                    this.centered.state = Default::default();
+                    this.resizing = None;
+                } else {
+                    this.resizing = Some(Resize::Center(centered::Drag::new(
+                        side,
+                        widths,
+                        f32::from(event.position.x),
+                        event.modifiers.alt,
+                    )));
+                }
+                cx.stop_propagation();
+                cx.notify();
+            };
             area = area.child(
-                self.sash(("center-edge", side as usize), true, cx)
+                self.edge(("center-edge", side as usize), true, press, cx)
                     .absolute()
                     .top_0()
                     .bottom_0()
                     .left(px(x - self.sash_size() / 2.))
                     .occlude()
-                    .children(webview_cutout(cx))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
-                            if event.click_count == 2 {
-                                this.centered.state = Default::default();
-                                this.resizing = None;
-                            } else {
-                                this.resizing = Some(Resize::Center(centered::Drag::new(
-                                    side,
-                                    widths,
-                                    f32::from(event.position.x),
-                                    event.modifiers.alt,
-                                )));
-                            }
-                            cx.stop_propagation();
-                            cx.notify();
-                        }),
-                    ),
+                    .children(webview_cutout(cx)),
             );
         }
         area
@@ -1409,7 +1410,29 @@ impl Workbench {
             .flex_1()
             .border_color(theme::line(cx, "editorGroup.border"))
             .overflow_hidden();
-        let divider = self.sash(("editor-divider", gap), !stacked, cx).absolute();
+        let press = move |this: &mut Self,
+                          event: &MouseDownEvent,
+                          _: &mut Window,
+                          cx: &mut Context<Self>| {
+            this.groups.cancel_expansion();
+            let twin = this.groups.twin_of(gap);
+            if event.click_count == 2 {
+                for gap in [Some(gap), twin].into_iter().flatten() {
+                    this.groups.resize_at(gap, 0.5);
+                }
+                this.resizing = None;
+            } else {
+                this.resizing = Some(Resize::Divider {
+                    gap,
+                    twin,
+                    stacked,
+                    offset,
+                    length,
+                });
+            }
+            cx.notify();
+        };
+        let divider = (self.edge((sash::DIVIDER, gap), !stacked, press, cx)).absolute();
         let middle = px(-self.sash_size() / 2.);
         let (container, first, second, divider) = if stacked {
             (
@@ -1443,29 +1466,7 @@ impl Workbench {
             .overflow_hidden()
             .child(first.child(self.layout_view(&children[0], group, origin, a, focus, cx)))
             .child(second.child(self.layout_view(&children[1], gap, start, b, focus, cx)))
-            .child(
-                divider
-                    .occlude()
-                    .children(webview_cutout(cx))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
-                            this.groups.cancel_expansion();
-                            if event.click_count == 2 {
-                                this.groups.resize_at(gap, 0.5);
-                                this.resizing = None;
-                            } else {
-                                this.resizing = Some(Resize::Divider {
-                                    gap,
-                                    stacked,
-                                    offset,
-                                    length,
-                                });
-                            }
-                            cx.notify();
-                        }),
-                    ),
-            )
+            .child(divider.occlude().children(webview_cutout(cx)))
     }
 
     fn group_view(
@@ -2610,6 +2611,7 @@ impl Render for Workbench {
 impl Workbench {
     /// What the keys and the pointer do anywhere in a window.
     fn root(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.sashes.places.borrow_mut().clear();
         col()
             .id("workbench")
             .size_full()
@@ -2697,6 +2699,7 @@ impl Workbench {
             .on_action(cx.listener(Self::edit_point))
             .on_action(cx.listener(Self::choose_in_widget))
             .on_action(cx.listener(Self::hint_action))
+            .on_action(cx.listener(Self::show_part))
             .on_action(cx.listener(Self::point_action))
             .on_action(cx.listener(Self::choose_editor_type))
             .on_action(cx.listener(Self::edit_function))
@@ -2796,6 +2799,7 @@ impl Workbench {
                 cx.listener(|app, event: &gpui::ModifiersChangedEvent, w, cx| {
                     app.menu_modifiers(event.modifiers, w, cx);
                     app.hover_modifiers(event.modifiers, cx);
+                    app.sticky_modifiers(event.modifiers, w, cx);
                     app.hint_keys(event.modifiers, cx);
                     if !event.modifiers.control {
                         app.finish_editor_switch(w, cx);
@@ -2813,98 +2817,16 @@ impl Workbench {
                 if let Some(side) = this.resizing {
                     if !e.dragging() {
                         this.resizing = None;
+                        this.sashes.more.clear();
                         return;
                     }
-                    match side {
-                        Resize::Minimap(drag) => minimap::drag(this, drag, e.position.y, cx),
-                        Resize::Halves(tab) => this.drag_halves(tab, e.position),
-                        Resize::Sides(drag) => this.drag_comparison(drag, e.position.x),
-                        Resize::Merge(drag) => this.drag_merge(drag, e.position),
-                        Resize::Contents(drag) => this.drag_contents(drag, e.position.x, cx),
-                        Resize::Center(mut drag) => {
-                            this.centered.state = drag.update(
-                                f32::from(e.position.x),
-                                this.editor_minimum()[0],
-                                e.modifiers.alt,
-                            );
-                            this.resizing = Some(Resize::Center(drag));
-                        }
-                        Resize::Terminal {
-                            left,
-                            right,
-                            start,
-                            origin,
-                        } => {
-                            let moved = this.along_terminals(e.position) - origin;
-                            this.terminals.resize(left, right, start, moved);
-                        }
-                        Resize::TerminalList { start, origin } => {
-                            this.drag_terminal_list(start, f32::from(e.position.x) - origin);
-                        }
-                        Resize::DebugToolbar { offset_x, offset_y } => {
-                            this.debug.toolbar_position = Some((
-                                f32::from(e.position.x) - offset_x,
-                                f32::from(e.position.y) - offset_y,
-                            ));
-                        }
-                        Resize::Results => {
-                            let area = this.results.area.get();
-                            let left =
-                                this.settings.get("testing.resultsView.layout", "") == "treeLeft";
-                            let at = f32::from(e.position.x - area.left())
-                                / f32::from(area.size.width).max(1.);
-                            let at = if left { 1. - at } else { at };
-                            this.results.memory.split = at.clamp(0.1, 0.9);
-                        }
-                        Resize::Side(side, before) => {
-                            let x = f32::from(e.position.x);
-                            this.drag_side_bar((side, before), x, window, cx);
-                        }
-                        Resize::Pane => this.drag_pane(e.position),
-                        Resize::Extensions => this.drag_shelf(f32::from(e.position.y)),
-                        Resize::Section(drag) => this.drag_section(
-                            drag,
-                            f32::from(e.position.y),
-                            f32::from(window.viewport_size().height),
-                        ),
-                        Resize::Graph(drag) => this.drag_graph(
-                            drag,
-                            f32::from(e.position.y),
-                            f32::from(window.viewport_size().height),
-                        ),
-                        Resize::Panel(drag) => this.drag_panel(
-                            drag,
-                            [f32::from(e.position.x), f32::from(e.position.y)],
-                            window,
-                            cx,
-                        ),
-                        Resize::Device(drag) => this.pull_device(drag, e.position, window, cx),
-                        Resize::Peek(drag) => {
-                            this.drag_peek(drag, e.position);
-                        }
-                        Resize::Divider {
-                            gap,
-                            stacked,
-                            offset,
-                            length,
-                        } => {
-                            let position = if stacked { e.position.y } else { e.position.x };
-                            let place = (f32::from(position) - offset) / length;
-                            this.groups.resize_at(gap, place);
-                        }
-                    }
+                    this.pull_edges(side, e, window, cx);
                     cx.notify();
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| match this.resizing.take() {
-                    Some(Resize::Peek(_)) => this.keep_peek_layout(cx),
-                    Some(Resize::Contents(_)) => this.keep_contents_width(false, cx),
-                    Some(Resize::Merge(_)) => this.keep_merge_sizes(cx),
-                    Some(_) => cx.notify(),
-                    None => {}
-                }),
+                cx.listener(|this, _, _, cx| this.release_edges(cx)),
             )
     }
 
@@ -2996,6 +2918,7 @@ impl Workbench {
             })
             .children(status)
             .children(self.closed_edges(panel, window, cx))
+            .child(self.edge_corners(cx))
             .children(self.parts_open_late(cx))
             .children(modal)
             .when(self.debug_toolbar_location() == Toolbar::Floating, |s| {

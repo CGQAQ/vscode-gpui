@@ -158,6 +158,18 @@ impl Groups {
         layout.resize(gap - first, value);
     }
 
+    /// The border opposite of one, if four groups are in two rows and two
+    /// columns. These two move together while they are in one line.
+    pub(in crate::workbench) fn twin_of(&self, gap: usize) -> Option<usize> {
+        let at = self.grid_of(gap);
+        let first = self.grid_at(at).start;
+        let layout = match at == self.grids.front {
+            true => &self.layout,
+            false => &self.grids.all[at].layout,
+        };
+        Some(layout.twin_of(gap - first)? + first)
+    }
+
     /// The next group in a direction as the window in front shows them.
     pub(in crate::workbench) fn toward(
         &self,

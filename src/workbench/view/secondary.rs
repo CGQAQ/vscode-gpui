@@ -145,15 +145,13 @@ impl Workbench {
     }
 
     pub(super) fn secondary_edge(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.sash("secondary-edge", true, cx)
+        let press =
+            |app: &mut Self, event: &MouseDownEvent, w: &mut Window, cx: &mut Context<_>| {
+                app.press_side_edge(Side::Secondary, event, w, cx);
+            };
+        self.edge("secondary-edge", true, press, cx)
             .children(webview_cutout(cx))
             .children(self.grip("secondary-edge", true, cx))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|app, event, w, cx| {
-                    app.press_side_edge(Side::Secondary, event, w, cx);
-                }),
-            )
     }
 
     fn secondary_name(

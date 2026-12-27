@@ -2,9 +2,7 @@
 //! between them, and a double click makes them equal.
 use super::*;
 use crate::workbench::Resize;
-use gpui::{
-    Bounds, MouseButton, MouseDownEvent, Pixels, Point, Stateful, prelude::*, px, relative,
-};
+use gpui::{Bounds, MouseDownEvent, Pixels, Point, Stateful, prelude::*, px, relative};
 
 /// The least width and height of an editor, with its title.
 const LEAST: [f32; 2] = [220., 70.];
@@ -164,19 +162,21 @@ impl Workbench {
         edges
             .map(|(edge, part)| {
                 at += part;
-                let press = cx.listener(move |app, event: &MouseDownEvent, _, cx| {
+                let press = move |app: &mut Self,
+                                  event: &MouseDownEvent,
+                                  _: &mut Window,
+                                  cx: &mut Context<Self>| {
                     cx.stop_propagation();
                     app.press_merge_edge(key, axis, edge, event, cx);
-                });
+                };
                 let upright = axis == Axis::Columns;
                 let own = edge * 2 + usize::from(upright);
                 let id = (key as usize).wrapping_mul(8).wrapping_add(own);
-                let sash = self.sash(("merge-sash", id), upright, cx).absolute();
-                let sash = match axis {
+                let sash = (self.edge(("merge-sash", id), upright, press, cx)).absolute();
+                match axis {
                     Axis::Columns => sash.top_0().bottom_0().left(relative(at)).ml(half),
                     Axis::Rows => sash.left_0().right_0().top(relative(at)).mt(half),
-                };
-                sash.on_mouse_down(MouseButton::Left, press)
+                }
             })
             .collect()
     }

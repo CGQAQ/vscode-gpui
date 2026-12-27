@@ -1,7 +1,7 @@
 //! The line between the two sides, which the mouse can drag.
 use super::{line::Style, *};
 use crate::workbench::Resize;
-use gpui::{MouseButton, MouseDownEvent, relative};
+use gpui::{MouseDownEvent, Window, relative};
 use std::collections::HashMap;
 
 /// The least width of a side.
@@ -121,7 +121,10 @@ impl Workbench {
             return None;
         }
         let version = diff.version;
-        let press = cx.listener(move |app, event: &MouseDownEvent, _, cx| {
+        let press = move |app: &mut Self,
+                          event: &MouseDownEvent,
+                          _: &mut Window,
+                          cx: &mut Context<Self>| {
             cx.stop_propagation();
             app.resizing = None;
             if event.click_count == 2 {
@@ -135,14 +138,13 @@ impl Workbench {
                 }));
             }
             cx.notify();
-        });
+        };
         let sash = self
-            .sash(("diff-sash", version as usize), true, cx)
+            .edge(("diff-sash", version as usize), true, press, cx)
             .absolute()
             .top_0()
             .bottom_0()
-            .left(px((1. - self.sash_size()) / 2.))
-            .on_mouse_down(MouseButton::Left, press);
+            .left(px((1. - self.sash_size()) / 2.));
         Some(style.over(div().relative().child(sash), div()))
     }
 

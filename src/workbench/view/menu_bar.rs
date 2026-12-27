@@ -410,6 +410,11 @@ impl MenuBar {
             }
     }
 
+    /// The keys go to the menus.
+    pub(in crate::workbench) fn has_keys(&self, w: &Window) -> bool {
+        self.trail.is_some() && self.focus.is_focused(w)
+    }
+
     pub(in crate::workbench) fn active(&self) -> bool {
         self.trail.is_some()
     }

@@ -186,6 +186,31 @@ impl Layout {
         }
     }
 
+    fn twin_of(&self, gap: usize) -> Option<usize> {
+        let Self::Split {
+            stacked, children, ..
+        } = self
+        else {
+            return None;
+        };
+        let halves = [0, 1].map(|at| match &children[at] {
+            Self::Split {
+                stacked: across,
+                fraction,
+                children,
+            } if across != stacked && children.iter().all(|child| *child == Self::Leaf) => {
+                Some(*fraction)
+            }
+            _ => None,
+        });
+        let [Some(a), Some(b)] = halves else {
+            return None;
+        };
+        // The borders are after the first and after the third group.
+        let twin = 4_usize.checked_sub(gap).filter(|_| gap % 2 == 1)?;
+        ((a - b).abs() < 1e-4).then_some(twin)
+    }
+
     pub fn transpose(&mut self) {
         if let Self::Split {
             children, stacked, ..
@@ -1084,6 +1109,21 @@ mod tests {
         grid.divide(2, true);
         grid.resize(2, 0.7);
         grid
+    }
+
+    #[test]
+    fn borders_in_one_line_of_a_square_belong_together() {
+        let mut square = grid();
+        let twins = |layout: &Layout| [1, 2, 3].map(|gap| layout.twin_of(gap));
+        assert_eq!(twins(&square), [Some(3), None, Some(1)]);
+        square.resize(1, 0.4);
+        assert_eq!(twins(&square), [None; 3]);
+        square.resize(3, 0.4);
+        assert_eq!(twins(&square), [Some(3), None, Some(1)]);
+        square.transpose();
+        assert_eq!(twins(&square), [Some(3), None, Some(1)]);
+        square.divide(3, false);
+        assert_eq!(twins(&square)[..2], [None; 2]);
     }
 
     #[test]

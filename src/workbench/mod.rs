@@ -7053,6 +7053,8 @@ enum Resize {
     Side(view_locations::Side, f32),
     Divider {
         gap: usize,
+        /// The one in the same line that moves with it.
+        twin: Option<usize>,
         stacked: bool,
         offset: f32,
         length: f32,

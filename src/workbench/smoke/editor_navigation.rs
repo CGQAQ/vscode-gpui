@@ -230,7 +230,7 @@ pub(super) async fn exercise(
             assert!(state.diagnostics().unwrap().is_empty());
             assert!(!has_error_stripe(state, "navigation-fixed", width));
             let selection = state.selections();
-            app.sticky_goto(session, 0, false, false, w, cx);
+            app.sticky_goto(session, 0, sticky::Aim::Start, w, cx);
             assert_eq!(editor.read(cx).selections(), selection);
             app.command(&Cmd("problems"), w, cx);
         })

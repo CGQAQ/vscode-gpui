@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.783.0
+
+Where edges meet, you can drag them together: at the corner between the side bar and the panel, or in the middle of four groups of editors. Four groups in two rows and two columns keep their borders in one line. A double click on a corner gives all of its edges their usual size.
+
+A click on a line that stays in view at the top of the editor goes to the letter under the mouse. Hold Shift to see where its block ends, and click to go there. With ⌘ on macOS or Ctrl elsewhere, a click on an underlined name goes to its definition. A right click has a menu that can turn these lines off.
+
+On macOS, right-click the title in the title bar to see all folders above the file. Choose one to see it in Finder.
+
+While you are in the menu bar, Escape leaves it, also when a notification shows.
+
+The text stays in place while an extension renews the lenses above its lines.
+
 ## 0.782.0
 
 Click **…** at the right of a cell, or right-click its heading, for a menu with what you can do with the cell: cut, copy and paste it, insert one above or below, join it with the next ones, make it Markdown or code, collapse its text or output, show its line numbers, or delete it. In the text of a cell the same menu is under **Notebook Cell**. Commands of extensions are in it too.

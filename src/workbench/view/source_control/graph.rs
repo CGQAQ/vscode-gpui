@@ -361,27 +361,27 @@ impl Workbench {
         } else {
             (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT)
         };
+        let press = |app: &mut Self,
+                     event: &gpui::MouseDownEvent,
+                     w: &mut Window,
+                     cx: &mut Context<Self>| {
+            cx.stop_propagation();
+            if event.click_count == 2 {
+                app.even_graph(w);
+                return cx.notify();
+            }
+            let rows = app.graph.scroll.0.borrow().base_handle.bounds();
+            app.resizing = Some(Resize::Graph(Drag {
+                height: f32::from(rows.size.height),
+                from: f32::from(event.position.y),
+            }));
+        };
         let edge = self
-            .sash("graph-edge", false, cx)
+            .edge("graph-edge", false, press, cx)
             .absolute()
             .top(px(-self.sash_size() / 2.))
             .left_0()
-            .right_0()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|app, event: &gpui::MouseDownEvent, w, cx| {
-                    cx.stop_propagation();
-                    if event.click_count == 2 {
-                        app.even_graph(w);
-                        return cx.notify();
-                    }
-                    let rows = app.graph.scroll.0.borrow().base_handle.bounds();
-                    app.resizing = Some(Resize::Graph(Drag {
-                        height: f32::from(rows.size.height),
-                        from: f32::from(event.position.y),
-                    }));
-                }),
-            );
+            .right_0();
         let outdated = open && state.outdated;
         let spoken = roles::words(["Graph", if outdated { "Outdated" } else { "" }]);
         let title = row()

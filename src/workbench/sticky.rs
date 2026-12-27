@@ -1,7 +1,7 @@
 //! Per-pane Sticky Scroll models. Indexing is lazy, so a document that is
 //! never scrolled does not activate a symbol provider or start another parse.
 use super::*;
-use gpui::{Bounds, Pixels};
+use gpui::{Bounds, Modifiers, Pixels};
 use gpui_kit::component::input::{FoldRange, RopeExt};
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
@@ -56,12 +56,50 @@ impl Options {
 pub(super) struct Sticky {
     next: u64,
     pub panes: Vec<Pane>,
+    over: Option<Over>,
 }
 impl Sticky {
     pub fn clear(&mut self) {
         // Keep the counter monotonic across extension host restarts.
         self.panes.clear();
+        self.over = None;
     }
+
+    /// Whether the last line of a block takes the place of its first one.
+    pub fn shows_end(&self, session: u64, line: usize) -> bool {
+        let over = self.over.as_ref();
+        over.is_some_and(|over| over.shift && (over.session, over.line) == (session, line))
+    }
+
+    /// The name below the mouse, if a click with the key for links follows it.
+    pub fn link(&self, session: u64) -> Option<Range<usize>> {
+        let over = self.over.as_ref().filter(|over| over.session == session)?;
+        over.name.clone().filter(|_| over.places > 0)
+    }
+}
+
+/// Where a click on a line that stays in view leads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Aim {
+    Start,
+    /// A place in the text.
+    At(usize),
+    End,
+    Fold,
+}
+
+/// What the mouse is on.
+struct Over {
+    session: u64,
+    /// The first line of its block.
+    line: usize,
+    at: Option<usize>,
+    shift: bool,
+    /// The name there, while the key for links is down.
+    name: Option<Range<usize>>,
+    /// How many places it leads to, once they are known.
+    places: usize,
+    _task: Option<Task<()>>,
 }
 
 #[derive(Clone)]
@@ -286,6 +324,14 @@ impl Workbench {
         self.sticky.panes.iter().find(|p| &p.editor == editor)
     }
 
+    /// These lines have their own clicks.
+    pub(super) fn is_on_sticky(&self, at: gpui::Point<Pixels>) -> bool {
+        self.active_sticky().is_some_and(|pane| {
+            let frame = pane.frame.borrow();
+            frame.rows.iter().any(|row| row.bounds.contains(&at))
+        })
+    }
+
     pub(super) fn sticky_key(
         &mut self,
         event: &KeyDownEvent,
@@ -350,7 +396,7 @@ impl Workbench {
                     let header = frame.rows[frame.selected].clone();
                     let session = pane.session;
                     drop(frame);
-                    self.sticky_goto(session, header.start, false, false, w, cx);
+                    self.sticky_goto(session, header.start, Aim::Start, w, cx);
                 }
                 _ => {}
             }
@@ -359,18 +405,128 @@ impl Workbench {
         Ok(())
     }
 
+    /// The mouse is on a line that stays in view, or a key went down there.
+    pub(super) fn point_at_sticky(
+        &mut self,
+        (session, line): (u64, usize),
+        at: Option<usize>,
+        keys: Modifiers,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pane) = self.sticky.panes.iter().find(|p| p.session == session) else {
+            self.sticky.over = None;
+            return;
+        };
+        let state = pane.editor.read(cx);
+        let name = at.filter(|_| self.follows_links(keys, cx)).and_then(|at| {
+            let (text, at) = (state.text(), Pos::at(state.text(), at));
+            let rules = self.language_rules.get(&pane.language);
+            let word = rules.word_at(&text.slice_line(at.line).to_string(), at.character)?;
+            let [start, end] = [word.start, word.end].map(|character| {
+                let line = at.line;
+                Pos { line, character }.byte(text)
+            });
+            Some(start..end)
+        });
+        let shift = keys.shift;
+        if let Some(over) = &mut self.sticky.over
+            && (over.session, over.line, over.shift) == (session, line, shift)
+            && over.name == name
+        {
+            over.at = at;
+            return;
+        }
+        let provider = state.lsp().definition_provider.clone();
+        let (text, asked) = (state.text().clone(), name.clone().zip(provider));
+        let task = asked.map(|(name, provider)| {
+            let places = provider.definitions(&text, name.start, w, cx);
+            cx.spawn(async move |app, cx| {
+                let count = places.await.map_or(0, |places| places.len());
+                // The task ends when the mouse goes to another name.
+                let _ = app.update(cx, |app, cx| {
+                    if let Some(over) = &mut app.sticky.over {
+                        over.places = count;
+                        cx.notify();
+                    }
+                });
+            })
+        });
+        self.sticky.over = Some(Over {
+            session,
+            line,
+            at,
+            shift,
+            name,
+            places: 0,
+            _task: task,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn sticky_modifiers(
+        &mut self,
+        keys: Modifiers,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(over) = &self.sticky.over {
+            let (place, at) = ((over.session, over.line), over.at);
+            self.point_at_sticky(place, at, keys, w, cx);
+        }
+    }
+
+    pub(super) fn leave_sticky(&mut self, session: u64, cx: &mut Context<Self>) {
+        let over = self.sticky.over.as_ref();
+        if over.is_some_and(|over| over.session == session) {
+            self.sticky.over = None;
+            cx.notify();
+        }
+    }
+
+    /// A click on such a line. `at` is the place in the text, unless the
+    /// click was beside it.
+    pub(super) fn click_sticky(
+        &mut self,
+        (session, line): (u64, usize),
+        at: Option<usize>,
+        keys: Modifiers,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if keys.control || keys.alt || keys.platform {
+            let name = self.sticky.link(session);
+            let Some(at) = at.filter(|at| name.is_some_and(|name| name.contains(at))) else {
+                return;
+            };
+            // A list of places opens below the line.
+            let many = self.sticky.over.take().is_some_and(|over| over.places > 1);
+            let aim = if many { Aim::Start } else { Aim::At(at) };
+            self.sticky_goto(session, line, aim, w, cx);
+            self.go_to_name(at, keys.secondary(cx) && keys.alt, cx);
+            return;
+        }
+        let aim = match at {
+            _ if keys.shift => Aim::End,
+            Some(at) => Aim::At(at),
+            None => Aim::Start,
+        };
+        self.sticky.over = None;
+        self.sticky_goto(session, line, aim, w, cx);
+    }
+
     pub(super) fn sticky_goto(
         &mut self,
         session: u64,
         line: usize,
-        end: bool,
-        fold: bool,
+        aim: Aim,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(pane) = self.sticky.panes.iter().find(|p| p.session == session) else {
             return;
         };
+        let limit = pane.options.limit;
         let Some(ix) = self
             .tabs
             .iter()
@@ -378,39 +534,51 @@ impl Workbench {
         else {
             return;
         };
-        let Some(header) = pane
-            .frame
-            .borrow()
-            .rows
-            .iter()
-            .find(|row| row.start == line)
-            .cloned()
-        else {
+        let frame = pane.frame.borrow();
+        let Some(slot) = frame.rows.iter().position(|row| row.start == line) else {
             return;
         };
+        let end = frame.rows[slot].end;
+        drop(frame);
         let revision = self.text_of(ix).map(|d| d.version);
         if revision != Some(pane.version) || !self.groups.visible(self.groups.outer(ix)) {
             return;
         }
-        let destination = if end { header.end } else { line };
         self.activate(ix, w, cx);
         let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor).cloned() else {
             return;
         };
-        let line = destination.min(editor.read(cx).text().lines_len().saturating_sub(1));
-        let pos = Pos { line, character: 0 };
-        self.set_selection(self.active, pos, pos, cx);
+        let text = editor.read(cx).text();
+        let last = text.lines_len().saturating_sub(1);
+        let pos = match aim {
+            Aim::At(at) => Pos::at(text, at),
+            Aim::End => Pos::at(text, text.line_start_offset(end.min(last))),
+            Aim::Start | Aim::Fold => Pos::at(text, text.line_start_offset(line.min(last))),
+        };
+        // An arrow leaves the cursor where it is.
+        if aim != Aim::Fold {
+            self.set_selection(self.active, pos, pos, cx);
+        }
         editor.update(cx, |state, cx| {
-            if fold {
+            if aim == Aim::Fold {
                 state.set_folded(line, true, cx);
             }
-            let row = state.display_map().buffer_line_to_display_row(line);
-            let height = state.line_height().unwrap_or(gpui::px(20.));
-            let margin = (f32::from(state.input_bounds().size.height) * 0.4).max(0.);
-            state.set_scroll_y_f64(
-                -(row as f64 * f64::from(f32::from(height)) - f64::from(margin)).max(0.),
-                cx,
-            );
+            let row = state.display_map().buffer_line_to_display_row(pos.line);
+            let height = f64::from(f32::from(state.line_height().unwrap_or(gpui::px(20.))));
+            let page = f64::from(f32::from(state.input_bounds().size.height));
+            let top = row as f64 * height;
+            let shown = -state.scroll_y_f64();
+            let above = match aim {
+                // The end stays where it is if it is in sight.
+                Aim::End if top >= shown + slot as f64 * height && top + height <= shown + page => {
+                    return;
+                }
+                Aim::End => (page - height) / 2.,
+                // Below the lines that will be above it, where the row was.
+                Aim::Fold => slot as f64 * height,
+                Aim::Start | Aim::At(_) => (limit as f64 * height).min(page / 2.),
+            };
+            state.set_scroll_y_f64(-(top - above.max(0.)).max(0.), cx);
         });
         cx.notify();
     }

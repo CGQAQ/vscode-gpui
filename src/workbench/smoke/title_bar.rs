@@ -137,6 +137,53 @@ pub(super) async fn exercise(
     set(cx, bar::CONTROLS, json!("custom"));
     draw(cx, "title-bar-own-controls");
 
+    // On macOS the title has a menu with the folders of its file. Each opens in
+    // Finder with the next part of the path selected.
+    let tries = &frame::title_path::TRIES;
+    let (x, y) = (
+        f32::from(with!(cx, |_app, w, _c| w.viewport_size().width)) * 0.6,
+        16.,
+    );
+    let revealed =
+        |cx: &mut AsyncApp| view.update(cx, |app, _| std::mem::take(&mut app.explorer.shown));
+    mouse(cx, MouseButton::Right, x, y);
+    assert_eq!(shown(cx).unwrap()[0], "Command Center");
+    press(cx, "escape");
+    tries.store(true, std::sync::atomic::Ordering::Relaxed);
+    draw(cx, "");
+    mouse(cx, MouseButton::Right, x, y);
+    let names = shown(cx).expect("the folders of the file");
+    assert_eq!(names[..2], ["a.txt", "title-bar"]);
+    assert_eq!(names.last().unwrap(), "/");
+    assert_eq!(names.len(), file.ancestors().count());
+    draw(cx, "title-bar-path");
+    for name in ["down", "down", "enter"] {
+        press(cx, name);
+    }
+    assert_eq!(revealed(cx), std::slice::from_ref(&file));
+    let down = gpui::MouseDownEvent {
+        button: MouseButton::Left,
+        position: point(px(x), px(y)),
+        click_count: 1,
+        modifiers: Modifiers {
+            platform: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    send(cx, down.to_platform_input());
+    assert!(!view.read_with(cx, |app, _| app.picker.is_some()));
+    assert_eq!(shown(cx).as_ref(), Some(&names));
+    for name in ["down", "down", "down", "enter"] {
+        press(cx, name);
+    }
+    assert_eq!(revealed(cx), [file.parent().unwrap()]);
+    // Other places keep the menu for the parts of the bar.
+    mouse(cx, MouseButton::Right, x - 420., y);
+    assert_eq!(shown(cx).unwrap()[0], "Command Center");
+    press(cx, "escape");
+    tries.store(false, std::sync::atomic::Ordering::Relaxed);
+
     // A setting for the next start says so, until it is what it was.
     let later = |cx: &mut AsyncApp| {
         view.read_with(cx, |app, _| {
@@ -240,6 +287,9 @@ pub(super) async fn exercise(
     press(cx, "menu");
     assert_eq!(shown(cx), None);
     if !cfg!(target_os = "macos") {
+        // A notification waits until the menus are left.
+        let toasts = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.notices.list.has_toasts());
+        view.update(cx, |app, cx| app.message("info", "Something to read.", cx));
         press(cx, "menu");
         assert!(shown(cx).is_some());
         for alt in [true, false] {
@@ -257,8 +307,11 @@ pub(super) async fn exercise(
         assert_eq!(shown(cx), None);
         assert!(view.read_with(cx, |app, _| app.menu_bar.active()));
         press(cx, "escape");
+        assert!(!view.read_with(cx, |app, _| app.menu_bar.active()) && toasts(cx));
         press(cx, "z");
         assert!(text(cx).contains('z'));
+        press(cx, "escape");
+        assert!(!toasts(cx));
     }
 
     // A long menu in the corner of the window: it stays in there and scrolls,
@@ -414,6 +467,6 @@ pub(super) async fn exercise(
         assert!(text(cx).contains('w'));
     }
     println!(
-        "Verified the title bar of the app with one of the system, its commands and its menu, menus of a right click and questions that the app draws, and the title's names from extensions."
+        "Verified the title bar of the app with one of the system, its commands and its menu, the folders of a file, menus of a right click and questions that the app draws, and the title's names from extensions."
     );
 }

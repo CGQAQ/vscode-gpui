@@ -50,7 +50,12 @@ impl DiffEditor {
                     let (line, shown) = (row.start, row.bounds.size.height);
                     let owner = owner.clone();
                     // The last one goes out at the top of its place.
-                    let number = style.number(Some(line), style.gutter);
+                    let ends = owner.upgrade().is_some_and(|app| {
+                        let app = app.read(cx);
+                        app.sticky.shows_end(session, line)
+                    });
+                    let shown_line = if ends { row.end } else { line };
+                    let number = style.number(Some(shown_line), style.gutter);
                     let number = number.absolute().left(before).top(shown - px(style.tall));
                     div()
                         .absolute()
@@ -64,9 +69,9 @@ impl DiffEditor {
                         .on_mouse_down(MouseButton::Left, move |event, w, cx| {
                             w.prevent_default();
                             cx.stop_propagation();
-                            let end = event.modifiers.shift;
+                            let keys = event.modifiers;
                             let _ = owner.update(cx, |app, cx| {
-                                app.sticky_goto(session, line, end, false, w, cx);
+                                app.click_sticky((session, line), None, keys, w, cx);
                             });
                         })
                 }));

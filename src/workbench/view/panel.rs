@@ -481,16 +481,14 @@ impl Workbench {
 
     pub(super) fn panel_edge(&self, layout: Layout, cx: &mut Context<Self>) -> Stateful<Div> {
         let vertical = layout.position.vertical();
-        self.sash("panel-edge", vertical, cx)
+        let press =
+            move |app: &mut Self, event: &MouseDownEvent, w: &mut Window, cx: &mut Context<_>| {
+                cx.stop_propagation();
+                app.press_panel_edge(layout, event, w, cx);
+            };
+        self.edge("panel-edge", vertical, press, cx)
             .occlude()
             .children(webview_cutout(cx))
             .children(self.grip("panel-edge", vertical, cx))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |app, event, w, cx| {
-                    cx.stop_propagation();
-                    app.press_panel_edge(layout, event, w, cx);
-                }),
-            )
     }
 }

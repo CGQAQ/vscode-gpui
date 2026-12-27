@@ -524,27 +524,27 @@ impl Workbench {
         let left = self.tab_setting("location") == "left";
         let width = self.list_width();
         let count = self.terminals.layout.ids().count();
+        let press = move |app: &mut Self,
+                          event: &MouseDownEvent,
+                          w: &mut Window,
+                          cx: &mut Context<Self>| {
+            cx.stop_propagation();
+            if event.click_count == 2 {
+                app.resizing = None;
+                return app.fit_terminal_list(w, cx);
+            }
+            app.resizing = Some(Resize::TerminalList {
+                start: width,
+                origin: f32::from(event.position.x),
+            });
+        };
         let border = self
-            .sash("terminal-list-edge", true, cx)
+            .edge("terminal-list-edge", true, press, cx)
             .absolute()
             .top_0()
             .bottom_0()
             .map(|s| if left { s.right_0() } else { s.left_0() })
-            .occlude()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |app, event: &MouseDownEvent, w, cx| {
-                    cx.stop_propagation();
-                    if event.click_count == 2 {
-                        app.resizing = None;
-                        return app.fit_terminal_list(w, cx);
-                    }
-                    app.resizing = Some(Resize::TerminalList {
-                        start: width,
-                        origin: f32::from(event.position.x),
-                    });
-                }),
-            );
+            .occlude();
         div()
             .id("terminal-list")
             .rows("Terminals", count)

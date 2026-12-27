@@ -1407,6 +1407,9 @@ impl Workbench {
         let count = self.choices.len();
         if key == "escape" && cx.stop_active_drag(window) {
             // Releasing the GPUI preview also cancels a pending tree transfer.
+        } else if self.menu_bar.has_keys(window) {
+            // All keys belong to the menus, also while a notification shows.
+            return;
         } else if key == "escape" && self.language_status.anchor.is_some() {
             self.language_status.dismiss();
         } else if self.sticky_key(event, window, cx)

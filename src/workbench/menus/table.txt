@@ -904,6 +904,11 @@ navigation@98 | timeline.toggleFollowActiveEditor | Unpin Current Timeline | !ti
 4_tasks@1 | workbench.action.tasks.runTask | Run Task…
 4_tasks@2 | workbench.action.tasks.configureTaskRunner | Configure Tasks…
 
+## StickyScrollContext
+@0 | editor.action.toggleStickyScroll | Toggle Editor Sticky Scroll | on config.editor.stickyScroll.enabled
+@0 | breadcrumbs.toggle | Toggle Breadcrumbs | on config.breadcrumbs.enabled
+@0 | testing.coverageToggleToolbar | Show Test Coverage Toolbar | testing.isTestCoverageOpen | on testing.coverageToolbarEnabled
+
 ## TerminalStickyScrollContext
 @0 | workbench.action.terminal.toggleStickyScroll | Toggle Sticky Scroll | on config.terminal.integrated.stickyScroll.enabled
 

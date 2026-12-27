@@ -1068,6 +1068,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = window_parts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_EDGE_CORNERS_PROBE").is_some() {
+        let launch = edge_corners_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DOCS_PICTURES_PROBE").is_some() {
         let launch = docs_pictures_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2957,6 +2961,8 @@ mod default_keys_probe;
 mod detection_probe;
 #[path = "smoke/docs_pictures.rs"]
 mod docs_pictures_probe;
+#[path = "smoke/edge_corners.rs"]
+mod edge_corners_probe;
 #[path = "smoke/editor_kind.rs"]
 mod editor_kind_probe;
 #[path = "smoke/every_menu.rs"]
@@ -4733,6 +4739,10 @@ async fn exercise(
         window_parts_probe::exercise(&view, cx, &root, draw, drag).await;
         return;
     }
+    if std::env::var_os("CODE_GPUI_EDGE_CORNERS_PROBE").is_some() {
+        edge_corners_probe::exercise(&view, cx, &root, draw, drag, click_count).await;
+        return;
+    }
     if std::env::var_os("CODE_GPUI_LANGUAGE_DETECTION_PROBE").is_some() {
         detection_probe::exercise(&view, cx, &root, draw, key, click).await;
         return;
@@ -5070,7 +5080,7 @@ async fn exercise(
         return;
     }
     if std::env::var_os("CODE_GPUI_STICKY_PROBE").is_some() {
-        sticky_probe::exercise(&view, cx, draw, key, click).await;
+        sticky_probe::exercise(&view, cx, draw, key, click, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_HISTORY_PROBE").is_some() {
@@ -14142,10 +14152,26 @@ async fn exercise(
             f32::from(pos.top() - editor.line_height().unwrap() / 2.),
         )
     });
-    click(cx, x + 20., y);
-    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (column(9), column(14)));
-    click(cx, x + 92., y);
-    wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == (column(19), column(19)));
+    // Another extension can start just now, and all lenses are asked for again.
+    for (at, expected) in [(20., (9, 14)), (92., (19, 19))] {
+        let expected = (column(expected.0), column(expected.1));
+        for _ in 0..8 {
+            wait_for!(|a: &Workbench, _: &App| a.lenses.has_title("Select greet"));
+            click(cx, x + at, y);
+            for _ in 0..25 {
+                draw(cx, "");
+                if view.read_with(cx, |a, cx| selected(a, cx)) == expected {
+                    break;
+                }
+                let pause = Duration::from_millis(40);
+                cx.background_executor().timer(pause).await;
+            }
+            if view.read_with(cx, |a, cx| selected(a, cx)) == expected {
+                break;
+            }
+        }
+        wait_for!(|a: &Workbench, cx: &App| selected(a, cx) == expected);
+    }
     view.read_with(cx, |a, _| a.execute("test.changeLenses"));
     for _ in 0..60 {
         draw(cx, "");

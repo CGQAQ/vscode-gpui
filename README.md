@@ -797,7 +797,7 @@ The strip marks the selection, caret, diagnostics and Git changes. Set `scm.diff
 
 ## Sticky Scroll
 
-When you scroll through a long block, the editor keeps the enclosing declarations at the top of the pane. Click one to jump to its start, Shift-click to visit its end or click the fold arrow to collapse it. Run **View: Focus Editor Sticky Scroll** and use Up and Down to select a header. Enter jumps to that line. Escape returns focus to the editor.
+When you scroll through a long block, the editor keeps the enclosing declarations at the top of the pane. Click one to go to the letter under the mouse. Hold Shift and the line shows where its block ends, and a click goes there. With **⌘** on macOS or **Ctrl** on Windows, a click on an underlined name goes to its definition. The arrow folds the block, and a right click offers to turn these lines off. Run **View: Focus Editor Sticky Scroll** and use Up and Down to select a header. Enter jumps to that line. Escape returns focus to the editor.
 
 **View: Toggle Editor Sticky Scroll** changes `editor.stickyScroll.enabled`. Local files use document symbols first, then folding ranges and indentation. You can set `editor.stickyScroll.defaultModel` to `foldingProviderModel` or `indentationModel` to start with a different source. Untitled and provider text editors use the available folding ranges or indentation. The default limit is five lines. Set `editor.stickyScroll.maxLineCount` from 1 to 20, subject to a quarter of the visible editor height. Set `editor.stickyScroll.scrollWithEditor` to false to keep the left edge fixed during horizontal scrolling.
 

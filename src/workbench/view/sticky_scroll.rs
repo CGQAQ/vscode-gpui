@@ -7,6 +7,7 @@ use gpui_kit::component::{
     input::{FoldRange, RopeExt},
 };
 use source_editor::{FOLD_COLUMN, GAP, label_for};
+use std::rc::Rc;
 use sticky::{Header, Pane};
 
 // Each scope owns one row. As the end of a scope approaches the top of
@@ -60,7 +61,30 @@ fn headers(
     result
 }
 
-fn label(pane: &Pane, editor: &EditorState, line: usize, cx: &App) -> StyledText {
+/// The text of a line as it is drawn, and where its letters are in the file.
+struct Label {
+    text: StyledText,
+    base: usize,
+    /// For each tab the place after it, and how many letters all tabs so far
+    /// have added.
+    tabs: Vec<(usize, usize)>,
+}
+
+/// The place in a line for one in its label.
+fn place(tabs: &[(usize, usize)], shown: usize) -> usize {
+    let ix = tabs.partition_point(|(after, more)| after + more <= shown);
+    let at = shown - if ix == 0 { 0 } else { tabs[ix - 1].1 };
+    // Somewhere in the room of a tab.
+    tabs.get(ix).map_or(at, |(after, _)| at.min(after - 1))
+}
+
+fn label(
+    pane: &Pane,
+    editor: &EditorState,
+    line: usize,
+    link: Option<&std::ops::Range<usize>>,
+    cx: &App,
+) -> Label {
     let base = editor.text().line_start_offset(line);
     let mut text = String::new();
     let mut offsets = vec![];
@@ -87,6 +111,15 @@ fn label(pane: &Pane, editor: &EditorState, line: usize, cx: &App) -> StyledText
     };
     let spans = &pane.source.highlights;
     let index = spans.partition_point(|(r, _)| r.end <= base);
+    let underline = gpui::HighlightStyle {
+        underline: Some(gpui::UnderlineStyle {
+            thickness: px(1.),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let link = link.filter(|link| link.start >= base && link.end <= base + bytes);
+    let link = link.map(|link| (map(link.start)..map(link.end), underline));
     let highlights = spans[index..]
         .iter()
         .take_while(|(r, _)| r.start < base + bytes)
@@ -96,7 +129,12 @@ fn label(pane: &Pane, editor: &EditorState, line: usize, cx: &App) -> StyledText
             text.get(range.clone()).map(|_| (range, style))
         })
         .collect::<Vec<_>>();
-    StyledText::new(text).with_highlights(highlights)
+    let highlights = gpui::combine_highlights(highlights, link).collect::<Vec<_>>();
+    Label {
+        text: StyledText::new(text).with_highlights(highlights),
+        base,
+        tabs: offsets,
+    }
 }
 
 impl Workbench {
@@ -120,12 +158,9 @@ impl Workbench {
             canvas(
                 move |_, window, cx| {
                     let entity = owner.upgrade()?;
-                    let pane = entity
-                        .read(cx)
-                        .sticky
-                        .panes
-                        .iter()
-                        .find(|p| p.session == session)?;
+                    let sticky = &entity.read(cx).sticky;
+                    let pane = sticky.panes.iter().find(|p| p.session == session)?;
+                    let link = sticky.link(session);
                     let editor = pane.editor.read(cx);
                     pane.frame.borrow_mut().rows.clear();
                     let area = editor.input_bounds();
@@ -175,7 +210,7 @@ impl Workbench {
                     let shadow = theme::line(cx, "editorStickyScroll.shadow");
                     let hover = theme::line(cx, "editorStickyScrollHover.background");
                     let edge = theme::line(cx, "editorStickyScroll.border");
-                    let mut layer = div()
+                    let layer = div()
                         .id(("sticky", target))
                         .named(Role::Group, "Sticky Scroll")
                         .track_focus(&pane.focus)
@@ -211,15 +246,33 @@ impl Workbench {
                     } else {
                         px(0.)
                     };
+                    let left = owner.clone();
+                    let mut layer = layer.on_hover(move |inside, _, cx| {
+                        if !inside {
+                            let _ = left.update(cx, |app, cx| app.leave_sticky(session, cx));
+                        }
+                    });
                     for (i, h) in headers.iter().enumerate() {
                         let line = h.start;
+                        // With Shift, the line where the block ends.
+                        let ends = sticky.shows_end(session, line);
+                        let shown = if ends { h.end.min(last - 1) } else { line };
                         let can_fold = lines.has_controls()
+                            && !ends
                             && editor
                                 .fold_candidates()
                                 .binary_search_by_key(&line, |r| r.start_line)
                                 .is_ok();
                         let owner = owner.clone();
                         let visible = h.bounds.size.height;
+                        let label = label(pane, editor, shown, link.as_ref(), cx);
+                        let (base, tabs) = (label.base, Rc::new(label.tabs));
+                        let letters = label.text.layout().clone();
+                        // The letter below the mouse, unless it is beside the text.
+                        let place_of = move |at: gpui::Point<Pixels>| {
+                            let shown = letters.index_for_position(at).ok()?;
+                            Some(base + place(&tabs, shown))
+                        };
                         let mut content = div()
                             .absolute()
                             .top(visible - height)
@@ -235,21 +288,17 @@ impl Workbench {
                                     .h(height)
                                     .overflow_hidden()
                                     .child(
-                                        div()
-                                            .absolute()
-                                            .left(scroll)
-                                            .h(height)
-                                            .child(label(pane, editor, line, cx)),
+                                        div().absolute().left(scroll).h(height).child(label.text),
                                     ),
                             );
-                        if let Some(number) = label_for(lines.numbers, line + 1, caret, last) {
+                        if let Some(number) = label_for(lines.numbers, shown + 1, caret, last) {
                             content = content.child(
                                 div()
                                     .absolute()
                                     .left_0()
                                     .w(right)
                                     .text_right()
-                                    .text_color(rgb(if caret == line + 1 {
+                                    .text_color(rgb(if caret == shown + 1 {
                                         colors.text
                                     } else {
                                         colors.line_number
@@ -268,7 +317,9 @@ impl Workbench {
                                     .child(icon(icons::CHEVRON_DOWN, 14., colors.line_number)),
                             );
                         }
-                        let words = editor.text().slice_line(line).to_string();
+                        let words = editor.text().slice_line(shown).to_string();
+                        let (over, menu) = (owner.clone(), owner.clone());
+                        let below = place_of.clone();
                         layer = layer.child(
                             div()
                                 .id(line)
@@ -280,6 +331,7 @@ impl Workbench {
                                 .w_full()
                                 .h(visible)
                                 .overflow_hidden()
+                                .block_mouse_except_scroll()
                                 .cursor_pointer()
                                 .when(focused && selected == i, |s| {
                                     s.bg(rgb(colors.hover))
@@ -289,21 +341,39 @@ impl Workbench {
                                 })
                                 .hover(move |s| s.bg(hover))
                                 .child(content)
+                                .on_mouse_move(move |event, window, cx| {
+                                    let at = below(event.position);
+                                    let _ = over.update(cx, |app, cx| {
+                                        let keys = event.modifiers;
+                                        app.point_at_sticky((session, line), at, keys, window, cx);
+                                    });
+                                })
+                                .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                                    window.prevent_default();
+                                    cx.stop_propagation();
+                                    let _ = menu.update(cx, |app, cx| {
+                                        let at = event.position;
+                                        app.table_menu_at("StickyScrollContext", at, window, cx);
+                                    });
+                                })
                                 .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                                     window.prevent_default();
                                     cx.stop_propagation();
                                     let x = event.position.x - area.left();
                                     let fold =
                                         can_fold && x >= right && x < right + px(FOLD_COLUMN);
-                                    let _ = owner.update(cx, |app, cx| {
-                                        app.sticky_goto(
+                                    let (at, keys) = (place_of(event.position), event.modifiers);
+                                    let _ = owner.update(cx, |app, cx| match fold {
+                                        true => app.sticky_goto(
                                             session,
                                             line,
-                                            event.modifiers.shift && !fold,
-                                            fold,
+                                            sticky::Aim::Fold,
                                             window,
                                             cx,
-                                        )
+                                        ),
+                                        false => {
+                                            app.click_sticky((session, line), at, keys, window, cx);
+                                        }
                                     });
                                 }),
                         );
@@ -338,6 +408,15 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn letters_after_tabs_are_found_again() {
+        // A tab, "ab", another tab and "c", with four letters for each stop.
+        let tabs = [(1, 3), (4, 4)];
+        let places: Vec<_> = (0..10).map(|shown| place(&tabs, shown)).collect();
+        assert_eq!(places, [0, 0, 0, 0, 1, 2, 3, 3, 4, 5]);
+        assert_eq!(place(&[], 7), 7);
+    }
+
     #[test]
     fn wrapped_rows_hidden_starts_and_sliding_exit() {
         let area = Bounds::new(point(px(5.), px(40.)), size(px(340.), px(240.)));

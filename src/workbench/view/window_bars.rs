@@ -22,11 +22,10 @@ impl Workbench {
         let compact = self.groups.is_compact(id);
         let native = self.frame.native;
         let center = |cx: &mut Context<Self>| match self.frame.command_center && !compact {
-            true => row()
-                .flex_1()
-                .min_w_0()
-                .justify_center()
-                .children(self.command_center(id, w, cx)),
+            true => row().flex_1().min_w_0().justify_center().children(
+                self.command_center(id, w, cx)
+                    .map(|center| self.with_path_menu(center, cx)),
+            ),
             // The bar of the system has the title already.
             false => row()
                 .flex_1()
@@ -34,7 +33,8 @@ impl Workbench {
                 .justify_center()
                 .when(!native, |s| {
                     let title = self.window_title(self.active, w, cx);
-                    s.child(div().truncate().px(px(10.)).child(title))
+                    let title = div().truncate().px(px(10.)).child(title);
+                    s.child(self.with_path_menu(title, cx))
                 }),
         };
         let in_title = self.editor_actions() == tab_style::Actions::Title;

@@ -8,6 +8,7 @@ pub(super) mod on_top;
 mod scale;
 pub(super) mod screen;
 pub(super) mod title;
+pub(super) mod title_path;
 pub(super) use title::fill;
 
 use super::settings::Settings;
