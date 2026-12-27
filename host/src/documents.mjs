@@ -381,7 +381,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const documentHighlights = createDocumentHighlights({ ...context, configuration });
   const signatures = createSignatures(context);
   const inline = createInlineCompletions({
-    ...context, snippetContext, configuration, request, execute,
+    ...context, snippetContext, configuration, request, execute, read: readDocument, show: uri => open(uri, true),
     grammars, rename: { allows: (...args) => foundNames.allows(...args), apply: (...args) => foundNames.apply(...args) },
   });
   const completions = createCompletions({

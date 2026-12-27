@@ -7,6 +7,7 @@ use host::InlineLook as Look;
 use inline::edits::Step;
 
 const START: &str = "let one = 1;\nlet two = one;\nuse(two);\n\n";
+const OTHER: &str = "// The other file.\nfunction again(one) {\n  return one;\n}\n";
 const END: &str = "function last() {\n  old(1);\n  old(2);\n}\n";
 
 pub(super) fn launch(root: &Path) -> Launch {
@@ -14,6 +15,7 @@ pub(super) fn launch(root: &Path) -> Launch {
     fs::create_dir_all(&base).unwrap();
     let text = format!("{START}{}{END}", "// More.\n".repeat(80));
     fs::write(base.join("main.js"), text).unwrap();
+    fs::write(base.join("other.js"), OTHER).unwrap();
     let extension = root.with_file_name("inline-edits-extension");
     fs::create_dir(&extension).unwrap();
     fs::write(
@@ -29,7 +31,7 @@ pub(super) fn launch(root: &Path) -> Launch {
     fs::write(
         extension.join("extension.cjs"),
         r#"
-const { languages, DocumentSymbol, InlineCompletionItem, Position, Range, SymbolKind } = require('vscode');
+const { languages, DocumentSymbol, InlineCompletionItem, Position, Range, SymbolKind, Uri } = require('vscode');
 exports.activate = context => context.subscriptions.push(
   languages.registerDocumentSymbolProvider('javascript', {
     provideDocumentSymbols(doc) {
@@ -46,6 +48,11 @@ exports.activate = context => context.subscriptions.push(
         item.isInlineEdit = true;
         return [item];
       };
+      if (doc.lineAt(position).text === 'go') {
+        const [item] = change(new Range(2, 2, 2, 13), 'return one + 1;');
+        item.uri = Uri.joinPath(doc.uri, '..', 'other.js');
+        return [item];
+      }
       const line = text => doc.getText().split('\n').indexOf(text);
       if (doc.lineAt(position).text === 'hel') {
         return [new InlineCompletionItem("lo('you', 1); // Hi\nreturn 2;", new Range(position, position))];
@@ -325,7 +332,37 @@ pub(super) async fn exercise(
     });
     pause(cx, 300).await;
     draw(cx, "edits-grey");
+
+    // A change in another file. Tab opens that and brings the change along.
+    key(cx, "escape");
+    place(cx, 5, 3);
+    for letter in ["enter", "g", "o"] {
+        key(cx, letter);
+    }
+    wait_for!(|app: &Workbench, cx: &App| {
+        let change = app.change_in(&doc(app).editor, cx);
+        change.is_some_and(|(change, ..)| change.what.file.is_some())
+    });
+    pause(cx, 300).await;
+    draw(cx, "edits-file");
+    assert_eq!(
+        view.read_with(cx, seen),
+        Some((Look::Jump, Some(Step::Jump), false))
+    );
+    assert!(view.read_with(cx, far).is_some());
+    key(cx, "tab");
+    let arrived = Some((Look::Inline, Some(Step::Accept), false));
+    wait_for!(|app: &Workbench, cx: &App| {
+        app.active_path()
+            .is_some_and(|path| path.ends_with("other.js"))
+            && seen(app, cx) == arrived
+    });
+    pause(cx, 300).await;
+    draw(cx, "edits-arrived");
+    key(cx, "tab");
+    wait_for!(|app: &Workbench, _: &App| doc(app).text.contains("  return one + 1;\n"));
+    assert_eq!(view.read_with(cx, seen), None);
     println!(
-        "Verified changes elsewhere than at the cursor: words, lines, places, Tab, clicks, one after the other, their settings and colors."
+        "Verified changes elsewhere than at the cursor: words, lines, places, Tab, clicks, one after the other, in another file, their settings and colors."
     );
 }

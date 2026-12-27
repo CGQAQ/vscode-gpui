@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { timeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { DEFAULT_WORD_REGEXP, getWordAtText } from 'vs/editor/common/core/wordHelper.js';
 import {
@@ -12,11 +13,12 @@ import { mostText } from './text-encoding.mjs';
 import { trackedSpans } from './tracked-edits.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
-import { resourceOf } from './texts.mjs';
+import { keyOf, resourceOf } from './texts.mjs';
 
 const maxItems = 20;
 const longestDelay = 10000;
 const same = (a, b) => a.line === b.line && a.character === b.character;
+const unified = text => text.replace(/\r\n|\r/g, '\n');
 const origin = { line: 0, character: 0 };
 const nextWord = new RegExp(DEFAULT_WORD_REGEXP.source, DEFAULT_WORD_REGEXP.flags.replace('g', ''));
 
@@ -71,10 +73,12 @@ function transaction({ doc, caret }, entry, insert) {
   };
 }
 
-export function createInlineCompletions({ ext, docs, active, activate, providers, send, request, configuration, execute, snippetContext, rename, grammars }) {
+export function createInlineCompletions({ ext, docs, active, activate, providers, send, request, configuration, execute, snippetContext, rename, grammars, read, show }) {
   const features = ext.ExtHostLanguageFeatures;
   const registry = new Map(), events = new Set(), groups = new Map();
   let current;
+  // What has its file opened now, and goes on there.
+  let moving;
 
   function fresh(state) {
     const { path, position, version } = state.event;
@@ -134,15 +138,24 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     again({ only: edits ? 'edits' : String(handle) });
   }
 
-  /** What an extension wants to change elsewhere than at the cursor. */
-  async function changeOf({ handle, item }, { doc, event, caret, source }, settings, positions, defaultRange) {
-    const cursor = { lineNumber: event.position.line + 1, column: event.position.character + 1 };
-    if (item.uri || item.showRange && !Range.containsPosition(item.showRange, cursor)) return;
+  /** What an extension wants to change elsewhere than at the cursor, also in another file. */
+  async function changeOf({ handle, item }, { doc, event, caret, source, arrives }, settings, positions, defaultRange) {
+    let cursor = { lineNumber: event.position.line + 1, column: event.position.character + 1 };
+    if (!arrives && item.showRange && !Range.containsPosition(item.showRange, cursor)) return;
+    const uri = item.uri && URI.revive(item.uri);
+    const isAway = !!uri && keyOf(uri) !== keyOf(resourceOf(doc.path));
+    if (isAway) {
+      const key = await read(uri).catch(error => console.warn(error.message));
+      doc = key && docs.get(key);
+      if (!doc) return;
+      positions = new EditPositions(doc.text);
+      cursor = { lineNumber: 1, column: 1 };
+    }
     const range = item.range ?? defaultRange;
     let text = item.insertText ?? '', tabstops = [];
     if (typeof text !== 'string') {
       const start = positions.offset(range.startLineNumber, range.startColumn);
-      ({ text, tabstops } = expandSnippet(text.snippet, snippetContext(positions, doc.path, start, start, caret)));
+      ({ text, tabstops } = expandSnippet(text.snippet, snippetContext(positions, doc.path, start, start, isAway ? start : caret)));
       tabstops = absoluteTabstops(tabstops, doc.text, start);
     }
     if (text.length > 65536 || !text.isWellFormed()) return;
@@ -152,6 +165,11 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     });
     let found = show({ ...item, insertText: text });
     if (!found) return;
+    if (isAway) {
+      // It can only be accepted in its own file.
+      const file = { path: doc.path, language: doc.languageId, text: unified(doc.text) };
+      return { ...found, shown: { ...found.shown, look: 'jump', file }, handle, item, full: text, away: doc };
+    }
     // A name can change everywhere instead. The extension knows whether it may.
     const renames = item.supportsRename && !tabstops.length && renameIn(found, doc.text);
     const place = renames && { uri: resourceOf(doc.path), position: renames.position };
@@ -162,18 +180,44 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     return { ...found, handle, item, full: text, tabstops };
   }
 
+  /** What the app has opened a file for, if it asks for that. */
+  async function arrival({ path, version, moved }) {
+    const state = moving;
+    moving = undefined;
+    if (moved !== state.event.session) return void release(state, 'notTaken');
+    // The app says a moment later which editor is in front.
+    const isThere = () => path === active() && docs.get(path)?.version === version;
+    for (let left = 50; left && !isThere(); left--) await timeout(20);
+    return state;
+  }
+
+  /** A suggestion goes on in its own file, unless that has changed. */
+  async function arrive({ change, lists }, state, ...more) {
+    const { away, handle, item } = change, { doc } = state;
+    if (keyOf(resourceOf(doc.path)) !== keyOf(resourceOf(away.path)) || unified(doc.text) !== unified(away.text)) return;
+    const found = await changeOf({ handle, item }, { ...state, arrives: true }, ...more);
+    if (!found || !fresh(state)) return;
+    state.lists = lists;
+    state.change = { ...found, wasShown: true };
+    return { ...found.shown, arrives: true };
+  }
+
   async function complete(event) {
     const { path, session, position, version, automatic, ghost = true, only } = event;
+    const before = moving && await arrival(event);
     const doc = docs.get(path);
     const reply = { type: 'inlineCompletions', session, items: [] };
-    if (!doc || doc.version !== version || !position || path !== active()) return send(reply);
+    if (!doc || doc.version !== version || !position || path !== active()) {
+      if (before) release(before, 'notTaken');
+      return send(reply);
+    }
     cancel();
     const state = current = { doc, event, source: new CancellationTokenSource(), items: [], lists: [] };
     let shows = 0;
     try {
       if (!fresh(state)) return;
       const settings = documentSettings(configuration, doc);
-      if (automatic && settings.getValue('editor.inlineSuggest.enabled') === false) return;
+      if (automatic && !before && settings.getValue('editor.inlineSuggest.enabled') === false) return;
       const toolbar = settings.getValue('editor.inlineSuggest.showToolbar');
       if (toolbar === 'always' || toolbar === 'never') reply.toolbar = toolbar;
       await activate('onLanguage:' + doc.languageId);
@@ -182,7 +226,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
         .toLowerCase().split(',').map(id => id.trim());
       const handles = providers(registry, doc).filter(handle => !suppressed.includes(groups.get(handle))
         && (only == null || only === 'edits' || only === String(handle)));
-      if (!handles.length) return;
+      if (!handles.length && !before) return;
       const positions = new EditPositions(doc.text);
       const lineNumber = position.line + 1, column = position.character + 1;
       try { state.caret = positions.offset(lineNumber, column); } catch { return; }
@@ -193,6 +237,10 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
         startLineNumber: lineNumber, startColumn: word?.startColumn ?? column,
         endLineNumber: lineNumber, endColumn: line.length + 1,
       };
+      if (before) {
+        reply.change = await arrive(before, state, settings, positions, defaultRange);
+        return;
+      }
       const now = Date.now();
       const delay = automatic && !event.follows ? Math.trunc(settings.getValue('editor.inlineSuggest.minShowDelay')) || 0 : 0;
       shows = now + Math.min(Math.max(delay, 0), longestDelay);
@@ -223,8 +271,9 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
       for (const list of lists) {
         if (!list || !registry.has(list.handle)) continue;
         for (const item of list.items.slice(0, 256)) {
-          if (item.isInlineEdit) change = { handle: list.handle, item };
-          if (item.isInlineEdit || !ghost || only === 'edits') continue;
+          const isEdit = item.isInlineEdit || item.uri || item.jumpToPosition;
+          if (isEdit) change = { handle: list.handle, item };
+          if (isEdit || !ghost || only === 'edits') continue;
           let entry;
           try { entry = candidate(item, state, positions, defaultRange, snippetContext); }
           catch { continue; } // Invalid range or malformed snippet.
@@ -246,6 +295,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
       state.change = found;
       reply.change = found.shown;
     } finally {
+      if (before && !state.change) release(before, 'notTaken');
       const wait = shows - Date.now();
       if ((state.items.length || state.change) && wait > 0) await timeout(wait, state.source.token).catch(() => {});
       if (current === state) {
@@ -268,13 +318,15 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
 
   /** The grammar of an extension reads a text with a suggestion in it. The editor has colors of its own until then. */
   async function colors(state, entry, index) {
-    const { doc, event, caret } = state;
-    if (documentSettings(configuration, doc).getValue('editor.inlineSuggest.syntaxHighlightingEnabled') === false) return;
+    const { event, caret } = state;
     const change = entry === state.change ? entry : undefined;
-    if (change?.shown.look === 'jump') return;
+    // There may only be a place to go to.
+    if (change && !change.edit) return;
+    const doc = change?.away ?? state.doc;
+    if (documentSettings(configuration, doc).getValue('editor.inlineSuggest.syntaxHighlightingEnabled') === false) return;
     const first = change ? change.shown.start : event.position.line;
     const count = change ? change.shown.lines.length : entry.text.split('\n').length;
-    const text = change ? change.edit.apply(doc.text.replace(/\r\n|\r/g, '\n')) : doc.text.slice(0, caret) + entry.insert + doc.text.slice(caret);
+    const text = change ? change.edit.apply(unified(doc.text)) : doc.text.slice(0, caret) + entry.insert + doc.text.slice(caret);
     const rows = await grammars.tokenize(doc.languageId, text, state.source.token);
     if (!rows || current !== state || state.shown !== entry) return;
     const lines = rows.slice(first, first + count).map(row => row.map(([start, end, role]) => [end - start, role]));
@@ -287,7 +339,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     current.shown = entry;
     void colors(current, entry, index);
     const { handle, item: { pid, idx } } = entry;
-    if (events.has(handle)) features.$handleInlineCompletionDidShow(handle, pid, idx, entry.full).catch(console.warn);
+    if (events.has(handle) && !entry.wasShown) features.$handleInlineCompletionDidShow(handle, pid, idx, entry.full).catch(console.warn);
   }
 
   function rebase(state, entry, edit, insert, remaining, partial) {
@@ -341,8 +393,22 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     if (entry?.shown.look !== 'jump') return;
     const state = current;
     current = undefined;
+    if (entry.away) return follow(state);
     release(state, 'other', entry);
     goOn();
+  }
+
+  /** The app shows the file that a suggestion is for, and then asks for it again. */
+  async function follow(state) {
+    if (moving) release(moving, 'notTaken');
+    moving = state;
+    let isOpen = false;
+    try { isOpen = !!await show(URI.revive(state.change.item.uri)); }
+    catch (error) { console.warn(error); }
+    if (moving !== state) return;
+    if (isOpen) return send({ type: 'refreshInlineCompletions', enabled: true, follows: true, moved: state.event.session });
+    moving = undefined;
+    release(state, 'notTaken');
   }
 
   /** Something was accepted, and more can follow right away. */

@@ -256,7 +256,7 @@ impl Workbench {
         &mut self,
         enabled: bool,
         only: Option<String>,
-        follows: bool,
+        (follows, moved): (bool, Option<u64>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -273,7 +273,7 @@ impl Workbench {
             // An extension has something new, or there may be more to accept.
             self.inline.in_flow |= follows;
             if !self.snoozes_inline() {
-                self.ask_inline(true, only, follows, window, cx);
+                self.ask_inline(true, only, (follows, moved), window, cx);
             }
         } else if self.inline.change.is_some() {
             self.request_inline(true, window, cx);
@@ -313,14 +313,14 @@ impl Workbench {
     }
 
     fn request_inline(&mut self, automatic: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.ask_inline(automatic, None, false, window, cx);
+        self.ask_inline(automatic, None, (false, None), window, cx);
     }
 
     fn ask_inline(
         &mut self,
         automatic: bool,
         only: Option<String>,
-        follows: bool,
+        (follows, moved): (bool, Option<u64>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -347,7 +347,7 @@ impl Workbench {
         let position = doc.current_selection(cx).1;
         self.send(json!({"type":"inlineCompletions","session":id,"path":path,
             "version":version,"position":position,"automatic":automatic,
-            "ghost":ghost,"only":only,"follows":follows}));
+            "ghost":ghost,"only":only,"follows":follows,"moved":moved}));
         self.inline.current = Some(Request {
             id,
             path: path.to_owned(),

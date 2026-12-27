@@ -1684,6 +1684,18 @@ pub struct InlineChange {
     pub added: String,
     /// What Shift+Tab does instead.
     pub other: Option<String>,
+    /// Where it is, if not in the text with the cursor.
+    pub file: Option<InlineFile>,
+    /// Whether its file was opened for it just now.
+    pub arrives: bool,
+}
+
+/// Another file that a suggestion is for, with its text before the change.
+#[derive(Debug, Deserialize)]
+pub struct InlineFile {
+    pub path: PathBuf,
+    pub language: String,
+    pub text: String,
 }
 
 impl InlineChange {
@@ -1695,7 +1707,11 @@ impl InlineChange {
     /// Whether it does the same, however it is drawn.
     pub fn is_same(&self, other: &Self) -> bool {
         let of = |change: &Self| (change.target, change.start, change.count);
-        of(self) == of(other) && self.lines == other.lines && self.added == other.added
+        let file = |change: &Self| change.file.as_ref().map(|file| file.path.clone());
+        file(self) == file(other)
+            && of(self) == of(other)
+            && self.lines == other.lines
+            && self.added == other.added
     }
 }
 
@@ -3255,6 +3271,8 @@ pub enum Event {
         /// Whether another suggestion was just accepted.
         #[serde(default)]
         follows: bool,
+        /// The question whose answer goes on in the file in front.
+        moved: Option<u64>,
     },
     InlineColors {
         session: u64,

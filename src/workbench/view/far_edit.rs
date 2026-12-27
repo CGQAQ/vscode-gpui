@@ -1,12 +1,13 @@
-//! A box beside the cursor for a suggested change outside of the screen: its
-//! line, the symbol around it, and which way it is.
+//! A box beside the cursor for a suggested change outside of the screen or in
+//! another file: its line, the symbol around it or the name of the file, and
+//! which way it is.
 use super::inline_edit::expand;
 use super::*;
 use crate::workbench::{diff::colors::Colored, inline::edits};
 use edits::{Change, Step};
 use gpui::{
-    App, Bounds, HighlightStyle, Hsla, Pixels, Point, Styled as _, StyledText, combine_highlights,
-    point, rgba,
+    AnyElement, App, Bounds, HighlightStyle, Hsla, Pixels, Point, Styled as _, StyledText,
+    combine_highlights, point, rgba,
 };
 use gpui_kit::component::input::RopeExt as _;
 use host::InlineChange;
@@ -14,6 +15,7 @@ use std::ops::Range;
 
 const DOWN: char = '\u{ea9a}';
 const UP: char = '\u{eaa1}';
+const AWAY: char = '\u{ea9c}';
 /// How wide the box can be: in free space, over text, and at least.
 const FREE: f32 = 425.;
 const OVER: f32 = 375.;
@@ -30,11 +32,12 @@ type Styled = (String, Vec<(usize, HighlightStyle)>);
 pub(super) struct Far {
     /// The line that had the cursor when the change came.
     pub from: usize,
-    is_below: bool,
+    arrow: char,
     rows: Vec<(usize, Styled)>,
     /// The columns that change, in one of the rows.
     changed: Range<usize>,
-    symbol: Option<(&'static [u8], u32, String)>,
+    /// The symbol around it or its file, with an icon.
+    around: Option<(AnyElement, String)>,
     label: &'static str,
     name: String,
 }
@@ -117,7 +120,7 @@ impl Workbench {
         let what = &change.what;
         let around = self.change_setting(change, edits::AROUND).as_u64();
         let around = around.unwrap_or(0).min(10) as usize;
-        let text = change.editor.read(cx).text();
+        let text = change.text(cx);
         let is_old = what.only_removes();
         let count = match is_old {
             true => text.lines_len(),
@@ -187,35 +190,46 @@ impl Workbench {
         });
         let rows: Vec<_> = rows.collect();
         let target = what.target[0];
-        let label = match step {
-            Some(Step::Jump) if !self.tab_focus.on => "Tab to jump",
-            _ => "Go to suggestion",
+        let has_tab = step == Some(Step::Jump) && !self.tab_focus.on;
+        let label = match (has_tab, &what.file) {
+            (true, None) => "Tab to jump",
+            (true, Some(_)) => "Tab to open",
+            (false, None) => "Go to suggestion",
+            (false, Some(_)) => "Go to file",
+        };
+        let around = match &what.file {
+            Some(file) => {
+                let icon = self.file_icons.file(&file.path, &file.language, cx);
+                let file = file.path.file_name().unwrap_or(file.path.as_os_str());
+                Some((icon, file.to_string_lossy().into_owned()))
+            }
+            None => self.symbol_around(change, target, cx),
         };
         Some(Far {
             from: change.from,
-            is_below: target.line > change.from,
+            arrow: match &what.file {
+                Some(_) => AWAY,
+                None if target.line > change.from => DOWN,
+                None => UP,
+            },
             rows,
             changed,
-            symbol: self.symbol_around(change, target, cx),
+            around,
             label,
             name,
         })
     }
 
     /// The outermost symbol at a place, as breadcrumbs know it.
-    fn symbol_around(
-        &self,
-        change: &Change,
-        at: Pos,
-        cx: &App,
-    ) -> Option<(&'static [u8], u32, String)> {
+    fn symbol_around(&self, change: &Change, at: Pos, cx: &App) -> Option<(AnyElement, String)> {
         let path = change.path()?;
         let pane = self.crumbs.of(path)?;
         let item = *pane.tree.path_at(at, &|_| false).first()?;
         let symbol = &pane.tree.item(item).symbol;
         let color = symbol.color(theme::palette(cx).dim, cx);
         let glyph = symbol.glyph().unwrap_or(icons::INFO);
-        Some((glyph, color, symbol.name.clone()))
+        let icon = icon(glyph, 14., color).into_any_element();
+        Some((icon, symbol.name.clone()))
     }
 }
 
@@ -252,7 +266,7 @@ impl Far {
     /// The box in an editor whose lines near the cursor are given: their tops
     /// and the right ends of their texts.
     pub fn draw(
-        &self,
+        &mut self,
         rows: &[(usize, Pixels, Pixels)],
         (cell, row_height): (Pixels, Pixels),
         area: Bounds<Pixels>,
@@ -316,13 +330,13 @@ impl Far {
             .text_size(letters.size)
             .line_height(row_height)
             .children(numbered);
-        let arrow = icons::drawn(if self.is_below { DOWN } else { UP });
-        let symbol = self.symbol.as_ref().map(|(glyph, color, name)| {
+        let arrow = icons::drawn(self.arrow);
+        let around = self.around.take().map(|(icon, name)| {
             row()
                 .gap_1()
                 .min_w_0()
-                .child(icon(glyph, 14., *color))
-                .child(div().truncate().child(name.clone()))
+                .child(icon)
+                .child(div().truncate().child(name))
         });
         let bar = row()
             .h(px(BAR))
@@ -330,7 +344,7 @@ impl Far {
             .justify_between()
             .text_size(px(12.))
             .text_color(rgb(colors.dim))
-            .child(row().min_w_0().flex_1().children(symbol))
+            .child(row().min_w_0().flex_1().children(around))
             .child(
                 row()
                     .flex_shrink_0()

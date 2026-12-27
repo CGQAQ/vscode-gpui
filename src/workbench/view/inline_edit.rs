@@ -23,6 +23,7 @@ use std::{cell::RefCell, ops::Range, rc::Rc, sync::LazyLock};
 static TAB: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ec3c}').unwrap());
 static UP: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eaa1}').unwrap());
 static DOWN: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea9a}').unwrap());
+static AWAY: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea9c}').unwrap());
 
 const RADIUS: f32 = 3.;
 /// Around the new text, and between it and the old one beside it.
@@ -500,6 +501,8 @@ enum Sign {
     Up,
     Down,
     Here,
+    /// In another file. It is beside the cursor then.
+    Away,
 }
 
 /// Where the sign is for a line at this height, and what it points at.
@@ -539,12 +542,14 @@ impl Workbench {
         let area = change.area.clone();
         let far_area = change.far.clone();
         let far = self.far_edit(change, step, tab, cx);
+        let away = what.file.is_some().then_some(change.from);
         let tint = self.inline.tint.clone();
         let (letters, owner) = (letters.clone(), cx.weak_entity());
         let glyphs = [
             ("keyboard-tab", &TAB),
             ("arrow-up", &UP),
             ("arrow-down", &DOWN),
+            ("arrow-right", &AWAY),
         ]
         .map(|(name, usual)| self.product_icons.get(name, usual).to_vec());
         let look = match step {
@@ -588,7 +593,7 @@ impl Workbench {
                     alpha: 1.,
                 };
                 let known = beside.get();
-                let (old, picture) = match is_collapsed {
+                let (old, picture) = match is_collapsed || away.is_some() {
                     true => Default::default(),
                     false => draw(
                         &page,
@@ -609,8 +614,9 @@ impl Workbench {
                 }
                 area.set(picture.area.map(|place| place.intersect(&clip)));
                 *marks.borrow_mut() = (clip, old);
-                let top = page.top(what.target[0].line);
+                let top = page.top(away.unwrap_or(what.target[0].line));
                 let (y, points) = sign(top, height, viewport);
+                let points = away.map_or(points, |_| Sign::Away);
                 let label = (what.look == Look::Jump && points == Sign::Here)
                     .then(|| page.x(what.target[0]))
                     .flatten();
@@ -623,6 +629,7 @@ impl Workbench {
                     Sign::Here => 0,
                     Sign::Up => 1,
                     Sign::Down => 2,
+                    Sign::Away => 3,
                 }];
                 let name = match step {
                     Some(Step::Accept) => "Accept Suggested Edit",
@@ -657,7 +664,7 @@ impl Workbench {
                     signs.push((point(x + px(6.), y), hint.into_any_element()));
                 }
                 far_area.set(None);
-                if let Some(far) = far.filter(|_| points != Sign::Here) {
+                if let Some(mut far) = far.filter(|_| points != Sign::Here) {
                     let mut rows = vec![];
                     for line in far.near() {
                         let Some(place) = page.editor.row_bounds(line) else {

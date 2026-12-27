@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.806.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.807.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.807** · [Suggested changes in other files](docs/suggestions.md#accept-changes-elsewhere), which **Tab** opens.
 - [x] **0.806** · [A box near the cursor](docs/suggestions.md#accept-changes-elsewhere) for a suggested change outside of the screen.
 - [x] **0.805** · [Stage parts of a file](docs/comparisons.md#edit-both-sides) that is not saved.
 - [x] **0.804** · [A button to share a file](docs/extension-ui.md#share-a-file) in the title bar, and two more small parts of VS Code.

@@ -37,6 +37,8 @@ pub(in crate::workbench) struct Change {
     pub what: Rc<InlineChange>,
     /// The line of the cursor when it came.
     pub from: usize,
+    /// The text of another file that it is for.
+    there: Option<Rope>,
     path: Option<PathBuf>,
     language: String,
     jumped: bool,
@@ -59,6 +61,12 @@ impl Change {
 
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    /// The text that it changes.
+    pub fn text<'a>(&'a self, cx: &'a App) -> &'a Rope {
+        let here = || self.editor.read(cx).text();
+        self.there.as_ref().unwrap_or_else(here)
     }
 
     pub fn is_accepted(&self) -> bool {
@@ -128,14 +136,15 @@ impl Workbench {
         let state = change.editor.read(cx);
         let line = state.cursor_position().line as usize;
         let [start, end] = [change.what.target[0].line, change.what.target[1].line];
+        let is_here = change.there.is_none();
         Facts {
             only_jumps: change.what.look == Look::Jump,
             collapses: self.change_setting(change, COLLAPSED) == true,
             in_flow: self.inline.in_flow,
             was_seen: change.was_seen,
             jumped: change.jumped,
-            same_line: line == start,
-            is_near: (start.saturating_sub(1)..=end + 1).contains(&line),
+            same_line: is_here && line == start,
+            is_near: is_here && (start.saturating_sub(1)..=end + 1).contains(&line),
             indents: indents(state),
         }
     }
@@ -237,26 +246,38 @@ impl Workbench {
         let last = what.target[1].line.max(what.start + what.count.max(1) - 1);
         let place = doc.map(|doc| (doc.path.clone(), doc.language().to_owned()));
         let state = request.editor.read(cx);
-        let Some((path, language)) = place.filter(|_| last < state.text().lines_len()) else {
+        let there = what.file.as_ref();
+        let there = there.map(|file| Rope::from(file.text.as_str()));
+        let text = there.as_ref().unwrap_or(state.text());
+        let Some((path, language)) = place.filter(|_| last < text.lines_len()) else {
             return self.send(json!({"type":"dismissInlineCompletions","session":request.id}));
         };
         let (id, editor, what) = (request.id, request.editor, Rc::new(what));
         let again = self.inline.again.take();
         let is_new = !again.is_some_and(|old| old.is_same(&what));
         let seen = |rows: Range<usize>| what.target[0].line < rows.end && rows.start <= last;
-        let was_seen = state.visible_row_range().is_some_and(seen);
+        let was_seen = there.is_none() && state.visible_row_range().is_some_and(seen);
+        let was_seen = was_seen || what.arrives;
         let from = state.cursor_position().line as usize;
         let text = match what.only_removes() {
-            true => state.text().clone(),
-            false => with_lines(state.text(), what.start, what.count, &what.lines),
+            true => text.clone(),
+            false => with_lines(text, what.start, what.count, &what.lines),
         };
-        let place = (path.as_deref(), language.as_str());
+        let place = match &what.file {
+            Some(file) => (Some(file.path.as_path()), file.language.as_str()),
+            None => (path.as_deref(), language.as_str()),
+        };
         self.tint_inline((id, 0), text, what.start, place, None, cx);
+        if what.arrives {
+            let [start, end] = what.target;
+            Self::reveal_editor(&editor, start, end, 1, cx);
+        }
         self.inline.change = Some(Change {
             id,
             editor: editor.clone(),
             what,
             from,
+            there,
             path,
             language,
             jumped: false,
@@ -283,12 +304,16 @@ impl Workbench {
         };
         let step = self.change_facts(change, cx).step();
         let line = change.what.target[0].line + 1;
-        let place = format!("Next edit suggestion available on line {line}");
+        let (place, goes) = match &change.what.file {
+            Some(file) => (format!("line {line} of {}", name(&file.path)), "open"),
+            None => (format!("line {line}"), "jump"),
+        };
+        let place = format!("Next edit suggestion available on {place}");
         let key = "editor.screenReaderAnnounceInlineSuggestion";
         if self.change_setting(change, key) != false {
             let text = match step {
                 Some(Step::Accept) => format!("{place}, press Tab to accept"),
-                Some(Step::Jump) => format!("{place}, press Tab to jump"),
+                Some(Step::Jump) => format!("{place}, press Tab to {goes}"),
                 None => place,
             };
             self.announce(text, cx);
@@ -406,6 +431,13 @@ impl Workbench {
     }
 
     fn jump_to_change(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let away = |change: &mut Change| change.there.is_some();
+        if let Some(change) = self.inline.change.take_if(away) {
+            // The host opens the other file and has the app ask again there.
+            self.send(json!({"type":"jumpedInlineCompletion","session":change.id}));
+            change.editor.update(cx, |state, cx| state.refresh(cx));
+            return cx.notify();
+        }
         let Some(change) = &mut self.inline.change else {
             return;
         };

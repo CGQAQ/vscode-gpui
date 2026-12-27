@@ -51,13 +51,15 @@ An extension can also suggest a change in another place of the file, for example
 
 **Tab** goes to the change, and **Tab** again accepts it. If you are already there, one **Tab** is enough. After you accept one, the next one comes by itself. **Esc** rejects it. You can also click the sign, the box or the new text.
 
+The change can also be in another file. Then the box has the name of that file. **Tab** opens it, and the next **Tab** accepts the change there.
+
 If the extension allows it, **Shift+Tab** renames the symbol everywhere instead.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `editor.inlineSuggest.edits.showCollapsed` | `false` | Shows only the sign until you go to the change. **Toggle Inline Suggestions Show Collapsed** changes this too |
 | `editor.inlineSuggest.edits.renderSideBySide` | `auto` | Shows several new lines beside the old ones if there is room. With `never` they are always below |
-| `editor.inlineSuggest.edits.showLongDistanceHint` | `true` | Shows a change outside of the screen in a box near the cursor |
+| `editor.inlineSuggest.edits.showLongDistanceHint` | `true` | Shows a change outside of the screen or in another file in a box near the cursor. Without it there is only the sign |
 | `editor.inlineSuggest.edits.longDistanceHintContextLineCount` | `0` | How many lines above and below the change that box has, up to 10 |
 | `editor.inlineSuggest.edits.allowCodeShifting` | `always` | Moves lines and letters to make room. `horizontal` moves only letters, and with `never` the new text lies over the lines below |
 | `editor.inlineSuggest.triggerCommandOnProviderChange` | `false` | Asks only for such changes, not for text at the cursor, when an extension says it has something new |

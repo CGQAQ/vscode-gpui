@@ -673,7 +673,7 @@ export const probes = [
   ['editor', 'FAR_TABS', 'smoke/far_tabs.rs',
     'Verified a strip with 62 tabs that builds only those near the window, while it scrolls, tabs change and settings change.'],
   ['editor', 'INLINE_EDITS', 'smoke/inline_edits.rs',
-    'Verified changes elsewhere than at the cursor: words, lines, places, Tab, clicks, one after the other, their settings and colors.'],
+    'Verified changes elsewhere than at the cursor: words, lines, places, Tab, clicks, one after the other, in another file, their settings and colors.'],
   ['editor', 'LARGE_FILES', 'smoke/large_files.rs',
     'Verified a file with 300,000 lines without colors, folding, wrapping, lenses, highlights and sticky lines, the message about it, its buttons and the setting.'],
   ['editor', 'LOOKALIKES', 'smoke/lookalikes.rs',

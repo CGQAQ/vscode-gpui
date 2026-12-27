@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.807.0
+
+An extension can [suggest a change in another file](docs/suggestions.md#accept-changes-elsewhere), as in VS Code. Such suggestions were ignored until now.
+
+- A box near the cursor shows the changed line and the name of the file. **Tab** opens the file, and the next **Tab** accepts the change there.
+- A suggestion for the file that you are in also works if the extension names that file.
+- An extension that opens a file and shows a place in it right away gets that place into the middle of the editor. The place could be hidden at the top before.
+
 ## 0.806.0
 
 If an extension [suggests a change](docs/suggestions.md#accept-changes-elsewhere) outside of the screen, a box near the cursor shows it, as in VS Code. Until now there was only an arrow at the edge.

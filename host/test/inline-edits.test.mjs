@@ -125,6 +125,56 @@ test('text at the cursor comes first, and a provider with news asks for changes 
   await h.stop();
 });
 
+test('a change in another file goes on when that file is open', async t => {
+  const { h, doc, ask, stats } = await setup(t);
+  const path = resolve(doc.path, '../other.js');
+  const text = '// Other.\r\nlet two = 2;\r\n';
+  writeFileSync(path, text);
+  const wish = { edit: [1, 4, 1, 7], text: 'second', file: 'other.js' };
+  const { change } = await ask(wish);
+  assert.deepEqual([change.look, change.target], ['jump', [at(1, 4), at(1, 7)]]);
+  assert.deepEqual(change.lines, ['let second = 2;']);
+  assert.deepEqual(change.file, { path, language: 'javascript', text: text.replaceAll('\r\n', '\n') });
+  // The address of the file itself changes nothing.
+  assert.equal((await ask({ ...wish, file: 'edits.js' })).change.look, 'words');
+  assert.equal((await ask({ ...wish, file: 'gone.js' })).change, undefined);
+
+  const other = { ...doc, path, version: 0, text, dirty: false };
+  /** Tab, and what the app does then. The other file can have a new text. */
+  const go = async (session, text) => {
+    h.send({ type: 'shownInlineCompletion', session, index: 0 });
+    h.send({ type: 'jumpedInlineCompletion', session });
+    const open = await h.next('open');
+    assert.equal(open.path, path);
+    h.send({ ...doc, active: false });
+    Object.assign(other, { text, version: other.version + 1 });
+    h.send(other);
+    h.result(open, null);
+    const { moved, follows } = await h.next('refreshInlineCompletions');
+    assert.deepEqual([moved, follows], [session, true]);
+    h.send({ type: 'inlineCompletions', path, session: session + 100, version: other.version, position: at(0, 0), automatic: true, ghost: true, only: null, follows, moved });
+    return (await h.next('inlineCompletions')).change;
+  };
+  await ask(wish);
+  const arrived = await go(4, text);
+  assert.deepEqual([arrived.look, arrived.arrives, arrived.file], ['words', true, undefined]);
+  h.send({ type: 'shownInlineCompletion', session: 104, index: 0 });
+  h.send({ type: 'acceptInlineCompletion', session: 104, index: 0, other: false });
+  const edit = await h.next('inlineCompletionEdit');
+  assert.deepEqual([edit.path, edit.text.replaceAll('\r\n', '\n')], [path, '// Other.\nlet second = 2;\n']);
+  h.result(edit, null);
+  assert.equal((await h.next('refreshInlineCompletions')).follows, true);
+  const { shown, ended, commands } = await stats();
+  // It was shown once, although two editors had it.
+  assert.deepEqual([shown, ended.at(-1), commands], [1, 'Accepted', 1]);
+
+  // Another text there means that the change doesn't fit any more.
+  Object.assign(doc, { active: true });
+  await ask(wish);
+  assert.equal(await go(5, '// New.\r\n' + text), undefined);
+  await h.stop();
+});
+
 test('lines stay where they are if the setting says so', async t => {
   const { h, ask } = await setup(t, { 'editor.inlineSuggest.edits.allowCodeShifting': 'never' });
   // New letters have no room, so the whole word stands below the line.

@@ -1,12 +1,12 @@
 const {
   commands, languages, window, EventEmitter, InlineCompletionEndOfLifeReasonKind, InlineCompletionItem, Position, Range,
-  WorkspaceEdit, workspace,
+  Uri, WorkspaceEdit, workspace,
 } = require('vscode');
 
 // The comment at the end of the text says in JSON what to suggest.
 exports.activate = context => {
   const changes = new EventEmitter();
-  const stats = { asked: [], ended: [], commands: 0, names: [] };
+  const stats = { asked: [], shown: 0, ended: [], commands: 0, names: [] };
   context.subscriptions.push(
     languages.registerInlineCompletionItemProvider('javascript', {
       onDidChange: changes.event,
@@ -28,8 +28,11 @@ exports.activate = context => {
           item.supportsRename = wish.rename;
           items.push(item);
         }
+        // Another file, or the same one by its address.
+        if (wish.file) for (const item of items) item.uri = Uri.joinPath(doc.uri, '..', wish.file);
         return items;
       },
+      handleDidShowCompletionItem() { stats.shown++; },
       handleEndOfLifetime(_item, reason) { stats.ended.push(InlineCompletionEndOfLifeReasonKind[reason.kind]); },
     }),
     languages.registerRenameProvider('javascript', {

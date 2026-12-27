@@ -1392,7 +1392,7 @@ const events = {
   dismissSignature: docs.signatures.dismiss,
   inlineCompletions(event) { dispatch(docs.inline.complete(event)); },
   acceptInlineCompletion(event) { dispatch(docs.inline.accept(event)); },
-  jumpedInlineCompletion: docs.inline.jumped,
+  jumpedInlineCompletion(event) { dispatch(docs.inline.jumped(event)); },
   cancelPlaces: docs.stopLookup,
   shownInlineCompletion: docs.inline.shown,
   dismissInlineCompletions: docs.inline.dismiss,

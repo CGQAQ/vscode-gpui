@@ -824,7 +824,46 @@ impl Workbench {
         if ruler::is_silent(editor.entity_id(), cx) {
             let at = start.byte(editor.read(cx).text());
             notebook::extent::ask(editor, at, kind, cx);
+            return Self::scroll_to_lines(editor, start, end, kind, cx);
         }
+        let has_size = |state: &EditorState| state.input_bounds().size.height > gpui::px(0.);
+        let state = editor.read(cx);
+        let (is_new, before) = (!has_size(state), state.scroll_y_f64());
+        Self::scroll_to_lines(editor, start, end, kind, cx);
+        if !is_new {
+            return;
+        }
+        // Its first frame gives an editor its size, and says where the middle is.
+        let editor = editor.downgrade();
+        cx.spawn(async move |cx| {
+            for _ in 0..60 {
+                (cx.background_executor().timer(Duration::from_millis(10))).await;
+                let Some(editor) = editor.upgrade() else {
+                    return;
+                };
+                let is_done = cx.update(|cx| {
+                    let is_ready = has_size(editor.read(cx));
+                    if is_ready {
+                        editor.update(cx, |state, cx| state.set_scroll_y_f64(before, cx));
+                        Self::scroll_to_lines(&editor, start, end, kind, cx);
+                    }
+                    is_ready
+                });
+                if is_done {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn scroll_to_lines(
+        editor: &Entity<EditorState>,
+        start: Pos,
+        end: Pos,
+        kind: u8,
+        cx: &mut gpui::App,
+    ) {
         editor.update(cx, |state, cx| {
             let height = f64::from(f32::from(state.line_height().unwrap_or(gpui::px(20.))));
             let bounds = state.input_bounds();

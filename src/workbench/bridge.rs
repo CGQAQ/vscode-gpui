@@ -471,7 +471,7 @@ impl Workbench {
         self.refresh_file_icons(cx);
         self.cancel_completion(cx);
         self.completion.forget_host();
-        self.refresh_inline(false, None, false, window, cx);
+        self.refresh_inline(false, None, (false, None), window, cx);
         self.signatures = Default::default();
         self.reset_smart_select();
         self.refresh_layer(|l| &mut l.inlays, false, cx);
@@ -1532,7 +1532,8 @@ impl Workbench {
                 enabled,
                 only,
                 follows,
-            } => self.refresh_inline(enabled, only, follows, window, cx),
+                moved,
+            } => self.refresh_inline(enabled, only, (follows, moved), window, cx),
             Event::InlineColors {
                 session,
                 index,
