@@ -37,7 +37,7 @@ fn finds(files: &'static [&'static str]) -> impl Fn(&Workbench, &App) -> bool {
 }
 
 /// Type into the list that is open.
-fn type_in(cx: &mut AsyncApp, item: &Item, text: &str) {
+pub(super) fn type_in(cx: &mut AsyncApp, item: &Item, text: &str) {
     with(cx, item, |app, w, cx| {
         let query = app.query.clone();
         query.update(cx, |query, cx| query.replace_all(text.to_owned(), w, cx));
@@ -49,7 +49,7 @@ fn lists(row: &'static str) -> impl Fn(&Workbench, &App) -> bool {
     move |app, _| app.picker.is_some() && app.choices.iter().any(|choice| choice.title == row)
 }
 
-fn shows(uri: &'static str, text: &'static str) -> impl Fn(&Workbench, &App) -> bool {
+pub(super) fn shows(uri: &'static str, text: &'static str) -> impl Fn(&Workbench, &App) -> bool {
     move |app, _| {
         let doc = app.tabs.get(app.active).and_then(Tab::doc);
         app.active_path() == Some(&at(app, uri)) && doc.is_some_and(|doc| doc.text == text)

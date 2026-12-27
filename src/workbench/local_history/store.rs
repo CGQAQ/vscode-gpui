@@ -329,12 +329,11 @@ fn names(path: &Path) -> PathBuf {
     names.skip(remote::on_windows(path).into()).collect()
 }
 
-/// A whole address without ways around it. As in VS Code, folders that an
-/// extension provides have none.
+/// A whole address without ways around it.
 fn is_plain(path: &Path) -> bool {
-    let text = match remote::authority(path) {
-        Some(_) => remote::there(path),
-        None => (path.is_absolute().then(|| path.to_str()).flatten()).map(str::to_owned),
+    let text = match remote::is(path) {
+        true => remote::there(path),
+        false => (path.is_absolute().then(|| path.to_str()).flatten()).map(str::to_owned),
     };
     text.is_some_and(|s| s.len() <= 4096 && !s.chars().any(char::is_control))
         && !path
@@ -535,10 +534,17 @@ impl Store {
     }
 
     /// Whether this window may show an entry. Another one can have a folder
-    /// that explains a name, or a way to the computer of the file.
+    /// that explains a name, a way to the computer of the file, or the
+    /// extension that provides it.
     fn knows(&self, entry: &Entry) -> bool {
-        let place = remote::authority(&entry.path);
-        (place.is_none() || place == self.project.authority())
+        let is_near = match remote::authority(&entry.path) {
+            Some(place) => Some(place) == self.project.authority(),
+            None => remote::provided::scheme(&entry.path).is_none_or(|scheme| {
+                let mut folders = self.project.folders.iter();
+                folders.any(|folder| remote::provided::scheme(&folder.path) == Some(scheme))
+            }),
+        };
+        is_near
             && entry
                 .locations()
                 .all(|path| self.validate_name(path).is_ok())

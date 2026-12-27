@@ -70,7 +70,7 @@ Folders of your computer can be in the same workspace. An extension adds its fol
 }
 ```
 
-The first folder of your computer stands for the window. If you trust it, programs run there as usual, and nobody asks when a virtual folder comes, goes or gets another place in the list. A new terminal starts in a folder of your computer. Tasks, debugging, Git and local history only look at those folders as well.
+The first folder of your computer stands for the window. If you trust it, programs run there as usual, and nobody asks when a virtual folder comes, goes or gets another place in the list. A new terminal starts in a folder of your computer. Tasks, debugging and Git only look at those folders as well.
 
 A search goes through both kinds of folders at once, as far as [an extension can search](#search) the virtual ones. The same is true for files by name in Quick Open.
 
@@ -115,6 +115,5 @@ Commands in the menu `statusBar/remoteIndicator` need a group such as `virtualfs
 These parts say so in the window, or for the file. [Folders of your computer](#together-with-folders-of-your-computer) in the same workspace have all of them.
 
 - Tasks, debugging, testing, Git and terminals. **Terminal: Create New Integrated Terminal (Local)** opens a [shell of your own computer](remote.md#terminals) that doesn't know the folder.
-- Local history
 
 An extension can say that it doesn't work with virtual folders. It's off in such a window, and the Extensions view says why. [You can turn it on there](extensions.md#extensions-that-need-files-on-a-disk) if you know better.

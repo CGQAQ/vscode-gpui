@@ -95,7 +95,7 @@ Files that you save on [another computer](remote.md) have entries too. They work
 - A file that you delete in Explorer keeps its last entries. The files of a deleted folder get no **Before Deletion** entry.
 - A pattern with a whole path in `workbench.localHistory.exclude` means a path over there.
 
-Files in [folders of extensions](virtual-folders.md) have no local history.
+Files in [folders of extensions](virtual-folders.md) have entries in the same way. You see them in windows that have a folder of the same kind. A pattern with a whole path means a path in that folder.
 
 ## Differences from VS Code
 

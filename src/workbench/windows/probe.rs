@@ -34,6 +34,7 @@ mod starting;
 mod transfer;
 mod virtual_files;
 mod virtual_folders;
+mod virtual_history;
 mod virtual_search;
 
 const EXIT: &str = "Are you sure you want to exit?";
@@ -207,6 +208,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 mixed_folders::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_VIRTUAL_FILES_PROBE").is_some() {
                 virtual_files::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_VIRTUAL_HISTORY_PROBE").is_some() {
+                virtual_history::exercise(cx).await;
             } else if std::env::var_os("CODE_GPUI_VIRTUAL_SEARCH_PROBE").is_some() {
                 virtual_search::exercise(cx).await;
             } else if std::env::var_os("CODE_GPUI_REMOTE_SESSIONS_PROBE").is_some() {

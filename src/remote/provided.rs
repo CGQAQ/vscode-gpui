@@ -90,6 +90,25 @@ pub fn folder(uri: &str) -> Option<PathBuf> {
     }
 }
 
+/// The path that a window with these folders has for a file. One that only
+/// other windows know gets no number.
+pub fn within(project: &Project, path: &Path) -> PathBuf {
+    let written = super::uri(path).or_else(|| Some(path.to_str()?.to_owned()));
+    let Some((uri, (scheme, _))) = written
+        .as_deref()
+        .and_then(|uri| Some((uri, scheme_of(uri)?)))
+    else {
+        return path.to_owned();
+    };
+    let keys = project
+        .folders
+        .iter()
+        .filter_map(|folder| key(&folder.path));
+    let own = keys.clone().find(|key| scheme_in(key) == scheme);
+    let number = own.and_then(|key| key.split_once(NUMBER)?.1.parse().ok());
+    address(uri, number.unwrap_or(0)).unwrap_or_else(|| path.to_owned())
+}
+
 /// The path as no window in particular has it.
 pub fn plain(path: &Path) -> PathBuf {
     let plain = key(path).and_then(|_| folder(&super::uri(path)?));

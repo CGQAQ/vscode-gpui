@@ -46,9 +46,6 @@ fn entries_have_the_address_and_only_show_where_the_computer_is() -> Result<()> 
     assert!(!store.add(&at(PLACE, "/other/.config/a.txt"), &[])?);
     let drive = at(PLACE, "/c:/a.txt");
     assert_eq!(names(&drive), Path::new("a.txt"));
-    // No extension provides this folder any more.
-    let drawer = remote::provided::folder("history-drawer:/a.txt").unwrap();
-    assert!(!store.add(&drawer, &[])?);
     for project in [
         Project::single(temp.path().to_owned()),
         Project::single(at("test+other", "/work")),
@@ -61,6 +58,48 @@ fn entries_have_the_address_and_only_show_where_the_computer_is() -> Result<()> 
         assert!(other.list()?.is_empty());
         assert_eq!(other.all()?.len(), 2);
     }
+    Ok(())
+}
+
+#[test]
+fn files_of_an_extension_have_entries_where_a_window_has_its_folder() -> Result<()> {
+    let temp = tempfile::Builder::new().prefix("history").tempdir()?;
+    let dir = workspace::canonicalize(temp.path())?.join("data/history");
+    let schemes = [(); 2].map(|_| remote::provided::Schemes::default());
+    let store = |project| Store {
+        project,
+        dir: dir.clone(),
+        limits: Limits { file: 8, merge: 0 },
+    };
+    // Two windows have paths of their own for the same file.
+    let [one, two] = &schemes.each_ref().map(|schemes| {
+        let folder = remote::provided::folder("history-drawer://oak/notes").unwrap();
+        let mut project = Project::single(folder);
+        schemes.adopt(&mut project);
+        store(project)
+    });
+    let file = |store: &Store, name: &str| store.project.folders[0].path.join(name);
+    let (first, second) = (file(one, "a b.txt"), file(two, "a b.txt"));
+    assert_ne!(first, second);
+    one.record(&first, &[(Event::BeforeSave, "one"), (Event::Saved, "two")])?;
+    assert_eq!(texts(two, &second)?, ["two", "one"]);
+    two.record(&second, &[(Event::Saved, "three")])?;
+    assert_eq!(texts(one, &first)?, ["three", "two", "one"]);
+    let index = fs::read_to_string(one.file_folder(&first).join("entries.json"))?;
+    assert!(index.contains(r#""path":"history-drawer://oak/notes/a%20b.txt""#));
+    assert!(!index.contains(['~', '\0']) && !index.contains("\\u0000"));
+
+    // A file on the way to another place takes its entries along.
+    let moved = file(two, "c.txt");
+    let plan = two.plan_moves(&[(&second, &moved)], |_| true)?.unwrap();
+    assert_eq!(two.finish_moves(plan, |_, _| true)?, 0);
+    assert_eq!(texts(one, &file(one, "c.txt"))?, ["three", "two", "one"]);
+
+    // Everybody can delete them, but only such windows show them.
+    let other = store(Project::single(temp.path().to_owned()));
+    assert!(other.list()?.is_empty());
+    assert_eq!((one.list()?.len(), other.all()?.len()), (3, 3));
+    assert!(!one.add(&file(one, ".env"), &[])?);
     Ok(())
 }
 

@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.789.0
+
+[Local history](docs/local-history.md#files-on-other-computers) also keeps the text of files in folders that an extension provides. Compare an entry with the file, bring it back, or find the entries of a file that is gone. They follow a file or folder that gets another name in the window.
+
+You see these entries in every window with a folder of the same kind.
+
 ## 0.788.0
 
 Search looks through [folders that an extension provides](docs/virtual-folders.md#search), if that extension can search in them. The Search view, Search Editors, replacements and **%** in Quick Open show what it finds, and Quick Open lists the files by name. **Compare Active File With…** has that list as well. In a workspace that also has folders of your computer, one search goes through all of them.

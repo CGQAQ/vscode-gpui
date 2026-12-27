@@ -19,8 +19,9 @@ fn shelf(base: &Path, path: &Path) -> PathBuf {
     base.join(&digest[..2])
 }
 
-/// Everything in one folder, newest first.
-fn rows(dir: &Path) -> Result<Vec<Entry>> {
+/// Everything in one folder, newest first. Files of extensions have paths of
+/// the window with this project.
+fn rows(dir: &Path, project: &Project) -> Result<Vec<Entry>> {
     match fs::symlink_metadata(dir) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(vec![]),
         result => ensure!(result?.is_dir(), "Unsafe local history directory"),
@@ -28,7 +29,10 @@ fn rows(dir: &Path) -> Result<Vec<Entry>> {
     let Some(data) = read(&dir.join(INDEX), MAX_INDEX)? else {
         return Ok(vec![]);
     };
-    let rows: Vec<Entry> = serde_json::from_str(&data.text)?;
+    let mut rows: Vec<Entry> = serde_json::from_str(&data.text)?;
+    for path in rows.iter_mut().flat_map(Entry::places) {
+        *path = remote::provided::within(project, path);
+    }
     ensure!(
         rows.len() <= MAX_ENTRIES && rows.iter().all(Entry::is_valid),
         "Invalid local history index"
@@ -53,8 +57,8 @@ pub(super) struct Shelf {
 }
 
 impl Shelf {
-    fn open(dir: PathBuf) -> Result<Self> {
-        let before = rows(&dir)?;
+    fn open(dir: PathBuf, project: &Project) -> Result<Self> {
+        let before = rows(&dir, project)?;
         Ok(Self {
             dir,
             rows: before.clone(),
@@ -204,7 +208,7 @@ impl Store {
 
     /// The folder of a file, to change it.
     pub(super) fn shelf(&self, path: &Path, _turn: &Turn) -> Result<Shelf> {
-        Shelf::open(shelf(&self.dir, path))
+        Shelf::open(shelf(&self.dir, path), &self.project)
     }
 
     /// The folder of a file, to read it.
@@ -212,7 +216,7 @@ impl Store {
         if !self.prepare(false)? {
             return Ok(vec![]);
         }
-        rows(&shelf(&self.dir, path))
+        rows(&shelf(&self.dir, path), &self.project)
     }
 
     pub(super) fn file_folder(&self, path: &Path) -> PathBuf {
@@ -246,7 +250,7 @@ impl Store {
     pub(in crate::workbench::local_history) fn all(&self) -> Result<Vec<Entry>> {
         let shelves = self.shelves()?.into_iter();
         let mut all: Vec<_> = shelves
-            .flat_map(|dir| rows(&dir).unwrap_or_default())
+            .flat_map(|dir| rows(&dir, &self.project).unwrap_or_default())
             .collect();
         all.sort_by_key(|entry| std::cmp::Reverse(entry.time));
         Ok(all)
@@ -317,7 +321,7 @@ impl Store {
     /// Take over what a workspace has kept when each had its own entries.
     /// Returns how many there are.
     pub(in crate::workbench::local_history) fn adopt(&self, old: &Path) -> Result<usize> {
-        let entries = rows(old)?;
+        let entries = rows(old, &self.project)?;
         let mut shelves = HashMap::<_, Vec<_>>::new();
         let mut files = HashSet::new();
         for entry in &entries {

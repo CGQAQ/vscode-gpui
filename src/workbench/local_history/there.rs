@@ -1,5 +1,6 @@
-//! Files of another computer. Their entries stay on this one, and what happens
-//! to a file is known only once the other computer has done it.
+//! Files of another computer or of an extension. Their entries stay on this
+//! computer, and what happens to a file is known only once the other side has
+//! done it.
 use super::*;
 use crate::remote;
 
@@ -7,9 +8,7 @@ impl Workbench {
     /// Whether the last text of a file over there becomes an entry when the file
     /// is deleted.
     pub(in crate::workbench) fn remembers_there(&self, path: &Path) -> bool {
-        remote::authority(path).is_some()
-            && self.history_store().is_ok()
-            && self.history_enabled(path)
+        remote::is(path) && self.history_store().is_ok() && self.history_enabled(path)
     }
 
     /// These files or folders have another place now, over there or on their way

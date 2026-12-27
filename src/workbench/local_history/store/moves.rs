@@ -14,6 +14,12 @@ pub(super) struct Origin {
 }
 
 impl Entry {
+    /// Where the file is, and where it was.
+    pub(super) fn places(&mut self) -> impl Iterator<Item = &mut PathBuf> {
+        let former = self.moved.iter_mut().flat_map(|origin| &mut origin.paths);
+        former.chain([&mut self.path])
+    }
+
     pub(super) fn blob(&self) -> &str {
         self.moved
             .as_ref()
