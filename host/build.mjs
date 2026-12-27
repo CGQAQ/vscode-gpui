@@ -526,6 +526,13 @@ await build({
               if (token.isCancellationRequested || this._quickFixProviders.get(id) !== provider) return;`)
             .replace(save, 'this._quickFixCommands.set(handle, store);')) };
       });
+      // A folder such as `C:\\code` of another computer needs a slash in front.
+      context.onLoad({ filter: /[\\/]browser[\\/]terminalCompletionService\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8'), from = 'return cwd.with({ path: absolutePath });';
+        if (source.split(from).length !== 2) throw new Error('Review Code - OSS terminal suggestions for other computers');
+        return { loader: 'ts', contents: source.replace(from, () =>
+          `return cwd.with({ path: /^[a-z]:/i.test(absolutePath) ? '/' + absolutePath.replaceAll('\\\\', '/') : absolutePath });`) };
+      });
       // Guard the local model table before a different extension can replace it.
       context.onLoad({ filter: /[\\/]common[\\/]extHostLanguageModels\.ts$/ }, ({ path }) => {
         const source = readFileSync(path, 'utf8');

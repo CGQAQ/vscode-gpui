@@ -41,6 +41,34 @@ const files = {
 
 const label = path => process.platform === 'win32' ? path.replace(/^[a-z]:/, drive => drive.toUpperCase()) : path;
 
+/** A path of another computer as it is written there. */
+function labelThere({ path }) {
+  const drive = /^\/([a-z]):/i.exec(path);
+  return drive ? drive[1].toUpperCase() + path.slice(2).replaceAll('/', '\\') : path;
+}
+
+/** The files of another computer. Whether one can be run costs a question for each of them. */
+function filesThere({ authority, files }, runs) {
+  const own = uri => {
+    if (uri.scheme !== 'vscode-remote' || uri.authority !== authority) throw new Error('Only folders of the other computer can be listed');
+    return uri;
+  };
+  return {
+    stat: async uri => files().stat(own(uri)),
+    resolve: async uri => files().resolve(own(uri), { resolveMetadata: runs }),
+    realpath: async uri => files().realpath(own(uri)),
+    hasCapability: (uri, capability) => files().hasCapability(uri, capability),
+  };
+}
+
+/** A folder that a shell of another computer or the window tells, as an address. */
+export function folderThere({ authority }, folder) {
+  if (typeof folder !== 'string') return;
+  if (/^[a-z][a-z\d+.-]+:\/\//i.test(folder)) return URI.parse(folder, true);
+  const path = folder.replace(/^[a-z]:/i, '/$&');
+  return URI.from({ scheme: 'vscode-remote', authority, path: path === folder ? folder : path.replaceAll('\\', '/') });
+}
+
 const same = (a, b) => extUriBiasedIgnorePathCase.isEqual(
   extUriBiasedIgnorePathCase.removeTrailingPathSeparator(a), extUriBiasedIgnorePathCase.removeTrailingPathSeparator(b));
 
@@ -52,16 +80,22 @@ function start(cwd, typed, base) {
   const word = typed.split(/(?<!\\) /).at(-1).replace(/^[a-zA-Z_]+=(?=.)/, '');
   const folder = word.replace(/[^/\\]*$/, '').replaceAll('\\ ', ' ').replaceAll('\\', '/');
   if (!folder || /^(\.\.?\/|\/|~|[a-z]:)/i.test(folder)) return cwd;
-  const from = URI.file(base);
+  const from = typeof base === 'string' ? URI.file(base) : base;
   return same(extUriBiasedIgnorePathCase.joinPath(from, folder), URI.revive(cwd)) ? from : cwd;
 }
 
 // The files and folders for a command line come from the code of VS Code, so
 // `.`, `..`, `~`, CDPATH, links and quoting are the same.
-export function terminalResources(setting) {
-  const service = new TerminalCompletionService(
-    { getValue: setting }, files, { getUriLabel: uri => label(uri.fsPath) }, { trace() {} });
+export function terminalResources(setting, far) {
+  const over = (files, name) => new TerminalCompletionService({ getValue: setting }, files, { getUriLabel: name }, { trace() {} });
+  const near = far ? undefined : over(files, uri => label(uri.fsPath));
   return (options, { commandLine, cursorIndex }, provider, shell, base, env) => {
+    // Only the first word has to be a program, and Windows has no mark for them.
+    const first = !/(?<!\\) /.test(commandLine.slice(0, cursorIndex));
+    const service = near ?? over(filesThere(far, first && options.pathSeparator === '/'), labelThere);
+    // The variables of this computer say nothing about the other one.
+    const home = far?.home()?.path;
+    if (far) env = { HOME: home, USERPROFILE: home, ...env };
     // HOME and CDPATH of the shell count, if it tells them.
     const capabilities = { get: kind => kind === TerminalCapability.ShellEnvDetection && env ? { env: { value: env } } : undefined };
     const cwd = start(options.cwd, commandLine.slice(0, cursorIndex), base);

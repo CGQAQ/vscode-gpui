@@ -432,7 +432,7 @@ const terminals = createTerminals({
   menus, configuration, taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
   ext, send, dispatch, workspace: programWorkspace, activeFile: docs.activeFile,
   report, activate, request, extensions: gate.isOpen('MainThreadTerminalService') ? init.extensions.allExtensions : [], storage,
-  far: mode.remote !== undefined ? { authority: mode.remote, workspace: openWorkspace } : undefined,
+  far: mode.remote !== undefined ? { authority: mode.remote, workspace: openWorkspace, files: () => docs.files, home: () => there.home() } : undefined,
 });
 terminalRows(rowPlaces, terminals.number);
 const inputs = createInputResolver({ request, execute, send,

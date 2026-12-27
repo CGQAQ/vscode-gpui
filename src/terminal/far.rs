@@ -252,6 +252,24 @@ impl Terminal {
         self.session.there().is_some()
     }
 
+    /// The other computer that the program runs on.
+    pub fn authority(&self) -> Option<&str> {
+        let there = self.session.there()?;
+        Some(&there.place.authority)
+    }
+
+    /// The home folder of the user over there.
+    pub fn home_there(&self) -> Option<PathBuf> {
+        let place = &self.session.there()?.place;
+        place.path(place.home.as_deref()?)
+    }
+
+    /// A folder in a variable that a shell over there told about.
+    pub fn variable_folder(&self, name: &str) -> Option<PathBuf> {
+        let value = self.variables()?.remove(name)?;
+        self.session.there()?.place.path(Path::new(&value))
+    }
+
     /// Whether the program runs on Windows, wherever that is.
     pub fn on_windows(&self) -> bool {
         self.far_place()

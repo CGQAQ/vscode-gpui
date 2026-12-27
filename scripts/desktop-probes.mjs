@@ -516,6 +516,8 @@ export const probes = [
     'Verified places in closed files of another computer: definitions, references, going back and forward, a deleted file, problems, breakpoints and messages of tests.'],
   ['editor', 'REMOTE_EXTENSION_SHELLS', 'smoke/remote_extension_shells.rs',
     'Verified terminals of extensions on both sides that run on another computer: the usual shell, a program, one that is missing, one without a program, their ends, and variables for the shells of the user.'],
+  ['editor', 'REMOTE_SUGGESTIONS', 'smoke/remote_suggestions.rs',
+    'Verified suggestions in shells on another computer: words of an extension there, files and folders there, the commands that the shell keeps there, and folders of that computer only.'],
   ['editor', 'REMOTE_PORTS', 'smoke/remote_ports.rs',
     'Verified ports of another computer: one that the user forwards, one that a program prints, its message, a link that leads to one, and an end.'],
   ['editor', 'REMOTE_DEBUG', 'smoke/remote_debug.rs',

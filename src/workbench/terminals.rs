@@ -14,7 +14,7 @@ mod debug;
 mod debug_there;
 pub(super) mod editor;
 mod environment;
-mod history;
+pub(in crate::workbench) mod history;
 pub(super) mod keys;
 mod label;
 mod layout;

@@ -3,13 +3,17 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     env,
     fs::{self, File},
     path::{Path, PathBuf},
 };
 
-use crate::{terminal::Shell, workbench::settings::Settings};
+use crate::{
+    disk, remote,
+    terminal::{Shell, Terminal},
+    workbench::settings::Settings,
+};
 
 const FILE: &str = "terminal-history.json";
 const MAX_BYTES: u64 = 1024 * 1024;
@@ -26,7 +30,7 @@ pub(super) fn limit(settings: &Settings) -> usize {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(super) struct Entry {
+pub(in crate::workbench) struct Entry {
     pub text: String,
     /// Commands mean something in one kind of shell.
     pub shell: String,
@@ -35,20 +39,38 @@ pub(super) struct Entry {
 /// Newest first.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub(super) struct Stored {
+pub(in crate::workbench) struct Stored {
     pub commands: Vec<Entry>,
     pub folders: Vec<String>,
+    /// The folders of other computers, by their names.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub elsewhere: BTreeMap<String, Vec<String>>,
 }
 
 impl Stored {
-    pub fn add(&mut self, commands: Vec<Entry>, folders: Vec<String>, most: usize) {
+    /// The folders of a computer. Without a name it is this one.
+    pub fn folders_of(&mut self, place: Option<&str>) -> &mut Vec<String> {
+        match place {
+            Some(place) => self.elsewhere.entry(place.to_owned()).or_default(),
+            None => &mut self.folders,
+        }
+    }
+
+    pub fn add(
+        &mut self,
+        commands: Vec<Entry>,
+        folders: Vec<String>,
+        place: Option<&str>,
+        most: usize,
+    ) {
         for entry in commands {
             self.commands.retain(|old| old.text != entry.text);
             self.commands.insert(0, entry);
         }
         for folder in folders {
-            self.folders.retain(|old| *old != folder);
-            self.folders.insert(0, folder);
+            let known = self.folders_of(place);
+            known.retain(|old| *old != folder);
+            known.insert(0, folder);
         }
         self.keep(most);
     }
@@ -66,6 +88,12 @@ impl Stored {
         self.folders.truncate(most);
         self.commands.truncate(most);
         let folders = self.folders.iter().take_while(|text| fits(text)).count();
+        for known in self.elsewhere.values_mut() {
+            known.truncate(most);
+            let count = known.iter().take_while(|text| fits(text)).count();
+            known.truncate(count);
+        }
+        self.elsewhere.retain(|_, known| !known.is_empty());
         let commands = (self.commands.iter()).take_while(|entry| fits(&entry.text));
         let commands = commands.count();
         self.folders.truncate(folders);
@@ -73,7 +101,7 @@ impl Stored {
     }
 }
 
-pub(super) fn stored(dir: &Path) -> Result<Stored> {
+pub(in crate::workbench) fn stored(dir: &Path) -> Result<Stored> {
     match File::open(dir.join(FILE)) {
         Ok(file) => {
             let size = file.metadata()?.len();
@@ -85,7 +113,7 @@ pub(super) fn stored(dir: &Path) -> Result<Stored> {
     }
 }
 
-pub(super) fn change(dir: &Path, change: impl FnOnce(&mut Stored)) -> Result<()> {
+pub(in crate::workbench) fn change(dir: &Path, change: impl FnOnce(&mut Stored)) -> Result<()> {
     fs::create_dir_all(dir)?;
     let _lock = crate::profile_lock::ProfileLock::acquire(
         dir.join("terminal-history.lock"),
@@ -103,43 +131,97 @@ pub(super) fn change(dir: &Path, change: impl FnOnce(&mut Stored)) -> Result<()>
     Ok(())
 }
 
-/// The name of the history file of a shell, and its commands, newest first.
-pub(super) fn of_shell(shell: Shell) -> Option<(String, Vec<String>)> {
-    let home = env::home_dir()?;
-    let (label, path): (&str, PathBuf) = match shell {
-        Shell::Pwsh if cfg!(windows) => {
-            let file = r"Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt";
-            (
-                r"$APPDATA\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt",
-                PathBuf::from(env::var_os("APPDATA")?).join(file),
-            )
+/// Where the shells of a computer keep their files.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Place {
+    home: PathBuf,
+    windows: bool,
+    /// What `$APPDATA` is on Windows.
+    app_data: Option<PathBuf>,
+    /// What `$XDG_DATA_HOME` is, if the user has chosen it.
+    data: Option<PathBuf>,
+}
+
+impl Place {
+    fn here() -> Option<Self> {
+        let folder = |name: &str| env::var_os(name).map(PathBuf::from);
+        Some(Self {
+            home: env::home_dir()?,
+            windows: cfg!(windows),
+            app_data: folder("APPDATA"),
+            data: folder("XDG_DATA_HOME"),
+        })
+    }
+
+    /// The computer of this terminal.
+    pub fn of(term: &Terminal) -> Option<Self> {
+        if !term.is_far() {
+            return Self::here();
         }
-        Shell::Pwsh => {
-            let file = ".local/share/powershell/PSReadline/ConsoleHost_history.txt";
-            (
-                "~/.local/share/powershell/PSReadline/ConsoleHost_history.txt",
-                home.join(file),
-            )
+        let home = term.home_there()?;
+        let windows = term.on_windows();
+        let usual = || windows.then(|| inside(&home, "AppData/Roaming"));
+        Some(Self {
+            windows,
+            app_data: term.variable_folder("APPDATA").or_else(usual),
+            data: term.variable_folder("XDG_DATA_HOME"),
+            home,
+        })
+    }
+
+    /// The history file of a shell, and what people call it.
+    fn file(&self, shell: Shell) -> Option<(&'static str, PathBuf)> {
+        let home = |label: &'static str| Some((label, inside(&self.home, &label[2..])));
+        match shell {
+            Shell::Pwsh if self.windows => {
+                let label =
+                    r"$APPDATA\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt";
+                let (_, file) = label.split_once('\\')?;
+                Some((label, inside(self.app_data.as_ref()?, file)))
+            }
+            Shell::Pwsh => home("~/.local/share/powershell/PSReadline/ConsoleHost_history.txt"),
+            _ if self.windows => None,
+            Shell::Bash => home("~/.bash_history"),
+            Shell::Zsh => home("~/.zsh_history"),
+            Shell::Fish => match &self.data {
+                Some(data) => {
+                    let label = "$XDG_DATA_HOME/fish/fish_history";
+                    Some((label, inside(data, "fish/fish_history")))
+                }
+                None => home("~/.local/share/fish/fish_history"),
+            },
+            _ => None,
         }
-        _ if cfg!(windows) => return None,
-        Shell::Bash => ("~/.bash_history", home.join(".bash_history")),
-        Shell::Zsh => ("~/.zsh_history", home.join(".zsh_history")),
-        Shell::Fish => match env::var_os("XDG_DATA_HOME") {
-            Some(data) => (
-                "$XDG_DATA_HOME/fish/fish_history",
-                PathBuf::from(data).join("fish/fish_history"),
-            ),
-            None => (
-                "~/.local/share/fish/fish_history",
-                home.join(".local/share/fish/fish_history"),
-            ),
-        },
-        _ => return None,
-    };
-    let bytes = fs::read(path).ok()?;
-    let tail = &bytes[bytes.len().saturating_sub(TAIL)..];
-    let mut commands = read(shell, &String::from_utf8_lossy(tail));
-    if tail.len() < bytes.len() && !commands.is_empty() {
+    }
+}
+
+/// Paths of other computers only grow by single names.
+fn inside(folder: &Path, file: &str) -> PathBuf {
+    let mut path = folder.to_owned();
+    path.extend(file.split(['/', '\\']));
+    path
+}
+
+/// The end of a file, and whether there is more in front of it.
+fn tail(path: &Path) -> Option<(Vec<u8>, bool)> {
+    if remote::is(path) {
+        let (all, bytes) = disk::part(path, -(TAIL as i64), TAIL as u64).ok()?;
+        let more = all.len > bytes.len() as u64;
+        return Some((bytes, more));
+    }
+    let mut bytes = fs::read(path).ok()?;
+    let start = bytes.len().saturating_sub(TAIL);
+    bytes.drain(..start);
+    Some((bytes, start > 0))
+}
+
+/// The name of the history file of a shell, and its commands, newest first. Only
+/// a thread that may wait can ask for one of another computer.
+pub(super) fn of_shell(shell: Shell, place: &Place) -> Option<(String, Vec<String>)> {
+    let (label, path) = place.file(shell)?;
+    let (tail, more) = tail(&path)?;
+    let mut commands = read(shell, &String::from_utf8_lossy(&tail));
+    if more && !commands.is_empty() {
         // This one can be half a command.
         commands.remove(0);
     }
@@ -266,24 +348,24 @@ mod tests {
         assert_eq!(stored(dir.path())?, Stored::default());
         let folder = || vec!["/a".to_owned(), "/b".to_owned()];
         change(dir.path(), |s| {
-            s.add(vec![entry("ls"), entry("pwd")], folder(), 100)
+            s.add(vec![entry("ls"), entry("pwd")], folder(), None, 100)
         })?;
         change(dir.path(), |s| {
-            s.add(vec![entry("ls")], vec!["/a".into()], 100)
+            s.add(vec![entry("ls")], vec!["/a".into()], None, 100)
         })?;
         let state = stored(dir.path())?;
         assert_eq!(state.commands, [entry("ls"), entry("pwd")]);
         assert_eq!(state.folders, ["/a", "/b"]);
         change(dir.path(), |s| {
             let many = (0..200).map(|n| entry(&n.to_string()));
-            s.add(many.collect(), vec![], 100)
+            s.add(many.collect(), vec![], None, 100)
         })?;
         let state = stored(dir.path())?;
         assert_eq!(state.commands.len(), 100);
         assert_eq!(state.commands[0].text, "199");
         fs::write(dir.path().join(FILE), "{")?;
         assert!(stored(dir.path()).is_err());
-        change(dir.path(), |s| s.add(vec![entry("ok")], vec![], 100))?;
+        change(dir.path(), |s| s.add(vec![entry("ok")], vec![], None, 100))?;
         assert_eq!(stored(dir.path())?.commands, [entry("ok")]);
         Ok(())
     }
@@ -302,21 +384,92 @@ mod tests {
         assert_eq!(count(json!("many")), 100);
         let mut state = Stored::default();
         let folders = || ["/a", "/b"].map(str::to_owned).to_vec();
-        state.add(vec![entry("ls"), entry("pwd"), entry("make")], folders(), 1);
+        state.add(
+            vec![entry("ls"), entry("pwd"), entry("make")],
+            folders(),
+            None,
+            1,
+        );
         assert_eq!(state.commands, [entry("make")]);
         assert_eq!(state.folders, ["/b"]);
-        state.add(vec![entry("ls")], folders(), 0);
+        state.add(vec![entry("ls")], folders(), None, 0);
         assert_eq!(state, Stored::default());
         // Without this the next window could not read the file at all.
         let dir = tempfile::tempdir()?;
         let long = "\"\n".repeat(1_000);
         let many = (0..1_000).map(|n| entry(&format!("{n}{long}")));
-        change(dir.path(), |s| s.add(many.collect(), folders(), 5_000))?;
+        change(dir.path(), |s| {
+            s.add(many.collect(), folders(), None, 5_000)
+        })?;
         let state = stored(dir.path())?;
         assert_eq!(state.folders.len(), 2);
         assert!((50..1_000).contains(&state.commands.len()));
         assert!(state.commands[0].text.starts_with("999"));
         Ok(())
+    }
+
+    #[test]
+    fn folders_belong_to_their_computer() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let add = |folder: &str, place: Option<&str>| {
+            let folders = vec![folder.to_owned()];
+            change(dir.path(), |s| s.add(vec![], folders, place, 2))
+        };
+        for folder in ["/a", "/b", "/c", "/b"] {
+            add(folder, Some("test+box"))?;
+        }
+        add("/other", Some("ssh+farm"))?;
+        add("/here", None)?;
+        let mut state = stored(dir.path())?;
+        assert_eq!(state.folders_of(None), &["/here"]);
+        assert_eq!(state.folders_of(Some("test+box")), &["/b", "/c"]);
+        assert_eq!(state.folders_of(Some("ssh+farm")), &["/other"]);
+        state.keep(0);
+        assert_eq!(state, Stored::default());
+        // A file from before still counts.
+        fs::write(dir.path().join(FILE), r#"{"folders":["/old"]}"#)?;
+        assert_eq!(stored(dir.path())?.folders_of(None), &["/old"]);
+        Ok(())
+    }
+
+    #[test]
+    fn each_shell_has_its_file_on_its_computer() {
+        let at = |path: &str| remote::path("test+shells", path).unwrap();
+        let place = |home: &str, windows: bool, data: Option<&str>| Place {
+            home: at(home),
+            windows,
+            app_data: windows.then(|| at(home).join("AppData").join("Roaming")),
+            data: data.map(at),
+        };
+        let unix = place("/home/me", false, None);
+        let file = |place: &Place, shell| place.file(shell).map(|(_, path)| path);
+        assert_eq!(file(&unix, Shell::Bash), Some(at("/home/me/.bash_history")));
+        assert_eq!(file(&unix, Shell::Zsh), Some(at("/home/me/.zsh_history")));
+        let fish = "/home/me/.local/share/fish/fish_history";
+        assert_eq!(file(&unix, Shell::Fish), Some(at(fish)));
+        let chosen = place("/home/me", false, Some("/data"));
+        let found = chosen.file(Shell::Fish).unwrap();
+        let label = "$XDG_DATA_HOME/fish/fish_history";
+        assert_eq!(found, (label, at("/data/fish/fish_history")));
+        let windows = place("/c:/Users/me", true, None);
+        let kept = [
+            "/c:/Users/me/AppData/Roaming/Microsoft/Windows",
+            "PowerShell/PSReadLine/ConsoleHost_history.txt",
+        ]
+        .join("/");
+        assert_eq!(file(&windows, Shell::Pwsh), Some(at(&kept)));
+        for shell in [Shell::Bash, Shell::GitBash, Shell::Prompt] {
+            assert_eq!(file(&windows, shell), None);
+        }
+        let long = format!("{}\nmake\nls", "x".repeat(TAIL));
+        let files = [("/home/me/.bash_history", "make\nls\n"), (&*kept, &*long)];
+        let _computer = crate::remote::fake::Fake::computer("test+shells", &files);
+        let (label, commands) = of_shell(Shell::Bash, &unix).unwrap();
+        assert_eq!(label, "~/.bash_history");
+        assert_eq!(commands, ["ls", "make"]);
+        // The first line of the last part isn't whole.
+        assert_eq!(of_shell(Shell::Pwsh, &windows).unwrap().1, ["ls", "make"]);
+        assert_eq!(of_shell(Shell::Zsh, &unix), None);
     }
 
     #[test]

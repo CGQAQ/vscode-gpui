@@ -1,7 +1,7 @@
 import { raceCancellation, raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { isAbsolute } from 'node:path';
-import { terminalResources } from './terminal-resources.mjs';
+import { folderThere, terminalResources } from './terminal-resources.mjs';
 
 const limit = 20000;
 const validText = text => typeof text === 'string' && text.length <= 4096 && text.isWellFormed() &&
@@ -42,9 +42,9 @@ function itemFor(item, { commandLine, cursorIndex }, shell, provider) {
   };
 }
 
-// `off` is for a window with a folder of another computer, because the files
-// in the suggestions would be those of this one.
-export function createTerminalCompletions({ api, emit, own, entries, active, real, activate, configuration, log, off = false }) {
+// `far` is for a window with a folder of another computer. The files in the
+// suggestions are those over there.
+export function createTerminalCompletions({ api, emit, own, entries, active, real, activate, configuration, log, far }) {
   const providers = new Map();
   let job;
   let enabled = [];
@@ -52,7 +52,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
     const { defaults, userLocal, workspace } = configuration;
     return defaults.merge(userLocal, workspace).getValue(key);
   };
-  const resources = terminalResources(setting);
+  const resources = terminalResources(setting, far);
 
   function cancel(term, session) {
     if (!job || job.term !== term || session != null && job.session !== session) return;
@@ -62,7 +62,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
 
   // The shells that someone opened ask in another way, together.
   function eligible(term) {
-    return !off && term && !term.task && !term.closed && term.user === undefined && (term.custom || term.reports?.known());
+    return term && !term.task && !term.closed && term.user === undefined && (term.custom || term.reports?.known());
   }
 
   const triggers = () => [...new Set(enabled.flatMap(p => p.triggers))];
@@ -96,7 +96,8 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
     if (options(term)) emit(term, 'completionProviders', { options: options(term) });
   }
 
-  const ask = (term, id, context, token) => term.own
+  // Extensions over there know the shells of the user, and only what VS Code asks.
+  const ask = (term, id, context, token) => term.own && !far
     ? api.$provideShellCompletions(id, context, { name: term.name, shell: term.shell, cwd: term.cwd, path: term.path, env: term.env, real: real(term.id)?.id }, token)
     : api.$provideTerminalCompletions(id, context, token);
 
@@ -116,7 +117,8 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
       append(list.items);
       for (const { label } of items) names.add(label);
       if (list.resourceOptions) {
-        const base = term.own ? term.cwd : term.reports?.folder();
+        const told = term.own ? term.cwd : term.reports?.folder();
+        const base = far ? folderThere(far, told) : told;
         const found = await resources(list.resourceOptions, context, provider.id, term.shell, base, term.env);
         append(found?.filter(item => !names.has(item.label)));
       }
@@ -167,7 +169,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
       await wake(name);
       if (shell.asked !== asked) return;
       Object.assign(shell, { id, shell: name, name: summary(title), path: typeof path === 'string' ? path : undefined,
-        cwd: typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined, env: variables(env) });
+        cwd: typeof cwd === 'string' && (far || isAbsolute(cwd)) ? cwd : undefined, env: variables(env) });
       await complete(shell, event);
     },
     cancelShell({ session }) {

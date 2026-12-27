@@ -62,7 +62,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     { id: term.user ?? term.id, ...term.user !== undefined && { own: true }, op, ...data } });
 
   const own = (id, op, data) => send({ type: 'terminal', event: { id, own: true, op, ...data } });
-  const completions = createTerminalCompletions({ api, emit, own, entries, activate, configuration, log, off: !!far,
+  const completions = createTerminalCompletions({ api, emit, own, entries, activate, configuration, log, far,
     active: term => active === term && !term.closed, real: id => shells.get(id) });
   const fixes = createTerminalFixes({ api, extensions, activate, execute, request, dispatch, emit, log,
     active: term => active === term && !term.closed });

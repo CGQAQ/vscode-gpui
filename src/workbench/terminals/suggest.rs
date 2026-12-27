@@ -154,7 +154,7 @@ impl Workbench {
             };
             let shell = term.read(cx);
             let message = match event {
-                FromTerminal::Ready if !shell.is_far() => json!({
+                FromTerminal::Ready => json!({
                     "type": "terminal", "op": "shellReady", "shell": shell.shell().name(),
                 }),
                 FromTerminal::Complete {
@@ -192,12 +192,9 @@ impl Workbench {
     /// All shells of the workbench ask extensions after the same characters.
     pub(super) fn share_triggers(&self, characters: Option<Vec<String>>, cx: &mut Context<Self>) {
         let options = characters.map(|triggers| CompletionOptions { triggers });
-        // The extensions would look at the programs of this computer.
-        let near = self
-            .shells()
-            .filter(|(id, pane)| !pane.terminal.read(cx).is_far() && !self.is_local_shell(**id));
-        let near: Vec<&Pane> = near.map(|(_, pane)| pane).collect();
-        for pane in near {
+        // Extensions of another computer know nothing about this one.
+        let own = self.shells().filter(|(id, _)| !self.is_local_shell(**id));
+        for (_, pane) in own {
             let options = options.clone();
             (pane.terminal).update(cx, |term, cx| term.set_completion_providers(options, cx));
         }

@@ -1,6 +1,6 @@
 // Terminals of the test server. Their programs only get pipes, which is
 // enough for one that reads lines. What people type comes back as it does
-// from a real terminal.
+// from a real terminal, unless the program wants each key and shows it itself.
 import { spawn as start } from 'node:child_process';
 import { basename } from 'node:path';
 
@@ -24,6 +24,7 @@ export function spawn(file, args, { cwd, env, cols, rows }) {
     onExit: exit.on,
     write(input) {
       const text = String(input);
+      if (env.TELL_KEYS) return child.stdin.write(text);
       if (text.includes('\x03')) return child.kill();
       show(text.replaceAll('\r', '\n'));
       child.stdin.write(text.replaceAll('\r', '\n'));

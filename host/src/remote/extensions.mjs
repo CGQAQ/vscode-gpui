@@ -46,6 +46,8 @@ export function createThere({ authority, place, logger, hosts, docs, settings, w
 
   return {
     follow,
+    /** The folder of the user over there, once it is known. */
+    home: () => environment?.userHome,
     /** The window has reached the computer. Without a `version`, the server is another one, and runs nothing for us. */
     join(server) {
       joined ??= join(server);

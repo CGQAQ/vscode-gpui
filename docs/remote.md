@@ -125,6 +125,8 @@ Settings that belong to a machine, such as the path of a compiler, come from the
 
 A [terminal](terminal.md) of such a window runs a shell of the other computer, in the folder there. The list of profiles shows the shells of that computer, and says so. Your settings for its system count, such as `terminal.integrated.profiles.linux` for a Linux computer, no matter which system you use yourself. Without trust, only its usual shell starts.
 
+[Suggestions](terminal.md#suggestions-while-you-type) come from extensions of the other computer, with the names of its files and folders. VS Code's extension for them is part of the server over there. **Run Recent Command** also lists what the shell has in its history file over there, and **Go to Recent Directory** lists only folders of that computer.
+
 Names of files in the output open the files over there. If the line is slow, the terminal can [show what you type at once](terminal.md#see-at-once-what-you-type).
 
 If the connection is lost, the programs go on. The text that they print meanwhile appears when the connection is back, also after **Retry**. If the server was started again, its programs are gone. The terminal says so, and **Relaunch Terminal** starts a new shell.
@@ -273,6 +275,5 @@ Open files and unsaved text come back at the next start, as soon as the computer
 
 These parts say in the window that they don't work there yet:
 
-- Suggestions in terminals, from extensions and from the history of a shell
 - Automatic updates of extensions on the other computer, and turning them off one by one
 - Language models for extensions that run on the other computer

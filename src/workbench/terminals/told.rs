@@ -71,7 +71,7 @@ impl Workbench {
             let term = self.terminals.panes[&id].terminal.read(cx);
             term.enable_data_events(false);
             self.introduce_shell(id, cx);
-            if term.has_prompts() && !term.is_far() && !self.is_local_shell(id) {
+            if term.has_prompts() && !self.is_local_shell(id) {
                 let shell = term.shell().name();
                 self.send(json!({"type": "terminal", "op": "shellReady", "shell": shell}));
             }

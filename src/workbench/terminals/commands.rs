@@ -241,19 +241,19 @@ fn one_line(text: &str) -> String {
 }
 
 /// A folder below the one of the user begins with `~`.
-fn near_home(folder: &str) -> String {
-    let home = std::env::home_dir();
-    let rest = home.and_then(|home| Some(Path::new(folder).strip_prefix(home).ok()?.to_owned()));
+fn near_home(folder: &str, home: Option<&Path>) -> String {
+    let rest = home.and_then(|home| Path::new(folder).strip_prefix(home).ok());
+    let separator = if folder.contains('\\') { '\\' } else { '/' };
     rest.map_or_else(
         || folder.to_owned(),
-        |rest| format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        |rest| format!("~{separator}{}", rest.display()),
     )
 }
 
 /// Shells of Windows do not always write a folder in the same way.
-fn same_folder(one: &str, other: &str) -> bool {
+fn same_folder(one: &str, other: &str, windows: bool) -> bool {
     let plain = |text: &str| text.replace('\\', "/").to_lowercase();
-    one == other || cfg!(windows) && plain(one) == plain(other)
+    one == other || windows && plain(one) == plain(other)
 }
 
 /// The rows for commands: this session, earlier ones, then what the shell
@@ -263,6 +263,7 @@ fn command_rows(
     commands: &[Command],
     earlier: Vec<String>,
     file: Option<(String, Vec<String>)>,
+    home: Option<&Path>,
 ) -> Vec<Row> {
     let mut rows: Vec<Row> = vec![];
     let mut seen = std::collections::HashSet::new();
@@ -287,7 +288,8 @@ fn command_rows(
         group = None;
     }
     for command in commands.iter().rev() {
-        let mut detail = command.folder.as_deref().map_or(String::new(), near_home);
+        let folder = command.folder.as_deref();
+        let mut detail = folder.map_or(String::new(), |folder| near_home(folder, home));
         match command.code {
             Some(-1) => detail.push_str(" failed"),
             Some(code) if code != 0 => detail += &format!(" exitCode: {code}"),
@@ -313,12 +315,13 @@ fn command_rows(
     rows
 }
 
-fn folder_rows(current: Vec<String>, earlier: Vec<String>) -> Vec<Row> {
+fn folder_rows(current: Vec<String>, earlier: Vec<String>, windows: bool) -> Vec<Row> {
     let mut rows: Vec<Row> = vec![];
     for (texts, name) in [(current, "current session"), (earlier, "previous session")] {
         let mut group = Some(name.to_owned());
         for text in texts {
-            if rows.iter().any(|row| same_folder(&row.text, &text)) {
+            let known = |row: &Row| same_folder(&row.text, &text, windows);
+            if rows.iter().any(known) {
                 continue;
             }
             rows.push(Row {
@@ -850,6 +853,7 @@ impl Workbench {
             return;
         }
         let shell = term.shell().name();
+        let place = term.authority().map(str::to_owned);
         self.signal_ended(&news.codes, cx);
         let commands = news.commands.into_iter().map(|text| history::Entry {
             text,
@@ -859,7 +863,9 @@ impl Workbench {
         let most = history::limit(&self.settings);
         if let Ok(dir) = settings::profile() {
             cx.background_spawn(async move {
-                let _ = history::change(&dir, |state| state.add(commands, news.folders, most));
+                let _ = history::change(&dir, |state| {
+                    state.add(commands, news.folders, place.as_deref(), most);
+                });
             })
             .detach();
         }
@@ -881,15 +887,48 @@ impl Workbench {
             return;
         };
         let term = self.terminals.panes[&id].terminal.read(cx);
+        let (shell, place) = (term.shell(), history::Place::of(term));
+        if !term.is_far() {
+            let file = place.and_then(|place| history::of_shell(shell, &place));
+            return self.offer_recent_commands(id, file, w, cx);
+        }
+        // The file of the shell is on the other computer.
+        let file = async move { history::of_shell(shell, &place?) };
+        let file = cx.background_spawn(file);
+        cx.spawn_in(w, async move |app, cx| {
+            let file = file.await;
+            app.update_here(cx, |app, w, cx| {
+                if app.current_terminal_id() == Some(id) {
+                    app.offer_recent_commands(id, file, w, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// `file` is what the shell itself has kept.
+    fn offer_recent_commands(
+        &mut self,
+        id: Id,
+        file: Option<(String, Vec<String>)>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let term = self.terminals.panes[&id].terminal.read(cx);
         let shell = term.shell();
+        let home = match term.is_far() {
+            true => (term.home_there()).map(|home| crate::remote::label(&home).into()),
+            false => std::env::home_dir(),
+        };
         let earlier = self.earlier().commands.into_iter();
         let earlier = earlier.filter(|entry| entry.shell == shell.name());
         let rows = command_rows(
             term.running(),
             &term.commands(),
             earlier.map(|entry| entry.text).collect(),
-            // The files of the shell are on the other computer.
-            history::of_shell(shell).filter(|_| !term.is_far()),
+            file,
+            home.as_deref(),
         );
         if rows.is_empty() {
             let text = "No commands to show. Shells with shell integration tell which ones ran.";
@@ -902,9 +941,13 @@ impl Workbench {
         let Some(id) = self.current_terminal_id() else {
             return;
         };
-        let mut current = self.terminals.panes[&id].terminal.read(cx).folders();
+        let term = self.terminals.panes[&id].terminal.read(cx);
+        let mut current = term.folders();
         current.reverse();
-        let rows = folder_rows(current, self.earlier().folders);
+        // Each computer has folders of its own.
+        let mut earlier = self.earlier();
+        let earlier = std::mem::take(earlier.folders_of(term.authority()));
+        let rows = folder_rows(current, earlier, term.on_windows());
         if rows.is_empty() {
             let text = "No directories to show. Shells with shell integration tell where they are.";
             return self.message("info", text, cx);
@@ -1014,6 +1057,7 @@ mod tests {
             &commands,
             texts(&["ls", "git log"]),
             Some(file),
+            None,
         );
         let shown: Vec<_> = rows
             .iter()
@@ -1032,10 +1076,20 @@ mod tests {
                 ("old", "", "~/.bash_history"),
             ]
         );
-        assert!(command_rows(None, &[], vec![], None).is_empty());
-        let folders = folder_rows(texts(&["/b", "/a"]), texts(&["/a", "/c"]));
+        assert!(command_rows(None, &[], vec![], None, None).is_empty());
+        let folders = folder_rows(texts(&["/b", "/a"]), texts(&["/a", "/c"]), false);
         let shown: Vec<_> = folders.iter().map(|row| row.text.as_str()).collect();
         assert_eq!(shown, ["/b", "/a", "/c"]);
         assert_eq!(folders[2].group.as_deref(), Some("previous session"));
+    }
+
+    #[test]
+    fn folders_look_as_their_computer_writes_them() {
+        let home = Some(Path::new("/home/me"));
+        assert_eq!(near_home("/home/me/work", home), "~/work");
+        assert_eq!(near_home("/home/you", home), "/home/you");
+        assert_eq!(near_home("/home/me/work", None), "/home/me/work");
+        assert!(same_folder("C:\\a", "c:/A", true));
+        assert!(same_folder("/a", "/a", false) && !same_folder("/a", "/A", false));
     }
 }

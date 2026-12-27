@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.776.0
+
+Terminals on another computer have suggestions. They come from the extensions over there, with the names of files and folders of that computer. The extension of VS Code that knows commands, their options and arguments is part of the server.
+
+**Run Recent Command** also lists what the shell keeps in its history file on the other computer. **Go to Recent Directory** lists the folders of the computer that the terminal runs on, and keeps them apart from those of your own.
+
 ## 0.775.0
 
 Local history keeps the text of files that you save on another computer. The Timeline lists the entries, and you can compare them with the file, give them names and bring one back. **Local History: Find Entry to Restore...** also finds files that were deleted over there.
