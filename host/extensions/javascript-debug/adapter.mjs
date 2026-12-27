@@ -1,12 +1,14 @@
 // A debugger for programs that run in Node.js, and for pages in a browser. It
 // speaks the Debug Adapter Protocol to the editor and the protocol of the
 // inspector to the program.
+import { setTimeout as wait } from 'node:timers/promises';
 import { Breakpoints } from './breakpoints.mjs';
 import { kindOfBrowser } from './browser.mjs';
 import { connect } from './channel.mjs';
 import { completions } from './completions.mjs';
 import { Console } from './console.mjs';
 import { Pages } from './pages.mjs';
+import { Profile } from './profile.mjs';
 import { Program } from './program.mjs';
 import { Sources } from './sources.mjs';
 import { Target } from './target.mjs';
@@ -388,6 +390,35 @@ export class Debug {
     return { targets };
   }
 
+  /** The profile of a thread, or of the first one. */
+  async profile(threadId, options) {
+    const target = threadId === undefined ? [...this.targets][0] : this.#target(threadId);
+    if (!target) throw new Error('No program is running.');
+    if (target.profile) throw new Error('A profile of this thread is running already.');
+    const profile = target.profile = new Profile(target, options);
+    try {
+      await profile.start();
+    } catch (error) {
+      target.profile = undefined;
+      throw error;
+    }
+    if (target.paused && target.profile) await target.go('resume');
+    return profile.file;
+  }
+
+  /** The program has asked for a profile from its start. */
+  async profileFirst(target) {
+    if (this.profiled) return;
+    this.profiled = true;
+    await this.profile(target.id, { kind: 'cpu' }).catch(error => this.output({ category: 'stderr', output: error.message + '\n' }));
+  }
+
+  /** Writes what there is before a program ends. */
+  async saveProfiles() {
+    const all = [...this.targets].flatMap(({ profile }) => profile ? [profile.stop().catch(() => {})] : []);
+    if (all.length) await Promise.race([Promise.all(all), wait(5000, undefined, { ref: false })]);
+  }
+
   async toggleSkip(source) {
     this.sources.toggle(source);
     const patterns = this.sources.hiddenScripts;
@@ -474,8 +505,19 @@ const requests = {
     await this.program.restart(config);
     return {};
   },
-  async terminate() { await this.program.end(); return {}; },
+  async terminate() {
+    await this.saveProfiles();
+    await this.program.end();
+    return {};
+  },
+  async startProfile({ threadId, ...options }) { return { file: await this.profile(threadId, options) }; },
+  async stopProfile({ threadId }) {
+    const running = [...this.targets].filter(({ id, profile }) => profile && (threadId === undefined || id === threadId));
+    if (!running.length) throw new Error('No profile is running.');
+    return { files: await Promise.all(running.map(({ profile }) => profile.stop())) };
+  },
   async disconnect({ terminateDebuggee = this.config?.request !== 'attach' }) {
+    await this.saveProfiles();
     if (terminateDebuggee) await this.program?.end();
     else await this.detach();
     this.finish();

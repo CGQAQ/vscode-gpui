@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { findBrowser } from '../extensions/javascript-debug/browser.mjs';
 import { isServerOf, showsPage } from '../src/debug/pages.mjs';
 import { displayPath, launch, project } from './helpers.mjs';
@@ -49,6 +50,32 @@ function run(t, name, { root }, env) {
   child.stdout.setEncoding('utf8').on('data', text => { child.text += text; });
   return child;
 }
+
+test('the commands of the debugger take a profile and show it', async t => {
+  const { h, p, at, show, until, action } = await start(t, { 'app.js': 'setInterval(function tick() {\n  const end = Date.now() + 4;\n  while (Date.now() < end);\n}, 8);\nconsole.log("ready");\n' });
+  show('app.js');
+  h.command('extension.js-debug.startProfile');
+  assert.match((await h.told()).text, /Start a JavaScript program/);
+  action('start', { file: at('app.js') });
+  await until('output', ({ text }) => text.includes('ready'));
+  h.command('extension.js-debug.startProfile');
+  await h.take(row => row.label === 'CPU Profile');
+  await h.take('Duration');
+  h.result(await h.next('pick'), '0.3');
+  const { path } = await h.next('open');
+  assert.match(path, /profile-[\d-]+\.cpuprofile$/);
+  assert.equal(displayPath(join(path, '..')), displayPath(p.root));
+  const { nodes, $vscode } = JSON.parse(readFileSync(path, 'utf8'));
+  assert.ok(nodes.length && $vscode.locations.some(({ callFrame, locations }) => callFrame.functionName === 'tick' && locations[0].lineNumber === 0));
+  // The second one ends by hand.
+  h.command('extension.js-debug.startProfile');
+  await h.take('Heap Profile');
+  await h.take('Manual');
+  await delay(300);
+  h.command('extension.js-debug.stopProfile');
+  assert.match((await h.next('open')).path, /\.heapprofile$/);
+  action('stop');
+});
 
 test('an open file is debugged without a configuration', async t => {
   const { h, at, show, until, action } = await start(t, { 'app.js': 'const n = 41;\nconsole.log("answer", n + 1);\n' });

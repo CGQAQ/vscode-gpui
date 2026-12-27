@@ -1,0 +1,69 @@
+{
+  "name": "javascript-profiles",
+  "publisher": "gpui",
+  "displayName": "JavaScript Profiles",
+  "version": "1.0.0",
+  "categories": [
+    "Visualization"
+  ],
+  "description": "Shows what took time or memory in JavaScript programs: CPU profiles, heap profiles and heap snapshots.",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "main": "./extension.cjs",
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "jsProfileVisualizer.cpuprofile.table",
+        "displayName": "CPU Profile",
+        "priority": "default",
+        "selector": [
+          {
+            "filenamePattern": "*.cpuprofile"
+          }
+        ]
+      },
+      {
+        "viewType": "jsProfileVisualizer.heapprofile.table",
+        "displayName": "Heap Profile",
+        "priority": "default",
+        "selector": [
+          {
+            "filenamePattern": "*.heapprofile"
+          }
+        ]
+      },
+      {
+        "viewType": "jsProfileVisualizer.heapsnapshot.table",
+        "displayName": "Heap Snapshot",
+        "priority": "default",
+        "selector": [
+          {
+            "filenamePattern": "*.heapsnapshot"
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "extension.jsProfileVisualizer.table.clearCodeLenses",
+        "title": "Clear Profile Code Lenses",
+        "category": "Profile"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "extension.jsProfileVisualizer.table.clearCodeLenses",
+          "when": "jsProfileVisualizer.hasCodeLenses"
+        }
+      ]
+    }
+  }
+}

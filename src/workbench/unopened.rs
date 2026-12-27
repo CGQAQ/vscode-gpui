@@ -5,6 +5,8 @@ use super::*;
 /// No text editor opens more than this.
 const MOST: u64 = document::MOST as u64;
 const LIMIT: &str = "workbench.editorLargeFileConfirmation";
+/// Whose text takes a moment.
+const BIG: u64 = 10 << 20;
 const BINARY: &str = "workbench.editor.defaultBinaryEditor";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -235,6 +237,17 @@ impl Workbench {
         document::read_as(path, None, fallback).map_err(|error| Why::after(path, &error))
     }
 
+    /// An extension that has a page for a file reads it by itself. The text of
+    /// a big one, which takes a while, would come for nothing.
+    pub(super) fn text_can_wait(&self, path: &Path) -> Option<Why> {
+        if self.host.is_none() || !self.unopened.knows_types || !self.has_own_editor(path) {
+            return None;
+        }
+        let size = crate::disk::metadata(path).ok()?.len;
+        let waits = (BIG..=self.most_bytes(path)).contains(&size);
+        waits.then_some(Why::Large { size, asks: true })
+    }
+
     /// Show what keeps `path` from being opened. Extensions are asked first.
     /// The result is the tab, or `NO_EDITOR` while the answer is open.
     pub(super) fn cannot_open(
@@ -306,6 +319,10 @@ impl Workbench {
         let Some(mut asked) = self.unopened.asked.remove(path) else {
             return;
         };
+        if matches!(asked.why, Why::Large { size, .. } if size <= self.most_bytes(path)) {
+            self.open_file_as(path, None, false, asked.placement, w, cx);
+            return;
+        }
         let wanted = self.settings.at(Some(path), BINARY, "").as_str();
         match wanted.unwrap_or_default() {
             "default" if asked.why == Why::Binary => {

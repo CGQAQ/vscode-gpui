@@ -159,7 +159,8 @@ export { Box, Size, total };|`;
   assert.deepEqual(hints, [[1, ': number'], [1, 'left:'], [1, 'right:'], [2, '= 0'], [2, '= 1'], [3, ': number'],
     [4, ': number'], [4, 'left:'], [4, 'right:']]);
   const lenses = (await features('codeLenses')).items.map(item => item.line + ' ' + item.title).sort();
-  assert.deepEqual(lenses, ['0 1 implementation', '0 1 reference', '0 1 reference', '1 1 reference', '1 1 reference', '2 1 reference', '3 2 references']);
+  assert.deepEqual(lenses, ['0 1 implementation', '0 1 reference', '0 1 reference', '1 1 reference', '1 1 reference',
+    '2 0 references', '2 0 references', '2 1 reference', '3 2 references']);
   await h.stop();
 });
 

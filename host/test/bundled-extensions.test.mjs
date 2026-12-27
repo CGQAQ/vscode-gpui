@@ -12,7 +12,7 @@ test('the small extensions of VS Code have their own names, titles and manifests
   p.env = { CODE_GPUI_BUILTIN_EXTENSIONS: '*' };
   const h = await launch(t, p);
   assert.deepEqual(h.ready.extensions, []);
-  assert.deepEqual(h.ready.builtins.map(e => e.id).sort(), ['gpui.javascript-debug', ...names.map(name => 'vscode.' + name)].sort());
+  assert.deepEqual(h.ready.builtins.map(e => e.id).sort(), ['gpui.javascript-debug', 'gpui.javascript-profiles', ...names.map(name => 'vscode.' + name)].sort());
   for (const builtin of h.ready.builtins) {
     assert.ok(builtin.name && !builtin.name.includes('%') && !builtin.description.includes('%'), builtin.id);
     const manifest = JSON.parse(readFileSync(join(builtin.path, 'package.json'), 'utf8'));

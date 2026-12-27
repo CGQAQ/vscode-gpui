@@ -62,6 +62,7 @@ export class Target {
     this.started = true;
     const ready = Promise.all([this.pauseOnExceptions(), debug.breakpoints.start(this), this.follow()]);
     if (!this.hurried) await ready;
+    if (debug.config.profileStartup && !this.parent) await debug.profileFirst(this);
     await channel.tell('Runtime.runIfWaitingForDebugger');
     await Promise.all([enabled, ready]);
   }
@@ -73,11 +74,17 @@ export class Target {
     channel.on('NodeWorker.receivedMessageFromWorker', ({ sessionId, message }) => this.#workers.get(sessionId)?.receive(message));
     channel.on('NodeWorker.detachedFromWorker', ({ sessionId }) => this.#workers.get(sessionId)?.end());
     // A program that is done stays until the debugger has left.
-    channel.on('NodeRuntime.waitingForDisconnect', () => this.later(() => channel.close?.()));
+    channel.on('NodeRuntime.waitingForDisconnect', () => this.later(() => this.depart()));
     channel.on('Runtime.executionContextDestroyed', ({ executionContextId }) => {
-      if (executionContextId === 1) this.later(() => channel.close?.());
+      if (executionContextId === 1) this.later(() => this.depart());
     });
     channel.on('end', () => { for (const worker of this.#workers.values()) worker.end(); });
+  }
+
+  /** The program has run, and only its profile is left to be written. */
+  async depart() {
+    await this.profile?.stop().catch(() => {});
+    this.channel.close?.();
   }
 
   enable() {
@@ -225,6 +232,7 @@ export class Target {
       : { reason: 'pause', description: 'Paused on ' + (REASONS[reason] ?? 'debugger statement') };
     this.asked = false;
     debug.stopped(this, body);
+    if (this.profile?.endsAt(counted)) void this.profile.stop().catch(() => {});
   }
 
   /** Whether an exception fits the condition that the user has for it. */

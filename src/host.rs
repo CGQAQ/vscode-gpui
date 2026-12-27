@@ -334,6 +334,9 @@ pub struct CodeLens {
     pub line: usize,
     pub title: String,
     pub tooltip: Option<String>,
+    /// It has no command, and only says something.
+    #[serde(default)]
+    pub plain: bool,
 }
 
 #[derive(Debug, Deserialize)]

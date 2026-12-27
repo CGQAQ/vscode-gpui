@@ -28,6 +28,10 @@ const PROBES: &[(&str, &str)] = &[
     ("CODE_GPUI_GIT_ASKING_PROBE", "git-base"),
     ("CODE_GPUI_GIT_CARDS_PROBE", "git-base"),
     ("CODE_GPUI_JS_DEBUG_PROBE", "javascript-debug"),
+    (
+        "CODE_GPUI_JS_PROFILE_PROBE",
+        "javascript-debug,javascript-profiles",
+    ),
     ("CODE_GPUI_PAGE_DEBUG_PROBE", "javascript-debug"),
     ("CODE_GPUI_LAUNCHER_PROBE", "configuration-editing"),
     ("CODE_GPUI_NPM_SCRIPTS_PROBE", "npm"),

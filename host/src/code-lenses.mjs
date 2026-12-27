@@ -125,11 +125,12 @@ export function createCodeLenses({ ext, docs, activate, providers, send, configu
       const lenses = await query(doc, state.source.token, state.lists, maxLenses, true);
       if (sessions.get(path) !== state) return;
       for (const { range, command } of lenses) {
-        if (typeof command?.id !== 'string' || !command.id.trim()) continue;
-        const title = label(command.title, 256);
+        const title = label(command?.title, 256);
         if (!title) continue;
         const tooltip = label(command.tooltip, 1024) || undefined;
-        reply.items.push({ line: range.startLineNumber - 1, title, tooltip });
+        // Without a command it only says something.
+        const plain = typeof command.id !== 'string' || !command.id.trim() || undefined;
+        reply.items.push({ line: range.startLineNumber - 1, title, tooltip, plain });
         state.commands.push(command);
       }
     } finally {
@@ -145,7 +146,7 @@ export function createCodeLenses({ ext, docs, activate, providers, send, configu
     for (const [path, state] of sessions) {
       if (state.session !== session) continue;
       const command = state.commands[index];
-      if (!command || !fresh(state.doc)) return;
+      if (!command?.id || !fresh(state.doc)) return;
       state.running++;
       try {
         await execute(command.id, command.arguments);

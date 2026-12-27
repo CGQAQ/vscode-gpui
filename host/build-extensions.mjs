@@ -88,7 +88,10 @@ async function fetchAndCacheShellGlobals(`],
 };
 
 /** Those of this project. Their files are in `extensions`. */
-const own = { 'javascript-debug': ['package.json', 'bootloader.cjs'] };
+const own = {
+  'javascript-debug': { files: ['package.json', 'bootloader.cjs'] },
+  'javascript-profiles': { files: ['package.json', 'view.css'], threads: ['reader'], pages: ['view'] },
+};
 
 // Packages that are not in node_modules. Each file has what the extensions use.
 export const standIns = {
@@ -146,14 +149,17 @@ export async function buildExtensions(license) {
   for (const name of readdirSync(output)) {
     if (!Object.hasOwn(extensions, name) && !Object.hasOwn(own, name)) rmSync(join(output, name), { recursive: true });
   }
-  await Promise.all(Object.entries(own).map(async ([name, files]) => {
-    const target = join(output, name);
-    for (const file of files) cpSync(join('extensions', name, file), join(target, file));
-    await build({
-      entryPoints: [join('extensions', name, 'extension.mjs')], outfile: join(target, 'extension.cjs'),
-      platform: 'node', format: 'cjs', target: 'node24', external: ['vscode'], bundle: true, logLevel: 'warning',
-      define: { 'import.meta.dirname': '__dirname' },
-    });
+  await Promise.all(Object.entries(own).map(async ([name, { files, threads = [], pages = [] }]) => {
+    const target = join(output, name), from = join('extensions', name);
+    for (const file of files) cpSync(join(from, file), join(target, file));
+    const common = { bundle: true, logLevel: 'warning' };
+    await Promise.all([
+      ...['extension', ...threads].map(part => build({
+        ...common, entryPoints: [join(from, part + '.mjs')], outfile: join(target, part + '.cjs'),
+        platform: 'node', format: 'cjs', target: 'node24', external: ['vscode'], define: { 'import.meta.dirname': '__dirname' },
+      })),
+      ...pages.map(part => build({ ...common, entryPoints: [join(from, part + '.mjs')], outfile: join(target, part + '.js'), format: 'iife', target: 'chrome120' })),
+    ]);
   }));
   await Promise.all(Object.entries(extensions).map(async ([name, { main, files, own = [], describe = about => about, packages, plugins = [], changes, pages }]) => {
     const dir = join(source, 'extensions', name), target = join(output, name);

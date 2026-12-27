@@ -11,6 +11,7 @@ import { firstPages, linkProvider, openLink, PAGE_TYPES, pageHost, pageProvider 
 import { expression, slashes } from './glob.mjs';
 import { lenses } from './npm-lens.mjs';
 import { listenFor, NAME, newAddress, OPTIONS, variables } from './launch.mjs';
+import { profiling } from './profiling.mjs';
 
 const TYPES = ['node', 'pwa-node', 'node-terminal'];
 const SKIP = ['<node_internals>/**'];
@@ -240,6 +241,7 @@ export function activate(context) {
     }),
     command('extension.js-debug.createDebuggerTerminal', async (text, folder, options) => { await debugTerminal(typeof text === 'string' ? text : undefined, folder, options); }),
     ...lenses(),
+    ...profiling(),
     command('extension.js-debug.npmScript', debugScript),
     command('extension.node-debug.npmScript', debugScript),
     command('extension.pickNodeProcess', pickProcess),

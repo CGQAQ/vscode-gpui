@@ -1,5 +1,20 @@
 # Milestones
 
+## 0.803.0
+
+The debugger for JavaScript takes [performance profiles](docs/debugging-javascript.md#performance-profiles) of programs in Node.js and of pages in Chrome and Edge. Until now you needed other tools for that.
+
+- **Debug: Take Performance Profile** records how long each function runs or which functions take memory, or saves all that is in the memory. It ends when you say so, after some seconds or at a breakpoint.
+- The profile opens in a tab, with tables, a flame chart and links to your files. The functions in your files get their times above them.
+- You can also open profiles of `node --cpu-prof` and of the developer tools of browsers.
+- Heap snapshots show which objects take memory and what holds them.
+- With `"profileStartup": true` a configuration records the start of a program.
+
+Two more things changed for all extensions:
+
+- Code lenses without a command show up, such as **0 references** above a function that nobody calls. They were left out before.
+- If an extension shows files of more than 10 MB in a page of its own, the app doesn't load their text first.
+
 ## 0.802.0
 
 [Long notebooks](docs/notebooks.md#long-notebooks) are quick now. The app only lays out the cells near the page. Before that, a notebook with 2,000 cells took more than two seconds for each step of the mouse wheel in a debug build, and now it takes about 40 ms.

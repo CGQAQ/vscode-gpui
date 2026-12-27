@@ -2,6 +2,8 @@
 // install the one of VS Code instead, or turn both off.
 const id = 'ms-vscode.js-debug', own = 'gpui.javascript-debug';
 const others = [id, id + '-nightly'];
+// The same for the page that shows profiles.
+const table = 'ms-vscode.vscode-js-profile-table', ownTable = 'gpui.javascript-profiles';
 
 /** Commands that other extensions, such as the one for npm, call to debug. */
 export const needsScriptDebugger = command => command.startsWith('extension.js-debug.');
@@ -16,7 +18,8 @@ export function createScriptDebugger({ ask, execute }) {
 
 /** The extensions that have nothing to do, with the `ids` of all that are on. */
 export function uselessDebuggers(ids) {
-  if (ids.some(name => others.includes(name))) return [own];
+  const tables = ids.includes(table) ? [ownTable] : [];
+  if (ids.some(name => others.includes(name))) return [own, ...tables];
   // Auto Attach is a part of the debugger, and does nothing without it.
-  return ids.includes(own) ? [] : ['vscode.debug-auto-launch'];
+  return ids.includes(own) ? tables : ['vscode.debug-auto-launch', ...tables];
 }

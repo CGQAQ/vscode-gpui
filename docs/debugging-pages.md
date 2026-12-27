@@ -5,6 +5,7 @@
 - [Find your files](#find-your-files)
 - [Start the server, too](#start-the-server-too)
 - [A browser that runs already](#a-browser-that-runs-already)
+- [Performance profiles](#performance-profiles)
 - [What is missing](#what-is-missing)
 
 The [debugger for JavaScript](debugging-javascript.md) also stops in pages, if Chrome or Edge is on this computer. You need no extension. The page [Debugging](debugging.md) explains breakpoints, values and the Debug Console.
@@ -85,6 +86,10 @@ Start the browser with `--remote-debugging-port=9222` and with a profile of its 
 **Disconnect** leaves the browser and its pages alone.
 
 Anybody on your computer can control a browser with such a port. Close it when you are done.
+
+## Performance profiles
+
+**Debug: Take Performance Profile** works for pages and workers, too. See [Performance profiles](debugging-javascript.md#performance-profiles).
 
 ## What is missing
 

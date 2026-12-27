@@ -388,6 +388,9 @@ impl Workbench {
             return Some(self.open_media(path, kind, placement, window, cx));
         }
         let try_custom = auto && existing.is_none();
+        if try_custom && let Some(why) = self.text_can_wait(&path) {
+            return Some(self.ask_which_editor(path, why, placement, window, cx));
+        }
         let ix = if let Some(ix) = existing {
             ix
         } else {

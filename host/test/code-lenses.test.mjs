@@ -136,9 +136,9 @@ test('language-specific CodeLens settings leave background extension queries ena
   await h.stop();
 });
 
-test('native CodeLens validation skips invalid ranges, unclickable commands and unmatched files', async t => {
+test('native CodeLens validation skips invalid ranges and unmatched files, and keeps plain texts', async t => {
   const { h, doc, lenses } = await setup(t, '🐈abc');
-  assert.deepEqual(await lenses(1), [{ line: 0, title: 'jump to name' }]);
+  assert.deepEqual(await lenses(1), [{ line: 0, title: 'no command', plain: true }, { line: 0, title: 'jump to name' }]);
   const other = { ...doc, path: resolve(doc.path, '..', 'different.js'), active: false };
   h.send(other);
   assert.deepEqual(await lenses(2, other), []);

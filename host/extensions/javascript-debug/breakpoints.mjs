@@ -50,6 +50,9 @@ function conditionOf({ condition, log, hits, stops }) {
 }
 
 export class Breakpoints {
+  /** Threads where only some breakpoints count, with the numbers of those. */
+  #quiet = new Map();
+
   /** `targets()` are the threads, and `changed` tells the window about a breakpoint. */
   constructor(sources, targets, changed) {
     Object.assign(this, { sources, targets, changed });
@@ -96,8 +99,22 @@ export class Breakpoints {
     await Promise.all([...this.files.values()].flatMap(({ points }) => points.map(point => this.#place(target, point))));
   }
 
+  /** Lets only some breakpoints stop a thread. Without numbers, all do so again. */
+  async only(target, ids) {
+    const points = [...this.files.values()].flatMap(({ points }) => points);
+    if (ids) {
+      this.#quiet.set(target, ids);
+      await Promise.all(points.filter(({ id }) => !ids.has(id)).map(point => this.#remove(point, target)));
+    } else if (this.#quiet.delete(target)) {
+      await Promise.all(points.filter(point => !point.places.get(target)?.size).map(point => this.#place(target, point)));
+    }
+  }
+
+  #counts(target, { id, problem }) { return !problem && (this.#quiet.get(target)?.has(id) ?? true); }
+
   /** A thread has ended, and takes its scripts along. */
   drop(target) {
+    this.#quiet.delete(target);
     for (const { points } of this.files.values()) for (const point of points) point.places.delete(target);
   }
 
@@ -121,7 +138,7 @@ export class Breakpoints {
   }
 
   async #place(target, point) {
-    if (point.problem) return;
+    if (!this.#counts(target, point)) return;
     const { source, condition } = point, jobs = [];
     const where = source.path ? { urlRegex: this.sources.addresses(source.path) } : source.url && !source.made && { url: source.url };
     if (where) {
@@ -154,7 +171,7 @@ export class Breakpoints {
     await Promise.all([...this.files.values()].flatMap(({ source, points }) => {
       const index = this.#index(file, source);
       if (index < 0) return [];
-      return points.filter(point => !point.problem).flatMap(point => map.generated(index, point.line, point.column).map(async ({ line, column }) => {
+      return points.filter(point => this.#counts(target, point)).flatMap(point => map.generated(index, point.line, point.column).map(async ({ line, column }) => {
         const { breakpointId } = await target.channel.call('Debugger.setBreakpointByUrl', { urlRegex, lineNumber: line, columnNumber: column, condition: point.condition });
         this.#ids(target, point).set(breakpointId, {});
       }));
@@ -163,7 +180,7 @@ export class Breakpoints {
 
   async #inMap(target, script, point) {
     const index = this.#index(script, point.source);
-    if (index < 0) return;
+    if (index < 0 || !this.#counts(target, point)) return;
     await Promise.allSettled(script.map.generated(index, point.line, point.column).map(async ({ line, column }) => {
       const { breakpointId, actualLocation } = await target.channel.call('Debugger.setBreakpoint', {
         location: { scriptId: script.id, lineNumber: line, columnNumber: column }, condition: point.condition });

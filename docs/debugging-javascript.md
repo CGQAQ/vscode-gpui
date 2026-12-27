@@ -6,6 +6,7 @@
 - [Write a configuration](#write-a-configuration)
 - [TypeScript and other languages that become JavaScript](#typescript-and-other-languages-that-become-javascript)
 - [Files that you don't want to see](#files-that-you-dont-want-to-see)
+- [Performance profiles](#performance-profiles)
 - [What is missing](#what-is-missing)
 
 The app has its own debugger for programs that run in [Node.js](https://nodejs.org). You need Node.js on your `PATH`, but no extension. The page [Debugging](debugging.md) explains breakpoints, values and the Debug Console. For what runs in a browser, see [Debug pages in Chrome and Edge](debugging-pages.md).
@@ -89,7 +90,45 @@ A breakpoint that stays hollow has no code yet. Rest the mouse on it to see why.
 
 Right-click a line of the call stack and choose **Toggle Skipping this File** to skip a file from now on, or to see it again.
 
+## Performance profiles
+
+A profile tells you why a program is slow, or what takes its memory. Start the program in the debugger, then run **Debug: Take Performance Profile** from the Command Palette. The button is also beside the program and its threads in the call stack.
+
+Choose what you want to know:
+
+| Type | What it tells you | File |
+| --- | --- | --- |
+| **CPU Profile** | How long each function runs | `.cpuprofile` |
+| **Heap Profile** | Which functions take memory | `.heapprofile` |
+| **Heap Snapshot** | All objects that are in the memory now, and what holds them | `.heapsnapshot` |
+
+For the first two, also choose when the profile ends: when you stop it, after some seconds, or at a breakpoint. The program doesn't stop at other breakpoints meanwhile. To stop it yourself, click **Click to Stop Profiling** in the status bar or the button in the debug toolbar.
+
+The file is saved in your folder and opens in a tab. To see what a program does while it starts, set `"profileStartup": true` in its configuration. That profile ends with the program, or when you stop it.
+
+### Read a profile
+
+You can open such files from anywhere, for example those of `node --cpu-prof` or of the developer tools of a browser. The tab has three views:
+
+- **Bottom-Up** lists the functions that took the most by themselves. Expand a function to see who called it.
+- **Top-Down** starts with what ran first. Expand a function to see what it called.
+- **Flame Chart** shows all calls from left to right as time went by. Its colors tell your program, packages, Node.js or the browser, and native code apart. Zoom with the mouse wheel or **+** and **-**, and drag to move. A heap profile has a **Flame Graph**, where each function is as wide as the memory that it took.
+
+**Self** is what a function took without the functions that it called, and **Total** includes them. Click a column to sort by it. Click a file to go to the function, or hold **Alt** to open it to the side. In the chart, double-click a function.
+
+The functions in your files now have their times above them. **Profile: Clear Profile Code Lenses** removes them.
+
+In a table, use the arrow keys to move and to expand rows, and Enter to open the file. In the chart, the arrow keys go from call to call, and the line below says what each one is.
+
+### Read a heap snapshot
+
+A snapshot lists the kinds of objects. **Shallow Size** is what the objects take by themselves. **Retained Size** is what would be free without them.
+
+Expand a kind to see its objects, the biggest first, and an object to see what it holds. To find out why an object is still there, choose **Objects show what holds them** above the table.
+
+Snapshots of up to 512 MB open. On Linux there are no pages of extensions, so profiles are taken and saved there, but open as text.
+
 ## What is missing
 
 - If a file is an ES module, an exception outside of its functions doesn't count as uncaught. Node.js catches it first and prints it. Turn on **Caught Exceptions** to stop there.
-- There are no performance profiles.
+- You can't compare two heap snapshots.

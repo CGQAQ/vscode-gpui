@@ -37,7 +37,9 @@
     "onDebugResolve:pwa-chrome",
     "onDebugResolve:msedge",
     "onDebugResolve:pwa-msedge",
-    "onCommand:extension.js-debug.debugLink"
+    "onCommand:extension.js-debug.debugLink",
+    "onCommand:extension.js-debug.startProfile",
+    "onCommand:extension.js-debug.stopProfile"
   ],
   "contributes": {
     "breakpoints": [
@@ -84,6 +86,19 @@
         "command": "extension.pickNodeProcess",
         "title": "Pick Node Process",
         "category": "Debug"
+      },
+      {
+        "command": "extension.js-debug.startProfile",
+        "title": "Take Performance Profile",
+        "category": "Debug",
+        "icon": "$(record)",
+        "enablement": "inDebugMode"
+      },
+      {
+        "command": "extension.js-debug.stopProfile",
+        "title": "Stop Performance Profile",
+        "category": "Debug",
+        "icon": "$(debug-stop)"
       }
     ],
     "menus": {
@@ -99,12 +114,46 @@
         {
           "command": "extension.js-debug.toggleSkippingFile",
           "when": "inDebugMode && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+        },
+        {
+          "command": "extension.js-debug.startProfile",
+          "when": "inDebugMode && !jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+        },
+        {
+          "command": "extension.js-debug.stopProfile",
+          "when": "inDebugMode && jsDebugIsProfiling"
         }
       ],
       "debug/callstack/context": [
         {
           "command": "extension.js-debug.toggleSkippingFile",
           "when": "inDebugMode && callStackItemType == 'stackFrame' && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+        },
+        {
+          "command": "extension.js-debug.startProfile",
+          "group": "navigation@50",
+          "when": "callStackItemType == 'session' && !jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+        },
+        {
+          "command": "extension.js-debug.stopProfile",
+          "group": "navigation@50",
+          "when": "callStackItemType == 'session' && jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+        },
+        {
+          "command": "extension.js-debug.startProfile",
+          "group": "navigation@50",
+          "when": "callStackItemType == 'thread' && !jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+        },
+        {
+          "command": "extension.js-debug.stopProfile",
+          "group": "navigation@50",
+          "when": "callStackItemType == 'thread' && jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
+        }
+      ],
+      "debug/toolBar": [
+        {
+          "command": "extension.js-debug.stopProfile",
+          "when": "jsDebugIsProfiling && debugType =~ /^(node|node-terminal|chrome|msedge|pwa-(node|chrome|msedge))$/"
         }
       ]
     },
@@ -429,6 +478,11 @@
                 ],
                 "description": "Stop at the start of the program, or of the file with this path.",
                 "default": true
+              },
+              "profileStartup": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start a performance profile as soon as the program starts. It ends with the program, or when you stop it."
               }
             }
           },
@@ -932,6 +986,11 @@
                 ],
                 "description": "Stop at the start of the program, or of the file with this path.",
                 "default": true
+              },
+              "profileStartup": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start a performance profile as soon as the program starts. It ends with the program, or when you stop it."
               }
             }
           },
@@ -1234,6 +1293,11 @@
                 },
                 "description": "Absolute path to a file with environment variables.",
                 "default": "${workspaceFolder}/.env"
+              },
+              "profileStartup": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start a performance profile as soon as the program starts. It ends with the program, or when you stop it."
               }
             }
           }
@@ -1408,6 +1472,11 @@
                 ],
                 "description": "The folder with the profile of the browser. With `true` it has one of its own for each folder. With `false` it takes the usual one, which new browsers refuse to debug.",
                 "default": true
+              },
+              "profileStartup": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start a performance profile as soon as the program starts. It ends with the program, or when you stop it."
               }
             }
           },
@@ -1737,6 +1806,11 @@
                 ],
                 "description": "The folder with the profile of the browser. With `true` it has one of its own for each folder. With `false` it takes the usual one, which new browsers refuse to debug.",
                 "default": true
+              },
+              "profileStartup": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start a performance profile as soon as the program starts. It ends with the program, or when you stop it."
               }
             }
           },
@@ -2049,6 +2123,11 @@
                 ],
                 "description": "The folder with the profile of the browser. With `true` it has one of its own for each folder. With `false` it takes the usual one, which new browsers refuse to debug.",
                 "default": true
+              },
+              "profileStartup": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start a performance profile as soon as the program starts. It ends with the program, or when you stop it."
               }
             }
           },
@@ -2378,6 +2457,11 @@
                 ],
                 "description": "The folder with the profile of the browser. With `true` it has one of its own for each folder. With `false` it takes the usual one, which new browsers refuse to debug.",
                 "default": true
+              },
+              "profileStartup": {
+                "type": "boolean",
+                "default": false,
+                "description": "Start a performance profile as soon as the program starts. It ends with the program, or when you stop it."
               }
             }
           },

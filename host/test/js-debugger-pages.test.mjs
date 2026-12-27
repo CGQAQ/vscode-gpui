@@ -111,6 +111,34 @@ postMessage(word);
   await c.next('terminated');
 });
 
+test('a profile of a page, also from its start', { skip }, async t => {
+  const { dir, at } = files(t, {
+    'site/index.html': '<!doctype html><title>Busy</title><script src="busy.js"></script>\n',
+    'site/busy.js': `function spin(ms) {
+  const end = performance.now() + ms;
+  while (performance.now() < end);
+}
+spin(120);
+setInterval(() => spin(5), 9);
+console.log('spinning');
+`,
+  });
+  const { url } = await serve(t, at('site')), c = new Client(t);
+  await c.start({ ...launch(at, url), __workspace: dir, profileStartup: true });
+  await c.says('spinning');
+  const has = ({ $vscode }, name, line) => $vscode.locations.some(({ callFrame, locations: [place] }) => callFrame.functionName === name && place?.source.name === 'busy.js' && place.lineNumber === line);
+  const read = path => JSON.parse(readFileSync(path, 'utf8'));
+  const { files: [first] } = await c.send('stopProfile', {});
+  assert.ok(has(read(first), 'spin', 0));
+  await c.send('startProfile', { kind: 'cpu', file: at('later.cpuprofile'), duration: 0.3 });
+  await c.next('profileEnded');
+  await c.next('profileEnded');
+  // V8 can have made one function of both by now.
+  assert.ok(has(read(at('later.cpuprofile')), '', 5));
+  await c.send('terminate');
+  await c.next('terminated');
+});
+
 test('bundles and files that a server compiles show their sources', { skip }, async t => {
   const { at, dir } = files(t, {
     'src/main.ts': `import { price } from './price';

@@ -121,6 +121,11 @@ impl Lenses {
                 .any(|(_, item)| item.title == title)
         })
     }
+
+    pub(super) fn has_part(&self, text: &str) -> bool {
+        let rows = self.visible.iter().flat_map(|part| part.rows.values());
+        rows.flatten().any(|(_, item)| item.title.contains(text))
+    }
 }
 
 /// Lists the lenses above the line of the cursor.
@@ -147,6 +152,7 @@ impl Workbench {
         let session = self.lenses.visible.iter().find(|s| s.matches(doc));
         let listed = session.into_iter().flat_map(|session| {
             let row = session.rows.get(&line).into_iter().flatten();
+            let row = row.filter(|(_, item)| !item.plain);
             row.map(|(index, item)| Listed {
                 title: item.title.clone(),
                 session: session.id,
@@ -549,19 +555,27 @@ fn lens_action(
     width: gpui::Pixels,
     link: u32,
 ) -> impl IntoElement + use<> {
-    div()
+    let role = if item.plain {
+        Role::Label
+    } else {
+        Role::Button
+    };
+    let lens = div()
         .id(SharedString::from(format!("lens-{id}-{index}")))
-        .named(Role::Button, item.title.clone())
+        .named(role, item.title.clone())
         .flex_shrink_0()
         .max_w(width)
         .truncate()
-        .cursor_pointer()
-        .hover(move |s| s.text_color(rgb(link)).underline())
         .child(item.title.clone())
         .when_some(item.tooltip.clone(), |s, t| {
             s.tooltip(move |w, cx| Tooltip::new(t.clone()).build(w, cx))
                 .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
-        })
+        });
+    if item.plain {
+        return lens;
+    }
+    lens.cursor_pointer()
+        .hover(move |s| s.text_color(rgb(link)).underline())
         .on_mouse_down(MouseButton::Left, |_, _, cx| {
             cx.stop_propagation();
         })
