@@ -29,6 +29,10 @@ Some fonts draw `=>` or `!=` as one sign. Set `editor.fontLigatures` to `true` t
 
 Terminals have their own setting, `terminal.integrated.fontLigatures.enabled`.
 
+## Make the text larger for now
+
+**Increase Editor Font Size**, **Decrease Editor Font Size** and **Reset Editor Font Size** change all editors of the window until you close it. To make everything larger, [zoom the window](window.md#zoom-the-window).
+
 ## Zoom with the mouse wheel
 
 Turn on `editor.mouseWheelZoom`, then hold Ctrl and turn the wheel to resize the text of all editors in the window. On macOS, hold Command.
@@ -42,7 +46,8 @@ Sizes are in pixels.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `editor.fontFamily` | Consolas, Menlo or Droid Sans Mono | Font of editors |
-| `editor.fontSize`, `editor.lineHeight` | `13`, `0` | See [text and line numbers](../README.md#adjust-editor-text-and-line-numbers) |
+| `editor.fontSize` | `13` | The size in pixels |
+| `editor.lineHeight` | `0` | `0` chooses the height for the font. Up to 8 it is a multiple of the size, such as `1.5`, and from 8 on it is in pixels |
 | `editor.fontWeight` | `normal` | `bold` or a number from 100 to 900 |
 | `editor.fontVariations` | `false` | A weight of a variable font, such as `'wght' 450` |
 | `editor.codeLensFontFamily` | empty | Font of the links above code. Empty means the font of the window. |

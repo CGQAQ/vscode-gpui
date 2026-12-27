@@ -2,7 +2,7 @@
 
 Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**. **Ctrl+; A** means: press **Ctrl+;**, let go, then press **A**.
 
-Tests come from extensions. Open Testing with the flask in the Activity Bar. The [README](../README.md#run-tests) explains profiles, continuous runs and coverage.
+Tests come from extensions. Open Testing with the flask in the Activity Bar.
 
 ## Run tests
 
@@ -48,6 +48,18 @@ The selected row and the one under the mouse have buttons for the most important
 The buttons above the tests run, debug or cover all tests that you see, so a filter also limits what they run. **Refresh Tests** looks for tests again, and the same button stops the search.
 
 Files with changes are saved before tests run. Turn off `testing.saveBeforeTest` to prevent this.
+
+### Choose a profile
+
+An extension can have several profiles, for example for two versions of a runtime. **Test: Select Default Profile** chooses which of them run, debug or measure coverage. Mark one or more with Space and press Enter. The workspace remembers this. **Test: Configure Test Profiles** opens the settings of the extension for them.
+
+### Run tests again and again
+
+**Start Continuous Run** runs tests whenever something changes, if the extension can do that. Use the button with the round arrow on a group or a test for only this part, and hold Shift to choose a profile. **Stop Continuous Run** ends it. Cancel stops only the run that is going on.
+
+### Look at earlier runs
+
+**Test: Show Run History** has the last 32 runs until you close the window. **Rerun These Tests** runs the same tests with the same profiles. **Back to Live Results** leaves the history.
 
 ## Sort, list and hide tests
 
@@ -161,6 +173,10 @@ Every editor that shows the file has these colors, and so does a comparison with
 | Shift+Alt+F9 | Go to the previous one |
 
 While coverage is open, Explorer shows the percentage of files and folders. **Test: Toggle Coverage in Explorer** hides it. **Test: Toggle Test Coverage Toolbar** adds a bar with all of these actions above covered files.
+
+### See what one test ran
+
+**Test: Filter Coverage by Test** shows only the files that one test ran. **Test: Filter Coverage by Test in Active Editor** lists the tests that ran the open file. Choose **All Tests** to see everything again. The extension has to tell which test ran what.
 
 ## Tests in extensions
 

@@ -1,13 +1,15 @@
 # Terminal quick fixes
 
-In an extension-owned interactive Bash or Zsh terminal, look for the lightbulb in the terminal toolbar after a command finishes. Click it, press **Cmd+.** on macOS or **Ctrl+.** on Linux, or choose **Terminal: Show Terminal Quick Fixes** in the Command Palette. The picker lists each suggestion and its extension.
+After a command, a light bulb in the terminal can show what may help next. Click it, press **Ctrl+.** (**⌘.** on macOS), or choose **Terminal: Show Terminal Quick Fixes** in the Command Palette. The list shows each suggestion and where it comes from.
+
+This works in every terminal with [shell integration](terminal.md#shells-that-tell-about-their-commands). Code GPUI has some [suggestions of its own](terminal.md#see-how-commands-ended), and extensions can add more.
 
 - **Insert** types a single line and leaves it at the prompt for editing.
 - **Run** first shows the exact line and the extension ID for confirmation. Cancel leaves the terminal unchanged.
 - **Open** shows a confirmation before opening an HTTPS link in the system browser.
 - An extension command runs only when you select its row.
 
-Typing in the shell, starting a new command or closing the pane retires its fixes. Switching panes dismisses the picker. Each pane keeps its own results. The extension needs to supply the fixes. Private workbench shells, tasks, scripted or strict launches, pseudoterminals and Windows shells are outside the current shell integration.
+The light bulb goes away when you type in the shell, start a command or close the terminal. Each terminal has its own suggestions. Tasks and terminals that an extension draws itself have none.
 
 ## Extension authors
 

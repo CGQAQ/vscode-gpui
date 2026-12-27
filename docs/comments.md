@@ -2,7 +2,11 @@
 
 Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl** and **⌥** for **Alt**.
 
-Comments come from extensions, for example for pull requests. The [README](../README.md#review-comments) shows how to write one, and how to try it with an example.
+Comments come from extensions, for example for pull requests. To try them without a service, [build the app](../README.md#build-from-source), start it with the test extension and run **Create Review** from the Command Palette. Its comments are gone when you close the window.
+
+```sh
+cargo run --locked -- . src/main.rs --extension host/test/review-comments-fixture
+```
 
 ## Find a comment
 
@@ -23,7 +27,7 @@ Type in the filter to find text, authors or file names. `*` stands for any text,
 
 ## Write and answer in the editor
 
-Every file that you see has its discussions, also when several editors are open beside each other. A **+** beside a line starts a new one there, and the icon beside a discussion opens or closes it. A file that is open in two editors shows a discussion in the one you used last. Its icon in the other editor brings it there.
+Every file that you see has its discussions, also when several editors are open beside each other. A **+** beside a line starts a new one there, and the icon beside a discussion opens or closes it. You can also select text, right-click it and choose **Add Comment**. **Add File Comment** is for the whole file. Ctrl+Enter sends what you typed. The extension decides where comments go, and brings actions such as edit or resolve. A file that is open in two editors shows a discussion in the one you used last. Its icon in the other editor brings it there.
 
 In a comparison, the original has discussions too while both texts are beside each other. In one column, only the changed text has them. The same goes for each file in a list of changed files. A click in the list of comments goes to the side with the discussion if the comparison is in front, or if its file has the cursor in a list of changed files.
 

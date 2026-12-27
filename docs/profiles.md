@@ -38,7 +38,7 @@ A window that is already open shows a message when such an extension arrives or 
 
 Choose the same entry again to end this. The extension stays in the profile or folder of this window, and wherever you had installed it before. It leaves all others. **Uninstall (All Profiles)** also removes it from this window's profile or folder.
 
-Named [extension profiles](../README.md#share-an-extension-profile) don't take part, because you approve each of their packages.
+Named [extension profiles](install-extensions.md#share-an-extension-profile) don't take part, because you approve each of their packages.
 
 ### Export and import
 
@@ -89,7 +89,17 @@ A `.code-profile` file holds a whole profile, in the format of VS Code.
 - The page of the new profile lists the extensions that are missing. Use the profile for the current window and click **Install…** to look them up and check them before anything is installed. **Forget** drops the list. Extensions that are off in the file are left out.
 - MCP servers in the file are left out.
 
-To move only some settings, shortcuts or extensions, click **Single Preferences…** or run **Profiles: Export Single Preferences...** and **Profiles: Import Single Preferences...**. They can also use a place that an extension offers. See [Transfer profile preferences](../README.md#transfer-profile-preferences).
+To move only some settings, shortcuts or extensions, click **Single Preferences…** or run **Profiles: Export Single Preferences...** and **Profiles: Import Single Preferences...**. They can also use a place that an extension offers. See [Move single settings](#move-single-settings).
+
+### Move single settings
+
+**Profiles: Export Single Preferences...** and **Profiles: Import Single Preferences...** work in a trusted folder. Choose **Local File**, or an extension that keeps profiles somewhere else. A question tells what the extension gets.
+
+Mark entries with Space and press Enter to check them. Nothing is marked at first. An import adds the marked values and leaves everything else as it is.
+
+- **Settings** and small values of extensions that are made for this. Texts that could hold anything, snippets and tasks are left out. A file can have up to 2 MiB.
+- **Shortcuts** show their keys, command and condition, and which other commands have the same keys. They go to the end of `keybindings.json`, where they win. The list leaves out shortcuts with arguments other than those of `cursorMove`, and counts them. Shortcuts don't move between macOS and other systems.
+- **Extensions** only go along as names. An import lists those that you don't have, asks before it looks them up on Open VSX, and again before it installs them, up to 12 at a time. It removes nothing.
 
 ## Share one setting between profiles
 
@@ -99,6 +109,6 @@ Some settings always count for all profiles, such as proxies, updates and worksp
 
 ## What profiles share
 
-Each profile has its own memory for extensions, which is what they store with `globalState`. A new profile starts without it, and a profile from an earlier version starts with a copy of the one of Default. Files of extensions, passwords and other secrets, what extensions store for a folder, and the list of recent folders are the same in every profile. [Extension profiles](../README.md#share-an-extension-profile) are another way to use packages in several folders. They only work in Default, and in profiles that share its extensions.
+Each profile has its own memory for extensions, which is what they store with `globalState`. A new profile starts without it, and a profile from an earlier version starts with a copy of the one of Default. Files of extensions, passwords and other secrets, what extensions store for a folder, and the list of recent folders are the same in every profile. [Extension profiles](install-extensions.md#share-an-extension-profile) are another way to use packages in several folders. They only work in Default, and in profiles that share its extensions.
 
 The windows of one app share their colors. When profiles have different color themes, all windows show the theme of the one that you switched to last.

@@ -192,6 +192,8 @@ The cursor is a block. `terminal.integrated.cursorStyle` makes it a line or an u
 
 Colors that are hard to read on their background become lighter or darker. With `terminal.integrated.minimumContrastRatio` at `1` they stay as the program or the theme wants them. Lines, blocks and the arrows of prompts always keep their colors.
 
+A theme can set the 16 basic colors, and those of the text, the background, the cursor, selections and matches. `terminal.integrated.drawBoldTextInBrightColors` at `false` shows bold text in its usual color, not in the brighter one.
+
 Code GPUI draws lines, blocks, dots of Braille and the arrows of prompts itself, so that they join without gaps and need no special font. Turn off `terminal.integrated.customGlyphs` to take them from your font. Letters of other fonts that are too wide for their cell get smaller, unless you turn off `terminal.integrated.rescaleOverlappingGlyphs`. Emoji and icons keep their size.
 
 While the size of a terminal changes, a label shows its columns and rows. `terminal.integrated.resizeDimensionsOverlay.enabled` hides it.

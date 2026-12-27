@@ -48,7 +48,7 @@ Set `editor.formatOnPaste` to `true` to format pasted text with an extension tha
 
 Extensions can know several ways to paste the same thing: as a link, with its imports, or as plain text. The first one is used, and a button appears below the text. Click it or press **Ctrl+.** (⌘. on macOS) to choose another way. The button hides when you type, move the cursor or press Escape.
 
-You see the same button after you [drop a file into a text](../README.md#drop-files-into-an-editor) with Shift. All of this also works in [cells of notebooks](notebooks.md#paste-and-drop-in-cells).
+You see the same button after you [drop a file into a text](#drop-files-into-a-text) with Shift. All of this also works in [cells of notebooks](notebooks.md#paste-and-drop-in-cells).
 
 | Setting | What it does |
 | --- | --- |
@@ -63,6 +63,27 @@ The last entry of the list opens your settings file with the cursor in the list 
 Copy files or folders in Explorer, or in another program, and paste them into a text to insert their paths. In the folder of the window you get the short path, such as `src/main.rs`. The button below the text also has the full path. In a Markdown file you get a link, or the picture. This works in cells of notebooks and with files on [another computer](remote.md) too.
 
 A field that takes only text, such as the one for a search, and other programs get the full paths.
+
+### Let extensions see what you paste
+
+Links and images in [Markdown](markdown.md#paste-and-drop) work at once. Other extensions don't see your clipboard until you allow it:
+
+- **Paste As...** asks once. It then lists what the extensions offer, the path of a file and **Insert Plain Text**. This takes up to 64 files with 16 MiB together, or an image of up to 16 MiB.
+- **Toggle Automatic Extension Paste** lets extensions take part in every paste until the extension host restarts. They can also add something to what you copy. It works in saved files of a trusted folder, with text up to 1 MiB.
+
+**Paste as Text** never asks an extension.
+
+## Drop files into a text
+
+Drop a file on an editor to open it, or at its edge to open it in a new group. Hold Shift while you drop to write something into the text: the path from the workspace, the full path, or what an extension makes of the file. This also works for files on [another computer](remote.md). The file has to be saved and the folder trusted.
+
+| Setting | What it does |
+| --- | --- |
+| `editor.dropIntoEditor.enabled` | `false` always opens the files |
+| `editor.dropIntoEditor.showDropSelector` | `never` hides the button with the other ways |
+| `editor.dropIntoEditor.preferences` | Kinds to prefer, such as `uri.path.relative` |
+
+You can drop 64 files at a time. Extensions read up to 16 MiB of them. Paths work for files of any size.
 
 ## Limits
 

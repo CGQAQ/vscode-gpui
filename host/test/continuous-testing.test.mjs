@@ -70,7 +70,7 @@ test('continuous run picker filters tags, accepts multiple profiles, and surface
   const { h, send, find, until, ok, fail } = await fixture(t);
   h.command('fixture.moreProfiles');
   // Wait for the extension host to publish the tag and profile changes.
-  await until(s => find(s, 'Passing')?.watch === 'available');
+  await until(s => find(s, 'Passing')?.description === 'tagged');
   send('watchUsing', fail);
   await until(s => s.watching && find(s, 'Failing').watch === 'active');
   send('unwatch', fail);

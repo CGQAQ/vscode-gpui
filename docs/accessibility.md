@@ -198,7 +198,7 @@ While you type in the filter of Problems or Output, a screen reader says how man
 
 ## Dictate, and let a selection be read aloud
 
-Both need [a speech extension](../README.md#use-a-speech-extension). These settings are for it:
+Both need [a speech extension](extension-services.md#speech). These settings are for it:
 
 | Setting | Default | What it does |
 | --- | --- | --- |

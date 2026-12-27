@@ -112,7 +112,11 @@ Run **Preferences: File Icon Theme** to choose the icons of files and folders. T
 
 Extensions can add more. If the extension with your icons is gone, the usual icons are shown.
 
-**Preferences: Product Icon Theme** changes the icons of buttons and views in the same way. The editor brings only the usual ones, and extensions add others.
+Icons can be PNG files, simple SVG files, or letters of a font in the formats TrueType, OpenType and WOFF. WOFF 2 fonts and SVG files with many parts are left out.
+
+## Icons of the window
+
+**Preferences: Product Icon Theme** changes the icons of buttons and views in the same way. The editor brings only the usual ones, and extensions add others. What a theme doesn't have keeps its usual icon. The setting is `workbench.productIconTheme`.
 
 ## Limits
 

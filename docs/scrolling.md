@@ -60,7 +60,7 @@ A [comparison](comparisons.md) follows these settings, too. In two columns, each
 
 The status bar shows **Scrolling Locked** in the meantime. Click it to turn this off.
 
-To scroll together only for a moment, [choose a shortcut](../README.md#record-a-keyboard-shortcut) for **View: Hold Locked Scrolling Across Editors**. The command isn't in the Command Palette, because it lasts as long as you hold its keys.
+To scroll together only for a moment, [choose a shortcut](shortcuts.md#change-a-shortcut) for **View: Hold Locked Scrolling Across Editors**. The command isn't in the Command Palette, because it lasts as long as you hold its keys.
 
 ## Limits
 

@@ -59,7 +59,7 @@ Search for **Find** in Settings. You can also choose all of these for one langua
 | `editor.find.history` | `workspace` | Keeps your searches for the next session. `never` forgets them. |
 | `editor.find.replaceHistory` | `workspace` | Does the same for replacements |
 
-Extensions and [keyboard shortcuts](../README.md#keyboard-shortcuts) can run `editor.actions.findWithArgs` with a text and options.
+Extensions and [keyboard shortcuts](shortcuts.md) can run `editor.actions.findWithArgs` with a text and options.
 
 ## Limits
 

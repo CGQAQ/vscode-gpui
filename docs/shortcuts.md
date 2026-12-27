@@ -98,6 +98,19 @@ Many commands take `args` in a shortcut. They get the same as from an extension:
 
 Other pages describe the `args` of their own commands, for example [Tasks](tasks.md) and [Terminal](terminal.md).
 
+## Move the cursor with keys of your own
+
+`cursorMove` goes by lines, wrapped lines, characters, words of a line, empty lines or places on the screen. This one selects three wrapped lines down:
+
+```json
+{ "key": "ctrl+shift+9", "command": "cursorMove", "when": "editorTextFocus",
+  "args": { "to": "down", "by": "wrappedLine", "value": 3, "select": true } }
+```
+
+Ctrl with Left or Right (⌥ on macOS) goes to the next word, and Shift selects. On macOS, ⌃⌥ with an arrow goes through the parts of names such as `HTTPServer`. `editor.wordSeparators` says where a word ends.
+
+Keys by their place on the keyboard, such as `[KeyA]`, don't work. The system can keep some keys for itself.
+
 ## Several commands with one key
 
 `runCommands` runs a list of commands. Write it in `keybindings.json`:

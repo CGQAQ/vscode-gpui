@@ -17,8 +17,8 @@ A value stands behind its option or after an equals sign, so `--profile Work` an
 | --- | --- |
 | `-g`, `--goto FILE:LINE:COLUMN` | Opens files on a line. The column can be left out |
 | `-d`, `--diff LEFT RIGHT` | Compares two files |
-| `-m`, `--merge A B BASE RESULT` | Merges two versions of a file. The [README](../README.md#merge-files-from-the-shell) has more about it |
-| `-w`, `--wait` | Comes back when these files are closed again |
+| `-m`, `--merge A B BASE RESULT` | [Merges two versions of a file](#merge-files) |
+| `-w`, `--wait` | [Comes back](#wait-for-an-editor) when these files are closed again |
 | `-` | Shows what comes in on standard input |
 | `--file-uri URL`, `--folder-uri URL` | Opens a `file:` address, a `vscode-remote:` one [on another computer](remote.md), or a folder [that an extension provides](virtual-folders.md). A `.code-workspace` file opens as a workspace. Give `--folder-uri` several times for a window with several folders |
 | `--remote NAME` | Opens the paths behind it [on another computer](remote.md). Without a path, the window has no folder |
@@ -44,7 +44,7 @@ A terminal on another computer has [a command of its own](remote.md#the-code-com
 
 | Option | What it does |
 | --- | --- |
-| `-n`, `--new-window` | Opens a new window. This is also what happens without an option |
+| `-n`, `--new-window` | Always opens a new window. Without an option, a folder gets a window of its own, and a file opens in a window that is already open |
 | `-r`, `--reuse-window` | Uses a window that is open already |
 | `-a`, `--add FOLDER` | Adds folders to the window that you used last |
 | `--remove FOLDER` | Takes folders out of it |
@@ -53,7 +53,32 @@ A terminal on another computer has [a command of its own](remote.md#the-code-com
 
 `--reuse-window` with a file looks for the window that has the folder of this file. If there is none, the file opens in the window that you used last. With a folder, that window changes to the folder. It asks first if this would lose unsaved text.
 
+This takes 1 to 16 files of up to 50 MiB each. It doesn't work together with `--diff`, `--merge` or `--extension`, and on Windows not for files on a network drive. The window has to belong to the same user. If it can't take the files, the command says so and doesn't try again.
+
+Without an option, a file goes to the window with its folder, or to the one that you used last. [`window.openFilesInNewWindow`](window.md#what-comes-back-at-the-next-start) changes this. Without anything behind it, `code-gpui` opens the [windows of the last time](window.md#open-and-close-windows).
+
 `--add` and `--remove` ask before they change the folders of a window. Without an open window the folder simply opens.
+
+## Wait for an editor
+
+With `--wait`, the command ends when you close the files or the comparison that it opened. Saving is not enough. If a file is open twice, it waits for the last of them. Other tabs don't matter. With a folder it waits for the window. If the window can't start, the exit code is not 0.
+
+```sh
+code-gpui --wait --goto notes.txt:12
+code-gpui --wait --diff before.txt after.txt
+```
+
+## Merge files
+
+```sh
+code-gpui --wait --merge current.txt incoming.txt base.txt result.txt
+```
+
+This opens the [merge editor](merging.md). Choose **Complete Merge** at the end. Only the result is written, and Git is left alone. The result can be a new file. If it exists, it keeps its line endings.
+
+All files have to be UTF-8 text with the same kind of line ending in the whole file, up to 16 MiB and 300,000 lines. The result can't be one of the other three or a link. If a file changes while you work, start again.
+
+With `--wait`, the exit code is 0 after you save the result, and another one if you close or abort.
 
 ## Try something without a trace
 
@@ -120,7 +145,7 @@ In a window, extensions belong to the folder or to its [profile](profiles.md#ext
 | `--profile NAME` | The extensions of this profile. If it shares them with Default, they are those for all profiles. The profile must exist |
 | A folder or a `.code-workspace` file | The extensions of this folder, or of its profile |
 
-An extension that every profile has is updated and removed for all of them, no matter which one you name. A folder or a profile where you had installed it yourself keeps its copy. [Extension profiles](../README.md#share-an-extension-profile) that you approve by name never change, because each of their packages needs your review.
+An extension that every profile has is updated and removed for all of them, no matter which one you name. A folder or a profile where you had installed it yourself keeps its copy. [Extension profiles](install-extensions.md#share-an-extension-profile) that you approve by name never change, because each of their packages needs your review.
 
 An open window shows a message after such a change. It uses the new extensions after you click **Restart Extensions**. Commands wait for each other, and for a window that is just installing something.
 

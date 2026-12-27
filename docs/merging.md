@@ -74,6 +74,18 @@ If you have changed nothing but conflicts are left, you are asked before the mer
 
 If you close the window or the app, there is no question. The merge opens again with the folder, with your result and with the conflicts that you have handled. If Git has no conflict in the file any more, you get the result as an untitled text. A merge of `code-gpui --merge` does not come back.
 
+## Files that both sides renamed
+
+If both branches gave a file a new name, Source Control has one entry for it. Click it and choose **Keep Both**, **Keep Current Only…** or **Keep Incoming Only…**. The last two ask before they delete the other file. The choice is staged and not committed.
+
+If one side also changed the text, Git writes the changes of both into both files. Then choose **Open Files** first, solve the conflicts in the file that you want to keep, save it and choose again.
+
+Close other editor windows with these files first. During a rebase, or if Git isn't sure about the names, each name has an entry of its own. Open the file that you want, and choose **Stage Changes** for it and for the entry with the old name. **Stage All Merge Changes** does this for all.
+
+## Files that one side deleted
+
+Choose **Keep Result** or **Delete File** in the merge editor. If the file is gone from the disk, **Create File** writes it again. If the sides only differ in whether the file can be run as a program, choose **Current** or **Incoming** for that.
+
 ## Settings
 
 | Setting | Default | What it does |
@@ -90,3 +102,4 @@ The settings of editors count here too, such as those for [space and scroll bars
 
 - Each version can have up to 16 MiB and 300,000 lines of UTF-8 text with consistent line endings.
 - You see the base and the sides, but you cannot change them.
+- Pictures, links and other files without text have no merge editor. Put the right file in place and choose **Stage Changes**. **Git: Abort Merge** takes back the whole merge.

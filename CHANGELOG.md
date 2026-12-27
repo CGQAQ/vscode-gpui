@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.795.0
+
+The [roadmap](ROADMAP.md) says in plain words what works, what is missing, and what nobody has seen working yet. The README and the guides no longer name limits that are gone.
+
 ## 0.794.0
 
 On Windows, the app always ends when you close its last window or choose **File → Exit**. If it was busy at that moment, it could miss this. Then it kept running, even without a window.

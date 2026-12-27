@@ -1,6 +1,6 @@
 # JSON and its schemas
 
-A schema says what can be in a JSON file. With one you get names, values and descriptions while you write, and problems for what doesn't fit. This works in trusted folders, in JSON files and in JSON with comments.
+A schema says what can be in a JSON file. With one you get names, values and descriptions while you write, and problems for what doesn't fit. This works in JSON files and in JSON with comments.
 
 Many files have a schema without any work of yours: `package.json`, `tsconfig.json`, the [files of the editor](built-in-extensions.md#settings-and-other-configuration-files), and those that your extensions know. Some of these schemas come from the web, mostly from `schemastore.org`.
 

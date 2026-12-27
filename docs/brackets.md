@@ -56,4 +56,3 @@ Change these in `workbench.colorCustomizations`:
 ## Limits
 
 - Files over 5 MB have no bracket colors. The same is true if a file takes longer than 1.5 seconds to read.
-- In a language that only an extension's grammar describes, strings and comments are recognized by their usual quotes and marks.

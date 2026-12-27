@@ -1,6 +1,6 @@
 # Settings
 
-Press Ctrl+, on Windows and Linux or ⌘, on macOS to open Settings. The [readme](../README.md#preferences-and-keyboard-shortcuts) explains how to edit values, lists and language groups.
+Press Ctrl+, on Windows and Linux or ⌘, on macOS to open Settings. Choose **User**, **Workspace** or a folder at the top. Each setting shows the value that counts and where it comes from. The settings of a saved workspace are in its `.code-workspace` file, and those of a folder in `.vscode/settings.json`.
 
 Settings opens [above the editors](modal-editor.md). Press Escape to close it, or set `workbench.editor.useModal` to `off` to open it in a tab.
 
@@ -65,6 +65,14 @@ Settings with several entries, such as `files.associations` or `workbench.editor
 Settings with a deeper structure can only be changed in the file, and Enter opens it. Examples are `launch`, `editor.codeActionsOnSave`, `workbench.colorCustomizations` and `editor.language.brackets`.
 
 Numbers have a field. The page says so if a number is too small or too large. For some settings, such as `search.maxResults`, an empty field means `null`, which is no limit.
+
+A list replaces the one from another place. A table such as `files.exclude` only saves your own entries and keeps the others. To turn off an entry from another place, set it to `false`. **Reset** takes away the whole setting here, after a question.
+
+The page takes up to 128 entries and 16 KiB for a setting. **Open JSON** opens the file for everything else.
+
+## One value for several languages
+
+Search for `@lang:[rust][go] @id:editor.tabSize` to set the tab size of Rust and Go together. Enter shows the value of each language and where it comes from. The file then has a block `"[rust][go]"`. **Language groups** lists the blocks that you have. A block for one language wins over a block for several, also over one in a folder.
 
 ## Which files a setting can be in
 

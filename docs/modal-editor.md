@@ -43,7 +43,7 @@ The button for the full screen in the player of a [video](sound-and-video.md) sh
 
 ## Extensions
 
-The API shows the box as one more tab group after the others. Extensions can add buttons and menu entries to its header with the menu `modalEditor/editorTitle`. The conditions in your [keyboard shortcuts](../README.md#preferences-and-keyboard-shortcuts) can use `editorPartModal`, `editorPartModalVisible`, `editorPartModalMaximized` and `editorPartModalNavigation`.
+The API shows the box as one more tab group after the others. Extensions can add buttons and menu entries to its header with the menu `modalEditor/editorTitle`. The conditions in your [keyboard shortcuts](settings.md#conditions-for-shortcuts) can use `editorPartModal`, `editorPartModalVisible`, `editorPartModalMaximized` and `editorPartModalNavigation`.
 
 ## Differences from VS Code
 

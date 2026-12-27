@@ -2,7 +2,7 @@
 
 A window can show a folder of another computer. An extension with a *resolver* finds the computer and starts a server there. Code GPUI has no such extension itself, and it doesn't install a server.
 
-This is new and does only a part of what VS Code does. It was tested with a server on the same computer that stands for another one.
+This is new. It was only tested with a server on the same computer that stands for another one.
 
 ## Open a folder
 

@@ -1,6 +1,6 @@
 # Find and update extensions
 
-Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**. The [README](../README.md#load-or-install-an-extension) explains how to install an extension and what is checked before it runs.
+Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**. [Install extensions](install-extensions.md) explains how to install one and what is checked before it runs.
 
 Press **Ctrl+Shift+X** to open the Extensions view. Text in the search field goes to [Open VSX](https://open-vsx.org/) while you type. Words that start with `@` are filters.
 
@@ -13,7 +13,7 @@ Without a search, the Extensions view has these views, one above the other:
 | **Installed** | Packages of this workspace or of the named profile. Deprecated ones come first, then those with an update, those that wait for a restart, those that run, and those that are off |
 | **Loaded for Session** | Extensions that you loaded from a folder or file until the window closes |
 | **Popular** | The most downloaded extensions of Open VSX, while nothing is installed. It is closed at first, and only opening it sends the search |
-| **Recommended** | [Suggestions of the workspace](../README.md#workspace-recommendations) |
+| **Recommended** | [Suggestions of the workspace](install-extensions.md#recommended-extensions) |
 | **Enabled**, **Disabled** | Extensions that run, and those that you disabled. They are hidden at first |
 
 Click a header to close or open its view. Drag the line above a header to change the heights, and drag a header onto another one to change the order. Right-click a header to hide its view, to show another one, or to move it up or down. The **…** button above the view has the same list under **Views**, and also the actions for all extensions. Right-click the button beside it to hide it. It is in the menu then. The hidden views and the order apply to all your windows. The heights, and which views are closed, belong to the folder.
@@ -51,7 +51,7 @@ These filters list what is on your computer. They send nothing.
 | `@updates` | The two lists above |
 | `@deprecated` | Installed extensions that Open VSX calls deprecated, after a check for updates |
 | `@restartRequired` | Extensions with an update that starts with the next restart |
-| `@recommended` | [Suggestions of the workspace](../README.md#workspace-recommendations), and extensions that suit your files. `@recommended:workspace` shows only the first |
+| `@recommended` | [Suggestions of the workspace](install-extensions.md#recommended-extensions), and extensions that suit your files. `@recommended:workspace` shows only the first |
 | `@workspaceUnsupported` | Extensions that [need a trusted workspace](#extensions-that-need-more-than-any-folder), or can do less without |
 
 These search Open VSX.
@@ -126,7 +126,7 @@ The page goes to the first match while you type and marks all others. **Enter** 
 
 ## Recommend extensions
 
-A folder can recommend extensions in `.vscode/extensions.json`, and a saved workspace in the `extensions` section of its file. [Which files are read](../README.md#workspace-recommendations) is in the README.
+A folder can recommend extensions in `.vscode/extensions.json`, and a saved workspace in the `extensions` section of its file. There are [limits](install-extensions.md#recommended-extensions) for these files.
 
 When you open a trusted folder and some of its recommended extensions are missing, a question appears in the corner. It sends nothing.
 
@@ -235,7 +235,7 @@ Capital letters make no difference. An entry that Code GPUI can't read allows no
 
 - An extension that you have and that isn't allowed stops, and the Extensions view calls it **Not Allowed**. Its page says why. It stays on your computer, so it runs again once the list allows it.
 - When you install or update an extension, you get the newest version that is allowed. Members of a pack that aren't allowed are left out. If an extension needs one that isn't allowed, it can't be installed.
-- The list also counts for VSIX files, for extensions that others ask for and for [the command line](../README.md#load-or-install-an-extension).
+- The list also counts for VSIX files, for extensions that others ask for and for [the command line](command-line.md#extensions).
 - It doesn't count for the extensions of Code GPUI itself, nor for those that you load from a folder for this session or with `--extension`.
 
 A folder can't change the list, and neither can a profile: only the user settings of the default profile count. If that file has a mistake, the list from before the mistake stays. The list helps you to keep order. It doesn't stop an extension that runs already from changing your settings.

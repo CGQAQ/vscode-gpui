@@ -1,12 +1,14 @@
 # Node extension host
 
-This workbench loads explicitly selected or workspace-installed extensions in a Node.js child process. The [Code - OSS 1.150.0 extension host](https://github.com/microsoft/vscode/tree/1.150.0/src/vs/workbench/api) provides the actual `vscode` module, activation, API objects and extension lifecycle. GPUI owns the workbench and buffers. Native webviews render extension HTML.
+Extensions run in a Node.js process beside the window. This page is for people who work on that process, and for authors who want to know [what their extension can use](#compatibility).
 
-**Trust both the extension and the workspace before launching.** The GPUI workbench defers the host until folder trust is granted. Running the host directly from the command line assumes a trusted folder. Extensions can read files, start processes and use the network with your account's privileges. The child process isolates the UI from extension failures but provides no security sandbox. The workspace is reported as trusted. There is no automatic scan of your VS Code profile, workspace extension recommendations or marketplace.
+The process has the [extension host of Code - OSS 1.150.0](https://github.com/microsoft/vscode/tree/1.150.0/src/vs/workbench/api) inside. So the module `vscode`, its types, its checks and the way extensions start are those of VS Code. The files in [`src`](src) are what stands behind them: they answer the calls of extensions and talk to the window. The window is written in Rust. It owns the open files and draws everything but web pages.
+
+**An extension is a program with the rights of your account.** The process of its own keeps a crash away from the window, but it is no protection. Until a folder is trusted, only extensions run that [support Restricted Mode](../docs/extensions.md#extensions-in-restricted-mode). If you start the host by hand, without the window, it takes every folder as trusted.
 
 ## Build and test
 
-From the repository root, use Node.js 24, npm, curl and tar.
+You need Node.js 24, npm, curl and tar. From the main folder of the project:
 
 ```sh
 npm ci --prefix host
@@ -15,19 +17,38 @@ npm test --prefix host
 cargo run -- . --extension examples/workbench-extension
 ```
 
-Open a saved file and run **GPUI: Inspect Active Document** from the Command Palette. Pass `--extension` again for other trusted extension directories or VSIX files. A directory must contain the manifest, compiled entry point and any runtime dependencies. The Rust launcher extracts VSIX files for the session. The native [Extensions sidebar](../README.md#load-or-install-an-extension) searches Open VSX and verifies downloaded packages before requesting consent. Both registry installs and **Install VSIX for Workspace** save private copies in the application profile for this local workspace. Session-only loads remain available. The host never runs an extension's install scripts. Workspace enablement is stored with the installed packages in the app profile. Disabled packages and extensions that require them are omitted from the activation registry and native icon roots. Their manifests remain available for local details and update checks.
+Open a file and run **GPUI: Inspect Active Document** to see the example at work. `--extension` takes a folder or a VSIX file and can be there several times. A folder needs the manifest, the built program and the modules that it uses at run time. The host never runs the install scripts of an extension.
 
-Extension details render in GPUI independently of the host. Previewing a README can load bounded local PNGs from the selected package and never runs extension code. Standalone external HTTPS images are links. Opening Changelog reads the selected version’s Open VSX changelog or a root-level CHANGELOG.md, CHANGELOG.txt or CHANGELOG in the selected package. Both documents have a 512 KiB limit and their own image budgets. A link to the sibling document switches tabs inside the extension preview.
+The first build loads the sources of Code - OSS from GitHub into `.cache` and checks their SHA-256. The result is in `dist`. `CODE_GPUI_NODE` names another Node.js for the app, and `CODE_GPUI_DATA_DIR` another place for its data than `~/.code-gpui`.
 
-The first build fetches the pinned GitHub source archive and verifies its SHA-256. Subsequent builds use `host/.cache`. The generated `host/dist/host.mjs` includes the [Microsoft MIT notice](CODE-OSS-LICENSE.txt). Keep the production npm dependencies next to `dist` when packaging. See [macOS packaging](../scripts/README.md). Use `CODE_GPUI_NODE` to select a Node executable in development. Storage defaults to `~/.code-gpui` and can be relocated with `CODE_GPUI_DATA_DIR`.
+| In `host` | What it does |
+| --- | --- |
+| `node --test test/completion.test.mjs` | Runs one file of tests. They start the real process with folders of their own |
+| `npm run test:protocol` | Runs all tests, and checks that every call of the protocol has an answer and that the tests make it. The lists are in [coverage.md](protocol/coverage.md) |
+| `npm run test:upstream` | Runs some of [Microsoft's example extensions](https://github.com/microsoft/vscode-extension-samples/tree/ea85cf9019d7d777b666445e6988a712096e0cd9) without changes. It loads them from the network once |
+| `node ../scripts/api-tests.mjs` | Runs [the tests that VS Code has for its API](../scripts/README.md#tests-of-the-extension-api) in the app |
 
-The local tests launch the real process with temporary workspaces and isolated state. A separate optional network test caches a checksum-pinned source archive and verifies individual manifests and TypeScript entry points from [Microsoft's extension samples](https://github.com/microsoft/vscode-extension-samples/tree/ea85cf9019d7d777b666445e6988a712096e0cd9), compiles them with esbuild and runs them unmodified in one host.
+Some files are made from the sources of Code - OSS. Run these after a change of the release:
 
-```sh
-npm run test:upstream --prefix host
-```
+| Command | Writes |
+| --- | --- |
+| `npm run languages`, `npm run rules` | [Languages](src/languages.json) with their comments and snippets, and the [rules for Enter and brackets](src/language-rules.json) |
+| `npm run themes` | [Color themes](src/themes.json), and the usual value of every color |
+| `npm run words` | [The table of texts](../src/workbench/locale/words.json) that language packs translate. Also run it after you changed texts of the app |
+| `npm run parity`, `npm run keys` | Lists of [commands and settings](protocol/parity.md), and of [shortcuts](protocol/keys.md) |
+| `npm run menus`, `npm run conditions` | Lists of [menus](protocol/menus.md), and of [names in conditions](protocol/conditions.md) |
+| `npm run settings` | The [comparison of the settings](protocol/settings.md) with what VS Code registers, and the [list](../src/workbench/settings/registered.json) that the Settings page takes scopes, limits and usual values from. A setting that differs on purpose needs an entry in [the reasons](protocol/setting-reasons.mjs) |
+| `npm run record:protocol` | The numbers of a complete run of the tests in the roadmap |
 
-It checks both desktop and web Hello World samples, completion suggestions, Cat Coding webview messages and Calico Colors view activation plus editor edits. This test exercises the host protocol. Rendering and resource loading require a native webview.
+[Packages](../scripts/README.md) hold `dist`, the npm modules that the host needs at run time, and the [license of Code - OSS](CODE-OSS-LICENSE.txt).
+
+## How it works
+
+- [host.mjs](src/host.mjs) puts the services together, and starts both sides of VS Code's protocol in one process: the extension host itself, and in place of VS Code's window our services.
+- The services talk to the window with [lines of JSON](#gpui-protocol).
+- Extensions for browsers, and those in `extensions.experimental.affinity`, run in more processes of the same file ([apart](src/apart)). [routes.mjs](src/apart/routes.mjs) says which process a call is for. Look there when you use a new `ExtHost…` method.
+- Pages of extensions are web views of the system. Their files have addresses that begin with `vscode-resource://local/` on macOS and `https://vscode-resource.local/` on Windows. The app answers them itself.
+- [Scope rules](protocol/scope.mjs) name the calls that are left out, such as those of the chat.
 
 ### The server for remote folders
 
@@ -37,7 +58,7 @@ It checks both desktop and web Hello World samples, completion suggestions, Cat 
 node host/build-server.mjs --start
 ```
 
-This starts the server on a free port of `127.0.0.1` and prints its port, token and folder. Press Ctrl+C to stop it. The [test extension](test/remote-fixture/extension.cjs) has a resolver for the prefix `test` and starts the same server. The server stands for another computer, so it has its own home and temporary folders, and `CODE_GPUI_SIDE` is `there` in its environment. Files, changes of files and the extension host work. Terminals and search need packages that the bundle doesn't have. Agents, telemetry and the web page are left out.
+This starts the server on a free port of `127.0.0.1` and prints its port, token and folder. Press Ctrl+C to stop it. The [test extension](test/remote-fixture/extension.cjs) has a resolver for the prefix `test` and starts the same server. The server stands for another computer, so it has its own home and temporary folders, and `CODE_GPUI_SIDE` is `there` in its environment. Its terminals are pipes without a screen, and a small program stands in for ripgrep. Agents, telemetry and the web page are left out.
 
 ### Windows for remote folders
 
@@ -46,460 +67,172 @@ A path of another computer starts with a mark that contains the character NUL (`
 - `src/disk.rs` reads, writes and lists files here and there. The thread that draws the window never waits for an answer.
 - `remote::here(path, what)` comes before everything that starts a program or uses the disk of this computer. For a remote folder it gives an error that the window shows.
 - [`link.mjs`](src/remote/link.mjs) is a process of its own for each remote computer. It speaks VS Code's protocol with the server and connects again if the network was away.
-- Only extensions that can find the computer run in such a window, together with those they depend on ([`restricted.mjs`](src/restricted.mjs), [`authorities.mjs`](src/remote/authorities.mjs)). Nothing of the folder runs on this computer, also when the user trusts it: `trust.trusted` stays off in such a window, and `is_trusted()` has the user's answer.
+- An extension runs here or in the server over there ([`choice.mjs`](src/remote/choice.mjs)). For the window, the host over there is one more beside those of this computer ([`host.mjs`](src/remote/host.mjs)).
+- Nothing of the folder runs on this computer, also when the user trusts it: `trust.trusted` stays off in such a window, and `is_trusted()` has the user's answer. [`restricted.mjs`](src/restricted.mjs) and `src/workbench/restricted.rs` say what is open. A new message for something over there needs an entry in both.
 - Each folder has extensions of its own, so a new window takes the one that finds the computer from a folder that has it already (`src/installed/reaching.rs`).
 - The recent list, the list of open windows and the memory of trust keep addresses, never the mark.
 
-`cargo test guard` fails if a file that already serves remote folders uses `std::fs` or `Command` in a new place. The desktop workflows `REMOTE_FOLDER` and `REMOTE_WINDOWS` open a folder of the server above.
+`cargo test guard` fails if a file that already serves remote folders uses `std::fs` or `Command` in a new place. The desktop workflows with `REMOTE_` in their names use folders of the server above.
 
 ## Bundled language services
 
-Explorer file operations wait up to two seconds for pending language activation.
+These are extensions, too. The build takes them from the sources of Code - OSS, or they use the same libraries. Those for JavaScript and TypeScript, for notebooks and for Git need a trusted folder. Turn one off with its setting, and open the folder again or restart the extension host.
 
-The workbench enables JavaScript and TypeScript on the Node host with `CODE_GPUI_BUILTIN_TYPESCRIPT=1`. [build-typescript.mjs](build-typescript.mjs) bundles VS Code's `typescript-language-features` extension from the pinned Code OSS archive into `dist/typescript`, and lists what differs from it: no telemetry, no server for the web, no TypeScript Go, and automatic type acquisition is off until someone turns it on. The extension runs `tsserver` of the installed TypeScript 5.9.3 as child processes. It only starts in trusted workspaces.
+| For | Setting | Where |
+| --- | --- | --- |
+| [JavaScript and TypeScript](../docs/typescript.md) | `codeGPUI.typescript.enabled` | The extension of VS Code, from [build-typescript.mjs](build-typescript.mjs), with TypeScript 5.9.3. The file lists what differs |
+| [JSON](../docs/json.md) | `codeGPUI.json.enabled` | [builtin/json](builtin/json) |
+| [CSS, SCSS and Less](../docs/web-languages.md#css-scss-and-less) | `codeGPUI.css.enabled` | [builtin/css](builtin/css) |
+| [HTML](../docs/web-languages.md#html) | `codeGPUI.html.enabled` | [builtin/html](builtin/html). [embedded.mjs](builtin/html/embedded.mjs) finds the styles and scripts in a page and gives them to the services for CSS and TypeScript |
+| [Emmet](../docs/web-languages.md#emmet) | `codeGPUI.emmet.enabled` | The extension of VS Code, from [build-emmet.mjs](build-emmet.mjs) |
+| [Markdown](../docs/markdown.md) | `codeGPUI.markdown.enabled` | [markdown](markdown) for links, headings and names. The previews are those of VS Code, from [build-markdown.mjs](build-markdown.mjs) |
+| [Jupyter notebooks](../docs/notebooks.md) | `codeGPUI.notebooks.enabled` | The extension that reads and writes the files, from [build-notebooks.mjs](build-notebooks.mjs) |
+| [Git](../docs/git.md#extensions-that-use-git) | `git.enabled` | [src/git](src/git), with version 1 of the API of `vscode.git` and its commands `git.api.*` |
+| [Small extensions of VS Code](../docs/built-in-extensions.md) | Disable them in the Extensions view | [build-extensions.mjs](build-extensions.mjs) |
 
-The workbench sets `CODE_GPUI_BUILTIN_JSON=1` for [JSON and JSONC](builtin/json) in trusted workspaces unless `codeGPUI.json.enabled` is false or extensions are disabled. The built-in extension loads the same `vscode-json-languageservice` (6.0.0-next.5) and `vscode-languageserver-textdocument` (1.0.16) versions as the pinned Code OSS JSON server. It provides schema diagnostics, completions, hovers, symbols, formatting, folding, selection ranges and colors. Settings include `json.schemas`, `json.validate.enable`, `json.format.enable` and `json.format.keepLines`.
+JSON, CSS and HTML each have a [worker](builtin/language.cjs). A question to it has three seconds, and a text can have 2,097,152 characters. The services know unsaved text. They never run code of a page.
 
-Each worker request has a three-second limit and a fresh schema registry. Analysis covers documents up to 2,097,152 UTF-16 code units and the first 128 schema associations. The service prioritizes open schemas, with up to 4 MiB of open schema text per request. A request can read up to 16 local JSON or JSONC schema files of at most 512 KiB each. Symlinks, hard links, hidden paths outside `.vscode` and references crossing workspace roots are disabled.
-
-The workbench sets `CODE_GPUI_BUILTIN_CSS=1` for [CSS, SCSS and Less](builtin/css) in trusted workspaces unless `codeGPUI.css.enabled` is false or extensions are disabled. It uses the pinned Code OSS `vscode-css-languageservice` version 7.0.0-next.4. Local features include property and value completion, hover, diagnostics, quick fixes, formatting, symbols, color presentations, folding, selection ranges, highlights, definitions, references, rename and links. The service receives the current text and scoped settings. For links and the completion of paths, it gets the [names of files](builtin/paths.mjs) but never their contents. It looks only on the computer that the document is on. Each language has its own `validate`, `lint`, `hover`, `completion` and `format` settings.
-
-The workbench sets `CODE_GPUI_BUILTIN_HTML=1` for [HTML](builtin/html) in trusted workspaces unless `codeGPUI.html.enabled` is false or extensions are disabled. The pinned Code OSS `vscode-html-languageservice` version 6.0.0-next.3 supplies tag and attribute completions, hover, symbols, highlights, folding, selection ranges, links, rename, linked editing and formatting. Paths complete to the names of files in the same way as in stylesheets. Definitions jump to matching tags and same-page anchors. Links resolve syntactically and open through normal workbench checks. The HTML service has no markup validator.
-
-The [embedded language adapter](builtin/html/embedded.mjs) uses the HTML scanner to find CSS stylesheets, style attributes, JavaScript and TypeScript blocks and inline event handlers. Each request maps UTF-16 positions to in-memory documents and rejects edits that cross a region boundary. The same CSS service handles standalone stylesheets and styles inside HTML. The TypeScript compiler sees only the page and bundled declaration libraries, among them those of jQuery from the Code OSS archive. It also gives scripts their [semantic tokens](builtin/html/legend.cjs), selection ranges and [formatting](builtin/html/format.mjs). Classic scripts share page scope, each event handler has local scope and each module gets a separate file. External scripts, data blocks, workspace configurations and imports are excluded. Analysis covers up to 4,096 regions and 64 module scripts per page.
-
-The settings `html.validate.styles` and `html.validate.scripts` control embedded diagnostics. CSS lint and completion settings also apply to inline styles. Disable the corresponding service with `codeGPUI.css.enabled` or `codeGPUI.typescript.enabled` to suppress its other providers. Use `CODE_GPUI_HTML_EMBEDDED_PROBE=1` with the desktop smoke test to check both languages' diagnostics and completion edits in the same unsaved page.
-
-Only single-character editor input triggers automatic HTML tags and attribute quotes. Both the host and native editor check the active document, version and selection before applying the result. Use `CODE_GPUI_HTML_PROBE=1` with the desktop smoke test to check activation, completion, automatic tag closing, linked editing and symbols.
-
-[Emmet](build-emmet.mjs) comes from the pinned Code OSS archive. The build emits a Node extension and its command, configuration and localization files in `dist/emmet`. The workbench enables it with `CODE_GPUI_BUILTIN_EMMET=1` in trusted workspaces unless extensions are disabled or `codeGPUI.emmet.enabled` is false. Its public expansion command, optional Tab shortcut and filtered command picker use the same menu and editor bridge as installed extensions. A legacy string value of `emmet.extensionsPath` is read without editing the settings file. Run the desktop smoke test with `CODE_GPUI_EMMET_PROBE=1` to verify expansion, snippet fields, undo, native Tab fallback and suggestions alongside the HTML service.
-
-The [Markdown built-in](markdown) uses markdown-it and vscode-markdown-languageservice. Open a Markdown file to start it. Use Ctrl+Space for path, reference and heading links, F12 for definitions and F2 on a heading to update references throughout the workspace. The outline, workspace symbols, folding, selection, highlights and quick fixes use the same unsaved buffers. Set `markdown.validate.enabled` to check links and definitions. Set `codeGPUI.markdown.enabled` to false and restart the host to disable it.
-
-The previews come from the Markdown extension in the pinned Code OSS archive. [build-markdown.mjs](build-markdown.mjs) bundles its commands, its preview manager and the scripts and styles of its page into `dist/markdown`, and leaves out settings and commands of parts that aren't there. The archive names some libraries without their files. Small modules in [markdown](markdown) stand in for them: code colors come from the TextMate grammars of the editor, and `morph.mjs` updates a page in place. The content security policy, the resource roots and the question about security are the ones of VS Code. Use `CODE_GPUI_MARKDOWN_PREVIEW_PROBE=1` to exercise the editor and the previews together.
-
-The local Markdown worker reads up to 512 Markdown documents, 8 MiB of disk content and 20,000 directory entries per workspace query. It skips hidden entries, dependencies, build directories and symlinks. It rejects a rename when its scan exceeds the budget. It never executes embedded markup or loads remote resources. File moves use Explorer. Run `CODE_GPUI_MARKDOWN_PROBE=1` with the native smoke build to check completion and outline selection.
-
-Extensions and the settings `css.customData` and `html.customData` add properties, tags and attributes from [files of custom data](builtin/custom-data.cjs). Changes of the files count at once.
-
-The [shared provider adapter](builtin/language.cjs) runs a separate worker for each of the JSON, stylesheet and HTML extensions. All three use version-checked UTF-16 snapshots and the same three-second and 2,097,152-code-unit limits. Use `CODE_GPUI_CSS_PROBE=1` with the desktop smoke test to check automatic SCSS activation, completion, formatting and symbol navigation.
+The window finds the repositories and runs each Git process, also for `vscode.git`, so that Git can ask for a password there. The extension reads the state again when the window tells it about a change, and after each command `git.*` of another extension.
 
 ## Compatibility
 
-[Scope rules](protocol/scope.mjs) keep independent providers, models, MCP and remote transports in the target. The original workbench baseline preserves four Chat and telemetry methods for historical comparisons. Use `npm run record:protocol` to update the registration reports and record the test summary for this release after a successful suite.
+Extensions get the whole module `vscode` of version 1.150.0. Every call that isn't [out of scope](../ROADMAP.md#scope) has an answer, and the tests that VS Code has for its API pass but for a few. This table says what does less than in VS Code, or something else.
 
-[Protocol coverage](protocol/coverage.md) lists missing receivers and methods for the pinned release. Run `npm run test:protocol` here to check the list against the built host and capture which receivers the extension tests actually call. The detailed JSON report stays in `.cache/protocol-report.json`. Only the test host loads the observation code.
-
-The report records `integration` for ordinary test hosts and `contract` for hosts running the [direct RPC client](test/protocol-client.test.mjs). A method with either flag has `reached` set. The [preload](test/protocol-client/preload.mjs) exposes four extension-side proxies to a disposable test fixture. It sends requests through the bundled Code OSS protocol. The observer records method names at dispatch. The fixture checks the returned values, test tree, port picker and provider callbacks. Candidate port data is synthetic. No remote workspace is launched.
-
-[The comparison of the settings](protocol/settings.md) puts what VS Code registers for each setting beside the row of the Settings page: the default on each system, the values, the type, who may set it and its limits. `npm run settings` here writes it, together with the [list](../src/workbench/settings/registered.json) that the page takes scopes, limits and defaults from. A setting that differs on purpose needs an entry in [the reasons](protocol/setting-reasons.mjs). [A test](test/registered-settings.test.mjs) checks that extensions read the same defaults.
-
-[Local file encodings](../docs/file-encoding.md) support explicit `workspace.openTextDocument` decoding, `TextDocument.encoding` changes and the `workbench.action.editor.changeEncoding` picker. Save dirty documents before requesting a different decoder.
-
-[Extension runtime diagnostics](src/extension-runtime.mjs) track activation in the current host process. Open **Developer: Show Running Extensions** and select an extension to inspect the activating event, initiating extension, code loading and activation timings, and errors. **Developer: Startup Performance** lists extension host startup marks relative to the first mark. Extension Info shows activation details for loaded packages. Diagnostics stay local and reset with the host.
-
-[Workspace byte conversion](src/workspace-encodings.mjs) supports `workspace.encode` and `workspace.decode` with the pinned Code OSS codecs. Explicit encodings take priority over detection and resource settings. Settings files and workspace definitions always use UTF-8. Decoding honors `files.autoGuessEncoding` and `files.candidateGuessEncodings`. The API works on in-memory content and never saves the supplied URI.
-
-[Line endings](../docs/editor-eol.md) stay in sync between the status bar, TextDocument.eol, editor edits and workspace edits, including on single-line files.
-
-The native editor implements `editor.action.jumpToBracket`, `editor.action.selectToBracket` and `editor.action.removeBrackets` for local and provider documents. Pass `{ "selectBrackets": false }` to select only the contents. Navigation works on read-only providers. A language-specific `editor.language.brackets` setting overrides the latest `languages.setLanguageConfiguration` bracket registration, declarative language configuration and built-in defaults, in that order. Empty arrays disable matching. The editor accepts up to 64 pairs with tokens up to 128 bytes long and tracks up to 65,536 nested openings. Matching uses the outer language and skips strings and comments using Tree-sitter when available, falling back to delimiter rules if parsing exceeds 20 ms.
-
-Language configuration files and `languages.setLanguageConfiguration` also set [indentation, Enter rules, closing pairs and surrounding pairs](../docs/line-commands.md#indentation-and-brackets). The most recent registration wins for each key, and disposing it restores the one before. The native editor evaluates the JavaScript patterns itself, so Enter does not wait for the extension host. Patterns that use the `v` flag are ignored. Run `npm run rules --prefix host` after changing the pinned Code OSS release to regenerate the [built-in rules](src/language-rules.json), and `npm run themes --prefix host` for the [color themes](src/themes.json) and the usual value of every color. `npm run languages --prefix host` does it for the [languages](src/languages.json), their comments, snippets and settings.
-
-[Comment commands](../docs/editor-comments.md) use extension language configuration files and runtime `languages.setLanguageConfiguration` registrations. Disposing a registration restores the preceding syntax. The same delimiters feed local snippet variables.
-
-Local text editors expose resolved indentation, `lineNumbers` and `cursorStyle` through `TextEditor.options`. Extensions can switch between Off, On, Relative and Interval on open local editors, and between all six cursor shapes in any text editor. Changes to local editors also emit `onDidChangeTextEditorOptions`. Run `editor.action.fontZoomIn`, `editor.action.fontZoomOut` or `editor.action.fontZoomReset` to zoom the window’s editors without modifying configuration.
-
-Read scoped `editor.rulers` and `editor.renderWhitespace` through workspace configuration. Run `editor.action.toggleRenderWhitespace` or append `none`, `boundary`, `selection`, `trailing` or `all` to `editor.action.renderWhitespace.` to set the general mode. Commands wait for the native write and reject on failure. Configuration reads reflect the update after the settings watcher runs.
-
-Read `indentation` and `highlightActiveIndentation` with `workspace.getConfiguration("editor.guides", document)`. Both default to true. Changes to editor tab and indent sizes update the native guides.
-
-Read the editor grid with `vscode.getEditorLayout` and replace it with `vscode.setEditorLayout` or `layoutEditorGroups`. Orientation 0 splits into columns and 1 splits into rows. Nested groups alternate axes. The getter returns sizes in logical pixels, including branch sizes. Setters accept relative weights and measured sizes. If you leave every size out, siblings share the space equally. When only some sizes are present, the remaining siblings divide a weight equal to the sum of the positive sizes. Layout requests are limited to 64 leaves and 16 nested levels. Use explicit orientation for predictable repeated calls.
-
-```js
-const previous = await vscode.commands.executeCommand('vscode.getEditorLayout')
-await vscode.commands.executeCommand('vscode.setEditorLayout', {
-  orientation: 0,
-  groups: [{ size: 3 }, { size: 2, groups: [{}, {}] }]
-})
-// Restore the group boundaries. Merged tabs stay together.
-await vscode.commands.executeCommand('vscode.setEditorLayout', previous)
-```
-
-An empty group can be the active group with no active tab or text editor. Opening a background document preserves this focus. The directional commands `workbench.action.focusLeftGroup`, `focusRightGroup`, `focusAboveGroup` and `focusBelowGroup` share the same prefix and accept a `WithoutWrap` suffix. Use `workbench.action.moveActiveEditorGroupLeft`, `Right`, `Up` or `Down` to move the active group. Numbered focus commands use `workbench.action.focusFirstEditorGroup` through `focusEighthEditorGroup`, plus `focusLastEditorGroup`. Use `workbench.action.focusNextGroup` and `workbench.action.focusPreviousGroup` to cycle in grid order.
-
-Use `workbench.action.newGroupLeft`, `newGroupRight`, `newGroupAbove`, or `newGroupBelow` with the same prefix to create an empty group. For the active tab, the prefixed commands include `moveEditorLeftInGroup`, `moveEditorRightInGroup`, `moveEditorToStart`, `moveEditorToEnd`, and `moveEditorTo{Left,Right,Above,Below,Previous,Next,First,Last}Group`.
-
-To open another view of the active local file or untitled draft, call `await commands.executeCommand('copyActiveEditor', { by: 'group', to: 'right' })`. Choose a directional target or use `to: 'position', value: 2` for the second group. The target takes focus and reuses any existing view of that file. Omitting `by: 'group'` leaves the tab strip alone. The same arguments work in keybindings.json. Use `workbench.action.duplicateActiveEditorGroupLeft`, `Right`, `Up` or `Down` with the same prefix to copy the text tabs in the focused group into a new neighboring group.
-
-The unprefixed `moveActiveEditor` command accepts an options object. For example, `await commands.executeCommand('moveActiveEditor', { by: 'group', to: 'position', value: 2 })` sends the active editor to the second group. Positions are one-based. Omit all arguments to move one tab to the right. Group moves follow the target group's opening position and honor `workbench.editor.closeEmptyGroups` and `workbench.editor.openSideBySideDirection`. The tab group snapshot is updated before the command resolves.
-
-Closing a tab follows `workbench.editor.focusRecentEditorAfterClose` within its own group. An explicit `window.tabGroups.close(group)` also removes the group when `workbench.editor.closeEmptyGroups` is disabled, keeping at least one group in the window. The native workbench checks group membership and refuses the whole request if a target contains unsaved changes.
-
-Use the `workbench.action.` prefix for group sizing commands. `toggleMaximizeEditorGroup` hides other groups while retaining their tabs and sizes. `minimizeOtherEditors` expands the active group, `toggleEditorWidths` switches between expanded and equal sizes, and `evenEditorWidths` resets the grid. `maximizeEditorHideSidebar` and `minimizeOtherEditorsHideSidebar` also hide both sidebars. The paired `increaseViewSize` and `decreaseViewSize` commands target the focused part. Replace `Size` with `Width` or `Height` for editor-only sizing.
-
-Run `workbench.action.toggleCenteredLayout` to center the editor area and focus its active group. Read `workbench.editor.centeredLayoutAutoResize` and `workbench.editor.centeredLayoutFixedWidth` from configuration. User keybindings can test `isCenteredLayout` while the layout is enabled.
-
-Use `workbench.action.toggleZenMode` or `workbench.action.exitZenMode` to switch modes. The commands `workbench.action.zenHideEditorTabs`, `workbench.action.zenShowEditorTab` and `workbench.action.zenShowMultipleEditorTabs` write `zenMode.showTabs`. User keybindings can use `inZenMode`. Hiding line numbers leaves the editor’s reported options intact.
-
-`workspace.onDidChangeTextDocument` reports every edit of a change separately, from the last one in the file to the first, with offsets that count the file's own line endings. Typing with three cursors gives three entries. Edits from extensions, formatters and disk changes also move cursors, folds and decorations with their text.
-
-Local editors honor per-file indentation. Changing tabSize, insertSpaces or indentSize updates the document and notifies onDidChangeTextEditorOptions listeners. File-specific settings feed formatters and folding. These indentation options do not change the user or workspace configuration.
-
-The build pairs [ExtensionHostMain](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extensionHostMain.ts) with a second upstream RPC endpoint in the same process. Extensions for the web, and those in `extensions.experimental.affinity`, run in child processes of the same bundle (`--apart`, see [src/apart](src/apart)). [routes.mjs](src/apart/routes.mjs) says which of them a call of the workbench is for: the handles of each one start at another number, and names belong to the one that registered them. Look there when you use a new `ExtHost…` method. All sides share one version of the [private protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). Build adapters select the browser entry loader and route output to the workbench. Webview resources use `vscode-resource://local/…` on macOS and `https://vscode-resource.local/…` on Windows. Wry intercepts the Windows origin locally. Use `webview.asWebviewUri` and `webview.cspSource` so that URLs and content security policies match on both platforms. Windows webviews accept local drive paths and exclude UNC shares. The upstream API surface is broader than the services implemented by this workbench.
-
-| Area | Implemented scope |
+| Area | What is different |
 | --- | --- |
-| Activation | Desktop CommonJS and ES modules, browser ES modules and bundled CommonJS entries, manifest commands, startup, workspaceContains, language events, tree and webview views and explicitly supplied dependencies |
-| Workspace | One or more local folders, [whole edits](src/file-edits.mjs) that Undo takes back in one step, workspace files, `window.showWorkspaceFolderPick` with named roots, local filesystem, workspace file search with per-folder settings and ignore rules, configuration defaults, JSONC updates, settings and file change events, workspace and global extension state |
-| Editor | Live editor tabs and tab events, open editor pickers and recent-editor cycling, `workbench.action.reopenClosedEditor`, text diffs, range and whole-line decorations, closing clean tabs, saved file changes, active document and selection, range reveal, open and save requests, multi-buffer text edits and diagnostics |
-| Snippets | `contributes.snippets`, `editor.action.insertSnippet`, `TextEditor.insertSnippet`, snippet completion items, linked placeholders, Tab and Shift+Tab |
-| Languages | Those of Code - OSS and contributed ones, with extensions, filenames, filename patterns and first-line rules, `files.associations`, Change Language Mode and `setTextDocumentLanguage`. Highlighting uses Tree-sitter for some languages, and bundled and contributed TextMate grammars for the others |
-| Language providers | Automatic and manual completions with trigger and commit characters, incomplete lists, insert and replace ranges, lazy resolution, auto-imports and commands, signature help with overloads and parameter documentation, document and selection formatting, Markdown hovers, document and workspace symbols, smart selection, inlay hints, inline suggestions, CodeLens, semantic tokens, document colors, document highlights, definitions, declarations, type definitions, implementations, references, prepared rename and quick fixes including lazy resolution and commands |
-| Commands and menus | Platform-specific keybindings, chords, command arguments and enablement, `setContext`, Command Palette conditions, editor, editor tab and Explorer context menus, editor title menu, ordered groups and nested submenus |
-| Product icon themes | `contributes.productIconThemes`, localized picker, JSONC, local TrueType, OpenType and WOFF 1 glyphs, named icon overrides on native controls and extension actions, `contributes.icons` aliases and local glyphs (up to 2,048 definitions, 64 font files and 32 lookup steps per icon across all loaded extensions) |
-| [Explorer Timeline](../docs/timeline.md) | `workspace.registerTimelineProvider` for local files and `workspace.registerWorkspaceTimelineProvider`, `onView:timeline` activation, per-source cursors, refresh events, cancellation, theme icons, plain-text tooltips, item commands, `timeline/title` actions and `timeline/item/context` actions with provider-scoped selections. The workbench combines file entries with local Git history. |
-| File decorations | `window.registerFileDecorationProvider`, text badges, theme colors, tooltips, folder propagation and change events for local Explorer rows and file tabs. At most 1,024 paths are observed at once. Each provider caches up to 4,096 paths and receives batches of up to 64 requests with a five-second timeout. |
-| [Review comments](#review-comments) | `comments.createCommentController`, commenting ranges, file comments, thread templates, inline discussions, extension actions and reactions, and the native Comments panel |
-| File icon themes | Native picker for `contributes.iconThemes`, file and folder rules, language IDs, light and high contrast overrides, bounded PNG and simple SVG icons, `usesCurrentColor` and `iconMaskPath`, local TrueType, OpenType and WOFF 1 glyphs with font IDs, sizes and colors |
-| Color themes | Those of Code - OSS and local `contributes.themes` extensions, JSONC includes, `semanticHighlighting`, common TextMate and semantic token foreground colors, native picker persistence, user and trusted workspace color overrides, live scripted webview CSS and `window.onDidChangeActiveColorTheme` |
-| UI | Native focus changes, recent user activity and `window.onDidChangeWindowState`, notifications, modal message dialogs, action prompts, single and multi-select quick picks with focus previews, live `createQuickPick` and `createInputBox` sessions with steps, buttons, selection and visibility events, plain and masked input with UTF-16 default selections, live async validation and cancellation, status items with alignment, priority, inline icons, CSS and theme colors, warning and error backgrounds, and command arguments, cancellable progress, clipboard consent, native file/folder dialogs and output |
-| Source Control | `createSourceControl`, provider selection, group and resource updates, counts, resource commands, `scm/title`, `scm/resourceGroup/context`, `scm/resourceState/context`, quick diff providers, status bar commands, input text, templates, visibility, enablement and accept commands |
-| [Tasks](../docs/tasks.md) | Interactive process, shell and custom terminals in the desktop workbench, rerun and restart with fresh review, task commands and identifier filters, JSONC tasks from all folders and saved workspaces, parallel and sequential dependencies, compound tasks, `promptString`, `pickString`, reviewed command inputs and command variables, background readiness, single-line and multiline problem matchers, extension providers, shell, process and custom executions, lifecycle events and cancellation |
-| Testing | Test controllers, lazy discovery, profile selection by kind, run, debug, coverage counts, cancellation, output and failure messages. Continuous profiles, per-test cancellation, 32 in-session results, reruns and test observer events. The latest retained non-continuous run supports lazy per-task coverage details for a saved local source editor. For per-test coverage the provider supplies `FileCoverage.includesTests` and `loadDetailedCoverageForTest`. The picker lists up to 8,192 tests per run. |
-| Terminals | Editor and panel placement, `TerminalLocation.Editor`, `viewColumn`, `preserveFocus`, `TabInputTerminal`, per-pane scrollback search, seven `workbench.action.terminal` Find commands for the active extension terminal, Split groups with `location.parentTerminal`, independent pane input, focus and dimensions, Bash and Zsh shell integration with [extension quick fixes](../docs/terminal-fixes.md), working directory picker, scoped environment updates, contributed profile picker, link providers in extension-owned terminals, processes and pseudoterminals, session-scoped environment variable collections for new processes, input, output, resize and lifecycle events |
-| Trees | Provider activation, native sidebar rows, lazy expansion, single and multiple selection, command arguments, checkboxes, refresh, reveal, title and item menus, tree-to-tree drag and drop, OS files and disposal |
-| [Data channels](src/data-channels.mjs) | Proposed `linkPresentation` rules, lazy providers, shared watchers and cache. The `dataChannels` proposal supports opt-in change metadata for visible text documents. |
-| [Language models](src/language-models.mjs) | Provider activation, selection, token counts, streaming text, tool calls, binary parts, typed errors, cancellation and model changes |
-| [Language model tools](src/language-model-tools.mjs) | Tool discovery, activation, argument validation, one-time confirmations, token counting, progress and cancellation |
-| Accounts | Extension-provided authentication sessions, account selection, per-host consent and `context.secrets` via macOS Keychain or Windows DPAPI |
-| [Notebooks](../docs/notebooks.md) | Serializers, document-only opens, group placement, active and visible editor notifications, contributed notebook toolbar and cell title commands, visible cell status items, multiple cell selections, range reveal, selected-cell execution and cancellation, Save As to a new file of the same type, editable cells, notebook-only `workspace.applyEdit` transactions across open notebooks, controllers, execution, cancellation, text, Markdown, PNG, JPEG, renderer inheritance, renderer APIs, static and kernel preloads, dependency selection and messaging |
-| Custom editors | Text models of local files and of new texts of the window, binary models of any file, selectors, symbol navigation in opt-in text panels, Reopen Editor With, Save As, save, undo, redo and provider backups |
-| [Debugging](../examples/counter-debug) | Folder and workspace launch configurations, nested inputs, command variables and debugger aliases, reviewed pre-launch and post-debug tasks, independent concurrent launch groups, folder-qualified compounds, extension and DAP child sessions, session switching and group-scoped `stopAll`, session-specific `debug:` documents for stack frames with a positive `sourceReference`, `debug.asDebugSourceUri` for paused frames, session-scoped breakpoints for known generated sources, a loaded script picker with `loadedSources` requests and `loadedSource` events, executable and inline adapters, initial configuration and resolution providers, descriptor and tracker factories, session events, custom requests, source breakpoints with conditions, hit counts and log messages, function and data breakpoints with conditions and hit counts, adapter-provided exception filters with conditions and per-session verification, `exceptionInfo` for paused exceptions with nested causes and stack traces, thread selection, paged call stacks, frame restart, step-in targets, variables, stepping, evaluation, watches and adapter-supported value edits |
-| Webviews | Panels with dynamic `WebviewPanel.iconPath` artwork, contributed views via `<viewId>.focus` in either side bar, dynamic titles, descriptions and badges, secondary view title actions with Codicons and a native overflow menu, script options, local resource roots, JSON and binary messages, visibility, reveal and disposal |
+| Chat | There is none, and `vscode.chat` is undefined. `vscode.lm` works with [models and tools of extensions](#language-models-and-tools) |
+| Accounts | `authentication.getSession` needs an extension that brings the account. `github` and `microsoft` are not built in |
+| Telemetry | `env.isTelemetryEnabled` is always `false`. `env.machineId` is a [random number](../docs/extensions.md#the-number-of-your-installation) |
+| Clipboard | `env.clipboard` asks the user before each read and each write |
+| Tasks | `tasks.executeTask` asks before each run |
+| Links | `env.openExternal` asks, unless the user trusts the site. For other programs than the browser it asks every time |
+| Edits | `workspace.applyEdit` asks before something gets lost: see [Edit files](#edit-files) |
+| Language servers | They work. A server that is a program of its own has to be there for the system of the user |
+| Native modules | They have to fit the Node.js of the app, not the one of VS Code |
+| Restricted Mode | No terminals, tasks, tests, notebooks, debugging, browser tabs and forwarded ports |
+| Folders on other computers | Extensions run [on the side that their manifest says](../docs/remote.md#extensions-on-the-other-computer). Those over there can't use language models, and only they get the API of Git |
+| Virtual workspaces | [Folders of a `FileSystemProvider`](../docs/virtual-folders.md) have no Git, no shells and no forwarded ports |
+| Editors on the screen | `window.visibleTextEditors` also has the output, peeks and both sides of comparisons. There, `TextEditor.options` changes nothing. The small comparison below a changed line and the merge editor aren't in it |
+| Comments | Commenting ranges are not asked for cells and for the original side of comparisons |
+| Gray suggestions | `InlineCompletionContext.selectedCompletionInfo` is always undefined, because this text hides while the list of suggestions is open |
+| Pages | A hidden page always keeps its content, also without `retainContextWhenHidden`. `portMapping` only works with the same port on both sides on macOS. Linux has no pages |
+| Dialogs | On macOS and Linux, they show neither a title nor the kinds of files |
+| Terminals | The Command Prompt of Windows has no shell integration, as in VS Code. `creationOptions.env` of the user's own terminals is left out |
+| Notebooks | [Formulas and diagrams](../docs/markdown.md#what-is-missing) in Markdown cells stay text |
+| `extensions.onDidChange` | Never fires. The extensions start again instead |
+| `ExtensionContext.extensionMode` | Is always `Production` |
+| Settings | Names with `password`, `token` and the like are not on the Settings page. They work in the file |
+| Icons | `contributes.icons` can have 2,048 icons in all extensions together |
+| Shortcuts | Keys by their place, such as `[KeyA]`, don't work |
+| MCP servers | The user can look at [what a server offers](../docs/extension-services.md#inspect-an-mcp-server). Nothing uses its tools |
+
+These lists name what is missing one by one: [menus](protocol/menus.md#menus-of-extensions), [names in conditions](protocol/conditions.md), [commands and settings](protocol/parity.md). The commands of VS Code have the same names here, and an extension can run them. Exceptions are those for trust, for the transfer of profiles and for quitting the app. A command that starts something ends when it has started, not when its dialog closes.
 
-User settings live under `CODE_GPUI_DATA_DIR/settings.json`. A `.code-workspace` file supplies workspace settings and each `.vscode/settings.json` supplies folder overrides. In single-folder mode the folder supplies workspace settings. Updates without an explicit target stay in the workspace or the resource’s folder. Extensions can update both and receive configuration change events. These settings feed the extension API. Native editor preferences are separate. File watchers coalesce bursts of changes. Where recursive OS events are unavailable, a polling fallback checks up to 5,000 entries and skips `.git`, `target` and `node_modules`. Rapid changes and atomic replacements can be coalesced or classified as creates.
+If an extension fails, open **Output** for its errors. **Developer: Show Running Extensions** says what started it, how long that took and what it didn't catch.
 
-[Each setting has the scope](src/setting-scopes.mjs) that VS Code or the first extension gives it. The build writes the declarations of VS Code and of Git into `dist/schemas`. Settings for the application or the machine count only in the user's file, and in a workspace with several folders those for a window don't count in the files of the folders. `update` refuses a target that the scope excludes. The window says which settings [an administrator fixes](../docs/policies.md). These win over all files, and `update` refuses them. A later declaration of a key does nothing and is logged. `tasks`, `launch` and `mcp` are [files of their own](src/standalone-settings.mjs) next to `settings.json`. `getConfiguration` reads them, and `update` writes them.
+### Limits
 
-Extensions with the `debugVisualization` proposal can contribute [debug visualizers](src/debug/visualizers.mjs) for matching variables. Select the visualization control on a paused variable to choose a contributed command or tree. Tree children load on expansion. Resuming, switching frames or removing a provider discards its pending choices and tree handles.
+| What | Limit |
+| --- | --- |
+| A text that an extension opens | 50 MiB. Files of a `FileSystemProvider` or a content provider: 16 MiB |
+| `TextEditor.setDecorations` | 100,000 ranges for a call |
+| File decorations | A provider has five seconds for up to 64 files |
+| `onWillSaveTextDocument`, formatters | The user can [skip](../docs/saving.md) a slow one |
+| `onWillCreateFiles`, `onWillRenameFiles`, `onWillDeleteFiles` | `files.participants.timeout`, usually 60 seconds. After three seconds the user can go on without the extension |
+| Snippets | 2 MiB for a file, and 16 MiB for all |
+| Texts of language packs | 2 MiB for a file |
+| Pages after a restart | `setState` and serializers can keep 1 MiB for a page, for 16 pages |
 
-[Resource labels](src/resource-labels.mjs) use Code OSS formatter matching and profile caching. Both manifest contributions and runtime registrations update virtual document titles and path descriptions. Explicit editor titles take precedence. A label change leaves the underlying buffer and tab identity intact.
+### Proposed interfaces
 
-Use `workspace.openNotebookDocument(type, data?)` to create an untitled notebook. Supplied data starts dirty. An empty draft starts clean. `showNotebookDocument` opens its editor, and the first save prompts for a destination matching the serializer. An `untitled:` address with a file name of a notebook type makes a draft with this name.
+An extension that lists a proposal in `enabledApiProposals` can use it here, too. The tests cover these:
 
-[Notebooks of a `FileSystemProvider`](src/notebook-providers.mjs) open with `openNotebookDocument(uri)`, `vscode.open` and `vscode.openWith`. Saving writes through the provider. It fails if the provider says that the file is read-only, or if its content is not what the notebook was read from. `vscode.executeDataToNotebook` and `vscode.executeNotebookToData` call the serializer of a type.
+| Proposal | What works |
+| --- | --- |
+| `resolvers` | [Folders on other computers](../docs/remote.md), and a [check of a connection](../docs/network.md#check-a-connection-of-an-extension) |
+| `browser` | [Browser tabs](../docs/browser.md). A session for developer tools knows the methods of `Target`, `Page` and `DOM` in [browser-tabs.mjs](src/browser-tabs.mjs) and [browser-dom.mjs](src/browser-dom.mjs), after a question. It can read a page and hear of its changes. It can't run scripts in it, and it sees no frames and no shadow roots |
+| `editorInsets` | [Pages between the lines](#pages-between-lines) of a text |
+| `customTextEditorNavigation` | Symbols, breadcrumbs and **Go to Line** in an editor of an extension |
+| `tunnels`, `tunnelFactory`, `portsAttributes` | [Forward ports](../docs/network.md#forward-a-port) of this computer, up to 32 |
+| `speech` | [Dictation and reading aloud](../docs/extension-services.md#speech) |
+| `chatProvider`, `embeddings`, `aiRelatedInformation`, `aiTextSearchProvider`, `aiSettingsSearch` | [Services with a question before each use](../docs/extension-services.md) |
+| `mcpServerDefinitions`, `mcpToolDefinitions` | The inspection of a server |
+| `shareProvider`, `externalUriOpener` | **Share**, and a choice of who opens a web address |
+| `terminalCompletionProvider`, `terminalQuickFixProvider` | [Suggestions](../docs/terminal.md#suggestions-while-you-type) and [fixes](../docs/terminal-fixes.md) in terminals |
+| `scmHistoryProvider`, `scmArtifactProvider`, `scmValidation`, `scmProviderOptions`, `quickDiffProvider`, `textEditorDiffInformation` | The graph, branches and tags of a repository, hints below its message, and changed lines |
+| `findTextInFiles`, `findTextInFiles2`, `textSearchProvider2` | Search in files, and in files of a provider |
+| `fileSearchProvider`, `textSearchProvider` | [Search in a folder](../docs/virtual-folders.md#search) that the extension provides |
+| `contribViewsRemote`, `contribRemoteHelp` | [Views and help](../docs/remote.md#for-extension-authors) in Remote Explorer |
+| `contribAccessibilityHelpContent` | [Help for a view or an editor](../docs/accessibility.md#help-that-extensions-bring) |
+| `documentSyntaxHighlighting`, `tokenInformation` | The colors and the kind of a word in open texts of up to 2 MiB |
+| `workspaceEditUndoStops`, `structuralDiff`, `diffCommand` | Edits in steps, and comparisons of texts |
+| `notebookKernelSource`, `notebookVariableProvider`, `notebookMessaging`, `notebookReplDocument`, `notebookExecution` | [Kernels, variables and the REPL](../docs/notebooks.md) |
+| `testRelatedCode` | [From code to its tests](../docs/testing.md#from-code-to-its-tests-and-back), and back |
+| `testObserver`, `debugVisualization` | Results of tests of other extensions, and views for a value while a program is paused |
+| `environmentPower`, `envIsConnectionMetered` | Battery, sleep and lock on Windows and macOS, and [connections that cost by volume](../docs/extensions.md#save-data-on-a-metered-connection) |
+| `profileContentHandlers`, `canonicalUriProvider`, `editSessionIdentityProvider` | Transfer of [profiles](../docs/profiles.md), and [names of folders](../docs/extension-services.md#names-of-folders) |
 
-[Notebook kernels](src/notebook-kernels.mjs) track controller affinity per document. The toolbar shows discovery and execution state, offers kernel sources and interrupt actions, and opens a variable picker for controllers with a variable provider. Changing a provider or closing the notebook cancels stale picker requests.
+### Language models and tools
 
-The `workspaceTrust` proposal checks [local resource trust](src/workspace-trust.mjs) against approved workspace roots and the workspace file. Requests for other existing files and directories use a native confirmation. Approval lasts for the current host session. These responses communicate trust to extensions. They do not sandbox extension code or grant workspace trust in Restricted Mode.
+There is no chat view. Check for `vscode.chat` before you use it, and bring a page of your own if you need one.
 
-`workspace.updateWorkspaceFolders` uses the same [native review](../src/workbench/projects/changes.rs) as Explorer. The original workspace stays active until approval. Successful changes preserve folder identity for retained URIs and notify `onDidChangeWorkspaceFolders`. The running host keeps its storage identifier until restart. In a window without a folder, adding the first one restarts the extensions, as in VS Code. Without a `.code-workspace` file, at least one local folder must remain.
+- Declare `languageModelChatProviders` in the manifest and call `vscode.lm.registerLanguageModelChatProvider`. The extension starts when another one asks for its models. With `requiresAuthorization` on a model, the user is asked before another extension sends something.
+- `context.languageModelAccessInformation.canSendRequest(model)` is `undefined` until the user has decided. `onDidChange` tells when that changes.
+- Declare `languageModelTools` and call `vscode.lm.registerTool`. Others use `vscode.lm.tools` and `vscode.lm.invokeTool`. The arguments are checked first, and a confirmation counts for one call.
 
-A [window without a folder](../docs/window.md#open-and-close-windows) runs extensions with `workspaceFolders`, `workspace.name` and `storageUri` undefined. `workspaceState` is shared by all such windows. Settings updated without a target go to the user file. [`vscode.openFolder` and `vscode.newWindow`](src/window-commands.mjs) open local folders in this window or a new one. They accept `forceNewWindow`, `forceReuseWindow`, `filesToOpen` and `reuseWindow`, and refuse remote locations.
+[The example](../examples/language-models) has both sides and needs no network.
 
-Profiles commands activate `onProfile` and `onProfile:<id>` handlers from the `profileContentHandlers` proposal. Imports and exports require explicit selection and review, even for extension-initiated commands. Only allowlisted user settings, bounded boolean, numeric or enumerated preferences from `globalState.setKeysForSync` and [plain keyboard shortcuts](src/profile-shortcuts.mjs) are offered. Shortcuts use the upstream `keybindings` resource and its platform value. Storage registrations are scoped by extension ID and version. Provider calls support cancellation and disposal. The workbench never opens returned links. Local writes use a checked replacement per file with rollback on error. A process crash during a multi-file import can leave a partial update.
+## For authors of extensions
 
-Local Node extensions use the pinned proxy agent with user-level HTTP preferences and environment fallback. `http.noProxy` takes precedence over `NO_PROXY`. Loopback is direct. `http.systemCertificates` controls additional system roots and `http.systemCertificatesNode` selects the Node or platform loader. `env.asExternalUri` accepts local HTTP(S) addresses, maps IPv4 and IPv6 wildcard listeners to loopback and preserves the upstream path for registered app URIs. It rejects credentials, files and unsupported schemes. Automatic PAC or WPAD discovery, remote tunnels and OS protocol registration are unavailable.
+### Edit files
 
-The `canonicalUriProvider` and `editSessionIdentityProvider` proposals support local files and named workspace roots. Commands activate matching providers on demand and prompt before invoking them. Identity creation waits for extension participants. The workbench distinguishes `None` from a missing comparison result, drops private IDs after use and cancels requests on timeout, provider removal or workspace changes. Copying a URI requires preview and clipboard approval. Cloud session transfer remains unavailable.
+A `WorkspaceEdit` runs in the order that you give it, with the events and errors of VS Code. It can hold texts, cells of notebooks, whole folders, files outside of the workspace and files of a `FileSystemProvider`. If a step fails, the rest doesn't run, and what came before stays.
 
-The `environmentPower` proposal connects local extensions to a per-host native worker on macOS and Windows. It reads idle time, lock and battery status and relays suspend and resume notifications. Thermal state and shutdown notifications are available on macOS. Battery, lock, thermal and available speed limits are sampled every two seconds. A stronger display-sleep blocker takes priority over application blockers. Releasing the last handle or exiting the host releases the temporary assertion. Unsupported queries return browser-compatible defaults.
+- Changed texts open as tabs that aren't saved. Tabs follow a file that you move, with their unsaved text.
+- Replaced and deleted files go to the Recycle Bin or the Trash. [One Undo](../docs/refactoring.md#undo) takes back all of it.
+- The user is asked before edits with `needsConfirmation`, deletions with `skipTrashBin` or while `files.enableTrash` is off, and when files with unsaved changes or files of a provider would be replaced or deleted.
+- Listeners of `onWillRenameFiles` and the like can give any edit to `waitUntil`. The user sees it before it is applied.
 
-Testing observers receive current discovery state, updates, retirement and removal. Test runs flush pending discovery before matching exclusions. The profile picker remembers workspace overrides by controller and profile, supports several defaults and discards stale picker answers. The four per-test update methods share handlers with the pinned `$applyTestRunUpdates` batch. Debug sessions propagate renames. Removing a terminal profile invalidates its outstanding choices without preventing re-registration.
+`workspace.fs` works everywhere on the disk and sends no events about files, as in VS Code.
 
-The pinned `_workbench.downloadResource` command asks for approval before a single HTTPS request or a copy of a trusted regular file. No redirects or URL credentials are accepted. Output is created exclusively in the OS temporary directory. The host limits each transfer to 16 MiB and 30 seconds, with four concurrent transfers and 16 retained or pending files. Native cancellation removes partial files. Normal shutdown removes unchanged outputs. Provider operations, tools and downloads share a local progress ID sequence.
+### Pages
 
-The `embeddings` and `aiRelatedInformation` proposals accept independent embedding providers. Each request identifies one provider, its model and the requester. Text goes to that registration only after approval. Up to eight requests can be pending, each with up to 256 texts and 1 MiB of input. Native progress cancellation, provider disposal, API cancellation and timeouts discard stale results. Each finite vector must have the same dimension (up to 65,536) within a batch of at most 1,048,576 values. The comparison command uses only typed samples and shows cosine similarity.
+Use `webview.asWebviewUri` for files and `webview.cspSource` in the content security policy, because the addresses differ between the systems. A page reads files from `localResourceRoots` only.
 
-`src/git/` is the `vscode.git` extension. It has version 1 of the API in `extensions/git/src/api/git.d.ts` and the commands `git.api.*`. Calls, parsers and error codes come from the pinned sources of VS Code, which `build-git.mjs` bundles. The native window finds the repositories and owns the commit message. It also runs each Git process of this extension, so that Git can ask for names and passwords there. A supplied copy of `vscode.git` takes priority, and a disabled one stays disabled. Calls that change something work only in a trusted workspace. The state is read again when the window names a repository that has changed, and every four seconds after an extension has asked for the API. It is also read again after each command `git.*` of an extension, before the command ends. `toGitUri` names a file of a commit or of the index, which `workspace.fs` reads and `vscode.diff` or `openTextDocument` opens. `registerSourceControlHistoryItemDetailsProvider` accepts a provider, but nothing uses it yet.
+While you work on a page, **Developer: Reload Webviews** loads all pages again. A page keeps what it saved with `setState`. With a serializer (`registerWebviewPanelSerializer`), it comes back after a restart. Pages can't use the camera or the microphone.
 
-The [webview worker example](test/serializer-fixture/worker-panel.cjs) fetches a bundled classic worker under `localResourceRoots` and runs it from a Blob URL. The native bridge checks the posting document’s revision and browser lifetime before forwarding a message to the host. This path is separate from loading a browser-only extension entry point.
+### Workers in pages
 
-The `editorInsets` proposal renders webviews in visible native text editors, including linked and virtual panes. Each inset is bound to one editor, document and generation. Layout reserves rows below the line alongside review threads. Changing permissions replaces the native view and invalidates outstanding messages. In comparison editors the modified side accepts insets on displayed source lines. Each inset also tracks the comparison revision and expires when the snapshot or shared document changes. Requests for the original side or lines outside the preview dispose without opening a webview. A host can keep up to 128 insets of 1 to 4,096 lines each.
+A page with scripts can start a worker from a Blob:
 
-`WebviewView.show(true)` keeps keyboard focus in the current editor while revealing a contributed view. Provider watches attach on registration, respect recursion, URI and pattern filters, and detach on disposal or replacement. With the `fsChunks` proposal, provider editors can read bounded chunks and lazy filesystem providers can write large new files in chunks. Editor saves and updates to existing files retain whole-file writes. Short transfers are retried with a bound and descriptors close on failure.
+1. Fetch the built script with its address from `asWebviewUri`. The policy needs the source in `connect-src`.
+2. Start the worker from a Blob URL. The policy needs `worker-src blob:`. You can take the URL back once the worker runs.
 
-Cross-extension token counting uses the approved model or tool invocation as its lifetime. Cancelling the request, changing access, disposing a model or completing a tool invocation invalidates outstanding counts and retained callbacks. String counts use the pinned proxy. Typed messages keep their original content in the local adapter. Listener exceptions reported by both runtime and error services produce one attributed notification when the message and stack match.
+The [test extension](test/serializer-fixture/worker-panel.cjs) shows this. Workers made of modules, and workers that load other files, have not been tried.
 
-For independent authentication providers, `Accounts: Sign Out...` and `_signOutOfAccount` share a confirmation flow with per-session revalidation. Provider disposal cancels outstanding prompts. Access grants are scoped to the requesting extension, provider, account, session and scopes. A newly created session with broader permissions needs fresh consent. Removal failures omit provider error text. No built-in login provider or OAuth callback is installed.
+### Pages between lines
 
-The `aiTextSearchProvider` and `textSearchProvider2` proposals enable an explicit search command for local files. The command activates `onSearch:file`, asks for per-query approval and sends the selected root and query to its registered provider. File matches must satisfy workspace boundaries, configured excludes and current file identity. Keyword searches require fresh approval. Progress can be cancelled and calls time out after 60 seconds. This command leaves ordinary text search and telemetry unchanged.
+With the `editorInsets` proposal, a page can stand below a line of a text. It belongs to one editor, also in a split, moves with the text and goes away with its editor. In a comparison it can stand below the lines of the modified side, until the comparison is read again. There can be 128 of them, each up to 4,096 lines high.
 
-The `aiRelatedInformation` and `aiSettingsSearch` proposals support independent providers of command and setting suggestions. Requests confirm each recipient before dispatch. Streamed settings results are grouped by operation and merged into at most five matches. Cancelling or removing a provider invalidates late replies, even for repeated queries. Selecting a suggestion supplies a native search filter only.
+### Extensions for browsers
 
-Local `--goto` and `--diff` launches use the native startup path. They work with extensions disabled and in Restricted Mode. The diff uses read-only snapshots and keeps the original files and restored drafts intact.
+An extension with only `browser` in its manifest runs in [a process of its own](../docs/extensions.md#extensions-that-run-apart-from-the-others). If it also has `main`, that one runs. It can be a CommonJS bundle or a module. Modules have to name the whole file, and packages have to be in the bundle.
 
-The `browser` proposal supports [standalone browser tabs](src/browser-tabs.mjs) in the OS webview, including background opens, focus, title and URL updates, and disposal. A user-approved CDP session exposes only its tab through `Target.getTargets`, `Target.getTargetInfo`, `Page.getFrameTree` (top frame), `Page.enable`, `Page.disable`, `Page.reload` and `Page.bringToFront`. It reports main URL changes through `Page.frameNavigated`. Other methods, including evaluation and scripts on reload, return explicit errors.
+It has `self`, `navigator`, `fetch` and workers, and none of the modules of Node.js. Workers can come from files of the extension or from a Blob, be modules, and start more workers. `importScripts` only works in workers. There is no DOM and no storage of a browser. [The example](../examples/browser-worker) counts words in a worker.
 
-The same session can [read the page](src/browser-dom.mjs) with `DOM.enable`, `DOM.disable`, `DOM.getDocument`, `DOM.requestChildNodes`, `DOM.describeNode`, `DOM.querySelector`, `DOM.querySelectorAll`, `DOM.getAttributes`, `DOM.getOuterHTML`, `DOM.getBoxModel` and `DOM.getContentQuads`. Each one runs a [fixed script](../src/webview/dom.js) in an isolated world. Reads work only on the origin shown in the approval prompt. `nodeId` and `backendNodeId` hold the same number and stay valid until the page loads another document, which sends `DOM.documentUpdated`. Call `DOM.getDocument` again after that event. A request fails if it covers more than 10,000 nodes or 4,194,304 characters. Frames, shadow roots, template contents and pseudo-elements are left out, and `pierce: true` returns an error.
+### Menus and conditions
 
-After `DOM.getDocument`, the session hears of changes to the nodes that it was sent: `DOM.attributeModified`, `DOM.attributeRemoved`, `DOM.characterDataModified`, `DOM.childNodeInserted`, `DOM.childNodeRemoved` and `DOM.childNodeCountUpdated`. They arrive together after about 50 ms and tell how the page is then, not each step on the way. A moved node is removed first and then inserted with the same `nodeId`. If too much changed at once, `DOM.documentUpdated` arrives instead. `DOM.disable` ends this. `DOM.getBoxModel` and `DOM.getContentQuads` need Windows.
+An extension can add to the Command Palette, to the menus of editors, tabs and Explorer, and to its own views, as in VS Code. The conditions in `when` are read by the code of VS Code. **Developer: Inspect Context Keys** shows all names with their values, and [a list](protocol/conditions.md) has those that are missing. A condition with a name that nobody knows doesn't hold.
 
-The [browser connection check](src/browser-network.mjs) acquires the pinned extension host’s authenticated loopback proxy for a single reviewed HTTP forward. It pins the ephemeral TLS certificate, limits the request to HEAD / and reads at most 16 KiB of response headers. The workbench validates the live lease and releases the proxy on success, failure, timeout or cancellation. [Transport tests](test/browser-network.test.mjs) exercise all five workbench stream methods. A general browser session through a remote authority remains open.
+A command that starts with `-` in `contributes.keybindings` takes its key away from other extensions and from the app, never from the user. If several extensions have the same key, the order is that of VS Code, and extensions win over built-in ones.
 
-[Tunnel services](src/tunnels.mjs) support the proposed local tunnel and port attributes APIs. The workbench verifies requester and provider identity and retires each tunnel handle when stopped or replaced. A provider must return a private loopback endpoint. The [local TCP listener](src/loopback.mjs) only dials an approved destination when a client connects. The host permits up to 32 forwards, with up to 64 simultaneous connections per local listener. Suggested listener ports must be 1024–65535. A busy port falls back to a temporary one after review. Protocol labels do not change TCP traffic.
-
-[Port attributes](src/port-attributes.mjs) consider explicit address and port entries, ranges, fallback settings and extension selectors. Local windows have no remote process finder or command lines. Explicitly supplied candidates can be filtered. The workbench never starts an automatic scan or silently opens a recommended URL.
-
-The [speech service](src/speech.mjs) activates independent providers on `onSpeech` and associates each session with one provider, a cancellation token and an explicit user decision. Commands initiated through the extension command API cannot start capture. Read-aloud accepts up to 16,384 UTF-16 units. Dictation accepts up to 4,096, ignores provisional text and checks the editor version and selection before replacing text. Provider removal, workspace changes and timeouts cancel pending work. Live voice uses the availability request with no SDP offer. Built-in Chat voice calls remain excluded.
-
-The `resolvers` proposal supports [managed connection checks](src/managed-sockets.mjs) for independent extensions. Declare `onResolveRemoteAuthority:<prefix>` or register a resolver while active. A native action grants one attempt for a specific provider and authority. [Resolver ownership](src/managed-resolvers.mjs) is rechecked after activation and resolution. The check uses a managed transport, verifies the upgrade response and disposes the factory. Ordinary TCP endpoints, nested authorities and remote workspace setup remain unsupported. [Integration tests](test/managed-sockets.test.mjs) use an in-memory transport.
-
-[Device authorization](src/mcp/device.mjs) handles one Bearer challenge on a reviewed, headerless HTTPS launch. [Discovery and polling](src/mcp/authorization.mjs) bind metadata to the exact resource and issuer, limit the client to device authorization and check returned scopes. The pinned host registers and removes an internal provider for the inspection. [Offline tests](test/device.test.mjs) simulate both HTTPS origins, public registration, retry, denial, disposal and cancellation.
-
-[MCP inspection](src/mcp/index.mjs) activates `onMcpCollection:<id>` for declared `mcpServerDefinitionProviders`. The native picker uses the pinned extension host for discovery, optional resolution and transport. [Review](src/mcp/review.mjs) limits launches to approved local processes, HTTPS or numeric loopback HTTP. HTTPS can use a separately approved existing account. [The client](src/mcp/protocol.mjs) initializes and lists capabilities with bounded pagination. It never invokes tools, reads resources or requests sampling. [Tests](test/mcp.test.mjs) use a local process and simulated HTTP responses. Auth telemetry and Copilot launch expansion are excluded.
-
-Node HTTPS and fetch requests can answer a CONNECT 407 Basic challenge after explicit approval for the proxy and target. The adapter rebuilds the pinned credential lookup for each challenge. It declines redirects to a different origin, nested MCP authentication, and requests with an unverified transport. [Offline tests](test/proxy-auth.test.mjs) use a synthetic transport with the pinned agent and check abort, revocation, repeat challenges, redaction and disposal.
-
-[Enterprise MCP sign-in](src/mcp/enterprise.mjs) uses the pinned XAA provider for one approved inspection. It accepts signed RS256 or ES256 identity tokens and assertions with issuer, audience, time, client, scope and resource checks. It supports public resource clients or one-time `client_secret_post`. The issuer is read from user settings. No managed policy loader or callback handler is included. [Offline tests](test/enterprise-auth.test.mjs) cover both client types, rejection, redaction, issuer changes and cancellation.
-
-[Kerberos proxy support](src/proxy-auth.mjs) adapts the pinned workspace lookup to a single-use local handle. The [macOS workbench](../src/workbench/negotiate.rs) independently validates the configured HTTPS proxy, checks a fresh HTTP/1.1 407 with a bare Negotiate challenge and a bounded Content-Length, and requests native confirmation. The operating system handles the Kerberos exchange. The [fetch adapter](src/proxy-tunnel.mjs) consumes the handle privately and never receives a reusable authentication header. The tunnel expires after 75 seconds or 64 MiB and closes on cancellation, trust loss or settings changes. Ordinary extensions share the Node process. Test and smoke builds disable live negotiation.
-
-The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
-
-Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette if `workbench.experimental.share.enabled` is on. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.
-
-The `scmValidation` proposal supports [source control input validation](src/scm-validation.mjs) on edits and selection changes. Validation shows error, warning or information text without blocking submission. Explicit messages expire by severity. Markdown messages are displayed as text.
-
-Source Control offers History and Artifacts when the selected repository supplies the corresponding provider. [History](src/scm-history.mjs) uses native pickers for refs, changes and parent comparisons. Selecting a file opens its diff or the available side. Selecting an artifact invokes the command supplied for that item.
-
-[Terminal completion providers](src/terminal-completions.mjs) can suggest commands and arguments at marked prompts in extension terminals. Use Ctrl+Space to request suggestions, arrow keys to choose and Tab to insert. Escape dismisses the list. `terminal.integrated.suggest` controls providers, triggers and automatic suggestions. Tasks and private workbench shells stay outside this API.
-
-The proposed terminal data and command events follow listener subscriptions. Data events start when the first extension subscribes. There is no earlier output replay. Command events require a completed command and the next authenticated prompt from integrated Bash or Zsh. The event includes the starting directory and approximate plain-text output, omitted above 128 Ki UTF-16 units.
-
-Extensions with the `linkPresentation` proposal can declare `linkPresentationProviders` and use `window.createLinkPresentationWatcher`. The API shares live updates between watchers. Native link widgets remain unavailable. With `dataChannels`, enable `structuredLogger.enabled:editor.inlineSuggest.logChangeReason.commandId` via `setContext` to receive the corresponding `structuredLogger:editor.inlineSuggest.logChangeReason.commandId` channel. It sends the model URI, version and timestamp without document contents. GPUI currently reports the change source as `unknown`.
-
-Extensions that still call `TextEditor.show(column)` and `TextEditor.hide()` can reopen a document in a specific group or close its own tab. Hiding a split leaves the other copy open. The native workbench still asks about unsaved changes. New code can use `window.showTextDocument` and `window.tabGroups.close`.
-
-Use `TextEditor.visibleRanges` and `window.onDidChangeTextEditorVisibleRanges` to track each local or provider-backed text pane. After layout the ranges contain fully visible rows, including partial logical lines at soft wraps, in UTF-16 coordinates. Folded lines separate adjacent ranges. Horizontal scrolling leaves the columns unchanged. A new editor can report an empty array until its first layout, and a group hidden by a maximized neighbor reports an empty array. In a comparison, the modified editor reports the visible modified lines in split and unified layouts. Deleted rows and blank alignment cells do not count. A pane showing only deleted lines reports an empty array. Each comparison handles `TextEditor.revealRange` independently, even when the same modified URI appears in several groups.
-
-With the `documentDiff` proposal, call `workspace.getTextDiff(original, modified, options, token)` to compare two open text models. Local buffers, read-only comparisons, provider text and notebook cells use current in-memory contents. Iterate `changes` for line and character ranges. Await `complete` for identity, timeout and optional moved-block information. Cancellation stops the caller waiting. The pinned protocol has no cancellation argument to interrupt a worker that has already started.
-
-Word commands move each cursor from its active end. Use `cursorWordLeft` or `cursorWordRight` for ordinary movement, `cursorWordStartLeft` and `cursorWordEndRight` for explicit boundaries, or `cursorWordPartLeft` and `cursorWordPartRight` for identifier parts. Append `Select` to keep the anchor. The accessibility variants use the default punctuation set even when `editor.wordSeparators` is overridden. `editor.wordSegmenterLocales` finds the words of languages that don't separate them, also in both sides of a comparison.
-
-Call `cursorMove` with a destination and optional `by`, `value` and `select` arguments. For up and down, the default is a logical line. Use `wrappedLine` for display rows or `foldedLine` to skip collapsed sections. The dedicated `cursorLeft`, `cursorRight`, `cursorUp`, `cursorDown`, `cursorPageUp`, `cursorPageDown`, `cursorHome`, `cursorEnd`, `cursorLineStart`, `cursorLineEnd`, `cursorTop` and `cursorBottom` commands also accept a `Select` suffix. Use `pageSize` to override the measured page step or `sticky: true` with `cursorEnd` to keep following line ends. The native selection is available when the command resolves. These commands work in local and provider text editors, including read-only provider files.
-
-[Text, scrolling and selection commands](../docs/line-commands.md#extension-commands) such as `type`, `deleteWordLeft` and `editorScroll` run in the active editor. If the user types while a request is on its way, the host sends it again for the newer text. The call resolves without an effect in a read-only editor or during IME composition. Commands from an extension run one at a time, so a burst of them reaches the editor in order.
-
-An extension can [register `type` and the other typing commands](../docs/line-commands.md#extensions-that-read-what-you-type) to read keys itself.
-
-An extension can run the built-in workbench commands in [this list](src/native-commands.mjs) by their VS Code names, including `workbench.action.closeActiveEditor`, `workbench.action.toggleSidebarVisibility` and the debug stepping commands. `workbench.action.findInFiles` accepts search fields and `workbench.action.openSettings` accepts a query. `workbench.action.quickOpen` accepts text with any of the [Quick Open prefixes](../docs/quick-open.md), and the `workbench.action.quickOpenNavigate…` and `quickInput.*` commands move through the open list. Each command takes the same route as its shortcut, so a prompt to save or replace a file still appears. The call resolves when the action has started, not when a dialog closes. Workspace trust, port forwarding, profile transfer and quitting are not available to extensions this way.
-
-The private `MainThreadEditorTabs.$moveTab` RPC moves a tab by ID using a final zero-based position. It can reorder an inactive tab, select an existing column or create a new side group. Moving a linked editor to a group that already displays the model keeps a single view there. Code OSS 1.150.0 leaves the corresponding public tab move method disabled.
-
-The native bridge tracks nested editor groups in visual order and mirrors all selections in local and provider text editors, preserving direction and UTF-16 coordinates. The first range is primary, and remaining ranges follow document order. `window.onDidChangeTextEditorSelection` distinguishes mouse gestures, keyboard input and programmatic selections through `event.kind`. The event identifies the affected split pane even when another editor has focus. Extensions can use `TextEditor.selections`, listen for selection changes, invoke native cursor and [line editing commands](../docs/line-commands.md) and gate actions with `editorHasMultipleSelections`. Local text views have stable tab IDs and independent selections. Split a local text editor with `workbench.action.splitEditor`, `workbench.action.splitEditorOrthogonal` or the `Left`, `Right`, `Up` and `Down` variants of `workbench.action.splitEditor`. The visible `TextEditor` instances share one `TextDocument`, version and undo history. Each retains its own selections, scroll position and extension decorations when focus changes. Completion lists support up to 2,000 items per request. The editor uses the insertion range when both insert and replace ranges are supplied. Automatic requests follow single-character typing after a 100 ms pause. Registered trigger characters take priority over word suggestions. The editor skips multi-cursor and composing input. Webview views retain the previous editor context, which lets them request edits while the sidebar has focus. Webviews retain state when hidden. Standalone panels with `registerWebviewPanelSerializer` also support `onWebviewPanel` activation on restart. Only the same extension ID and view type receive saved JSON. The serializer must recreate HTML and set `webview.options`. Side bar views and custom editors use separate lifecycles. The host mirrors both group selections and the focused group. Explicit `ViewColumn` values up to Nine create any missing editor groups. `ViewColumn.Beside` follows `workbench.editor.openSideBySideDirection` relative to the active group. When a local file is open in another group, `showTextDocument` creates or reuses the requested view and returns it even with `preserveFocus`. Closing a group of tabs fails if it would discard unsaved changes or interrupt a notebook save. A dirty text file can lose a view if another survives the entire request. External HTTPS links require approval. Custom URL callbacks to the app are unavailable. Each extension output channel retains up to 1 MiB or 10,000 writes in memory for the current session. Log channels have individual log levels. Logger visibility controls membership in the channel picker. Hiding a logger retains its scrollback and showing it again leaves the current view in place. Flush waits for queued output to leave the host stream buffer. Log resource URIs identify channels without granting file access. Clipboard requests through the extension API require approval for each read and write. Native open dialogs validate file filters after selection. Save dialogs choose a local path and leave writing to the caller.
-
-[Workspace search](src/search) supports `workspace.findFiles` and activation globs across local roots. A `RelativePattern` can start in any folder on the disk. Local scans respect directory ignore files and folder-specific exclusions, and skip symlinks leading outside the search base. The newer search APIs retain their Code - OSS proposal requirements. Eligible extensions can stream text matches and context from disk or open buffers, and use registered providers for explicit virtual folder queries. Local text queries honor [per-file encoding settings](../docs/file-encoding.md) and explicit query encodings.
-
-File and text query globs default to case-sensitive matching. The proposed APIs can opt into `caseInsensitive` for globs separately from text matching. Regular expressions run one line at a time unless the query requests multiline matching or Code - OSS detects a multiline expression such as `alpha\W+beta`.
-
-Local text queries skip disk files above 2 MiB and text above 2,097,152 UTF-16 code units. Queries default to 20,000 matches with limits of 50,000 matches and 16,777,216 preview characters. Regular expressions use JavaScript syntax with a 40 ms per-file timeout and patterns up to 4,096 characters. Global ignore files and ignore files above the search base are unsupported.
-
-[Suggestions](src/completions.mjs) come from providers in order of how well their selector fits, then from snippets and the [words of open documents](src/completion-items.mjs). The native editor filters and sorts them by itself while someone types. It asks again only for incomplete lists, new words and trigger characters. Accepting one sends its number, and the host [checks every position](src/completion-edit.mjs) before the editor changes anything.
-
-The [language adapter](src/language.mjs) routes provider registrations and requests through Code - OSS. Extensions can also invoke `vscode.executeCompletionItemProvider`, `vscode.executeSignatureHelpProvider`, `vscode.executeHoverProvider`, `vscode.executeDefinitionProvider`, `vscode.executeDeclarationProvider`, `vscode.executeTypeDefinitionProvider`, `vscode.executeImplementationProvider`, `vscode.executeReferenceProvider`, `vscode.executeCodeActionProvider`, `vscode.prepareRename` and `vscode.executeDocumentRenameProvider`. Code action queries filter by kind and resolve the requested number of actions. Navigation and rename queries cancel if the model changes. The command registry also exposes supported API aliases, recursive navigation queries and `vscode.resolveNotebookContentProviders`. Extensions with access to the structural diff proposal can query typed changes computed off the main host thread. The diff editor still displays text changes. Navigation opens local files only.
-
-[Rename suggestions](src/rename-suggestions.mjs) use the proposed `languages.registerNewSymbolNamesProvider` API. Extensions declare `newSymbolNamesProvider` in `enabledApiProposals`. Automatic requests require `supportsAutomaticTriggerKind`. Explicit requests query all matching providers using the original prepared range. The picker retains up to 100 unique single-line names (1 KiB each) and marks AI-generated entries. Generation stops after five seconds and keeps completed results. Typing or stopping generation cancels the request. Moving to another editor, changing the source selection or editing the document cancels the rename.
-
-`workspace.openTextDocument` accepts initial text, language and encoding or an unoccupied `untitled:` path. Opening it again with another `encoding` changes how it is saved. An [extension-created draft](src/virtual-documents.mjs) can receive edits in the background. Showing it opens a writable GPUI tab. Saving reveals the draft if necessary. A draft with a full path is saved there if the place is free, all others ask for a destination. Cancel keeps the draft open. Native File > New tabs retain their separate native lifecycle.
-
-[Workspace saves](src/workspace-save.mjs) support `workspace.save`, `workspace.saveAs` and `workspace.saveAll`. Save As joins the native modal prompt queue, checks model identity and revision after the picker, and waits for notebook serialization or binary provider completion before reporting the selected URI. Cancellation returns `undefined`. `saveAll(true)` also asks for local paths for dirty untitled tabs. A cancelled or failed save returns false and keeps earlier saves.
-
-The `workspaceEditUndoStops` proposal supports `workspace.applyEditSequence` on a single writable text resource. Ranges within a step apply simultaneously and each step sees the preceding result. Invalid sequences fail before changing the editor. Adjacent steps share undo when both intervening stops are disabled. The host limits a document to 16 MiB and staged sequence text to 64 MiB. Drafts retain up to 1,000 pending changes for their first native display.
-
-Text-only workspace edits check every open buffer version and compare staged disk snapshots for closed targets before changing any buffer. The editor opens affected files as dirty tabs and leaves saving to the user. Undo applies per editor. Workspace transactions can include `SnippetTextEdit` and ordinary text edits. Matching placeholders across ranges are linked in the focused local editor, and other tabs receive the rendered text. Existing writable provider tabs can participate. Unavailable provider targets reject the batch.
-
-For local `WorkspaceEdit` operations, the host follows regular files through ordered `createFile`, `renameFile`, `deleteFile` and text edits. It supports initial bytes, overwrite and ignore options. The workbench rechecks versions and SHA-256 snapshots, keeps dirty tabs on rename, rolls back failed moves when the paths are still available and sends successful file events to extensions. Replaced and deleted files go to the system Trash or Recycle Bin under recovery names. Text edits to the files in a renamed folder can use their names before or after the move. Successful moves and individual deletions update [Local History](../README.md#restore-local-file-history).
-
-Other batches [run one step after the other](src/file-edits.mjs), with the order, events and errors of VS Code: whole folders, files outside of the workspace, file systems of extensions, notebook edits together with file operations, and files above 16 MiB. A step that fails stops the rest, and what came before it stays. Changed files of a provider open in a tab behind the active editor. Editors follow a moved file with their unsaved text and undo steps. Moves and deletions in the workspace can be undone in the Explorer.
-
-As in VS Code, an edit that moves files to the Recycle Bin or the Trash does not ask. These do: edits marked `needsConfirmation`, deletions with `skipTrashBin` or while `files.enableTrash` is off, files with unsaved changes, and files of a provider that would be replaced or deleted. Extensions can add edits of every kind to `waitUntil`. The user sees them before they are applied, and those that don't fit into the operation come first. Nothing changes in Restricted Mode. File operations while a file is being saved are not supported.
-
-For [web extensions](https://code.visualstudio.com/api/extension-guides/web-extensions), the loader selects `main` when both entry points are present. Browser-only extensions run in a host of their own, unless `extensions.webWorker` is off. They can use `require('vscode')` in CommonJS bundles or import `vscode` in ES modules. The workbench launches Node with `--experimental-vm-modules` for static and dynamic imports. Local ES modules must use explicit file names. Bare packages still need bundling. Classic and module workers run in Node threads and can start from extension files or local Blob URLs. Workers support local asset fetch, nested workers, message ports and transferable data. Classic scripts in workers can use `importScripts` for extension files. In the extension itself it is blocked, as in VS Code. Each runtime owns its object URLs. The Worker constructor captures the Blob immediately so the creator can revoke the URL while the worker starts. Resolve local file URLs in the parent before embedding them in a Blob because a Blob URL has no directory for relative imports. Extension files and worker scripts run in trusted Node VM contexts with the same privileges as other extensions. The VM provides no security isolation. Browser storage, DOM APIs and remote workers remain unavailable.
-
-Other gaps include remote hosts, additional menu locations and context keys, language service features beyond the table, Windows shell integration and some product icon aliases. A registered extension can still require an unsupported service during activation or later. Check **Output** for errors. Native addons must work with the selected Node runtime and platform.
-
-Explorer and extension file operations dispatch `onWillCreateFiles`, `onWillRenameFiles` and `onWillDeleteFiles` before mutation. Listeners can use `waitUntil` to propose workspace text edits. The workbench checks open versions and closed disk snapshots before committing a reviewed batch. Slow participants time out after five seconds. The review itself has no time limit. Nested file operations in returned edits are unsupported. After an asynchronous move to Trash, stale additional edits are skipped with a warning.
-
-### Extension language models
-
-The workbench has no built-in Chat view or participant registry. Extensions can feature-detect the absence of `vscode.chat` and `vscode.interactive`. They can provide their own webviews and use the independent `vscode.lm` APIs.
-
-Declare `languageModelChatProviders` in the manifest and register that vendor with `vscode.lm.registerLanguageModelChatProvider`. The host activates matching providers on selection. Each vendor belongs to the first enabled extension that declares it. `selectChatModels` filters by vendor, family, version and ID. Requests and responses use the upstream host’s binary RPC channel. Disposing a provider cancels its pending requests. Vendor configuration groups are unavailable.
-
-Providers with the `chatProvider` proposal can mark a model with `requiresAuthorization`. Other extensions get a native prompt before sending a request or text to count. A session choice applies to one requesting extension, model and provider account label. A provider reload, new model version, account label change or host restart clears that choice. `context.languageModelAccessInformation.canSendRequest(model)` returns `undefined` before the decision or when a model is missing. Use `onDidChange` to check again without triggering a dialog. A cancelled request or dismissed prompt grants no access.
-
-[The offline example](../examples/language-models) pairs a client with an extension that registers a model and a tool. Declare `languageModelTools`, then implement the tool with `vscode.lm.registerTool`. Clients use `vscode.lm.tools` and `vscode.lm.invokeTool`. Inputs are checked against local JSON schemas before activation. If `prepareInvocation` requests confirmation, a native dialog shows the caller and tool identity. Approval applies only to that invocation. Disabling `chat.extensionTools.enabled` or `chat.agent.enabled` stops active calls and hides the tools. Built-in tools and MCP servers are unsupported.
-
-### File icon fonts
-
-The loader looks up localized labels in `package.nls.json`. It reads font sources relative to the theme file and keeps them inside the extension directory. The first font is the default. A definition can set `fontId`, `fontSize`, `fontColor` and a single Unicode character or CSS hexadecimal escape in `fontCharacter`. An `iconPath` takes precedence. The loader limits each font to 4 MiB and each theme to 12 MiB of asset data, counting both compressed and expanded WOFF tables. A local Seti installation can exercise the native picker and pixel checks with `CODE_GPUI_SETI_PROBE=/path/to/theme-seti cargo run --features smoke -- --smoke-test`.
-
-### Hierarchies and editor providers
-
-The host implements `vscode.prepareCallHierarchy`, `vscode.provideIncomingCalls`, `vscode.provideOutgoingCalls`, `vscode.prepareTypeHierarchy`, `vscode.provideSupertypes` and `vscode.provideSubtypes`. The native hierarchy sidebar keeps provider items in the host, supports changing direction and navigating back, and drops stale results when the view closes. Commands also expose folding ranges, inline values and format-on-type edits. GPUI uses folding ranges for the active and visible editors, invalidates stale requests on document changes and reveals folded lines during navigation. The debugger also uses [inline values](#debug-inline-values) to annotate the selected frame. The editor asks for linked ranges when the cursor rests in a name and then changes them together on its own. The host answers only for the text it was asked about. The editor ignores ranges that touch each other or don't contain the cursor.
-
-### Saving text files
-
-A `prepareSave` request carries the path, version, session and reason. Code actions and formatting can edit the file before `onWillSaveTextDocument` listeners run. Each edit needs a native acknowledgement and carries the session. The final `preparedSave` reply must match the current version. Typing, closure or timeout cancels the request. Participant edits are restricted to that document. The native app checks disk contents again before writing.
-
-The editor trims trailing whitespace before it sends `prepareSave`. When `files.insertFinalNewline` or `files.trimFinalNewlines` is on, the host sends `tidySave` with the path and session after formatting and before the will-save listeners. The reply carries the version that the listeners will see. With `editor.formatOnSaveMode`, the host compares the document with the source control provider's original, or asks for the Git index with `gitOriginal`.
-
-Settings for formatting, code actions and the other language features come from the workspace folder that contains the file, then from its language.
-
-### Tree view file drops
-
-Extensions can declare `files`, specific file MIME types or `text/uri-list` for drops onto a row or the background of a tree view. Resolve `DataTransferFile.data()` inside `handleDrop`. The host accepts up to 64 absolute paths per drop and reads up to 16 MiB total from regular files. Changed files, late requests and requests for another tree fail. Tree node resolution failures are recorded locally.
-
-### Document drops
-
-`languages.registerDocumentDropEditProvider` handles Shift-drops onto local text documents. The provider receives the UTF-16 drop position, a `text/uri-list` and file items. Matching accepts MIME wildcards and `files`. File bytes are read on demand for regular files, with a 16 MiB total limit per drop. The workbench checks the original file identity before and after reading.
-
-The picker honors `yieldTo` and resolves the chosen action before combining inserted text or a snippet with additional workspace edits. Changing selections, switching documents, unregistering the provider or starting a second transfer cancels the old request.
-
-### Paste As
-
-`languages.registerDocumentPasteEditProvider` supports explicit `editor.action.pasteAs` on local text files. The workbench prompts for clipboard access, matches `text/plain` and MIME wildcards, passes UTF-16 selections, honors `yieldTo`, and resolves the chosen edit. Pass `{ "kind": "text.plain" }` or an ordered `preferences` array to target a kind. Extensions calling `editor.action.pasteAsText` also need clipboard consent. An opted-in editor paste uses the Automatic trigger, selects the first ordered edit matching `editor.pasteAs.preferences` and falls back to the first action. Empty results and timeouts send `defaultPaste`, and the workbench then pastes for every cursor as it does without extensions. The host only advertises matching providers for the active document. Opting in also runs `prepareDocumentPaste` for selected text. With `editor.emptySelectionClipboard`, a copy without a selection prepares the whole line and the provider receives its range. The latest copy keeps provider items in the host, reuses their original IDs on a matching paste and honors declared MIME types across source and destination languages. A new copy, disabling permission or provider disposal cancels preparation. Explicit Paste As also supports images through `DataTransferItem.asFile()` and copied files through MIME entries and `text/uri-list`. File data is available only during the originating request. Clipboard images have a generated name and no URI. Normal paste and `env.clipboard.readText()` remain text-only.
-
-### Completion queries
-
-Extensions can call `vscode.executeCompletionItemProvider(uri, position, triggerCharacter?, itemResolveCount?)` for a local file. Provider results retain snippet templates, command arguments, insertion and replacement ranges, commit characters and additional edits. The command resolves up to the requested number of items after sorting. A query can load another file into a background tab without dismissing an existing suggestion list. The query itself does not accept a suggestion, edit the document or run the returned commands.
-
-### Signature help
-
-Extensions can register document and range formatters. `editor.action.formatDocument` and `editor.action.formatSelection` apply edits to the current editor. When several providers match, the host checks `editor.defaultFormatter` including language overrides, then offers a single-use choice if needed. The public `vscode.executeFormatDocumentProvider` and `vscode.executeFormatRangeProvider` commands return the provider's proposed edits without applying them or minimizing the replacements.
-
-`languages.registerSignatureHelpProvider` supplies opening and retrigger characters. `editor.action.triggerParameterHints` opens the native hint manually. The bridge preserves a provider’s prior result and selected overload across edits for the next `SignatureHelpContext`. The native view displays up to 32 signatures with up to 48 parameters each. Parameter labels can be strings or UTF-16 offsets. The documentation renderer supports basic Markdown formatting and treats links and images as inert text.
-
-### Snippets
-
-The [snippet loader](src/snippet-files.mjs) reads language-specific files and global `.code-snippets` files on demand. It supports JSON with comments, multiple prefixes, language scopes, and filename or path filters through `include` and `exclude`. Files must be regular files under the extension directory. The loader skips symlinks and caps each file at 2 MiB, with a total of 256 files, 16 MiB of input and 10,000 prefix entries per host session. Reload extensions to pick up file changes.
-
-Use `editor.action.insertSnippet` with no arguments to open the picker. Pass `{ name, langId? }` to use a named snippet or `{ snippet }` to provide the template directly. A pending picker choice is discarded if the active file, version, language or selection no longer matches. Variables include the selection, file and directory names, workspace name and folder, relative file path, current line and word, cursor index and number, date and time, random values and UUIDs. The current word uses the default Code - OSS word pattern. Common language IDs provide comment delimiters for open documents. Clipboard access, custom language comment rules and user-defined snippet files are unavailable.
-
-Variable transforms support regular expression captures, replacement flags, case conversions and conditional formats. For example, `${TM_FILENAME_BASE/(.*)/${1:/pascalcase}/}` converts `user-profile.ts` to `UserProfile`. A malformed transform, timeout or size violation aborts the edit. Each pattern is limited to 1,024 UTF-16 units, with 1 MiB of input, 65,536 matches and 262,144 nonempty output fragments per transform. Rendering a snippet with transforms has a 100 ms budget shared by all cursors.
-
-GPUI tracks linked fields for single-range insertions with up to 512 stops. A choice on the first occurrence opens a local suggestion list. Selecting an option changes all linked occurrences in one undo step and advances to the next field. Choices support 2 to 128 single-line options of up to 1 KiB each and a total of 64 KiB per snippet. Larger or multiline lists use their first value as editable text. Workspace snippet edits can link fields across multiple ranges in a document. Nested placeholders, touching linked selections and multiple simultaneous TextEditor insertions fall back to rendered defaults. An individual template is limited to 1 MiB and its expanded result to 16 MiB.
-
-Numbered placeholder transforms use the current text of each transformed occurrence when **Tab**, **Shift+Tab** or a choice leaves the field. The host runs the same formatters and limits as variable transforms, with a shared 100 ms budget per field exit and 64 KiB of transform metadata per snippet. The native editor checks the session, document version and selections before applying the replacements in one undo step. A timeout or invalid result keeps the typed text and advances without transforming it. **Escape** cancels snippet mode without transforming the current field. To exercise this flow in a disposable project, run `CODE_GPUI_SNIPPET_PLACEHOLDER_PROBE=1 cargo run --features smoke -- --smoke-test` from the project root.
-
-Debug launches use the registered debugger type and descriptor factory, with the platform executable as a fallback. If a factory disappears or changes while the launch is under review, start a new launch. The extension host still constructs the adapter once.
-
-### Concurrent debug sessions
-
-Each launch creates a group containing one session or the selected compound. The workbench reviews configurations, input prompts and debug tasks one at a time. Once approved, adapters can initialize concurrently, including adapters waiting for a subsequent launch. A failed startup rolls back the affected group. Each group releases its own pre-launch watcher after its final member exits. Post-debug tasks require review and can start while unrelated watchers are active.
-
-`workbench.action.debug.start`, `workbench.action.debug.selectandstart` and `debug.startFromConfig` use the launch picker. `workbench.action.debug.selectDebugSession` selects a session or starts another one. `workbench.action.debug.focusProcess` accepts a session ID or an object with an `id`. `workbench.action.debug.continue` and `workbench.action.debug.stop` use the selected session or a call stack context. Ending the selected session returns focus to the most recently focused survivor. Numbered display labels disambiguate duplicate configurations without modifying `DebugSession.name`.
-
-`vscode.debug.startDebugging` preserves `parentSession`. For `lifecycleManagedByParent` children, an explicit stop delegates to the parent, and parent shutdown ends managed descendants. `vscode.debug.stopDebugging(session)` targets that session. Omitting the argument cancels pending launches and stops every group. DAP `startDebugging` requests inherit the parent debugger type and require configuration and task approval. Integrated `runInTerminal` requests require a trusted workspace, a workspace working directory, literal arguments and one native approval per launch. The reply includes the child process ID. Terminal input and output stay private. External windows and shell-interpreted arguments are unsupported.
-
-`DebugSessionOptions.compact` groups a lone child and its parent in one native row with individually selectable names. The parent labels the child in the picker. `suppressDebugView` prevents automatic reveals for that session. The toolbar remains visible while any session needs it. Debug colors apply while any active debugger requests them. Use `suppressDebugToolbar` and `suppressDebugStatusbar` for background sessions.
-
-`workbench.action.debug.run` requests `noDebug` for each selected target before configuration resolution. Children inherit their parent’s run mode unless overridden. No-debug sessions skip breakpoint binding. A repeated manual launch compares the target’s name, debugger type, request and folder. The prompt precedes pre-launch tasks and can be suppressed with `suppressMultipleSessionWarning`. The `CODE_GPUI_DEBUG_PRESENTATION_PROBE` desktop check exercises a suppressed wrapper, compact child, breakpoint reveal, toolbar dragging and the Run Without Debugging shortcut.
-
-### Debug Console
-
-Each session has a separate Debug Console by default. Extensions can pass `consoleMode: vscode.DebugConsoleMode.MergeWithParent` with a `parentSession` to `vscode.debug.startDebugging`. Nested children can share the same transcript and input. A surviving child inherits a copy of the shared output when its parent ends. Both DAP output and evaluation replies carry the originating session ID and console owner ID. `debug.activeDebugConsole` writes to the focused session’s console.
-
-Selecting a live console focuses its debugger. Ended consoles are read-only and leave the active debugger unchanged. The workbench retains up to 16 nonempty ended consoles in memory. Each transcript keeps up to 1,000 lines and 1 MiB of UTF-8 text. Clearing an ended console removes it.
-
-The console sends `evaluate` with `context: "repl"` and the selected frame ID when available. The same input is available while running. Some adapters only evaluate when paused. Each live console has its own draft and history of up to 100 unique expressions of at most 32 KiB each. Ending the console discards its draft and history.
-
-An adapter advertising `supportsCompletionsRequest` receives the complete input, one-based line and UTF-16 column and the selected frame ID. The console uses `completionTriggerCharacters` (default `.`), word characters and **Ctrl+Space**. A request accepts up to 8,192 UTF-16 units. The menu shows up to 100 single-line edits including replacement ranges and post-insertion selections. Changes of input, caret, frame, session or capability invalidate suggestions. Adapters supporting `supportsCancelRequest` receive `cancel` for superseded requests.
-
-Extensions can invoke `workbench.action.debug.selectDebugConsole`, `workbench.action.debug.nextConsole`, `workbench.action.debug.prevConsole`, `workbench.debug.action.focusRepl`, `workbench.debug.action.toggleRepl`, `workbench.debug.panel.action.clearReplAction` and `repl.action.copyAll`. Native user keybindings can use `inDebugRepl` when the input has focus.
-
-Launch configuration `internalConsoleOptions` overrides `debug.internalConsoleOptions`. The default `openOnFirstSessionStart` reveals the panel after the first successful launch in the host. `openOnSessionStart` reveals it after each launch. `neverOpen` leaves the panel as it was. `debug.console.closeOnEnd` hides a visible Debug Console after the last session ends. It defaults to `false`.
-
-### Debug hover
-
-In the selected paused frame’s local file, pointer hovers and `editor.debug.action.showDebugHover` query matching `languages.registerEvaluatableExpressionProvider` contributions. The first valid single-line range in selector order supplies the expression or the source text in that range. With no matching provider, the host looks for a simple identifier. When a provider declines, ordinary hover documentation remains available.
-
-With `supportsEvaluateForHovers`, the adapter receives `evaluate` with `context: "hover"`, the frame ID, source, line and column. Other adapters use an exact match in the first loaded local scope. A hover shows a text preview of up to 4,096 UTF-16 units. New lookups, edits, changes of frame or capability, and resuming cancel pending work. Adapters with `supportsCancelRequest` receive `cancel`.
-
-### Debug inline values
-
-The selected paused frame’s local file displays labels at line ends. With `debug.inlineValues` set to `auto` (the default), matching `languages.registerInlineValuesProvider` extensions receive the document, requested range, frame ID, stopped location and cancellation token. `InlineValueText` supplies literal text. `InlineValueVariableLookup` resolves names in non-expensive scopes, preferring narrower containing scopes. `InlineValueEvaluatableExpression` uses DAP `evaluate` in the selected frame with `context: "watch"`. An omitted name or expression uses the provider’s single-line source range.
-
-With `on`, files without a matching provider get whole-name matching through the stopped line, using the first 100 variables per scope and skipping lines longer than 500 UTF-16 units. This fallback never evaluates source text. `off` hides all debug values independently of `editor.inlayHints.enabled`. The bridge also accepts legacy booleans. Ordinary inlay hint commands and `_executeInlineValueProvider` retain their separate results.
-
-Each request combines up to 1,000 provider items, consults up to 16 scopes and evaluates up to 64 distinct expressions with four concurrent requests. A three-second deadline limits debugger work. Provider changes, settings changes, edits, replacement requests and debug transitions invalidate old results and cancel outstanding work, including DAP requests on adapters with cancellation support.
-
-### Debug threads
-
-Each debug session tracks up to 1,024 threads. The workbench uses DAP `threads`, `thread`, `stopped` and `continued` to keep paused and running threads distinct. Selecting a paused thread requests its stack, restores the selected frame by ID if available and refreshes scopes and watches. Extensions receive `debug.onDidChangeActiveStackItem` for the focused thread and stack frame. Switching threads invalidates outstanding frame and variable requests. Running threads have a pause control. Individual continue and single-thread stepping require `supportsSingleThreadExecutionRequests`.
-
-When the adapter advertises `supportsStepBack`, the commands `workbench.action.debug.stepBack` and `workbench.action.debug.reverseContinue` act on the selected paused thread, including a stop with no frames. Step Back uses the same single-thread policy as forward stepping. Reverse Continue resumes all threads by default. A thread row can request `singleThread: true` independently. The workbench tracks changes in `supportsStepBack` and exposes `stepBackSupported`, `inDebugMode` and `debugState` to keybindings and menus. An adapter supplies its own history.
-
-### Debug frames
-
-Adapters advertising `supportsDelayedStackTraceLoading` receive `stackTrace` requests in pages of 50 frames. **Navigate to Bottom of Call Stack** can request the remaining frames in one batch. Other adapters receive one unpaged request. The client keeps up to 1,000 frames per stack. Keyboard navigation wraps at the ends and skips label and subtle rows. The commands `workbench.action.debug.callStackTop`, `callStackBottom`, `callStackUp` and `callStackDown` all use the same prefix.
-
-`editor.debug.action.runToCursor` uses the active text editor and selected debugger. For an idle workbench, it runs the usual launch picker and task approvals and targets the first session of the chosen group. While paused, it waits for verification before resuming. A temporary breakpoint exists only in that adapter and is removed on stop or failed resume. Changes to persistent breakpoints during the run are preserved. `debug.jumpToCursor` requires `supportsGotoTargetsRequest`, queries `gotoTargets`, and sends the chosen target ID to `goto` for the selected thread. Both actions accept local files and sources owned by the selected debugger.
-
-`workbench.action.debug.restartFrame` uses the focused frame. The native row menu can restart a different frame without selecting it. This requires `supportsRestartFrame` and a regular frame without `canRestart: false`. With `supportsStepInTargetsRequest`, `workbench.action.debug.stepIntoTarget` opens a picker for the focused frame and sends the chosen ID in `stepIn`. The picker closes on frame, thread or session changes, capability loss or resume. Canceling leaves the debugger paused.
-
-### Data breakpoints
-
-Adapters advertising `supportsDataBreakpoints` can return opaque IDs and access types through `dataBreakpointInfo`. The workbench sends the enabled set using `setDataBreakpoints`. Only IDs marked `canPersist` survive the end of the session and restoration is scoped to the debugger type. The bundle applies a checked correction to the pinned Code - OSS debug service for condition ordering and change notifications. The upstream cache remains unchanged. Raw memory ranges are unsupported.
-
-### Document links
-
-Visible local text editors merge automatic links with `languages.registerDocumentLinkProvider` results. The native editor displays up to 5,000 links per document, resolves lazy targets on activation and cancels stale requests after edits. `editor.action.openLink` uses the caret. `vscode.executeLinkProvider` can request resolved results independently of `editor.links`. Local file and HTTPS links also work without an extension host. A fragment such as `#L12` or `#L2,3-L4,5` names the place in a local file, also for `vscode.open`. Registered provider resources can open in native tabs. Command URIs and remote filesystem paths are unsupported.
-
-### Virtual editors
-
-`workspace.fs` can activate file system providers on the first request. Provider transfers require the same scheme and authority. If the provider has no copy operation, individual files can be copied as bytes. Trash requests fail if the provider cannot honor them. Copies and moves of local files and folders work everywhere on the disk, and create missing folders. What is replaced, or deleted with `useTrash`, goes to the Recycle Bin or the Trash. Files with unsaved changes ask first. As in VS Code, these calls send no events about files.
-
-`window.showTextDocument`, `vscode.open` and `vscode.openWith` using `default` open provider resources as native text tabs. The host resolves `TextDocumentContentProvider` and `FileSystemProvider` content up to 16 MiB. Provider change events update the text without reopening a tab. A full URI including query and fragment identifies each document. Selection, range reveal, tab events, group placement, previews and editor menu contexts work with these URIs. Writable filesystem providers support native typing, `TextEditor.edit`, text edits in `workspace.applyEdit`, `TextDocument.save`, `workspace.save`, Save All and Auto Save. The host checks registration and file permissions and compares the original bytes before calling `writeFile` with creation disabled. This check cannot prevent a concurrent write during the provider’s own write call. Files open in the encoding that the extension asks for, that a BOM marks or that `files.encoding` names, and keep it. A save fails if the encoding does not have a character. Several content providers for one scheme are asked in turn, the newest one first. Content providers and protected files stay read-only. Dirty provider files block extension restarts. A disconnected host leaves their edits in untitled tabs. Saves run code actions, formatting and `onWillSaveTextDocument` listeners as for local files.
-
-### Source control change ranges
-
-Extensions opting into the corresponding proposed APIs can use `window.createSourceControlDiffInformation`, `TextEditor.diffInformation`, editor change events and `commands.registerDiffInformationCommand`. Ranges use the Code - OSS line diff algorithm. Registered observers also track hidden open documents. Editor comparisons use the original provider and include unsaved text. Automatic comparisons skip inputs above 2 Mi UTF-16 code units combined or 100,000 lines on either side, and discard results if the 100 ms calculation budget expires. Chat edit overlays are unavailable.
-
-Visible local files in trusted workspaces also share comparisons with the native gutter. `scm.diffDecorations` supports `all`, `gutter`, `overview` and `none`. Minimap-only mode draws no marks. An empty provider diff clears existing marks. A missing original allows a comparison against the Git index.
-
-### Diffs and decorations
-
-`vscode.diff` resolves open buffers, local files decoded using a Unicode BOM or `files.encoding` and registered virtual document or filesystem providers into native read-only snapshots. Reopening the same URI pair refreshes its tab. Extensions see `TabInputTextDiff` and a read-only editor for the modified document. For a local file URI, the host retains the decoded snapshot and its encoding until the comparison closes. A live file buffer takes precedence. Otherwise comparisons of the same file share the newest retained snapshot as their `TextDocument`. Each viewport still follows the lines displayed in its own comparison. Use `window.showTextDocument` to open an editable tab. When no live buffer exists, this loads fresh contents from disk. Closing the last editable view restores the retained comparison document. The workbench evaluates `editor/title` against the modified URI and passes that URI to the selected command. Review actions and writes belong to the contributing extension.
-
-`TextEditor.setDecorations` supports up to 100,000 ranges per call on each visible local text editor. Native colors, line backgrounds, emphasis, underlining, strikethrough, overview ruler marks and gutter strips follow light and dark themes. Gutter images, hover text, attachments, CSS borders, per-range overrides and decorations on comparison panes are unsupported.
-
-### Review comments
-
-The [comment adapter](src/review-comments.mjs) queries each controller’s `commentingRangeProvider` for the active local or provider-backed text document. It checks up to 4,096 ranges per result, cancels stale requests and applies a ten-second timeout. A provider can return `enableFileComments: true` to accept a thread without a range. The extension owns the threads and their persistence. Inline widgets are limited to the active text editor.
-
-The [menu adapter](src/review-menus.mjs) passes a thread to `comments/commentThread/title`, a `{ thread, text }` reply to `comments/commentThread/context`, and the original comment and thread to `comments/comment/title`. An edit submitted through `comments/comment/context` passes the updated comment. Conditions include `commentController`, `commentThread`, `comment`, `commentThreadIsEmpty` and `commentIsEmpty`. The host checks command enablement and the thread revision again after activation. Returning `false` from a reply command keeps the draft.
-
-Comment bodies and submissions are limited to 65,536 UTF-16 code units. Longer bodies are shortened for display and cannot be edited through the form. The [extension tests](test/review-comments.test.mjs) cover the API and command arguments. The [native probe](../README.md#verification) uses `CODE_GPUI_REVIEW_COMMENTS_PROBE=1` to exercise gutter clicks, keyboard submissions, editing, reactions, resolution and disposal.
-
-### Extension translations
-
-The host supplies `vscode.env.language` at startup and loads declared `vscode.l10n` bundles before extension code runs. The [localization service](src/localization.mjs) resolves `bundle.l10n.<locale>.json` beneath the extension’s `l10n` directory. If the regional file is missing, the base language can supply the messages. Code OSS retains the requested regional URI in `vscode.l10n.uri`. Manifest labels use `package.nls.json` with an optional locale-specific overlay.
-
-An enabled extension can contribute a local language pack. Its `contents.package` replaces the overlay of the extension that the pack names, and its `contents.bundle` translates messages of built-in extensions. The workbench reads regular files within the contributing extension’s directory and rejects symbolic links. Individual files are limited to 2 MiB and runtime bundles share a 32 MiB input budget per host.
-
-The app itself reads the translations with the id `vscode` from a pack. A pack knows a text by its name in Code OSS, so [a table](../src/workbench/locale/words.json) has the names of all texts in `src` that Code OSS writes in the same words. Run `npm run words --prefix host` after changing texts of the app or the pinned Code OSS release. A text that is missing in the table stays in English. Texts reach the user through `say` and `phrase` in [the locale module](../src/workbench/locale.rs), which menus, hints of buttons, questions and messages use on their own.
-
-### Extension messages
-
-`window.showInformationMessage`, `showWarningMessage` and `showErrorMessage` with `modal: true` use GPUI window prompts and share a queue with extension file dialogs and clipboard consent. The prompt shows the message, optional `detail` and action labels. The last item marked `isCloseAffordance` handles dismissal. Without one, Cancel or the default OK returns `undefined`. Selecting an action returns the original string or `MessageItem`, including when labels repeat. Nonmodal messages still use notifications or a Quick Pick for choices.
-
-### Menu conditions and shortcuts
-
-The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title`, `editor/title/context`, `openEditors/context` and `explorer/context` items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus. Explorer sorts contributed items into its own groups by `group` and `order`.
-
-The host decides all conditions that it can: settings, `setContext` values and what it knows about the active editor. What is left goes to the window, for example `suggestWidgetVisible` or `inQuickOpen`, and it decides when a key is pressed. For menus, the host asks the window for the names that extensions use and gets their new values when they change. [Conditions in the user's shortcuts](../docs/settings.md#conditions-for-shortcuts) work the same way. A condition that can't be read never applies.
-
-A shortcut in `contributes.keybindings` whose command starts with `-` takes the key away from default shortcuts and from other extensions if its own condition is true whenever theirs is. It never changes the user's shortcuts. When several extensions use a key, the one that loads later wins, and extensions win over the ones that come with the app.
-
-[Rows that only the window draws](src/place-menus.mjs) have menus as well. The host sends a table for each place, and every row has the number of its menu. The conditions can use the same names as in VS Code, and the commands get the same arguments:
+These places are in views of the window. A command gets the same arguments as in VS Code:
 
 | Place in `contributes.menus` | Where |
 | --- | --- |
 | `debug/callstack/context`, `debug/variables/context`, `debug/watch/context`, `debug/toolBar` | The views of the debugger and its toolbar. The numbers after `@` in `navigation` put a button between the usual ones |
 | `testing/item/context`, `testing/profiles/context` | The rows of Testing, and the arrow beside **Run All Tests** |
+| `testing/item/gutter` | The menu of the button beside the line of a test |
 | `extension/context` | The menu of an extension in the Extensions view and on its page. The command gets the ID, and the version, place and link of the extension |
 | `terminal/context`, `terminal/title/context` | The menu of a terminal, and that of its tab. The command gets the terminal, and a list of all chosen ones |
 | `testing/item/result`, `testing/message/context`, `testing/message/content` | The rows of Test Results, and a button over a message |
@@ -519,179 +252,57 @@ A shortcut in `contributes.keybindings` whose command starts with `-` takes the 
 | `statusBar/remoteIndicator` | The button at the start of the status bar lists the commands |
 | `issue/reporter` | The extension takes the report about it from **Help: Report Issue...** |
 
-The rows of Git come from the window too. For them `scmProvider` is `git`, and a file has `resourceUri`, `type`, `letter` and `resourceGroupType` as in the Git extension of VS Code.
+The rows of Git have the values of VS Code's Git extension: `scmProvider` is `git`, and a file has `resourceUri`, `type`, `letter` and `resourceGroupType`.
 
-Buttons in editors have places of their own in [another table](src/editor-menus.mjs): `editor/content` is over a text, `multiDiffEditor/content` over a comparison of many files, `diffEditor/gutter/hunk` beside a change and `diffEditor/gutter/selection` beside selected lines. The last two commands get the texts of both sides, and the text that the change would lead to.
+Editors have places for buttons, too: `editor/content` over a text, `multiDiffEditor/content` over a comparison of many files, `diffEditor/gutter/hunk` beside a change and `diffEditor/gutter/selection` beside selected lines.
 
-[The fixture for all menus](test/every-menu-fixture/package.json) adds one entry to each place. Several places need a proposed API in `enabledApiProposals`, the same as in VS Code. [The comparison of the menus](protocol/menus.md) names the places that are missing.
+An entry with `alt` has a second command, for a click with Alt (⌥ on macOS) or Shift. Context menus only have the first one.
 
-An entry with `alt` has a second command. In the buttons of editor titles, views, rows and Source Control, a click with Alt (⌥ on macOS) or Shift runs it. The tooltip names both, and the button shows the icon of the second one while Alt is held. Context menus only have the first command, as in VS Code.
+Some places need a proposal in `enabledApiProposals`, as in VS Code. [The test extension for menus](test/every-menu-fixture/package.json) has one entry in each place.
 
-Extensions can run [file commands](../docs/explorer.md#commands-for-a-file) such as `revealFileInOS`, `copyFilePath` and `openInIntegratedTerminal` with a `vscode.Uri`. A command that cannot run for that file rejects.
+### Review comments
 
-While Explorer has the keyboard, `undo` and `redo` apply to [its last file operations](../docs/explorer.md#undo-changes-to-files), and `list.find` opens its search field. Undoing one sends the ordinary file events. For example, bringing back a deleted file sends `onDidCreateFiles`.
+Use `comments.createCommentController`. Threads, texts and what is kept of them belong to the extension. **Comments** in the panel lists them all, and [the guide](../docs/comments.md) says what users see.
 
-[Replacing in files](../docs/search.md#replace) saves each file as **Save** does. Extensions receive `onWillSaveTextDocument` and `onDidSaveTextDocument` for all of them. Files that were closed appear as open documents while they are saved, but not in `window.tabGroups`. The [search commands](src/native-commands.mjs) use the selection in the Search view.
+| Place in `contributes.menus` | What the command gets |
+| --- | --- |
+| `comments/commentThread/title` | The thread |
+| `comments/commentThread/context` | The thread and the text of the reply. If the command returns `false`, the text stays in the field |
+| `comments/comment/title` | The comment and its thread |
+| `comments/comment/context` | The comment with its new text |
 
-For local text files, provider documents and diffs, the active group shows up to nine `editor/title` actions in the `navigation` group. It uses themed Codicons and local PNG or simple SVG command artwork, including light and dark variants. The toolbar inlines a submenu with one visible command. Actions without a usable icon, other groups and overflow appear in **…**. Title commands receive the active resource URI and `{ groupId }`. Both the native tab and the current menu conditions are checked on activation.
+Conditions can use `commentController`, `commentThread`, `comment`, `commentThreadIsEmpty` and `commentIsEmpty`. A comment can have 65,536 characters.
 
-[Extension trees](src/tree-menus.mjs) support `view/title` and `view/item/context`. The host evaluates `view` and `viewItem` using the tree ID and the row’s `TreeItem.contextValue`. Up to three Codicon actions appear in the header (`navigation`) or on a hovered or selected row (`inline`). Remaining actions and submenus are available in the header overflow menu or the row’s context menu. Item commands receive the original provider element, and title commands receive the focused element when one exists. Trees opting into `canSelectMany` support Ctrl-click (⌘-click on macOS) and Shift-click. The host reports selection changes through `TreeView.onDidChangeSelection` and tracks the focused element separately.
+### Editors of extensions
 
-When multiple items are selected, the context menu for a selected row shows commands shared by the selection. Its commands, inline commands on selected rows and title commands receive the selected provider elements as a second argument. Actions on unselected rows target only that row. The menu context includes `listSupportsMultiselect`, `listHasSelectionOrFocus`, `listMultiSelection` and `listDoubleSelection`. Dragging a selected row sends the selection at drag start to the provider.
+[The examples](../examples/custom-editors) are a checklist, which uses the text of the file, and an editor for bytes. A `CustomTextEditorProvider` shares the text, the unsaved changes and Undo with the text editor. A `CustomEditorProvider` owns its data and gets the calls to save, undo and back up. After a crash it gets its last backup with `backupId`. Backups are plain files, also when the document is a secret.
 
-Supported contexts cover platform constants, trusted local folders, file and language information, focus, selection, dirty state, Explorer resource type, `config.*` values and extension-defined keys set with `vscode.commands.executeCommand('setContext', key, value)`. Other keys may be undefined. Shortcuts use logical keys with per-platform overrides and a five-second chord timeout. Physical scan codes, custom keyboard layouts, modifier-only shortcuts and arbitrary image icons are outside this implementation.
+### Debuggers
 
-### Color themes
+[The example](../examples/counter-debug) is a debugger without a program. An adapter can be a program, a server, a pipe or a part of the extension. The window only offers what the adapter says that it can do, such as going back, changing a value, reading memory or stopping when data changes. Users read about it in [Debug programs](../docs/debugging.md).
 
-The [theme loader](src/themes.mjs) accepts theme-only packages without a JavaScript entry point. A theme can use `vs`, `vs-dark`, `hc-light` or `hc-black`. Paths, including referenced JSONC and tmTheme files, must resolve inside the extension. An invalid theme is skipped and logged to Output.
+- A session with `parentSession` belongs to its parent. `lifecycleManagedByParent`, `compact`, `consoleMode` and the `suppress…` options work.
+- When an adapter asks for a terminal with `runInTerminal`, the user confirms it once for each start.
+- A configuration of an adapter's `startDebugging` is reviewed like one of the user.
 
-The workbench applies `workbench.colorCustomizations` and the comments, strings, numbers, keywords, types, functions and variables groups in `editor.tokenColorCustomizations`. Theme IDs support bracketed lists and leading or trailing wildcards. Each settings change starts with the original contributions.
+### Translations
 
-The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. The TextMate worker matches nested and direct-parent selectors in bundled and contributed grammars. It supports foreground colors, bold, italic, underline, strikethrough and explicit font resets. It accepts up to 4,096 selectors, 512 characters and 32 components per selector and 509 distinct foreground colors. Per-token backgrounds remain unsupported. [Semantic tokens](src/token-styles.mjs) use the matching of VS Code with the rules of the theme and `editor.semanticTokenColorCustomizations`, also for a language or a modifier, and `semanticTokenTypes`, `semanticTokenModifiers` and `semanticTokenScopes` of extensions. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
-
-### Syntax queries
-
-The proposed `documentSyntaxHighlighting` and `tokenInformation` APIs use the [native tokenizer](../src/workbench/syntax_tokens.rs). They use [contributed TextMate grammars](src/textmate.mjs) when available and fall back to the editor’s bundled Tree-sitter grammars. Extensions can obtain full-source color runs and query individual tokens in open documents, including provider documents, diffs and notebook cells. All positions and lengths count UTF-16 code units. Theme changes invalidate the palette through `onDidChangeSyntaxHighlighting`.
-
-The workbench accepts inputs up to 2 MiB and limits each result to 50,000 runs. Tree-sitter handles one level of embedded languages with a shared parsing time budget. If a grammar is unavailable or a limit is exceeded, the full-source query returns unstyled text and the point query uses the upstream fallback. The TextMate worker loads up to 512 grammar descriptors, at most 8 MiB per file and 32 MiB total, inside the contributing extension roots. Each request allows 50,000 lines, 32,768 UTF-16 units per line and 500 milliseconds for a line. A slower line stays plain. The host stops a worker that takes 10 seconds to start or says nothing for 3 seconds. The editor combines recognized roles with higher-priority semantic tokens. For languages without a Tree-sitter parser, the worker also tells the editor where brackets don't count, with the `tokenTypes`, `balancedBracketScopes` and `unbalancedBracketScopes` of the grammar. Injections use a contributed base when present. Otherwise the worker can use [pinned grammar data](build-textmate.mjs) for targeted built-in scopes, including parent scope matches. It compares the baseline and injected scopes and sends the changed spans to the editor. The build includes 83 grammar scopes and 68 language mappings from 50 syntax packages. It loads no extension entry points from those packages. The bundled notices are in `Resources/Notices/Code-OSS-ThirdPartyNotices.txt`.
-
-## Concurrent tasks
-
-The host reserves a slot for each independent task graph before requesting input or launch approval. It applies the root task’s `runOptions.instanceLimit` across pending and running instances with matching folder, source, label and definition. Every execution has its own ID. Replaying a direct `CustomExecution` keeps the original callback even when two tasks have identical descriptions. Each host retains up to 32 recent standalone run locators. Every restart or rerun requires new approvals.
-
-Task reviews and start, output and end events carry the graph ID in `run`. The GPUI panel can target stop, restart or rerun requests to that run. A picker choice cannot redirect to a replacement. Run `CODE_GPUI_TASK_PARALLEL_PROBE=1` with the desktop smoke build to exercise concurrent task terminals and approval routing.
+Texts of the manifest come from `package.nls.json` and `package.nls.<language>.json`, those of the program from `vscode.l10n` with `bundle.l10n.<language>.json`. If there is no file for `pt-br`, the one for `pt` counts. [A language pack](../docs/display-language.md) can translate the app, its built-in extensions and other extensions. A text of the app that VS Code doesn't have stays in English.
 
 ## GPUI protocol
 
-One UTF-8 JSON object per line. The launcher writes to stdin and reads from stdout. Console logs are forwarded on stderr. Closing stdin starts extension deactivation. Editor coordinates use zero-based lines and UTF-16 characters. Debug messages use one-based DAP lines and columns. Paths are absolute. The numeric `requestId` correlates workbench replies. IDs for commands, panels and status entries are strings.
+The window writes to the standard input of the host and reads from its standard output. Each line is one JSON object in UTF-8 with a `type`. What extensions print goes to the standard error output. The host ends its extensions when its input closes.
 
-Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `preserveFocus` fields. The first nine groups are numbered 0 through 8. Use −2 to open beside the active group. A document load with `background` set keeps the current tab selected until the extension requests an editor. For text files, `preview` records the explicit preference from `showTextDocument`, `vscode.open` or `vscode.openWith`.
+The messages of the window are the table `events` in [host.mjs](src/host.mjs). Those of the host are the enum `Event` in [host.rs](../src/host.rs). For a new message, add it there and handle it on the other side. Some rules hold for all of them:
 
-| From GPUI | Fields and behavior |
-| --- | --- |
-| `document` | `path, tabId?, text, languageId, version, dirty, active, anchor, activePosition` opens or updates a snapshot |
-| `selection` | `path, tabId?, anchor, activePosition` where both positions contain `line, character` |
-| `save`, `close` | `path` identifies the saved or closed document |
-| `blur` | No active text editor, except while a contributed view has focus |
-| `reviewComment` | `op` selects `create`, `active`, `reveal`, `collapse`, `command`, `reaction`, `move` or `discard`. Existing threads use `controller, handle`. Commands and reactions also carry `revision` and an optional comment ID. Creation uses `controller, uri` and an optional UTF-16 range |
-| `command` | `id, args, resource?, resourceUri?` activates and executes a command. A path or full resource URI supplies a single URI argument |
-| `editorTitleCommand` | `command, groupId, mask, resource?, resourceUri?` runs a visible and enabled editor title command for the active resource. The mask identifies the current focus, selection and dirty state. |
-| `conditions` | `values` has the names that the host asked for with `conditionNames` and that only the window knows |
-| `userConditions` | `rules` lists the conditions in the user's shortcuts. The next `menus` has the answers in `rules` |
-| `rowMenu` | `id, place, target` asks for the menu of a row as it opens. The answer is the event `rowMenu` with `id, items` |
-| `rowCommand` | `place, command, target` runs a command of an extension on a row. The host finds the row again and checks the conditions |
-| `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
-| `debug` | `action` is `start` or `selectSession` with an optional active `file`, `focus` with `id`, `stopAll`, `stopGroup`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `stepBack` or `reverseContinue` with `sessionId, threadId, revision`, `thread`, `pauseThread`, `continueThread` or `reverseContinueThread` with `sessionId, id, revision`, `evaluate`, `repl` with `context, expression`, `completions` with `context, id, text, offset` (UTF-16), `cancelCompletions` with `id`, `frame`, `restartFrame` or `variables` with `id, context`, `stepIntoTarget` or `callStackTop/Bottom/Up/Down/More` with `context`, `runToCursor` or `jumpToCursor` with `context, line, column` and `path` or `uri`, `toggle` with `path, line`, `edit` with `path, line, field, value`, or `sync` with `points` |
-| `format` | `path, part?` requests formatting. `part` is `true` for the primary selection, `"modified"` for the lines that differ from source control and absent for the document. An empty selection expands to the current line |
-| `formatPasted` | `path, version, range` formats text the user pasted, if `editor.formatOnPaste` is on and an extension can format a range. `editor.defaultFormatter` decides between several of them. The edit leaves cursors beside the text they were at |
-| `complete` | `path, session, version, anchor, position` and optional `automatic, triggerCharacter` |
-| `workspaceSymbols`, `resolveWorkspaceSymbol`, `dismissWorkspaceSymbols` | Search with `session, query`, resolve an `index` in that session, or cancel the session |
-| `documentHighlights`, `dismissDocumentHighlights` | Request `session, path, version, position` for the active file with optional `occurrencesHighlight` and up to 64 visible local peers in `others` as `{path, version}`. Cancel by session |
-| `documentColors`, `dismissDocumentColors` | Query a document with `session, path, version` or cancel by session |
-| `semanticTokens`, `dismissSemanticTokens` | Query `session, path, version, start, end` for a saved file or cancel by session |
-| `codeLenses`, `dismissCodeLenses`, `runCodeLens` | Query `session, path, version` for each visible editor, and `compared` if a comparison asks, where `editor.codeLens` does not count. Dismiss by session or run the selected `session, index`. |
-| `inlineCompletions`, `shownInlineCompletion`, `dismissInlineCompletions`, `acceptInlineCompletion` | Query `session, path, version, position, automatic`. Show or choose by `session, index`, optionally accept `partial` (`word` or `line`), and cancel by `session, rejected`. |
-| `inlayHints`, `dismissInlayHints` | Request `session, path, version, start, end, debugContext?` for a visible document, including the current pause context for inline values. Cancel by session |
-| `selectionRanges`, `dismissSelectionRanges` | Request `session, path, version, position` at the caret and `others` for more cursors, cancel by session |
-| `documentSymbols`, `dismissDocumentSymbols` | Request `session, path, version` for a saved document with optional custom panel `id`, or cancel by `session` |
-| `outline`, `dismissOutline` | Observe `session, path, version` of a saved document for the Outline view. Changes of a provider send it again until it is dismissed |
-| `customNavigation` | Send a panel `id` and `op` to capture, release or restore a numbered `state`, reveal a `range` with optional `selection` and `preserveFocus`, or cancel a reveal |
-| `signature` | `session, path, version, position, automatic, triggerCharacter?, previous?, activeSignature?` requests hints at a UTF-16 position. The previous visible session identifies retriggers |
-| `dismissSignature` | `session` cancels the query and releases its cached provider result |
-| `acceptCompletion`, `dismissCompletion` | Both take `session`. Acceptance uses the selected zero-based `index`. Pass `alternative: true` to invert `editor.suggest.insertMode` for paired ranges. Escape and superseding requests cancel the provider |
-| `renameSuggestions` | `session, revision, value, cancel` requests fresh names or stops generation for an active rename prompt. |
-| `language` | `path, version, feature, position, anchor?, id?, debugContext?` requests hover, definition, declaration, typeDefinition, implementation, references, renameSymbol or codeAction. An optional ID correlates mouse and editor previews |
-| `cancelLookup` | `id` cancels the matching editor preview |
-| `prepareFileOperation` | `session, operation, path, newPath?, folder` collects extension edits for an Explorer operation |
-| `fileOperation` | `operation, path, newPath?, folder` reports a successful Explorer or workspace edit create, rename or move to Trash. Code - OSS publishes `workspace.onDidCreateFiles`, `onDidRenameFiles` or `onDidDeleteFiles` separately from raw file watchers |
-| `colorTheme` | `id, kind, persist?, syntaxRevision?` updates the Code - OSS color theme and optionally saves the ID in user settings |
-| `tabs` | `active, tabs, groups` describes the layout. Each group has a one-based `id`, ordered `indices` into the global tab list, a count of leading `pinned` tabs and a global `active` index. The count determines `Tab.isPinned` for each tab. The optional global `preview` index determines `Tab.isPreview`. Tabs have stable IDs, titles, dirty flags and typed inputs. An active index of -1 means no active tab |
-| `cancelProgress` | `id` requests cancellation of a running operation |
-| `treeAction` | Row clicks send `action: "open"` or `"toggle"`, tree `id`, `version`, row `handle`, and flags `toggle` and `range`. Menu actions send `action: "menu"`, tree `id`, snapshot `token`, optional row `handle` and `command`. The host rechecks conditions and ignores stale targets. |
-| `panelFocus` | `id` is the current panel or null. `editors` lists visible panel IDs by group, `columns` maps panel IDs to zero-based columns, and `sidebar` and `secondary` identify the visible views in each side bar. Send before `blur` or the new active document |
-| `webviewMessage`, `dispose` | `id` identifies the panel. Messages include `message` and optional base64 `buffers` |
-| `result` | `requestId, ok, value?` replies to an open, edit, save request or picker |
+- **Places** count lines and UTF-16 units from 0. Lines and columns of debuggers count from 1, as in their protocol.
+- **Files** have absolute paths. Everything else has its whole address.
+- **`requestId`** marks a question of the host. The window answers with `result`, `requestId`, `ok` and a `value`.
+- **`session`** marks a question of the window, for example for suggestions. A newer question or an edit ends the older one, and late answers are dropped.
+- **`version`** goes with every text. An edit counts for one version. If the text has changed since, the window refuses the edit and the host asks again or gives up.
+- **Order** matters. After an open, an edit or a save, the window first sends the document or `save`, and then the `result`. So an extension that waits for its edit already sees the new text.
+- **Groups of editors** have the numbers 0 to 8 for the first nine, and −2 for the group beside the active one.
+- **Conditions** of menus come as 32 bits, one for each state of focus, selection and unsaved changes, so that a key needs no question to the host. Names that only the window knows go the other way with `conditions`.
+- **Waiting** for the window must not hold up a message. Messages are handled one after the other, so start work that ends with a question or a dialog with `dispatch`.
 
-| From the host | Fields and behavior |
-| --- | --- |
-| `reviewComments`, `reviewSubmitted` | Replace the controllers, active resource ranges and thread list, optionally revealing or hiding a thread. A successful form submission returns its `token` so the editor can preserve newer draft text |
-| `focusComments`, `commentCommand` | Open the Comments panel or dispatch an editor comment command by `id` |
-| `consent` | `requestId, extension, provider, account?, scopes` requests permission to share a session |
-| `secret` | `requestId, extension, operation` reads or writes an extension-specific dictionary. Windows encrypts files in the profile’s `secrets` directory for the current Windows user. Never log the payload or result |
-| `ready` | `extensions` lists `id, name, version, commands`. Each command has `id, title` |
-| `menus` | `path?, palette, editor, title, explorer, bindings` replaces the active document’s command visibility, native menu entries and shortcut rules |
-| `rowMenus` | `place, menus` has the menus of the rows in a place. A row has the number of its menu in `menu` |
-| `explorerMenu` | `id, items` returns the Explorer context menu for that request |
-| `conditionNames` | `names` that conditions of menus and views use and that only the window knows. It answers with `conditions` whenever a value changes |
-| `themes` | `items, selected?` provides contributed theme IDs, names, source extensions, kinds, colors and token mappings |
-| `reviewShortcuts` | `requestId, rules` lists shortcuts offered by a profile transfer. The reply holds one entry per rule, null if this workbench could never run it, otherwise a description of overlapping commands or an empty string |
-| `quickInput` | For `pick` with `options.live`, send the current session and revision with value, active item, selection, button, accept or hide events. Accept keeps the prompt open until the extension hides or disposes it. Theme icon buttons use the native icon theme. File icons use a fallback with a tooltip. |
-| `windowState` | Independent `focused` and `active` booleans. Each window tracks keyboard and pointer input, including supported scripted webviews. Two quiet 30-second checks and a 10-second grace period set activity to false. |
-| `selectTheme` | Opens the native color theme picker |
-| `outputChannel`, `channelAppend` | Register, show, hide, clear, replace and dispose individual channels. Appends include the byte offset in the original stream. The workbench sends `visibleOutput` and `outputLevel` when the active channel or log level changes. |
-| `message`, `output` | `text`. Messages include `level` of `info`, `warn` or `error` |
-| `diff` | `requestId, original, modified, title, before, after, preserveFocus` opens two snapshots identified by full URIs. Send the tabs update before the reply |
-| `decorations` | `update` registers a style, sets versioned document ranges, clears an editor or disposes a style |
-| `open`, `saveRequest` | `requestId, path` requests a native open or save. A successful local text open returns the destination tab ID, including when the prior editor keeps focus |
-| `edit` | `requestId, path, tabId?, version, text, tabstops?, selection?` proposes a full replacement against an exact base version. Range formatting supplies `before` and `after` anchor/caret pairs. Each snippet stop has `{index, start, end, choices?}` with absolute UTF-16 offsets into the LF-normalized result |
-| `defaultPaste` | `path, version` says that no extension has an edit for an automatic paste. The workbench ignores it if the file has changed since |
-| `fileOperationReview`, `fileOperationReady` | Start user review for a `session`, then return versioned `changes` or cancel by omitting them |
-| `resourceEdit` | `requestId, snapshots, operations, changes` stages local file and text changes in one ordered request |
-| `workspaceEdit` | `requestId, changes` proposes a batch of `path, text` with either an open document `version` or the closed file’s `original` text including its BOM and optional `encoding` for UTF-16 and legacy codecs |
-| `renameSuggestions` | `session, revision, names` updates the matching rename prompt. Each entry contains `name` and `ai`. |
-| `lookup` | `id?, path, version, feature, markdown?, range?, debugContext?, links?` returns hover Markdown or local LSP LocationLinks. Rename and quick fix use picker and edit requests |
-| `selection` | `path, tabId?, anchor, activePosition` requests the native selection |
-| `pick` | `requestId, title?, placeholder?, initialValue?, items?, canPickMany?`. Return the selected numeric handle, an array of checked handles for a multi-select picker, or a string when items are absent. Cancel with `ok: false` |
-| `tree`, `treeMenus` | Tree snapshots include an array of selected handles in `selection`, a `token` and `actions` tables. Table zero belongs to the header. Each row’s `menu` selects its table. A menu update with the same token preserves the rows. |
-| `secondaryViews` | `views` and `primary` list available extension views by default side, with `viewId, title, extensionId, tree?, actions?`. `declared` identifies contributions independently of visibility. Workspace placement is applied in the native client. |
-| `secondaryBar` | `visible?` sets visibility or toggles the secondary side bar when omitted |
-| `modalMessage` | `requestId, level, text, detail?, buttons`. Each button has `handle, label, isCloseAffordance`. Return its original handle or `ok: false` for dismissal. |
-| `clipboard`, `fileDialog` | `requestId, operation` asks for a clipboard read or write, or a native path selection |
-| `progress` | `id, title, message, percent?, cancellable, done` reports the current state of an operation |
-| `closeTabs` | `requestId, ids, preserveFocus` requests closure by stable tab ID |
-| `revealRange` | `path, tabId?, start, end, kind` scrolls a visible text editor while retaining its selection |
-| `openExternal` | `requestId, url` asks for approval to open an HTTPS link in the system browser |
-| `panel` | `id, title, html, enableScripts, roots, viewId?, secondary?` creates or updates a webview |
-| `panelIcon` | `id` updates a panel tab without changing its webview. Supply `iconId, icon?` for a product icon or `root, light, dark` for paths relative to the owning extension. Omit artwork to restore the default. Both images must be local, at most 64 KiB each, and either simple SVG or PNG up to 128 × 128 pixels |
-| `syntaxTokens` | `requestId, source, language, position?, runs?` requests an indexed palette and token runs, or one token and its range at a zero-based position |
-| `viewMetadata` | `id, title, description, badge` updates a sidebar view without reloading it. `badge` holds `value, tooltip`. A null description or badge clears it |
-| `postMessage`, `reveal`, `dispose` | `id` identifies the panel. Messages include `message` and optional base64 `buffers` |
-| `languageStatus` | `window, revision, items` for the active editor of a window from `languages.createLanguageStatusItem`. Match selectors, order by severity, show busy states and Codicons. The workbench can send `languageStatusAction` with `id, revision` to run a current action. Arguments stay in the host. `languageStatusWindows` with `front, others` tells which window has the focus, and the `window, path, language` of every other one. Without it, there is only one window, and it has no number. |
-| `status` | `id, text, command?, tooltip?` updates an item. Empty text removes it |
-| `diagnostics` | `items` replaces the complete list of `path, line, character, endLine, endCharacter, severity, message, source?` entries. The end position is exclusive |
-| `debug` | `update.kind` is `sessions` with `selected?, sessions` (IDs, names, status, `console` owner ID, group and parent relationships), `state` with `name, status, reason?`, `points` with all source breakpoints, `threads` with `session, revision, rows, selected?, singleThread, stepBack`, `stack` with `frames, selected, context, more, reveal`, `frameSupport` with `context, restart, targets, jump`, `variables` with `parent, items`, `console` with `session, context, triggers?`, `consoleItems` with `context, id, items` (UTF-8 byte ranges), or `output` with `session, console, text`. Panel commands include `revealConsole`, `hideConsole`, `focusConsole`, `toggleConsole`, `selectConsole`, `nextConsole`, `prevConsole`, `clearConsole` and `copyConsole` |
-| `showAllSymbols` | Open workspace symbol search |
-| `workspaceSymbols`, `workspaceSymbol` | `session, items` returns up to 500 ranked local file results from the first 5,000 candidates per provider. Selection returns `session, item` with a resolved range or null. `vscode.executeWorkspaceSymbolProvider` also returns non-file symbols without these limits |
-| `highlightProviders`, `documentHighlights` | Refresh provider availability (`enabled`) and return `session, path, version, position, items` with optional `others` entries containing `path, version, items`. The 5,000 occurrence limit is shared across the active file and matching visible peers. Native kinds use LSP values 1, 2 and 3. `vscode.executeDocumentHighlights` preserves the original enum values |
-| `triggerHighlight`, `navigateHighlight` | Request highlights manually or navigate to the next or previous occurrence using `previous` |
-| `refreshDocumentColors`, `documentColors` | `enabled` on provider and settings changes. Returns `session, path, version, items` with up to 10,000 validated RGBA ranges. `vscode.executeDocumentColorProvider` and `vscode.executeColorPresentationProvider` support background queries and presentation edits. |
-| `refreshSemanticTokens`, `semanticTokens` | `enabled` changes and `session, path, version, legend, data` with up to 100,000 tokens in UTF-16 delta encoding. Uses full snapshots and falls back to range providers. The four public token and legend commands retain the original types and modifiers. Native colors use common type names and ignore modifier-specific styles. |
-| `refreshCodeLenses`, `codeLenses` | `enabled` and `session, path, version, items` with up to 500 resolved actions per document. Commands retain their original arguments in the host. `vscode.executeCodeLensProvider` supports lazy resolution with a count. |
-| `refreshInlineCompletions`, `inlineCompletions`, `inlineCompletionEdit`, `inlineAction` | Registration and setting changes, previews, acknowledged edits and `editor.action.inlineSuggest` commands. Up to 20 insertion previews of 8,192 UTF-16 units and 128 lines each. Plain text allows partial acceptance. The acknowledged snapshot advances the session and displays `remaining` at index zero. `dismissInlinePreview` clears a stale remainder. Snippets commit atomically. Commands run on full acceptance. |
-| `refreshInlayHints`, `inlayHints` | Registration and refresh events publish `enabled`. Each response contains `session, path, version, items` with up to 2,000 read-only labels of 256 UTF-16 units each. `vscode.executeInlayHintProvider` retains rich label parts, commands, tooltips and edits |
-| `smartSelect`, `selectionRanges` | Expand or shrink the selections. The request can have the `word` at each cursor and the `brackets` around it. Brackets only count if no provider knows the language. A `session, path, version, items, others` response supplies up to 256 nested UTF-16 ranges for a cursor. `vscode.executeSelectionRangeProvider` returns typed chains for multiple positions |
-| `gotoSymbol` | Open the document symbol picker |
-| `customNavigation` | `id, enabled, version?, selection?` updates a custom text editor. An omitted selection clears the cursor indicator |
-| `documentSymbols` | `session, path, version, items` returns up to 2,000 names, kinds, containers and UTF-16 selections. `vscode.executeDocumentSymbolProvider` retains the full tree |
-| `outline` | `session, path, version, items` returns up to 5,000 symbols from the top down, each with `depth, kind, name, detail, body, start, end` and `deprecated` |
-| `signatureTriggers` | `open, retrigger` contain the characters registered by providers |
-| `triggerSignature` | Request parameter hints for the focused editor |
-| `signatures` | `session, path, version, signatures, activeSignature, activeParameter` updates the current popup. An empty list hides it |
-| `triggerSuggest` | Request a suggestion list for the focused text editor |
-| `completions` | `session, path, version, items, preferred?` returns `label, detail?, kind?` choices ordered by score and sort text for automatic suggestions. `preferred` is the zero-based preselected index among equally ranked matches. The host retains the provider list to resolve the selected item |
-| `acceptSuggestion` | `acceptSelectedSuggestion` and `acceptSelectedSuggestionOnEnter` choose the current item. `acceptAlternativeSelectedSuggestion` inverts the insert mode. |
-| `completionEdit` | `requestId, session, path, version, text, position, tabstops?` replaces the buffer in one undo step if the accepted session and selection still match. Publish the new snapshot and caret before returning success so any follow-up command sees the change |
-
-Menu visibility and enablement use 32-bit masks so GPUI can respond to a keypress or selection change without a host round trip. Test bit `16 * severalCursors + 4 * focus + 2 * dirty + hasSelection`, where focus values 0 through 3 mean editor, search input, terminal and other respectively. A switch of document or language, or a `setContext` call, recomputes the masks.
-
-GPUI validates proposed edits against the current buffer version. For successful opens, edits and saves, send the matching document or save event before the result. This keeps a command awaiting an edit synchronized with the updated document. Workbench state changes are serialized, while commands and provider calls may wait for replies on the same pipe.
-
-## Custom editors
-
-Text providers using the proposed `customTextEditorNavigation` API can implement `resolveCustomTextEditorNavigation`. The [navigation bridge](src/custom-navigation.mjs) attaches the controller after the panel resolves. It reports a panel-specific UTF-16 selection and routes document symbols, previews, accepted selections and Go to Line through the controller. Breadcrumbs use the symbol body range and navigation uses its selection range. Capture handles are scoped to one panel. The opaque view state stays in the extension host until restoration, release or disposal. The workbench supports one custom editor per local path.
-
-[Checklist and hex examples](../examples/custom-editors) exercise `contributes.customEditors`, `onCustomEditor`, `vscode.openWith`, the native editor picker and the upstream `ExtHostCustomEditors` service. The webview receives the same script and local-resource restrictions as other panels. A text custom editor keeps the native buffer and undo history. A binary provider owns its bytes and edit callbacks.
-
-The workbench sends `openEditor` with a local path and either `auto` or `pick`. A resolved `panel` includes `custom` with the path, binary flag and activation mode. Binary editors receive `customAction` events for save, Save As, discard, undo and redo. Save As uses `saveCustomDocumentAs` for editable models and copies the original bytes for read-only providers. The native workbench confirms the destination panel is attached before retiring the original. Edits made during the save keep the original tab dirty. The host sends `customState` with the dirty flag and any confirmed close after save. A dirty provider-initiated close requests the native prompt via `closeCustom`.
-
-In a trusted workspace with the session lock, `customRecovery` supplies saved drafts and enables `backupCustomDocument` on editable binary files. The host waits 250 ms after edits. It keeps the previous backup until GPUI has checked the open document and revision and recorded the next ID in `custom-backups.json` in the profile. A restart passes `backupId` to the original provider. The file identity, size and modification time are checked before save. A missing host-assigned file requires native confirmation of the exact stale record before reopening the disk version. Other provider IDs are opaque. Extension-owned backups may contain unencrypted edits.
+Never log what goes through `secret`, `clipboard` or a field for a password.

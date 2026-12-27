@@ -4,7 +4,7 @@ Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**. The s
 
 Press **Ctrl+Shift+F** to find or **Ctrl+Shift+H** to replace. The search uses the selected text and starts while you type. It covers all folders of the workspace and unsaved text in open editors. In regular expressions, use `\n` for a line break. In the replacement, `$1` stands for the first captured group and `$0` for the whole match. `\u$1` and `\U$1` make the first or all letters of a group large, `\l$1` and `\L$1` small.
 
-The **…** button under the fields shows two more, for files to include and exclude. Separate patterns with commas, for example `**/*.{ts,tsx}, *.js`. A name such as `src` counts at any depth, and `.js` means the same as `*.js`. `./src` is only the folder `src` at the top of the workspace. With several folders, begin with the name of one of them, as in `./web/src`. You can also name a place outside of the workspace, for example `../lib`, `~/notes` or a full path. The button in the first one limits the search to open editors. The button in the second one turns [excluded and ignored files](../README.md#exclude-files-from-explorer-and-search) off and on.
+The **…** button under the fields shows two more, for files to include and exclude. Separate patterns with commas, for example `**/*.{ts,tsx}, *.js`. A name such as `src` counts at any depth, and `.js` means the same as `*.js`. `./src` is only the folder `src` at the top of the workspace. With several folders, begin with the name of one of them, as in `./web/src`. You can also name a place outside of the workspace, for example `../lib`, `~/notes` or a full path. The button in the first one limits the search to open editors. The button in the second one turns [excluded and ignored files](workspaces.md#leave-files-out) off and on.
 
 | Key in a field | Action |
 | --- | --- |
@@ -34,7 +34,7 @@ A click on a match opens its file in a preview tab and marks all matches in it, 
 | Shift+Alt+C | Copy the path |
 | Ctrl+Shift+L | Open the chosen matches with a cursor at each one |
 | Shift+Alt+F | Search only in this folder |
-| Alt+Enter | Show the results in a [Search Editor](../README.md#open-a-search-editor) |
+| Alt+Enter | Show the results in a [Search Editor](#use-a-search-editor) |
 
 Hold **Shift** or **Ctrl** while you click to choose several rows. Right-click a row for more, such as leaving out a folder or searching only one type of file.
 
@@ -60,7 +60,9 @@ If a file changes on disk before the replacement starts, nothing is replaced. If
 
 ## Use a Search Editor
 
-A [Search Editor](../README.md#open-a-search-editor) shows its results as a text in a tab, in the same form as VS Code:
+A Search Editor shows its results as a text in a tab. **Search: New Search Editor** opens one, with the selected text as its query. **Search: Open Search Editor** goes back to the last one. **Search: Open Results in Editor** takes the query of the Search view along, and **Search: Open New Search Editor to the Side** opens one beside it.
+
+The text has the same form as in VS Code:
 
 ```text
 2 results - 1 file
@@ -92,7 +94,7 @@ On macOS press **⌥⌘L** instead of Alt+L, and hold **⌘** instead of **Ctrl*
 
 All keys and commands of the text editor work in the results too. Find looks only at this text, and every file folds with its lines. If you change the text, the files themselves stay as they are. Results do not follow later edits of the files. Search again to see them.
 
-A `.code-search` file has the query and its options in the first lines, then an empty line and the text. You can also change it in another program. If that happens while it is open, choose **Revert File** to read it again, or **Save As** to keep both.
+Save a search to keep it in a `.code-search` file. The results can have text of other files that isn't saved, so read them before you share the file. Such a file has the query and its options in the first lines, then an empty line and the text. You can also change it in another program. If that happens while it is open, choose **Revert File** to read it again, or **Save As** to keep both.
 
 You don't have to save a search. If you changed its results, they come back at the next start of the window. Of other searches without a file, only the fields come back. Search again to fill in the results. [Auto Save](saving.md) writes a search that has a file, also after a new search. If another program has changed this file, Auto Save waits until you save it yourself.
 

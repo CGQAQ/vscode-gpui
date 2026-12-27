@@ -79,7 +79,11 @@ test('a log says what a grammar looks for until it is stopped', async t => {
   h.send({ type: 'grammarLog' });
   const other = await inspector(h, fields)(0, 7);
   assert.equal(other.grammar.kind, 2);
-  assert.equal(readFileSync(path, 'utf8'), written);
+  // Until then, the colors of the text could add more.
+  const stopped = readFileSync(path, 'utf8');
+  assert.ok(stopped.startsWith(written));
+  await inspector(h, fields)(0, 1);
+  assert.equal(readFileSync(path, 'utf8'), stopped);
   assert.ok(!existsSync(join(p.dir, 'undefined')));
   await h.stop();
 });

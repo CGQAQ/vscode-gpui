@@ -9,7 +9,7 @@
 
 Shortcuts are for Windows unless noted. The settings below are also in Settings and can differ for each language.
 
-Install an extension with a debugger for your language first. The [README](../README.md) explains how to start a program with F5.
+Install an extension with a debugger for your language first. To try all of this without one, use the [Counter example](../examples/counter-debug).
 
 ## Breakpoints
 
@@ -65,6 +65,14 @@ While a program runs or is paused, some debuggers can name the places on a line 
 **Breakpoints** also lists the exceptions that your debugger can stop at. Turn on the ones that you want. Some take a condition: right-click the row and choose **Edit Condition…**. After the program the rows stay, so that you can choose before the next start. **Debug: Toggle Exception Breakpoints** shows all of them to pick from.
 
 When the program stops at an exception, a box below its line has the message and the stack trace. Click a file or a page in it to open it. The button **Copy** takes all of the text. Press Escape to close the box. It comes back when you select the first frame in **Call Stack** again.
+
+### Stop in a function
+
+Choose **Run → New Breakpoint → Function Breakpoint…** or run **Debug: Add Function Breakpoint…** and type the name of the function. In **Breakpoints**, double-click the name to change it, and use **…** for a condition or a hit count.
+
+### Stop in generated code
+
+A debugger can show source that is in no file. Press F9 in such a tab to set a breakpoint there. It lasts until the program ends.
 
 ### Stop when a value changes
 
@@ -125,6 +133,27 @@ Some values run code when they are read. They show an eye. Click it to see the v
 | --- | --- |
 | `debug.showVariableTypes` | `true` shows the type of each value |
 | `debug.autoExpandLazyVariables` | `on` reads values with an eye at once and `off` never does. `auto` does so only if `editor.accessibilitySupport` is `on` |
+
+### See values in the code
+
+The values of variables are at the ends of the lines of the selected frame. `debug.inlineValues` chooses this: `auto` asks the language extension, `on` also looks for the names by itself, and `off` hides the values.
+
+Rest the mouse on a variable to see its value, or press Ctrl+K Ctrl+I at the cursor. This works in the file of the selected frame.
+
+### Move through the program
+
+| Command | What it does |
+| --- | --- |
+| **Run to Cursor** | Goes on until the line of the cursor |
+| **Jump to Cursor** | Goes to that line without running what is between |
+| **Debug: Step Into Target…** | Chooses which call of the line to enter |
+| **Debug: Step Back**, **Debug: Reverse Continue** | Go backwards, for debuggers that record a program |
+| **Restart Frame** on a row of the call stack | Runs this function again |
+| **Debug: Navigate …** | Goes up, down, to the top or to the bottom of the call stack |
+| **Load More Stack Frames…** | Gets the next rows of a long call stack |
+| **Debug: Focus Next Paused Thread** | Goes to another thread |
+
+Except for the first and the last three, the debugger has to support them.
 
 ### Use text from the editor
 
@@ -192,6 +221,19 @@ Drag the header of a list to put it in [another place](window.md#move-views-to-a
 
 ## Start, restart and leave a program
 
+### Keys
+
+| Key | Action |
+| --- | --- |
+| F5 | Start a program, or go on when it is paused |
+| Ctrl+F5 | Run without debugging. Breakpoints stay but don't stop anything |
+| F6 | Pause |
+| F10, F11, Shift+F11 | Step over, into and out of a function |
+| Shift+F5 | Stop |
+| Ctrl+Shift+F5 | [Start again](#restart) |
+
+A configuration can name a task in `preLaunchTask` and in `postDebugTask`. The task asks before it runs, and the program doesn't start if you say no. [Tasks](tasks.md#wait-for-a-background-build) such as `tsc --watch` can say when the program should start.
+
 ### Choose what starts
 
 Press F5 to choose a configuration. The one that you started last is selected, so Enter starts it again.
@@ -240,6 +282,8 @@ With `noDebug` the program runs without the debugger. If an extension sends such
 
 Many debuggers can run your program in a terminal, for example with `"console": "integratedTerminal"` in its configuration. Code GPUI first shows the program with its arguments, folder and variables. **Run Once** starts it.
 
+Each start asks again. The folder has to be inside the workspace. When you stop the debugger, Code GPUI ends the program and all that it started, but a program can free itself from the terminal and go on. A debugger can't hand over a line for the shell to read, only a program and its arguments. On macOS and Linux it can't take away the variable `SHELL`.
+
 With `"console": "externalTerminal"`, the terminal of your system opens in a window of its own. On Windows and Linux the window stays open when the program ends, until you press a key. On macOS, the settings of the terminal decide that. **Stop** ends what the debugger knows about, but does not close this window.
 
 To use another terminal, set `terminal.external.windowsExec`, `terminal.external.osxExec` or `terminal.external.linuxExec` in your own settings:
@@ -254,6 +298,12 @@ To use another terminal, set `terminal.external.windowsExec`, `terminal.external
 
 Some debuggers have a session for each part of a program. The debug toolbar only shows the session that the others belong to, and its **Stop** ends all of them. Set `debug.showSubSessionsInToolBar` to `true` to choose every session there, and to stop one alone. The list in Run and Debug always has every session.
 
+### Several programs
+
+While one program runs, click **+** in the toolbar or run **Debug: Select and Start Debugging…** to start another one. A compound starts several together. If the same configuration runs already, a question comes first. Set `suppressMultipleSessionWarning` in the configuration to skip it.
+
+Choose the program in the list of the toolbar or with **Debug: Select Debug Session…**. Variables, the call stack and the console then belong to it. **Shift+F5** stops this one, and with `stopAll` in a compound all of its programs. **Debug: Stop Launch Group** ends what started together, and **Debug: Stop All Sessions** ends everything.
+
 ### Restart
 
 Press Ctrl+Shift+F5 or click the round arrow in the toolbar. The program ends and starts again with its tasks. If you changed its configuration in `launch.json`, choose it once more to run the new one. The Debug Console is empty again and keeps what you were typing. Other programs of the same compound go on.
@@ -267,6 +317,17 @@ Some debuggers can also leave a program that they started, or end one that they 
 ### End one thread
 
 Select a thread in **Call Stack** and run **Debug: Terminate Thread**, or right-click it. Only debuggers that can end single threads offer this.
+
+### The debug toolbar
+
+The toolbar floats above the editor. Drag it by its grip, and double-click the grip to bring it back.
+
+| Setting | What it does |
+| --- | --- |
+| `debug.toolBarLocation` | `floating`, `docked` in Run and Debug, `commandCenter` in the title bar, or `hidden` |
+| `debug.openDebug` | When Run and Debug opens by itself: at a breakpoint, at the first program, at every program or never |
+| `debug.showInStatusBar` | When the status bar has a button for the configuration |
+| `debug.enableStatusBarColor` | `false` keeps the color of the status bar while a program runs |
 
 ### What happens around a program
 
@@ -324,10 +385,16 @@ Press Escape to see all lines again.
 
 Press Ctrl+Alt+F in the console. Enter goes to the next line with the text and Shift+Enter to the previous one. It does not look into closed groups. Escape closes the field.
 
+### Consoles of several programs
+
+Each program has its own console. Choose it by its name in the header of the panel or with **Debug: Select Debug Console**. In the input, Ctrl+Page Up and Ctrl+Page Down go to the others, on macOS ⇧⌘[ and ⇧⌘]. The last 16 consoles of ended programs stay until you close the window. **Clear Console** removes one of them.
+
 ### Settings of the console
 
 | Setting | What it does |
 | --- | --- |
+| `debug.internalConsoleOptions` | When the console opens by itself. A configuration can have its own `internalConsoleOptions` |
+| `debug.console.closeOnEnd` | `true` hides the panel after the last program |
 | `debug.console.wordWrap` | `false` keeps long lines in one row. Scroll sideways to read them |
 | `debug.console.collapseIdenticalLines` | `false` shows each line, also when it repeats |
 | `debug.console.historySuggestions` | `false` suggests only what the debugger offers |

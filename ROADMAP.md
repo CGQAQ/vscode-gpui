@@ -1,14 +1,14 @@
 # Code GPUI roadmap
 
-**Current release** [0.794.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.795.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
-**Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
+This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
-**Next up** · Files that can’t be opened, Output, the merge editor, categories in Settings, results and coverage of tests, the list of terminals, breadcrumbs, tasks, the graph of commits, snippets and profiles.
+**Next up** · Trying the app on macOS and Linux, trying its installers, and working on a real other computer.
 
 ## Where we stand
 
-**Protocol** · 469/469 registered and called, 0 review flags. **[Desktop](#native-workbench-checklist)** · 185/185 macOS workflow checks passed at 0.337.0. 241 of 243 passed on Windows at 0.395.0, and the other two need Unix. The [remaining Windows checks](#windows-verification) cover packaging and manual input.
+VS Code and its extensions talk to each other with a fixed set of calls. Code GPUI answers every call that an extension can make, as far as it is [in scope](#scope), and the tests have made each of them. The last row of the tables counts the calls in the other direction.
 
 <!-- protocol:start -->
 | Code OSS 1.150.0 | Registered | Missing | Flagged for review |
@@ -18,55 +18,47 @@
 | Extension host | 428/428 (100.0%) | 0 | Upstream |
 <!-- protocol:end -->
 
-Registered means a method has a callable handler. An extension can still hit unsupported behavior. The [coverage report](host/protocol/coverage.md) lists every missing method and flags simple handlers for review.
+Registered means that a call has an answer. The answer can still do less than in VS Code. The [tests that VS Code has for its extension API](scripts/README.md#tests-of-the-extension-api) run in this app, too. All pass but the few that need something the test run leaves out, such as the clipboard. The [coverage report](host/protocol/coverage.md) lists the calls, and says which ones the [original baseline](host/protocol/coverage.md#original-workbench-baseline) counts although they are out of scope.
 
 <!-- trace:start -->
-At **0.337.0**, both suites together called **469/469 workbench methods** and 361/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
+At **0.795.0**, both suites together called **469/469 workbench methods** and 382/428 extension-host methods. That leaves 0 missing handlers and 0 registered workbench methods without a recorded test call.
 
 | RPC receiver | Integration suite | Additional methods via direct client | Total methods reached |
 | --- | ---: | ---: | ---: |
 | Workbench | 458 | 11 | 469/469 (100.0%) |
-| Extension host | 360 | 1 | 361/428 (84.3%) |
+| Extension host | 381 | 1 | 382/428 (89.3%) |
 <!-- trace:end -->
+
+An ordinary extension on this computer never makes some of these calls. They are about power, test runs, accounts and ports. A [small client](host/test/protocol-client.test.mjs) makes them in the tests instead.
+
+**[Desktop checks](#native-workbench-checklist)** use the app in its real window, with the mouse and the keyboard. 185/185 passed on macOS at 0.337.0. 555 of 557 passed on Windows at 0.795.0, and the other two need Unix.
 
 ### Commands and settings
 
-The protocol totals above say what an extension can call. They don't cover everything VS Code itself offers. A [second comparison](host/protocol/parity.md) asks this editor for each command and setting that the pinned sources declare, outside [Chat, Copilot and the other exclusions](#scope). Names that make no sense here stand at the end of that list with a reason.
+The calls above are for extensions. A [second list](host/protocol/parity.md) compares the commands and settings that VS Code has, without [what is out of scope](#scope). Names that make no sense in this app stand at its end, each with a reason.
 
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1922/1937 (99.2%) | 15 |
-| Settings | 1029/1059 (97.2%) | 30 |
+| Commands | 1939/1950 (99.4%) | 11 |
+| Settings | 1036/1066 (97.2%) | 30 |
 <!-- parity:end -->
 
-Known means that this editor has the command, or a row for the setting or reads it. The behavior can still differ. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
-
-Tests reached all 18 notebook kernel methods and all 17 Source Control methods on the workbench side.
-
-The [direct client](host/test/protocol-client.test.mjs) uses the bundled extension host’s RPC endpoint to exercise 11 workbench methods that normal local extension tests bypass. The observer counts each method once, even when both suites call it. This verifies protocol dispatch and the tested effects. The [native checklist](#native-workbench-checklist) tracks desktop behavior separately.
-
-- **Power · 1** — The pinned host reads the blocker’s `isStarted` flag locally. [Power tests](host/test/power.test.mjs) check the workbench query.
-- **Test runs · 4** — The host batches four updates into one call. [Run and observer tests](host/test/testing-runtime.test.mjs) verify their effects.
-- **Accounts · 1** — The host signs out through a shared service and a reverse call to the provider. [Account tests](host/test/accounts.test.mjs) check both.
-- **Ports · 5** — [Port tests](host/test/ports.test.mjs) check provider availability, remote service setup and candidate handling. The direct client sends synthetic candidates through RPC and checks the picker. A live remote workspace remains unverified.
-
-**Finish line** · Every in-scope workbench method has an implementation and a test that checks its effect. Resolve each review flag, check cancellation and disposal where applicable, and verify the corresponding user workflows on macOS and Windows. Keep untested behavior open even when registration reaches 100%.
+Known means that the app has the command, or reads the setting. It can still behave differently. The guides in [docs](docs) say where. The list has a reason for most of the names that are missing.
 
 ## Next milestones
 
-The order below reflects current priorities. Each item includes a result we can test.
+What comes first is at the top.
 
-1. **Editor options** — Long lines, colors to pick, a preview of refactorings, and linked names in separate windows and notebook cells.
-2. **Extension views** — Containers in the panel, and moving views of the panel to a side bar. Buttons of empty views should be reachable by keyboard.
-3. **Other views** — Notebook, extension, debug and source control commands and settings from the [missing list](host/protocol/parity.md).
-4. **Local history** — Follow unambiguous external renames without restoring old contents over a replacement.
-5. **Windows package** — Stage the portable package on Windows, then run the desktop checks against it with no other Node.js on PATH.
-6. **Browser debugging** — Report changes to individual nodes and measure an element in an approved session.
-7. **A published Vim extension** — Edit with one from the gallery. Only a small test extension has [read typed keys](docs/line-commands.md#extensions-that-read-what-you-type) so far.
+1. **macOS and Linux** — Everything since 0.337.0 was written and tried on Windows. Use the app on both systems and repeat the desktop checks. Linux then needs a package.
+2. **Installers** — Try the disk image on a Mac and the setup program on a Windows computer that never had the app. Update both once.
+3. **A real other computer** — [Everything there](docs/remote.md#what-works) has only been tried with a server on the same computer. Connect over SSH with a published extension, to a server on Linux and on a slow line.
+4. **A published Vim extension** — Edit with one from the gallery. Only a small test extension has [read typed keys](docs/line-commands.md#extensions-that-read-what-you-type) so far.
+5. **What the tables still name** — The last [commands and settings](host/protocol/parity.md) without a reason, and the gaps under [What works today](#what-works-today).
 
 ## Recent milestones
 
+- [x] **0.795** · [A roadmap that is true again](#where-we-stand): what works, what is missing, and what nobody has seen working yet.
 - [x] **0.794** · The app always [ends with its last window](docs/window.md) on Windows, even if it is busy.
 - [x] **0.793** · Screen readers say which line of the program wrote something in the [Debug Console](docs/debugging.md#debug-console).
 - [x] **0.792** · [Share…](docs/extension-ui.md#share-a-file) and all commands of a [Search Editor](docs/search.md#use-a-search-editor) have the keys of VS Code.
@@ -240,7 +232,7 @@ The order below reflects current priorities. Each item includes a result we can 
 - [x] **0.624** · [A list of the files](docs/comparisons.md) beside the changes of several files.
 - [x] **0.623** · [Menus of extensions](docs/extension-ui.md) for the rows of the Extensions view and for terminals.
 - [x] **0.622** · [Notebooks in the file system of an extension](docs/notebooks.md), and cells that extensions run as in VS Code.
-- [x] **0.621** · [Semantic colors of extensions](docs/extension-files.md), custom data for CSS and HTML, and a memory of extensions for each profile.
+- [x] **0.621** · [Semantic colors of extensions](docs/themes.md), custom data for CSS and HTML, and a memory of extensions for each profile.
 - [x] **0.620** · [Settings that follow their scope](docs/settings.md), and one step for Undo after a whole edit of an extension.
 - [x] **0.619** · [Menus of extensions](docs/extension-ui.md) in Source Control, the debugger and Testing.
 - [x] **0.618** · [All that tasks can say](docs/tasks.md): passwords, quotes, runs that end others, and terminals as in VS Code.
@@ -618,356 +610,103 @@ The [changelog](CHANGELOG.md) records earlier releases and individual fixes.
 
 ## What works today
 
-| Area | Available now | Remaining limits |
+| Area | What you can do | What is missing |
 | --- | --- | --- |
-| [Native editor](README.md#architecture-and-limits) | GPUI tabs and split groups, [Search Editors](README.md#open-a-search-editor), search and replace, multi-root folders, settings, shortcuts, Git, a terminal and [command-line navigation and comparison](README.md#open-files-from-the-command-line) | Menu coverage, layout details and language features vary by extension. |
-| [Extension installation](README.md#load-or-install-an-extension) | Search Open VSX, preview details, install dependencies and packs, or load a VSIX. Marketplace links resolve by ID. | Direct Microsoft Marketplace downloads are outside scope. An installed extension can still fail to activate. |
-| [Speech](README.md#use-a-speech-extension) | Ask a provider to read a selection, review dictation, listen for a keyword or check live voice availability. | Tests use simulated providers. Real audio capture and playback remain unverified. |
-| [Integrated browser](README.md#open-an-integrated-browser) | Browse HTTP and HTTPS in separate native tabs. Move between groups, reload, duplicate and navigate back and forward. | The debugging interface supports a subset of CDP. Downloads and pop-up windows are disabled. |
-| [Extension views](README.md#open-the-secondary-side-bar) | A Node extension host, native webviews, both side bars, tree views, custom editors and [inline webviews](README.md#inline-extension-webviews) | Claude Code startup reached sign-in. Authenticated conversations and full browser-worker compatibility remain unverified. |
-| [Profiles](README.md#transfer-profile-preferences) | Review selected settings, extension preferences and [keyboard shortcuts](README.md#transfer-keyboard-shortcuts) before importing or exporting through a local file or provider. | Transfers cover a subset of preferences. Installing extensions for separate profiles remains open. |
-| [MCP servers](README.md#inspect-an-mcp-server) | Review and inspect an extension server in a trusted folder. Approve an existing provider account or a [device grant](README.md#authorize-an-mcp-inspection) for HTTPS. | Discovery only. [Enterprise device sign-in](README.md#use-enterprise-device-sign-in) uses a configured issuer. Workspace server files remain open. |
-| [Managed connections](README.md#check-a-managed-connection) | Verify a transport once, with approval, through a resolver extension. | Tested with an in-memory transport. Opening and authenticating a remote workspace remain open. |
-| [Ports](README.md#forward-a-local-port) | Forward, list, copy and stop temporary local ports. Review provider recommendations and [verify the HTTP status](README.md#verify-a-browser-connection). | Local loopback only. Automatic discovery and remote sessions remain open. |
-| [Workspace services](README.md#workspace-identity) | Live folder changes, edit session comparisons, canonical URI lookup, local and virtual file watchers and read-only Git events | Git events cover workspace roots. Cloud session transfer remains open. |
-| [Editing tools](host/README.md#compatibility) | Completions, [grouped and filtered Problems](README.md#filter-problems), navigation, rename, formatting, code actions, snippets and semantic highlighting | Provider combinations and cancellation during rapid editing need broader testing. |
-| [Run and debug](examples/counter-debug) | Launch configurations, breakpoints, stepping, watches, variable visualizers, [test profile selection](README.md#run-tests) and [tasks](docs/tasks.md) | [Individual test coverage](README.md#filter-coverage-by-test) depends on the extension supplying per-test details. |
-| [Notebooks](docs/notebooks.md) | Create, open, edit, execute and save notebooks with extension serializers and controllers | Save As requires a new destination and a filesystem that supports hard links. |
+| [Editor](docs/tabs.md) | Edit in tabs, [groups](docs/layout.md), halves of a tab and [windows of their own](docs/editor-windows.md). Use several cursors, folding, the [minimap](docs/minimap.md), Sticky Scroll, breadcrumbs and [snippets](docs/snippets.md). [One Undo](docs/refactoring.md) takes back a change in many files. | You can't [drag text](docs/selecting.md#limits) to another program or from there. All lines have the same height, and all letters the same size. |
+| [Files](docs/explorer.md) | Create, rename, move and delete files, and take that back. Look at [pictures](docs/images.md), [PDF files](docs/pdf.md), [sound and videos](docs/sound-and-video.md). [Unsaved text](docs/recovery.md) and [older versions](docs/local-history.md) of a file don't get lost. | The Recycle Bin is only for files of this computer. Elsewhere, [Undo](docs/explorer.md#undo-changes-to-files) brings back smaller files. |
+| [Search](docs/search.md) | Search and replace in all files, take a replacement back, and keep results in a [Search Editor](docs/search.md#use-a-search-editor). | A replacement leaves out files that are too large for an editor, and those that don't fit their encoding. |
+| [Languages](docs/languages.md) | See all languages of VS Code with their colors. [JavaScript, TypeScript](docs/typescript.md), [JSON](docs/json.md), [HTML, CSS](docs/web-languages.md) and [Markdown](docs/markdown.md) have suggestions and find mistakes without an extension. Other languages get this from extensions. | [CSS, SCSS and Less](docs/web-languages.md#css-scss-and-less) only know the names in the same file. |
+| [Comparisons](docs/comparisons.md) | Edit the modified side, take changes back, find moved code, and compare many files or [notebooks](docs/notebooks.md) in one tab. | You [can't type](docs/comparisons.md#limits) in the original side. |
+| [Git](docs/git.md) | [Commit](docs/commits.md), [branch](docs/branches.md), stash and sync in [several repositories](docs/repositories.md). Look into the [graph](docs/graph.md), [stage single lines](docs/changed-lines.md) and [resolve conflicts](docs/merging.md). | During a rebase, each name of a file that [both sides renamed](docs/merging.md#files-that-both-sides-renamed) has an entry of its own. Pictures and other files without text have no merge editor. |
+| [Terminal](docs/terminal.md) | Use several shells beside each other, as editors or in windows of their own. [Text and folder](docs/terminal.md#terminals-that-come-back) come back after a restart. | After a restart, a new shell starts. The programs of the old one have ended. |
+| [Tasks](docs/tasks.md) | Run the tasks of a folder, a workspace or an extension, and find their problems in the code. | Tasks that should [start with the folder](docs/tasks.md#review-folder-open-tasks) wait until you start them. |
+| [Run and debug](docs/debugging.md) | Set breakpoints, step, and read and change values, in several programs at once. | JavaScript and all other languages need an extension with a debugger. |
+| [Tests](docs/testing.md) | Run, debug and repeat tests, and see which lines they ran. | The tests come from extensions. [Coverage of a single test](docs/testing.md#see-what-the-tests-ran) needs one that reports it. |
+| [Notebooks](docs/notebooks.md) | Edit and run cells, look at variables, and use a REPL. A notebook can be open in several editors. Unsaved changes come back after a restart. | The kernels come from extensions. [Formulas and diagrams](docs/markdown.md#what-is-missing) in Markdown stay text. |
+| [Extensions](docs/extensions.md) | [Find](docs/install-extensions.md) them on Open VSX, install, update and go back to an older version. They can bring [views and pages](docs/extension-ui.md), editors and much more. Some also run in [folders that you don't trust](docs/extensions.md#extensions-in-restricted-mode). | Microsoft's Marketplace is only for its own products, so some extensions are missing. An extension that needs [something the app doesn't have](host/README.md#compatibility) can fail when it starts. |
+| [Browser tabs](docs/browser.md) | Read pages and try your own beside the code, also in the size of a phone. The tabs come back after a restart. | macOS can do less. Linux has no browser tabs and no pages of extensions. |
+| [Folders on other computers](docs/remote.md) | Open a folder through an extension that finds the computer. Extensions, terminals, search, Git, tasks, debugging and tests run over there, and [ports](docs/remote.md#ports) lead to this computer. An extension can also provide a folder [from anywhere else](docs/virtual-folders.md), beside your own ones. | Extensions over there can't use language models. Folders that an extension provides have [no Git, no ports and no shell](docs/virtual-folders.md#what-doesnt-work-yet). |
+| [Settings](docs/settings.md) and [profiles](docs/profiles.md) | Change settings on a page or as a file, for all folders, one folder or one language. A profile has its own settings, [shortcuts](docs/shortcuts.md), snippets, tasks and extensions. You can take it to another computer as a file. | Some settings with nested values are only for the file. |
+| [Look](docs/themes.md) | Use the color themes and icons of VS Code or of extensions, and choose the [language of the app](docs/display-language.md). | Texts that VS Code doesn't have stay in English. [Zoom](docs/window.md#zoom-the-window) works on Windows only. |
+| [Accessibility](docs/accessibility.md) | Work with the keyboard, hear sounds, and read hovers, terminals and comparisons line by line. | See [what nobody has tried](#behavior-still-to-verify). |
+| [Services of extensions](docs/extension-services.md) | Dictate and listen, look into MCP servers, and [forward ports](docs/network.md#forward-a-port) of this computer. | The file `mcp.json` of a folder isn't used. On this computer, the app finds no ports by itself. |
 
-## Remaining protocol work
+## Behavior still to verify
 
-**All 469 in-scope workbench methods have handlers and recorded calls.** The [coverage report](host/protocol/coverage.md#main-thread) describes the pinned protocol. The [original baseline](host/protocol/coverage.md#original-workbench-baseline) retains the four excluded methods. The protocol test fails if a workbench method loses coverage.
+The tests pass for all of this, or there is no test. No person has seen it work.
 
-### Behavior still to verify
-
-- [ ] **Documents and UI** — Broaden browser debugging beyond navigation and read-only DOM inspection. Try the inspector in WKWebView on a Mac. Expose the original side of a comparison as a text editor for extensions.
-- [ ] **Workspace and profiles** — Broaden profile transfers beyond the current subset of preferences.
-- [ ] **Keyboard layouts** — Try shortcuts that combine Shift with a symbol on a physical macOS or Linux keyboard and on layouts other than US. The translation there assumes a US layout.
-- [ ] **Network and remote development** — Automatic proxy discovery, remote forwarding, authenticated remote workspaces, full remote browser sessions, remote hosts and live Kerberos proxy interoperability. The current proxy broker is limited to macOS and a subset of HTTPS requests.
-- [ ] **Third-party providers** — Check enterprise sign-in with real providers and device session renewal beyond one inspection.
-- [ ] **Behavior checks** — Exercise cancellation, disposal and user-visible effects across provider combinations. Direct service tests are separate from the recorded RPC calls.
+- [ ] **macOS** — Nobody has used the app on a Mac since 0.337.0. Checks on Windows only show that the code compiles for that system. Try the menus at the top of the screen, files from Finder, the icon in the Dock, terminals, and pages of extensions.
+- [ ] **Linux** — The app has only run there for less than a minute. Nobody has looked at its window or used an extension in it. Try GNOME and KDE, with Wayland and with X11, and the [entry in the menu](scripts/README.md#linux).
+- [ ] **Installers** — The setup program and the disk image on a computer that never had the app, and an update from one version to the next. The recent folders in the menu of the app's icon also need an installed app.
+- [ ] **Keyboards** — Input methods for Chinese, Japanese and Korean on Windows. Shortcuts of Shift and a symbol on layouts other than US, on macOS and Linux.
+- [ ] **Screen readers** — The names and announcements are there, but no real screen reader has read them.
+- [ ] **Servers** — Fetch and push over SSH and HTTPS, signing in to an MCP server or a company account, and a [Kerberos proxy](docs/network.md#kerberos-on-macos). The tests use folders and servers on the same computer.
+- [ ] **Sound** — Dictation and reading aloud with a real microphone and speaker.
+- [ ] **Large extensions** — Claude Code starts up to the page where you sign in. What comes after that is open. So are [workers](host/README.md#workers-in-pages) made of modules in pages of extensions.
+- [ ] **Other computers** — In the tests, a server on the same computer stands for [another one](docs/remote.md). A server on Linux, a slow network, and a published extension that connects are open. So are the `code` command and Git with a released server, and published extensions that [provide a folder](docs/virtual-folders.md).
 
 ## Native workbench checklist
 
-**185/185 macOS workflows passed across 10 areas at 0.337.0. 241/243 passed on Windows at 0.395.0 and two were skipped.** Counts show the [workflows tested](scripts/desktop-probes.mjs) on the packaged macOS smoke build and an unpackaged Windows smoke build. Each area can have other gaps even when every listed test passes.
+The [desktop checks](scripts/desktop-probes.mjs) in ten areas. **185/185 passed on macOS at 0.337.0. 555/557 passed on Windows at 0.795.0 and two were skipped.** An area can have mistakes even if all of its checks pass.
 
-| Area | macOS 0.337.0 | Windows 0.395.0 | Open work or limitation | How to verify |
+| Area | macOS 0.337.0 | Windows 0.795.0 | Not covered by the checks | Try it by hand |
 | --- | ---: | ---: | --- | --- |
-| [Layout and windows](src/workbench/view.rs) | 20/20 | 30/30 | One editor cannot be split within its own tab. One separate text view per workbench. Copies of the app that were started separately do not share a window list. The menu bar, navigation and window list workflows have not run on macOS, and zoom works on Windows only. | Move a dirty split and an extension view. Check focus, terminal state and restored positions. |
-| [Editor and navigation](src/workbench) | 27/27 | 53/53 | Check IME input by hand on Windows. Selected text cannot be dragged to another editor. A click on the last letter of a line puts the cursor behind it. The editing command, indentation, typing, saving, tab, font, scrolling, line display, selection, copying, cursor tracking, closing bracket and tab stop workflows have not run on macOS. Extensions cannot read what is typed in a separate window. | Edit folded and wrapped code. Jump to a match and apply a fix for the selected diagnostic. |
-| [Explorer and search](src/workbench/explorer.rs) | 13/13 | 18/18 | External renames do not carry local history. A deletion can be undone only while the app stays open. A replacement cannot be undone in all files at once. The Explorer, Search and Quick Open workflows added since 0.337.0 have not run on macOS. | Resolve name collisions across roots. Cancel a search and replace only the reviewed matches. |
-| [Git](src/workbench/source_control.rs) | 13/13 | 16/16 | Verify SSH and HTTPS transfers. Ambiguous renames and edited rename pairs still require manual review. | Use two local clones. Resolve or abort a merge without losing unrelated edits. |
-| [Debugging and testing](host/src/debug) | 22/22 | 24/24 | Windows checks terminal state but not whether the debugged process exited. | Check process exit and cancellation, pause in generated code and clear stale line coverage after a rerun. |
-| [Settings](src/workbench/settings.rs) | 9/9 | 9/9 | Nested objects and unsupported constraints still use JSON. | Show which scope supplied a value. Reset it and resolve a conflicting chord. |
-| [Languages](src/workbench/syntax_tokens.rs) | 13/13 | 16/16 | Add per-token backgrounds and language-specific semantic color rules. Untitled files have no suggestions. Comparisons show no syntax or bracket colors. The Suggestions and Brackets workflows have not run on macOS. | Install a grammar-only extension and check embedded scopes, theme changes and removal. |
-| [Tasks and terminals](docs/tasks.md) | 13/13 | 14/16 | Terminal sessions end on application exit. Two Bash checks require Unix. | Verify the selected folder, environment and shell. A declined task must never start. |
-| [Extensions and webviews](src/webview.rs) | 46/46 | 51/51 | Verify module workers and nested imports. | Test two profiles, a failed dependency update, webview focus, IME, restored state and disposal. |
-| [Launch and recovery](src/main.rs) | 9/9 | 10/10 | Track history across external renames. Undo for a workspace edit currently applies to text only. | Check exit timing and [local history](README.md#restore-local-file-history) across workspace changes. |
+| [Layout and windows](src/workbench/view.rs) | 20/20 | 66/66 | Zoom works on Windows only. Copies of the app that were started by themselves don't know the windows of each other. | Move an unsaved half of a split editor and a view of an extension. Look at the cursor, the terminal, and the places after a restart. |
+| [Editor and navigation](src/workbench) | 27/27 | 167/167 | Input methods. A click on the last letter of a line always puts the cursor behind it. | Edit folded and wrapped code. Go to a match and repair the problem there. |
+| [Explorer and search](src/workbench/explorer.rs) | 13/13 | 23/23 | Undo in Explorer after the window was closed. It forgets its steps then. | Give two files in different folders the same name. Stop a search, and replace only some of the matches. |
+| [Git](src/workbench/source_control.rs) | 13/13 | 36/36 | Servers, over SSH and HTTPS. | Use two copies of a repository. Resolve or stop a merge, and look whether your other changes are still there. |
+| [Debugging and testing](host/src/debug) | 22/22 | 39/39 | On Windows, whether a stopped program has really ended. | Stop a program while it waits. Pause in code that has no file. Run tests again and see whether the old marks go. |
+| [Settings](src/workbench/settings.rs) | 9/9 | 28/28 | Settings that are only for the file. | See where a value comes from and reset it. Give two commands the same keys. |
+| [Languages](src/workbench/syntax_tokens.rs) | 13/13 | 23/23 | Several extensions for one language, and fast typing while they answer. | Install an extension that only has a grammar. Look at code inside other code, change the theme, and remove the extension. |
+| [Tasks and terminals](docs/tasks.md) | 13/13 | 33/35 | Two checks with Bash need Unix. | See whether the folder, the variables and the shell are right. A task that you decline must never start. |
+| [Extensions and webviews](src/webview.rs) | 46/46 | 128/128 | Workers made of modules, and workers that load other files. | Use two profiles. Interrupt an update. Type in a page of an extension, also with an input method, and restart. |
+| [Launch and recovery](src/main.rs) | 9/9 | 12/12 | A power cut while files are written. | Change files in other programs while the app is closed. Look at your unsaved text and the [local history](docs/local-history.md) after the start. |
 
-Run the [desktop verifier](README.md#run-desktop-checks) to repeat the checks in a fresh profile. Check keyboard-only operation and accessible labels separately.
+Run the [desktop checks](README.md#run-desktop-checks) to repeat them.
 
 ### Windows verification
 
-**All 241 workflows compiled for Windows passed in one run at 0.395.0 on Windows 11 x64.** The run used an unpackaged debug build with synthetic input. Use the [Windows smoke build and test commands](scripts/README.md#windows-desktop-checks) to repeat it.
+**All 555 workflows compiled for Windows passed in one run at 0.795.0 on Windows 11 x64.** The run used a debug build that was not installed, and made-up clicks and keys. The [packaging notes](scripts/README.md#windows-desktop-checks) say how to repeat it.
 
-- [ ] Build and launch the [portable Windows package](scripts/README.md#windows). Verify the bundled host and WebView2 with no external Node installation on PATH.
-- [x] Run the [desktop verifier](README.md#run-desktop-checks) in a Windows desktop session. The host suite, including its Windows WebView2 and task termination tests, also passed.
-- [ ] Survive a display change while a web page is being created. GPUI ends the app when Windows reports one at that moment. This was seen once in a desktop check and needs a fix in GPUI.
-- [ ] Check focus, IME, split editors and restored windows by hand with a physical keyboard. Check that a stopped debug session or task leaves no process behind.
-- [ ] Test `--reuse-window --goto` with two simultaneous `--wait` calls in the same workspace. Close the second file first and check that only its caller exits. Check that mismatched extension modes fail and unsaved edits survive.
+- [ ] Install the app with its setup program, and use it with no other Node.js on PATH.
+- [ ] Type with an input method. Work with split editors and restored windows for a while, with a real keyboard.
+- [ ] End a debugged program and a task, and check in the Task Manager that nothing of them is left.
+- [ ] Open two files of one folder from two terminals with `--wait --reuse-window --goto`. Close the second one first. Only its terminal must go on.
+- [ ] Change the displays while a web page opens. GPUI ends the app if Windows reports a change at that moment. This was seen once and needs a repair in GPUI.
 
-The verifier includes window routing on Windows. Two Bash checks for shell integration and terminal fixes require Unix. Terminal process, thermal state and some mouse checks have narrower assertions on Windows. Keep the skipped checks separate when recording a Windows result. The protocol check names five methods that Windows does not reach because their tests need a Unix shell.
+Two checks with Bash need Unix. The checks for ended programs and for some mouse actions look less closely on Windows.
 
 ### Latest verification
 
-**0.395.0 on Windows 11 x64**
-
-- 241 of 243 desktop workflows passed in one run with no failures. The other two are for Unix.
-- This run covers the thirteen releases from 0.383.0 on. New workflows show characters that you cannot see, read changed files as a tree, walk through variables with the keys, send keys to a shell, use the same keys in every list, restore a file from its local history, sort problems in a table, change the look of terminals, recommend extensions, follow several repositories, read names of regions in the minimap and ask about unusual line ends.
-- The check for extension updates got made-up answers and never reached Open VSX. A real extension was not updated.
-- 1,280 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,463 of 1,473 tests with no failures. The same ten were skipped as at 0.338.0.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.382.0 on Windows 11 x64**
-
-- 228 of 230 desktop workflows passed in one run that ran six at a time. VIEW_CONTAINERS and SUGGESTIONS first failed next to the others and then passed alone. The other two are for Unix.
-- This run covers the nine releases from 0.374.0 on. New workflows search extensions with every kind of filter and change many of them at once, open changed lines and definitions below a line, mark characters that look like others, use notebook cells with the keyboard, set breakpoints inside of lines and let one wait for another, run the terminal commands, and start windows in each way.
-- Native menus were not opened. That includes the filter button of the Extensions view and the menus of breakpoints.
-- 1,190 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1443 of 1453 tests with no failures. The same ten were skipped as at 0.338.0.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.373.0 on Windows 11 x64**
-
-- 219 of 221 desktop workflows passed in one run that ran six at a time. EXPLORER_FILES and BRACKET_COLORS first failed next to the others and then passed alone. The other two are for Unix.
-- The workflow for comparisons compares files with one and two columns, wraps and hides lines, shows moved code, takes a change back and undoes that, and swaps the sides. The way to find changes was compared with VS Code on all 58 of its examples outside of this repository, with the same results.
-- New workflows read hovers with the mouse and the keyboard and open fixes from the lightbulb, find and replace with every option in two windows, and move each part of the window to every place.
-- 1,076 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1419 of 1429 tests with no failures. The same ten were skipped as at 0.338.0.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.369.0 on Windows 11 x64**
-
-- 215 of 217 desktop workflows passed in one run that ran six at a time. SUGGESTIONS first failed next to the others and then passed alone. The other two are for Unix.
-- The new workflow clicks buttons and links of a test extension in its own empty views, in Explorer without a folder, Source Control, Run and Debug and Testing. It also checks that content comes and goes with its condition, and that a disabled button does nothing.
-- 1,017 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,403 of 1,413 tests with no failures. The same ten were skipped as at 0.338.0.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.368.0 on Windows 11 x64**
-
-- 214 of 216 desktop workflows passed in one run that ran six at a time. LINES and BRACKET_COLORS and SUGGESTIONS first failed next to the others and then passed alone. The other two are for Unix.
-- The new workflow opens and closes views of a test extension in all four containers by mouse and keyboard, drags the edge between two of them, hides and moves them and finds them in Quick Open. It moves Explorer with its views to the other side bar, and restarts the extension host to check that everything comes back.
-- 1,014 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,400 of 1,410 tests with no failures. The same ten were skipped as at 0.338.0.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.367.0 on Windows 11 x64**
-
-- 213 of 215 desktop workflows passed in one run with no failures. The other two are for Unix.
-- The new workflow composes words at several cursors, over selections, in pairs, in linked snippet fields, in overtype mode, in a separate window and in a notebook cell. It ends them with a word and without one, stops in the middle and undoes them. The events are synthetic. No real input method was used.
-- The desktop workflows now run six at a time, each with its own profile.
-- 1,011 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,398 of 1,408 tests with no failures. The same ten were skipped as at 0.338.0.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.366.0 on Windows 11 x64**
-
-- 212 of 214 desktop workflows passed in one run with no failures. The other two are for Unix.
-- The new workflow types and deletes in an opening and a closing tag of an HTML file, undoes and redoes it, empties a name and fills it again, accepts a suggestion and composes a letter. It links names with the command while the setting is off, and ends with a space, Escape and a cursor that moves away. It uses the built-in HTML service and synthetic events. JSX tags were only checked in the host.
-- The suggestion workflow now also checks that a second letter doesn't ask the extension again.
-- 1,011 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,398 of 1,408 tests with no failures. The same ten were skipped as at 0.338.0.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.365.0 on Windows 11 x64**
-
-- 211 of 213 desktop workflows passed in one run with no failures. The other two are for Unix.
-- The new workflow looks for the icons before any extension runs. It opens a container, opens and closes its views by keyboard and drags the edge between two of them. It hides a view, moves one away, finds a hidden one in Quick Open and shows several views in both side bars. After a restart everything is back. It uses a small test extension and synthetic events.
-- 1,008 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,395 of 1,405 tests with no failures. The same ten were skipped as at 0.338.0.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.364.0 on Windows 11 x64**
-
-- 210 of 212 desktop workflows passed in one run with no failures. The other two are for Unix.
-- The new workflow turns the mode on with its keys. It then goes around the window with Tab from an editor, a read-only editor, a notebook cell, a separate window and a terminal. It checks that the mode wins over an extension’s own Tab key, and that the setting starts it. It also sends Tab and Shift+Tab to a shell. Without the fix that last check fails. It uses synthetic events.
-- 1,003 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,391 of 1,401 tests with no failures. The same ten were skipped as at 0.338.0.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.363.0 on Windows 11 x64**
-
-- 209 of 211 desktop workflows passed in one run with no failures. The other two are for Unix.
-- The new workflow goes around the window in both directions, with parts closed and in Zen Mode. It uses every item of the status bar and the activity bar by key, moves by direction through two groups, and returns from lists. It also covers views of side bars and the panel, an extension that runs a command, and the user’s own keys. It uses synthetic events. F6 for a running program is checked in the list of shortcuts, not in a live session.
-- 1,002 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,391 of 1,401 tests with no failures. The same ten were skipped as at 0.338.0.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.362.0 on Windows 11 x64**
-
-- The full desktop run passed 208 of 210 workflows with no failures. The other two need Unix.
-- The new workflow moves and selects with keys, cursor commands, clicks and drags in spaces, tabs and mixed indentation. It uses synthetic events. It also covers several cursors, the setting turned off, an untitled file, a separate window and a notebook cell.
-- 998 Rust tests passed, among them the atomic tab move cases of VS Code. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,391 of 1,401 tests with no failures. The same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.361.0 on Windows 11 x64**
-
-- The full desktop run passed 207 of 209 workflows with no failures. The other two need Unix.
-- The new workflow leaves indented lines without typing there and edits elsewhere with keys, a bracket, a paste, line commands and an input method with synthetic events. It undoes and repeats each step. It also covers Tab, Shift+Tab, the indent commands, Delete at the end of a line, the settings, an untitled file, a separate window and a notebook cell.
-- 996 Rust tests passed, among them the shift command cases of VS Code. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,391 of 1,401 tests with no failures. The same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.360.0 on Windows 11 x64**
-
-- The full desktop run passed 206 of 208 workflows with no failures. The other two need Unix.
-- The new workflow types brackets, quotes and comments at several cursors, moves over them, deletes them and undoes it. It covers the settings, overtype mode, input methods with synthetic events, an extension that types, an untitled file, a separate window and a notebook cell.
-- 987 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,391 of 1,401 tests with no failures. The same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.359.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 205 of 207 desktop checks in one full run. None failed, and the two Bash workflows were skipped.
-- The new workflow edits a file with several cursors through an extension, a formatter, a suggestion with an import, a second pane and a program outside the app. It checks selections, folds, decorations, the lines on screen, and Undo and Redo.
-- An earlier run failed the Sticky Scroll workflow. The editor opened folds again whenever a setting or an extension's hints changed. The fix has a check of its own, which fails without it.
-- 979 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,390 of 1,400 tests with no failures. The same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.358.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 204 of 206 desktop checks in one full run. None failed, and the two Bash workflows were skipped.
-- The new workflow copies and cuts lines, pastes with several cursors, and pastes columns made with keys, the mouse and an extension's command. It also checks indentation, formatting by an extension, an extension that handles the paste itself, a separate window and a notebook cell.
-- The workflows use a pretend clipboard. Text from another program was not pasted.
-- 974 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,388 of 1,398 tests with no failures. The same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.357.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 202 of 205 desktop checks in one full run. One failed and the two Bash workflows were skipped. The typing workflow ended the app: an input method replaced a letter, and the new code that keeps bracket colors compared the text from the middle of a character. With the fix, this workflow and the other 51 for the editor and languages passed. The rest did not run with the fix.
-- The new workflow uses mouse events in a real window. It checks the look of selections, repeated text and found text, dragged text, line numbers, double and middle clicks, column selection, both keys for cursors, links, the cursor limit and Expand Selection. It also covers a separate window and a notebook cell.
-- Colors for high contrast themes, a physical mouse and the default middle click on Linux were not checked.
-- 969 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,386 of 1,396 tests with no failures. The same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.356.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 200 of 204 desktop checks in one full run. Two failed and the two Bash workflows were skipped. The font workflow stopped because Windows refused to replace a settings file for a moment. Saving now tries again for up to a second. The suggestion workflow expected at least 5 pixels between the list and the edge of the window. The wider column for line numbers leaves 4. With the fix and a corrected check, both passed. The 18 recovery and settings workflows and the ones for saving, scrolling and line display then passed again. The others did not run with the fix.
-- The new workflow checks marks for the current line, line numbers, the column for breakpoints, fold controls and folded lines, imports that fold on opening, the size, color and movement of the cursor, and faded and struck out code. It also covers split editors, a separate window and a notebook cell.
-- The program that held the settings file was not identified. A test keeps a file open while it is replaced.
-- 958 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,384 of 1,394 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.355.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 200 of 203 desktop checks in one full run. One failed and the two Bash workflows were skipped. The typing workflow counts pixels in the color of the cursor, and the ruler now has a mark in that color. With the mark hidden in that workflow, it passed three times in a row. The app itself did not change after the full run.
-- The new workflow checks the end of a file, space above and below the text, the speed, direction and animation of the wheel, the lines kept around the cursor, and scroll bars that are wide, hidden or scroll by a page. It also turns the wheel over a list, a terminal and a separate window.
-- The wheel was synthetic. No physical wheel or trackpad was used.
-- 952 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,383 of 1,393 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.354.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 200 of 202 desktop checks in one full run with no failures. The two Bash workflows were skipped.
-- The new workflow sets fonts for the editor and for one language, weights, ligatures and sizes. It checks code lenses, terminals, notebook output, commit messages and the variables of web pages, and zooms editors and terminals with the wheel.
-- The font of the Debug Console was checked through its settings only.
-- 946 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,383 of 1,393 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.353.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 197 of 201 desktop checks in one full run. Two failed and the two Bash workflows were skipped. The new workflow had the name of an older one for bracket jumps, so that one never ran. The new one also compared drawn brackets with found ones between two frames. After a new name and a corrected check, both passed. The new one passed nine times in a row, eight of them with every processor core busy. The app itself did not change after the full run.
-- The new workflow checks depth, wrong brackets, strings and comments, the pair at each cursor, the three kinds of lines, own colors for each kind of bracket, keys that add and delete brackets, a script in a web page, rules from an extension, a notebook cell and a separate window.
-- 940 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,383 of 1,393 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.352.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 198 of 200 desktop checks in one full run with no failures. The two Bash workflows were skipped.
-- The new workflow uses a test extension. It narrows the list by typing, reads and resizes the details, and checks the keys, commit characters, Tab completion, grey text, remembered choices and settings of one language.
-- It found that dragging the edge of the details stopped at the edge of the window, and that colors had no sample in the list. Both were fixed.
-- 924 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,383 of 1,393 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Copying text from the details was not checked. Nothing here was type-checked or run on macOS or Linux.
-
-**0.351.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 194 of 199 desktop checks in one full run. Three failed and the two Bash workflows were skipped. Two failures expected command IDs in the Command Palette, which no longer shows them. They passed after their checks were adapted, and the app itself did not change.
-- The third failure was a crash in the notebook renderer workflow. Windows reported a display change while GPUI was updating a window, and GPUI does not allow that. The same workflow passed seven more times without a change.
-- The new workflow finds files by letters and by path, opens them at a line and to the side, and walks through recent ones with a held key. It runs recent commands, searches text, goes to lines, characters and symbols with a preview, lists views and help, changes a shortcut from the list, and clears both histories.
-- 889 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,371 of 1,381 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.350.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 194 of 198 desktop checks in one full run. Two failed and the two Bash workflows were skipped. Both failures expected replaced files to stay unsaved, as they did before. The two passed after their checks were adapted, and so did three other Search workflows that were repeated. The app itself did not change after the full run.
-- The new workflow reads results as a list and as a tree, and moves, folds, chooses, copies, removes and replaces them by keyboard and mouse. It covers menus, filters, changed files, earlier searches, settings, and an extension that takes its time before a replaced file is saved. A second one replaces 92 matches in 47 files.
-- 866 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,371 of 1,381 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Nothing here was type-checked or run on macOS or Linux. The setting for the find clipboard of macOS is untested.
-
-**0.349.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 195/197 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. The new workflow searches the tree by letters and by glob, and undoes and redoes a rename, a move, a copy and a permanent deletion, from the keyboard and from an extension.
-- 839 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,371 of 1,381 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- The new workflow found three mistakes, and all were fixed. Deleting an open file moved the keyboard out of Explorer, so Undo went elsewhere. Undo run by an extension reached the text editor even with Explorer in use. A failed restore threw away the only copy of a permanently deleted file. It now stays available for another try.
-- The checks never use the real Recycle Bin. Restoring a file from it was not checked. Nothing here was type-checked or run on macOS or Linux.
-
-**0.348.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 191 of 196 desktop checks in one full run. Three failed and the two Bash workflows were skipped. The three passed after the fixes below. The other 191 were not repeated after them.
-- One failure was a real mistake: F3 in the Outline did nothing, because a late change sent the search commands to another part of the app. The other two were checks that click or compare fixed places in the Explorer header, where the new "…" button moved the older buttons.
-- The new workflow reads symbols and their problems, sorts, searches and folds them, moves, closes and drags editors in the Open Editors list, and shows, hides, resizes and restores the views of Explorer.
-- 827 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,371 of 1,381 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- Outlines of notebooks, comparison editors and untitled files do not exist yet, and symbols cannot be dragged out of the Outline. Nothing here was type-checked or run on macOS or Linux.
-
-**0.347.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 193/195 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. The new workflow checks joined and nested rows, names files, notices changes by another program, deletes permanently, pastes and drops outside files, and runs the menu commands by hand and from an extension.
-- 814 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,369 of 1,379 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- The new workflow found that F2 did nothing while a name was being typed, and that commands run by an extension for a file did not receive its path. Both were fixed.
-- The checks record which file or folder would be shown in File Explorer or an external terminal. They do not open those programs. Files were dropped by calling the drop handler, not by dragging from another program.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.346.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 192/194 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. The new workflow opens and closes folders in place, reloads a window, cancels and confirms Exit, and reads the window list again to restore two windows with their text and size. It also runs an extension and a terminal without a folder.
-- 785 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,369 of 1,379 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- The new workflow found that no window came back, because the app took its own lock on the earlier list for another running copy. The ordinary executable was also started twice and ended by force. The next start restored both windows.
-- Terminals opened by an extension would have crashed a window without a folder. They now start in the home folder.
-- Full screen, windows on a second display and the native folder dialog were not checked. Nothing here was type-checked or run on macOS or Linux.
-
-**0.345.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 191/193 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. Two new workflows return to earlier places, open menus by pointer and key, change the title, zoom a real window with an extension page in it and fill the screen. The tour through the whole workbench is now part of the catalog.
-- 780 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,367 of 1,377 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- The first full run found that files no longer moved into a separate window after the zoom change. That was fixed, and the check now zooms both windows. Another check clicked where the new window buttons are.
-- The whole-workbench tour had not run on Windows for some time. It pressed an old shortcut for Save All, which was corrected.
-- The checks send Alt as a synthetic event. Nobody has pressed Alt on a physical keyboard yet. Nothing here was type-checked or run on macOS or Linux.
-
-**0.344.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 188/190 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. The new workflow closes several tabs with one question, keeps pinned ones, locks and joins groups, drops tabs on the edges of an editor, limits open tabs and draws each style of the tab bar.
-- 768 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,367 of 1,377 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- The first full run failed one check, which closed a pinned tab with Ctrl+W. That shortcut now leaves pinned tabs open, as in VS Code. The check uses Close Pinned Editor instead.
-- Screenshots of the tab bar showed long folder names hiding the file name and uneven rows of wrapped tabs. Both were fixed before the final run.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.343.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 187/189 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. The new workflow cleans up text while saving, formats modified lines, resolves conflicts, unlocks a file and checks read-only files and Auto Save conditions.
-- 755 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,367 of 1,377 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- The first full run found that Save All from an extension failed while another save was still running. It now waits. The run also found three checks that expected older behavior or messages.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.342.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 186/188 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. The new workflow types, composes, pastes and cuts through a small modal editing extension, measures its block cursor, and checks overtype mode and the cursor settings.
-- 749 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,355 of 1,365 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- The test extension found two bugs that affected other extensions too. `TextEditorEdit.delete` was refused, and the fourth of several commands sent at once could be dropped. Both were fixed before this run.
-- Input method text was sent by the test, not typed. No published Vim extension was tried. Nothing here was type-checked or run on macOS or Linux.
-
-**0.341.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 185/187 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. The new workflow opens blocks, continues comments, surrounds a selection, moves lines between blocks, reindents a file and lets an extension replace the rules. The separate window check covers the same keys.
-- 744 Rust tests passed. They include Code OSS’s own indentation patterns run through the native pattern engine. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,350 of 1,360 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- The first full run failed the Emmet check. It relied on the editor keeping an old column after Tab and Undo. VS Code forgets that column, and now so does this editor. The check presses End instead.
-- Nothing here was type-checked or run on macOS or Linux.
-
-**0.340.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 184/186 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. The new workflow deletes words, undoes cursor movement, selects from an anchor and lets an extension type, scroll and run workbench commands.
-- 723 Rust tests passed, including word deletion stops taken from Code OSS’s own tests. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,347 of 1,357 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- The desktop workflow found a crash when a command ran Undo during a workbench update. The host suite found that the new route had taken over 12 commands the host already answered. Both were fixed before this run.
-- Column selection, moving a selection between matches and the scroll shortcuts have unit tests but no desktop check. Nothing here was run on macOS or Linux.
-
-**0.339.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 183/185 desktop checks with no failures or unrun checks. The two Bash workflows were skipped. The browser workflow inspects a page that replaces built-in functions and shadows DOM properties.
-- 702 Rust tests passed. Four tests that use the live registry or the Recycle Bin were not repeated. The host passed 1,344 of 1,354 tests with no failures, and the same ten were skipped as at 0.338.0. Clippy passed with warnings denied.
-- DOM replies were compared with Edge’s own `DOM` methods on one test page. Attributes, HTML and node descriptions matched apart from the [listed omissions](host/README.md#compatibility) and three details: scroll state, frame IDs and whitespace-only text at the depth limit.
-- The macOS build passed type checks and Clippy on Windows without its native libraries or shaders. It was not linked or run, so the inspector is untested in WKWebView.
-
-**0.338.0 on Windows 11 x64**
-
-- An unpackaged debug smoke build passed 183/185 desktop checks at 150% display scaling, with no failures or unrun checks. The two Bash workflows were skipped. The verifier matched the executable hash before and after the run.
-- All 703 Rust tests passed, including three live registry checks and the Recycle Bin check. Clippy passed with warnings denied.
-- The host passed 1,341 of 1,351 tests with no failures. Nine skipped tests need a Unix shell and one needs permission to create symlinks. The protocol check reached 464/469 methods and named the five that need a Unix shell.
-- This release was not run on macOS or Linux. The [protocol totals](#where-we-stand) and macOS counts are from 0.337.0.
+The last complete run on each system:
+
+**0.795.0 on Windows 11 x64**
+
+- 555 of 557 desktop workflows passed in one run, six at a time. The other two are for Unix.
+- All 555 also passed with the tree for screen readers turned on, where every element that can be clicked needs a role and a name. Two of them needed a second try.
+- Of VS Code's own API tests, 296 pass and 6 fail. Of the tests of its built-in extensions, 946 pass and 25 fail. The [lists of the failing ones](scripts/api-tests) give a reason for each.
+- 3,081 Rust tests passed, and Clippy passed with warnings denied. Four tests that use the live registry or the Recycle Bin were not repeated.
+- The host passed 2,296 of 2,299 tests with no failures. Of the three that were skipped, two need Unix and one needs the right to make symbolic links.
+- The app and its tests also compile for macOS and Linux. That was checked on Windows, and nothing of it ran on the two other systems.
 
 **0.337.0 on macOS arm64**
 
-- The packaged smoke build passed 185/185 desktop checks across all ten areas, with no failures, skips or unrun checks. The verifier matched the executable hash before and after the run.
-- The ad hoc signed release passed signature verification, 18 command-line checks and [bundled runtime checks](scripts/smoke-package.mjs) with an empty PATH.
-- The integrated workbench run passed 55 checks, including the live Open VSX search and clangd README preview. It overlaps the individual desktop checks.
-- All 726 Rust tests passed, including three live registry checks. Clippy passed with warnings denied. The host passed 1,343 tests in both the recording run and the independent protocol check. The Windows WebView2 and task termination tests were skipped.
-- The standalone native webview, upstream extension samples, ten desktop verifier tests and five Windows packaging tests passed on macOS. The packaging tests use a staged layout with macOS Node. The Windows package was not run natively.
-- The packaged proxy test initially used the checkout’s Node modules. The fixture now resolves the running host’s modules. The offline proxy workflow and 16 focused proxy tests passed after that change.
+- The packaged smoke build passed 185/185 desktop checks across all ten areas, with no failures, skips or unrun checks.
+- The release passed 18 command-line checks and the [checks of its own Node.js and host](scripts/smoke-package.mjs) with an empty PATH. Its signature was made on the same computer and has no developer behind it.
+- All 726 Rust tests passed, including three with the live registry. Clippy passed with warnings denied. The host passed 1,343 tests, without those for WebView2 and for ending tasks on Windows.
 
-**0.331.0 on macOS arm64** passed the [separate window restart check](src/workbench/detached/probe.rs) along with window moves, panel placement, webview restoration and command-line wait checks. The restart check recovers a dirty split, joins groups and verifies the returned editor stays in the main window. That brought the desktop verifier to 36 workflows.
-
-**0.329.0 on macOS arm64**
-
-- The packaged smoke build passed all 35 workflows, including [folded search and Quick Fixes](src/workbench/smoke/editor_navigation.rs), [structured settings](src/workbench/settings/probe.rs) and [rename conflicts](src/workbench/smoke/git_merge.rs). A separate integrated run passed 55 desktop checks. These suites overlap.
-- All 708 Rust tests passed, including three live Open VSX checks for an extension pack, a theme and a previous clangd release. The host passed 1,335 tests. The Windows WebView2 and task termination tests were skipped. The standalone native webview and pinned extension samples also passed.
-- The ad hoc signed macOS release passed signature verification, 18 command-line checks and [bundled runtime checks](scripts/smoke-package.mjs) with an empty PATH. The nine verifier tests and five [Windows packaging tests](scripts/package-windows.test.mjs) passed on macOS. The staged Windows layout used macOS Node. Windows binaries and desktop behavior were unverified at that release.
-
-Git tests used local repositories. Browser and port tests used local services. Sign-in and Kerberos checks used simulated providers or challenges. Speech checks used no audio devices. Live accounts, remote workspaces and SSH and HTTPS Git transfers remain unverified.
+The checks use repositories, servers and accounts that belong to the tests, and no microphone or speaker.
 
 ## Scope
 
-Built-in Chat, Copilot, Microsoft-only integrations, built-in GitHub or Microsoft sign-in, OAuth callbacks and telemetry are excluded. For continuity, the 473-method baseline still counts four excluded methods in the missing total. Two record search and MCP authentication telemetry. The other two register and unregister remote agent hosts through the pinned [Chat API](https://github.com/microsoft/vscode/blob/1.150.0/src/vscode-dts/vscode.proposed.remoteAgentHost.d.ts#L36-L54). They are separate from remote workspace connections. Independently installed extensions can use their own side bars, authentication providers, models and tools.
+These parts of VS Code are left out on purpose: the built-in chat, Copilot and agents, MCP servers for the chat, services that only work with Microsoft's products, the built-in sign-in for GitHub and Microsoft, and telemetry. Extensions that you install can bring their own side bars, accounts, models and tools.
+
+The original baseline of the protocol still counts four calls of these parts as missing. Two record telemetry, and two are for remote agents of the [Chat API](https://github.com/microsoft/vscode/blob/1.150.0/src/vscode-dts/vscode.proposed.remoteAgentHost.d.ts#L36-L54).
 
 ## Keeping this page current
 
-Each milestone updates the relevant rows and priorities here and adds a [changelog entry](CHANGELOG.md). The version script updates the release link. Run `npm run record:protocol --prefix host` to regenerate both registration counts, the method report and the test summary. The test summary changes only after the suite passes. For the desktop table, run the [full desktop verifier](README.md#run-desktop-checks) on the staged smoke build. Use its release, per-area counts and skipped checks together. A partial run cannot replace a previous complete run. Use `npm run test:protocol --prefix host` for a read-only check of the tracked files.
-
-Every milestone gets a version bump, a separate commit and a push to the private repository.
+- Each release adds its milestone here and an entry to the [changelog](CHANGELOG.md), and changes what is no longer true under [What works today](#what-works-today) and [Behavior still to verify](#behavior-still-to-verify).
+- `node scripts/version.mjs` updates the link to the release.
+- `npm run record:protocol --prefix host` counts the calls and writes the summary of the tests, once all tests have passed. `npm run test:protocol --prefix host` only checks the files.
+- `npm run parity --prefix host` updates the table of commands and settings and the list of missing names.
+- The numbers of the desktop checks come from one [complete run](README.md#run-desktop-checks). A part of a run can't replace them.

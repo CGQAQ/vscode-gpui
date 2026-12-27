@@ -80,7 +80,7 @@ If another program changed the file since you opened it, saving changes nothing.
 | Button | What it does |
 | --- | --- |
 | **Compare** | Opens the version in the file next to yours. **Overwrite File** and **Discard My Changes** above the comparison settle the conflict and go back to the file. |
-| **Overwrite** | Replaces the file. The replaced version goes into [local history](../README.md#restore-local-file-history) when history covers that file. |
+| **Overwrite** | Replaces the file. The replaced version goes into [local history](local-history.md) when history covers that file. |
 
 To keep both versions, use **Save As…**. To give up your changes, use **Revert File**.
 

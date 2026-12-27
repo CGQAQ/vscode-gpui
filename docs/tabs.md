@@ -1,6 +1,6 @@
 # Tabs and editor groups
 
-Search the Command Palette for **View** to find every command on this page. Shortcuts are for macOS. On Windows and Linux, use Ctrl in place of ⌘ unless noted.
+Search the Command Palette for **View** to find every command on this page. [Arrange editors and the panel](layout.md) explains how to build a grid of groups. Shortcuts are for macOS. On Windows and Linux, use Ctrl in place of ⌘ unless noted.
 
 ## Close tabs
 
@@ -101,7 +101,7 @@ Turn on `workbench.editor.limit.enabled` to close the tabs you used longest ago.
 
 ## Split and join groups
 
-Drag a tab or a file to an edge of an editor to split it. Drop it in the middle to use that group. Hold Alt, or Shift on macOS, to switch between splitting and not splitting while you drag. `workbench.editor.splitOnDragAndDrop` sets the default. Hold Shift while dropping a file to [insert it into the text](../README.md#drop-files-into-an-editor) instead.
+Drag a tab or a file to an edge of an editor to split it. Drop it in the middle to use that group. Hold Alt, or Shift on macOS, to switch between splitting and not splitting while you drag. `workbench.editor.splitOnDragAndDrop` sets the default. Hold Shift while dropping a file to [insert it into the text](copying.md#drop-files-into-a-text) instead.
 
 Files can also go between tabs, or behind the last one. If you drop several, the first one shows. To look at another tab before you drop something, wait above it for a moment.
 

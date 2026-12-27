@@ -165,6 +165,12 @@ If the new name belongs to another editor, that one opens in the tab. For exampl
 
 Comparisons with the file close, because one of their sides is gone. Unsaved text in them gets a tab of its own.
 
+You can copy and move up to 128 files and folders at a time, with 10,000 entries, 128 levels and 1 GiB in them. Moving works only on the same disk. Unsaved text goes along when a file moves, but a copy has what is saved. Links, and the folders and the file of the workspace itself, stay where they are.
+
+Files that are open in an editor of an extension, as a picture or as a PDF can't be renamed or moved. Close them first.
+
+An extension can propose changes for a new name, for example in imports. **Inspect Proposed Edits…** shows them. You can take them, go on without them or cancel.
+
 ## Changes by other programs
 
 Explorer and extensions notice when other programs change something in the workspace. Large folders with build results can slow this down. Leave them out with `files.watcherExclude`, which takes paths and patterns:

@@ -176,7 +176,7 @@ Press F6 to move the keyboard focus to the next part of the window, and Shift+F6
 | Focus Previous Part | Shift+F6 |
 | Focus into Primary Side Bar | Ctrl+0, or ⌘0 on macOS |
 
-These commands have no shortcut until you [choose one](../README.md#record-a-keyboard-shortcut):
+These commands have no shortcut until you [choose one](shortcuts.md#change-a-shortcut):
 
 - **Focus into Panel**, **Focus into Secondary Side Bar**, **Focus Activity Bar**, **Focus Status Bar** and **Focus Title Bar** go straight to one part. The first two open it if it is closed.
 - **Navigate to the View on the Left**, **Right**, **Above** and **Below** move by direction. They visit every editor group on the way.
@@ -300,7 +300,7 @@ Set `editor.tabFocusMode` to `true` to start each window this way. In your own s
 
 Run **View: Customize Layout…**, or click its button at the end of the layout buttons in the title bar. The list shows or hides each part, and chooses its place. It stays open, so you see each change at once. The button **Restore Defaults** at the top of the list returns to the usual places.
 
-Most of these choices are also in **View → Appearance** and in the Command Palette. The commands below have no shortcut until you [choose one](../README.md#record-a-keyboard-shortcut).
+Most of these choices are also in **View → Appearance** and in the Command Palette. The commands below have no shortcut until you [choose one](shortcuts.md#change-a-shortcut).
 
 ### Side bars and activity bar
 

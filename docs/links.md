@@ -21,6 +21,10 @@ These links open without a question:
 
 An address with a name or password in front of the site, such as `https://me@example.com`, always asks unless you trust all domains. Extensions can't open such an address at all.
 
+## Links in a file
+
+Hold Ctrl (⌘ on macOS) and click an underlined address or path in a text. With Alt as well, a file opens beside the editor. **Open Link** does the same for the link at the cursor. A path can end with a place, such as `#L12` or `#L2,3-L4,5`. Set `editor.links` to `false` to have no links in texts.
+
 ## Links that start other programs
 
 An extension can open more than websites, for example a meeting in its app, or a file. Such an address never opens without a question. The question names the program, or the kind of address if the system doesn't tell the program. It shows the whole address, and for a file its path. Trusted domains don't change this, not even the rule for all of them.

@@ -33,6 +33,17 @@ This works the same way for a folder on [another computer](remote.md) and for on
 
 Use `include` and `exclude` to offer a snippet only in files with certain names, for example `"include": "*.test.js"`.
 
+A field can offer a list, as in `${1|debug,info,error|}`. Choose with Up, Down and Enter, or type something else. Escape closes the list and Ctrl+Space opens it again.
+
+Fields and variables can change their text:
+
+| In the body | What you get |
+| --- | --- |
+| `${TM_SELECTED_TEXT/(.*)/${1:/upcase}/}` | The selected line in capital letters |
+| `${1:user-name} → ${1/(.*)/${1:/pascalcase}/}` | Type `team-name` and press Tab for `team-name → TeamName` |
+
+To try some, load the [JavaScript snippets](../examples/javascript-snippets) with **Extensions: Load Extension Directory…**, and type `logpair` or `loglevel` in a saved JavaScript file.
+
 ## Insert a snippet
 
 Run **Snippets: Insert Snippet** to see all snippets for the file. Your own come first, then those of the folder and of extensions. In each of these parts, the ones that you used last are at the top. You can search for the prefix, the name or the description.

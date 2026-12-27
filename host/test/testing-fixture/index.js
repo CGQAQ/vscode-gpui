@@ -163,6 +163,7 @@ exports.activate = context => {
   command('fixture.moreProfiles', () => {
     const tag = new vscode.TestTag('eligible');
     ok.tags = [tag];
+    ok.description = 'tagged';
     controller.createRunProfile('Tagged Debug', vscode.TestRunProfileKind.Debug, () => {
       throw new Error('Watch failed to start');
     }, false, tag, true);

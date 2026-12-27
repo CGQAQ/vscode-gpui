@@ -71,6 +71,10 @@ An extension can limit the size of the files that its editor opens by itself. La
 
 An extension can also open an empty document that has no file yet. **Save** asks for its place.
 
+## Files that extensions bring
+
+Some extensions show files from a server or from inside an archive. They open in tabs like others. You can edit and save them if the extension allows it, and **Save As** makes a copy on your computer. They have no entries in the [local history](local-history.md), and changes that you didn't save don't come back after a restart. If the window shows a [folder of the extension](virtual-folders.md), its files have both.
+
 ## Undo after closing
 
 A file that you close and open again keeps its undo steps, as long as it did not change on disk. So do the texts of the cells in a notebook, but not steps that add, move or delete cells. This works until you close the window. Set `files.restoreUndoStack` to `false` to forget them.

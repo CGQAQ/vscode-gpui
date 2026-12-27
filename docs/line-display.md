@@ -17,15 +17,22 @@ The mark in the text is hidden while you have something selected. Set `editor.re
 
 ## Line numbers
 
-`editor.lineNumbers` turns numbers off or counts from the cursor. `editor.lineNumbersMinChars` keeps space for that many digits, so that code does not move when a file grows.
+| `editor.lineNumbers` | What you see |
+| --- | --- |
+| `on` | The number of each line |
+| `relative` | How far each line is from the cursor |
+| `interval` | Every tenth line, the last one and the one with the cursor |
+| `off` | Nothing |
+
+ `editor.lineNumbersMinChars` keeps space for that many digits, so that code does not move when a file grows.
 
 If a file ends with a line break, its empty last line has a number. Set `editor.renderFinalNewline` to `off` to hide the number, or to `dimmed` to make it faint. On Linux it is faint by default.
 
 Set `editor.glyphMargin` to `false` to remove the column for [breakpoints](debugging.md). You can still set them with F9.
 
-## Minimap
+## Names in the minimap
 
-The minimap beside the text shows the names of regions, such as `// #region Parser`, and of comments with a mark:
+The [minimap](minimap.md) beside the text shows the names of regions, such as `// #region Parser`, and of comments with a mark:
 
 ```js
 // MARK: Parser
