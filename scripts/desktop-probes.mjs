@@ -106,7 +106,7 @@ export const probes = [
   ['editor', 'AUTO_INDENT', 'smoke/auto_indent.rs',
     'Verified indentation after Enter, closing brackets, Tab, moved lines and Reindent Lines, surrounded selections, closing pairs, their settings and the rules of a running extension.'],
   ['editor', 'TYPING', 'smoke/typing.rs',
-    'Verified keys, composed text and pasting read by a running extension, its block cursor in file and untitled editors, overtype mode and the cursor settings.'],
+    'Verified keys, composed text and pasting read by a running extension, also in another window, its block cursor in file and untitled editors, overtype mode and the cursor settings.'],
   ['editor', 'SAVING', 'smoke/saving.rs',
     'Verified save steps, modified lines, conflicts, write-protected and read-only files, Auto Save conditions, chosen editors, and the save and compare commands.'],
   ['editor', 'SLOW_SAVES', 'smoke/slow_saves.rs',

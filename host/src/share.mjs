@@ -6,6 +6,11 @@ import { score } from 'vs/editor/common/languageSelector.js';
 import { resourceOf } from './texts.mjs';
 
 export const shareCommand = 'workbench.action.share';
+/** Its key, in the form that an extension writes it. */
+export const shareShortcut = { contributes: { keybindings: [
+  { command: shareCommand, key: 'ctrl+alt+s', mac: 'cmd+alt+s', when: 'config.workbench.experimental.share.enabled' },
+] }, isBuiltin: true };
+export const canShare = extensions => extensions.some(extension => extension.enabledApiProposals?.includes('shareProvider'));
 
 function position({ line, character }) {
   return { lineNumber: line + 1, column: character + 1 };

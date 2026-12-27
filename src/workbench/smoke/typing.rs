@@ -296,6 +296,55 @@ pub(super) async fn run(
         .update_in(cx, |app, w, cx| app.open_file(&path, None, w, cx))
         .unwrap();
 
+    // A window beside the main one gives its keys to the extension as well.
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.command(&Cmd(auxiliary::MOVE), w, cx))
+        .unwrap();
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .auxiliary_windows()
+        .first()
+        .is_some_and(|window| window.window.is_some()));
+    let beside = view.read_with(cx, |app, _| app.auxiliary_windows()[0].window.unwrap());
+    editor_windows_probe::picture(cx, beside, "");
+    assert_eq!(
+        view.read_with(cx, |app, _| app.tabs[app.active].editor().cloned()),
+        Some(editor.clone())
+    );
+    let whole = editor.read_with(cx, |state, _| state.value().to_string());
+    place(cx, &[(0, 0)]);
+    let strike = editor_windows_probe::strike;
+    strike(cx, beside, "l");
+    expect!(editor, &format!("{}|{}", &whole[..1], &whole[1..]));
+    strike(cx, beside, "x");
+    expect!(editor, &format!("{}|{}", &whole[..1], &whole[2..]));
+    strike(cx, beside, "i");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs[app.active]
+        .doc()
+        .unwrap()
+        .cursor_style
+        == CursorStyle::Line);
+    strike(cx, beside, "n");
+    strike(cx, beside, "m");
+    expect!(editor, &format!("{}nm|{}", &whole[..1], &whole[2..]));
+    strike(cx, beside, "escape");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs[app.active]
+        .doc()
+        .unwrap()
+        .cursor_style
+        == CursorStyle::Block);
+    strike(cx, beside, "h");
+    expect!(editor, &format!("{}n|m{}", &whole[..1], &whole[2..]));
+    editor_windows_probe::picture(cx, beside, "typing-window");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.turn_home(w, cx);
+            app.command(&Cmd(auxiliary::RESTORE), w, cx);
+        })
+        .unwrap();
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .auxiliary_windows()
+        .is_empty());
+
     // Keys go straight to the editor once the extension stops reading them.
     send(cx, "typing.stop");
     wait_until!(view, cx, |app: &Workbench, _: &App| !app
@@ -438,6 +487,6 @@ pub(super) async fn run(
     expect!(editor, "y日é1\nxz|é1(h\nxhree\n");
 
     println!(
-        "Verified keys, composed text and pasting read by a running extension, its block cursor in file and untitled editors, overtype mode and the cursor settings."
+        "Verified keys, composed text and pasting read by a running extension, also in another window, its block cursor in file and untitled editors, overtype mode and the cursor settings."
     );
 }

@@ -11,6 +11,7 @@ import { resetsContainer } from './view-commands.mjs';
 import { allowedEntries } from './menu-proposals.mjs';
 import { reviewActions, reviewScope } from './review-menus.mjs';
 import { extensionShortcuts } from './extension-shortcuts.mjs';
+import { canShare, shareShortcut } from './share.mjs';
 import { barMenus, buttonMenus, lineKeys, nestMenus, placeResource, sideKeys } from './editor-menus.mjs';
 import { gutterArguments, gutterKeys } from './diff-gutter.mjs';
 import { fileUri, isAnyFile, isUntitled, keyOf, resourceOf } from './texts.mjs';
@@ -132,7 +133,8 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
     const parts = [when, enablement.get(id)].filter(raw => raw != null && raw !== '');
     return parts.every(expression) ? ContextKeyExpr.and(...parts.map(expression)) : null;
   }
-  const bindings = extensionShortcuts(init.extensions.allExtensions, shortcutCondition);
+  const { allExtensions } = init.extensions;
+  const bindings = extensionShortcuts(canShare(allExtensions) ? [shareShortcut, ...allExtensions] : allExtensions, shortcutCondition);
   const cellKeys = Object.fromEntries([notebookMenus.cell, interactiveMenus.cell, cellRun].map(name =>
     [name, cellDependencies(menus, enablement, expression, name)]));
   const runKeys = book => book.menus.cell === notebookMenus.cell ? cellKeys[cellRun] : undefined;

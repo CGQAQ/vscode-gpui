@@ -486,7 +486,7 @@ impl Workbench {
         shifted.shift = true;
         let shifted = modifiers == shifted;
         match event.key.as_str() {
-            "backspace" if in_text && shifted => self.search_editor_command(REMOVE, w, cx),
+            "backspace" if shifted => self.search_editor_command(REMOVE, w, cx),
             "l" if shifted => self.search_editor_command(ALL, w, cx),
             "l" if modifiers == toggle => self.search_editor_command(CONTEXT, w, cx),
             "=" if alt => self.search_editor_command(MORE, w, cx),

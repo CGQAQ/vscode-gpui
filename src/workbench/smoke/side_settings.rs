@@ -302,7 +302,14 @@ pub(super) async fn exercise(
     draw(cx, "side-settings-same");
     for (blocks, inside) in [(false, "again"), (true, "again, name_32")] {
         set(cx, "editor.doubleClickSelectsBlock", json!(blocks));
-        wait_for!(|app: &Workbench, _: &App| app.compared().unwrap().knows_brackets(true));
+        // They are read again when a grammar comes late.
+        let knows = |app: &Workbench, _: &App| app.compared().unwrap().knows_brackets(true);
+        loop {
+            wait_for!(knows);
+            if view.read_with(cx, knows) {
+                break;
+            }
+        }
         let at = view.read_with(cx, |app, _| {
             app.compared().unwrap().letter(true, WORD + 1, 5).unwrap()
         });

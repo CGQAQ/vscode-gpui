@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.792.0
+
+[Share…](docs/extension-ui.md#share-a-file) has the key of VS Code, Ctrl+Alt+S or ⌥⌘S on macOS, while an extension can share a file.
+
+Keyboard Shortcuts also lists the key that [takes the results of a file](docs/search.md#use-a-search-editor) out of a Search Editor, so you can give it to another command. It works in the fields above the results, too.
+
 ## 0.791.0
 
 Press **F3** in the Explorer to find [files and folders by name](docs/explorer.md#search-for-a-name) in a folder on another computer. The other computer lists the files, so closed folders count as well.

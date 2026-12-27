@@ -25,7 +25,7 @@ import { existsSync, promises as fs } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createShare, shareCommand } from './share.mjs';
+import { canShare, createShare, shareCommand } from './share.mjs';
 import { createProfiles } from './profiles.mjs';
 import { createUriOpeners, hasTabs } from './uri-openers.mjs';
 import { createOpenUrl, openUrl } from './open-url.mjs';
@@ -344,7 +344,7 @@ builtinCommands.push(...accounts.contributions);
 followStorage((id, text) => void ext.ExtHostStorage.$acceptValue(true, id, text));
 const profiles = createProfiles({ ext, activate, extensions: init.extensions.allExtensions, ui, request, send, settings, profileStorage });
 builtinCommands.push(...profiles.contributions);
-if (init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('shareProvider'))) {
+if (canShare(init.extensions.allExtensions)) {
   builtinCommands.push({ id: shareCommand, title: 'Share...' });
 }
 const identity = createWorkspaceIdentity({

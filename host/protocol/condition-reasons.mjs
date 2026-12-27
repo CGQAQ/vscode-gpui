@@ -15,7 +15,7 @@ export const conditionReasons = [
     'openPreviewEnabled', 'tunnelPrivacy', 'tunnelPrivacyEnabled',
   ] },
   { why: 'They are about one row of a view or one cell. Only its own menu and its buttons ask for them, no shortcut of VS Code.', names: [
-    'customTreeView', 'viewContainerLocation', 'viewLocation', 'hasHiddenOutputs', 'notebook.diffEditor.*',
+    'customTreeView', 'viewContainerLocation', 'viewLocation', 'notebook.diffEditor.*',
     'notebookCellFoldingState', 'notebookCellHasChildren', 'notebookCellHasHeader', 'notebookCellIsFirstOutput', 'notebookCellKind',
     'notebookCellOutputMimeType', 'notebookOutlineElementTarget', 'originalResource', 'originalResourceScheme', 'peekItemType',
     'terminalTabsMouse', 'testMessage', 'testResultOutdated', 'testResultState', 'testing.profile.context.group',

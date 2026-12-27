@@ -26,7 +26,11 @@ test('Share matches selectors, sorts providers and confirms clipboard and browse
   assert.equal((await h.next('menus')).palette[share], 0);
   h.command('fixture.register');
   assert.equal(await h.message(), 'registered');
-  assert.equal((await h.next('menus')).palette[share], 0xffffffff);
+  const menus = await h.next('menus');
+  assert.equal(menus.palette[share], 0xffffffff);
+  // It has the key of VS Code once an extension can share.
+  const key = menus.bindings.find(entry => entry.id === share);
+  assert.deepEqual([key.key, key.enabled !== 0], [process.platform === 'darwin' ? 'cmd-alt-s' : 'ctrl-alt-s', true]);
   h.send(doc);
   h.command(share);
   const pick = await h.next('pick');

@@ -158,7 +158,7 @@ vscode.commands.registerCommand('type', args => {
 - An extension with the activation event `onCommand:type` starts on the first key and receives it.
 - Keys arrive in order, and the next one does not wait for the extension to finish. Commands that change the editor run one after another, each on the text left by the one before.
 - With a selection or several cursors, unfinished input method text is not shown. The extension receives the finished text.
-- Set `editor.options.cursorStyle` to show a block, underline or outline cursor. This works in files, untitled documents, documents from a provider and [cells of notebooks](notebooks.md#extensions-that-read-keys).
+- Set `editor.options.cursorStyle` to show a block, underline or outline cursor. This works in files, untitled documents, documents from a provider and [cells of notebooks](notebooks.md#extensions-that-read-keys), also in [windows of their own](editor-windows.md).
 
 This is tested with a small modal editing extension. No published Vim extension has been tried yet.
 

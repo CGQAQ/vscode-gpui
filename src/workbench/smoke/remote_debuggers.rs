@@ -203,7 +203,9 @@ pub(super) async fn exercise(
     wait_for!(said("The pipe runs there."));
     wait_for!(paused);
 
-    // Its scripts are files over there.
+    // Its scripts are files over there. The editor takes the keyboard when the
+    // call stack arrives.
+    wait_for!(|app: &Workbench, _: &App| !app.debug.frames.is_empty());
     command(cx, scripts::FOCUS);
     wait_for!(|app: &Workbench, _: &App| {
         let rows = app.debug.scripts.rows();

@@ -51,6 +51,10 @@ A page can show files of the extension and of your folder, and files that only t
 
 Entries of extensions have icons between their words, and tooltips with links. Some are there before their extension runs. A click starts it.
 
+## Share a file
+
+An extension can make a link to a file, or to the text that you selected in it. Turn on `workbench.experimental.share.enabled`, then run **Share…** or press Ctrl+Alt+S, ⌥⌘S on macOS. The key only works while an extension can share something. You see the text before it goes to the clipboard, and you decide whether a link opens in the browser.
+
 ## Differences from VS Code
 
 - On macOS and Linux, the dialog of the system shows neither the title nor the kinds of files.

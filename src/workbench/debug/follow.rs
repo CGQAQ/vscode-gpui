@@ -345,8 +345,11 @@ mod tests {
                 .iter()
                 .all(|p| p.verified.is_none() && p.message.is_none())
         );
+        // Other tests take numbers at the same time.
         change::know("native-point-90000");
-        assert_eq!(at(1, None).id, "native-point-90001");
-        assert_ne!(at(1, None).id, next);
+        let id = at(1, None).id;
+        let number = id.strip_prefix("native-point-").unwrap();
+        assert!(number.parse::<u64>().unwrap() > 90000);
+        assert_ne!(id, next);
     }
 }

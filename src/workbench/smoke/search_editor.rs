@@ -250,6 +250,21 @@ pub(super) async fn exercise(
         view.read_with(cx, |app, _| active(app).doc.text.clone()),
         "1 result - 1 file\n\nnotes.txt:\n  1: x\n"
     );
+    // One key takes the results of a file away, also from the fields.
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let page = active(app);
+            let at = page.doc.text.find("  1: x").unwrap();
+            let editor = page.doc.editor.clone();
+            w.focus(&page.search.query.focus_handle(cx), cx);
+            editor.update(cx, |state, cx| state.set_selected_range(at..at, cx));
+        })
+        .unwrap();
+    key(cx, "cmd-shift-backspace");
+    assert_eq!(
+        view.read_with(cx, |app, _| active(app).doc.text.clone()),
+        "1 result - 1 file\n\n"
+    );
     view.downgrade()
         .update_in(cx, |app, w, cx| app.apply_matches(None, w, cx))
         .unwrap();
