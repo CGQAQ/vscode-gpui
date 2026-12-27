@@ -496,16 +496,14 @@ impl Workbench {
         let root = self.git_root().to_owned();
         let rules = self.diff_rules(&change.path);
         let model = cx.background_spawn(async move {
-            let saved = buffer.is_none();
             let (before, after, encoding) = source.compare_as(
                 buffer.map(|(text, format)| (text.to_string(), format)),
                 fallback,
             )?;
-            let review = if saved && encoding.encoding == document::Encoding::Utf8 {
-                source.partial_review(&root).ok()
-            } else {
-                None
-            };
+            let is_plain = encoding.encoding == document::Encoding::Utf8;
+            let review = is_plain
+                .then(|| source.partial_review(&root).ok())
+                .flatten();
             anyhow::Ok((diff::Prepared::with(before, after, rules), encoding, review))
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {

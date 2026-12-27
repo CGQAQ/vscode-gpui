@@ -137,6 +137,9 @@ pub(super) struct DiffEditor {
     /// The file that could not be saved, because it has other changes.
     pub conflict: Option<std::path::PathBuf>,
     pub partial: Option<super::source_control::PartialReview>,
+    /// Git took parts of the file before somebody typed here. Now it takes
+    /// them from the text in the editor.
+    pub unsaved: bool,
     /// The cells of notebooks, in place of the text of their files.
     pub cells: Option<Box<notebook::compare::Cells>>,
     /// Whether the user wants the text instead.
@@ -338,6 +341,7 @@ impl DiffEditor {
             history: None,
             conflict: None,
             partial: None,
+            unsaved: false,
             cells: None,
             as_text: false,
             known: [None, None],
@@ -419,6 +423,12 @@ impl DiffEditor {
     /// Git actions need the exact text, so they come and go with the changes.
     pub(super) fn enable_partial(&mut self, review: Option<super::source_control::PartialReview>) {
         self.partial = review;
+        self.unsaved = false;
+    }
+
+    /// Whether Git can take parts of the changes.
+    pub(super) fn has_parts(&self) -> bool {
+        self.partial.is_some() || self.unsaved
     }
 
     pub(super) fn local_document(&self) -> Option<&str> {
@@ -551,7 +561,7 @@ impl DiffEditor {
                         .pr(state.room().beside),
                 )
         };
-        let actionable = self.partial.is_some() && model.actionable();
+        let actionable = self.has_parts() && model.actionable();
         if actionable {
             area = area.child(self.partial_bar(colors, key, app, cx));
         }

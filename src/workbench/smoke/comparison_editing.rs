@@ -598,8 +598,70 @@ pub(super) async fn exercise(
             draw(cx, "edited-restarted");
         }
     }
-    assert!(fs::read_to_string(&plan).unwrap().contains("\nline 3\n"));
+    let written = fs::read_to_string(&plan).unwrap();
+    assert!(written.contains("\nline 3\n"));
+
+    // Git takes parts of a text that is not saved, too. Some of it is staged.
+    let is_mine =
+        |change: &&source_control::repository::Change| change.path == plan && !change.staged;
+    wait_for!(|app: &Workbench, _: &App| app.git.changes.iter().any(|c| is_mine(&c)));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let change = app.git.changes.iter().find(is_mine);
+            app.compare_change(change.unwrap().clone(), false, w, cx);
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| inside(app) && diff(app).partial.is_some());
+    compared!();
+    let unsaved = |app: &Workbench, _: &App| {
+        let diff = diff(app);
+        app.git_update.is_none() && doc(app).dirty() && diff.unsaved && diff.partial.is_none()
+    };
+    key(cx, "ctrl-home");
+    draw(cx, "");
+    goes(cx, 12, 0);
+    key(cx, "w");
+    compared!();
+    wait_for!(unsaved);
+    let own = view.read_with(cx, |app, _| format!("\n{}\n", line(app, 12)));
+    assert!(own.starts_with("\nw") && !index().contains(&own));
+    draw(cx, "edited-unsaved");
+    button(cx, "git.stageChange");
+    wait_for!(|_: &Workbench, _: &App| index().contains(&own));
+    wait_for!(unsaved);
+    wait_for!(|app: &Workbench, _: &App| diff(app).both_texts().0.contains(&own));
+    assert_eq!(fs::read_to_string(&plan).unwrap(), written);
+    // One line goes back to what is staged, which saves the file.
+    compared!();
+    goes(cx, 13, 0);
+    key(cx, "v");
+    compared!();
+    wait_for!(unsaved);
+    button(cx, "git.revertSelectedRanges");
+    wait_for!(|app: &Workbench, _: &App| {
+        let saved = app.git_update.is_none() && !doc(app).dirty();
+        saved && diff(app).partial.is_some() && !line(app, 13).starts_with('v')
+    });
+    let saved = fs::read_to_string(&plan).unwrap();
+    assert!(saved.contains(&own));
+    // Another program stages the whole file. Then Git lists no change of it,
+    // but the text in the editor has one.
+    compared!();
+    goes(cx, 13, 0);
+    key(cx, "u");
+    compared!();
+    git(&base, &["add", "--all"]);
+    wait_for!(unsaved);
+    button(cx, "git.stageChange");
+    wait_for!(|app: &Workbench, _: &App| {
+        diff(app).both_texts().0 == saved && diff(app).shown().changes == 1
+    });
+    wait_for!(unsaved);
+    draw(cx, "edited-unsaved-again");
+    button(cx, "git.stageChange");
+    wait_for!(|_: &Workbench, _: &App| index().contains("\nu"));
+    assert_eq!(fs::read_to_string(&plan).unwrap(), saved);
     println!(
-        "Verified the modified side of a comparison as an editor: typing, suggestions, fixes, names, places, changes, layouts, wrapped lines, saving, staging, closing and the same file beside it."
+        "Verified the modified side of a comparison as an editor: typing, suggestions, fixes, names, places, changes, layouts, wrapped lines, saving, staging with and without that, closing and the same file beside it."
     );
 }

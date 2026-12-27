@@ -59,7 +59,7 @@ impl DiffEditor {
         state.side.set(Side::New);
         self.go_to_line(Side::New, at, cx);
         let is_changed = matches!(line, Line::Removed { .. } | Line::Added { .. });
-        if self.partial.is_some() && is_changed {
+        if self.has_parts() && is_changed {
             // Git can stage this line.
             state.select(page.row(line, state.layout()));
         } else {

@@ -19,7 +19,7 @@ After the last change the first one follows. Click the mark again to close its c
 
 The buttons in its title stage or undo only this change:
 
-- **Stage Change** adds it to the next commit. Save the file first. This needs a Git repository that Code GPUI reads itself. Changes from an extension for source control have no such button.
+- **Stage Change** adds it to the next commit, also if the file is not saved. This needs a Git repository that Code GPUI reads itself. Changes from an extension for source control have no such button.
 - **Revert Change** puts the old lines back and saves the file. Ctrl+Z (⌘Z) brings your lines back.
 
 The text in the comparison can be selected and copied, but not edited.

@@ -4,9 +4,11 @@ use crate::workbench::scm_gutter::compare;
 use anyhow::Context as _;
 use document::Tracked;
 use flow::{Flow, Step, Stop};
+use repository::partial::Operation;
 use std::ops::Range;
 
 const NOTHING: &str = "The selection range does not contain any changes.";
+const COMPARED: &str = "The Git comparison changed. Select the changes again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
@@ -50,14 +52,18 @@ fn lines(text: &str) -> Vec<&str> {
     text.split('\n').collect()
 }
 
-fn differences(old: &str, new: &str) -> Vec<Lines> {
-    let found = compare(old, new, false).into_iter();
-    found
-        .map(|[a, b, c, d]| Lines {
+impl From<[usize; 4]> for Lines {
+    fn from([a, b, c, d]: [usize; 4]) -> Self {
+        Self {
             old: a - 1..b - 1,
             new: c - 1..d - 1,
-        })
-        .collect()
+        }
+    }
+}
+
+fn differences(old: &str, new: &str) -> Vec<Lines> {
+    let found = compare(old, new, false).into_iter();
+    found.map(Lines::from).collect()
 }
 
 /// Where a change is in the editor. Removed lines are between two others.
@@ -183,7 +189,7 @@ fn choose(
 }
 
 /// What an editor shows.
-struct Shown {
+pub(super) struct Shown {
     path: PathBuf,
     text: SharedString,
     crlf: bool,
@@ -193,12 +199,83 @@ struct Shown {
 }
 
 impl Flow {
-    async fn act_on_lines(&mut self, act: Act, shown: Shown) -> Step {
+    /// The text that Git has staged. It has none of a new file.
+    async fn staged_text(&mut self, shown: &Shown) -> Step<Option<String>> {
         let (path, fallback) = (shown.path.clone(), shown.format.fallback());
         let root = self.root.clone();
-        // Git has no version of a new file to compare it with.
-        let staged = self.git(move |_| Ok(Repository::gutter_base(&root, &path, fallback).ok()));
-        let Some(staged) = staged.await? else {
+        self.git(move |_| Ok(Repository::gutter_base(&root, &path, fallback).ok()))
+            .await
+    }
+
+    async fn stage_text(&mut self, shown: &Shown, text: &str) -> Step {
+        let bytes = match document::checked_bytes(text, shown.format) {
+            Ok(bytes) => bytes.into_owned(),
+            Err(error) => return Err(Stop::Say("error", format!("{error:#}"))),
+        };
+        let path = shown.path.clone();
+        self.git(move |git| git.stage_bytes(&path, &bytes)).await
+    }
+
+    /// Add changes of the editor to the staged text.
+    async fn stage_lines(&mut self, shown: &Shown, staged: &str, changes: &[Lines]) -> Step {
+        let new = if shown.crlf {
+            shown.text.replace('\n', "\r\n")
+        } else {
+            shown.text.to_string()
+        };
+        // Lines that stay keep the line breaks that they have in Git.
+        self.stage_text(shown, &apply(staged, &new, changes)).await
+    }
+
+    /// Stage one of the changes, which the caller knows.
+    pub(super) async fn stage_one(
+        &mut self,
+        shown: &Shown,
+        find: impl FnOnce(&[[usize; 4]]) -> Option<usize>,
+    ) -> Step {
+        let staged = self.staged_text(shown).await?;
+        let staged = staged.unwrap_or_default();
+        let all = compare(&staged, &shown.text, false);
+        match find(&all).and_then(|ix| all.get(ix)) {
+            Some(change) => {
+                self.stage_lines(shown, &staged, &[Lines::from(*change)])
+                    .await
+            }
+            None => Stop::warn("The change is no longer there."),
+        }
+    }
+
+    /// Stage a part of a comparison whose text is not saved, or take it back.
+    async fn take_part(
+        &mut self,
+        operation: Operation,
+        shown: &Shown,
+        part: &diff::Selection,
+        version: u64,
+    ) -> Step {
+        let staged = self.staged_text(shown).await?.unwrap_or_default();
+        if staged != part.sides().0 {
+            self.app(|app, _, cx| app.staged_again(version, staged, cx))?;
+            return Stop::warn(COMPARED);
+        }
+        let text = match part.splice(operation == Operation::Revert) {
+            Ok(text) => text,
+            Err(error) => return Stop::warn(format!("Git changes not applied. {error}")),
+        };
+        if operation == Operation::Stage {
+            return self.stage_text(shown, &text).await;
+        }
+        let text = if shown.crlf {
+            text.replace("\r\n", "\n")
+        } else {
+            text
+        };
+        self.app(|app, w, cx| app.replace_and_save(shown, &text, w, cx))?
+    }
+
+    async fn act_on_lines(&mut self, act: Act, shown: Shown) -> Step {
+        // There is nothing to compare a new file with.
+        let Some(staged) = self.staged_text(&shown).await? else {
             return Ok(());
         };
         let plain = staged.replace("\r\n", "\n");
@@ -211,19 +288,7 @@ impl Flow {
             let new = apply(&plain, &shown.text, &changes);
             return self.app(|app, w, cx| app.replace_and_save(&shown, &new, w, cx))?;
         }
-        let new = if shown.crlf {
-            shown.text.replace('\n', "\r\n")
-        } else {
-            shown.text.to_string()
-        };
-        // Lines that stay keep the line breaks that they have in Git.
-        let text = apply(&staged, &new, &changes);
-        let bytes = match document::checked_bytes(&text, shown.format) {
-            Ok(bytes) => bytes.into_owned(),
-            Err(error) => return Err(Stop::Say("error", format!("{error:#}"))),
-        };
-        self.git(move |git| git.stage_bytes(&shown.path, &bytes))
-            .await
+        self.stage_lines(&shown, &staged, &changes).await
     }
 }
 
@@ -252,6 +317,55 @@ impl Workbench {
                 cursor: spot(editor.cursor()),
             },
         ))
+    }
+
+    /// The text of an open file, whatever is selected there.
+    pub(super) fn whole_text(&self, path: &Path, cx: &gpui::App) -> Option<Shown> {
+        let ix = self.index(path).and_then(|ix| self.model_index(ix))?;
+        let doc = self.tabs[ix].doc()?;
+        let state = doc.editor.read(cx);
+        (!state.is_composing() && state.value() == doc.text).then(|| Shown {
+            path: path.to_owned(),
+            text: doc.text.clone(),
+            crlf: doc.crlf,
+            format: doc.format(),
+            selections: vec![],
+            cursor: (0, 0),
+        })
+    }
+
+    /// The commands for parts of the comparison in front, whose text is not
+    /// saved.
+    pub(super) fn take_unsaved(
+        &mut self,
+        operation: Operation,
+        line: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tab::Diff(diff, _)) = self.front_tab() else {
+            return;
+        };
+        let (version, part) = (diff.version, diff.selection(line));
+        let path = diff.git.as_ref().map(|(path, _)| path);
+        let (Some(part), Some(path)) = (part, path) else {
+            return;
+        };
+        // A file that is saved by now can have other line breaks.
+        let compared = part.sides().1.replace("\r\n", "\n");
+        let shown = self.whole_text(path, cx);
+        let shown = shown.filter(|shown| shown.text.replace("\r\n", "\n") == compared);
+        let Some(shown) = shown else {
+            return self.message("warn", COMPARED, cx);
+        };
+        self.git_flow(w, cx, async move |flow| {
+            flow.take_part(operation, &shown, &part, version).await?;
+            if operation == Operation::Stage {
+                flow.reload().await?;
+                flow.app(|app, w, cx| app.compare_again(version, w, cx))?;
+            }
+            Ok(())
+        });
     }
 
     /// Whether the active editor can stage or revert its lines. The viewer of

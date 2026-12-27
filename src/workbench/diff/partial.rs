@@ -147,10 +147,8 @@ impl State {
 
 impl DiffEditor {
     pub(in crate::workbench) fn selection(&self, line: bool) -> Option<Selection> {
-        self.partial.as_ref()?;
-        self.state
-            .selection(line)
-            .filter(|selection| selection.model.actionable())
+        let selection = self.state.selection(line).filter(|_| self.has_parts());
+        selection.filter(|selection| selection.model.actionable())
     }
 
     pub(in crate::workbench) fn select_line(&self, next: bool) {
@@ -214,11 +212,16 @@ impl DiffEditor {
                 )
                 .by_key_in(app, cx)
         };
+        // Undo brings back what was in the editor, so that needs no question.
+        let revert = match self.unsaved {
+            true => ["Revert Hunk", "Revert Line", "Revert Lines"],
+            false => ["Revert Hunk…", "Revert Line…", "Revert Lines…"],
+        };
         let mut commands = match staged {
             true => vec![("Unstage Hunk", "git.unstageChange")],
             false => vec![
                 ("Stage Hunk", "git.stageChange"),
-                ("Revert Hunk…", "git.revertChange"),
+                (revert[0], "git.revertChange"),
             ],
         };
         if selected && staged {
@@ -226,7 +229,7 @@ impl DiffEditor {
             commands.push((unstage, "git.unstageSelectedRanges"));
         } else if selected {
             let stage = label("Stage Line", "Stage Lines");
-            let revert = label("Revert Line…", "Revert Lines…");
+            let revert = label(revert[1], revert[2]);
             commands.push((stage, "git.stageSelectedRanges"));
             commands.push((revert, "git.revertSelectedRanges"));
         }

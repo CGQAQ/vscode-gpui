@@ -514,7 +514,7 @@ impl DiffEditor {
 
     /// Commands of Git are about the lines with selected text.
     fn choose_lines(&self, side: Side, cx: &App) {
-        let (Some(_), Some(doc)) = (&self.partial, self.text(side)) else {
+        let (true, Some(doc)) = (self.has_parts(), self.text(side)) else {
             return;
         };
         let state = &self.state;

@@ -155,8 +155,9 @@ impl DiffEditor {
             merge_labels: self.merge_labels.clone(),
             history: self.history.clone(),
             conflict: self.conflict.clone(),
-            // Git needs a saved file.
+            // Git looks at the new text first.
             partial: None,
+            unsaved: false,
             cells: None,
             as_text: false,
             known: [None, None],

@@ -70,7 +70,7 @@ When the modified side is a text file on your computer, you can type there. If y
 
 - **Ctrl+S** saves the file of the side with the cursor. The tab has a dot while there are unsaved changes, and closing it asks about them unless the file is open in another tab.
 - Each side has its own Undo.
-- In a comparison with Git, the buttons to stage or revert come back a moment after you save. They work with the change or the line at the cursor, or with the lines that you have selected.
+- In a comparison with Git, the buttons to stage or revert work with the change or the line at the cursor, or with the lines that you have selected. You don't have to save first: **Stage Hunk** and **Stage Line** take the text from the editor, and the file on the disk stays as it is. **Revert Hunk** and **Revert Line** save the file, and Undo brings the text back.
 - **Alt+F5** and **Shift+Alt+F5** move the cursor to the next or previous change.
 - Drag over the line numbers to select lines.
 - The class or function around the text stays at the top, as in other editors. This does not work while unchanged lines are hidden. Set `editor.stickyScroll.enabled` to `false` to turn it off.
@@ -214,5 +214,4 @@ An extension opens such a tab with the command `vscode.changes`, also for docume
 - In one column, the original lines have no inlay hints.
 - **Reopen Editor With…** does not work for one file in a list of several files.
 - Each side can have up to 50 MB and 1,000,000 lines, whatever `diffEditor.maxFileSize` says. A text from an extension can have 16 MB.
-- Git can stage single hunks and lines only while the file is saved.
 - The [merge editor](merging.md) and comparisons inside other views do not use the settings on this page.

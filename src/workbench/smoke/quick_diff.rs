@@ -327,6 +327,14 @@ pub(super) async fn exercise(
         json!("false"),
     );
     wait_for!(|app: &Workbench, _: &App| marks(app) == [4, 41]);
+    // What is in the editor can be staged, although nothing is saved.
+    hit(cx, 41);
+    button(cx, 4);
+    wait_for!(|app: &Workbench, _: &App| app.git_update.is_none() && marks(app) == [4]);
+    assert_eq!(state(cx), None);
+    let staged = indexed();
+    assert!(staged.contains("\n  let value_40") && !staged.contains("let first"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), kept);
 
     // Two editors of the file have the same marks, and one comparison.
     view.downgrade()

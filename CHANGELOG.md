@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.805.0
+
+You can stage a part of a file that is not saved, as in VS Code. Until now you had to save it first.
+
+- In a [comparison with Git](docs/comparisons.md#edit-both-sides), **Stage Hunk** and **Stage Line** take the text from the editor. The file on the disk stays as it is.
+- **Revert Hunk** and **Revert Line** work with such text as well. They save the file, and Undo brings the text back.
+- **Stage Change** below a [changed line](docs/changed-lines.md) does not need a saved file either.
+
 ## 0.804.0
 
 Three small parts of VS Code that were missing:

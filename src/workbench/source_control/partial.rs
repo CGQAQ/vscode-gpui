@@ -30,6 +30,15 @@ struct Request {
 }
 
 impl Workbench {
+    /// The folder of a comparison, if Git can take parts of its text.
+    fn partial_root<'a>(&'a self, editor: &'a diff::DiffEditor) -> Option<&'a Path> {
+        if let Some(review) = &editor.partial {
+            return Some(&review.root);
+        }
+        let (path, _) = editor.git.as_ref().filter(|_| editor.unsaved)?;
+        self.repository_of(path)
+    }
+
     pub(in crate::workbench) fn partial_available(&self, id: &str) -> bool {
         if !handles(id) {
             return true;
@@ -37,16 +46,17 @@ impl Workbench {
         let Some(Tab::Diff(editor, _)) = self.front_tab() else {
             return false;
         };
-        let Some(review) = &editor.partial else {
+        let Some(root) = self.partial_root(editor) else {
             return false;
         };
+        let review = editor.partial.as_ref();
+        let staged = review.is_some_and(|review| review.change.staged);
         self.git_may_run()
-            && self.reaches(&review.root)
+            && self.reaches(root)
             && match action(id) {
                 None => editor.selection(false).is_some(),
                 Some((op, line)) => {
-                    review.change.staged == (op == Operation::Unstage)
-                        && editor.selection(line).is_some()
+                    staged == (op == Operation::Unstage) && editor.selection(line).is_some()
                 }
             }
     }
@@ -125,7 +135,7 @@ impl Workbench {
         if version.is_some_and(|v| v != editor.version) {
             return;
         }
-        let root = editor.partial.as_ref().map(|review| review.root.clone());
+        let root = self.partial_root(editor).map(Path::to_owned);
         if !root.is_some_and(|root| self.enter_root(&root, w, cx)) {
             return;
         }
@@ -138,9 +148,12 @@ impl Workbench {
             cx.notify();
             return;
         };
+        let Some(review) = editor.partial.clone() else {
+            return self.take_unsaved(operation, line, w, cx);
+        };
         let request = Request {
             version: editor.version,
-            review: editor.partial.clone().unwrap(),
+            review,
             selection: editor.selection(line).unwrap(),
             operation,
             line,
@@ -249,6 +262,18 @@ impl Workbench {
             self.load_comparison(change, Some(version), false, w, cx);
         } else if !self.has_changes(self.front_index()) {
             self.remove(self.active, w, cx);
+        } else {
+            // Only the text in the editor still has changes.
+            let (path, root) = (path.clone(), self.git_root().to_owned());
+            let fallback = self.comparison_encoding(&path);
+            let work = async move { Repository::gutter_base(&root, &path, fallback) };
+            let work = cx.background_spawn(work);
+            cx.spawn(async move |this, cx| {
+                if let Ok(staged) = work.await {
+                    let _ = this.update(cx, |app, cx| app.staged_again(version, staged, cx));
+                }
+            })
+            .detach();
         }
     }
 }

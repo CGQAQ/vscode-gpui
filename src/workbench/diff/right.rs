@@ -1408,7 +1408,7 @@ impl Workbench {
             let chosen = right.chosen_lines(cx);
             if right.lines.replace(Some(chosen)) != Some(chosen) {
                 let (line, lines) = chosen;
-                let has_git = diff.partial.is_some();
+                let has_git = diff.has_parts();
                 state.enter(side, line, has_git);
                 if has_git && lines[0] < lines[1] {
                     state.choose_lines(side, lines);
@@ -1509,6 +1509,7 @@ impl Workbench {
         // A version always means the same text to extensions.
         let same = same_text(&diff.state, &next.state, other);
         next.version = if same { diff.version } else { newer };
+        next.unsaved = !now.1 && diff.has_parts();
         diff.pass_right(&mut next);
         right.compared.set(Some(now));
         *right.source.borrow_mut() = Some(next.state.shared(right.side).clone());
@@ -1518,8 +1519,41 @@ impl Workbench {
         }
     }
 
-    /// Git can stage parts of the text again after it was saved.
+    /// A comparison gets the staged text again. Its other side stays.
+    pub(in crate::workbench) fn staged_again(
+        &mut self,
+        version: u64,
+        staged: String,
+        cx: &mut Context<Self>,
+    ) {
+        let is_it = |tab: &Tab| matches!(tab, Tab::Diff(diff, _) if diff.version == version);
+        let ix = self.tabs.iter().position(is_it);
+        let seat = ix.and_then(|ix| self.seat(ix));
+        let right = seat.and_then(|seat| self.rights.0.get(&seat)).cloned();
+        let (Some(seat), Some(right)) = (seat, right) else {
+            return;
+        };
+        let (Some(now), Some(diff)) = (right.compared.get(), self.comparison(version)) else {
+            return;
+        };
+        let state = &diff.state;
+        let rules = state.options.get().rules;
+        let model = Model::with(Arc::new(Source::new(staged)), state.new.clone(), rules);
+        self.right_compared(seat, now, Some(model), &right);
+        cx.notify();
+    }
+
+    /// Git can stage parts of the text. It looks at the file again after that
+    /// was saved, and until then it takes the text from the editor.
     fn review_right(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(Tab::Diff(diff, _)) = self.tabs.get_mut(ix) else {
+            return;
+        };
+        let compared = diff.right.as_ref().and_then(|right| right.compared.get());
+        if let Some((_, false)) = compared {
+            diff.unsaved |= diff.partial.take().is_some();
+            return;
+        }
         let Some(Tab::Diff(diff, id)) = self.tabs.get(ix) else {
             return;
         };

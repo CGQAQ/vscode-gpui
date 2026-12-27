@@ -25,6 +25,7 @@ struct Request {
     mark: Mark,
     index: usize,
     count: usize,
+    unsaved: bool,
     fallback: document::Encoding,
     reading: repository::Reading,
 }
@@ -62,8 +63,8 @@ impl Workbench {
         let root = self.repository_of(&path).ok_or(CHANGED)?;
         let doc = self.index(&path).and_then(|ix| self.tabs[ix].doc());
         let doc = doc.ok_or(CHANGED)?;
-        if doc.dirty() || doc.disk_warning {
-            return Err("Save the file before you stage one of its changes.");
+        if doc.disk_warning {
+            return Err("The file has other changes on the disk. Save it first.");
         }
         let session = self.gutters.of(&path).ok_or(CHANGED)?;
         if session.stale || *session.text() != doc.text {
@@ -76,9 +77,28 @@ impl Workbench {
             mark: quick.mark.clone(),
             index: quick.index,
             count: quick.count,
+            unsaved: doc.dirty(),
             fallback: doc.saved.format().fallback(),
             reading: self.reading(root),
         })
+    }
+
+    /// The same with the text in the editor, which is not saved.
+    fn stage_unsaved(&mut self, request: &Arc<Request>, w: &mut Window, cx: &mut Context<Self>) {
+        let request = request.clone();
+        if !self.enter_root(&request.root, w, cx) {
+            return;
+        }
+        let shown = self.whole_text(&request.path, cx);
+        let Some(shown) = shown else { return };
+        self.git_flow(w, cx, async move |flow| {
+            let Request {
+                mark, index, count, ..
+            } = &*request;
+            flow.stage_one(&shown, |all| find(all, mark, *index, *count))
+                .await?;
+            flow.app(|app, w, cx| app.close_quick_diff(w, cx))
+        });
     }
 
     /// Add the change in the comparison to the staged ones.
@@ -98,6 +118,9 @@ impl Workbench {
             Ok(request) => Arc::new(request),
             Err(text) => return self.message("warn", text, cx),
         };
+        if request.unsaved {
+            return self.stage_unsaved(&request, w, cx);
+        }
         self.git_update = Some(request.path.clone());
         self.git_task = None;
         cx.spawn_in(w, async move |this, cx| {
