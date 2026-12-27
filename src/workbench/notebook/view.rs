@@ -62,7 +62,11 @@ impl Notebook {
         let kernel = &self.kernel;
         let show_selector = !self.disconnected && width >= 430.;
         let show_variables = kernel.variables && !kernel.busy && width >= 575.;
-        let show_stop = kernel.busy && kernel.interruptible;
+        let show_stop = kernel.busy;
+        let stop = match kernel.interruptible {
+            true => "notebook.interruptExecution",
+            false => "notebook.cancelExecution",
+        };
         let show_save = self.is_draft() && !self.disconnected && width >= 600.;
         let mut available = if show_save { width - 86. } else { width };
         if show_selector {
@@ -83,8 +87,18 @@ impl Notebook {
             _ => 0,
         };
         let room = available - 27. * others as f32;
-        let (own, taken) = self.own_buttons(&options, width, room);
-        let (primary, trailing) = app.notebook_buttons(&self.id, available - taken);
+        let (own, taken) = self.own_buttons(&options, room);
+        let left = available - taken;
+        let (primary, trailing) = app.notebook_buttons(&self.id, left);
+        // What has a button isn't in the menu of the others.
+        let mut shown: Vec<_> = own
+            .iter()
+            .map(|own| cell_menu::listed(own.command))
+            .collect();
+        shown.extend(show_stop.then_some(stop));
+        shown.extend(show_variables.then_some("notebook.openVariablesView"));
+        shown.extend(show_selector.then_some("notebook.selectKernel"));
+        let has_more = !interactive || app.has_more_tools(&self.id, left);
         let offset = primary.len();
         let by_key = |id: &str, button, cx: &App| {
             app.in_header_as(format!("notebook-{}-{id}", self.view), button, cx)
@@ -111,16 +125,23 @@ impl Notebook {
                     .gap(px(4.))
                     .border_b_1()
                     .border_color(rgb(colors.border))
-                    .children(
-                        own.into_iter()
-                            .map(|own| by_key(own.command, layout::button(own, cx), cx)),
-                    )
+                    .children(own.into_iter().map(|own| match own.enabled {
+                        true => by_key(own.command, layout::button(own, cx), cx),
+                        false => {
+                            let id = format!("notebook-{}-{}", self.view, own.command);
+                            app.resting(id, layout::button(own, cx), cx)
+                        }
+                    }))
                     .children(
                         primary
                             .into_iter()
                             .enumerate()
                             .map(|(i, button)| extra(i, button, cx)),
                     )
+                    .when(has_more, |row| {
+                        let more = cell_menu::more_of_toolbar(app, shown, left, cx);
+                        row.child(by_key("more", more, cx))
+                    })
                     .child(div().flex_1())
                     .child(
                         div()
@@ -133,7 +154,7 @@ impl Notebook {
                         row.child(own_action("saveNotebookAs", "Save As…", cx))
                     })
                     .when(show_stop, |row| {
-                        let stop = own_action("notebook.interruptExecution", "■  Stop", cx);
+                        let stop = own_action(stop, "■  Stop", cx);
                         row.child(stop.text_color(rgb(stop_color(cx))))
                     })
                     .when(show_variables, |row| {
@@ -159,7 +180,17 @@ impl Notebook {
                     )
             },
         );
+        let toolbar = toolbar.when(!interactive, |bar| {
+            bar.on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(|app, event: &gpui::MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    app.table_menu_at("NotebookToolbarContext", event.position, w, cx);
+                }),
+            )
+        });
         let cell_buttons = app.notebook_cell_buttons(&self.id, width);
+        let mut cell_tools = cell_menu::Tools::new(app, self, &options);
         let visibility = app
             .settings
             .at(self.path.as_deref(), "notebook.showCellStatusBar", "")
@@ -275,15 +306,16 @@ impl Notebook {
                     }));
                     app.beside_text("run", button, cx)
                 });
-                let run_more = (runs && (options.run_menu || adds_runs)).then(|| {
+                let run_menu = options.run_menu && self.can_run();
+                let run_more = (runs && (run_menu || adds_runs)).then(|| {
                     let cell = (ix, handle);
-                    let button = parts::run_arrow(&self.id, cell, options.run_menu, cx);
+                    let button = parts::run_arrow(&self.id, cell, run_menu, cx);
                     app.beside_text("run-more", button, cx)
                 });
                 let own_tools = if !shown || width < 500. || interactive {
                     vec![]
                 } else {
-                    parts::tools(app, cell, &options, !kernel.busy, cx)
+                    cell_tools.draw(cell, section.is_some(), cx)
                 };
                 let mut buttons =
                     row()
@@ -301,6 +333,10 @@ impl Notebook {
                                     }
                                 },
                             ))
+                            .when(!interactive || cell_buttons.has_more(ix, handle), |row| {
+                                let button = cell_menu::more_of_cell(app, handle, width, cx);
+                                row.child(app.beside_text("more", button, cx))
+                            })
                             .child({
                                 let label = match multiple {
                                     true => "Delete Selected",

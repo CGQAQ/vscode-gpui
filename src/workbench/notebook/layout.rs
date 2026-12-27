@@ -3,8 +3,9 @@
 use super::*;
 use crate::workbench::{
     crumbs,
-    locale::NativeMenu,
-    view::{icon, tool_button},
+    locale::{NativeMenu, translated},
+    menus::items::{Items, flag},
+    view::{icon, language_status::turning, tool_button},
 };
 use gpui::{Div, Stateful, px};
 
@@ -13,6 +14,7 @@ pub(in crate::workbench) const CONFIGURE: &str = "workbench.notebook.layout.conf
 const IN_MENU: &str = "workbench.notebook.layout.configure.editorTitle";
 const RESET: &str = "workbench.notebook.layout.webview.reset";
 pub(in crate::workbench) const PROFILE: &str = "notebook.setProfile";
+const IN_TITLE: &str = "NotebookEditorLayoutConfigure";
 const LINES: &str = "notebook.toggleLineNumbersFromEditorTitle";
 const TOOLS: &str = "notebook.toggleCellToolbarPositionFromEditorTitle";
 const CRUMBS: &str = "breadcrumbs.toggleFromEditorTitle";
@@ -109,9 +111,15 @@ impl Labels {
     }
 }
 
+const CLEAR_ALL: &str = "notebook.clearAllCellsOutputs";
+const TO_RUNNING: &str = "notebook.revealRunningCell";
+const TO_FAILED: &str = "notebook.revealLastFailedCell";
 const ADD: char = '\u{ea60}';
 const RUN_ALL: char = '\u{eb9e}';
 const ALL: char = '\u{eb85}';
+const CLEAR: char = '\u{eabf}';
+const RUNS: char = '\u{ea77}';
+const FAILED: char = '\u{ea87}';
 /// The width of a button without a name, and the space after it.
 const BARE: f32 = 27.;
 
@@ -122,6 +130,7 @@ pub(super) struct Own {
     pub glyph: char,
     pub label: &'static str,
     pub named: bool,
+    pub enabled: bool,
 }
 
 /// The buttons that fit, and how wide they are together.
@@ -134,38 +143,65 @@ fn fitting(mut buttons: Vec<Own>, labels: Labels, room: f32) -> (Vec<Own>, f32) 
     }
     // Two buttons with the same picture say nothing.
     buttons.retain(|own| own.named || own.label != "Markdown");
-    let width = buttons.iter().map(|own| match own.named {
-        true => wide(own),
-        false => BARE,
+    // Those without room are in the menu beside them.
+    let mut width = 0.;
+    let fits = buttons.iter().take_while(|own| {
+        let next = width + if own.named { wide(own) } else { BARE };
+        let fits = next <= room;
+        width = if fits { next } else { width };
+        fits
     });
-    let width = width.sum();
+    let count = fits.count();
+    buttons.truncate(count);
     (buttons, width)
+}
+
+#[cfg(feature = "smoke")]
+impl Notebook {
+    /// Whether the button that clears all outputs works, if it is there.
+    pub fn clears_outputs(&self, app: &Workbench) -> Option<bool> {
+        let options = app.settings.notebook(self.path.as_deref(), &self.view_type);
+        let (buttons, _) = self.own_buttons(&options, f32::MAX);
+        let mut buttons = buttons.into_iter();
+        let button = buttons.find(|own| own.command == CLEAR_ALL)?;
+        Some(button.enabled)
+    }
 }
 
 impl Notebook {
     /// The own buttons at the left of the toolbar, before those of extensions,
     /// and their width.
-    pub(super) fn own_buttons(
-        &self,
-        options: &options::Options,
-        width: f32,
-        room: f32,
-    ) -> (Vec<Own>, f32) {
+    pub(super) fn own_buttons(&self, options: &options::Options, room: f32) -> (Vec<Own>, f32) {
         let has_cells = !self.cells.is_empty() && !self.is_interactive();
-        let has_space = width >= 700. || options.labels != Labels::Always;
         let button = |shown: bool, command, glyph, label| {
             shown.then_some(Own {
                 command,
                 glyph,
                 label,
                 named: false,
+                enabled: true,
             })
         };
-        let runs = has_cells && has_space && !self.kernel.busy;
+        let runs = has_cells && !self.kernel.busy;
+        let clears = has_cells && self.has_kernels();
+        let clear = button(clears, CLEAR_ALL, CLEAR, "Clear All Outputs").map(|own| Own {
+            enabled: self.cells.iter().any(Cell::has_output),
+            ..own
+        });
+        // The cell that runs, or else the one that failed last.
+        let running = self.cells.iter().any(|cell| cell.running);
+        let failed = |cell: &Cell| self.last_failed == Some(cell.handle);
+        let failed = has_cells && self.cells.iter().any(failed);
+        let (go, glyph) = match running {
+            true => (TO_RUNNING, RUNS),
+            false => (TO_FAILED, FAILED),
+        };
         let buttons = [
             button(options.in_toolbar, "addCode", ADD, "Code"),
             button(options.in_toolbar, "addMarkdown", ADD, "Markdown"),
             button(runs, "notebook.execute", RUN_ALL, "Run All"),
+            clear,
+            button(running || failed, go, glyph, "Go To"),
             button(
                 has_cells && self.cells.len() > 1,
                 "selectAllCells",
@@ -188,12 +224,20 @@ pub(super) fn button(own: Own, cx: &mut Context<Workbench>) -> Stateful<Div> {
         "addMarkdown" => "Add Markdown Cell",
         command => parts::title(command),
     };
+    let picture = icon(icons::drawn(own.glyph), 16., tint);
+    let picture = match own.glyph {
+        RUNS => turning(picture),
+        _ => picture,
+    };
     let button = tool_button(own.command, title, cx)
-        .child(icon(icons::drawn(own.glyph), 16., tint))
+        .child(picture)
         .when(own.named, |button| {
             button.w_auto().px(px(5.)).gap(px(4.)).child(own.label)
         });
-    parts::runs(button, own.command, None, cx)
+    match own.enabled {
+        true => parts::runs(button, own.command, None, cx),
+        false => button.opacity(0.5).cursor_default(),
+    }
 }
 
 impl Workbench {
@@ -257,20 +301,16 @@ impl Workbench {
         if book.is_interactive() {
             return None;
         }
-        let path = book.path.as_deref();
-        let options = self.settings.notebook(path, &book.view_type);
-        let crumbs = self.settings.get("breadcrumbs.enabled", "") != false;
-        let mut menu = NativeMenu::new();
+        let facts = self.plain_facts().with([
+            ("activeEditor", "workbench.editor.notebook".into()),
+            ("notebookEditorFocused", flag(true)),
+        ]);
+        let mut items = Items::of(IN_TITLE, &facts, &|id| Some(Box::new(Cmd(id))));
         if self.settings.get(GUIDED, "") == true {
-            menu = menu.menu(parts::title(SELECT), Box::new(Cmd(SELECT)));
+            let title = translated(parts::title(SELECT));
+            items.push(("notebookLayout", 0.), title, Box::new(Cmd(SELECT)), true);
         }
-        let menu = menu
-            .menu(parts::title(IN_MENU), Box::new(Cmd(IN_MENU)))
-            .separator()
-            .menu_with_check("Line Numbers", options.lines, Box::new(Cmd(LINES)))
-            .menu_with_check("Breadcrumbs", crumbs, Box::new(Cmd(CRUMBS)))
-            .menu(parts::title(TOOLS), Box::new(Cmd(TOOLS)));
-        Some(menu)
+        Some(items.build())
     }
 
     pub(in crate::workbench) fn customize_button(
@@ -332,6 +372,7 @@ mod tests {
             glyph: ADD,
             label,
             named: false,
+            enabled: true,
         };
         let all = || vec![own("Code"), own("Markdown"), own("Run All")];
         let names = |labels, room| {
@@ -341,9 +382,16 @@ mod tests {
         };
         assert_eq!(names(Labels::Never, 900.), (2, 0, 2. * BARE));
         assert_eq!(
-            names(Labels::Always, 0.),
+            names(Labels::Always, 900.),
             (3, 3, 19. * 7. + 42. + 3. * BARE)
         );
+        // The others go into the menu.
+        assert_eq!(
+            names(Labels::Always, 200.),
+            (2, 2, 12. * 7. + 28. + 2. * BARE)
+        );
+        assert_eq!(names(Labels::Always, 0.), (0, 0, 0.));
+        assert_eq!(names(Labels::Never, 30.), (1, 0, BARE));
         assert_eq!(names(Labels::Dynamic, 900.).1, 3);
         assert_eq!(names(Labels::Dynamic, 130.), (2, 1, 42. + 2. * BARE));
     }

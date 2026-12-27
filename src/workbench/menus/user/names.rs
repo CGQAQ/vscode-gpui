@@ -35,7 +35,8 @@ const NAMES: &str = "\
     notebookEditorCursorAtLineBoundary notebookEditorFocused notebookHasOutputs \
     notebookLastCellFailed notebookUseConsolidatedOutputButton \
     notebookHasRunningCell notebookHasSomethingRunning notebookInterruptibleKernel \
-    kernelHasVariableProvider notebookKernelSelected notebookMultiSelectCursorState isNotebookMultiSelect notebookType notebookVariableViewEnabled panelAlignment panelFocus panelMaximized \
+    kernelHasVariableProvider notebookKernelCount notebookKernelSelected \
+    notebookKernelSourceCount notebookMissingKernelExtension notebookMultiSelectCursorState isNotebookMultiSelect notebookType notebookVariableViewEnabled panelAlignment panelFocus panelMaximized \
     panelPosition panelVisible pasteWidgetVisible problemsViewMode \
     quickDiffDecorationCount quickInputAlignment \
     quickInputType resourceExtname resourceLangId resourceScheme \

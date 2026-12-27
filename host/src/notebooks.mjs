@@ -148,8 +148,9 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   } });
   delete process.env.CODE_GPUI_SCREEN_READER;
   const drawAgain = () => { for (const book of books.values()) if (book.attached) refreshPreloads(book); };
+  const misses = ({ viewType }) => viewType === 'jupyter-notebook' && !hasJupyter;
   const runtime = createNotebookKernels({ books, kernels, controllers, request, execute, send, report,
-    active: () => editors.active(), menusChanged, refreshPreloads, sourceMenu, memory: createKernelMemory(kernelFile, report), variablesChanged: book => variables.kernelChanged(book),
+    active: () => editors.active(), menusChanged, refreshPreloads, sourceMenu, misses, memory: createKernelMemory(kernelFile, report), variablesChanged: book => variables.kernelChanged(book),
     kernelChanged(book) {
       interactive.kernelChanged(book);
       variables.kernelChanged(book);
@@ -338,7 +339,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       notebookHasOutputs: cells.some(c => c.outputs.length),
       notebookKernel: kernel?.id ?? '', notebookKernelSelected: !!kernel,
       notebookKernelCount: runtime.matching(active).length,
-      notebookMissingKernelExtension: viewType === 'jupyter-notebook' && !hasJupyter,
+      notebookMissingKernelExtension: misses(active),
       notebookInterruptibleKernel: !!kernel?.supportsInterrupt, kernelHasVariableProvider: !!kernel?.hasVariableProvider,
       ...cellContext(active, cell, !!cell),
     } };

@@ -3,7 +3,7 @@
 use super::*;
 use crate::workbench::locale::{NativeMenu, Tooltip};
 use crate::workbench::view::roles::{self, Spoken as _};
-use crate::workbench::view::tool_button;
+use crate::workbench::view::{icon, tool_button};
 use gpui::{
     ClickEvent, Div, ElementId, MouseButton, Pixels, Point, Role, Stateful, div, point, px, rgb,
 };
@@ -20,12 +20,6 @@ const CODE_BELOW: &str = "notebook.cell.insertCodeCellBelow";
 const MARKDOWN_BELOW: &str = "notebook.cell.insertMarkdownCellBelow";
 const CODE_ON_TOP: &str = "notebook.cell.insertCodeCellAtTop";
 const MARKDOWN_ON_TOP: &str = "notebook.cell.insertMarkdownCellAtTop";
-
-const EDIT: char = '\u{ea73}';
-const DONE: char = '\u{eab2}';
-const SPLIT: char = '\u{eb57}';
-const ABOVE: char = '\u{ebbd}';
-const BELOW: char = '\u{ebbe}';
 
 /// Lets the keyboard reach what is in the chosen cell. The others get this
 /// when they are chosen.
@@ -92,51 +86,16 @@ pub(super) fn runs(
     }))
 }
 
-fn tool(
+pub(super) fn tool(
     command: &'static str,
     handle: u64,
     glyph: &[u8],
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
     let tint = crate::theme::palette(cx).text;
-    let button = tool_button((command, handle), title(command), cx).child(
-        gpui::svg()
-            .data(glyph)
-            .size(px(16.))
-            .flex_shrink_0()
-            .text_color(rgb(tint)),
-    );
+    let button = tool_button((command, handle), title(command), cx);
+    let button = button.child(icon(glyph, 16., tint));
     runs(button, command, Some(handle), cx)
-}
-
-/// The buttons for a cell that VS Code has in its toolbar.
-pub(super) fn tools(
-    app: &Workbench,
-    cell: &Cell,
-    options: &Options,
-    runnable: bool,
-    cx: &mut Context<Workbench>,
-) -> Vec<Stateful<Div>> {
-    let mut found = Vec::new();
-    if runnable && !cell.markup && !options.run_menu {
-        found.push(("notebook.cell.executeCellsAbove", ABOVE));
-        found.push(("notebook.cell.executeCellAndBelow", BELOW));
-    }
-    if cell.markup && cell.look.editing {
-        found.push(("notebook.cell.quitEdit", DONE));
-    } else if cell.markup {
-        found.push(("notebook.cell.edit", EDIT));
-    }
-    if cell.shows_text() {
-        found.push(("notebook.cell.split", SPLIT));
-    }
-    let tools = found.into_iter();
-    tools
-        .map(|(command, glyph)| {
-            let button = tool(command, cell.handle, icons::drawn(glyph), cx);
-            app.beside_text(command, button, cx)
-        })
-        .collect()
 }
 
 /// The arrow of a heading whose section can be folded.
@@ -169,69 +128,12 @@ pub(super) fn run_arrow(
             cx.stop_propagation();
             app.pick_cell(handle, w, cx);
             let list = || match own {
-                true => menu(&[
-                    "notebook.cell.executeCellsAbove",
-                    "notebook.cell.executeCellAndBelow",
-                ]),
+                true => app.run_items(handle),
                 false => NativeMenu::new(),
             };
             let menu = app.cell_run_menu(&book, (index, handle), list());
             app.open_menu("cell-run", menu.unwrap_or_else(list), w, cx);
         }))
-}
-
-pub(super) fn menu(commands: &[&'static str]) -> NativeMenu {
-    commands.iter().fold(NativeMenu::new(), |menu, id| {
-        if id.is_empty() {
-            menu.separator()
-        } else {
-            menu.menu(title(id), Box::new(Cmd(id)))
-        }
-    })
-}
-
-/// The commands in the menu of a cell. An empty name is a line.
-fn choices(cell: &Cell, several: bool, copied: bool) -> Vec<&'static str> {
-    let mut list = Vec::new();
-    if cell.is_formatted() {
-        list.extend(["notebook.cell.edit", ""]);
-    }
-    list.extend(["notebook.cell.cut", "notebook.cell.copy"]);
-    if copied {
-        list.push("notebook.cell.paste");
-    }
-    list.push("");
-    if several {
-        list.push("notebook.cell.joinSelected");
-    } else {
-        list.extend(["notebook.cell.joinAbove", "notebook.cell.joinBelow"]);
-    }
-    list.push(if cell.markup {
-        "notebook.cell.changeToCode"
-    } else {
-        "notebook.cell.changeToMarkdown"
-    });
-    list.extend(["notebook.cell.moveUp", "notebook.cell.moveDown", ""]);
-    list.push(if cell.look.input {
-        "notebook.cell.expandCellInput"
-    } else {
-        "notebook.cell.collapseCellInput"
-    });
-    if cell.has_output() {
-        list.push(if cell.look.output {
-            "notebook.cell.expandCellOutput"
-        } else {
-            "notebook.cell.collapseCellOutput"
-        });
-        list.push("notebook.cell.toggleOutputScrolling");
-        list.push("notebook.cell.clearOutputs");
-    }
-    list.extend([
-        "notebook.cell.toggleLineNumbers",
-        "",
-        "notebook.cell.delete",
-    ]);
-    list
 }
 
 /// Select a cell with a click, and edit it with two. The right button opens
@@ -261,28 +163,6 @@ pub(super) fn selects(
 }
 
 impl Workbench {
-    fn show_cell_menu(
-        &self,
-        handle: u64,
-        at: Point<Pixels>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
-            return;
-        };
-        let Some(cell) = book.cells.iter().find(|cell| cell.handle == handle) else {
-            return;
-        };
-        let several = book.selection.indices().len() > 1;
-        let mut list = choices(cell, several, self.has_copied_cells());
-        if book.is_interactive() {
-            interactive::keep_allowed(&mut list);
-        }
-        let menu = menu(&list);
-        menu_key::show("cell", menu, at, w, cx);
-    }
-
     /// The menu of the selected cell, if the cells have the keyboard.
     pub(in crate::workbench) fn cell_menu_key(
         &mut self,
@@ -534,7 +414,7 @@ pub(super) fn folded(
 
 impl Workbench {
     /// Select a cell for a menu, unless it is among the selected ones.
-    fn pick_cell(&mut self, handle: u64, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_cell(&mut self, handle: u64, w: &mut Window, cx: &mut Context<Self>) {
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
             return;
         };

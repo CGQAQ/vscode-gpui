@@ -17,9 +17,9 @@ use std::fs;
 use text::{Printed, Shown, Wish};
 
 const COPY: &str = "notebook.cellOutput.copy";
-const OPEN: &str = "notebook.cellOutput.openInTextEditor";
+pub(super) const OPEN: &str = "notebook.cellOutput.openInTextEditor";
 const SAVE: &str = "notebook.cellOutput.saveImage";
-const PICK: &str = "notebook.output.pickMimetype";
+pub(super) const PICK: &str = "notebook.output.pickMimetype";
 const ORDER: &str = "notebook.saveMimeTypeOrder";
 const ELLIPSIS: char = '\u{ea7c}';
 /// The space beside an output for its button.
@@ -112,7 +112,16 @@ impl Part {
         words([&*format!("Output {}", index + 1), kind])
     }
 
-    fn is_picture(&self) -> bool {
+    /// Its type, if it is a picture or a web page.
+    pub(super) fn mime(&self) -> &str {
+        match &self.output {
+            Output::Raster(_) => "image/png",
+            Output::Page(page) => &page.mime,
+            _ => "",
+        }
+    }
+
+    pub(super) fn is_picture(&self) -> bool {
         match &self.output {
             Output::Raster(_) => true,
             Output::Page(page) => page.is_picture(),
@@ -137,17 +146,6 @@ impl Part {
             Output::Raster(_) => return None,
         };
         Some(Words::Printed(shown))
-    }
-
-    /// The commands in the menu of the output. An empty name is a line.
-    fn commands(&self) -> Vec<&'static str> {
-        let mut list = vec![];
-        if self.choices {
-            list.extend([PICK, ""]);
-        }
-        list.push(COPY);
-        list.push(if self.is_picture() { SAVE } else { OPEN });
-        list
     }
 }
 
@@ -643,21 +641,9 @@ impl Workbench {
             return;
         };
         let cell = book.cells.iter().find(|cell| cell.handle == handle);
-        if let Some(commands) = cell.and_then(|cell| self.output_commands(cell, index)) {
-            self.open_menu("cell-output", parts::menu(&commands), w, cx);
+        if let Some(items) = cell.and_then(|cell| self.output_items(book, cell, index)) {
+            self.open_menu("cell-output", items.build(), w, cx);
         }
-    }
-
-    /// The commands in the menu of an output.
-    fn output_commands(&self, cell: &Cell, index: usize) -> Option<Vec<&'static str>> {
-        let mut commands = cell.rendered.get(index)?.commands();
-        if self.offers_output_preview() {
-            commands.push(output_preview::OPEN);
-        }
-        if cell.hides_outputs() {
-            commands.extend(["", whole_output::SHOW]);
-        }
-        Some(commands)
     }
 
     /// The output that a command is for: the one that was clicked last in the
@@ -837,8 +823,9 @@ impl Notebook {
         parts.collect()
     }
 
-    pub fn output_menu(&self, index: usize, output: usize, app: &Workbench) -> Vec<&'static str> {
-        app.output_commands(&self.cells[index], output).unwrap()
+    pub fn output_menu(&self, index: usize, output: usize, app: &Workbench) -> Vec<String> {
+        let items = app.output_items(self, &self.cells[index], output);
+        items.unwrap().titles()
     }
 
     /// Where a link of the first output of a cell is.

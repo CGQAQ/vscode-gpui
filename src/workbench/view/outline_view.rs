@@ -1,11 +1,17 @@
 use super::{find_row::marked, *};
-use crate::workbench::locale::NativeMenu;
+use crate::workbench::menus::{
+    items::{Fact, flag},
+    rows::{RowMenu, tools},
+};
 use crate::workbench::{
     explorer::sections::{ROW, Section},
     list_commands::List as Rows,
     outline::{self, Status},
 };
 use crate::{host, workbench::notebook::SectionAction};
+
+/// The buttons and the menu of an entry for a cell.
+const ENTRY: &str = "NotebookOutlineActionMenu";
 
 impl host::Symbol {
     /// Kinds without a color of their own look like other text.
@@ -186,10 +192,23 @@ impl Workbench {
         let (cell, run, folded) = book.entry_actions(symbol)?;
         let id = book.id.clone();
         let colors = theme::palette(cx);
-        let title = match folded {
-            Some(_) => "Run Cells In Section",
-            None => "Run Cell",
+        let is_heading = folded.is_some();
+        let kind = if is_heading { "1" } else { "2" };
+        let state = match folded {
+            None => "0",
+            Some(false) => "1",
+            Some(true) => "2",
         };
+        let facts: [Fact; 5] = [
+            ("notebookCellFoldingState", state.into()),
+            ("notebookCellHasChildren", flag(is_heading)),
+            ("notebookCellHasHeader", flag(is_heading)),
+            ("notebookCellKind", kind.into()),
+            ("notebookOutlineElementTarget", "1".into()),
+        ];
+        let known = self.plain_facts().with(facts.clone());
+        let known = tools(ENTRY, &known).into_iter();
+        let title = known.map(|tool| tool.title).next().unwrap_or_default();
         let action = SectionAction(id.clone(), cell, run);
         let run = tool_button(("run-entry", index), title, cx)
             .size(px(20.))
@@ -202,12 +221,7 @@ impl Workbench {
                 cx.stop_propagation();
                 app.section_action(&action, w, cx);
             }));
-        let more = folded.map(|folded| {
-            let (title, command) = match folded {
-                true => ("Expand Section", "notebook.section.expandSection"),
-                false => ("Fold Section", "notebook.section.foldSection"),
-            };
-            let action = SectionAction(id, cell, command);
+        let more = is_heading.then(|| {
             tool_button(("more-entry", index), "Views and More Actions…", cx)
                 .size(px(20.))
                 .child(icon(
@@ -215,11 +229,14 @@ impl Workbench {
                     15.,
                     colors.sidebar_text,
                 ))
-                .on_click(cx.listener(move |_, event: &gpui::ClickEvent, w, cx| {
+                .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     cx.stop_propagation();
-                    NativeMenu::new()
-                        .menu(title, Box::new(action.clone()))
-                        .show(event.position(), w, cx);
+                    let id = id.clone();
+                    let menu = RowMenu::new(ENTRY).with(facts.clone());
+                    let menu = menu.act(move |command| {
+                        Some(Box::new(SectionAction(id.clone(), cell, command)))
+                    });
+                    app.plain_menu(menu).show(event.position(), w, cx);
                 }))
         });
         let tools = row().absolute().right_0().top_0().h_full();

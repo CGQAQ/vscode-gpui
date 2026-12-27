@@ -1,6 +1,6 @@
 //! The active notebook owns a separate toolbar from the editor tab strip.
 //! Token checks also apply to native popups that outlive an editor change.
-use super::*;
+use super::{items::Items, *};
 use host::NotebookMenu;
 use notebook::Labels;
 
@@ -25,7 +25,6 @@ pub(in crate::workbench) struct NotebookAction {
 enum Target {
     Command(String),
     Submenu(usize),
-    Overflow(f32),
 }
 
 #[derive(Clone)]
@@ -53,6 +52,14 @@ impl NotebookMenu {
         menus.tables.get(table).map(Vec::as_slice)
     }
 
+    /// Whether an entry can run now.
+    fn offers(entries: &[MenuEntry], id: &str) -> bool {
+        entries.iter().any(|item| {
+            let is_it = item.id.as_deref() == Some(id) && title::enabled(item, 1);
+            title::visible(item, 1) && (is_it || Self::offers(&item.children, id))
+        })
+    }
+
     fn action(&self, target: Target) -> NotebookAction {
         NotebookAction {
             id: self.id.clone(),
@@ -68,19 +75,24 @@ impl NotebookMenu {
 #[derive(Default)]
 pub(in crate::workbench) struct CellButtons<'a> {
     rows: &'a [(u64, usize)],
-    tables: Vec<Vec<NotebookButton>>,
+    /// The buttons, and whether more entries had no room.
+    tables: Vec<(Vec<NotebookButton>, bool)>,
 }
 
 impl CellButtons<'_> {
+    fn table(&self, index: usize, handle: u64) -> Option<&(Vec<NotebookButton>, bool)> {
+        let row = self.rows.get(index);
+        let (_, table) = row.filter(|(current, _)| *current == handle)?;
+        self.tables.get(*table)
+    }
+
+    /// Whether extensions have more for the cell than these buttons.
+    pub(in crate::workbench) fn has_more(&self, index: usize, handle: u64) -> bool {
+        self.table(index, handle).is_some_and(|(_, more)| *more)
+    }
+
     pub(in crate::workbench) fn row(&self, index: usize, handle: u64) -> Vec<NotebookButton> {
-        let Some(&(_, table)) = self
-            .rows
-            .get(index)
-            .filter(|(current, _)| *current == handle)
-        else {
-            return Vec::new();
-        };
-        let Some(template) = self.tables.get(table) else {
+        let Some((template, _)) = self.table(index, handle) else {
             return Vec::new();
         };
         let mut buttons = template.clone();
@@ -190,23 +202,6 @@ fn sections<'a>(
             result.primary.push(button);
         }
     }
-    if !result.overflow.is_empty() {
-        result.primary.push(NotebookButton {
-            label: if cell {
-                "More Cell Actions"
-            } else {
-                "More Notebook Actions"
-            }
-            .into(),
-            enabled: true,
-            named: false,
-            width: 23.,
-            art: Some(TitleArt::Glyph(
-                theme.get("ellipsis", icons::ELLIPSIS).to_vec(),
-            )),
-            action: menu.action(Target::Overflow(width)),
-        });
-    }
     result
 }
 
@@ -248,9 +243,71 @@ impl Workbench {
             tables: cells
                 .tables
                 .iter()
-                .map(|items| sections(menu, items, None, width, &self.product_icons).primary)
+                .map(|items| {
+                    let parts = sections(menu, items, None, width, &self.product_icons);
+                    (parts.primary, !parts.overflow.is_empty())
+                })
                 .collect(),
         }
+    }
+
+    /// Whether extensions have more for the toolbar than its buttons.
+    pub(in crate::workbench) fn has_more_tools(&self, id: &str, width: f32) -> bool {
+        self.notebook_menu(id).is_some_and(|menu| {
+            let labels = Some(self.toolbar_labels());
+            let parts = sections(menu, &menu.items, labels, width, &self.product_icons);
+            !parts.overflow.is_empty()
+        })
+    }
+
+    /// What extensions add to the menu of a cell. With a `width` it is only
+    /// what has no button in it.
+    pub(in crate::workbench) fn add_cell_entries(
+        &self,
+        id: &str,
+        (index, handle): (usize, u64),
+        width: Option<f32>,
+        items: &mut Items,
+    ) {
+        let runs = false;
+        let cell = Some(CellTarget {
+            index,
+            handle,
+            runs,
+        });
+        let menu = self.notebook_menu(id);
+        let Some((menu, entries)) = menu.and_then(|menu| Some((menu, menu.entries(cell)?))) else {
+            return;
+        };
+        let entries = match width {
+            Some(width) => sections(menu, entries, None, width, &self.product_icons).overflow,
+            None => entries.iter().collect(),
+        };
+        items.contribute(entries, 1, &|item, id| {
+            let action = NotebookAction {
+                cell,
+                ..menu.action(Target::Command(id.into()))
+            };
+            (item.title.clone(), Box::new(action))
+        });
+    }
+
+    /// What extensions add to the toolbar and has no button in this width.
+    pub(in crate::workbench) fn add_toolbar_entries(
+        &self,
+        id: &str,
+        width: f32,
+        items: &mut Items,
+    ) {
+        let Some(menu) = self.notebook_menu(id) else {
+            return;
+        };
+        let labels = Some(self.toolbar_labels());
+        let parts = sections(menu, &menu.items, labels, width, &self.product_icons);
+        items.contribute(parts.overflow, 1, &|item, id| {
+            let action = menu.action(Target::Command(id.into()));
+            (item.title.clone(), Box::new(action))
+        });
     }
 
     /// What extensions add to the menu beside the run button of a cell. There
@@ -292,15 +349,22 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(menu) = self
-            .notebook_menu(&action.id)
-            .filter(|m| m.token == action.token)
-        else {
+        let Some(menu) = self.notebook_menu(&action.id) else {
             return;
         };
         let Some(items) = menu.entries(action.cell) else {
             return;
         };
+        // A menu chooses its cell when it opens, and the host may answer with
+        // new menus. The entry is still for the same cell.
+        let is_same = menu.token == action.token
+            || match &action.target {
+                Target::Command(id) => action.cell.is_some() && NotebookMenu::offers(items, id),
+                Target::Submenu(_) => false,
+            };
+        if !is_same {
+            return;
+        }
         if let Some(cell) = action.cell
             && !matches!(&self.tabs[self.active], Tab::Notebook(book) if book.cell_handle(cell.index) == Some(cell.handle))
         {
@@ -311,7 +375,7 @@ impl Workbench {
                 let event = match action.cell {
                     Some(cell) => {
                         json!({"type":"notebookCellCommand", "index":cell.index, "handle":cell.handle, "run":cell.runs,
-                        "id":action.id, "token":action.token, "command":command})
+                        "id":action.id, "token":menu.token, "command":command})
                     }
                     None => {
                         json!({"type":"notebookToolbarCommand","id":action.id,"token":action.token,"command":command})
@@ -324,17 +388,7 @@ impl Workbench {
                 let Some(item) = items.get(*index) else {
                     return;
                 };
-                item.children.iter().collect()
-            }
-            Target::Overflow(width) => {
-                sections(
-                    menu,
-                    items,
-                    action.cell.is_none().then(|| self.toolbar_labels()),
-                    *width,
-                    &self.product_icons,
-                )
-                .overflow
+                item.children.iter().collect::<Vec<_>>()
             }
         };
         Contributions::build_menu(entries, 1, &|item, id| {
@@ -364,19 +418,22 @@ mod tests {
         let cells = menu.cells.as_ref().unwrap();
         let theme = file_icons::ProductIcons::default();
         let table = sections(&menu, &cells.tables[0], None, 750., &theme);
-        assert_eq!(table.primary.len(), 2);
+        assert_eq!(table.primary.len(), 1);
         assert_eq!(table.primary[0].label, "Inspect");
-        assert_eq!(table.primary[1].label, "More Cell Actions");
         assert_eq!(table.overflow[0].title, "Extra");
         let buttons = CellButtons {
             rows: &cells.rows,
-            tables: vec![table.primary, Vec::new()],
+            tables: vec![(table.primary, true), Default::default()],
         };
         let first = buttons.row(0, 5);
         let second = buttons.row(1, 8);
         assert_ne!(first[0].action, second[0].action);
-        assert_eq!(second[0].action.cell, second[1].action.cell);
-        assert_eq!(menu.entries(second[1].action.cell).unwrap().len(), 2);
+        let entries = menu.entries(second[0].action.cell).unwrap();
+        assert_eq!(entries.len(), 2);
+        // An entry stays good when the menus are made again.
+        assert!(NotebookMenu::offers(entries, "extra"));
+        assert!(!NotebookMenu::offers(entries, "other"));
+        assert!(buttons.has_more(1, 8) && !buttons.has_more(1, 5) && !buttons.has_more(2, 10));
         assert!(buttons.row(1, 5).is_empty());
         assert!(buttons.row(2, 10).is_empty());
         assert!(
@@ -401,15 +458,15 @@ mod tests {
         let theme = file_icons::ProductIcons::default();
         let of = |labels, width| sections(&menu, &menu.items, Some(labels), width, &theme);
         let wide = of(Labels::Always, 530.);
-        assert_eq!(wide.primary.len(), 3);
+        assert_eq!(wide.primary.len(), 2);
         assert!(wide.primary[0].named && !wide.primary[1].named && !wide.status[0].named);
         assert_eq!(wide.primary[0].width, 79.);
         let bare = of(Labels::Never, 530.);
-        assert!(bare.primary.len() == 3 && !bare.primary[0].named);
+        assert!(bare.primary.len() == 2 && !bare.primary[0].named);
         // Names only go where every picture fits.
         for (width, named) in [(220., true), (219., false)] {
             let some = of(Labels::Dynamic, width);
-            assert_eq!((some.primary.len(), some.status.len()), (3, 1));
+            assert_eq!((some.primary.len(), some.status.len()), (2, 1));
             assert_eq!(some.primary[0].named, named, "{width}");
         }
         assert_eq!(wide.primary[0].label, "Inspect");
@@ -421,12 +478,7 @@ mod tests {
         assert_eq!(wide.overflow.len(), 1);
         assert_eq!(wide.overflow[0].title, "Tools");
         let small = of(Labels::Always, 0.);
-        assert_eq!(small.primary.len(), 1);
-        assert!(matches!(
-            small.primary[0].action.target,
-            Target::Overflow(_)
-        ));
-        assert!(small.status.is_empty());
+        assert!(small.primary.is_empty() && small.status.is_empty());
         assert_eq!(small.overflow.len(), 4);
     }
 }

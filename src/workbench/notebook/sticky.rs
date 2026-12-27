@@ -2,7 +2,7 @@
 //! scroll below them.
 use super::*;
 use crate::host::Symbol;
-use crate::workbench::locale::NativeMenu;
+use crate::workbench::menus::rows::RowMenu;
 use crate::workbench::view::roles::Spoken as _;
 use gpui::{Div, MouseButton, Role, ScrollEvent, Stateful, div, point, px, rgb};
 use outline::{EXPAND, FOLD, RUN, SectionAction, entries};
@@ -185,12 +185,13 @@ impl Notebook {
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    let on = app.settings.get(ENABLED, "") == true;
-                    NativeMenu::new()
-                        .menu(parts::title(RUN), Box::new(run.clone()))
-                        .separator()
-                        .menu_with_check("Sticky Scroll", on, Box::new(Cmd(TOGGLE)))
-                        .show(event.position, w, cx);
+                    let run = run.clone();
+                    let menu = RowMenu::new("NotebookStickyScrollContext");
+                    let menu = menu.act(move |id| match id {
+                        RUN => Some(Box::new(run.clone())),
+                        _ => Some(Box::new(Cmd(id))),
+                    });
+                    app.plain_menu(menu).show(event.position, w, cx);
                 }),
             )
         });

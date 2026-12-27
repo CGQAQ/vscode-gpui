@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.782.0
+
+Click **…** at the right of a cell, or right-click its heading, for a menu with what you can do with the cell: cut, copy and paste it, insert one above or below, join it with the next ones, make it Markdown or code, collapse its text or output, show its line numbers, or delete it. In the text of a cell the same menu is under **Notebook Cell**. Commands of extensions are in it too.
+
+The toolbar of a notebook has **Clear All Outputs** and **Go To**, which goes to the cell that runs or to the one that failed last. While cells run it has **Stop**. Buttons that don't fit are in the **…** menu at its end.
+
+A Markdown cell with a heading has the button **Run Cells In Section**.
+
+A cell no longer counts as the one that failed last after another cell has run without an error.
+
 ## 0.781.0
 
 **Alt+F1** opens a help for more places: the filter of Problems, the filter of Output, and Find in terminals and in web pages. It says what you can type there and which keys work. On Linux the key is **Shift+Alt+F1**.

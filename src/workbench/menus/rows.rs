@@ -218,7 +218,9 @@ impl Workbench {
     /// A menu whose conditions only ask for what it brings, and for settings.
     pub(in crate::workbench) fn plain_menu(&self, menu: RowMenu) -> NativeMenu {
         let facts = self.plain_facts().with(menu.facts);
-        Items::of(menu.name, &facts, &*menu.act).build()
+        let mut items = Items::of(menu.name, &facts, &*menu.act);
+        items.leave_out(BUTTONS);
+        items.build()
     }
 
     fn items_and(

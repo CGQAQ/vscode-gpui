@@ -111,10 +111,49 @@ pub(super) async fn exercise(
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| app.notebook_index(&path) == Some(app.active));
 
+    // The toolbar can clear outputs, once there are some.
+    let tool = |cx: &mut AsyncApp, id: &str| {
+        draw(cx, "");
+        let bars = view.read_with(cx, |app, _| app.parts.links.bars.like("notebook-tools-"));
+        assert_eq!(bars.len(), 1, "{bars:?}");
+        bars[0].1.iter().any(|name| name.ends_with(id))
+    };
+    let clears = |cx: &mut AsyncApp| view.read_with(cx, |app, _| book(app).clears_outputs(app));
+    const TO_FAILED: &str = "notebook.revealLastFailedCell";
+    assert_eq!(clears(cx), Some(false));
+    assert!(!tool(cx, TO_FAILED));
+    // The menu of a cell is also in the one of its text.
+    select(cx, 1);
+    press(cx, "enter");
+    let entries = view.downgrade().update_in(cx, |app, w, cx| {
+        let mut items = app.text_entries(w, cx);
+        let of_cell = items.inner("Notebook Cell").map(std::mem::take).unwrap();
+        (items.titles(), of_cell.titles())
+    });
+    let (all, of_cell) = entries.unwrap();
+    assert!(
+        all.iter().any(|title| title == "Command Palette…"),
+        "{all:?}"
+    );
+    for title in [
+        "Cut Cell",
+        "Split Cell",
+        "Insert Cell",
+        "Collapse Cell Input",
+        "Delete Cell",
+    ] {
+        assert!(
+            of_cell.iter().any(|entry| entry == title),
+            "{title}: {of_cell:?}"
+        );
+    }
+    press(cx, "escape");
+
     // Outputs without anything to see take no place, also those with a page.
     select(cx, 1);
     press(cx, "ctrl-enter");
     wait_for!(|app: &Workbench, _: &App| book(app).parts_of(1, app).len() == 5);
+    assert_eq!(clears(cx), Some(true));
     let named = Some("Failing Text");
     wait_for!(|app: &Workbench, _: &App| book(app).kernel.label.as_deref() == named);
     for _ in 0..200 {
@@ -126,6 +165,10 @@ pub(super) async fn exercise(
             .timer(Duration::from_millis(40))
             .await;
     }
+    // The titles of the entries.
+    const SHOW: &str = "Show Empty Outputs";
+    const PREVIEW: &str = "Open in Output Preview";
+    let has = |menu: &[String], title: &str| menu.iter().any(|entry| entry == title);
     view.read_with(cx, |app, _| {
         assert_eq!(
             book(app).whole_output(1).0,
@@ -134,8 +177,7 @@ pub(super) async fn exercise(
             book(app).parts_of(1, app)
         );
         let menu = book(app).output_menu(1, 0, app);
-        assert_eq!(menu.last(), Some(&"notebook.cellOuput.showEmptyOutputs"));
-        assert!(!menu.contains(&notebook::output_preview::OPEN));
+        assert!(has(&menu, SHOW) && !has(&menu, PREVIEW), "{menu:?}");
     });
     draw(cx, "notebook-outputs-hidden");
 
@@ -189,7 +231,7 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         assert_eq!(book(app).whole_output(1).0, [] as [usize; 0]);
         let menu = book(app).output_menu(1, 0, app);
-        assert!(!menu.contains(&"notebook.cellOuput.showEmptyOutputs"));
+        assert!(!has(&menu, SHOW), "{menu:?}");
     });
 
     // One output in a tab beside the notebook, and another one in its place.
@@ -200,7 +242,7 @@ pub(super) async fn exercise(
     );
     view.read_with(cx, |app, _| {
         let menu = book(app).output_menu(1, 2, app);
-        assert!(menu.contains(&notebook::output_preview::OPEN));
+        assert!(has(&menu, PREVIEW), "{menu:?}");
     });
     let preview = |cx: &mut AsyncApp, index: usize| {
         view.downgrade()
@@ -251,6 +293,11 @@ pub(super) async fn exercise(
     press(cx, "ctrl-enter");
     wait_for!(|app: &Workbench, _: &App| failures(app) == 1);
     assert!(is_true(cx, "notebookCellHasErrorDiagnostics"));
+    // A button leads to the cell that failed.
+    select(cx, 0);
+    assert!(tool(cx, TO_FAILED));
+    run(cx, TO_FAILED);
+    draw(cx, "notebook-outputs-tools");
     run(cx, "problems");
     draw(cx, "notebook-outputs-failure");
     run(cx, "problems");
@@ -270,6 +317,19 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| failures(app) == 1);
     set(cx, "notebook.cellFailureDiagnostics", json!(false));
     wait_for!(|app: &Workbench, _: &App| failures(app) == 0);
+
+    // The button leaves after a run without a mistake.
+    assert!(tool(cx, TO_FAILED));
+    select(cx, 3);
+    press(cx, "ctrl-enter");
+    wait_for!(
+        |app: &Workbench, _: &App| !app.parts.links.bars.like("notebook-tools-")[0]
+            .1
+            .iter()
+            .any(|name| name.ends_with(TO_FAILED))
+    );
+    run(cx, "notebook.clearAllCellsOutputs");
+    wait_for!(|app: &Workbench, _: &App| book(app).clears_outputs(app) == Some(false));
 
     println!(
         "Verified outputs of notebooks: all selected and copied, empty ones, one in a tab of its own, and the places where cells failed with their fixes."

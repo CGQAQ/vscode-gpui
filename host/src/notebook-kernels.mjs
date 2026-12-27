@@ -8,7 +8,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { variablePageSize } from 'vs/workbench/contrib/notebook/common/notebookKernelService.js';
 import { bookOf } from './notebook-editors.mjs';
 
-export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads, memory, kernelChanged, variablesChanged, sourceMenu }) {
+export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads, memory, kernelChanged, variablesChanged, sourceMenu, misses }) {
   const tasks = new Map();
   const sources = new Map();
   const affinities = new Map();
@@ -28,6 +28,8 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
     return { label, selected: !!controller, detecting: detecting(book), busy: !!book.execution,
       started: !!book.execution?.started, interruptible: !!controller?.supportsInterrupt,
       variables: !!controller?.hasVariableProvider, counts: !!next?.supportsExecutionOrder,
+      // Whether something can run a cell, for the conditions of menus.
+      kernels: controller ? matching(book).length : choices.length, sources: sourceMenu().length, missing: misses(book),
       // A kernel that names none runs all of them.
       languages: next ? next.supportedLanguages?.length ? next.supportedLanguages : null : [] };
   }

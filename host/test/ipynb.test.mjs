@@ -241,7 +241,8 @@ test('New File… offers a notebook, and a notebook can be opened as text', asyn
   const uri = { $mid: 1, scheme: 'file', path: decodeURIComponent(new URL(fileUri(path)).pathname) };
   const run = (id, ...args) => h.send({ type: 'command', id, args: [uri, ...args] });
   const reopened = async notebook =>
-    assert.deepEqual(await h.next('reopenAs'), { type: 'reopenAs', path: fsPath(path), notebook });
+    assert.deepEqual(await h.next('reopenAs'), { type: 'reopenAs', path: fsPath(path), notebook,
+      ...notebook && { viewType: 'jupyter-notebook' } });
 
   // Without a tab for the notebook, its text is a file like others.
   run('vscode.openWith', 'default');

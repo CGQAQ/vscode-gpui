@@ -4,16 +4,31 @@ use source_control::stash_tab::COMMANDS as STASH;
 
 impl Workbench {
     pub(in crate::workbench) fn text_items(&self, w: &Window, cx: &App) -> NativeMenu {
-        let facts = self.facts(0, w, cx);
+        self.text_entries(w, cx).build()
+    }
+
+    pub(in crate::workbench) fn text_entries(&self, w: &Window, cx: &App) -> Items {
+        let mut facts = self.facts(0, w, cx);
+        let cell = self.text_of_cell();
+        if let Some((own, off)) = cell.as_ref().map(|cell| cell.facts()) {
+            facts = facts.with(own);
+            facts.off = off;
+        }
         let mut items = Items::of("EditorContext", &facts, &|id| {
+            if cell.as_ref().is_some_and(|cell| !cell.does(id)) {
+                return None;
+            }
             Some(user::input_action(id).unwrap_or_else(|| Box::new(Cmd(id))))
         });
+        if let Some(cell) = &cell {
+            cell.fill(&mut items);
+        }
         if let Some(state) = &self.contributions.state {
             let mask = self.menu_mask(0, cx);
             let make = self.contributions.maker(mask, self.active_path(), false);
             items.contribute(&state.editor, mask, &make);
         }
-        items.build()
+        items
     }
 
     /// What the title of an editor has no button for. `width` is the room for

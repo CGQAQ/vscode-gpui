@@ -87,15 +87,6 @@ pub(super) fn allows(command: &str) -> bool {
     }
 }
 
-/// Leave the commands in a menu that work here, and no lines side by side.
-pub(super) fn keep_allowed(list: &mut Vec<&'static str>) {
-    list.retain(|id| id.is_empty() || allows(id));
-    list.dedup();
-    if list.first() == Some(&"") {
-        list.remove(0);
-    }
-}
-
 /// The texts that ran from the box, the newest at the end. The last one is
 /// what the user writes now, so that Down comes back to it.
 #[derive(Debug, PartialEq)]

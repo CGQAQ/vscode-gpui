@@ -141,10 +141,18 @@ pub(super) async fn exercise(
         "addMarkdown",
         "notebook.execute",
         "selectAllCells",
+        "more",
         "notebook.selectKernel",
     ];
     assert_eq!(names, expected.map(|name| format!("notebook--{name}")));
     press(cx, "left");
+    press(cx, "enter");
+    assert_eq!(menu().as_deref(), Some("notebook-more"));
+    press(cx, "escape");
+    head(cx, &tools[0]);
+    for _ in 0..3 {
+        press(cx, "right");
+    }
     press(cx, "enter");
     // The cells that it chose have the keyboard.
     let chosen = state(cx);
@@ -169,6 +177,8 @@ pub(super) async fn exercise(
     press(cx, "right");
     assert_eq!(state(cx).3, "list");
     press(cx, "tab");
+    press(cx, "right");
+    assert_eq!(here(cx), "notebook-cell--notebook.section.runCells");
     press(cx, "right");
     assert_eq!(here(cx), "notebook-cell--notebook.cell.edit");
     press(cx, "escape");
@@ -254,11 +264,23 @@ pub(super) async fn exercise(
     });
     let is_text = |app: &Workbench| matches!(app.tabs.get(app.active), Some(Tab::Doc(_)));
     assert!(view.read_with(cx, |app, _| is_text(app)));
-    let all = tools.iter().find(|id| id.ends_with("selectAllCells"));
-    head(cx, all.unwrap());
+    // Half as wide, it has fewer buttons and the others are in its menu.
+    let wide = tools.iter().any(|id| id.ends_with("selectAllCells"));
+    let tools = bar(cx, "notebook-tools-");
+    let narrow = tools.iter().any(|id| id.ends_with("selectAllCells"));
+    assert!(wide && !narrow, "{tools:?}");
+    let more = tools.iter().find(|id| id.ends_with("-more"));
+    head(cx, more.unwrap());
     press(cx, "enter");
     assert!(!view.read_with(cx, |app, _| is_text(app)));
-    assert_eq!(state(cx).1, 6);
+    assert_eq!(menu().as_deref(), Some("notebook-more"));
+    draw(cx, "reach-notebook-more");
+    let entries: Vec<_> = (menu_key_probe::items().into_iter())
+        .map(|entry| entry.0)
+        .collect();
+    let has = |title: &str| entries.iter().any(|entry| entry.contains(title));
+    assert!(has("Select All") && !has("Add Code Cell"), "{entries:?}");
+    press(cx, "escape");
 
     // The parts of two versions, side by side. A screen reader gets the text.
     let support = "editor.accessibilitySupport";

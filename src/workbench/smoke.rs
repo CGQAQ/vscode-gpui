@@ -11408,7 +11408,7 @@ async fn exercise(
             .unwrap();
         wait_for!(
             |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Notebook(book))
-                if app.notebook_cell_buttons(&book.id, 760.).row(1, 1).len() == 2)
+                if app.notebook_cell_buttons(&book.id, 760.).row(1, 1).len() == 1)
         );
         view.read_with(cx, |app, _| {
             let Tab::Notebook(book) = &app.tabs[app.active] else {
@@ -11419,12 +11419,30 @@ async fn exercise(
                 let row = buttons.row(i, i as u64);
                 assert_eq!(row[0].label, label);
                 assert!(row[0].art.is_some());
-                assert_eq!(row[1].label, "More Cell Actions");
+                assert!(buttons.has_more(i, i as u64));
             }
-            let narrow = app.notebook_cell_buttons(&book.id, 395.).row(1, 1);
-            assert_eq!(narrow.len(), 1);
-            assert_eq!(narrow[0].label, "More Cell Actions");
+            let narrow = app.notebook_cell_buttons(&book.id, 395.);
+            assert!(narrow.row(1, 1).is_empty() && narrow.has_more(1, 1));
         });
+        // The menu has what the button has no room for, and the right click
+        // has everything.
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let menu = |width| app.cell_items(1, width, w, cx).unwrap().titles();
+                let (all, wide, narrow) = (menu(None), menu(Some(760.)), menu(Some(395.)));
+                let has = |menu: &[String], title: &str| menu.iter().any(|entry| entry == title);
+                assert!(
+                    has(&all, "Inspect Code") && !has(&wide, "Inspect Code"),
+                    "{wide:?}"
+                );
+                assert!(has(&narrow, "Inspect Code"), "{narrow:?}");
+                assert!(
+                    has(&all, "Split Cell") && !has(&wide, "Split Cell"),
+                    "{wide:?}"
+                );
+                assert!(has(&wide, "Delete Cell"), "{wide:?}");
+            })
+            .unwrap();
         // The buttons of a cell show up under the mouse, if the user wants that.
         view.update(cx, |app, cx| {
             let key = "notebook.cellToolbarVisibility";
@@ -11491,12 +11509,12 @@ async fn exercise(
                 unreachable!()
             };
             let (buttons, status) = app.notebook_buttons(&book.id, 760.);
-            assert_eq!(buttons.len(), 3);
+            assert_eq!(buttons.len(), 2);
             assert!(!buttons[0].enabled);
             assert_eq!(buttons[1].label, "Inspect");
-            assert_eq!(buttons[2].label, "More Notebook Actions");
+            assert!(app.has_more_tools(&book.id, 760.));
             assert_eq!(status[0].label, "Controller");
-            assert_eq!(app.notebook_buttons(&book.id, 0.).0.len(), 1);
+            assert!(app.notebook_buttons(&book.id, 0.).0.is_empty());
             book.id.clone()
         });
         draw(cx, "notebook-toolbar");

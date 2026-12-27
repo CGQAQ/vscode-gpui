@@ -4,6 +4,7 @@ mod anchors;
 mod ansi;
 mod arrange;
 mod behind;
+mod cell_menu;
 mod cell_text;
 mod commands;
 pub(super) mod compare;
@@ -1105,12 +1106,14 @@ impl Workbench {
                         cell.update_previews(previews, &id, &book.budget, cx);
                     }
                     let ended = cell.running && !running;
+                    let has_news = ended || cell.success != success;
                     cell.running = running;
                     cell.paused &= running;
                     cell.success = success;
                     cell.last = last;
-                    if success == Some(false) {
-                        book.last_failed = Some(handle);
+                    // Any cell that ran well ends the search for a failed one.
+                    if let Some(success) = success.filter(|_| has_news) {
+                        book.last_failed = (!success).then_some(handle);
                     }
                     let is_last = book.cells.last().is_some_and(|cell| cell.handle == handle);
                     if dirty {

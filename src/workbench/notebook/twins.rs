@@ -132,6 +132,7 @@ impl Notebook {
         take(&mut self.address, &own.address);
         (self.dirty, self.revision) = (own.dirty, own.revision);
         (self.saving, self.disconnected) = (own.saving, own.disconnected);
+        self.last_failed = own.last_failed;
         let aims = own.aims && !self.has_cells_of(own);
         if !self.has_cells_of(own) {
             let before: Vec<_> = self.cells.iter().map(|cell| cell.handle).collect();
@@ -419,7 +420,7 @@ impl Workbench {
             replaying: 0,
             undoing: false,
             retired: BTreeMap::new(),
-            last_failed: None,
+            last_failed: own.last_failed,
             picked: None,
             all_outputs: None,
             preview: None,

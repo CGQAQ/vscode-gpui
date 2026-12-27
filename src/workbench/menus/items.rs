@@ -347,6 +347,19 @@ impl Items {
         });
     }
 
+    /// A menu in this one by its title.
+    pub fn inner(&mut self, title: &'static str) -> Option<&mut Self> {
+        let title = translated(title);
+        self.0.iter_mut().find_map(|item| match &mut item.kind {
+            Kind::Submenu(inner) if item.title == title => Some(inner),
+            _ => None,
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Without the entries of one group.
     pub fn leave_out(&mut self, group: &str) {
         self.0.retain(|item| item.group != group);
@@ -542,9 +555,12 @@ mod tests {
 
     #[test]
     fn conditions_ask_for_settings_that_exist() {
+        // VS Code has no entry for this one in its own list of settings.
+        const UNLISTED: &str = "config.notebook.output.openInPreviewEditor.enabled";
         let facts = Facts::default();
         let mut names: Vec<_> = (TABLE.values().flatten().flat_map(Entry::names))
             .filter(|name| name.starts_with("config.") && facts.value(name).is_none())
+            .filter(|name| *name != UNLISTED)
             .collect();
         names.sort_unstable();
         names.dedup();

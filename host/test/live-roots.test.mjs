@@ -68,7 +68,7 @@ test('extension edits are reviewed and acknowledged in order, with live settings
   assert.deepEqual(reversed.locations, added.locations);
   assert.deepEqual(reversed.values, [0, 2, 1]);
   assert.equal(reversed.trusts, 1);
-  assert.equal(reversed.name, 'Extra');
+  assert.equal(reversed.name, 'Untitled (Workspace)');
   run('write', 1, 4);
   assert.deepEqual(await h.message(), [0, 2, 4]);
   assert.equal(JSON.parse(readFileSync(settings(p.root)))['roots.value'], 4);
@@ -127,7 +127,7 @@ test('native changes keep workspace file identity and rebind file watchers, sett
   assert.deepEqual(after.files, [watched]);
   assert.deepEqual(after.values, [5, 9]);
   assert.deepEqual(after.trusted, [false, true, true]);
-  assert.equal(after.name, 'Team');
+  assert.equal(after.name, 'Team (Workspace)');
   assert.equal(after.storage, before.storage);
   assert.deepEqual(after.changes, [[5, 1, 2], [5, 2]]);
   assert.ok(!h.pendingTypes().includes('taskConfirm'));

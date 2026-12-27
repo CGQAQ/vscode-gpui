@@ -259,6 +259,11 @@ pub struct Kernel {
     pub started: bool,
     pub interruptible: bool,
     pub variables: bool,
+    /// How many kernels fit, and how many commands can find another one.
+    pub kernels: usize,
+    pub sources: usize,
+    /// Whether the extension with the kernels isn't installed.
+    pub missing: bool,
     /// Whether it numbers the runs of cells.
     pub counts: bool,
     /// The languages that it runs, or nothing if it runs all.

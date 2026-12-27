@@ -6,6 +6,7 @@
 # "can" says when the entry works, and "on" when it has a check mark.
 
 ## EditorContext
+2_insert@0 | >NotebookCellTitle | Notebook Cell | notebookEditorFocused
 navigation@1.1 | editor.action.revealDefinition | Go to Definition | editorHasDefinitionProvider
 navigation@1.3 | editor.action.revealDeclaration | Go to Declaration | editorHasDeclarationProvider
 navigation@1.4 | editor.action.goToTypeDefinition | Go to Type Definition | editorHasTypeDefinitionProvider
@@ -666,6 +667,86 @@ navigation@55 | workbench.action.debug.reverseContinue | Reverse | stepBackSuppo
 navigation@0 | workbench.action.debug.disconnect | Disconnect | terminateDebuggeeSupported && !focusedSessionIsAttach
 navigation@0 | workbench.action.debug.stop | Stop | focusedSessionIsAttach && terminateDebuggeeSupported
 navigation@0 | workbench.action.debug.disconnectAndSuspend | Disconnect and Suspend | suspendDebuggeeSupported && (focusedSessionIsAttach || terminateDebuggeeSupported && !focusedSessionIsAttach)
+
+## NotebookCellTitle
+2_insert@0 | >NotebookCellInsert | Insert Cell | notebookEditable
+View@1 | notebook.cell.toggleLineNumbers | Show Cell Line Numbers | can activeEditor == 'workbench.editor.notebook' | on notebookCellLineNumbers == 'on' || config.notebook.lineNumbers == 'on' && notebookCellLineNumbers == 'inherit'
+inline/cell@2 | notebook.cell.executeCellsAbove | Execute Above Cells | !config.notebook.consolidatedRunButton && notebookCellType == 'code' && (notebookMissingKernelExtension || notebookKernelCount > 0 || notebookKernelSourceCount > 0)
+inline/cell@3 | notebook.cell.executeCellAndBelow | Execute Cell and Below | !config.notebook.consolidatedRunButton && notebookCellType == 'code' && (notebookMissingKernelExtension || notebookKernelCount > 0 || notebookKernelSourceCount > 0)
+inline/cell@0 | notebook.section.runCells | Run Cells In Section | notebookCellType == 'markup'
+inline/cell@1 | notebook.cell.edit | Edit Cell | notebookCellEditable && notebookEditable && !notebookCellMarkdownEditMode && notebookCellType == 'markup'
+inline/cell@4 | notebook.cell.quitEdit | Stop Editing Cell | notebookCellEditable && notebookCellMarkdownEditMode && notebookCellType == 'markup'
+inline/output@6 | notebook.cell.clearOutputs | Clear Cell Outputs | notebookCellEditable && notebookCellHasOutputs && notebookEditable && !notebookUseConsolidatedOutputButton && notebookCellType == 'code' && (notebookKernelCount > 0 || notebookKernelSourceCount > 0)
+1_copy@2 | notebook.cell.copy | Copy Cell | notebookEditorFocused
+1_copy@1 | notebook.cell.cut | Cut Cell | notebookCellEditable && notebookEditable && notebookEditorFocused
+1_copy@3 | notebook.cell.paste | Paste Cell | notebookEditable && notebookEditorFocused
+View@1 | notebook.toggleCellToolbarPosition | Toggle Cell Toolbar Position
+3_edit@14 | notebook.cell.moveUp | Move Cell Up | !config.notebook.dragAndDropEnabled
+3_edit@14 | notebook.cell.moveDown | Move Cell Down | !config.notebook.dragAndDropEnabled
+3_edit@13 | notebook.cell.copyDown | Copy Cell Down | notebookCellEditable && notebookEditable && notebookEditorFocused
+inline/cell@5 | notebook.cell.split | Split Cell | notebookCellEditable && notebookEditable && !notebookCellInputIsCollapsed
+3_edit@10 | notebook.cell.joinAbove | Join With Previous Cell | notebookEditable && notebookEditorFocused
+3_edit@11 | notebook.cell.joinBelow | Join With Next Cell | notebookEditable && notebookEditorFocused
+3_edit@12 | notebook.cell.joinSelected | Join Selected Cells | notebookEditable && notebookEditorFocused
+3_edit@0 | notebook.cell.changeToCode | Change Cell to Code | notebookCellEditable && notebookEditable && notebookEditorFocused && notebookCellType == 'markup' | can activeEditor == 'workbench.editor.notebook' && notebookCellType == 'markup'
+3_edit@0 | notebook.cell.changeToMarkdown | Change Cell to Markdown | notebookCellEditable && notebookEditable && notebookEditorFocused && notebookCellType == 'code' | can activeEditor == 'workbench.editor.notebook' && notebookCellType == 'code'
+
+## NotebookCellInsert
+@0 | notebook.cell.insertCodeCellAbove | Insert Code Cell Above
+@1 | notebook.cell.insertCodeCellBelow | Insert Code Cell Below
+@2 | notebook.cell.insertMarkdownCellAbove | Insert Markdown Cell Above
+@3 | notebook.cell.insertMarkdownCellBelow | Insert Markdown Cell Below
+
+## NotebookOutputToolbar
+@0 | notebook.cellOuput.showEmptyOutputs | Show Empty Outputs | hasHiddenOutputs && notebookCellHasOutputs
+@0 | notebook.cellOutput.copy | Copy Cell Output | notebookCellHasOutputs
+@0 | notebook.cellOutput.saveImage | Save Image | notebookCellOutputMimeType =~ /^image\//
+@0 | notebook.cellOutput.openInOutputPreview | Open in Output Preview | config.notebook.output.openInPreviewEditor.enabled && notebookCellHasOutputs
+@0 | notebook.cell.clearOutputs | Clear Cell Outputs | notebookCellEditable && notebookCellHasOutputs && notebookCellIsFirstOutput && notebookEditable && notebookUseConsolidatedOutputButton
+
+## NotebookOutlineActionMenu
+inline@1 | notebook.section.runSingleCell | Run Cell | !notebookCellHasChildren && !notebookCellHasHeader && notebookCellKind == '2' && notebookOutlineElementTarget == '1'
+inline@1 | notebook.section.runCells | Run Cells In Section | notebookCellHasChildren && notebookCellHasHeader && notebookCellKind == '1' && notebookOutlineElementTarget == '1'
+notebookFolding@2 | notebook.section.foldSection | Fold Section | notebookCellHasChildren && notebookCellHasHeader && notebookCellFoldingState == '1' && notebookCellKind == '1' && notebookOutlineElementTarget == '1'
+notebookFolding@2 | notebook.section.expandSection | Expand Section | notebookCellHasChildren && notebookCellHasHeader && notebookCellFoldingState == '2' && notebookCellKind == '1' && notebookOutlineElementTarget == '1'
+
+## NotebookStickyScrollContext
+notebookView@2 | breadcrumbs.toggle | Toggle Breadcrumbs | on config.breadcrumbs.enabled
+notebookExecution@1 | notebook.section.runCells | Run Cells In Section
+notebookView@2 | notebook.action.toggleNotebookStickyScroll | Toggle Notebook Sticky Scroll | on config.notebook.stickyScroll.enabled
+
+## NotebookToolbarContext
+notebookView@2 | breadcrumbs.toggle | Toggle Breadcrumbs | on config.breadcrumbs.enabled
+notebookView@2 | notebook.action.toggleNotebookStickyScroll | Toggle Notebook Sticky Scroll | on config.notebook.stickyScroll.enabled
+
+## NotebookEditorLayoutConfigure
+notebookLayout@1 | workbench.notebook.layout.configure.editorTitle | Customize Notebook Layout | activeEditor == 'workbench.editor.notebook'
+notebookLayoutDetails@1 | notebook.toggleLineNumbersFromEditorTitle | Toggle Notebook Line Numbers | activeEditor == 'workbench.editor.notebook' | can notebookEditorFocused | on config.notebook.lineNumbers != 'off'
+notebookLayoutDetails@3 | notebook.toggleCellToolbarPositionFromEditorTitle | Toggle Cell Toolbar Position
+notebookLayoutDetails@2 | breadcrumbs.toggleFromEditorTitle | Toggle Breadcrumbs | on config.breadcrumbs.enabled
+
+## NotebookCellExecute
+@0 | notebook.cell.executeCellsAbove | Execute Above Cells | config.notebook.consolidatedRunButton && notebookCellType == 'code' && (notebookMissingKernelExtension || notebookKernelCount > 0 || notebookKernelSourceCount > 0)
+@0 | notebook.cell.executeCellAndBelow | Execute Cell and Below | config.notebook.consolidatedRunButton && notebookCellType == 'code' && (notebookMissingKernelExtension || notebookKernelCount > 0 || notebookKernelSourceCount > 0)
+
+## NotebookCellExecuteGoTo
+navigation/execute@20 | notebook.revealRunningCell | Go to Running Cell | config.notebook.globalToolbar && notebookHasRunningCell && activeEditor == 'workbench.editor.notebook'
+navigation/execute@20 | notebook.revealLastFailedCell | Go to Most Recently Failed Cell | config.notebook.globalToolbar && notebookLastCellFailed && !notebookHasRunningCell && activeEditor == 'workbench.editor.notebook'
+
+## NotebookToolbar
+notebookLayout@2 | breadcrumbs.toggle | Toggle Breadcrumbs | on config.breadcrumbs.enabled
+status@-10 | _notebook.selectKernel | Select Notebook Kernel | config.notebook.globalToolbar | can activeEditor == 'workbench.editor.notebook'
+notebookLayout@2 | notebook.toggleLineNumbers | Toggle Notebook Line Numbers | config.notebook.globalToolbar | can notebookEditorFocused | on config.notebook.lineNumbers != 'off'
+navigation/add@-5 | notebook.cell.insertCodeCellBelow | Code | notebookEditable && config.notebook.insertToolbarLocation != 'betweenCells' && config.notebook.insertToolbarLocation != 'hidden'
+navigation/add@-5 | notebook.cell.insertMarkdownCellBelow | Markdown | config.notebook.globalToolbarShowLabel && notebookEditable && config.notebook.globalToolbarShowLabel != 'never' && config.notebook.insertToolbarLocation != 'betweenCells' && config.notebook.insertToolbarLocation != 'hidden'
+navigation/execute@-1 | notebook.execute | Run All | config.notebook.globalToolbar && !notebookHasSomethingRunning
+navigation/execute@-1 | notebook.cancelExecution | Stop Execution | config.notebook.globalToolbar && notebookHasSomethingRunning && !notebookInterruptibleKernel
+navigation/execute@-1 | notebook.interruptExecution | Interrupt | config.notebook.globalToolbar && notebookHasSomethingRunning && notebookInterruptibleKernel
+navigation/execute@20 | >NotebookCellExecuteGoTo | Go To
+notebookLayout@0 | workbench.notebook.layout.select | Select between Notebook Layouts | config.notebook.experimental.openGettingStarted && config.notebook.globalToolbar
+notebookLayout@1 | workbench.notebook.layout.configure | Customize Notebook Layout | config.notebook.globalToolbar
+navigation/execute@10 | notebook.clearAllCellsOutputs | Clear All Outputs | config.notebook.globalToolbar && (notebookKernelCount > 0 || notebookKernelSourceCount > 0) | can notebookHasOutputs
+navigation@-1 | notebook.openVariablesView | Variables | config.notebook.globalToolbar && kernelHasVariableProvider && notebookVariableViewEnabled && !jupyter.kernel.isjupyter
 
 ## NotebookVariablesContext
 navigation@20 | workbench.debug.viewlet.action.copyWorkspaceVariableValue | Copy Value | variableValue

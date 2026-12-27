@@ -33,6 +33,11 @@ pub(in crate::workbench) struct State {
     pub kernel: bool,
     pub interruptible: bool,
     pub variables: bool,
+    /// How many kernels fit, how many commands can find another one, and
+    /// whether the extension with the kernels isn't installed.
+    pub kernels: String,
+    pub sources: String,
+    pub missing: bool,
     pub input_hidden: bool,
     pub output_hidden: bool,
     pub lines: Option<bool>,
@@ -105,11 +110,15 @@ impl State {
         let Some(s) = state else {
             return Some(match key {
                 "notebookType" | "notebookCellType" | "notebookCellExecutionState" => "",
+                "notebookKernelCount" | "notebookKernelSourceCount" => "0",
                 _ => "false",
             });
         };
         let yes = match key {
             "notebookType" => return Some(&s.view_type),
+            "notebookKernelCount" => return Some(&s.kernels),
+            "notebookKernelSourceCount" => return Some(&s.sources),
+            "notebookMissingKernelExtension" => s.missing,
             "notebookCellType" => {
                 return Some(match (s.cell, s.markup) {
                     (false, _) => "",
@@ -212,6 +221,9 @@ impl Workbench {
             kernel: book.kernel.selected,
             interruptible: book.kernel.interruptible,
             variables: book.kernel.variables,
+            kernels: book.kernel.kernels.to_string(),
+            sources: book.kernel.sources.to_string(),
+            missing: book.kernel.missing,
             // Then the arrows stay in the text, so that it can be read.
             leaves_cell: options.leaves_cell && !self.reader_optimized(),
             reader: self.reader_optimized(),

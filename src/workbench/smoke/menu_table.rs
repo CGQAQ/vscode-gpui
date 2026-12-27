@@ -16,6 +16,7 @@ const OF_PLACES: &str = "\
     extensionHasProductIconThemes extensionHasReleaseVersion extensionIsPrivate \
     extensionIsUnsigned extensionSource extensionStatus focusedView \
     galleryExtensionHasPreReleaseVersion gitFreshRepository gitState \
+    hasHiddenOutputs \
     installedExtensionIsOptedToPreRelease isActiveLanguagePackExtension \
     isApplicationScopedExtension isBuiltinExtension \
     isDefaultApplicationScopedExtension isExtensionAllowed isExtensionEnabled \
@@ -101,6 +102,8 @@ pub(super) async fn exercise(
         let facts = app.facts(0, w, c);
         let names = TABLE.values().flatten().flat_map(|entry| entry.names());
         let mut lost: Vec<_> = names.filter(|name| facts.value(name).is_none()).collect();
+        // Not in the settings of VS Code either, only in this condition.
+        lost.retain(|name| !name.ends_with(".openInPreviewEditor.enabled"));
         lost.sort_unstable();
         lost.dedup();
         lost.into_iter().map(str::to_owned).collect::<Vec<_>>()

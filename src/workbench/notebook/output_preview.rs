@@ -10,18 +10,12 @@ use preview::{Output, Part};
 use renderer::Live;
 
 pub(in crate::workbench) const OPEN: &str = "notebook.cellOutput.openInOutputPreview";
-/// VS Code has no entry for it in its list of settings.
-const OFFERED: &str = "notebook.output.openInPreviewEditor.enabled";
 /// Takes the place of the cell in the names of elements.
 const ALONE: (u64, usize) = (u64::MAX, 0);
 /// Long outputs are not cut here before this many lines.
 const LINES: usize = 10_000;
 
 impl Workbench {
-    pub(super) fn offers_output_preview(&self) -> bool {
-        self.settings.get(OFFERED, "") == true
-    }
-
     pub(in crate::workbench) fn output_tab(&self) -> Option<usize> {
         let is_it = |tab: &Tab| matches!(tab, Tab::Tool(page) if page.kind == tool::Kind::Output);
         self.tabs.iter().position(is_it)

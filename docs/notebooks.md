@@ -99,8 +99,9 @@ Move the mouse over an output and click **…**, or right-click it, for its acti
 | **Save Image** | Save a PNG, JPEG or SVG image as a file |
 | **Open in Output Preview** | Show the output in a tab of its own, beside the notebook. There is one such tab. The action is only there with the line `"notebook.output.openInPreviewEditor.enabled": true` in `settings.json`. |
 | **Show Empty Outputs** | Outputs with nothing to see take no place, except for the first one of a cell. This shows them. |
+| **Clear Cell Outputs** | Remove all outputs of the cell. The first output has it. If you turn off `notebook.consolidatedOutputButton`, it is a button above the cell. |
 
-The first four are in the command palette as well. There they work on the output you clicked last in the selected cell, or on its first one. **Notebook: Save Mimetype Display Order** writes the forms you chose to `notebook.displayOrder`.
+These are in the command palette as well. Those for one output work there on the output you clicked last in the selected cell, or on its first one. **Notebook: Save Mimetype Display Order** writes the forms you chose to `notebook.displayOrder`.
 
 An output can have several forms. The app shows the first one of `notebook.displayOrder` and then of its own order. While the window serves a [screen reader](accessibility.md#screen-readers), its own order begins with forms that can be read: Markdown and formatted JSON come before web pages, and plain text before pictures.
 
@@ -138,7 +139,7 @@ Closing an editor asks about unsaved changes only if it is the last one of the n
 
 ## Layouts
 
-The gear above a notebook has a menu for its look: **Line Numbers**, **Breadcrumbs**, and the side of the buttons of a cell. **Customize Notebook Layout** in it lists all settings that change how notebooks look. **Notebook: Customize Notebook Layout** does the same from the command palette.
+The gear above a notebook has a menu for its look: line numbers, breadcrumbs, and the side of the buttons of a cell. **Customize Notebook Layout** in it lists all settings that change how notebooks look. **Notebook: Customize Notebook Layout** does the same from the command palette.
 
 The command `notebook.setProfile` changes eight of these settings at once. Its argument is a name in `profile`:
 
@@ -160,11 +161,24 @@ With `notebook.experimental.openGettingStarted`, a walkthrough with the three la
 
 ## Toolbar actions
 
-The active notebook shows extension commands from `notebook/toolbar`. Navigation actions appear after the cell controls and status actions sit at the right edge. Open **More Notebook Actions** (…) for secondary commands or actions that do not fit. Hover over an icon for its label. `notebook.globalToolbarShowLabel` decides whether the names are beside the icons.
+The toolbar above the cells has these buttons:
+
+| Button | What it does |
+| --- | --- |
+| **Code**, **Markdown** | Add a cell below the selected one |
+| **Run All** | Run all cells |
+| **Clear All Outputs** | Remove the outputs of all cells. It is there if the notebook can have a kernel. |
+| **Go To** | Go to the cell that runs, or to the one that failed last. It is there while such a cell exists, until another cell runs without an error. |
+| **Select All** | Select all cells |
+| **Stop** | Interrupt the kernel while cells run. If the kernel cannot be interrupted, this cancels the cells instead. |
+
+At the right are the variables and the kernel. **More Notebook Actions** (…) has the buttons that do not fit and commands for the look of the notebook. Right-click the toolbar to show or hide the breadcrumbs and the headings that stay at the top. Hover over an icon for its label. `notebook.globalToolbarShowLabel` decides whether the names are beside the icons.
+
+Extensions add commands with `notebook/toolbar`. Navigation actions appear after the buttons of the app and status actions sit at the right edge. Secondary commands and actions that do not fit are in **More Notebook Actions**.
 
 Extensions can use conditions such as `notebookType == gpui.text-notebook`, `notebookCellType == code`, `notebookKernelSelected` and `!notebookHasRunningCell`. The command receives a context object with `ui: true`, `source: 'notebookToolbar'` and the active notebook’s URI in `notebookEditor.notebookUri`. The host checks the active notebook and command availability again after extension activation.
 
-Each cell heading can show its own extension actions from `notebook/cell/title`. Groups starting with `inline` appear before **Delete**. Open **More Cell Actions** (…) to see secondary commands and actions that do not fit. Clicking a cell action keeps the current selection and passes that row’s original `NotebookCell` to the extension.
+Each cell heading can show its own extension actions from `notebook/cell/title`. Groups starting with `inline` appear before **Delete**. Secondary commands and actions that do not fit are in [the menu of the cell](#the-menu-of-a-cell). Clicking a cell action keeps the current selection and passes that row’s original `NotebookCell` to the extension.
 
 The host evaluates cell conditions separately for each row, including the cell type, language, focus, execution state and outputs. Rows with the same actions share a menu. The host discards stale clicks if the row moves, the notebook changes or the command becomes unavailable.
 
@@ -269,7 +283,15 @@ The toolbar of a notebook is [one stop for **Tab**](window.md), and the arrow ke
 
 **Tab** passes the other cells. Choose one in the list to get to its buttons. What gets the keyboard scrolls into sight.
 
-The other commands are in the command palette under **Notebook**. Among them are running the cells above or below, joining cells, going to the cell that runs or that failed last, and collapsing all texts or outputs. **Change Cell Language** also has the key **Ctrl+K M**. Right-click a cell heading for a menu.
+The other commands are in the command palette under **Notebook**. Among them are running the cells above or below, joining cells, going to the cell that runs or that failed last, and collapsing all texts or outputs. **Change Cell Language** also has the key **Ctrl+K M**.
+
+### The menu of a cell
+
+Click **More Cell Actions** (…) at the right of a cell, or right-click its heading. With the keyboard, choose the cell in the list and press **Shift+F10** or the menu key. In the text of a cell, the menu is in the right-click menu under **Notebook Cell**.
+
+It cuts, copies and pastes cells, inserts one above or below, joins it with the next ones, and changes it to Markdown or code. It also collapses its text or output, shows its line numbers and deletes it. Commands of extensions are in it too. An entry is gray while it cannot do anything, such as **Paste Cell** before you have copied one.
+
+A Markdown cell with a heading has the button **Run Cells In Section**. It runs all cells up to the next heading of the same level.
 
 Joining and splitting are one step to undo, from the list or from the text. Undo in the list does not take back typing or a change of the language.
 
