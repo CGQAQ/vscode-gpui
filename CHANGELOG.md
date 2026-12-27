@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.801.0
+
+The Search view [looks into the cells of open notebooks](docs/search.md#search-in-notebooks). Until now it searched the text of their files and opened that.
+
+- It finds the source of cells, formatted Markdown and outputs, and marks all matches in the notebook. A button in the search field turns each of them off.
+- A click on a match goes to its cell. A match in a closed notebook opens the notebook, too.
+- **Replace** changes the source of the cells and saves the notebook.
+- A Search Editor and Quick Search find the same cells.
+- With `search.experimental.closedNotebookRichContentResults` you also see the cells of closed notebooks.
+
+The review of replacements said that changed files stay unsaved. They are saved, and it says so now.
+
 ## 0.800.0
 
 When you compare two files, you can [type in the original](docs/comparisons.md#edit-both-sides), too. Until now only the modified side was an editor.

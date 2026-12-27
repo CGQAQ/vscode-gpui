@@ -49,9 +49,18 @@ impl Workbench {
             };
             return roles::words([&*hit.text, &place, state]);
         }
-        let path = self.workspace.project.label(&hit.path);
+        let path = self.replaced_text(hit);
         let count = checked.iter().filter(|&&on| on).count();
         roles::words([path, format!("{count} of {} selected", range.len())])
+    }
+
+    /// The name of a file, or of a cell in a notebook.
+    fn replaced_text(&self, hit: &workspace::search::Match) -> String {
+        let file = self.workspace.project.label(&hit.path);
+        match &hit.cell {
+            Some(cell) => format!("{file} • Cell {}", cell.index + 1),
+            None => file,
+        }
     }
 
     pub(super) fn replacement_review(&self, review: &Review, cx: &mut Context<Self>) -> Div {
@@ -61,8 +70,7 @@ impl Workbench {
         let applying = self.search.applying;
         let can_apply = review.can_apply() && !applying;
         let current = &review.files[review.current()];
-        let path = &self.search.matches[current.start].path;
-        let path = self.workspace.project.label(path);
+        let path = self.replaced_text(&self.search.matches[current.start]);
         let actions = row()
             .px(px(14.))
             .h(px(40.))
@@ -83,8 +91,8 @@ impl Workbench {
                     .truncate()
                     .text_color(rgb(colors.dim))
                     .child(format!(
-                        "{count} of {} selected in {files} {} · Edits stay unsaved",
-                        self.search.matches.len(),
+                        "{count} of {} selected in {files} {} · Changed files are saved",
+                        review.total(),
                         if files == 1 { "file" } else { "files" }
                     )),
             )
@@ -146,10 +154,10 @@ impl Workbench {
                     .gap(px(8.))
                     .id("review-toggle-all")
                     .named(Role::CheckBox, all)
-                    .aria_toggled(toggled(count, review.checked.len()))
+                    .aria_toggled(toggled(count, review.total()))
                     .cursor_pointer()
                     .hover(|s| s.hovered(colors))
-                    .child(check(count, review.checked.len(), colors))
+                    .child(check(count, review.total(), colors))
                     .child(all)
                     .on_click(
                         cx.listener(|app, _, w, cx| app.replacement_action(Action::All, w, cx)),
@@ -211,7 +219,7 @@ impl Workbench {
                                         }
                                     }));
                                 if item.hit.is_none() {
-                                    let relative = app.workspace.project.label(&hit.path);
+                                    let relative = app.replaced_text(hit);
                                     line = line
                                         .child(app.file_icons.file(
                                             &hit.path,

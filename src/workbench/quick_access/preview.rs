@@ -151,7 +151,10 @@ impl Workbench {
         }
         self.begin_preview(cx);
         self.show_unkept(&hit.path, w, cx);
-        self.point_in_editor(self.active, hit.start, hit.end, cx);
+        match &hit.goal {
+            Some(goal) => drop(self.go_in_notebook(self.active, goal, false, w, cx)),
+            None => self.point_in_editor(self.active, hit.start, hit.end, cx),
+        }
     }
 
     /// Open a file that goes away again unless it is chosen.

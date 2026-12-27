@@ -126,28 +126,38 @@ pub(super) fn results(
     for file in lines.chunk_by(|a, b| a.file == b.file) {
         let path = &matches[file[0].file].path;
         let _ = writeln!(out, "\n{}:", project.label(path));
-        let last_match = file.iter().rfind(|line| line.matched());
-        let last_match = last_match.map_or(0, |line| line.number);
-        let width = (last_match + 1).to_string().len();
-        let mut previous = None;
-        for line in file {
-            let matched = line.matched();
-            if !matched && previous.is_some_and(|previous| line.number != previous + 1) {
+        // The lines of each cell in a notebook have numbers of their own.
+        for (ix, text) in file.chunk_by(|a, b| a.cell == b.cell).enumerate() {
+            if ix > 0 {
                 out.push('\n');
             }
-            let number = line.number + 1;
-            let marker = if matched { ':' } else { ' ' };
-            let width = if line.number > last_match { 0 } else { width };
-            let _ = write!(out, "  {number:>width$}{marker} ");
-            // A match that ends with a line break adds nothing here.
-            let seen = line.marks.iter().filter(|mark| mark.end > 0);
-            marks.extend(seen.map(|mark| out.len() + mark.start..out.len() + mark.end));
-            out.push_str(&line.text);
-            out.push('\n');
-            previous = Some(line.number);
+            write_lines(text, &mut out, &mut marks);
         }
     }
     (out, marks)
+}
+
+fn write_lines(lines: &[SourceLine], out: &mut String, marks: &mut Vec<Range<usize>>) {
+    let last_match = lines.iter().rfind(|line| line.matched());
+    let last_match = last_match.map_or(0, |line| line.number);
+    let width = (last_match + 1).to_string().len();
+    let mut previous = None;
+    for line in lines {
+        let matched = line.matched();
+        if !matched && previous.is_some_and(|previous| line.number != previous + 1) {
+            out.push('\n');
+        }
+        let number = line.number + 1;
+        let marker = if matched { ':' } else { ' ' };
+        let width = if line.number > last_match { 0 } else { width };
+        let _ = write!(out, "  {number:>width$}{marker} ");
+        // A match that ends with a line break adds nothing here.
+        let seen = line.marks.iter().filter(|mark| mark.end > 0);
+        marks.extend(seen.map(|mark| out.len() + mark.start..out.len() + mark.end));
+        out.push_str(&line.text);
+        out.push('\n');
+        previous = Some(line.number);
+    }
 }
 
 #[cfg(test)]

@@ -2710,6 +2710,7 @@ impl Workbench {
             .on_action(cx.listener(Self::memory_action))
             .on_action(cx.listener(Self::add_data))
             .on_action(cx.listener(Self::search_category))
+            .on_action(cx.listener(Self::filter_cells))
             .on_action(cx.listener(Self::extension_row_action))
             .on_action(cx.listener(Self::running_row_action))
             .on_action(cx.listener(Self::process_action))

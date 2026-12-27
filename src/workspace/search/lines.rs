@@ -1,6 +1,7 @@
 //! The lines that a Search Editor shows, copied in the worker from exactly
 //! the text that was searched.
 use super::{MAX_LINES, Match, Results};
+use gpui::SharedString;
 use std::{collections::BTreeMap, ops::Range};
 
 /// A line keeps this many letters from the start of a match, and a fifth of
@@ -16,6 +17,8 @@ pub const SKIP: [&str; 2] = ["⟪ ", " characters skipped ⟫"];
 pub struct SourceLine {
     /// The first match of its file.
     pub file: usize,
+    /// The number of its cell in a notebook.
+    pub cell: Option<usize>,
     pub number: usize,
     pub text: String,
     /// Where the matches are in this text. A line around them has none.
@@ -116,6 +119,54 @@ fn show(hits: &[Match], number: usize, line: &str) -> (String, Vec<Range<usize>>
     shorten(line, &found)
 }
 
+pub(super) fn of(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    // A line break at the end starts no line.
+    text.strip_suffix('\n')
+        .unwrap_or(text)
+        .split('\n')
+        .enumerate()
+}
+
+/// The same as `collect` for a notebook, whose cells have lines of their own.
+/// The texts come with the numbers of their matches.
+pub(super) fn by_cell(
+    result: &mut Results,
+    first: usize,
+    texts: &[(usize, SharedString)],
+    context: usize,
+    budget: &mut usize,
+    cancelled: &impl Fn() -> bool,
+) {
+    let mut rest = result.hits.split_off(first);
+    for (count, text) in texts {
+        let later = rest.split_off(rest.len().min(*count));
+        let mut part = Results {
+            hits: std::mem::replace(&mut rest, later),
+            files: 1,
+            lines: Some(vec![]),
+            ..Default::default()
+        };
+        let cell = part.hits.first().and_then(|hit| hit.cell.as_ref());
+        let Some(cell) = cell.map(|cell| cell.index) else {
+            break;
+        };
+        collect(&mut part, 0, of(text), context, budget, cancelled);
+        result.hits.append(&mut part.hits);
+        if let Some(lines) = &mut result.lines {
+            lines.extend(part.lines.into_iter().flatten().map(|line| SourceLine {
+                file: first,
+                cell: Some(cell),
+                ..line
+            }));
+        }
+        if part.truncated {
+            result.truncated = true;
+            break;
+        }
+    }
+    result.files -= usize::from(result.hits.len() == first);
+}
+
 /// Add the lines of the matches from `first` on, with some lines around them.
 /// What no longer fits is left out, as after too many matches.
 pub(super) fn collect<'t>(
@@ -159,6 +210,7 @@ pub(super) fn collect<'t>(
         *budget = left;
         lines.push(SourceLine {
             file: first,
+            cell: None,
             number,
             text,
             marks,
@@ -192,6 +244,7 @@ pub(super) fn adopt(
         let marks = row.marks.iter().filter(|(ix, _)| *ix < count);
         lines.push(SourceLine {
             file: first,
+            cell: None,
             number: *number,
             text: row.text.clone(),
             marks: marks.map(|(_, mark)| mark.clone()).collect(),
@@ -272,6 +325,7 @@ mod tests {
         let at = |line, character| Pos { line, character };
         let hit = |start, end| Match {
             path: Default::default(),
+            cell: None,
             start,
             end,
             text: String::new(),

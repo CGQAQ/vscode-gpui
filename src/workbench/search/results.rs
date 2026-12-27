@@ -1,12 +1,9 @@
 //! Rows of the Search view. All matches stay in one list, in the order in which
 //! they are shown, so that every row stands for a range of them.
-use crate::{
-    document::Pos,
-    workspace::{
-        Project,
-        search::Match,
-        tree::{NameKey, PathKey, file_key, path_key, type_key},
-    },
+use crate::workspace::{
+    Project,
+    search::{Match, cells::Spot},
+    tree::{NameKey, PathKey, file_key, path_key, type_key},
 };
 use gpui::SharedString;
 use std::{
@@ -64,12 +61,12 @@ impl Collapse {
 pub enum Key {
     /// A folder or a file.
     Path(PathBuf),
-    Hit(PathBuf, Pos),
+    Hit(PathBuf, Spot),
 }
 
 impl Key {
     pub fn hit(hit: &Match) -> Self {
-        Self::Hit(hit.path.clone(), hit.start)
+        Self::Hit(hit.path.clone(), hit.spot())
     }
 }
 
@@ -403,9 +400,9 @@ impl Results {
 
     pub fn position(&self, key: &Key, matches: &[Match]) -> Option<usize> {
         self.rows.iter().position(|row| match (key, &row.item) {
-            (Key::Hit(path, start), Item::Hit) => {
+            (Key::Hit(path, spot), Item::Hit) => {
                 let hit = &matches[row.hits.start];
-                hit.start == *start && hit.path == *path
+                hit.spot() == *spot && hit.path == *path
             }
             (Key::Path(key), Item::Folder { path, .. }) => key == path,
             (Key::Path(key), Item::File) => *key == matches[row.hits.start].path,

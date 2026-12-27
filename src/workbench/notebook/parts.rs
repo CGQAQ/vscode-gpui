@@ -301,7 +301,11 @@ pub(super) fn gap(
 
 /// Markdown as formatted text. It cannot load anything from the network, and
 /// only a click opens what a link leads to.
-pub(super) fn markdown(cell: &Cell, find: Option<&find::Find>, cx: &mut Context<Workbench>) -> Div {
+pub(super) fn markdown(
+    cell: &Cell,
+    find: Option<find::Finder>,
+    cx: &mut Context<Workbench>,
+) -> Div {
     let colors = crate::theme::palette(cx);
     if cell.sent.trim().is_empty() {
         return div()
@@ -318,7 +322,7 @@ pub(super) fn formatted(
     state: &Entity<TextViewState>,
     pictures: &pictures::Pictures,
     formulas: &formulas::Formulas,
-    find: Option<&find::Find>,
+    find: Option<find::Finder>,
     cx: &mut Context<Workbench>,
 ) -> Div {
     let colors = crate::theme::palette(cx);
@@ -336,7 +340,7 @@ pub(super) fn formatted(
                 let _ = owner.update(cx, |app, cx| app.open_target(&target, w, cx));
             }
         });
-    let seek = find.map(|find| find.seek.clone());
+    let seek = find.map(|find| find.seek().clone());
     let view = view.on_reveal(move |place, _, _| {
         if let Some(seek) = &seek {
             seek.at(place);

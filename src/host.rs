@@ -2049,6 +2049,12 @@ pub enum Event {
         path: PathBuf,
         lines: Vec<crate::workspace::search::there::Line>,
     },
+    /// The cells of a notebook that no editor shows.
+    CellsThere {
+        id: u64,
+        path: PathBuf,
+        cells: Vec<crate::workspace::search::cells::Closed>,
+    },
     /// Files that are there.
     NamesThere {
         id: u64,

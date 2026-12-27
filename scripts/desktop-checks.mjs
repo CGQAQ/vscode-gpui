@@ -239,6 +239,9 @@ export function coverage(mode, checks) {
   };
 }
 
+/** The end of what a workflow has said. That is where it tells what went wrong. */
+const lastWords = ({ stdout, stderr }) => (stdout + stderr).trimEnd().split(/\r?\n/).slice(-20).map(line => line.slice(0, 2000));
+
 export async function execute(checks, invoke, completed = () => {}, jobs = 1) {
   let failure;
   const work = async rows => {
@@ -252,6 +255,7 @@ export async function execute(checks, invoke, completed = () => {}, jobs = 1) {
       row.signal = result.signal;
       row.error = evaluate(row, result);
       row.status = row.error ? 'failed' : 'passed';
+      row.output = row.error && lastWords(result);
       completed(row, result);
     }
   };
@@ -264,7 +268,10 @@ export async function execute(checks, invoke, completed = () => {}, jobs = 1) {
   await side(checks.filter(row => !row.skip), jobs);
   // Some steps wait for a few seconds only, which can be too short on a busy computer.
   const again = jobs > 1 ? checks.filter(row => row.status === 'failed') : [];
-  for (const row of again) row.firstError = row.error;
+  for (const row of again) {
+    row.firstError = row.error;
+    row.firstOutput = row.output;
+  }
   await side(again, 1);
 }
 

@@ -789,6 +789,12 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "search.experimental.closedNotebookRichContentResults",
+        title: "Search · Experimental · Closed Notebook Rich Content Results",
+        help: "Show the cells of notebooks that are not open, instead of the lines of their files. A search then takes longer.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "search.useParentIgnoreFiles",
         title: "Search · Use Parent Ignore Files",
         help: "Use ignore files in parent directories when Use Ignore Files is enabled.",

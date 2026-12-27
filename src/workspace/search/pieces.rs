@@ -109,6 +109,7 @@ impl Scan<'_> {
                 let (snippet, highlight) = snippet(text, bytes);
                 hits.push(Match {
                     path: path.to_owned(),
+                    cell: None,
                     start,
                     end: pos,
                     text: snippet,

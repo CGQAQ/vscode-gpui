@@ -19,7 +19,7 @@ import { createNotebookVariables } from './notebook-variables.mjs';
 import { createCellValues } from './notebook-values.mjs';
 import { createNotebookStatus } from './notebook-status.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
-import { createOutputs } from './notebook-outputs.mjs';
+import { createOutputs, textsOf } from './notebook-outputs.mjs';
 import { bookOf, createNotebookEditors, describeEditors, firstEditor } from './notebook-editors.mjs';
 import { cellAddress, cellKey, forgetKeys } from './cell-texts.mjs';
 import { createInteractive, INTERACTIVE } from './interactive.mjs';
@@ -258,6 +258,24 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     const book = await register({ uri, serializer, viewType, ...await contents(serializer, undefined, draft) });
     drafts.taken(uri);
     return book;
+  }
+
+  /** Read the texts of notebooks for a search. Nothing opens for that. The files that fail are missing. */
+  async function readCells(files, token, tell) {
+    const rest = files.values();
+    const work = async () => {
+      for (const { path, viewType } of rest) {
+        if (token.isCancellationRequested) return;
+        try {
+          const serializer = await serializerFor(viewType);
+          const { value: { cells } } = await api.$dataToNotebook(serializer.handle, VSBuffer.wrap(await readAt(fileOf(path))), token);
+          tell(path, cells.map(cell => ({ markup: cell.cellKind === CellKind.Markup, text: cell.source.replace(/\r\n?/g, '\n'), outputs: textsOf(cell) })));
+        } catch (error) {
+          console.warn(`Could not search the cells of ${path}. ${error.message}`);
+        }
+      }
+    };
+    await Promise.all([work(), work(), work(), work()]);
   }
 
   /** What a notebook starts with: its file, or what the last session kept of it. */
@@ -1075,7 +1093,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       return true;
     },
     shutdown() { runtime.dismiss(); status.shutdown(); interactive.shutdown(); variables.shutdown(); },
-    cellDocument, shownCells, showCell, openCell, setCellLanguage, cellText: uri => cellDocument(uri)?.source,
+    readCells, cellDocument, shownCells, showCell, openCell, setCellLanguage, cellText: uri => cellDocument(uri)?.source,
     dirtyTargets: () => [...books.values()].filter(b => !isDraft(b) && b.attached && b.dirty).map(saveTarget),
     contentProviders() {
       // Manifest-only entries must be visible before serializer activation.

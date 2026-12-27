@@ -42,6 +42,18 @@ Results follow your edits. Text that you type in an open editor is searched agai
 
 The search reads files of any size, also logs that are too large for an editor, and files with letters that don't fit their [encoding](file-encoding.md). Their matches are in the results. A replacement leaves these files as they are and says so. Programs, pictures and other files that aren't text are passed over.
 
+## Search in notebooks
+
+An open [notebook](notebooks.md) is searched cell by cell, not as the text of its file. The results have the source of the cells, formatted Markdown, and what the cells have printed. A click selects the cell and goes to the match there. The marks are in the notebook too, also in outputs.
+
+While a notebook is open, a button in the search field chooses where to look: **Markdown Source**, **Rendered Markdown**, **Code Cell Source** and **Code Cell Output**. The first two work as in the [find box of a notebook](notebooks.md#find-and-replace).
+
+A replacement changes the source of cells and saves the notebook. Matches in formatted Markdown and in outputs stay as they are.
+
+A closed notebook is searched as a file. When you open a match, the notebook opens and shows the match in its cell. To have the results of cells for closed notebooks as well, set `search.experimental.closedNotebookRichContentResults` to `true`. Extensions then read each notebook that the search covers, which takes longer. Open one of them to replace something in it.
+
+A Search Editor shows the source of the cells. The numbers of the lines begin anew in each cell.
+
 ## Replace
 
 Open a match while the replacement field is visible to compare the file with its new text. Replace a match, a file or a folder with the button in its row. **Ctrl+Alt+Enter** replaces everything after a question.
@@ -147,6 +159,7 @@ Extensions get the results of the Search view as text with `search.action.getSea
 | `search.seedOnFocus` | Use the selected text whenever the view opens |
 | `search.ripgrep.maxThreads` | Limit the threads that read files. Zero chooses a number |
 | `search.globalFindClipboard` | Share the text with other apps on macOS |
+| `search.experimental.closedNotebookRichContentResults` | Set to `true` to find the cells of [notebooks](#search-in-notebooks) that are not open |
 | `search.experimental.useIgnoreFilesInFindFiles` | Set to `true` to keep files that `.gitignore` names from extensions that look for files by name |
 
 Searching with Copilot is not part of this editor.

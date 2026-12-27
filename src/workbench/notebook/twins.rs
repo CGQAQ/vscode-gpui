@@ -179,6 +179,8 @@ impl Notebook {
         swap(&mut self.outputs, &mut twin.outputs);
         swap(&mut self.folded, &mut twin.folded);
         swap(&mut self.find, &mut twin.find);
+        swap(&mut self.marked, &mut twin.marked);
+        swap(&mut self.searched, &mut twin.searched);
         swap(&mut self.picked, &mut twin.picked);
         swap(&mut self.all_outputs, &mut twin.all_outputs);
         swap(&mut self.scroll, &mut twin.scroll);
@@ -418,6 +420,8 @@ impl Workbench {
             folded: shown.folded.clone(),
             history: Default::default(),
             find: None,
+            marked: Default::default(),
+            searched: Default::default(),
             session: None,
             replaying: 0,
             undoing: false,

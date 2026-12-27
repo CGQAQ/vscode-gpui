@@ -639,7 +639,9 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         let chosen = |line, character| {
             let path = app.workspace.root.join("src/animals/cat.ts");
-            (app.found.results).is_chosen(&Key::Hit(path, Pos { line, character }))
+            let start = Pos { line, character };
+            let spot = workspace::search::cells::Spot { cell: None, start };
+            (app.found.results).is_chosen(&Key::Hit(path, spot))
         };
         assert!(chosen(0, 0) && chosen(1, 7) && app.found.results.many());
     });

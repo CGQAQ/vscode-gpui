@@ -254,6 +254,8 @@ export const probes = [
     'Verified Open Editors, the Outline with problems, orders, find, cursor and text changes, section sizes, extension menus and remembered views.'],
   ['explorer', 'SEARCH_LONG', 'smoke/search_long.rs',
     'Verified matches in a very long log and in a text with broken letters, and a replacement that leaves them out.'],
+  ['explorer', 'SEARCH_CELLS', 'smoke/search_cells.rs',
+    'Verified matches in the cells of a notebook: source, formatted Markdown, outputs, marks, filters, changes, replacements that are saved, a Search Editor, Quick Search, a notebook that opens for a match, and the cells of closed notebooks.'],
   ['explorer', 'SEARCH_VIEW', 'smoke/search_view.rs',
     'Verified Search results as a list and a tree, their keys, menus, copies, replacements, filters, changed files, history and settings.'],
   ['explorer', 'QUICK_ACCESS', 'smoke/quick_access.rs',

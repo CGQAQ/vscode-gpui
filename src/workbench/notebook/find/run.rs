@@ -71,7 +71,6 @@ impl Find {
             seen: BTreeMap::new(),
             hits: Vec::new(),
             current: None,
-            marked: BTreeMap::new(),
             seek: Seek::default(),
             settle: None,
             _events: events,
@@ -175,6 +174,43 @@ impl Notebook {
                 cell.look.by_find = found;
             }
         }
+    }
+}
+
+impl Notebook {
+    /// Select the cell and the text of a match. Returns what the host has to
+    /// know about that.
+    pub(super) fn go_to_hit(
+        &mut self,
+        index: usize,
+        hit: Hit,
+        cx: &mut Context<Workbench>,
+    ) -> Vec<Value> {
+        let ranges = self.selection.ranges.clone();
+        self.selection = Selection::single(index, self.cells.len());
+        self.unfold_to(index);
+        let cell = &mut self.cells[index];
+        match hit.area {
+            Area::Text => {
+                cell.look.input = false;
+                if cell.markup && !cell.look.editing {
+                    cell.look.editing = true;
+                    cell.look.by_find = true;
+                }
+                let place = hit.range.clone();
+                cell.editor.update(cx, |state, cx| {
+                    state.set_selections(vec![(place, false)], cx);
+                });
+                self.show_text(hit.cell, Some(hit.range.start));
+            }
+            Area::Formatted => {
+                let state = cell.formatted_text(cx);
+                state.update(cx, |state, cx| _ = state.reveal_range(hit.range, cx));
+            }
+            Area::Output(_) => cell.look.output = false,
+        }
+        let is_new = self.selection.ranges != ranges;
+        is_new.then(|| self.selection_event()).into_iter().collect()
     }
 }
 
@@ -539,36 +575,10 @@ impl Workbench {
         let Some(index) = book.cells.iter().position(|cell| cell.handle == hit.cell) else {
             return;
         };
-        let ranges = book.selection.ranges.clone();
-        book.selection = Selection::single(index, book.cells.len());
-        book.unfold_to(index);
-        let cell = &mut book.cells[index];
-        match hit.area {
-            Area::Text => {
-                cell.look.input = false;
-                if cell.markup && !cell.look.editing {
-                    cell.look.editing = true;
-                    cell.look.by_find = true;
-                }
-                let place = hit.range.clone();
-                cell.editor.update(cx, |state, cx| {
-                    state.set_selections(vec![(place, false)], cx);
-                });
-                let handle = cell.handle;
-                book.show_text(handle, Some(hit.range.start));
-            }
-            Area::Formatted => {
-                let state = cell.formatted_text(cx);
-                state.update(cx, |state, cx| _ = state.reveal_range(hit.range, cx));
-            }
-            Area::Output(_) => {}
-        }
-        if hit.area != Area::Text && !in_box {
+        let area = hit.area;
+        let mut events = book.go_to_hit(index, hit, cx);
+        if area != Area::Text && !in_box {
             book.in_text = false;
-        }
-        let mut events = Vec::new();
-        if book.selection.ranges != ranges {
-            events.push(book.selection_event());
         }
         events.extend(book.look_events());
         if !in_box {

@@ -2,6 +2,7 @@
 //! cells, the formatted Markdown, and what the cells have printed.
 mod hits;
 mod run;
+mod searched;
 #[cfg(feature = "smoke")]
 mod staged;
 mod view;
@@ -19,9 +20,12 @@ use gpui_kit::component::{
     input::InputState,
     text::{RangeHighlight, RenderedText},
 };
-use hits::{Area, Filters, Hit};
+pub(super) use hits::Area;
+use hits::{Filters, Hit};
 pub(super) use run::handles;
 pub(in crate::workbench) use run::is_local;
+pub(in crate::workbench) use searched::Reading;
+pub(super) use searched::{Finder, Searched};
 use std::{cell::Cell as Slot, ops::Range, rc::Rc};
 #[cfg(feature = "smoke")]
 pub(in crate::workbench) use view::Filter;
@@ -42,9 +46,29 @@ struct Seen {
     hits: Vec<(Area, Range<usize>)>,
 }
 
-/// Whether two texts are the same one, without a look at their letters.
-fn is_same(a: &SharedString, b: &SharedString) -> bool {
-    a.as_ptr() == b.as_ptr() && a.len() == b.len()
+/// What is marked in formatted Markdown: the text of a cell, which has the
+/// number 0, and its outputs.
+pub(super) type Marked = BTreeMap<(u64, usize), (gpui::EntityId, RenderedText, Marks)>;
+
+/// Whether two texts are the same. Copies of a long one share their letters.
+pub(super) fn is_same(a: &SharedString, b: &SharedString) -> bool {
+    a.len() == b.len() && (a.as_ptr() == b.as_ptr() || a == b)
+}
+
+/// The Markdown of a cell as it is shown.
+fn formatted(cell: &Cell, cx: &mut App) -> Option<RenderedText> {
+    let state = cell.is_formatted().then(|| cell.formatted_text(cx));
+    state.map(|state| state.read(cx).rendered_text())
+}
+
+/// What a cell shows below its text.
+fn outputs(cell: &Cell, options: &Options, cx: &mut App) -> Vec<Option<Words>> {
+    if !cell.has_output() || cell.look.output {
+        return Vec::new();
+    }
+    let scrolls = cell.look.is_scrolling(options);
+    let parts = cell.rendered.iter();
+    parts.map(|part| part.words(options, scrolls, cx)).collect()
 }
 
 impl Seen {
@@ -118,7 +142,7 @@ impl Seek {
     }
 }
 
-type Marks = Vec<(Range<usize>, bool)>;
+pub(super) type Marks = Vec<(Range<usize>, bool)>;
 
 pub(super) struct Find {
     query: Entity<InputState>,
@@ -139,9 +163,6 @@ pub(super) struct Find {
     seen: BTreeMap<u64, Seen>,
     hits: Vec<Hit>,
     current: Option<usize>,
-    /// What is marked in formatted Markdown: the text of a cell, which has the
-    /// number 0, and its outputs.
-    marked: BTreeMap<(u64, usize), (gpui::EntityId, RenderedText, Marks)>,
     pub seek: Seek,
     settle: Option<Task<()>>,
     _events: [Subscription; 2],
@@ -174,14 +195,6 @@ impl Find {
                 )
             })
             .collect()
-    }
-
-    /// The matches in an output, and which of them is the current one.
-    pub(super) fn in_output(&self, cell: u64, index: usize) -> Marks {
-        match self.visible {
-            true => self.marks(cell, Area::Output(index)),
-            false => Vec::new(),
-        }
     }
 
     /// What the editor of a cell shows of the search.
@@ -222,18 +235,15 @@ impl Find {
             Some(Scope::Text(handle, _)) if *handle == cell.handle => false,
             _ => return None,
         };
-        let formatted = cell.is_formatted();
         let mut seen = Seen::default();
-        if !whole || self.filters.text(cell.markup, formatted) {
+        if !whole || self.filters.text(cell.markup, cell.is_formatted()) {
             seen.text = Some(cell.sent.clone());
         }
-        if whole && formatted && self.filters.formatted {
-            seen.formatted = Some(cell.formatted_text(cx).read(cx).rendered_text());
+        if whole && self.filters.formatted {
+            seen.formatted = formatted(cell, cx);
         }
-        if whole && self.filters.outputs && cell.has_output() && !cell.look.output {
-            let scrolls = cell.look.is_scrolling(options);
-            let parts = cell.rendered.iter();
-            seen.outputs = parts.map(|part| part.words(options, scrolls, cx)).collect();
+        if whole && self.filters.outputs {
+            seen.outputs = outputs(cell, options, cx);
         }
         Some(seen)
     }
@@ -320,9 +330,8 @@ impl Notebook {
 
     /// Mark the matches in formatted Markdown.
     fn mark_formatted(&mut self, cx: &mut App) -> bool {
-        let Some(find) = self.find.as_deref_mut() else {
-            return false;
-        };
+        let mut marked = std::mem::take(&mut self.marked);
+        let finder = self.finder();
         let mut changed = false;
         let texts = self.cells.iter().flat_map(|cell| {
             let outputs = cell.rendered.iter().enumerate();
@@ -336,16 +345,14 @@ impl Notebook {
         });
         for (key, area, state, shown) in texts {
             let Some(state) = state else {
-                find.marked.remove(&key);
+                marked.remove(&key);
                 continue;
             };
-            let wanted = match find.visible && shown {
-                true => find.marks(key.0, area),
-                false => Vec::new(),
-            };
+            let wanted = finder.filter(|_| shown);
+            let wanted = wanted.map_or_else(Vec::new, |finder| finder.marks(key.0, area));
             let text = state.read(cx).rendered_text();
             let id = state.entity_id();
-            let is_done = match find.marked.get(&key) {
+            let is_done = match marked.get(&key) {
                 Some((of, old, marks)) if *of == id => *old == text && *marks == wanted,
                 _ => wanted.is_empty(),
             };
@@ -361,18 +368,19 @@ impl Notebook {
                 .collect();
             // Text that was parsed meanwhile is searched in the next frame.
             state.update(cx, |state, cx| _ = state.set_range_highlights(marks, cx));
-            find.marked.insert(key, (id, text, wanted));
+            marked.insert(key, (id, text, wanted));
         }
+        self.marked = marked;
         changed
     }
 
     /// Scroll to the current match. Returns whether it can take another frame.
     fn seek(&self, cx: &App) -> bool {
-        let Some(find) = self.find.as_deref().filter(|find| find.seek.is_on()) else {
+        let Some(finder) = self.finder().filter(|finder| finder.seek().is_on()) else {
             return false;
         };
-        let place = find.seek.next();
-        let cell = find.current().and_then(|hit| {
+        let place = finder.seek().next();
+        let cell = finder.goal().and_then(|hit| {
             let cell = self.cells.iter().find(|cell| cell.handle == hit.cell)?;
             Some((hit, cell))
         });
@@ -384,7 +392,7 @@ impl Notebook {
             _ => place,
         };
         let Some(place) = place else {
-            return find.seek.is_on();
+            return finder.seek().is_on();
         };
         // An output can scroll inside of the page.
         let inner = match hit.area {
@@ -393,9 +401,10 @@ impl Notebook {
         };
         let inner = inner.filter(|inner| inner.max_offset().y > px(0.));
         if !inner.is_some_and(|inner| scroll_to(inner, place, px(0.))) {
-            scroll_to(&self.scroll, place, px(view::height(find)));
+            let covered = self.find.as_deref().filter(|find| find.visible);
+            scroll_to(&self.scroll, place, px(covered.map_or(0., view::height)));
         }
-        find.seek.is_on()
+        finder.seek().is_on()
     }
 }
 

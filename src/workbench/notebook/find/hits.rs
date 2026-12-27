@@ -1,73 +1,13 @@
 //! The matches in a notebook: in which parts of a cell they can be, and which
 //! one is next to a place.
 use super::*;
-
-/// The parts of a cell with text, from the top.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::workbench::notebook) enum Area {
-    Text,
-    /// Markdown as it is shown.
-    Formatted,
-    Output(usize),
-}
+pub(in crate::workbench::notebook) use crate::workspace::search::cells::{Area, Filters};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Hit {
     pub cell: u64,
     pub area: Area,
     pub range: Range<usize>,
-}
-
-/// Where to look.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(in crate::workbench::notebook) struct Filters {
-    pub source: bool,
-    pub formatted: bool,
-    pub code: bool,
-    pub outputs: bool,
-}
-
-/// The names of the filters in the menu, with a line in the middle.
-pub(super) const NAMES: [&str; 4] = [
-    "Markdown Source",
-    "Rendered Markdown",
-    "Code Cell Source",
-    "Code Cell Output",
-];
-
-impl Filters {
-    pub(super) fn read(setting: &serde_json::Map<String, Value>) -> Self {
-        let is_on = |name| setting.get(name) != Some(&Value::Bool(false));
-        Self {
-            source: is_on("markupSource"),
-            formatted: is_on("markupPreview"),
-            code: is_on("codeSource"),
-            outputs: is_on("codeOutput"),
-        }
-    }
-
-    pub(super) fn all(self) -> [bool; 4] {
-        [self.source, self.formatted, self.code, self.outputs]
-    }
-
-    pub(super) fn toggle(&mut self, index: usize) {
-        let filter = match index {
-            0 => &mut self.source,
-            1 => &mut self.formatted,
-            2 => &mut self.code,
-            _ => &mut self.outputs,
-        };
-        *filter = !*filter;
-    }
-
-    /// Whether the text of a cell counts. Markdown has one text at a time:
-    /// what is on the page, if both kinds are searched.
-    pub(super) fn text(self, markup: bool, formatted: bool) -> bool {
-        match markup {
-            true => self.source && !(self.formatted && formatted),
-            false => self.code,
-        }
-    }
 }
 
 /// The match to go on from after a search: the one at the same place, the next
@@ -111,33 +51,6 @@ mod tests {
     fn hit(cell: u64, area: Area, start: usize) -> Hit {
         let range = start..start + 2;
         Hit { cell, area, range }
-    }
-
-    #[test]
-    fn filters_follow_the_setting_and_the_menu() {
-        let setting = json!({"markupSource": false, "codeOutput": false, "codeSource": 1});
-        let mut filters = Filters::read(setting.as_object().unwrap());
-        assert_eq!(filters.all(), [false, true, true, false]);
-        filters.toggle(0);
-        filters.toggle(1);
-        assert_eq!(filters.all(), [true, false, true, false]);
-        filters.toggle(2);
-        filters.toggle(3);
-        assert_eq!(filters.all(), [true, false, false, true]);
-        assert_eq!(Filters::read(&Default::default()).all(), [true; 4]);
-    }
-
-    #[test]
-    fn markdown_is_searched_as_it_is_shown() {
-        let mut filters = Filters::read(&Default::default());
-        assert!(!filters.text(true, true) && filters.text(true, false));
-        assert!(filters.text(false, false));
-        // Without the formatted text, the source of all cells counts.
-        filters.formatted = false;
-        assert!(filters.text(true, true));
-        filters.source = false;
-        filters.code = false;
-        assert!(!filters.text(true, false) && !filters.text(false, false));
     }
 
     #[test]

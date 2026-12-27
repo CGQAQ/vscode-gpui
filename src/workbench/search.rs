@@ -2,6 +2,7 @@
 use super::*;
 use crate::workspace::search::{self, Buffers, Match, Query};
 
+pub(super) mod closed;
 pub(super) mod commands;
 pub(super) mod history;
 pub(super) mod list;
@@ -206,6 +207,7 @@ impl Search {
             word: self.word,
             case: self.case,
             editor: self.editor.clone(),
+            cells: Default::default(),
             replace: self
                 .replacing
                 .then(|| self.replacement.read(cx).value().to_string()),
@@ -231,9 +233,9 @@ fn typing_delay(query: &Query, period: u64) -> Duration {
 }
 
 impl Workbench {
-    pub(super) fn search_buffers(&self, only_open: bool) -> Buffers {
-        self.tabs
-            .iter()
+    pub(super) fn search_buffers(&mut self, only_open: bool, cx: &mut Context<Self>) -> Buffers {
+        self.read_books(cx);
+        let mut buffers: Buffers = (self.tabs.iter())
             .filter_map(|tab| {
                 let doc = tab.doc()?;
                 let path = doc.path.clone()?;
@@ -243,7 +245,24 @@ impl Workbench {
                 }
                 Some((path, (doc.version, doc.text.clone())))
             })
-            .collect()
+            .collect();
+        let books = self.found.books.iter();
+        buffers.books = books
+            .map(|(path, reading)| (path.clone(), reading.book.clone()))
+            .collect();
+        for (path, book) in self.found.closed.books() {
+            if !buffers.is_known(path) {
+                buffers.books.insert(path.clone(), book.clone());
+            }
+        }
+        buffers
+    }
+
+    /// Notice what changed in notebooks. Their results follow that.
+    pub(super) fn read_books(&mut self, cx: &mut Context<Self>) {
+        for path in self.read_notebooks(cx) {
+            self.search_edited(&path, cx);
+        }
     }
 
     pub(super) fn run_search(&mut self, cx: &mut Context<Self>) {
@@ -295,6 +314,9 @@ impl Workbench {
         typed: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.search.id() == id {
+            query.cells = self.found.cells;
+        }
         if self.search.id() == id && self.found.writing {
             // The files are changing right now. Look at them afterwards.
             self.found.postponed = true;
@@ -395,8 +417,7 @@ impl Workbench {
         }
         let all = hits.len() == self.search.matches.len();
         if hits.iter().all(Match::fixed) {
-            let left_out = replacement::left_out(&hits);
-            return self.message("warn", left_out.unwrap_or_default(), cx);
+            return self.message("warn", replacement::refusal(&hits), cx);
         }
         self.search.applying = true;
         cx.notify();
@@ -458,6 +479,14 @@ impl Workbench {
     }
 
     /// Change and save some files at a time. Tells which ones were changed.
+    /// The files of these changes. All cells of a notebook are in one file.
+    fn changed_texts(&self, changes: &[host::Change]) -> Vec<PathBuf> {
+        let files = changes.iter().map(|change| self.text_file(&change.path));
+        let mut files: Vec<_> = files.map(Path::to_owned).collect();
+        files.dedup();
+        files
+    }
+
     async fn replace_files(
         this: &gpui::WeakEntity<Self>,
         changes: Vec<host::Change>,
@@ -466,7 +495,10 @@ impl Workbench {
     ) -> (Vec<PathBuf>, Option<String>) {
         const TOGETHER: usize = 20;
         let mut done = vec![];
-        let count = changes.len();
+        let files = this.read_with(cx, |app, _| app.changed_texts(&changes).len());
+        let Ok(count) = files else {
+            return (done, None);
+        };
         let mut fresh = true;
         for (path, stamp) in stamps {
             fresh &= match crate::remote::is(&path) {
@@ -482,6 +514,9 @@ impl Workbench {
             }
             let paths: Vec<_> = some.iter().map(|change| change.path.clone()).collect();
             let Ok(files) = distant::search::bring(this, &paths, cx).await else {
+                return (done, None);
+            };
+            let Ok(paths) = this.read_with(cx, |app, _| app.changed_texts(&some)) else {
                 return (done, None);
             };
             let saves = this.update_here(cx, |app, w, cx| {
@@ -502,6 +537,7 @@ impl Workbench {
             let _ = this.update_here(cx, |app, w, cx| app.finish_replacements(w, cx));
             if fresh {
                 done.extend(paths);
+                done.dedup();
             }
             // Let the window draw and answer in between.
             cx.background_executor()

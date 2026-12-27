@@ -915,7 +915,7 @@ async function execute(id, args = [], current) {
 }
 
 const saves = workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report });
-const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic, send, place: { workspace: openWorkspace,
+const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic, send, place: { workspace: openWorkspace, readCells: notebooks.readCells,
   provided: mode.remote === undefined ? { files: () => docs.files, wake: scheme => Promise.all([docs.files.activateProvider(scheme), activate('onSearch:' + scheme)]) } : undefined } });
 const workspaceReady = Promise.withResolvers();
 const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage, mode,

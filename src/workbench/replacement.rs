@@ -25,8 +25,13 @@ pub(super) struct Row {
 
 pub(super) struct Review {
     pub rows: Vec<Row>,
+    /// The matches of each file, or of each cell in a notebook.
     pub files: Vec<Range<usize>>,
     pub checked: Vec<bool>,
+    /// Whether a match can be chosen here at all.
+    listed: Vec<bool>,
+    /// The same number for entries of the same file.
+    places: Vec<usize>,
     pub cursor: usize,
     pub scroll: UniformListScrollHandle,
     pub diff: Option<diff::DiffEditor>,
@@ -35,25 +40,43 @@ pub(super) struct Review {
     revision: u64,
 }
 
+/// What a cell of a notebook shows is no text that could change.
+fn can_have_text(hit: &Match) -> bool {
+    hit.cell.as_ref().is_none_or(search::cells::InCell::is_text)
+}
+
 impl Review {
     fn new(hits: &[Match], truncated: bool) -> Option<Self> {
-        hits.first()?;
         let mut rows = Vec::new();
         let mut files = Vec::new();
+        let mut places = Vec::new();
+        let mut listed = vec![false; hits.len()];
         let mut first = 0;
-        for group in hits.chunk_by(|a, b| a.path == b.path) {
-            let file = files.len();
-            let indices = first..first + group.len();
-            rows.push(Row { file, hit: None });
-            rows.extend(indices.clone().map(|i| Row { file, hit: Some(i) }));
-            first = indices.end;
-            files.push(indices);
+        for (place, group) in hits.chunk_by(|a, b| a.path == b.path).enumerate() {
+            for group in group.chunk_by(|a, b| a.source() == b.source()) {
+                let indices = first..first + group.len();
+                first = indices.end;
+                if !can_have_text(&group[0]) {
+                    continue;
+                }
+                let file = files.len();
+                rows.push(Row { file, hit: None });
+                rows.extend(indices.clone().map(|i| Row { file, hit: Some(i) }));
+                listed[indices.clone()].fill(true);
+                files.push(indices);
+                places.push(place);
+            }
         }
+        rows.first()?;
         Some(Self {
             rows,
             files,
+            listed,
+            places,
             // Never silently turn a truncated search into Replace All.
-            checked: hits.iter().map(|hit| !truncated && !hit.fixed()).collect(),
+            checked: (hits.iter())
+                .map(|hit| !truncated && !hit.fixed())
+                .collect(),
             cursor: 0,
             scroll: UniformListScrollHandle::new(),
             diff: None,
@@ -72,14 +95,19 @@ impl Review {
             .map_or_else(|| self.files[row.file].clone(), |i| i..i + 1)
     }
 
+    /// How many matches are chosen, and in how many files.
     pub fn counts(&self) -> (usize, usize) {
         let hits = self.checked.iter().filter(|&&v| v).count();
-        let files = self
-            .files
-            .iter()
-            .filter(|r| self.checked[(*r).clone()].contains(&true))
-            .count();
-        (hits, files)
+        let files = self.files.iter().zip(&self.places);
+        let files = files.filter(|(range, _)| self.checked[(*range).clone()].contains(&true));
+        let mut files: Vec<_> = files.map(|(_, place)| *place).collect();
+        files.dedup();
+        (hits, files.len())
+    }
+
+    /// How many matches there are to choose from.
+    pub fn total(&self) -> usize {
+        self.files.iter().map(Range::len).sum()
     }
 
     pub fn can_apply(&self) -> bool {
@@ -94,8 +122,11 @@ impl Review {
     }
 
     fn toggle(&mut self, range: Range<usize>) {
-        let selected = &mut self.checked[range];
-        selected.fill(selected.contains(&false));
+        let listed: Vec<_> = range.filter(|&ix| self.listed[ix]).collect();
+        let on = listed.iter().any(|&ix| !self.checked[ix]);
+        for ix in listed {
+            self.checked[ix] = on;
+        }
     }
 
     fn navigate(&self, key: &str) -> Option<usize> {
@@ -111,7 +142,7 @@ impl Review {
                 } else {
                     (file + 1).min(self.files.len() - 1)
                 };
-                self.files[file].start + file
+                return self.rows.iter().position(|row| row.file == file);
             }
             _ => return None,
         })
@@ -152,6 +183,10 @@ impl Sources {
         let mut saved = BTreeMap::new();
         for group in hits.chunk_by(|a, b| a.path == b.path) {
             let path = &group[0].path;
+            if let Some(reading) = app.found.books.get(path) {
+                let book = reading.book.clone();
+                buffers.books.insert(path.clone(), book);
+            }
             if let Some(doc) = app.index(path).and_then(|ix| app.tabs[ix].doc()) {
                 buffers.insert(path.clone(), (doc.version, doc.text.clone()));
                 saved.insert(path.clone(), doc.saved.clone());
@@ -192,10 +227,12 @@ impl Sources {
     }
 }
 
-/// What a replacement leaves out, and why.
+/// What a replacement leaves out, and why. Everybody can see that a text did
+/// not change which a cell only shows.
 pub(super) fn left_out(hits: &[Match]) -> Option<String> {
     const SHOWN: usize = 3;
     let files = hits.chunk_by(|a, b| a.path == b.path);
+    let files = files.filter(|group| group[0].cell.is_none());
     let mut names: Vec<_> = files.map(|group| name(&group[0].path)).collect();
     names.dedup();
     let more = names.len().saturating_sub(SHOWN);
@@ -216,6 +253,12 @@ pub(super) fn left_out(hits: &[Match]) -> Option<String> {
     Some(format!(
         "{names} {stay}, because an editor can't open {them}."
     ))
+}
+
+/// Why none of these matches can be replaced.
+pub(super) fn refusal(hits: &[Match]) -> String {
+    let cells = "Only the text of cells can be replaced, not what they show.";
+    left_out(hits).unwrap_or_else(|| cells.to_owned())
 }
 
 fn question(hits: usize, files: usize, replacement: &str) -> String {
@@ -284,6 +327,9 @@ impl Workbench {
             return;
         }
         let Some(review) = Review::new(&state.matches, state.truncated) else {
+            if !state.matches.is_empty() {
+                self.message("warn", refusal(&state.matches), cx);
+            }
             return;
         };
         let preview = "search.useReplacePreview";

@@ -2,7 +2,7 @@
 use super::*;
 #[cfg(test)]
 use crate::workspace::search;
-use crate::workspace::search::{Match, Query};
+use crate::workspace::search::{Match, Query, cells::Goal};
 
 pub const SHOW: &str = "workbench.action.quickTextSearch";
 const MOST_FILES: usize = 30;
@@ -13,6 +13,8 @@ pub struct Place {
     pub path: PathBuf,
     pub start: Pos,
     pub end: Pos,
+    /// Where it is in a notebook.
+    pub goal: Option<Goal>,
 }
 
 #[derive(Default)]
@@ -80,6 +82,7 @@ impl Workbench {
                     path: path.clone(),
                     start: hit.start,
                     end: hit.end,
+                    goal: hit.goal(),
                 };
                 let line = format!(":{}", hit.start.line + 1);
                 let title = hit.text.replace(['\n', '\r', '\t'], " ");

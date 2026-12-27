@@ -22,12 +22,14 @@ use std::{
     time::SystemTime,
 };
 
+pub mod cells;
 mod letter_case;
 mod lines;
 mod pieces;
 pub(super) mod places;
 pub(super) mod replace;
 pub mod there;
+pub use cells::Buffers;
 pub use letter_case::preserve as preserve_case;
 pub use lines::{SKIP, SourceLine};
 pub use there::settle;
@@ -38,7 +40,6 @@ const MAX_SNAPSHOTS: usize = 16 * 1024 * 1024;
 const MAX_LINES: usize = 250_000;
 const MAX_EDIT_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_MATCHES: usize = 20_000;
-pub type Buffers = HashMap<PathBuf, (u64, SharedString)>;
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Query {
@@ -53,6 +54,8 @@ pub struct Query {
     pub replace: Option<String>,
     pub preserve_case: bool,
     pub editor: Option<EditorOptions>,
+    /// Where to look in notebooks.
+    pub cells: cells::Filters,
     pub rules: Rules,
 }
 
@@ -149,6 +152,9 @@ pub struct EditorOptions {
 #[derive(Clone, Debug)]
 pub struct Match {
     pub path: PathBuf,
+    /// In a notebook that is searched by its cells, places are those in one
+    /// part of a cell.
+    pub cell: Option<cells::InCell>,
     pub start: Pos,
     pub end: Pos,
     pub text: String,
@@ -168,9 +174,11 @@ pub struct Match {
 const UNREAD: [u8; 32] = [0; 32];
 
 impl Match {
-    /// The file can't be changed here, because an editor doesn't open it.
+    /// The match can't be changed here, because an editor doesn't open its
+    /// file, or because it is not in the text of a cell.
     pub fn fixed(&self) -> bool {
-        self.digest == UNREAD && self.there.is_none()
+        let cell = self.cell.as_ref().is_some_and(|cell| !cell.is_text());
+        cell || self.digest == UNREAD && self.there.is_none()
     }
 
     /// The source may have changed since the results were captured.
@@ -178,7 +186,7 @@ impl Match {
         if self.there.is_some() {
             return self.is_shown_in(text);
         }
-        self.digest == <[u8; 32]>::from(Sha256::digest(text.as_bytes()))
+        cells::is_same(&self.digest, text)
     }
 }
 
@@ -243,10 +251,9 @@ impl Results {
             return;
         };
         let lines: Box<dyn Iterator<Item = (usize, &str)>> = match &scanned.source {
-            Source::Whole(text) => {
-                // A line break at the end starts no line.
-                let text = text.strip_suffix('\n').unwrap_or(text);
-                Box::new(text.split('\n').enumerate())
+            Source::Whole(text) => Box::new(lines::of(text)),
+            Source::Cells(texts) => {
+                return lines::by_cell(self, first, texts, options.context, budget, cancelled);
             }
             Source::Lines(lines) => Box::new(lines.iter().map(|(number, line)| (*number, &**line))),
             Source::Ready(ready) => {
@@ -348,6 +355,8 @@ fn snippet(text: &str, bytes: Range<usize>) -> (String, Range<usize>) {
 /// Where the lines of a Search Editor come from.
 enum Source {
     Whole(SharedString),
+    /// Texts of cells, each with the number of its matches.
+    Cells(Vec<(usize, SharedString)>),
     Lines(pieces::Lines),
     Ready(lines::Ready),
 }
@@ -420,6 +429,9 @@ impl<'a> Scan<'a> {
         fallback: &impl Fn(&Path) -> Encoding,
         stopped: &impl Fn() -> bool,
     ) -> Result<Option<Scanned>> {
+        if let Some(book) = self.buffers.books.get(&path) {
+            return self.book(&path, book, stopped);
+        }
         if let Some((version, text)) = self.buffers.get(&path) {
             return self.text(&path, text.clone(), Some(*version), None, stopped);
         }
@@ -476,6 +488,7 @@ impl<'a> Scan<'a> {
             let replacement = replacement.transpose()?;
             hits.push(Match {
                 path: path.to_owned(),
+                cell: None,
                 start,
                 end: pos,
                 text: snippet,
@@ -507,6 +520,30 @@ impl<'a> Scan<'a> {
     }
 }
 
+/// The closed files that a search reads, if they are among `these`.
+pub fn list(
+    project: &Project,
+    exclusions: &Excludes,
+    query: &Query,
+    these: impl Fn(&Path) -> bool,
+    cancelled: impl Fn() -> bool,
+) -> Result<Vec<PathBuf>> {
+    let own = query
+        .editor
+        .as_ref()
+        .and_then(|editor| editor.path.as_ref());
+    let mut found = vec![];
+    for scope in places::scopes(project, &query.include, &query.exclude, std::iter::empty())? {
+        let all = query.ignore_excludes;
+        let files = search_files(project, exclusions, &scope.root, all, &cancelled);
+        let files = files.filter(|path| Some(path) != own && these(path) && scope.has(path));
+        found.extend(files);
+    }
+    found.sort();
+    found.dedup();
+    Ok(found)
+}
+
 pub fn find_all(
     project: &Project,
     exclusions: &Excludes,
@@ -522,7 +559,7 @@ pub fn find_all(
     let options = query.editor.as_ref();
     let scan = Scan::new(query, buffers)?;
     let mut snapshot_budget = MAX_SNAPSHOTS;
-    let scopes = places::scopes(project, &query.include, &query.exclude, buffers.keys())?;
+    let scopes = places::scopes(project, &query.include, &query.exclude, buffers.open())?;
     let walked = |path: &Path| {
         let mut walked = scopes.iter().filter(|scope| !scope.open);
         walked.any(|scope| path.starts_with(&scope.root))
@@ -538,7 +575,7 @@ pub fn find_all(
         let paths: Box<dyn Iterator<Item = PathBuf> + Send + '_> = if scope.open || query.only_open
         {
             let mut open = buffers
-                .keys()
+                .open()
                 .filter(|path| {
                     project.folder(path) == scope.folder
                         && path.starts_with(root)
@@ -650,7 +687,7 @@ pub fn full_lines(
 ) -> Vec<Vec<String>> {
     const WIDTH: usize = 1_000;
     let mut result = Vec::with_capacity(hits.len());
-    for group in hits.chunk_by(|a, b| a.path == b.path) {
+    for group in hits.chunk_by(Match::is_beside) {
         let path = &group[0].path;
         let clip = |line: &str| line.chars().take(WIDTH).collect::<String>();
         if group[0].there.is_some() {
@@ -661,8 +698,9 @@ pub fn full_lines(
             }));
             continue;
         }
-        let text = match buffers.get(path) {
+        let text = match buffers.source(&group[0]) {
             Some((_, text)) => Some(text.clone()),
+            None if group[0].cell.is_some() => None,
             None => (document::read_as(path, None, fallback(path)).ok()).map(|file| file.text),
         };
         let text = text.filter(|text| group[0].matches_text(text));
@@ -707,8 +745,8 @@ pub fn preview(group: &[Match], buffers: &Buffers) -> Result<Preview> {
     } else {
         None
     };
-    let (version, source, disk) = if let Some((version, text)) = buffers.get(path) {
-        (Some(*version), text.clone(), None)
+    let (version, source, disk) = if let Some((version, text)) = buffers.source(first) {
+        (version, text.clone(), None)
     } else {
         let file = disk.context("Editor closed. Refresh Search.")?;
         (None, file.text.clone(), Some(file))
@@ -722,7 +760,7 @@ pub fn preview(group: &[Match], buffers: &Buffers) -> Result<Preview> {
     let mut previous = 0;
     for hit in group {
         ensure!(
-            hit.path == *path
+            hit.is_beside(first)
                 && hit.version == first.version
                 && hit.digest == first.digest
                 && hit.disk == first.disk
@@ -759,8 +797,8 @@ pub fn preview(group: &[Match], buffers: &Buffers) -> Result<Preview> {
 pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
     let mut changes = vec![];
     let mut total = 0;
-    for group in hits.chunk_by(|a, b| a.path == b.path) {
-        let path = &group[0].path;
+    for group in hits.chunk_by(Match::is_beside) {
+        let path = group[0].source();
         let Preview {
             before: source,
             after: text,
@@ -784,7 +822,7 @@ pub fn changes(hits: &[Match], buffers: &Buffers) -> Result<Vec<Change>> {
             tab_id: None,
             crlf: None,
             tabstops: Vec::new(),
-            path: path.clone(),
+            path: path.to_owned(),
             version,
             original,
             encoding,

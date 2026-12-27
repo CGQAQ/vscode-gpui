@@ -8,6 +8,7 @@ use crate::workbench::menus::{
     items::{Fact, flag},
     rows::RowMenu,
 };
+use crate::workspace::search::cells::Filters;
 use gpui::App;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -67,7 +68,14 @@ pub(in crate::workbench) struct Memory {
     tree: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     editor: Option<search_editor::Prior>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cells: Option<Filters>,
 }
+
+/// Look in some parts of notebooks or not, by its place in the menu.
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(in crate::workbench) struct FilterCells(pub usize);
 
 impl Memory {
     pub fn is_empty(&self) -> bool {
@@ -553,7 +561,7 @@ impl Workbench {
 
     /// What an extension gets when it asks for the results, if the view is
     /// open. After them come those of an AI, which are never there.
-    pub(in crate::workbench) fn give_results(&self, request_id: u64, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn give_results(&mut self, request_id: u64, cx: &mut Context<Self>) {
         if !self.side_visible(Sidebar::Search) {
             return self.reply(request_id, true, Value::Null);
         }
@@ -565,8 +573,13 @@ impl Workbench {
         .detach();
     }
 
-    fn results_text(&self, hits: Vec<Match>, alone: bool, cx: &mut Context<Self>) -> Task<String> {
-        let buffers = self.search_buffers(false);
+    fn results_text(
+        &mut self,
+        hits: Vec<Match>,
+        alone: bool,
+        cx: &mut Context<Self>,
+    ) -> Task<String> {
+        let buffers = self.search_buffers(false, cx);
         let settings = self.settings.clone();
         cx.background_spawn(async move {
             let encoding = |path: &Path| settings.default_encoding(Some(path)).encoding;
@@ -623,6 +636,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let path = hits[0].path.clone();
+        if hits[0].cell.is_some() || self.is_notebook_file(&path).is_some() {
+            // An editor has the text of one cell only.
+            return self.show_match(hits[0].clone(), placement, w, cx);
+        }
         if self.is_away(&path) {
             self.loads_for(&path, &placement, w, cx, |app, placement, w, cx| {
                 app.select_hits(hits, placement, w, cx);
@@ -666,13 +683,44 @@ impl Workbench {
             history: self.found.history.clone(),
             tree: self.found.tree,
             editor: self.found.prior.clone(),
+            cells: Some(self.found.cells).filter(|filters| *filters != Filters::default()),
         }
     }
 
     pub(in crate::workbench) fn recall_search(&mut self, memory: Memory) {
         self.found.history = memory.history.checked();
         self.found.tree = memory.tree;
+        self.found.cells = memory.cells.unwrap_or_default();
         self.found.prior = memory.editor.and_then(search_editor::Prior::checked);
+    }
+
+    /// The filters for notebooks are only there with an open one.
+    pub(in crate::workbench) fn filters_cells(&self) -> bool {
+        self.tabs.iter().any(|tab| matches!(tab, Tab::Notebook(_)))
+    }
+
+    pub(in crate::workbench) fn cell_filters_menu(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let filters = Filters::NAMES.into_iter().zip(self.found.cells.all());
+        let menu = filters.enumerate();
+        let menu = menu.fold(NativeMenu::new(), |menu, (index, (name, on))| {
+            let menu = if index == 2 { menu.separator() } else { menu };
+            menu.menu_with_check(name, on, Box::new(FilterCells(index)))
+        });
+        self.open_menu("search-cell-filters", menu, w, cx);
+    }
+
+    pub(in crate::workbench) fn filter_cells(
+        &mut self,
+        filter: &FilterCells,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.found.cells.toggle(filter.0);
+        self.run_search(cx);
     }
 
     fn focus_field_of_view(&self, w: &mut Window, cx: &mut Context<Self>) {

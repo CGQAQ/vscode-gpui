@@ -6,7 +6,10 @@ use super::{
     results::{Collapse, Item, Key, Options, Order, Results},
     *,
 };
-use crate::workspace::search::{MAX_MATCHES, Rules, SourceLine};
+use crate::workspace::search::{
+    MAX_MATCHES, Rules, SourceLine,
+    cells::{Filters, Spot},
+};
 use gpui::{App, AsyncApp, WeakEntity};
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
@@ -42,6 +45,13 @@ pub(in crate::workbench) struct List {
     pub slow: bool,
     waiting: Option<Task<()>>,
     pub marks: Marks,
+    /// The open notebooks as they were read last.
+    pub books: HashMap<PathBuf, notebook::Reading>,
+    /// A notebook opens, and then its match comes that was chosen.
+    going: Option<Going>,
+    /// Where to look in notebooks.
+    pub cells: Filters,
+    pub closed: closed::Shelf,
     /// Shown while nothing is found: what a replacement did.
     pub notice: Option<String>,
     /// Files are being changed. Another search waits for the end of it.
@@ -49,6 +59,17 @@ pub(in crate::workbench) struct List {
     pub postponed: bool,
     #[cfg(feature = "smoke")]
     pub bounds: Vec<gpui::Bounds<gpui::Pixels>>,
+}
+
+/// The way to a match in the file of a notebook, whose cells nobody has
+/// searched yet.
+struct Going {
+    path: PathBuf,
+    /// Where it is, if it was found in a cell.
+    spot: Spot,
+    /// Its number among the matches of the file.
+    index: usize,
+    focus: bool,
 }
 
 enum Next {
@@ -154,6 +175,10 @@ impl List {
             slow: false,
             waiting: None,
             marks: Default::default(),
+            books: Default::default(),
+            going: None,
+            cells: Default::default(),
+            closed: Default::default(),
             notice: None,
             writing: false,
             postponed: false,
@@ -177,6 +202,7 @@ impl List {
         self.changed.clear();
         self.next = None;
         self.opening = None;
+        self.going = None;
         self.updating = None;
         self.replacing = None;
     }
@@ -199,24 +225,24 @@ impl List {
             let new = files.remove(path).unwrap_or_default();
             let mut old: Vec<_> = (shown.iter())
                 .filter(|hit| hit.path == *path)
-                .map(|hit| (hit.start, hit.text.clone(), false))
+                .map(|hit| (hit.spot(), hit.text.clone(), false))
                 .collect();
             self.dismissed.retain(|key, text| match key {
-                &Key::Hit(ref file, start) if file == path => {
-                    old.push((start, std::mem::take(text), true));
+                &Key::Hit(ref file, spot) if file == path => {
+                    old.push((spot, std::mem::take(text), true));
                     false
                 }
                 _ => true,
             });
-            old.sort_by_key(|(start, ..)| *start);
+            old.sort_by_key(|(spot, ..)| *spot);
             let lines: Vec<_> = old.iter().map(|(_, text, _)| text.as_str()).collect();
             let places = follow(&lines, &new);
             let mut gone = vec![false; new.len()];
-            for ((start, _, dismissed), place) in old.iter().zip(places) {
+            for ((spot, _, dismissed), place) in old.iter().zip(places) {
                 let Some(place) = place else { continue };
                 gone[place] = *dismissed;
                 if !dismissed {
-                    let key = Key::Hit(path.clone(), *start);
+                    let key = Key::Hit(path.clone(), *spot);
                     moved.insert(key, Key::hit(&new[place]));
                 }
             }
@@ -396,10 +422,16 @@ impl Workbench {
         }
     }
 
+    /// Whether the results have matches of this file.
+    fn is_found(&self, path: &Path) -> bool {
+        let name = path.as_os_str();
+        let mut matches = self.search.matches.iter();
+        matches.any(|hit| hit.path.as_os_str() == name)
+    }
+
     /// An open file changed, or closed without its changes.
     pub(in crate::workbench) fn search_edited(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let name = path.as_os_str();
-        if (self.search.matches.iter()).any(|hit| hit.path.as_os_str() == name) {
+        if self.is_found(path) {
             self.found.note(path.to_owned());
             if !self.search.searching {
                 self.update_matches(Duration::from_millis(250), cx);
@@ -437,14 +469,23 @@ impl Workbench {
 
     /// Search only the files that changed. The other results stay as they are.
     async fn search_changed_files(this: &WeakEntity<Self>, cx: &mut AsyncApp) {
-        let Ok(Some(update)) = this.update(cx, |app, _| app.changed_files()) else {
+        let Ok(Some(mut update)) = this.update(cx, |app, cx| app.changed_files(cx)) else {
             return;
         };
+        let paths = update.paths.iter().map(|(path, _)| path.clone());
+        let paths = Some(paths.collect());
+        let (query, buffers) = (&update.query, &mut update.buffers);
+        if Self::read_closed(this, query, paths, buffers, cx)
+            .await
+            .is_err()
+        {
+            return;
+        }
         let guard = Arc::new(());
         let weak = Arc::downgrade(&guard);
         let found = cx
             .background_spawn(async move {
-                let open = |path: &PathBuf| update.buffers.contains_key(path);
+                let open = |path: &PathBuf| update.buffers.is_open(path);
                 let paths = update.paths.iter().map(|(path, _)| path);
                 let paths = paths.filter(|path| !update.query.only_open || open(path));
                 let paths = paths.cloned().collect();
@@ -483,9 +524,10 @@ impl Workbench {
             app.refresh_replace_previews(cx);
             cx.notify();
         });
+        let _ = this.update_here(cx, |app, w, cx| app.go_on_in_notebook(w, cx));
     }
 
-    fn changed_files(&mut self) -> Option<Update> {
+    fn changed_files(&mut self, cx: &mut Context<Self>) -> Option<Update> {
         let search = &self.search;
         if search.searching || search.applying || search.review.is_some() {
             return None;
@@ -494,13 +536,22 @@ impl Workbench {
         if self.authority().is_some() && self.distant.reach() != distant::Reach::Here {
             return None;
         }
+        if self.found.changed.is_empty() {
+            return None;
+        }
+        // This update is for them as well.
+        for path in self.read_notebooks(cx) {
+            if self.is_found(&path) {
+                self.found.note(path);
+            }
+        }
+        let query = self.found.asked.clone()?;
+        let mut buffers = self.search_buffers(query.only_open, cx);
         let changed = &self.found.changed;
         let paths: Vec<_> = (changed.iter())
             .map(|(path, change)| (path.clone(), *change))
             .collect();
-        let query = self.found.asked.clone().filter(|_| !paths.is_empty())?;
-        let mut buffers = self.search_buffers(query.only_open);
-        buffers.retain(|path, _| changed.contains_key(path));
+        buffers.retain_paths(|path| changed.contains_key(path));
         Some(Update {
             paths,
             query,
@@ -549,9 +600,11 @@ impl Workbench {
             return;
         };
         self.found.opening = None;
+        self.found.going = None;
         self.found.marks.point_away();
         self.remember_search(cx);
-        let replaces = hit.replacement.is_some()
+        let replaces = hit.cell.is_none()
+            && hit.replacement.is_some()
             && !self.search.replacement.read(cx).value().is_empty()
             && self.settings.get("search.useReplacePreview", "") != false;
         if replaces {
@@ -566,7 +619,7 @@ impl Workbench {
         self.show_match(hit, placement, w, cx);
     }
 
-    fn show_match(
+    pub(super) fn show_match(
         &mut self,
         hit: Match,
         placement: host::Placement,
@@ -581,11 +634,19 @@ impl Workbench {
             return;
         }
         let focus = !placement.preserve_focus;
-        let at = Some(hit.start);
-        let Some(tab) = self.open_file_as(&path, at, false, placement, w, cx) else {
+        let in_book = hit.cell.is_some() || self.is_notebook_file(&path).is_some();
+        let at = (!in_book).then_some(hit.start);
+        let Some(tab) = self.open_file_as(&path, at, in_book, placement, w, cx) else {
             return;
         };
         let doc = self.tabs.get(tab).and_then(Tab::doc);
+        if in_book && doc.is_none() {
+            let goal = hit.goal();
+            if !goal.is_some_and(|goal| self.go_in_notebook(tab, &goal, focus, w, cx)) {
+                self.go_later(&hit, focus, cx);
+            }
+            return;
+        }
         if doc.is_none_or(|doc| hit.matches_text(&doc.text)) {
             self.set_selection(tab, hit.start, hit.end, cx);
             if let Some(doc) = self.tabs.get(tab).and_then(Tab::doc)
@@ -598,6 +659,49 @@ impl Workbench {
         } else {
             // The file on the disk is newer than the results.
             self.search_edited(&hit.path, cx);
+        }
+    }
+
+    /// Go to a match in a notebook when its cells have been searched.
+    fn go_later(&mut self, hit: &Match, focus: bool, cx: &mut Context<Self>) {
+        let mut file = self
+            .search
+            .matches
+            .iter()
+            .filter(|other| other.path == hit.path);
+        let Some(index) = file.position(|other| other.spot() == hit.spot()) else {
+            return;
+        };
+        self.found.going = Some(Going {
+            path: hit.path.clone(),
+            spot: hit.spot(),
+            index,
+            focus,
+        });
+        self.search_edited(&hit.path, cx);
+    }
+
+    /// Go to the match in the same place. A file has other places, there the
+    /// number of the match counts.
+    fn go_on_in_notebook(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(going) = &self.found.going else {
+            return;
+        };
+        let matches = self.search.matches.iter().enumerate();
+        let is_open = |hit: &Match| hit.cell.as_ref().is_some_and(|cell| cell.open.is_some());
+        let file = matches.filter(|(_, hit)| hit.path == going.path && is_open(hit));
+        let file: Vec<_> = file.map(|(ix, _)| ix).collect();
+        let same = |ix: &&usize| self.search.matches[**ix].spot() == going.spot;
+        let same = file.iter().find(same).or(file.get(going.index));
+        let Some(&ix) = same.or(file.last()) else {
+            return;
+        };
+        let (tab, focus) = (self.notebook_index(&going.path), going.focus);
+        self.found.going = None;
+        let goal = self.search.matches[ix].goal();
+        self.choose_match(ix);
+        if let Some((tab, goal)) = tab.zip(goal) {
+            self.go_in_notebook(tab, &goal, focus && self.is_active(tab), w, cx);
         }
     }
 

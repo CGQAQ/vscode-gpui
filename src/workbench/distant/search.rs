@@ -28,6 +28,7 @@ pub(super) struct Questions {
 pub(in crate::workbench) enum Told {
     Lines(PathBuf, Vec<there::Line>),
     Names(Vec<PathBuf>),
+    Cells(PathBuf, Vec<search::cells::Closed>),
     End(Result<End>),
 }
 
@@ -63,7 +64,7 @@ pub(in crate::workbench) fn named(project: &Project, schemes: &[String]) -> Opti
 
 /// The question for a search. Open files are searched here.
 fn question(query: &Query, buffers: &Buffers) -> Value {
-    let mut open: Vec<_> = buffers.keys().filter(|path| remote::is(path)).collect();
+    let mut open: Vec<_> = buffers.open().filter(|path| remote::is(path)).collect();
     open.sort();
     let context = query.editor.as_ref().map_or(0, |editor| editor.context);
     json!({"type": "searchThere", "query": {
@@ -76,7 +77,10 @@ fn question(query: &Query, buffers: &Buffers) -> Value {
 }
 
 impl Workbench {
-    fn ask_there(&mut self, mut question: Value) -> Result<Receiver<Told>> {
+    pub(in crate::workbench) fn ask_there(
+        &mut self,
+        mut question: Value,
+    ) -> Result<Receiver<Told>> {
         ensure!(self.distant.reach() != Reach::Lost, self.unconnected());
         let place = match self.authority() {
             Some(authority) => format!("on {}", remote::place(authority)),
@@ -143,6 +147,7 @@ impl Workbench {
                         answer.files.entry(path).or_default().extend(lines);
                     }
                     Told::Names(names) => answer.names.extend(names),
+                    Told::Cells(..) => (),
                     Told::End(end) => {
                         let end = end?;
                         answer.open = end.open;
@@ -162,15 +167,16 @@ impl Workbench {
         query: Query,
         cx: &mut AsyncApp,
     ) -> Result<Results> {
-        let known = this.read_with(cx, |app, _| {
+        let known = this.update(cx, |app, cx| {
             (
                 app.workspace.project.clone(),
                 app.workspace.excludes.clone(),
-                app.search_buffers(query.only_open),
+                app.search_buffers(query.only_open, cx),
                 app.settings.clone(),
             )
         });
-        let (project, excludes, buffers, settings) = known?;
+        let (project, excludes, mut buffers, settings) = known?;
+        Self::read_closed(this, &query, None, &mut buffers, cx).await?;
         let is_far = project.authority().is_some();
         let (mut answer, mut note) = (None, None);
         if is_far || project.has_provided() {
@@ -215,6 +221,17 @@ impl Workbench {
         let found = found.await;
         drop(guard);
         found
+    }
+
+    /// The files over there that a search with these fields reads.
+    pub(in crate::workbench) async fn searched_there(
+        this: &WeakEntity<Self>,
+        query: &Query,
+        cx: &mut AsyncApp,
+    ) -> Result<Vec<PathBuf>> {
+        let question = json!({"type": "listThere", "ignored": query.ignore_excludes,
+            "include": query.include, "exclude": query.exclude});
+        Ok(Self::answer_there(this, question, cx).await?.names)
     }
 
     /// All files over there that Quick Open can show, or with `ignored` also

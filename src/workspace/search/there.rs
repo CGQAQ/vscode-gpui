@@ -43,9 +43,12 @@ impl Answer {
     pub fn divide(mut self, buffers: &Buffers) -> (Buffers, Self) {
         let open: HashSet<_> = self.open.drain(..).collect();
         let counts = |path: &PathBuf| !remote::is(path) || open.contains(path);
-        let buffers = buffers.iter().filter(|(path, _)| counts(path));
-        let buffers = buffers.map(|(path, text)| (path.clone(), text.clone()));
-        (buffers.collect(), self)
+        let mut buffers = buffers.clone();
+        buffers.retain(|path, _| counts(path));
+        buffers
+            .books
+            .retain(|path, book| !book.open || counts(path));
+        (buffers, self)
     }
 }
 
@@ -109,6 +112,7 @@ impl Scan<'_> {
                 let (snippet, highlight) = snippet(&text, bytes.clone());
                 hits.push(Match {
                     path: path.to_owned(),
+                    cell: None,
                     start: pos(0),
                     end: pos(2),
                     text: snippet,
@@ -213,15 +217,18 @@ pub fn results(
     }
     let scan = Scan::new(query, buffers)?;
     let found = answer.files.into_iter();
-    let found = found.filter(|(path, _)| !buffers.contains_key(path));
+    let found = found.filter(|(path, _)| !buffers.is_known(path));
     let mut files: BTreeMap<_, _> = found.map(|(path, lines)| (path, Some(lines))).collect();
     files.extend(
         answer
             .open
             .into_iter()
-            .filter(|path| buffers.contains_key(path))
+            .filter(|path| buffers.is_known(path))
             .map(|path| (path, None)),
     );
+    // The server knows nothing of the cells that were read there.
+    let closed = buffers.books.iter().filter(|(_, book)| !book.open);
+    files.extend(closed.map(|(path, _)| (path.clone(), None)));
     // Rerunning a saved search must never include its own results.
     if let Some(own) = query
         .editor

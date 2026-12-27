@@ -165,7 +165,10 @@ impl Workbench {
             return;
         };
         let Some(find) = &book.find else { return };
-        let filters = hits::NAMES.into_iter().zip(find.filters.all()).enumerate();
+        let filters = Filters::NAMES
+            .into_iter()
+            .zip(find.filters.all())
+            .enumerate();
         let menu = filters.fold(NativeMenu::new(), |menu, (index, (name, on))| {
             let menu = if index == 2 { menu.separator() } else { menu };
             menu.menu_with_check(name, on, Box::new(Filter(index)))

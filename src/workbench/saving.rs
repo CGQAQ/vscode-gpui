@@ -896,6 +896,15 @@ impl Workbench {
         }
     }
 
+    fn save_replaced(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(ix) = self.notebook_by_id(id) else {
+            return;
+        };
+        if let Err(error) = self.write_notebook(ix, Reason::Replaced, false) {
+            self.message("warn", error.to_string(), cx);
+        }
+    }
+
     /// Replace in Files changes documents and saves them. The receivers close
     /// when that has finished. Files without a tab get one only for the way.
     pub(super) fn replace_edit(
@@ -904,9 +913,14 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Vec<async_channel::Receiver<()>>> {
-        let paths: Vec<_> = (changes.iter())
-            .map(|change| (change.path.clone(), self.index(&change.path).is_none()))
+        let mut paths: Vec<_> = (changes.iter())
+            .map(|change| {
+                let file = self.text_file(&change.path);
+                (file.to_owned(), self.index(file).is_none())
+            })
             .collect();
+        // Several cells of a notebook have changed.
+        paths.dedup();
         self.saves.applying = true;
         let ok = self.joining(|app| app.workspace_edit(changes, w, cx));
         self.saves.applying = false;
@@ -915,6 +929,14 @@ impl Workbench {
         }
         let mut saves = vec![];
         for (path, new) in paths {
+            if let Some(ix) = self.notebook_index(&path)
+                && let Tab::Notebook(book) = &self.tabs[ix]
+            {
+                let id = book.id.clone();
+                // The host hears of the changes at the end of this update.
+                cx.defer_here(w, move |app, _, cx| app.save_replaced(&id, cx));
+                continue;
+            }
             let Some(ix) = self.index(&path) else {
                 continue;
             };

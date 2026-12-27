@@ -110,7 +110,39 @@ pub(super) struct ChooseEditor {
     pub always: bool,
 }
 
+/// The names of notebooks, to find them among many files.
+pub(super) struct NotebookKinds {
+    types: Vec<EditorType>,
+    /// The settings can have other names for them.
+    named: Vec<String>,
+}
+
+impl NotebookKinds {
+    pub fn fit(&self, path: &Path) -> bool {
+        self.types.iter().any(|kind| kind.is_for(path))
+            || self.named.iter().any(|pattern| fits(pattern, path))
+    }
+}
+
 impl Workbench {
+    pub(super) fn notebook_kinds(&self) -> Option<NotebookKinds> {
+        if !self.reads_notebooks() {
+            return None;
+        }
+        let types = self.editor_types.iter().filter(|kind| kind.notebook);
+        let mut types: Vec<_> = types.cloned().collect();
+        if types.is_empty() {
+            types.push(EditorType {
+                include: vec!["*.ipynb".into()],
+                ..Default::default()
+            });
+        }
+        let named = self.settings.merged(None, ASSOCIATIONS).into_iter();
+        let named = named.filter(|(_, id)| types.iter().any(|kind| id == kind.id.as_str()));
+        let named = named.map(|(pattern, _)| pattern).collect();
+        Some(NotebookKinds { types, named })
+    }
+
     /// The type of the notebook that a file with this name is by default.
     pub(super) fn usual_notebook(&self, path: &Path) -> Option<String> {
         if !self.reads_notebooks() {

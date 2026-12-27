@@ -201,6 +201,7 @@ impl Workbench {
                 "CODE_GPUI_REACH_NOTEBOOK_PROBE",
                 "CODE_GPUI_REMOTE_CHANGES_PROBE",
                 "CODE_GPUI_REMOTE_NOTEBOOKS_PROBE",
+                "CODE_GPUI_SEARCH_CELLS_PROBE",
             ]
             .iter()
             .any(|probe| enabled("codeGPUI.notebooks.enabled", probe)),
@@ -752,6 +753,9 @@ impl Workbench {
             Event::Ports { ports } => self.ports.receive(ports),
             Event::FoundThere { id, path, lines } => {
                 self.told_there(id, distant::search::Told::Lines(path, lines));
+            }
+            Event::CellsThere { id, path, cells } => {
+                self.told_there(id, distant::search::Told::Cells(path, cells));
             }
             Event::NamesThere { id, paths } => {
                 self.told_there(id, distant::search::Told::Names(paths));

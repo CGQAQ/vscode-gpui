@@ -125,7 +125,7 @@ const OWN = new Set(['MainThreadDebugService', 'MainThreadTask', 'MainThreadTest
 const TERMINALS = 'MainThreadTerminalService';
 // Notebooks also open in the folder of an extension, if the user trusts it.
 const NOTEBOOKS = new Set(['Notebook', 'NotebookDocuments', 'NotebookEditors', 'NotebookKernels', 'NotebookRenderers'].map(name => 'MainThread' + name));
-const BOOK_MESSAGES = ['notebook', 'notebookToolbarCommand', 'notebookCellCommand'];
+const BOOK_MESSAGES = ['notebook', 'notebookToolbarCommand', 'notebookCellCommand', 'readNotebooks'];
 
 // The others are closed. An extension may register something with them, but
 // nobody asks for it. These calls want an answer.
@@ -170,7 +170,7 @@ const LATER = ' You trust this folder now, so restart the extensions first.';
 // What the workbench tells the parts that are closed.
 const DROPPED = new Set([
   'task', 'cancelInput', 'debug', 'testing', 'terminal', 'notebook', 'notebookToolbarCommand', 'notebookCellCommand',
-  'browserTabs',
+  'readNotebooks', 'browserTabs',
 ]);
 const GIT = new Set(['gitUpdated', 'gitOutput', 'gitMessage', 'gitAsk']);
 

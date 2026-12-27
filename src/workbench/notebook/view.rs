@@ -198,7 +198,7 @@ impl Notebook {
         let view = self.view.clone();
         let hidden = self.hidden();
         let mut sections = self.all_sections();
-        let find = self.find.as_deref();
+        let find = self.finder();
         let searched = crate::theme::ink(
             cx,
             "editor.findRangeHighlightBackground",

@@ -599,7 +599,15 @@ impl Workbench {
                     self.say_line(at, cx);
                 }
             }
-            Row::Hit(hit) => self.open_chosen(&hit.path, Some((hit.start, hit.end)), how, w, cx),
+            Row::Hit(hit) => {
+                let range = hit.goal.is_none().then_some((hit.start, hit.end));
+                self.open_chosen(&hit.path, range, how, w, cx);
+                if let Some(goal) = hit.goal
+                    && let Some(tab) = self.notebook_index(&hit.path)
+                {
+                    self.go_in_notebook(tab, &goal, !how.background, w, cx);
+                }
+            }
             Row::More(path) => self.search_view_for(path, w, cx),
             Row::View(target) => self.open_view_target(target, w, cx),
             Row::Extensions(term) => {

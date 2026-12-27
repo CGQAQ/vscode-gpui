@@ -121,7 +121,7 @@ const toggles = new Set([
   'extensions.allowOpenInModalEditor',
   'extensions.showRecommendationsOnlyOnDemand', 'extensions.autoRestart', 'extensions.experimental.issueQuickAccess',
   'search.decorations.colors', 'search.decorations.badges', 'search.seedWithNearestWord', 'search.seedOnFocus',
-  'search.globalFindClipboard', 'search.experimental.useIgnoreFilesInFindFiles',
+  'search.globalFindClipboard', 'search.experimental.useIgnoreFilesInFindFiles', 'search.experimental.closedNotebookRichContentResults',
   'search.searchEditor.focusResultsOnSearch', 'search.searchEditor.reusePriorSearchConfiguration',
   'files.enableTrash', 'explorer.compactFolders', 'explorer.sortOrderReverse', 'explorer.fileNesting.enabled',
   'explorer.fileNesting.expand', 'explorer.expandSingleFolderWorkspaces', 'explorer.enableDragAndDrop',

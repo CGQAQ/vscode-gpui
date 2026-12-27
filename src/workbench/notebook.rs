@@ -62,7 +62,7 @@ pub(super) use context::State;
 pub(super) use drafts::Drafts;
 #[cfg(feature = "smoke")]
 pub(super) use find::Filter;
-pub(super) use find::is_local;
+pub(super) use find::{Reading, is_local};
 pub use keys::bind;
 pub(super) use keys::{Pressed, key_of, listed};
 #[cfg(feature = "smoke")]
@@ -157,6 +157,9 @@ pub(super) struct Notebook {
     folded: BTreeSet<u64>,
     history: arrange::History,
     find: Option<Box<find::Find>>,
+    marked: find::Marked,
+    /// What the Search view has found here.
+    searched: find::Searched,
     /// The cursors in several cells.
     session: Option<Box<cursors::Session>>,
     /// How many groups of editors undo or redo steps on their own now.
@@ -963,6 +966,8 @@ impl Workbench {
                 folded: BTreeSet::new(),
                 history: Default::default(),
                 find: None,
+                marked: Default::default(),
+                searched: Default::default(),
                 session: None,
                 replaying: 0,
                 undoing: false,
@@ -1341,6 +1346,8 @@ mod tests {
             folded: BTreeSet::new(),
             history: Default::default(),
             find: None,
+            marked: Default::default(),
+            searched: Default::default(),
             session: None,
             replaying: 0,
             undoing: false,

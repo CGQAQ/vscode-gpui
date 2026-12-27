@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.800.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.801.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 This page says [what works and what is missing](#what-works-today), and [what nobody has seen working yet](#behavior-still-to-verify).
 
@@ -41,7 +41,7 @@ The calls above are for extensions. A [second list](host/protocol/parity.md) com
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
 | Commands | 1939/1950 (99.4%) | 11 |
-| Settings | 1036/1066 (97.2%) | 30 |
+| Settings | 1037/1066 (97.3%) | 29 |
 <!-- parity:end -->
 
 Known means that the app has the command, or reads the setting. It can still behave differently. The guides in [docs](docs) say where. The list has a reason for most of the names that are missing.
@@ -58,6 +58,7 @@ What comes first is at the top.
 
 ## Recent milestones
 
+- [x] **0.801** · [The Search view finds the cells of notebooks](docs/search.md#search-in-notebooks), with their formatted text and outputs.
 - [x] **0.800** · [Type in both sides](docs/comparisons.md#edit-both-sides) of a comparison of two files.
 - [x] **0.799** · [Debug pages in Chrome and Edge](docs/debugging-pages.md) without an extension.
 - [x] **0.798** · [Diagrams in Markdown](docs/markdown.md#diagrams), in the preview and in notebooks.

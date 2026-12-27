@@ -1,11 +1,12 @@
 //! Marks for the matches inside open editors while the Search view is shown.
 use super::*;
 use crate::workbench::decorations::Bands;
+use crate::workspace::search::cells::InCell;
 use gpui::{App, EntityId, HighlightStyle, rgba};
 use gpui_kit::component::input::{
     LineDecorationCollection, OverviewRulerDecoration, TextDecoration, TextDecorationCollection,
 };
-use std::{collections::HashMap, ops::Range, rc::Rc};
+use std::{collections::HashMap, ops::Range, rc::Rc, sync::Arc};
 
 /// The scrollbar and the minimap have no room for more.
 const MOST_LINES: usize = 4_096;
@@ -30,6 +31,8 @@ struct State {
     theme: String,
     current: Option<usize>,
     editors: Vec<EntityId>,
+    /// The addresses of what was read in notebooks.
+    books: Vec<usize>,
 }
 
 /// Text layers of an editor cannot be removed, so they are used again.
@@ -101,40 +104,54 @@ fn lines(group: &[Match]) -> Vec<Range<usize>> {
 
 impl Workbench {
     pub(in crate::workbench) fn sync_search_marks(&mut self, cx: &mut Context<Self>) {
+        if !self.search.matches.is_empty() {
+            self.read_books(cx);
+        }
         let shown = self.side_visible(Sidebar::Search);
         let previews = self.quick.preview.active() || self.crumbs.previews();
         self.sync_shown_match(shown || previews || self.problems_visible(), cx);
         if !shown || self.search.matches.is_empty() {
             if self.found.marks.state.take().is_some() {
                 self.found.marks.clear(cx);
+                self.mark_notebooks(&[], None);
             }
             return;
         }
+        let cells = self.tabs.iter().filter_map(Tab::book);
+        let cells = cells.flat_map(notebook::Notebook::texts);
         let editors: Vec<_> = (self.tabs.iter())
             .filter_map(|tab| match tab {
                 Tab::Doc(doc) => Some((&doc.editor, doc.path.as_deref()?)),
                 Tab::Linked(view) => Some((&view.editor, view.path.as_deref()?)),
                 _ => None,
             })
+            .chain(cells.filter_map(|doc| Some((&doc.editor, doc.key()?))))
             .chain((self.halves.iter()).filter_map(|half| match &half.other {
                 halves::Other::View(view) => Some((&view.editor, view.path.as_deref()?)),
                 halves::Other::Defaults(_) => None,
             }))
             .collect();
+        let books = self.found.books.values();
+        let mut books: Vec<_> = books
+            .map(|reading| Arc::as_ptr(&reading.book).addr())
+            .collect();
+        books.sort_unstable();
         let state = State {
             generation: self.search.generation,
             theme: cx.global::<theme::Active>().id.clone(),
             current: self.match_at_cursor(),
             editors: editors.iter().map(|(e, _)| e.entity_id()).collect(),
+            books,
         };
         let marks = &mut self.found.marks;
         if marks.state.as_ref() == Some(&state) {
             return;
         }
         let matches = &self.search.matches;
-        let files: HashMap<_, _> = (matches.chunk_by(|a, b| a.path == b.path))
-            .map(|group| (group[0].path.as_path(), group))
-            .collect();
+        // The text of a cell has a key of its own. Outputs have no editor.
+        let texts = matches.chunk_by(|a, b| a.path == b.path && a.source() == b.source());
+        let texts = texts.filter(|group| group[0].cell.as_ref().is_none_or(InCell::is_text));
+        let files: HashMap<_, _> = texts.map(|group| (group[0].source(), group)).collect();
         let current = state.current.and_then(|ix| matches.get(ix));
         let style = |background, foreground: &str| {
             let color = theme::named_color(cx, foreground, background >> 8);
@@ -185,6 +202,10 @@ impl Workbench {
             layer.lines = lines;
         }
         marks.state = Some(state);
+        let current = self.match_at_cursor();
+        let matches = std::mem::take(&mut self.search.matches);
+        self.mark_notebooks(&matches, current.and_then(|ix| matches.get(ix)));
+        self.search.matches = matches;
     }
 
     /// The whole line stands out until the text changes or the user goes in.

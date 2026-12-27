@@ -68,6 +68,19 @@ function readError(text) {
   }
 }
 
+/** The texts of all outputs, in the order they appear. A picture has none. */
+export function textsOf(cell) {
+  return groups(cell).map(({ items, stream }) => {
+    if (stream) return items.map(decode).join('');
+    const item = items.find(({ mime }) => mime === errorMime) ?? items.find(({ mime }) => mime === 'text/markdown')
+      ?? items.find(({ mime }) => mime === 'text/plain') ?? items.find(({ mime }) => copied.includes(mime));
+    if (!item) return '';
+    if (item.mime !== errorMime) return decode(item);
+    const { header, stack } = readError(decode(item));
+    return stack || header;
+  }).map(text => clip(text.replace(/\u001b\[[0-9;]*m/gi, '').replace(/\r\n?/g, '\n'), maxText).text);
+}
+
 function pretty(text) {
   try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
 }

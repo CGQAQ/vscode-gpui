@@ -42,6 +42,8 @@ impl Workbench {
                 match row.item {
                     Item::Folder { .. } => None,
                     Item::File => Some((hit.path.clone(), None)),
+                    // The lines of a cell are not those of the file.
+                    Item::Hit if hit.cell.is_some() => Some((hit.path.clone(), None)),
                     Item::Hit => Some((hit.path.clone(), Some((hit.start, hit.end)))),
                 }
             })

@@ -519,7 +519,7 @@ export async function setup(workspace, roots, report, mode) {
     'quickOpen.history.filterSortOrder': 'default', 'quickAccess.preserveInput': false,
     'searchEditor.singleClickBehaviour': 'default', 'searchEditor.doubleClickBehaviour': 'goToLocation', 'searchEditor.focusResultsOnSearch': false,
     'searchEditor.reusePriorSearchConfiguration': false, 'searchEditor.defaultNumberOfContextLines': 1,
-    'ripgrep.maxThreads': 0, 'experimental.useIgnoreFilesInFindFiles': false, ...(mac ? { 'globalFindClipboard': false } : {}),
+    'ripgrep.maxThreads': 0, 'experimental.useIgnoreFilesInFindFiles': false, 'experimental.closedNotebookRichContentResults': false, ...(mac ? { 'globalFindClipboard': false } : {}),
   };
   for (const [key, value] of Object.entries(search)) defaults['search.' + key] = value;
   if (process.platform !== 'win32') defaults['application.shellEnvironmentResolutionTimeout'] = 10;

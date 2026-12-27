@@ -211,10 +211,12 @@ test('a workflow that fails next to others runs again by itself', async () => {
     await new Promise(done => setTimeout(done, 20));
     active -= 1;
     const works = row.id === 'TEXTMATE' || row.id === 'DEBUG_SOURCE' && alone;
-    return { stdout: works ? row.marker : '', stderr: '', code: 0, signal: null };
+    return { stdout: works ? row.marker : 'step ' + row.id, stderr: '', code: 0, signal: null };
   };
   const rows = cases();
   await execute(rows, invoke, undefined, 3);
+  const said = Object.fromEntries(rows.map(row => [row.id, [row.firstOutput, row.output]]));
+  assert.deepEqual(said, { GIT_MERGE: [['step GIT_MERGE'], ['step GIT_MERGE']], DEBUG_SOURCE: [['step DEBUG_SOURCE'], undefined], TEXTMATE: [undefined, undefined] });
   const states = Object.fromEntries(rows.map(row => [row.id, [row.status, !!row.firstError]]));
   assert.deepEqual(states, { GIT_MERGE: ['failed', true], DEBUG_SOURCE: ['passed', true], TEXTMATE: ['passed', false] });
   assert.equal(totals('desktop', rows).repeated, 2);

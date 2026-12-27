@@ -26,7 +26,7 @@ const SOON = 1500;
  * folders are on this computer or come from extensions: the files, and how to
  * wake an extension that searches.
  */
-export function searchThere({ workspace, configuration, virtual, ext, send, provided }) {
+export function searchThere({ workspace, configuration, virtual, ext, send, provided, readCells }) {
   const active = new Map(), known = Promise.withResolvers(), unable = new Set();
   let server;
   if (provided) {
@@ -120,9 +120,17 @@ export function searchThere({ workspace, configuration, virtual, ext, send, prov
     return { paths, unable, limited: limitHit, notes: messages.map(({ text }) => text) };
   }
 
-  async function names({ id, ignored }, token) {
-    const { unable } = await ask('files', builder.file(own(), rules({ disregardIgnoreFiles: ignored || undefined })), token, batch => { send({ type: 'namesThere', id, paths: pathsOf(batch) }); });
+  /** With `include` and `exclude`, these are the files that a search reads. */
+  async function names({ id, ignored, include, exclude }, token) {
+    const fields = include === undefined ? {} : { includePattern: include, excludePattern: [{ pattern: exclude }], expandPatterns: true, disregardExcludeSettings: ignored || undefined };
+    const { unable } = await ask('files', builder.file(own(), rules({ disregardIgnoreFiles: ignored || undefined, ...fields })), token, batch => { send({ type: 'namesThere', id, paths: pathsOf(batch) }); });
     return { unable };
+  }
+
+  /** The cells of notebooks that no editor shows. */
+  async function cells({ id, files }, token) {
+    await readCells(files, token, (path, cells) => send({ type: 'cellsThere', id, path, cells }));
+    return {};
   }
 
   async function answer(event, find) {
@@ -153,6 +161,7 @@ export function searchThere({ workspace, configuration, virtual, ext, send, prov
       // Other events don't wait for an answer.
       searchThere(event) { void answer(event, lines); },
       listThere(event) { void answer(event, names); },
+      readNotebooks(event) { void answer(event, cells); },
       forgetSearch({ id }) { active.get(id)?.cancel(); },
     },
   };

@@ -39,7 +39,7 @@ pub(super) struct Face<'a> {
     pub options: &'a Options,
     pub printed: &'a fonts::Text,
     pub markup: &'a fonts::Text,
-    pub find: Option<&'a find::Find>,
+    pub find: Option<find::Finder<'a>>,
     /// The color of a selection, if all outputs of a cell are selected.
     pub all: Option<gpui::Hsla>,
     /// The space that a cell has.
@@ -64,11 +64,20 @@ impl Words {
         }
     }
 
+    /// The same for others, who can keep it.
+    pub(super) fn shared(&self) -> SharedString {
+        match self {
+            Self::Printed(shown) => shown.text.clone(),
+            Self::Rich(text) => text.clone(),
+            Self::Formatted(text) => text.as_str().to_owned().into(),
+        }
+    }
+
     /// Whether both are the same text, not only equal ones.
     pub(super) fn is(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Printed(a), Self::Printed(b)) => std::rc::Rc::ptr_eq(a, b),
-            (Self::Rich(a), Self::Rich(b)) => a.as_ptr() == b.as_ptr() && a.len() == b.len(),
+            (Self::Rich(a), Self::Rich(b)) => find::is_same(a, b),
             (Self::Formatted(a), Self::Formatted(b)) => a == b,
             _ => false,
         }
@@ -202,9 +211,8 @@ fn found(
     face: &Face,
     cx: &App,
 ) -> (Vec<(std::ops::Range<usize>, HighlightStyle)>, Option<usize>) {
-    let find = face
-        .find
-        .map(|find| find.in_output(place.handle, place.index));
+    let area = find::Area::Output(place.index);
+    let find = face.find.map(|find| find.marks(place.handle, area));
     let Some(marks) = find.filter(|marks| !marks.is_empty()) else {
         return (styles, None);
     };
@@ -233,7 +241,7 @@ fn selected(
 
 /// Tell the search where the current match is. This comes after its text.
 fn marks_match(text: gpui::TextLayout, at: usize, face: &Face) -> impl IntoElement + use<> {
-    let seek = face.find.map(|find| find.seek.clone());
+    let seek = face.find.map(|find| find.seek().clone());
     let line = px(face.printed.line);
     let mark = move |_, _: &mut Window, _: &mut App| {
         if let (Some(seek), Some(at)) = (&seek, text.position_for_index(at)) {

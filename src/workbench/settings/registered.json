@@ -770,6 +770,7 @@
 "search.decorations.colors": {"scope":"window","default":true},
 "search.defaultViewMode": {"scope":"window","default":"list"},
 "search.exclude": {"scope":"resource"},
+"search.experimental.closedNotebookRichContentResults": {"scope":"window","default":false},
 "search.experimental.useIgnoreFilesInFindFiles": {"scope":"window","default":false},
 "search.followSymlinks": {"scope":"window","default":true},
 "search.globalFindClipboard": {"scope":"window","default":false,"without":["windows","linux"]},

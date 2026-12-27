@@ -10,7 +10,7 @@ To run cells, load an extension that has a kernel for Jupyter. The app has none 
 
 **View: Reopen Editor With…** switches between the notebook and the text of its file. After a restart, a notebook opens as a notebook again.
 
-Set `codeGPUI.notebooks.enabled` to `false` to open these files as text, or name [another editor](#which-files-open-as-notebooks) for some of them. In Restricted Mode they open as text too. A search result or a link with a line number also opens the text.
+Set `codeGPUI.notebooks.enabled` to `false` to open these files as text, or name [another editor](#which-files-open-as-notebooks) for some of them. In Restricted Mode they open as text too. A link with a line number also opens the text.
 
 The number of the last run stands in brackets before a cell, such as `[3]`. A cell that a kernel could count but that never ran has `[ ]`.
 
@@ -327,6 +327,8 @@ If both kinds of Markdown are on, the app searches the one that a cell shows. A 
 **Find in Selection** stays in the selected cells, or in the selected lines of one cell.
 
 Press **Ctrl+H** (⌥⌘F) to replace. Only the source of cells can change, so **Replace** does nothing on a match in formatted text or an output. **Replace All** needs all matches to be in the source. Turn off the other filters for that. **Undo** in the list takes back all replacements at once.
+
+The Search view also [looks into the cells](search.md#search-in-notebooks) of open notebooks.
 
 ## Cursors in several cells
 

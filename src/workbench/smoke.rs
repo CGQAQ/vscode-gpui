@@ -1491,6 +1491,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = search_long::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SEARCH_CELLS_PROBE").is_some() {
+        let launch = search_cells::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_VIEW_PROBE").is_some() {
         let launch = search_view::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3253,6 +3257,8 @@ mod scm_menus_probe;
 mod screen_reader_probe;
 #[path = "smoke/scrolling.rs"]
 mod scrolling_probe;
+#[path = "smoke/search_cells.rs"]
+mod search_cells;
 #[path = "smoke/search_editor_options.rs"]
 mod search_editor_options_probe;
 #[path = "smoke/search_editor.rs"]
@@ -5146,6 +5152,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SEARCH_LONG_PROBE").is_some() {
         search_long::exercise(&view, &root, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SEARCH_CELLS_PROBE").is_some() {
+        search_cells::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SEARCH_VIEW_PROBE").is_some() {

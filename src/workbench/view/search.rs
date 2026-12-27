@@ -30,6 +30,15 @@ fn marked(cx: &App, name: &str, alpha: u32) -> Option<gpui::Hsla> {
 }
 
 /// The line of a match with the old and the new text next to each other.
+/// Which part of a notebook a match is in, for a screen reader.
+fn cell_words(cell: &workspace::search::cells::InCell) -> String {
+    let number = cell.index + 1;
+    match cell.area {
+        workspace::search::cells::Area::Output(_) => format!("output of cell {number}"),
+        _ => format!("cell {number}"),
+    }
+}
+
 fn replaced(hit: &workspace::search::Match, new: &str, cx: &App) -> StyledText {
     let mut new: String = new.chars().take(250).collect();
     if new.contains('\n') {
@@ -245,6 +254,21 @@ impl Workbench {
         self.in_header(button, cx)
     }
 
+    /// The button for the parts of notebooks to search.
+    fn cell_filters(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let on = self.found.cells != Default::default();
+        let glyph = self.product_icons.get("filter", icons::drawn('\u{eaf1}'));
+        let button = option_button("search-cell-filters", "Notebook Find Filters", on, cx)
+            .size(px(20.))
+            .child(icon(glyph, 16., colors.option_icon(on)))
+            .on_click(cx.listener(|app, _, w, cx| {
+                cx.stop_propagation();
+                app.cell_filters_menu(w, cx);
+            }));
+        self.in_header(button, cx)
+    }
+
     fn search_fields(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let state = &self.search;
@@ -279,6 +303,7 @@ impl Workbench {
                 state.regex,
                 cx,
             ));
+        let toggles = toggles.when(self.filters_cells(), |s| s.child(self.cell_filters(cx)));
         let chevron = match state.replacing {
             true => self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
             false => (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT),
@@ -485,7 +510,11 @@ impl Workbench {
                 };
                 roles::words([&path, &matches])
             }
-            Item::Hit => roles::words([&*hit.text, &format!("line {}", hit.start.line + 1)]),
+            Item::Hit => {
+                let line = format!("line {}", hit.start.line + 1);
+                let cell = hit.cell.as_ref().map(cell_words).unwrap_or_default();
+                roles::words([&*hit.text, &cell, &line])
+            }
         };
         let is_branch = !matches!(found.item, Item::Hit);
         let line = list_row(ix, selected, colors)
