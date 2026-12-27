@@ -61,7 +61,7 @@ fn found(app: &Workbench) -> Vec<String> {
     matches.map(|found| name(&found.path)).collect()
 }
 
-async fn search(cx: &mut AsyncApp, item: &Item, include: &str, expected: &[&str]) {
+pub(super) async fn search(cx: &mut AsyncApp, item: &Item, include: &str, expected: &[&str]) {
     let include = include.to_owned();
     with(cx, item, |app, w, cx| {
         for (input, text) in [

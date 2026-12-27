@@ -132,7 +132,8 @@ impl Workbench {
         }
         let paths = self.explorer.selection.targets(&self.workspace, true);
         let action = if cut { Action::Move } else { Action::Copy };
-        let selection = match self.is_off_disk() {
+        let is_there = |path: &PathBuf| crate::remote::is(path);
+        let selection = match self.is_off_disk() || paths.iter().any(is_there) {
             true => self.select_there(action, &paths),
             false => Selection::capture(&self.workspace.project, action, &paths),
         };
@@ -190,10 +191,13 @@ impl Workbench {
         let Some(selection) = &self.explorer.clipboard else {
             return self.message("info", "Cut or copy files first.", cx);
         };
-        if let Some((action, items)) = selection.carried() {
+        let carried = selection.carried();
+        let carried = carried.map(|(action, items)| (action, items.to_vec()));
+        let there = crate::remote::is(&folder);
+        if let Some((action, items)) = carried.or_else(|| there.then(|| selection.loose())) {
             let wish = Wish {
                 action,
-                items: items.to_vec(),
+                items,
                 folder,
                 naming: self.naming(),
                 ask: Ask::Conflicts,
@@ -234,7 +238,8 @@ impl Workbench {
         } else {
             Ask::Conflicts
         };
-        if self.is_off_disk() {
+        let is_there = |path: &Path| crate::remote::is(path);
+        if self.is_off_disk() || is_there(folder) || paths.iter().any(|path| is_there(path)) {
             return match self.select_there(action, &paths) {
                 Ok(selection) => {
                     let wish = Wish {

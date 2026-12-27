@@ -332,7 +332,7 @@ impl Workbench {
             return;
         }
         let project = &self.workspace.project;
-        let folders = (0..project.folders.len()).map(Some);
+        let folders = project.on_disks().map(|(index, _)| Some(index));
         let mut targets: Vec<_> = folders.map(|ix| Target::new(project, ix)).collect();
         targets.extend(project.file.is_some().then(|| Target::new(project, None)));
         targets.retain(|target| enabled(&self.settings, target));
@@ -372,9 +372,7 @@ impl Workbench {
         }
         let project = &self.workspace.project;
         let mut targets = project
-            .folders
-            .iter()
-            .enumerate()
+            .on_disks()
             .map(|(i, _)| Target::new(project, Some(i)))
             .collect::<Vec<_>>();
         if project.file.is_some() {

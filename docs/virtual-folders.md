@@ -57,7 +57,28 @@ Extensions can add more of their folders to the window, and so can a workspace f
 
 The settings of the workspace file count for all of them. Each folder can also have settings of its own, for its files. You can copy and move files from one folder to another, also if different extensions provide them.
 
-Virtual folders and folders of your computer can't be in the same workspace yet.
+### Together with folders of your computer
+
+Folders of your computer can be in the same workspace. An extension adds its folder to the window that is open, or a workspace file names both:
+
+```json
+{
+  "folders": [
+    { "path": "app" },
+    { "uri": "memfs:/", "name": "Memory" }
+  ]
+}
+```
+
+The first folder of your computer stands for the window. If you trust it, programs run there as usual, and nobody asks when a virtual folder comes, goes or gets another place in the list. A new terminal starts in a folder of your computer. Tasks, debugging, Git and local history only look at those folders as well.
+
+Search goes through the files of your computer, and through the files of virtual folders that are open in an editor.
+
+You can copy, move and drag files between both kinds of folders. Delete them one kind after the other, because only files of your computer go to the trash.
+
+At the next start, the editors of virtual files wait up to ten seconds for their extension. After that all editors come back, and unsaved text is there in any case.
+
+A workspace with a folder on [another computer](remote.md) can't have virtual folders yet.
 
 ## Trust
 
@@ -83,10 +104,10 @@ Commands in the menu `statusBar/remoteIndicator` need a group such as `virtualfs
 
 ## What doesn't work yet
 
-These parts say so in the window:
+These parts say so in the window, or for the file. [Folders of your computer](#together-with-folders-of-your-computer) in the same workspace have all of them.
 
 - Tasks, debugging, testing, Git and terminals. **Terminal: Create New Integrated Terminal (Local)** opens a [shell of your own computer](remote.md#terminals) that doesn't know the folder.
-- Search, and files by name in Quick Open
+- Search in files that aren't open, and files by name in Quick Open
 - **Compare Active File With…**, because there is no list of all files
 - Local history
 

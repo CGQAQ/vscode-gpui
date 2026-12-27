@@ -512,7 +512,10 @@ impl Workbench {
                 kind: Kind::Restore(kept),
                 origin,
             },
-            Change::Move(pairs) if crate::remote::is(&pairs[0].0) => {
+            Change::Move(pairs)
+                if (pairs.iter().flat_map(|(from, to)| [from, to]))
+                    .any(|path| crate::remote::is(path)) =>
+            {
                 return self.move_there(pairs, origin, w, cx);
             }
             Change::Move(pairs) => match &pairs[..] {

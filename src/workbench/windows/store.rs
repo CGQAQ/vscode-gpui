@@ -23,6 +23,9 @@ pub(super) struct Saved {
     at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     entry: Option<recent::Entry>,
+    /// What an extension calls the folders of a workspace without a file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    names: Vec<String>,
     #[serde(default, deserialize_with = "Placement::read")]
     pub placement: Option<Placement>,
     /// Whether it has text that no file has.
@@ -52,10 +55,16 @@ impl Saved {
     }
 
     fn new(project: &workspace::Project, placement: Option<Placement>, drafts: bool) -> Self {
+        let entry = recent::Entry::project(project);
+        let names = match &entry {
+            Some(recent::Entry::Folders(_)) => project.own_names(),
+            _ => vec![],
+        };
         Self {
             empty: project.window.clone(),
             at: project.place.clone(),
-            entry: recent::Entry::project(project),
+            entry,
+            names,
             placement,
             drafts,
             profile: None,
@@ -123,7 +132,11 @@ impl Saved {
                 Some(place) => workspace::Project::empty_at(id.clone(), place),
                 None => Some(workspace::Project::empty(id.clone())),
             },
-            (None, Some(entry)) => workspace::Project::open(entry.paths().to_vec()).ok(),
+            (None, Some(entry)) => {
+                let mut project = workspace::Project::open(entry.paths().to_vec()).ok()?;
+                project.call(&self.names);
+                Some(project)
+            }
             (None, None) => None,
         }
     }
@@ -377,6 +390,37 @@ mod tests {
 
     fn empty(id: &str, drafts: bool) -> Saved {
         Saved::new(&workspace::Project::empty(id.into()), None, drafts)
+    }
+
+    #[test]
+    fn folders_keep_the_names_that_an_extension_gave_them() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = workspace::canonicalize(tmp.path())?;
+        let paths = ["one", "two"].map(|name| root.join(name));
+        for path in &paths {
+            fs::create_dir(path)?;
+        }
+        let mut project = workspace::Project::open(paths.to_vec())?;
+        let plain = Saved::new(&project, None, false);
+        assert!(plain.names.is_empty());
+        project.folders[1].name = "Second".into();
+        let saved = Saved::new(&project, None, false);
+        let text = serde_json::to_string(&saved)?;
+        let again: Saved = serde_json::from_str(&text)?;
+        let names = |saved: &Saved| {
+            let folders = saved.project().unwrap().folders.into_iter();
+            folders.map(|folder| folder.name).collect::<Vec<_>>()
+        };
+        assert_eq!(names(&again), ["one", "Second"]);
+        assert!(again.shows(&project) && plain.shows(&project));
+        // The names may not match when a folder is gone.
+        fs::remove_dir(&paths[0])?;
+        assert!(
+            again
+                .project()
+                .is_none_or(|project| project.folders.len() == 1)
+        );
+        Ok(())
     }
 
     #[test]

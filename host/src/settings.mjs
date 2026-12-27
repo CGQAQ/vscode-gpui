@@ -18,7 +18,7 @@ import { folderFiles, named, newFile, readStandalone, standalone, standaloneSett
 import { isElsewhere, isLocal } from './remote/settings.mjs';
 import { renewed } from './old-settings.mjs';
 import { keyOf } from './texts.mjs';
-import { containingFolder, hasWorkspace } from './workspace.mjs';
+import { allFolders, containingFolder, hasWorkspace, isMulti, isOnDisk } from './workspace.mjs';
 import applicationKeys from './application-settings.json' with { type: 'json' };
 
 const EVERYWHERE = 'workbench.settings.applyToAllProfiles';
@@ -140,18 +140,20 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
   // Restricted Mode nobody reads or writes them.
   const paths = new Map(), others = new Map();
   function bindPaths() {
-    folders = file || workspace.folders.length > 1 ? workspace.folders : [];
+    folders = isMulti(workspace) ? allFolders(workspace) : [];
+    const own = folders.filter(isOnDisk);
     paths.clear();
     others.clear();
     if (userTasks) others.set('userLocal', new Map([['tasks', userTasks]]));
     paths.set('userLocal', ownFile);
     if (ownFile !== sharedFile) paths.set('application', sharedFile);
     if (!(mode.trusted || ((mode.folders || mode.layout) && mode.granted))) return;
-    if (folders.length) for (const folder of folders) others.set(folder.index, folderFiles(folder));
-    else if (workspace.folders.length === 1) others.set('workspace', folderFiles(workspace.folders[0]));
+    const only = folders.length ? undefined : workspace.folders[0];
+    for (const folder of own) others.set(folder.index, folderFiles(folder));
+    if (only) others.set('workspace', folderFiles(only));
     if (file) paths.set('workspace', file);
-    else if (workspace.folders.length === 1) paths.set('workspace', folderSettings(workspace.folders[0]));
-    for (const folder of folders) paths.set(folder.index, folderSettings(folder));
+    else if (only) paths.set('workspace', folderSettings(only));
+    for (const folder of own) paths.set(folder.index, folderSettings(folder));
   }
   bindPaths();
   const empty = model({});
@@ -249,7 +251,7 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     const all = renewed(own), isMachine = scope === 'userRemote';
     const raw = Object.assign(allowedSettings(all, scopeOf, isMachine ? isElsewhere : isFolder ? forFolder : kind => !isPersonal(kind)), isMachine && far.proxy(all), ...more);
     previous[scope] = raw;
-    if (isFolder) configuration.folders[scope] = [far.folders[scope].uri, model(raw)];
+    if (isFolder) configuration.folders[scope] = [far.folders.find(({ index }) => index === scope).uri, model(raw)];
     else configuration[scope] = model(raw);
     await publish([[old, raw]]);
   }
@@ -439,6 +441,8 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
     },
     userFile: paths.get('userLocal'),
     /** There is a connection to the files of the other computer. */
+    /** Whether some of the files have come from another place than this disk. */
+    isFar: () => far !== undefined,
     async reach(files) {
       far?.stop();
       far = files;

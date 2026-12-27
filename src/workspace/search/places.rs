@@ -212,7 +212,8 @@ impl<'a> Scopes<'a> {
         self.found.push(Scope {
             root: root.to_owned(),
             folder,
-            open: false,
+            // Nothing lists the files that an extension provides.
+            open: folder.is_some_and(Folder::is_provided),
             include: vec![files],
             exclude,
         });
@@ -285,6 +286,18 @@ pub(in crate::workspace) fn scopes<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folders_of_extensions_have_only_their_open_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let here = crate::workspace::canonicalize(tmp.path()).unwrap();
+        let far = crate::remote::provided::folder("memfs:/a").unwrap();
+        let project = Project::open(vec![far.clone(), here.clone()]).unwrap();
+        let scopes = scopes(&project, "", "", [].iter()).unwrap();
+        let open: Vec<_> = scopes.iter().map(|scope| scope.open).collect();
+        assert_eq!(open, [true, false]);
+        assert!(scopes[0].has(&far.join("b.txt")) && scopes[1].has(&here.join("b.txt")));
+    }
 
     #[test]
     fn the_home_folder_is_a_place() {

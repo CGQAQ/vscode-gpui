@@ -239,7 +239,7 @@ impl Menu {
                     cx,
                 );
             }
-            Target::Open(choice) if self.project.folders.len() > 1 => {
+            Target::Open(choice) if shell_folders(&self.project, None).len() > 1 => {
                 self.rows = shell_folders(&self.project, app.active_path())
                     .into_iter()
                     .map(|i| {
@@ -254,7 +254,10 @@ impl Menu {
                 self.current = None;
                 app.pick(Picker::TerminalProfile(Box::new(self)), w, cx);
             }
-            Target::Open(choice) => app.launch_shell(0, place, Some(choice), None, w, cx)?,
+            Target::Open(choice) => {
+                let folder = self.project.main_index();
+                app.launch_shell(folder, place, Some(choice), None, w, cx)?
+            }
             Target::Folder(folder, choice) => {
                 app.launch_shell(folder, place, Some(choice), None, w, cx)?
             }

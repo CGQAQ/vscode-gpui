@@ -279,8 +279,7 @@ impl Workbench {
                 return self.message("warn", format!("Workspace unchanged. {e:#}"), cx);
             }
         };
-        // Nothing more can run because of folders that nobody has to trust.
-        let asks = !(self.is_virtual() && trust::vouched(&plan.project));
+        let asks = !trust::changes_vouched(&self.workspace.project, &plan.project);
         let trusted = self.is_trusted();
         let action = if trusted {
             "Trust for This Session and Apply"
@@ -441,9 +440,10 @@ impl Workbench {
             );
         }
         self.mount(true, w, cx);
-        if self.is_off_disk() {
+        if self.is_off_disk() || self.workspace.project.has_provided() {
             self.send_settings(cx);
             self.load_settings(cx);
+            self.watch_there(w, cx);
         }
         if matches!(
             self.picker,

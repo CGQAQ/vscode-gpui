@@ -133,7 +133,8 @@ impl Workbench {
         }
         let folders = &self.workspace.project.folders;
         let index = folders.iter().position(|folder| folder.path == root);
-        self.terminals.environment.get(index.unwrap_or(0))
+        let index = index.unwrap_or_else(|| self.workspace.project.main_index());
+        self.terminals.environment.get(index)
     }
 
     /// The same for the server of the other computer, which does the rest.

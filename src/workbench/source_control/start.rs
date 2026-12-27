@@ -121,9 +121,9 @@ impl Flow {
 
     fn folders(&mut self) -> Step<Vec<(String, PathBuf)>> {
         self.app(|app, _, _| {
-            let folders = app.workspace.project.folders.iter();
+            let folders = app.workspace.project.on_disks();
             folders
-                .map(|folder| (folder.name.clone(), folder.path.clone()))
+                .map(|(_, folder)| (folder.name.clone(), folder.path.clone()))
                 .collect()
         })
     }

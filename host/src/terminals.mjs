@@ -14,7 +14,7 @@ import { startThere, toldFolder } from './remote/starts.mjs';
 import { filePath } from './documents.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { keyOf } from './texts.mjs';
-import { containingFolder, firstFolder, namedFolder } from './workspace.mjs';
+import { containingFolder, firstFolder, isMulti, namedFolder } from './workspace.mjs';
 
 function workingDirectory(workspace, config, activeFile) {
   const { cwd, location } = config;
@@ -334,7 +334,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     task,
     desktopTask: taskTerminals && createTaskTerminals({ allocate, api, close, emit, start, input, reason: Reason,
       showProblems: () => dispatch(execute('workbench.actions.view.problems')),
-      folderOf: task => workspace.configuration || workspace.folders.length > 1 ? taskFolder(task, workspace)?.name : undefined }),
+      folderOf: task => isMulti(workspace) ? taskFolder(task, workspace)?.name : undefined }),
     refreshCompletions: completions.refresh,
     refreshEnvironment: environment.refresh,
     /** What extensions said about the environment the last time. */

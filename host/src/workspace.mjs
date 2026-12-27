@@ -9,15 +9,30 @@ export function workspaceLayout(root) {
   const file = process.env.CODE_GPUI_WORKSPACE_FILE;
   const source = process.env.CODE_GPUI_WORKSPACE_FOLDERS;
   const entries = source ? JSON.parse(source) : [{ path: root, name: basename(root) || root }];
-  const folders = workspaceFolders(entries);
-  if ((file && !isAbsolute(file)) || (folders.length && folders[0].uri.fsPath !== root)) throw new Error('Invalid workspace layout');
+  provides(addressesOf(entries));
+  const all = workspaceFolders(entries), folders = all.filter(isOnDisk);
+  if ((file && !isAbsolute(file)) || (all.length && folders[0]?.uri.fsPath !== root)) throw new Error('Invalid workspace layout');
   return {
-    name: workspaceName(file, folders),
+    name: workspaceName(file, all),
     configuration: file ? URI.file(file) : null,
-    folders,
+    folders, all,
     start: URI.file(root),
   };
 }
+
+export const isOnDisk = ({ uri }) => uri.scheme === 'file';
+
+/** Those of the entries that an extension provides. */
+export const addressesOf = entries => entries.map(({ path }) => path).filter(path => typeof path === 'string' && !isAbsolute(path) && !path.startsWith('vscode-remote:'));
+
+/**
+ * All folders of a workspace. The one for whatever works with the disk has
+ * those of extensions only here, and each folder keeps its number in this list.
+ */
+export const allFolders = workspace => workspace.all ?? workspace.folders;
+
+/** Whether folders have settings of their own beside those of the workspace. */
+export const isMulti = workspace => !!workspace.configuration || allFolders(workspace).length > 1;
 
 /** What extensions read as the name. Several folders without a file have none of their own. */
 export const workspaceName = (file, folders) => file || folders.length > 1
@@ -31,7 +46,7 @@ export const hasWorkspace = workspace => !!(workspace.configuration || workspace
 /** What extensions see. `suffixOf` tells what their name of a workspace says about its place. */
 export function sharedWorkspace(workspace, suffixOf) {
   if (!hasWorkspace(workspace)) return null;
-  const { start: _, ...data } = workspace, { configuration, folders } = workspace;
+  const { start: _, all: __, ...data } = workspace, { configuration, folders } = workspace;
   const place = configuration ?? (folders.length === 1 ? folders[0].uri : undefined), suffix = place && suffixOf(place);
   return { ...data, name: suffix ? `${data.name} [${suffix}]` : data.name, isUntitled: unnamed.test(workspace.configuration?.fsPath) };
 }
@@ -43,13 +58,16 @@ export const firstFolder = workspace => workspace.folders[0]?.uri ?? workspace.s
 /**
  * The workspace with folders that extensions provide. Only extensions and
  * what follows them see it. Whatever works with the disk keeps the one
- * without folders, because it would look for them on this computer.
+ * without them, because it would look for them on this computer.
  */
 export function providedWorkspace(workspace, folders) {
-  provides(folders.map(({ uri }) => uri));
+  provides(folders.map(({ uri }) => uri), true);
   const all = workspaceFolders(folders.map(({ uri, name }) => ({ path: uri, name })));
-  return { ...workspace, name: workspaceName(workspace.configuration?.fsPath, all), folders: all };
+  return { ...workspace, name: workspaceName(workspace.configuration?.fsPath, all), folders: all, all: undefined };
 }
+
+/** The same for a window with folders on this computer. */
+export const wholeWorkspace = workspace => ({ ...workspace, folders: workspace.all, all: undefined });
 
 export function workspaceFolders(entries) {
   if (!Array.isArray(entries)) throw new Error('Invalid workspace layout');

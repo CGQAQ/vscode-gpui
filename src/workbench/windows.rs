@@ -1079,7 +1079,8 @@ impl Workbench {
     ) {
         let there = crate::remote::authority(path).unwrap_or_default();
         let is_here = (self.authority()).is_some_and(|here| here.eq_ignore_ascii_case(there));
-        let is_here = is_here || (self.is_virtual() && self.has_way_to(path));
+        let is_provided = crate::remote::provided::key(path).is_some();
+        let is_here = is_here || (is_provided && self.has_way_to(path));
         if is_here && place != Place::New {
             self.open_file(path, None, w, cx);
             return;

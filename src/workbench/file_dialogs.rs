@@ -104,7 +104,8 @@ impl Workbench {
         let active = self.editor_file();
         let folder = active.as_deref().and_then(|path| project.folder(path));
         folder
-            .or_else(|| project.folders.first())
+            .filter(|folder| crate::remote::is(&folder.path) == self.is_off_disk())
+            .or_else(|| project.main())
             .map(|folder| folder.path.clone())
     }
 

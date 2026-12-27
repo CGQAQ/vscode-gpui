@@ -1,5 +1,6 @@
 //! An ordered snapshot of the folders approved for one window. They are all
-//! on this computer, on one other, or extensions provide them.
+//! on this computer or on one other. Extensions can provide some of those on
+//! this one, or all.
 //! Live edits are planned against one snapshot and checked again before writing.
 mod change;
 use change::plain;
@@ -21,6 +22,13 @@ use std::{
 pub struct Folder {
     pub path: PathBuf,
     pub name: String,
+}
+
+impl Folder {
+    /// Whether an extension provides it.
+    pub fn is_provided(&self) -> bool {
+        provided::key(&self.path).is_some()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,24 +71,26 @@ fn shown(folder: &Folder) -> String {
 }
 
 /// A window has a way to one computer at most. `place` is the one that the
-/// workspace names. Much still looks at the first folder alone.
+/// workspace names.
 fn one_kind(folders: &[Folder], place: Option<&str>) -> Result<()> {
-    let computer = |folder: &Folder| remote::authority(&folder.path).map(str::to_owned);
-    let mut computers = folders.iter().map(computer);
-    let first = place.map(str::to_owned);
-    let first = first.or_else(|| folders.first().and_then(computer));
-    let same = |one: Option<String>| match (&first, &one) {
+    let is_provided = |folder: &&Folder| provided::scheme(&folder.path).is_some();
+    let provided = folders.iter().any(|folder| is_provided(&folder));
+    let mut computers = folders
+        .iter()
+        .filter(|folder| !is_provided(folder))
+        .map(|folder| remote::authority(&folder.path));
+    let first = place.or_else(|| computers.clone().next().flatten());
+    ensure!(
+        !provided || first.is_none(),
+        "Virtual folders can't be in a workspace with folders of another computer yet."
+    );
+    let same = |one: Option<&str>| match (first, one) {
         (Some(first), Some(one)) => first.eq_ignore_ascii_case(one),
         (first, one) => first.is_none() && one.is_none(),
     };
     ensure!(
         computers.all(same),
         "All folders of a workspace must be on the same computer."
-    );
-    let provided = |folder: &Folder| remote::is(&folder.path);
-    ensure!(
-        folders.iter().all(provided) || !folders.iter().any(provided),
-        "Virtual folders can't be in a workspace with folders of this computer yet."
     );
     Ok(())
 }
@@ -130,6 +140,24 @@ impl Project {
             file: None,
             window: None,
             place: None,
+        }
+    }
+
+    /// The names of the folders, if any isn't the one of its path.
+    pub fn own_names(&self) -> Vec<String> {
+        let mut folders = self.folders.iter();
+        match folders.any(|folder| folder.name != basename(&folder.path)) {
+            true => self.folders.iter().map(|f| f.name.clone()).collect(),
+            false => vec![],
+        }
+    }
+
+    /// Give the folders these names, one for each.
+    pub fn call(&mut self, names: &[String]) {
+        if names.len() == self.folders.len() {
+            for (folder, name) in self.folders.iter_mut().zip(names) {
+                folder.name.clone_from(name);
+            }
         }
     }
 
@@ -270,10 +298,33 @@ impl Project {
         self.folders.is_empty()
     }
 
+    /// The folder that stands for the window: the first one that no extension
+    /// provides. Programs start there, and it decides what the window can do.
+    pub fn main(&self) -> Option<&Folder> {
+        self.folders.get(self.main_index())
+    }
+
+    pub fn main_index(&self) -> usize {
+        let main = self.folders.iter().position(|folder| !folder.is_provided());
+        main.unwrap_or(0)
+    }
+
+    /// Whether an extension provides some of the folders, or all.
+    pub fn has_provided(&self) -> bool {
+        self.folders.iter().any(Folder::is_provided)
+    }
+
+    /// The folders with files on a disk, here or on another computer, and
+    /// their places in the list.
+    pub fn on_disks(&self) -> impl Iterator<Item = (usize, &Folder)> {
+        let folders = self.folders.iter().enumerate();
+        folders.filter(|(_, folder)| !folder.is_provided())
+    }
+
     /// Where dialogs and terminals start. Without a folder this is a place
     /// to begin from, never one to list, watch or change.
     pub fn root(&self) -> PathBuf {
-        if let Some(folder) = self.folders.first() {
+        if let Some(folder) = self.main() {
             return folder.path.clone();
         }
         let beside = self.file.as_deref().and_then(Path::parent);
@@ -336,7 +387,7 @@ impl Project {
 
     /// The other computer that has the folders of this window.
     pub fn authority(&self) -> Option<&str> {
-        match self.folders.first() {
+        match self.main() {
             Some(folder) => crate::remote::authority(&folder.path),
             None => self.place.as_deref(),
         }
@@ -733,9 +784,50 @@ mod tests {
         let names: Vec<_> = several.folders.iter().map(|f| f.name.clone()).collect();
         assert_eq!(names, ["a b", "Z"]);
         assert_eq!(several.folders[1].path, at("zip://x/y"));
+        assert!(several.main().is_some_and(Folder::is_provided));
+        assert_eq!((several.main_index(), several.on_disks().count()), (0, 0));
+        Ok(())
+    }
+
+    #[test]
+    fn folders_of_extensions_can_be_beside_those_of_this_computer() -> Result<()> {
+        let at = |uri| provided::folder(uri).unwrap();
+        let tmp = tempfile::tempdir()?;
+        let here = super::super::canonicalize(tmp.path())?;
+        let file = here.join("test.code-workspace");
         fs::write(&file, r#"{"folders":[{"uri":"memfs:/a"},{"path":"."}]}"#)?;
-        assert!(Project::open(vec![file]).is_err());
-        assert!(Project::open(vec![at("memfs:/a"), tmp.path().to_owned()]).is_err());
+        let opened = Project::open(vec![file.clone()])?;
+        let plain = Project::open(vec![at("memfs:/a"), here.clone()])?;
+        for project in [opened, plain] {
+            // The one on a disk stands for the window, wherever it is.
+            assert_eq!((project.root(), project.main_index()), (here.clone(), 1));
+            assert_eq!(project.authority(), None);
+            assert!(project.has_provided());
+            let disks: Vec<_> = project.on_disks().map(|(index, _)| index).collect();
+            assert_eq!(disks, [1]);
+        }
+        // Those of another computer stay among themselves.
+        let far = r#"{"folders":[{"uri":"memfs:/a"},{"uri":"vscode-remote://ssh+box/b"}]}"#;
+        fs::write(&file, far)?;
+        let error = Project::open(vec![file]).unwrap_err().to_string();
+        assert!(error.contains("folders of another computer"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn names_that_are_not_those_of_the_paths_can_be_kept() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let here = super::super::canonicalize(tmp.path())?;
+        let far = provided::folder("memfs:/a").unwrap();
+        let mut project = Project::open(vec![here, far])?;
+        assert_eq!(project.own_names(), Vec::<String>::new());
+        project.folders[1].name = "Memory".into();
+        let names = project.own_names();
+        project.folders[1].name = "a".into();
+        project.call(&names[..1]);
+        assert_eq!(project.folders[1].name, "a");
+        project.call(&names);
+        assert_eq!(project.folders[1].name, "Memory");
         Ok(())
     }
 

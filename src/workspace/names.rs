@@ -108,7 +108,7 @@ pub fn find(
     cancelled: impl Fn() -> bool,
 ) -> Option<Found> {
     let mut found = Found::default();
-    for folder in &project.folders {
+    for (_, folder) in project.on_disks() {
         let root = &folder.path;
         let mut count = 0;
         for entry in super::walk(project, excludes, root, Visit::Names, &cancelled) {

@@ -474,7 +474,7 @@ impl Store {
     /// All windows share the entries. The folders of this one decide what
     /// the names in an address mean.
     pub(super) fn new(project: &Project) -> Result<Self> {
-        let first = project.folders.first().map(|folder| &*folder.path);
+        let first = project.main().map(|folder| &*folder.path);
         let dir = crate::installed::shared(first)?.join("local-history");
         let dir = workspace::normalize(dir);
         ensure!(dir.is_absolute(), "Local history requires a data directory");

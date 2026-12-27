@@ -369,6 +369,28 @@ impl Workbench {
         self.is_off_disk() && lacks(id).is_some_and(|what| self.is_distant(what, cx))
     }
 
+    /// The same for a command about files in a virtual folder, while other
+    /// folders of the window are on a disk.
+    pub(super) fn files_refuse(
+        &mut self,
+        id: &str,
+        paths: &[PathBuf],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // There is a list of files here.
+        if self.is_off_disk() || id == file_commands::COMPARE_WITH {
+            return false;
+        }
+        let virtual_one = |path: &&PathBuf| remote::provided::key(path).is_some();
+        let refused = (paths.iter().find(virtual_one))
+            .zip(lacks_virtual(id))
+            .and_then(|(path, what)| remote::here(path, what).err());
+        if let Some(error) = &refused {
+            self.message("info", error.to_string(), cx);
+        }
+        refused.is_some()
+    }
+
     /// Some dialogs only know this computer. A new file would silently end up
     /// here.
     pub(super) fn ask_to_save_here(

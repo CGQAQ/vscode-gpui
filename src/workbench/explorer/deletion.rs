@@ -89,6 +89,10 @@ impl Workbench {
             return self.message("warn", format!("{error:#}"), cx);
         }
         let there = crate::remote::is(&paths[0]);
+        if paths.iter().any(|path| crate::remote::is(path) != there) {
+            let text = "Delete the files of your computer and those of a virtual folder one after the other.";
+            return self.message("info", text, cx);
+        }
         let trash = trash && !there && self.settings.get("files.enableTrash", "") != false;
         let plan = match self.plan_deletion(outermost(paths), trash, cx) {
             Ok(plan) => plan,

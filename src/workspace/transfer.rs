@@ -124,6 +124,13 @@ fn ensure_few(count: usize) -> Result<()> {
 }
 
 impl Selection {
+    /// The files and folders alone, for a folder that isn't on a disk here.
+    pub fn loose(&self) -> (Action, Vec<(PathBuf, bool)>) {
+        let items = self.sources.iter();
+        let items = items.map(|source| (source.path.clone(), source.folder));
+        (self.action, items.collect())
+    }
+
     pub fn capture(project: &Project, action: Action, paths: &[PathBuf]) -> Result<Self> {
         let selected: HashSet<_> = paths.iter().map(PathBuf::as_path).collect();
         let mut sources = Vec::new();

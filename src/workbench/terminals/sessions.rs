@@ -343,12 +343,13 @@ impl Workbench {
     }
 
     fn revive_here(&mut self, old: Old, w: &mut Window, cx: &mut Context<Self>) -> Result<Shell> {
-        let folders = &self.workspace.project.folders;
-        let root = folders.iter().position(|folder| folder.path == old.root);
+        let project = &self.workspace.project;
+        let root = (project.folders.iter()).position(|folder| folder.path == old.root);
+        let root = root.unwrap_or_else(|| project.main_index());
         let choice: Option<Selection> = self.profile_named(old.profile.as_deref())?;
         let folder = old.folder.filter(|folder| start::check(folder).is_ok());
         let past = Some(old.past);
-        self.open_shell(root.unwrap_or(0), choice, folder.as_deref(), past, w, cx)
+        self.open_shell(root, choice, folder.as_deref(), past, w, cx)
     }
 
     /// They are in this window now.

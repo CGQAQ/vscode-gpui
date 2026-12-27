@@ -96,7 +96,8 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let index = self.holds(folder).unwrap_or(0);
+        let index = self.holds(folder);
+        let index = index.unwrap_or_else(|| self.workspace.project.main_index());
         self.start_shell(index, self.usual_place(), Some(folder), w, cx);
     }
 
@@ -164,16 +165,20 @@ impl Workbench {
         let term = pane.terminal.read(cx);
         let first = || term.first_folder().unwrap_or(&pane.folder).to_owned();
         let start = match self.terminal_setting("splitCwd").as_str() {
-            Some("workspaceRoot") => match self.workspace.project.folders.as_slice() {
-                [] => None,
-                [folder] => Some(folder.path.clone()),
-                _ => return None,
-            },
+            Some("workspaceRoot") => {
+                let project = &self.workspace.project;
+                match shell_folders(project, None).as_slice() {
+                    [] => None,
+                    &[folder] => Some(project.folders[folder].path.clone()),
+                    _ => return None,
+                }
+            }
             Some("initial") => Some(first()),
             _ => Some(term.current_folder().unwrap_or_else(first)),
         };
         let index = start.as_deref().and_then(|start| self.holds(start));
-        let index = index.or_else(|| self.holds(&pane.folder)).unwrap_or(0);
+        let index = index.or_else(|| self.holds(&pane.folder));
+        let index = index.unwrap_or_else(|| self.workspace.project.main_index());
         Some((index, start))
     }
 

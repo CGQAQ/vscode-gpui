@@ -680,8 +680,13 @@ impl Workbench {
                     add(i, &project.folders[i].name, &start);
                 }
             }
-            Picker::RemoveFolder | Picker::ExternalShell => {
+            Picker::RemoveFolder => {
                 for (i, folder) in self.workspace.project.folders.iter().enumerate() {
+                    add(i, &folder.name, &workspace::full_label(&folder.path));
+                }
+            }
+            Picker::ExternalShell => {
+                for (i, folder) in self.workspace.project.on_disks() {
                     add(i, &folder.name, &workspace::full_label(&folder.path));
                 }
             }

@@ -11,6 +11,7 @@ import { codicon } from './extensions.mjs';
 import { iconPicture } from './item-icons.mjs';
 import { isLocalResource, isProvidedResource, providedResource } from './webview-uri.mjs';
 import { createViewStates } from './webview-states.mjs';
+import { allFolders } from './workspace.mjs';
 
 // Code - OSS replaces typed arrays with references to a shared buffer list.
 // Keep the references intact and encode only the binary sections for JSON.
@@ -229,7 +230,7 @@ export function createPanels({ ext, send, workspace, storage, log, files, output
     const id = randomUUID();
     create(id, {
       viewId, title, defaultTitle: title, secondary,
-      options: { localResourceRoots: [...workspace.folders.map(folder => folder.uri), provider.location] },
+      options: { localResourceRoots: [...allFolders(workspace).map(folder => folder.uri), provider.location] },
     }, provider.id.value);
     try {
       await ext.ExtHostWebviewViews.$resolveWebviewView(id, viewId, title, states.value(viewId), CancellationToken.None);

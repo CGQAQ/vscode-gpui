@@ -50,7 +50,7 @@ export async function unchanged(origin, files) {
 export async function workspaceTasks(workspace, warn, systems, userFile, computer, files) {
   const sources = workspace.folders.filter(folder => computer.has(folder.uri)).map(folder => ({
     path: tasksOf(folder.uri),
-    label: '.vscode/tasks.json', scope: folder.uri, folder: workspace.folders.indexOf(folder),
+    label: '.vscode/tasks.json', scope: folder.uri, folder: folder.index,
   }));
   const file = workspace.configuration && fileKey(workspace.configuration);
   if (file) sources.push({ path: file, label: basename(workspace.configuration.path), scope: TaskScope.Workspace, folder: null });

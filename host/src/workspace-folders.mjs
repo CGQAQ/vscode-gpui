@@ -2,7 +2,7 @@ import { isAbsolute } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { basenameOrAuthority } from 'vs/base/common/resources.js';
 import { isOwn, provides } from './remote/authorities.mjs';
-import { hasWorkspace, workspaceFolders, workspaceName } from './workspace.mjs';
+import { addressesOf, hasWorkspace, isOnDisk, workspaceFolders, workspaceName } from './workspace.mjs';
 
 function addition({ uri, name }) {
   const value = URI.revive(uri);
@@ -19,7 +19,8 @@ function addition({ uri, name }) {
 
 // Only a native snapshot commits a change. Native approval, persistence and
 // trust checks must complete before any newly added root becomes accessible.
-export function createWorkspaceFolders({ workspace, seen, ready, request, send, ext, trust, refresh }) {
+// `disk` is the same workspace with the folders of this computer alone.
+export function createWorkspaceFolders({ workspace, disk, seen, ready, request, send, ext, trust, refresh }) {
   const api = ext.ExtHostWorkspace;
   let revision = 0, pending, changing = false, locationsRequested = false;
   async function locations(folders) {
@@ -59,16 +60,21 @@ export function createWorkspaceFolders({ workspace, seen, ready, request, send, 
     },
     async accept(event) {
       if (!Number.isSafeInteger(event.revision) || event.revision <= revision) return;
-      provides(event.folders.map(({ path }) => path).filter(path => !isAbsolute(path) && !path.startsWith('vscode-remote:')));
+      const addresses = addressesOf(event.folders);
+      provides(addresses, addresses.length === event.folders.length);
       const folders = workspaceFolders(event.folders);
       if (!folders.length && !workspace.configuration) throw new Error('Invalid workspace layout');
       changing = true;
       try {
-        const trustChanged = await trust.rebind(folders.filter(({ uri }) => uri.scheme === 'file'));
+        const trustChanged = await trust.rebind(folders.filter(isOnDisk));
         // The workspace ID, configuration URI and array identity are shared
         // with storage, settings, editor services, trees and watchers.
         workspace.folders.splice(0, workspace.folders.length, ...folders);
         workspace.name = workspaceName(workspace.configuration?.path, folders);
+        if (disk) {
+          disk.folders.splice(0, disk.folders.length, ...folders.filter(isOnDisk));
+          disk.name = workspace.name;
+        }
         revision = event.revision;
         await refresh();
         // A change listener may synchronously initiate the next edit, even

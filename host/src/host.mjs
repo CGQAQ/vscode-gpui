@@ -34,7 +34,7 @@ import { createEditorInsets } from './editor-insets.mjs';
 import { createSearch } from './search/index.mjs';
 import { createMounts } from './mounts.mjs';
 import { farSettings, ownSettings } from './remote/settings.mjs';
-import { providedWorkspace, sharedWorkspace } from './workspace.mjs';
+import { isOnDisk, providedWorkspace, sharedWorkspace, wholeWorkspace } from './workspace.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
@@ -245,7 +245,7 @@ const profiler = createProfiler({ extensions: init.extensions.allExtensions, sen
   folder: URI.revive(init.logsLocation).fsPath });
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions, {
   home: process.env.CODE_GPUI_USER_SNIPPETS || join(dataDir, 'snippets'), folders: () => mode.trusted ? init.workspace.folders.map(folder => folder.uri.fsPath) : [],
-  there: () => ({ files: docs.files, folders: mode.granted ? openWorkspace.folders.map(({ uri }) => uri).filter(uri => uri.scheme !== 'file') : [] }),
+  there: () => ({ files: docs.files, folders: mode.trusted || mode.granted ? openWorkspace.folders.filter(folder => !isOnDisk(folder)).map(({ uri }) => uri) : [] }),
 }, languageSnippets, createSnippetMemory(join(sharedState(dataDir, process.env.CODE_GPUI_USER_STATE), 'snippets.json')));
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send, language => lookup.changed(language));
@@ -269,7 +269,8 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
   snippetPlaces: () => ({ workspace: openWorkspace, label: uri => labels.format(uri)?.resourceLabel }),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 // Folders that extensions provide are only for extensions and what follows them. So are those of another computer, but programs start there, too.
-const openWorkspace = mode.folders ? providedWorkspace(init.workspace, mode.folders) : workspaceThere(mode, init.workspace.id) ?? init.workspace;
+const openWorkspace = mode.folders ? providedWorkspace(init.workspace, mode.folders) : workspaceThere(mode, init.workspace.id) ?? wholeWorkspace(init.workspace);
+const isElsewhere = mode.folders !== undefined || mode.remote !== undefined;
 const programWorkspace = mode.remote === undefined ? init.workspace : openWorkspace;
 const folderNames = createFolderNames({ workspace: openWorkspace, labels, send });
 const seenWorkspace = () => sharedWorkspace(openWorkspace, labels.suffix);
@@ -919,7 +920,7 @@ const proxyAuth = createProxyAuth({
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
 const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual, quiet: docs.quiet, configuration });
 const folderChanges = createWorkspaceFolders({
-  workspace: openWorkspace, seen: seenWorkspace, ready: workspaceReady.promise, request, send, ext, trust,
+  workspace: openWorkspace, disk: isElsewhere ? undefined : init.workspace, seen: seenWorkspace, ready: workspaceReady.promise, request, send, ext, trust,
   refresh() {
     folderNames.tell();
     identity.cancel();
@@ -1137,7 +1138,10 @@ function menuCommand(resolve) {
 /** The settings of a folder count as soon as its extension or its computer is there. */
 async function followProvided() {
   if (there) await there.follow();
-  else if (mode.folders && mode.granted) await settings.reach(farSettings({ files: docs.files, ...ownSettings(openWorkspace) }));
+  else if (mode.trusted || mode.granted) {
+    const own = farSettings({ files: docs.files, ...ownSettings(openWorkspace) });
+    if (own.scopes().length || settings.isFar()) await settings.reach(own);
+  }
 }
 
 /** The user trusts the folder, but these extensions can't start again yet. */
@@ -1149,6 +1153,7 @@ async function trusted() {
   } else {
     mode.trusted = true;
     await settings.rebind();
+    await followProvided();
   }
   await ext.ExtHostWorkspace.$onDidGrantWorkspaceTrust();
 }

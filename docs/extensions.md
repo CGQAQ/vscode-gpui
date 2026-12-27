@@ -324,7 +324,7 @@ Restart the extensions after a change. Extensions are programs with the rights o
 
 ### Extensions that need files on a disk
 
-Some extensions also need files on a disk. They are off in a window with [virtual folders](virtual-folders.md), whose files are somewhere else. `@workspaceUnsupported:virtual` lists them, and `:virtualPartial` the ones that can do a part there. If you know better than the manifest, say so in `extensions.supportVirtualWorkspaces`, for example `{ "publisher.name": true }`, and restart the extensions.
+Some extensions also need files on a disk. They are off in a window that has only [virtual folders](virtual-folders.md), whose files are somewhere else. `@workspaceUnsupported:virtual` lists them, and `:virtualPartial` the ones that can do a part there. If you know better than the manifest, say so in `extensions.supportVirtualWorkspaces`, for example `{ "publisher.name": true }`, and restart the extensions.
 
 ## The number of your installation
 

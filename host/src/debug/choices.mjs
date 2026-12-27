@@ -4,6 +4,7 @@ import { parse } from 'vs/base/common/json.js';
 import { URI } from 'vs/base/common/uri.js';
 import { getVisibleAndSorted } from 'vs/workbench/contrib/debug/common/debugUtils.js';
 import { keyOf } from '../texts.mjs';
+import { isMulti } from '../workspace.mjs';
 
 const DYNAMIC = 'onDebugDynamicConfigurations';
 
@@ -78,7 +79,7 @@ export function launchChoices({ workspace, configuration, contributions, extensi
 
   function scopeLabel(folder, isUser) {
     if (!folder) return !workspace.configuration ? '' : isUser ? 'User Settings' : 'Workspace';
-    if (workspace.folders.length === 1 && !workspace.configuration) return '';
+    if (!isMulti(workspace)) return '';
     if (workspace.folders.some(other => other !== folder && other.name === folder.name)) {
       return folder.name + ' (' + computer.path(folder.uri) + ')';
     }
@@ -158,7 +159,7 @@ export function launchChoices({ workspace, configuration, contributions, extensi
   function browse(rows) {
     const at = rows.findIndex(({ option }) => isSame(option, recent));
     const [last] = at < 0 ? [] : rows.splice(at, 1);
-    const isShared = workspace.folders.length > 1 || !!workspace.configuration;
+    const isShared = isMulti(workspace);
     const places = workspace.configuration ? [...workspace.folders, undefined] : workspace.folders;
     return [
       ...last ? [{ ...last, group: 'Most Recent' }] : [],

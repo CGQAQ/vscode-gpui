@@ -1,6 +1,7 @@
 import { EnvironmentVariableMutatorType as Kind } from 'vs/platform/terminal/common/environmentVariable.js';
 import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
 import { serializeEnvironmentVariableCollections } from 'vs/platform/terminal/common/environmentVariableShared.js';
+import { allFolders } from './workspace.mjs';
 
 // The place of VS Code for them, which is there for each workspace.
 const place = 'workbench/terminal.integrated.environmentVariableCollectionsV2';
@@ -55,7 +56,8 @@ export function createTerminalEnvironment({ api, workspace, extensions, storage,
     timer = undefined;
     store();
     const merged = merge();
-    const folders = far?.folder ? [{ index: 0 }] : workspace.folders;
+    // The window finds the one of a folder by its number.
+    const folders = far?.folder ? [{ index: 0 }] : allFolders(workspace);
     const scopes = folders.length ? folders.map(workspaceFolder => ({ workspaceFolder })) : [undefined];
     const all = scopes.map(scope => contribution(merged, scope, name));
     if (far) all[0].raw = serializeEnvironmentVariableCollections(collections);

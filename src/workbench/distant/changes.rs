@@ -121,7 +121,7 @@ impl Workbench {
 
     /// Tell the other computer what to watch, as long as the window is open.
     pub(in crate::workbench) fn watch_there(&mut self, w: &Window, cx: &mut Context<Self>) {
-        if !self.is_off_disk() {
+        if !self.is_off_disk() && !self.workspace.project.has_provided() {
             return;
         }
         self.look_for_debugger(cx);

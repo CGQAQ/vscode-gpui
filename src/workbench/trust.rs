@@ -66,6 +66,21 @@ pub(super) fn vouched(project: &workspace::Project) -> bool {
         && (project.file.is_none() || projects::untitled::is_untitled(project))
 }
 
+/// Whether nothing more can run because of a new list of folders: only those
+/// that nobody has to trust come, go or move. A file with such folders alone
+/// still needs it.
+pub(super) fn changes_vouched(now: &workspace::Project, next: &workspace::Project) -> bool {
+    if now.main().is_none_or(|main| main.is_provided()) {
+        return vouched(next);
+    }
+    let guarded = |project: &workspace::Project| -> Vec<PathBuf> {
+        let folders = project.folders.iter().map(|folder| &folder.path);
+        let folders = folders.filter(|path| !provided::is_vouched(path));
+        folders.cloned().collect()
+    };
+    (now.has_provided() || next.has_provided()) && guarded(now) == guarded(next)
+}
+
 /// A window without a folder is gone for good, and its session with it.
 pub(super) fn forget_window(session: &Path) -> Result<()> {
     let _ = fs::remove_file(session.with_extension(BANNER));
@@ -753,6 +768,40 @@ mod tests {
         assert_eq!(decision(&file)?, Some(false));
         fs::write(&file, b"trusted-v1\nextra")?;
         assert_eq!(decision(&file)?, Some(false));
+        Ok(())
+    }
+
+    #[test]
+    fn folders_of_extensions_come_and_go_without_a_question() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let here = workspace::canonicalize(dir.path())?;
+        let other = here.join("other");
+        fs::create_dir(&other)?;
+        let far = provided::folder("memfs:/a").unwrap();
+        let web = provided::folder("vscode-vfs://github/a/b").unwrap();
+        let project = |paths: &[&PathBuf]| {
+            let paths = paths.iter().map(|&path| path.clone());
+            workspace::Project::open(paths.collect()).unwrap()
+        };
+        let one = project(&[&here]);
+        for next in [project(&[&here, &far]), project(&[&far, &here])] {
+            assert!(changes_vouched(&one, &next) && changes_vouched(&next, &one));
+        }
+        assert!(changes_vouched(
+            &project(&[&here, &far]),
+            &project(&[&far, &here])
+        ));
+        for next in [
+            &[&here, &web][..],
+            &[&here, &other],
+            &[&other, &far],
+            &[&far],
+        ] {
+            assert!(!changes_vouched(&one, &project(next)));
+        }
+        // The first folder decides for the window, so its order counts.
+        let both = project(&[&here, &other, &far]);
+        assert!(!changes_vouched(&both, &project(&[&other, &here, &far])));
         Ok(())
     }
 

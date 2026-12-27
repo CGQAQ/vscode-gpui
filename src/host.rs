@@ -3545,10 +3545,10 @@ impl Host {
                 command.env("CODE_GPUI_WORKSPACE_FILE", file);
             }
         } else if workspace.project.multi() || workspace.project.is_empty() {
-            command.env(
-                "CODE_GPUI_WORKSPACE_FOLDERS",
-                serde_json::to_string(&workspace.project.folders)?,
-            );
+            // Those of an extension have an address.
+            let mut folders = serde_json::to_value(&workspace.project.folders)?;
+            crate::remote::to_host(&mut folders);
+            command.env("CODE_GPUI_WORKSPACE_FOLDERS", folders.to_string());
             if let Some(file) = &workspace.project.file {
                 command.env("CODE_GPUI_WORKSPACE_FILE", file);
             }

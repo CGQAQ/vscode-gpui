@@ -7792,7 +7792,7 @@ impl Workbench {
             this.record_recent(entry, cx);
         }
         // The host also says that no extension provides a folder.
-        if this.is_virtual()
+        if this.workspace.project.has_provided()
             || !this.disable_extensions
                 && (!this.extension_paths.is_empty()
                     || !this.installed.is_empty()

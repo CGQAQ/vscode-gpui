@@ -1025,8 +1025,8 @@ export async function setup(workspace, roots, report, mode) {
   const dataDir = resolve(process.env.CODE_GPUI_DATA_DIR || join(homedir(), '.code-gpui'));
   const layout = workspaceLayout(workspace);
   const provided = !layout.configuration && mode.folders?.map(({ uri }) => uri);
-  const id = mode.layout ? hash(mode.layout.file ?? JSON.stringify(mode.layout.folders.map(({ uri }) => uri))) : mode.folder ? hash(mode.folder.uri) : provided?.length ? hash(provided.length === 1 ? provided[0] : JSON.stringify(provided)) : hasWorkspace(layout) ? hash(layout.configuration?.fsPath ?? (layout.folders.length === 1
-    ? workspace : JSON.stringify(layout.folders.map(folder => folder.uri.fsPath)))) : 'empty-window';
+  const id = mode.layout ? hash(mode.layout.file ?? JSON.stringify(mode.layout.folders.map(({ uri }) => uri))) : mode.folder ? hash(mode.folder.uri) : provided?.length ? hash(provided.length === 1 ? provided[0] : JSON.stringify(provided)) : hasWorkspace(layout) ? hash(layout.configuration?.fsPath ?? (layout.all.length === 1
+    ? workspace : JSON.stringify(layout.all.map(({ uri }) => uri.scheme === 'file' ? uri.fsPath : uri.toString())))) : 'empty-window';
   const storage = join(dataDir, 'state', id);
   const global = sharedState(dataDir, process.env.CODE_GPUI_USER_STATE);
   for (const path of [storage, global]) mkdirSync(path, { recursive: true, mode: 0o700 });

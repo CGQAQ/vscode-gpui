@@ -1028,7 +1028,7 @@ impl Workbench {
         }
         // Another folder may have moved some of these since.
         self.rearrange_views(w, cx);
-        let later = match self.is_off_disk() {
+        let later = match self.is_off_disk() || self.awaits_files_of(&editors) {
             true => Some(editors),
             false => {
                 self.restore_editors(editors, vec![], w, cx);

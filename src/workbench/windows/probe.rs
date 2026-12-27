@@ -25,6 +25,7 @@ mod extension_sets;
 mod files;
 mod layouts;
 mod links;
+mod mixed_folders;
 mod notebooks;
 mod options;
 mod profile_files;
@@ -201,6 +202,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 computer_files::exercise(cx).await;
             } else if std::env::var_os("CODE_GPUI_VIRTUAL_FOLDERS_PROBE").is_some() {
                 virtual_folders::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_MIXED_FOLDERS_PROBE").is_some() {
+                mixed_folders::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_VIRTUAL_FILES_PROBE").is_some() {
                 virtual_files::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_REMOTE_SESSIONS_PROBE").is_some() {

@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { setTimeout } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { launch, project } from './helpers.mjs';
 import { createGate, readMode, restrict, supportsProvided } from '../src/restricted.mjs';
 
 const drawers = resolve('test/provided-fixture');
 
 /** A window with folders that an extension provides. `ask` is what the app asks for their files. */
-async function open(t, folders, { granted = true, more = [] } = {}) {
+async function open(t, folders, { granted = true, more = [], env } = {}) {
   const p = project(t), states = [], changes = [];
-  p.env = { CODE_GPUI_WORKSPACE_FOLDERS: '[]', CODE_GPUI_RESTRICTED: JSON.stringify({ support: {}, inside: [], granted, folders }) };
+  p.env = env?.(p) ?? { CODE_GPUI_WORKSPACE_FOLDERS: '[]', CODE_GPUI_RESTRICTED: JSON.stringify({ support: {}, inside: [], granted, folders }) };
   p.handle = event => {
     if (event.type !== 'provided' || event.line.type === 'answer') return false;
     const { scheme, line } = event;
@@ -190,6 +191,61 @@ test('open files of the folder are files, and folders come and go', async t => {
   const said = [await h.told(), await h.told()].map(({ text }) => text).sort();
   assert.deepEqual(said, ['true', '{"added":["glass:/notes"],"removed":[]}'].sort());
   assert.deepEqual((await look()).folders, [['drawer:/', '/', 0], ['glass:/notes', 'Shop', 1]]);
+  await h.stop();
+});
+
+test('folders of this computer and of an extension are in one workspace', async t => {
+  const env = ({ root }) => {
+    mkdirSync(join(root, '.vscode'));
+    writeFileSync(join(root, '.vscode', 'settings.json'), '{ "drawers.label": "birch" }');
+    return { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify([{ path: 'drawer:/', name: 'All' }, { path: root, name: 'Here' }, { path: 'glass:/', name: 'Glass' }]) };
+  };
+  const { h, p, ask, run, until, look, changes } = await open(t, undefined, { env });
+  const here = pathToFileURL(p.root).toString().toLowerCase();
+  const known = ({ folders }) => folders.map(([uri, ...rest]) => [uri.replace('%3A', ':').toLowerCase(), ...rest]);
+  assert.equal((await ask('read', 'drawer:/notes/today.txt', { limit: 100 })).text, 'Milk\nBread\n');
+  let seen = await until(({ labels }) => labels[0] !== 'none' && labels[2] !== 'none');
+  assert.deepEqual([seen.name, seen.label, seen.labels], ['Untitled (Workspace)', 'none', ['oak', 'birch', 'oak']]);
+  assert.deepEqual(known(seen), [['drawer:/', 'All', 0], [here, 'Here', 1], ['glass:/', 'Glass', 2]]);
+  // The place in the status bar stays that of this computer.
+  assert.deepEqual((await h.next('menus')).remote.filter(({ visible }) => visible).map(({ id }) => id), ['drawers.open', 'drawers.add']);
+
+  // Each folder keeps its settings where it is.
+  for (const [file, name] of [['drawer:/notes/today.txt', 'elm'], [pathToFileURL(join(p.root, 'a.txt')).toString(), 'ash']]) {
+    run('label', file, name);
+    assert.equal((await h.told()).text, 'done');
+  }
+  seen = await until(({ labels }) => labels[0] === 'elm' && labels[1] === 'ash');
+  assert.deepEqual(seen.labels, ['elm', 'ash', 'oak']);
+  assert.match(readFileSync(join(p.root, '.vscode', 'settings.json'), 'utf8'), /"ash"/);
+  assert.match((await ask('read', 'drawer:/.vscode/settings.json', { limit: 100 })).text, /"elm"/);
+  assert.ok(changes.every(([, path]) => path.startsWith('drawer:')));
+
+  // One folder alone has the settings of the workspace.
+  h.send({ type: 'workspaceChanged', revision: 1, folders: [{ path: p.root, name: 'Here' }] });
+  assert.equal((await h.told()).text, '{"added":[],"removed":["drawer:/","glass:/"]}');
+  seen = await look();
+  assert.deepEqual([seen.name, seen.label, seen.labels], ['Here', 'ash', ['ash']]);
+  h.send({ type: 'workspaceChanged', revision: 2, folders: [{ path: p.root, name: 'Here' }, { path: 'drawer:/', name: 'All' }] });
+  assert.equal((await h.told()).text, '{"added":["drawer:/"],"removed":[]}');
+  seen = await until(({ labels }) => labels[1] !== 'none');
+  assert.deepEqual([seen.label, seen.labels], ['none', ['ash', 'elm']]);
+  await h.stop();
+});
+
+test('trust counts for all folders of a workspace, wherever they are', async t => {
+  const env = ({ root }) => {
+    mkdirSync(join(root, '.vscode'));
+    writeFileSync(join(root, '.vscode', 'settings.json'), '{ "drawers.label": "birch" }');
+    return { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify([{ path: root, name: 'Here' }, { path: 'drawer:/', name: 'All' }]), CODE_GPUI_RESTRICTED: JSON.stringify({ support: {}, inside: [] }) };
+  };
+  const { h, ask, look, until } = await open(t, undefined, { env });
+  assert.equal((await ask('list', 'drawer:/')).length, 3);
+  let seen = await look();
+  assert.deepEqual([seen.trusted, seen.labels], [false, ['none', 'none']]);
+  h.send({ type: 'trusted' });
+  seen = await until(({ labels }) => labels[1] !== 'none');
+  assert.deepEqual([seen.trusted, seen.labels], [true, ['birch', 'oak']]);
   await h.stop();
 });
 

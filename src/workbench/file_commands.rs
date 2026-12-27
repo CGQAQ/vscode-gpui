@@ -183,12 +183,15 @@ impl Workbench {
                 return w.focus(&self.explorer.focus, cx);
             }
             CONSOLE => {
-                let folders = &self.workspace.project.folders;
-                if folders.len() > 1 {
+                let mut folders = self.workspace.project.on_disks();
+                let first = folders.next().map(|(_, folder)| folder.path.clone());
+                if folders.next().is_some() {
+                    drop(folders);
                     return self.pick(Picker::ExternalShell, w, cx);
                 }
-                let folder = match folders.first() {
-                    Some(folder) => Some(folder.path.clone()),
+                drop(folders);
+                let folder = match first {
+                    Some(folder) => Some(folder),
                     None => self
                         .editor_file()
                         .and_then(|path| Some(path.parent()?.to_owned())),
@@ -220,6 +223,9 @@ impl Workbench {
         let Some(first) = paths.first().cloned() else {
             return self.message("info", "Open or select a file first.", cx);
         };
+        if self.files_refuse(id, &paths, cx) {
+            return;
+        }
         let project = &self.workspace.project;
         match id {
             COPY_PATH | COPY_ACTIVE => {

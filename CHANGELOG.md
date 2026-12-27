@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.780.0
+
+A folder that an extension provides and folders of your computer can be in one workspace. An extension can add such a folder to an open window, and **Remove Folder from Workspace** takes it out again. The window goes on as it is and asks nothing when only folders of extensions come, go or change places.
+
+Terminals, tasks, Git and debugging use the folders of your computer. Search looks through these folders and through open files of the others. Files can be copied and moved between both kinds in Explorer, and **Undo** takes that back.
+
+After a restart, the editors of both kinds come back. If the extension is missing, its folder stays in the workspace and the other editors open after ten seconds.
+
+The names that an extension gives to folders stay after a restart.
+
 ## 0.779.0
 
 Snippets in the `.vscode` folder of a folder on another computer appear in the suggestions, in **Insert Snippet** and in **Quick Fix**. The same goes for folders that an extension provides. **Snippets: Configure Snippets** lists their files, creates new ones over there and says when a name is taken. A saved snippet works right away.

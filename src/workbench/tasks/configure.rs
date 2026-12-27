@@ -373,7 +373,7 @@ impl Workbench {
             return menu.show(Target::new(&project, Some(0)), self, w, cx);
         } else {
             let active = self.active_path().and_then(|path| project.folder(path));
-            let mut folders = project.folders.iter().enumerate().collect::<Vec<_>>();
+            let mut folders = project.on_disks().collect::<Vec<_>>();
             folders.sort_by_key(|(_, folder)| Some(*folder) != active);
             for (i, folder) in folders {
                 menu.add(

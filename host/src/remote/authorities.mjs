@@ -6,14 +6,17 @@ import { RemoteAuthorityResolverErrorCode, RemoteConnectionType } from 'vs/platf
 let own, first;
 const provided = new Set();
 
-/** Extensions provide the folders with these addresses. All files with the same schemes belong to the window. */
-export function provides(addresses) {
+/**
+ * Extensions provide the folders with these addresses. All files with the same
+ * schemes belong to the window. `alone` says that it has no other folders.
+ */
+export function provides(addresses, alone = false) {
   const schemes = addresses.map(address => URI.parse(address, true).scheme);
-  first = schemes[0];
+  first = alone ? schemes[0] : undefined;
   for (const scheme of schemes) provided.add(scheme);
 }
 
-/** The scheme of the first folder in this window, if an extension provides it. */
+/** The scheme of the first folder in this window, if extensions provide them all. */
 export const ownScheme = () => first;
 
 /** Whether `text` is the address of a file, which the window doesn't find on this computer. */

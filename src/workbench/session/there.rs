@@ -3,6 +3,10 @@
 use super::*;
 use crate::{disk, remote};
 
+/// How long the editors for files of this computer wait for an extension that
+/// has other ones.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 pub(in crate::workbench) struct Earlier {
     pub store: Store,
     editors: Editors,
@@ -71,6 +75,12 @@ fn meet(entry: &mut Entry, changed: Option<bool>) -> Option<Meet> {
 }
 
 impl Workbench {
+    /// Whether some of these files come from an extension, while the window has
+    /// other folders on a disk.
+    pub(super) fn awaits_files_of(&self, editors: &Editors) -> bool {
+        self.workspace.project.has_provided() && !needed(editors).is_empty()
+    }
+
     pub(super) fn restore_later(
         &mut self,
         store: Store,
@@ -85,8 +95,36 @@ impl Workbench {
             files: None,
         });
         if !waits {
-            self.restored_there(vec![], w, cx);
+            return self.restored_there(vec![], w, cx);
         }
+        if self.is_off_disk() {
+            return;
+        }
+        cx.spawn_in(w, async move |this, cx| {
+            cx.background_executor().timer(PATIENCE).await;
+            let _ = this.update_here(cx, |app, w, cx| app.restore_anyway(w, cx));
+        })
+        .detach();
+    }
+
+    /// Nobody has told about the files of the extension yet. Their editors say
+    /// so, and get them later.
+    fn restore_anyway(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(earlier) = &self.distant.earlier else {
+            return;
+        };
+        let files = needed(&earlier.editors).into_iter();
+        let files: Vec<_> = files
+            .map(|(path, limit)| cx.background_spawn(disk::load(path, limit)))
+            .collect();
+        cx.spawn_in(w, async move |this, cx| {
+            let mut all = vec![];
+            for file in files {
+                all.push(file.await);
+            }
+            let _ = this.update_here(cx, |app, w, cx| app.restored_there(all, w, cx));
+        })
+        .detach();
     }
 
     /// The window has reached its computer.

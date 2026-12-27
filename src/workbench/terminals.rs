@@ -179,7 +179,10 @@ impl Terminals {
 // The picker's filtered results must still refer to the original project
 // indices. Prefer the active editor's most specific enclosing root.
 pub(super) fn shell_folders(project: &workspace::Project, file: Option<&Path>) -> Vec<usize> {
-    let mut indices: Vec<_> = (0..project.folders.len()).collect();
+    let mut indices: Vec<_> = project.on_disks().map(|(index, _)| index).collect();
+    if indices.is_empty() {
+        indices = (0..project.folders.len()).collect();
+    }
     if let Some(active) = file.and_then(|p| project.folder(p)) {
         indices.sort_by_key(|i| project.folders[*i].path != active.path);
     }

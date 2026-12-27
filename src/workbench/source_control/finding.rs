@@ -186,8 +186,11 @@ impl Workbench {
     }
 
     fn finding_scope(&self) -> Scope {
-        let folders = self.workspace.project.folders.iter();
-        let folders = folders.map(|folder| (folder.path.clone(), self.finding_rules(&folder.path)));
+        let folders = self.workspace.project.on_disks();
+        let folders = folders.map(|(_, folder)| {
+            let rules = self.finding_rules(&folder.path);
+            (folder.path.clone(), rules)
+        });
         let folders = folders.collect::<Vec<_>>();
         let detection = self.settings.get("git.autoRepositoryDetection", "");
         let [below, beside] = match detection.as_str() {

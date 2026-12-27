@@ -15,7 +15,7 @@ import { taskMatchers } from './matchers.mjs';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
 import { automationOf, fileScope, folderOrigin, taskFolder, unchanged, visiblePlan, workspaceTasks } from './configuration.mjs';
-import { firstFolder } from '../workspace.mjs';
+import { firstFolder, isMulti } from '../workspace.mjs';
 import { createTaskSystems } from './systems.mjs';
 import { completeCustomExecution } from './terminals.mjs';
 import { told } from './told.mjs';
@@ -72,7 +72,8 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     throw error;
   }));
   const matchers = createProblemMatchers({ workspace, extensions, diagnostics, isOpen, warn, computer, files });
-  const multi = () => !!workspace.configuration || workspace.folders.length > 1;
+  const multi = () => isMulti(workspace);
+  const numbered = number => workspace.folders.find(({ index }) => index === number);
   const detects = () => setting('task.autoDetect') === 'on';
   const verbose = text => { if (setting('task.verboseLogging')) emit({ op: 'log', level: 'info', text }); };
   const tell = taskEvents({ log: verbose, finished(task, ms) {
@@ -602,7 +603,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
           origin.digest !== digest || task.name !== label || typeof configPath !== 'string' ||
           keyOf(fileUri(configPath)) !== origin.path && relative(origin.path, configPath) !== '') return false;
         return folder === null ? task.source.scope === TaskScope.Workspace :
-          taskFolder(task, workspace) === workspace.folders[folder];
+          taskFolder(task, workspace) === numbered(folder);
       });
       if (!task || !await unchanged(task[folderOrigin], files).catch(() => false)) {
         warn(new Error('Folder-open task changed or is unavailable. Run Task to review it again.'));
@@ -646,7 +647,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   async function detect({ token, folder }) {
     const items = [];
     try {
-      const requested = folder == null ? undefined : workspace.folders[folder];
+      const requested = folder == null ? undefined : numbered(folder);
       if (!requested && folder != null) return;
       for (const task of await fetchTasks()) {
         if (!detected.has(task) || ['shell', 'process'].includes(task.definition.type)) continue;

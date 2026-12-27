@@ -165,7 +165,7 @@ impl Workbench {
     /// The repository on screen. Without one it is the first folder.
     pub(in crate::workbench) fn git_root(&self) -> &Path {
         self.repositories.shown_root().unwrap_or_else(|| {
-            let folder = self.workspace.project.folders.first();
+            let folder = self.workspace.project.main();
             folder.map_or(&self.workspace.root, |folder| &folder.path)
         })
     }

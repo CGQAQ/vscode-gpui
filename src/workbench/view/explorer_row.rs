@@ -252,6 +252,7 @@ impl Workbench {
         let parts = entry.parts().enumerate().flat_map(|(index, part)| {
             let path = part.clone();
             let menu = part.clone();
+            let far = crate::remote::is(part);
             let segment = div()
                 .id(("joined-folder", index))
                 .named(Role::Button, name(part))
@@ -281,7 +282,7 @@ impl Workbench {
                 div()
                     .flex_shrink_0()
                     .text_color(rgb(colors.dim))
-                    .child(match self.is_off_disk() {
+                    .child(match far {
                         true => "/",
                         false => std::path::MAIN_SEPARATOR_STR,
                     })

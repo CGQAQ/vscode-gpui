@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { plan, taskFolder } from './configuration.mjs';
 import { reserve, run, stop } from './runner.mjs';
-import { firstFolder } from '../workspace.mjs';
+import { firstFolder, isMulti } from '../workspace.mjs';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 
 // A task of the user can have the name of one in the workspace. Each finds
@@ -51,7 +51,7 @@ export function prepareGroup(root, catalog, workspace, fingerprint, phase) {
     // A sibling folder can contain a task with exactly the same label or
     // definition. Resolve dependsOn within its declaring configuration.
     let candidates = catalog;
-    if (task.dependencies && (workspace.configuration || workspace.folders.length > 1)) {
+    if (task.dependencies && isMulti(workspace)) {
       const folder = taskFolder(task, workspace);
       candidates = catalog.filter(t => folder ? taskFolder(t, workspace) === folder : t.source.scope === task.source.scope);
     }

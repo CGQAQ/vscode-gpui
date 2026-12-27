@@ -20,7 +20,7 @@ export const proxySettings = [...USER_LOCAL_AND_REMOTE_SETTINGS, 'http.webSocket
 
 /** Which files have settings of a workspace that isn't on a disk. With one folder alone, they are those of the workspace. */
 export function ownSettings({ configuration, folders }) {
-  if (!configuration && folders.length < 2) return { folder: folders[0]?.uri };
+  if (!configuration && folders.length < 2) return { folder: folders.find(({ uri }) => uri.scheme !== 'file')?.uri };
   return { folders, file: configuration?.scheme === 'vscode-remote' ? configuration : undefined };
 }
 
@@ -35,7 +35,8 @@ export function farSettings({ files, machine, shares = false, folder, file, fold
     .map(([kind, name]) => [kind, URI.joinPath(folder, '.vscode', name + '.json')]));
   if (file) places.set('workspace', new Map([[undefined, file]]));
   else if (folder) places.set('workspace', inside(folder));
-  folders = folders.map(({ uri }, index) => ({ uri, index }));
+  // The others are on a disk. Each keeps its number in the whole list.
+  folders = folders.map(({ uri }, index) => ({ uri, index })).filter(({ uri }) => uri.scheme !== 'file');
   for (const { uri, index } of folders) places.set(index, inside(uri));
   const following = new DisposableStore();
   return {

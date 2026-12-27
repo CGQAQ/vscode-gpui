@@ -163,7 +163,10 @@ impl Workbench {
                 "testing.activeEditorHasTests",
                 path.is_some() && tests.iter().any(|test| test.path.as_deref() == path),
             ),
-            ("workspaceHasVirtualContent", self.is_virtual()),
+            (
+                "workspaceHasVirtualContent",
+                self.workspace.project.has_provided(),
+            ),
             (
                 "commentEditorFocused",
                 self.comments.focused_input(w, cx).is_some(),
