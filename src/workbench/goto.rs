@@ -506,7 +506,11 @@ impl Workbench {
             self.settings.at(Some(&event.path), key, language).as_str()
         });
         let shown = Shown {
-            title: "Locations",
+            title: match event.related {
+                None => "Locations",
+                Some(host::Related::Tests) => "Related Tests",
+                Some(host::Related::Code) => "Related Code",
+            },
             several: Several::parse(several),
             side: false,
             peek: event.peek,

@@ -101,7 +101,6 @@ export const reasons = [
   ['How wide a character of a terminal is comes from the tables of the library that reads its output.', 'terminal.integrated.unicodeVersion'],
   ['Terminals use the console that is a part of Windows. The app brings no other one.', 'terminal.integrated.windowsUseConptyDll terminal.integrated.windowsReparentConsoleWindow'],
   ['The library that reads the output of terminals does not tell which text shall blink.', 'terminal.integrated.textBlinking'],
-  ['Which code a test is about, and which tests a piece of code has, comes from an extension that uses an unfinished part of the API (`testRelatedCode`). VS Code brings none along, and these commands do nothing without one.', 'testing.goToRelatedCode testing.goToRelatedTest testing.peekRelatedCode testing.peekRelatedTest'],
   ['The symbols that changed in a file come from an extension that uses an unfinished part of the API (`structuralDiff`). VS Code brings none along, and shows nothing without one.', 'scm.structuralDiff.enabled workbench.scm.action.toggleShowStructuralDiff'],
   ['VS Code always uses `accessibility.verbosity.inlineCompletions` in its place, which this app has too.', 'editor.inlineCompletionsAccessibilityVerbose'],
   ['It only adds something to the numbers that VS Code sends to Microsoft.', 'editor.inlineSuggest.experimental.emptyResponseInformation'],

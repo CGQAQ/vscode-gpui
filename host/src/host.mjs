@@ -132,7 +132,7 @@ import { localProgressId } from './ui-native.mjs';
 import { openWelcomeLink } from './views-welcome.mjs';
 import { createWalkthroughs } from './walkthroughs.mjs';
 import { windowCommands } from './window-commands.mjs';
-import { locationCommands, showLocations } from './locations.mjs';
+import { GO, locationCommands, showLocations } from './locations.mjs';
 import { createGate, readMode } from './restricted.mjs';
 import { createAuthority } from './remote/authorities.mjs';
 import { createLogger, createThere, original } from './remote/extensions.mjs';
@@ -462,6 +462,7 @@ const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve,
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
 const scm = createScm({ ext, activate, execute, send, dispatch, menus, places: rowPlaces, docs, diff, multiDiff, request, watchEditors });
 const testing = createTesting({ ext, activate, send, dispatch, request, menus, places: rowPlaces, storage, execute, choose: ui.choose, openTexts: docs.openTexts, files: () => docs.files,
+  showPlaces: (args, related) => showLocations(GO, args, request, docs.opens, docs.placeTexts, related),
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key), saveAll: () => saves.$saveAll(false) });
 const debug = createDebug({
   ext, extensions: gate.isOpen('MainThreadDebugService') ? init.extensions.allExtensions : [], configuration, docs, request, send, report, workspace: programWorkspace,

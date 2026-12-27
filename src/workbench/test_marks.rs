@@ -266,6 +266,10 @@ impl Marks {
     pub fn forget(&mut self) {
         self.files.clear();
     }
+
+    pub fn knows(&self, file: &Path) -> bool {
+        self.files.contains_key(file)
+    }
 }
 
 impl Workbench {

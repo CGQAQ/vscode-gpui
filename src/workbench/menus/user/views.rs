@@ -10,7 +10,7 @@ use outline::model::Sort;
 use search::results::Item;
 
 /// Names of things that this app doesn't have.
-const NEVER: [&str; 20] = [
+const NEVER: [&str; 18] = [
     "isSessionsWindow",
     "isAuxiliaryWindowFocusedContext",
     "isChromeOS",
@@ -29,8 +29,6 @@ const NEVER: [&str; 20] = [
     "hasWebServer",
     "searchResultHeaderFocused",
     "terminalWebExtensionContributedProfile",
-    "testing.canGoToRelatedCode",
-    "testing.canGoToRelatedTest",
 ];
 
 const FILTERS: [(&str, Filter); 10] = [

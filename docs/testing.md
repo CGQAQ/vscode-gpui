@@ -78,6 +78,16 @@ The buttons move with their lines while you type. They share their space with br
 
 Move the mouse over the start of a test to read its state and to open its last message.
 
+## From code to its tests and back
+
+Some extensions know which tests belong to a piece of code. Right-click the code and choose **Go to Related Test** or **Peek Related Test**. In a file with tests, **Go to Related Code** and **Peek Related Code** lead back. The commands are also in the Command Palette.
+
+If a name has several tests, all of them show [below the line](definitions.md). `editor.gotoLocation.multipleTests` can change that: `goto` opens the first one, and `gotoAndPeek` does both.
+
+**Ctrl+; C** runs these tests from the code too, so you need not leave it.
+
+The entries are only there with an extension that uses the proposed API `testRelatedCode`.
+
 ## Read the results
 
 A run opens **Test Results** in the panel. One side shows the output with its colours. The other side lists the tests, and those that failed come first.

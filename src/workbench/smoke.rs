@@ -1585,6 +1585,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = textmate_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_RELATED_TESTS_PROBE").is_some() {
+        let launch = related_tests_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TEST_COMMANDS_PROBE").is_some() {
         let launch = test_commands_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -3128,6 +3132,8 @@ mod real_input;
 mod refactor_preview;
 #[path = "smoke/references_view.rs"]
 mod references_view_probe;
+#[path = "smoke/related_tests.rs"]
+mod related_tests_probe;
 #[path = "smoke/remote_connection.rs"]
 mod remote_connection_probe;
 #[path = "smoke/remote_debug.rs"]
@@ -5189,6 +5195,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COVERAGE_VIEW_PROBE").is_some() {
         coverage_view_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_RELATED_TESTS_PROBE").is_some() {
+        related_tests_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TEST_COMMANDS_PROBE").is_some() {

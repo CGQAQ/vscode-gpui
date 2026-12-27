@@ -201,6 +201,15 @@ pub struct ShowLocations {
     pub multiple: Option<String>,
     pub no_results: Option<String>,
     pub peek: bool,
+    pub related: Option<Related>,
+}
+
+/// What an extension found for a place in the code, or for a test.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Related {
+    Tests,
+    Code,
 }
 
 /// What one extension says about a place.

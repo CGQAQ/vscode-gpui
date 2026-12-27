@@ -14,7 +14,7 @@ import { iconText } from './item-icons.mjs';
 import { fileKey, resourceOf } from './texts.mjs';
 import { randomUUID } from 'node:crypto';
 import { VSBuffer } from 'vs/base/common/buffer.js';
-import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { WellDefinedPrefixTree } from 'vs/base/common/prefixTree.js';
 import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
@@ -29,7 +29,7 @@ import { TestResultState as State, TestDiffOpType as Op, TestItemExpandState as 
 const text = value => typeof value === 'string' ? value : value?.value ?? '';
 const under = (root, id) => root === id || TestId.isChild(root, id);
 
-export function createTesting({ ext, activate, send, dispatch, request, menus, places, storage, execute, choose, openTexts, files, setting, saveAll }) {
+export function createTesting({ ext, activate, send, dispatch, request, menus, places, storage, execute, choose, openTexts, files, setting, saveAll, showPlaces }) {
   const api = ext.ExtHostTesting;
   const controllers = new Map();
   const nodes = new Map();
@@ -48,11 +48,34 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
   const refreshing = new Set();
   const view = testView({ storage, changed() { tell(); changed(); } });
   // What conditions ask about the extensions with tests.
+  const offers = what => [...controllers.values()].some(({ capabilities }) => capabilities & what);
   function tell() {
     for (const [key, value] of Object.entries(view.contexts)) menus.setContext(key, value);
     menus.setContext('testing.providerCount', controllers.size);
-    menus.setContext('testing.canRefresh', [...controllers.values()].some(({ capabilities }) => capabilities & Can.Refresh));
+    menus.setContext('testing.canRefresh', offers(Can.Refresh));
+    menus.setContext('testing.canGoToRelatedCode', offers(Can.CodeRelatedToTest));
+    menus.setContext('testing.canGoToRelatedTest', offers(Can.TestRelatedToCode));
     menus.setContext('testing.isRefreshing', refreshing.size > 0);
+  }
+  // The tests of a place in the code, as an extension knows them.
+  async function testsFor(uri, lineNumber, column) {
+    const ids = await api.$getTestsRelatedToCode(uri, { lineNumber, column }, CancellationToken.None);
+    return ids.flatMap(id => nodes.get(id)?.item ?? []);
+  }
+  async function showRelated({ file, line, column, code, peek }) {
+    const uri = resourceOf(file), found = [];
+    if (code) {
+      const tests = testsAt(await testsIn(uri, api, nodes), line, column);
+      const places = tests.map(({ extId }) => api.$getCodeRelatedToTest(extId, CancellationToken.None));
+      found.push(...(await Promise.all(places)).flat());
+    } else {
+      for (const { uri: place, range } of await testsFor(uri, line, column)) {
+        if (place) found.push({ uri: place, range: range ?? new Range(1, 1, 1, 1) });
+      }
+    }
+    const none = code ? 'No related code found.' : 'No related tests found.';
+    const several = setting('editor.gotoLocation.multipleTests') ?? 'peek';
+    await showPlaces([uri, { lineNumber: line, column }, found, several, none, peek], code ? 'code' : 'tests');
   }
   const history = testHistory({ api, dispatch, request, changed });
   const editor = editorCoverage({ api, send, controllers, history });
@@ -175,6 +198,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       list: view.isList, sorting: view.sorting, hides: view.hidden.size > 0, counts: counts(),
       canRun: runProfiles.selected(Group.Run).length > 0, canDebug: runProfiles.selected(Group.Debug).length > 0,
       canCover: runProfiles.selected(Group.Coverage).length > 0,
+      relatesCode: offers(Can.CodeRelatedToTest), relatesTests: offers(Can.TestRelatedToCode),
       historySize: history.size, historical: past && { id: past.id, title: past.title, time: past.time, summary: past.summary } } });
   }
 
@@ -429,11 +453,14 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
       const { file, line, column, under } = args[0], group = groups.get(op);
       const tests = (await testsIn(resourceOf(file), api, nodes, under))
         .filter(({ extId }) => defaultProfiles(extId, group).length);
-      const found = line ? testsAt(tests, line, column) : outermost(tests);
+      let found = line ? testsAt(tests, line, column) : outermost(tests);
+      if (line && !found.length) found = await testsFor(resourceOf(file), line, column);
       const place = under ? 'in the selected file or folder' : line ? 'here' : 'in this file';
       if (!found.length) return report(`No tests found ${place}`);
       history.live();
       await run({ targets: targetsOf(found, group, profilesOf), group });
+    } else if (op === 'related' && args?.[0]?.file) {
+      await showRelated(args[0]);
     } else if (groups.has(op) && (id || !runs.size)) {
       history.live();
       const targets = [];

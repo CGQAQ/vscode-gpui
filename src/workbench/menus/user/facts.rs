@@ -63,7 +63,6 @@ impl Workbench {
         let chosen = self.explorer.selection.cursor.as_ref();
         let frame = (self.debug.frames.iter()).find(|frame| Some(frame.id) == self.debug.selected);
         let paused = self.debug.status == host::debug::Status::Paused;
-        let tests = &self.testing.items;
         let path = tab.and_then(Tab::file);
         let shown = |part| self.part_visible(part);
         let page = |yes: fn(&Tab) -> bool| tab.is_some_and(yes);
@@ -159,10 +158,9 @@ impl Workbench {
             ("testing.hasRunnableTests", self.testing.can_run),
             ("testing.hasDebuggableTests", self.testing.can_debug),
             ("testing.hasCoverableTests", self.testing.can_cover),
-            (
-                "testing.activeEditorHasTests",
-                path.is_some() && tests.iter().any(|test| test.path.as_deref() == path),
-            ),
+            ("testing.canGoToRelatedCode", self.testing.relates_code),
+            ("testing.canGoToRelatedTest", self.testing.relates_tests),
+            ("testing.activeEditorHasTests", self.has_tests_here()),
             (
                 "workspaceHasVirtualContent",
                 self.workspace.project.has_provided(),

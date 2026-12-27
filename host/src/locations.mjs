@@ -11,7 +11,7 @@ const asRange = r => ({
 });
 
 const FIND = 'editor.action.findReferences';
-const GO = 'editor.action.goToLocations';
+export const GO = 'editor.action.goToLocations';
 export const locationCommands = new Set([
   FIND, GO, 'editor.action.peekLocations', 'editor.action.showReferences',
 ]);
@@ -45,7 +45,8 @@ export function wordAt(text, position) {
 }
 
 // Extensions pass a file, a position in it and the places that belong to it.
-export async function showLocations(id, [resource, position, places, multiple, noResults, inPeek], request, opens, placeTexts) {
+// `related` says what they are, if the app itself looked for them.
+export async function showLocations(id, [resource, position, places, multiple, noResults, inPeek], request, opens, placeTexts, related) {
   const uri = URI.revive(resource);
   const optional = (value, type) => value === undefined || value === null || typeof value === type;
   if (!uri?.scheme || !Position.isIPosition(position)) throw new Error('Expected a URI and a position.');
@@ -57,7 +58,7 @@ export async function showLocations(id, [resource, position, places, multiple, n
   const found = id !== FIND && sortedPlaces(places, opens);
   const { ok } = await request(id === FIND ? { type: 'findReferences', ...from } : {
     type: 'showLocations', ...from, ...found, texts: await placeTexts?.(found.links), multiple,
-    noResults: id === GO && noResults ? String(noResults) : undefined, peek: id !== GO || inPeek === true,
+    noResults: id === GO && noResults ? String(noResults) : undefined, peek: id !== GO || inPeek === true, related,
   });
   if (!ok) throw new Error('Cannot open ' + keyOf(uri));
 }

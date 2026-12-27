@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.787.0
+
+If an extension knows which tests belong to which code, the right click in an editor has **Go to Related Test** and **Peek Related Test**, and in a file with tests **Go to Related Code** and **Peek Related Code**. Several places show below the line. **Run Test at Cursor** in such code runs its tests. Extensions need the proposed API `testRelatedCode` for this.
+
+The entries for tests in the menu of an editor are there as soon as the tests of the file are known, even if Testing was never open.
+
 ## 0.786.0
 
 **Refactor Preview** reads closed files on another computer. It shows what a refactoring changes in them, with their folder in the workspace, and makes the changes there. Files that were not open are closed again afterwards.

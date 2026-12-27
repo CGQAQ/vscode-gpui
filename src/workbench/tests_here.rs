@@ -1,4 +1,5 @@
-//! Commands that run the tests of a file or a folder, or the one at the cursor.
+//! Commands that run the tests of a file or a folder, or the one at the cursor,
+//! and those that go from code to its tests and back.
 use super::*;
 use gpui::App;
 
@@ -37,8 +38,19 @@ fn read(id: &str) -> Option<(&'static str, Reach)> {
     })
 }
 
+/// Whether the command looks for the code of a test, and whether it only peeks.
+fn related(id: &str) -> Option<(bool, bool)> {
+    Some(match id {
+        "testing.goToRelatedCode" => (true, false),
+        "testing.peekRelatedCode" => (true, true),
+        "testing.goToRelatedTest" => (false, false),
+        "testing.peekRelatedTest" => (false, true),
+        _ => return None,
+    })
+}
+
 pub(crate) fn handles(id: &str) -> bool {
-    read(id).is_some()
+    read(id).is_some() || related(id).is_some()
 }
 
 impl Workbench {
@@ -58,13 +70,40 @@ impl Workbench {
         Some(place)
     }
 
+    /// Whether the active file has tests. The list knows only those that it
+    /// shows, and the marks beside the lines those with a place.
+    pub(super) fn has_tests_here(&self) -> bool {
+        let path = self.tabs.get(self.active).and_then(Tab::file);
+        path.is_some_and(|path| {
+            let mut listed = self.testing.items.iter();
+            self.test_marks.knows(path) || listed.any(|test| test.path.as_deref() == Some(path))
+        })
+    }
+
     pub(super) fn offers_tests_here(&self, id: &str) -> bool {
         let text = self.tabs.get(self.active).and_then(Tab::text);
+        if let Some((code, _)) = related(id) {
+            let known = if code {
+                self.testing.relates_code && self.has_tests_here()
+            } else {
+                self.testing.relates_tests && !self.has_tests_here()
+            };
+            return known && text.is_some_and(|doc| doc.key().is_some());
+        }
         read(id).is_some_and(|(_, reach)| reach != Reach::Under)
             && text.is_some_and(|doc| doc.key().is_some())
     }
 
     pub(super) fn run_tests_here(&mut self, id: &str, w: &Window, cx: &mut Context<Self>) {
+        if let Some((code, peek)) = related(id) {
+            let place = self.offers_tests_here(id).then_some(Reach::Cursor);
+            if let Some(mut place) = place.and_then(|reach| self.tests_place(reach, w, cx)) {
+                place["code"] = code.into();
+                place["peek"] = peek.into();
+                self.send(json!({ "type": "testing", "op": "related", "args": [place] }));
+            }
+            return;
+        }
         let Some((op, reach)) = read(id) else {
             return;
         };

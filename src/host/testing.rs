@@ -27,6 +27,12 @@ pub struct Snapshot {
     pub can_debug: bool,
     #[serde(default)]
     pub can_cover: bool,
+    /// Whether an extension knows which code a test is about.
+    #[serde(default)]
+    pub relates_code: bool,
+    /// Whether an extension knows the tests of a piece of code.
+    #[serde(default)]
+    pub relates_tests: bool,
     #[serde(default)]
     pub counts: Counts,
 }

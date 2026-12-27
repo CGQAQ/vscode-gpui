@@ -39,6 +39,10 @@ testing@1 | testing.coverageAtCursor | Run Test at Cursor with Coverage | testin
 testing@2 | testing.runCurrentFile | Run Tests in Current File | testing.activeEditorHasTests && testing.hasRunnableTests
 testing@3 | testing.debugCurrentFile | Debug Tests in Current File | testing.activeEditorHasTests && testing.hasDebuggableTests
 testing@3 | testing.coverageCurrentFile | Run Tests with Coverage in Current File | testing.activeEditorHasTests && testing.hasCoverableTests
+testing@4 | testing.goToRelatedCode | Go to Related Code | testing.activeEditorHasTests && testing.canGoToRelatedCode
+testing@4 | testing.goToRelatedTest | Go to Related Test | testing.canGoToRelatedTest && !testing.activeEditorHasTests
+testing@5 | testing.peekRelatedCode | Peek Related Code | testing.activeEditorHasTests && testing.canGoToRelatedCode && !inReferenceSearchEditor
+testing@5 | testing.peekRelatedTest | Peek Related Test | testing.canGoToRelatedTest && !inReferenceSearchEditor && !testing.activeEditorHasTests
 z_commands@1 | workbench.action.showCommands | Command Palette…
 @0 | workbench.output.action.clearOutput | Clear Output | inOutput
 
