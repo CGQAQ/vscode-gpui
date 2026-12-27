@@ -63,8 +63,8 @@ impl Workbench {
         } else if state.hits.is_empty() && !term.is_empty() {
             list.add(Row::Note, "No matching results", "");
         }
-        let origin = self.active_path();
-        let files = by_file(&state.hits, origin);
+        let origin = self.editor_file();
+        let files = by_file(&state.hits, origin.as_deref());
         for (ix, group) in files.iter().enumerate() {
             if ix == MOST_FILES {
                 list.add(Row::More(None), "See More Files", "");

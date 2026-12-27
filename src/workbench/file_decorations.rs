@@ -61,9 +61,12 @@ impl Files {
 }
 
 impl Tab {
-    pub(super) fn decoration_path(&self) -> Option<&Path> {
+    /// The file that an editor of any kind shows. `path` leaves out those that
+    /// keep it in a way of their own.
+    pub(super) fn file(&self) -> Option<&Path> {
         match self {
             Self::Notebook(book) | Self::Twin(book) => book.path.as_deref(),
+            Self::Search(page) => page.path(),
             _ => self.path(),
         }
     }
@@ -76,7 +79,7 @@ impl Tab {
             Self::Virtual(doc) if doc.debug_session.is_none() => {
                 Some(Cow::Borrowed(Path::new(&doc.uri)))
             }
-            _ => self.decoration_path().map(Cow::Borrowed),
+            _ => self.file().map(Cow::Borrowed),
         }
     }
 }

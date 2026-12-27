@@ -341,7 +341,7 @@ impl Workbench {
             if let Some(ix) = self.groups.preview(group)
                 && self
                     .settings
-                    .at(self.tabs[ix].path(), "workbench.editor.enablePreview", "")
+                    .at(self.tabs[ix].file(), "workbench.editor.enablePreview", "")
                     == false
             {
                 self.keep_preview(ix, cx);

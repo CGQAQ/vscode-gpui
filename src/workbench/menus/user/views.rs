@@ -122,7 +122,7 @@ impl Workbench {
             ),
             (
                 "readonlyEditorFocusedInOpenEditors",
-                is(&|ix| self.tabs[ix].path().is_none() && !self.can_compare(ix)),
+                is(&|ix| self.tabs[ix].file().is_none() && !self.can_compare(ix)),
             ),
             (
                 "openEditorsSelectedFileOrUntitled",

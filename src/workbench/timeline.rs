@@ -293,7 +293,7 @@ impl Workbench {
             Tab::Diff(diff, _) => diff.timeline_path.as_deref(),
             Tab::Images(pair) => pair.origin.timeline.as_deref(),
             Tab::Virtual(doc) => doc.history.as_ref().map(|s| s.entry.path.as_path()),
-            tab => tab.decoration_path(),
+            tab => tab.file(),
         }?;
         Some(Target::File(path.to_owned()))
     }

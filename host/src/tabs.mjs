@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { URI } from 'vs/base/common/uri.js';
 import { resource as known } from './diff-documents.mjs';
+import { fileKey } from './texts.mjs';
 import { TabInputKind as Input, TabModelOperationKind as Op } from 'vs/workbench/api/common/extHost.protocol.js';
 
 const resource = path => isAbsolute(path) ? URI.file(path) : URI.parse(path, true);
@@ -178,6 +179,11 @@ export function createTabs({ ext, request }) {
     active: () => groups.find(group => group.isActive)?.tabs.find(tab => tab.isActive),
     // The same as the window sent it.
     front: () => front,
+    /** The file that the active editor of any kind shows. Of two sides it is the newer one. */
+    activeFile() {
+      const uri = front && tabResource(front);
+      return uri && fileKey(uri);
+    },
     isAnyDirty: () => groups.some(group => group.tabs.some(tab => tab.isDirty)),
     initialize: () => api.$acceptEditorTabModel(groups),
     sync,

@@ -241,7 +241,7 @@ impl Workbench {
     }
 
     fn finding_request(&self, scope: &Scope) -> Request {
-        let files = self.tabs.iter().filter_map(Tab::path);
+        let files = self.tabs.iter().filter_map(Tab::file);
         let around: BTreeSet<_> = files
             .filter_map(Path::parent)
             .filter(|_| scope.beside)

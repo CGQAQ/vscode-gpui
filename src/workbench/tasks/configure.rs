@@ -372,7 +372,8 @@ impl Workbench {
         if project.file.is_none() && project.folders.len() == 1 {
             return menu.show(Target::new(&project, Some(0)), self, w, cx);
         } else {
-            let active = self.active_path().and_then(|path| project.folder(path));
+            let active = self.editor_file();
+            let active = active.as_deref().and_then(|path| project.folder(path));
             let mut folders = project.on_disks().collect::<Vec<_>>();
             folders.sort_by_key(|(_, folder)| Some(*folder) != active);
             for (i, folder) in folders {

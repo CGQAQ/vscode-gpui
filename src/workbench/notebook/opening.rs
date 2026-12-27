@@ -117,7 +117,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = self.tabs[ix].decoration_path().map(Path::to_owned) else {
+        let Some(path) = self.tabs[ix].file().map(Path::to_owned) else {
             return;
         };
         let count = self.tabs.len();
@@ -167,7 +167,7 @@ impl Workbench {
     fn leaves_changes(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
         let dirty = self.tabs[ix].dirty();
         if dirty {
-            let name = self.tabs[ix].decoration_path().map(name);
+            let name = self.tabs[ix].file().map(name);
             let name = name.unwrap_or_default();
             let text = format!("Save {name} before you open it in another editor.");
             self.message("warn", text, cx);

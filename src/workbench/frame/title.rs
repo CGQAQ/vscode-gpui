@@ -71,7 +71,7 @@ impl Workbench {
     /// The value of one variable of `window.title`.
     fn title_value(&self, name: &str, ix: usize, w: &Window, cx: &App) -> String {
         let tab = self.tabs.get(ix);
-        let path = tab.and_then(Tab::path);
+        let path = tab.and_then(Tab::file);
         let folder = path.and_then(Path::parent);
         let project = &self.workspace.project;
         // A single folder counts for files elsewhere, too.

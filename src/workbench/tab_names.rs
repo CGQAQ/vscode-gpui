@@ -195,10 +195,17 @@ fn file_name(name: &str, language: &str) -> Option<String> {
     Some(document::languages::suggest(name, language))
 }
 
+impl Tab {
+    /// The file whose name the tab has. A saved search is named after its words.
+    pub(super) fn named_file(&self) -> Option<&Path> {
+        self.file().filter(|_| !matches!(self, Self::Search(_)))
+    }
+}
+
 impl Workbench {
     pub(super) fn tab_name(&self, ix: usize) -> String {
         let tab = &self.tabs[ix];
-        if let Some(path) = tab.path() {
+        if let Some(path) = tab.named_file() {
             let folder = self.workspace.project.folder(path);
             let folder = folder.map(|folder| folder.path.as_path());
             if let Some(name) = self.names.custom(path, folder) {

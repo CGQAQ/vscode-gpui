@@ -105,7 +105,7 @@ impl Workbench {
                 });
             }
         }
-        let files = self.tabs.iter().filter_map(Tab::decoration_path);
+        let files = self.tabs.iter().filter_map(Tab::file);
         let outside = files.filter(|path| way(path) && project.folder(path).is_none());
         for path in outside.filter_map(link::name) {
             if !all.iter().any(|one| one.path == path) {

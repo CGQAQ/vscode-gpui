@@ -51,7 +51,7 @@ pub(super) struct State {
 impl Workbench {
     fn side_of(&self, ix: usize) -> Option<Side> {
         let tab = self.tabs.get(ix)?;
-        if let Some(path) = tab.path() {
+        if let Some(path) = tab.file() {
             return Some(Side::File(path.to_owned()));
         }
         let doc = self.model_index(ix).and_then(|ix| self.tabs[ix].doc())?;

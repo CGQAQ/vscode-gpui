@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.784.0
+
+A notebook now counts as a file like any other. While it is in front, **Copy Path of Active File** and the other commands for a file work with it, a new terminal starts in its folder, and variables such as `${file}` name it in tasks, launch configurations and settings. The title of the window and your own patterns for names of tabs use it as well.
+
+Buttons that extensions add above an editor show for notebooks, pictures, sounds, videos and PDFs too, and so do their entries in the menu of a tab.
+
+**Git: Close All Unmodified Editors** keeps notebooks that Git knows as changed. A commit asks about notebooks with unsaved changes.
+
+In a comparison, variables such as `${file}` mean the newer file.
+
 ## 0.783.0
 
 Where edges meet, you can drag them together: at the corner between the side bar and the panel, or in the middle of four groups of editors. Four groups in two rows and two columns keep their borders in one line. A double click on a corner gives all of its edges their usual size.

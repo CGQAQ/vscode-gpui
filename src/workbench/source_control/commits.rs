@@ -220,7 +220,7 @@ impl Flow {
             let only_staged = !staged.is_empty() || app.git_setting_is(before.setting(), "staged");
             let dirty = app.tabs.iter().filter(|tab| tab.dirty());
             dirty
-                .filter_map(|tab| tab.path())
+                .filter_map(Tab::file)
                 .filter(|path| path.starts_with(app.git_root()))
                 .filter(|path| !only_staged || staged.iter().any(|other| other == path))
                 .map(Path::to_owned)
@@ -246,7 +246,9 @@ impl Flow {
     pub(super) async fn save(&mut self, paths: &BTreeSet<PathBuf>) -> Step {
         for path in paths {
             let ready = self.app(|app, w, cx| {
-                let is_it = |tab: &Tab| tab.path() == Some(path) && tab.dirty();
+                // The first editor of a notebook writes for all of them.
+                let is_twin = |tab: &Tab| matches!(tab, Tab::Twin(_));
+                let is_it = |tab: &Tab| tab.file() == Some(path) && tab.dirty() && !is_twin(tab);
                 let ix = app.tabs.iter().position(is_it)?;
                 Some(app.save_and_tell(ix, saving::Reason::Manual, w, cx))
             })?;
@@ -257,7 +259,7 @@ impl Flow {
         }
         let is_left = |app: &mut Workbench| {
             let mut tabs = app.tabs.iter().filter(|tab| tab.dirty());
-            tabs.any(|tab| tab.path().is_some_and(|path| paths.contains(path)))
+            tabs.any(|tab| tab.file().is_some_and(|path| paths.contains(path)))
         };
         // Notebooks and other editors do not tell when they are done.
         for _ in 0..100 {

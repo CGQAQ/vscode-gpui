@@ -240,7 +240,7 @@ impl Menu {
                 );
             }
             Target::Open(choice) if shell_folders(&self.project, None).len() > 1 => {
-                self.rows = shell_folders(&self.project, app.active_path())
+                self.rows = shell_folders(&self.project, app.editor_file().as_deref())
                     .into_iter()
                     .map(|i| {
                         let folder = &self.project.folders[i];

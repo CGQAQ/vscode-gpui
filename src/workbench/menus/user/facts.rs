@@ -64,7 +64,7 @@ impl Workbench {
         let frame = (self.debug.frames.iter()).find(|frame| Some(frame.id) == self.debug.selected);
         let paused = self.debug.status == host::debug::Status::Paused;
         let tests = &self.testing.items;
-        let path = self.active_path();
+        let path = tab.and_then(Tab::file);
         let shown = |part| self.part_visible(part);
         let page = |yes: fn(&Tab) -> bool| tab.is_some_and(yes);
         let flags = [

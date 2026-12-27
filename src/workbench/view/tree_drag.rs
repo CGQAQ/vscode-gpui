@@ -217,7 +217,7 @@ pub(super) fn target<T: InteractiveElement>(
         )
         .on_drop(cx.listener(move |app, drag: &TabDrag, _, cx| {
             let ix = drag.index(app, owner);
-            let path = ix.and_then(|ix| app.tabs[ix].path()).map(Path::to_owned);
+            let path = ix.and_then(|ix| app.tabs[ix].file()).map(Path::to_owned);
             app.drop_on_tree(&tab, path.as_slice(), true, cx);
         }))
         .on_drop(cx.listener(move |app, drag: &TreeDrag, _, _| {

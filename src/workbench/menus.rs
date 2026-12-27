@@ -33,6 +33,7 @@ use parts::toolbar::Pressed;
 pub(super) use places::{Beside, PlaceButton, Press};
 pub(super) use scm::{ScmCommand, ScmTarget};
 pub(super) use spots::{LEADING, MenuSpot, between};
+use std::borrow::Cow;
 use std::time::Instant;
 use terminals::skip::Bound;
 pub(super) use title::{TitleArt, name as entry_name};
@@ -546,8 +547,12 @@ impl Contributions {
 }
 
 impl Workbench {
-    fn menu_panel(&self) -> Option<&str> {
-        (self.tabs.get(self.active)?.pane()).map(|pane| pane.id.as_str())
+    fn menu_panel(&self) -> Option<Cow<'_, str>> {
+        match self.tabs.get(self.active)? {
+            // The host knows these by their tab.
+            tab @ Tab::Image(_) => Some(tab.tab_id().into()),
+            tab => tab.pane().map(|pane| pane.id.as_str().into()),
+        }
     }
 
     pub(super) fn menu_uri(&self) -> Option<&str> {
@@ -596,7 +601,7 @@ impl Workbench {
         if state.notebook.as_ref().map(|menu| &menu.id) != book
             || state.path.as_deref() != file.and_then(|doc| doc.path.as_deref())
             || state.menu_uri.as_deref() != uri
-            || state.panel.as_deref() != self.menu_panel()
+            || state.panel.as_deref() != self.menu_panel().as_deref()
         {
             return 0;
         }

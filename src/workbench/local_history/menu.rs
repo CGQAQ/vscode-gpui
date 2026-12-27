@@ -324,7 +324,7 @@ impl Workbench {
             Tab::Diff(diff, _) => diff.timeline_path.clone().or_else(|| diff.modified_path()),
             Tab::Images(pair) => pair.origin.timeline.clone().or_else(|| pair.file()),
             Tab::Virtual(doc) => doc.history.as_ref().map(|shown| shown.entry.path.clone()),
-            tab => tab.decoration_path().map(Path::to_owned),
+            tab => tab.file().map(Path::to_owned),
         }
     }
 

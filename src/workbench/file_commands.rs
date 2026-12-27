@@ -148,13 +148,13 @@ impl Workbench {
                 let path = pair.file()?;
                 Some(workspace::canonicalize(&path).unwrap_or(path))
             }
-            tab => tab.path().map(Path::to_owned),
+            tab => tab.file().map(Path::to_owned),
         }
     }
 
     pub(super) fn chosen_files(&self, w: &Window) -> Vec<PathBuf> {
         if let Some(editors) = self.chosen_editors(w) {
-            let paths = editors.iter().filter_map(|ix| self.tabs[*ix].path());
+            let paths = editors.iter().filter_map(|ix| self.tabs[*ix].file());
             return paths.map(Path::to_owned).collect();
         }
         if !self.explorer.focus.is_focused(w) || self.workspace.project.is_empty() {

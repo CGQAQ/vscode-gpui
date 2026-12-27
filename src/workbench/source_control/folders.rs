@@ -39,7 +39,7 @@ impl Workbench {
         // Keep the unsaved result as a normal untitled draft if its root leaves.
         self.git_merges
             .retain(|_, editor| editor.in_project(project));
-        let files: Vec<_> = self.tabs.iter().filter_map(Tab::path).collect();
+        let files: Vec<_> = self.tabs.iter().filter_map(Tab::file).collect();
         let stays = |root: &Path| {
             let holds = |path: &Path| path.starts_with(root);
             project.folder(root).is_some()

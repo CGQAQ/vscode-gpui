@@ -352,7 +352,7 @@ impl Workbench {
         let path = match self.front_tab() {
             Some(Tab::Diff(editor, _)) => editor.git.as_ref().map(|(path, _)| path.as_path()),
             Some(Tab::Images(pair)) => pair.origin.git.as_ref().map(|(path, _)| path.as_path()),
-            _ => self.active_path(),
+            _ => self.tabs.get(self.active).and_then(Tab::file),
         };
         let path = path.map(Path::to_owned);
         if (path.as_ref()).is_some_and(|path| !self.enter_around(path, w, cx)) {

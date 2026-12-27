@@ -64,7 +64,7 @@ impl Workbench {
     pub(in crate::workbench) fn start_launch(&mut self, cx: &mut Context<Self>) {
         if self.can_start_there(cx) {
             self.send(
-                json!({"type":"debug","action":"start","file":self.active_path(),"wanted":self.debug.launch}),
+                json!({"type":"debug","action":"start","file":self.editor_file(),"wanted":self.debug.launch}),
             );
         }
     }
@@ -81,7 +81,7 @@ impl Workbench {
         }
         if self.can_start_there(cx) {
             self.send(
-                json!({"type":"debug","action":"start","file":self.active_path(),"browses":true,"query":query}),
+                json!({"type":"debug","action":"start","file":self.editor_file(),"browses":true,"query":query}),
             );
         }
     }

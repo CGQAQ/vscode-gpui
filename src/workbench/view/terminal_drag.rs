@@ -44,7 +44,7 @@ impl Workbench {
         let ix = drag.index(self, owner)?;
         if self.tab_terminal(ix).is_none() {
             // Only the first path counts, as in VS Code.
-            return Some(Brought::File(self.tabs[ix].path()?.to_owned()));
+            return Some(Brought::File(self.tabs[ix].file()?.to_owned()));
         }
         let tabs = self.groups.in_order(&drag.tabs(self, owner));
         let ids = tabs.into_iter().filter_map(|ix| self.tab_terminal(ix));

@@ -990,7 +990,7 @@ impl Workbench {
             "selectAndStart" => self.browse_launches(None, window, cx),
             // The toolbar can have fewer sessions than the view.
             "selectToolbarSession" => self.send(
-                json!({"type":"debug","action":"selectSession","isToolbar":true,"file":self.active_path()}),
+                json!({"type":"debug","action":"selectSession","isToolbar":true,"file":self.editor_file()}),
             ),
             "runToCursor" | "jumpToCursor" => {
                 self.debug_cursor(action == "jumpToCursor", window, cx)
@@ -1089,7 +1089,7 @@ impl Workbench {
                 } else {
                     self.debug.session_id.as_ref()
                 };
-                self.send(json!({"type":"debug","action":action,"sessionId":session_id,"threadId":self.debug.thread_id,"file":self.active_path(),"name":self.debug.last_launch,"granularity":self.granularity(action)}));
+                self.send(json!({"type":"debug","action":action,"sessionId":session_id,"threadId":self.debug.thread_id,"file":self.editor_file(),"name":self.debug.last_launch,"granularity":self.granularity(action)}));
             }
         }
     }

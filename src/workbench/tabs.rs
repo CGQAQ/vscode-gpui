@@ -251,7 +251,7 @@ impl Workbench {
             }
             TabAction::File(_, file_commands::OPEN_WITH) if self.reopen_tabs(&tabs) => {}
             TabAction::File(_, command) => {
-                if let Some(path) = self.tabs[ix].path().map(Path::to_owned) {
+                if let Some(path) = self.tabs[ix].file().map(Path::to_owned) {
                     self.file_command(command, Some(path), w, cx);
                 } else {
                     self.activate(ix, w, cx);
@@ -268,7 +268,7 @@ impl Workbench {
             return;
         }
         self.groups.keep(ix);
-        if let Some(path) = self.tabs[ix].path() {
+        if let Some(path) = self.tabs[ix].file() {
             self.record_recent(recent::Entry::File(path.to_owned()), cx);
         }
     }

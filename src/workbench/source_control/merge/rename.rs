@@ -254,7 +254,7 @@ impl Flow {
         let unsaved = self.app(|app, _, _| {
             let unsaved = |path: &&PathBuf| {
                 let mut tabs = app.tabs.iter();
-                tabs.any(|tab| tab.path() == Some(path.as_path()) && tab.dirty())
+                tabs.any(|tab| tab.file() == Some(path.as_path()) && tab.dirty())
             };
             files.files.iter().find(unsaved).map(|path| name(path))
         })?;

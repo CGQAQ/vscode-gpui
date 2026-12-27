@@ -459,7 +459,7 @@ impl Workbench {
                 None => Some((crate::address::file(&editor.modified)?, false)),
             },
             Tab::Images(pair) => (pair.origin.git.clone()).or_else(|| Some((pair.file()?, false))),
-            tab => Some((tab.path()?.to_owned(), false)),
+            tab => Some((tab.file()?.to_owned(), false)),
         }
     }
 

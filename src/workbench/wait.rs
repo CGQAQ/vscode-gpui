@@ -101,9 +101,7 @@ impl Target {
             Self::Files(files) => files.update(tabs.iter().filter_map(|tab| {
                 let path = match tab {
                     Tab::Doc(doc) if doc.preloaded => None,
-                    Tab::Notebook(book) | Tab::Twin(book) => book.path.as_deref(),
-                    Tab::Search(page) => page.path(),
-                    _ => tab.path(),
+                    _ => tab.file(),
                 }?;
                 Some((tab.tab_id(), path))
             })),

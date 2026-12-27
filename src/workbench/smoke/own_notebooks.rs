@@ -96,9 +96,7 @@ pub(super) async fn exercise(
     };
     let front = |name: &'static str| {
         let path = base.join(name);
-        move |app: &Workbench| {
-            app.tabs.get(app.active).and_then(Tab::decoration_path) == Some(&*path)
-        }
+        move |app: &Workbench| app.tabs.get(app.active).and_then(Tab::file) == Some(&*path)
     };
 
     // Files that opened before the extensions were known change their editors

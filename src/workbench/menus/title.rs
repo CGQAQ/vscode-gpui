@@ -125,11 +125,17 @@ pub(super) fn sections<'a>(
 }
 
 impl Workbench {
+    /// Other editors have an address of their own.
+    fn title_file(&self) -> Option<&Path> {
+        let book = || self.tabs.get(self.active)?.book()?.path.as_deref();
+        self.active_path().or_else(book)
+    }
+
     fn title_command(&self, action: Action) -> TitleCommand {
         TitleCommand {
             group: self.groups.focused(),
             tab: self.tabs[self.active].tab_id(),
-            resource: self.active_path().map(Path::to_owned),
+            resource: self.title_file().map(Path::to_owned),
             uri: self.menu_uri().map(str::to_owned),
             action,
         }
@@ -147,6 +153,7 @@ impl Workbench {
     fn title_sections(&self, width: f32, mask: u32, cx: &App) -> Sections<'_> {
         if mask == 0
             || (self.active_path().is_none()
+                && self.tabs.get(self.active).and_then(Tab::book).is_none()
                 && self.menu_uri().is_none()
                 && self.menu_panel().is_none()
                 && self.active_merge().is_none())

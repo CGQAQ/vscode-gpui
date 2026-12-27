@@ -489,7 +489,7 @@ impl Workbench {
                     self.run_in_terminal(Run::Text(text), w, cx);
                 }
             }
-            "runActiveFile" => match self.active_path().map(Path::to_owned) {
+            "runActiveFile" => match self.editor_file() {
                 Some(path) if crate::disk::metadata(&path).is_ok_and(|found| found.file) => {
                     self.run_in_terminal(Run::File(path), w, cx);
                 }
@@ -652,7 +652,7 @@ impl Workbench {
 
     /// The folder of the active file, for terminals that start in it.
     pub(super) fn active_shell_folder(&self) -> usize {
-        let folders = shell_folders(&self.workspace.project, self.active_path());
+        let folders = shell_folders(&self.workspace.project, self.editor_file().as_deref());
         folders.first().copied().unwrap_or(0)
     }
 
@@ -660,7 +660,7 @@ impl Workbench {
         let project = &self.workspace.project;
         let state = self.tabs.get(self.active).and_then(Tab::editor);
         let state = state.map(|editor| editor.read(cx));
-        let file = self.active_path().map(Path::to_owned);
+        let file = self.editor_file();
         Values {
             folders: shell_folders(project, file.as_deref())
                 .into_iter()

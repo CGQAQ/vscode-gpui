@@ -133,7 +133,7 @@ impl Workbench {
     /// Whether a file of the list has changes that are not saved.
     pub(in crate::workbench) fn list_unsaved(&self, page: &Page) -> bool {
         let dirty = self.tabs.iter().filter(|tab| tab.dirty());
-        let dirty: Vec<_> = dirty.filter_map(Tab::path).collect();
+        let dirty: Vec<_> = dirty.filter_map(Tab::file).collect();
         let is_dirty = |file: &File| {
             let path = file.path.as_deref();
             path.is_some_and(|path| dirty.contains(&path))

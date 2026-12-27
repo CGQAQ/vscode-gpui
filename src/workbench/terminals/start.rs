@@ -211,7 +211,7 @@ impl Workbench {
     pub(in crate::workbench) fn shell_starts(&self, cx: &App) -> Vec<(usize, PathBuf)> {
         let project = &self.workspace.project;
         let root = |index: usize| project.folders[index].path.as_path();
-        let starts = shell_folders(project, self.active_path())
+        let starts = shell_folders(project, self.editor_file().as_deref())
             .into_iter()
             .map(|index| {
                 let start = self.configured_start(root(index), cx);

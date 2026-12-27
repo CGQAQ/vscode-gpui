@@ -305,6 +305,8 @@ const languageModels = createLanguageModels({ ext, activate, extensions: init.ex
 const languageModelTools = createLanguageModelTools({ ext, activate, extensions: init.extensions.allExtensions, ui, report });
 const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
+// The file of the active editor of any kind, for variables, tasks and terminals.
+const activeFile = () => tabs.front() ? tabs.activeFile() : mode.remote === undefined ? docs.activeFile() : docs.activeDocument()?.path;
 const browsers = createBrowserTabs({ ext, request });
 const diff = createDiff({ docs, request, configuration, editors: customEditors });
 const multiDiff = createMultiDiff({ diff, docs, send, request });
@@ -346,7 +348,7 @@ if (init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('sha
   builtinCommands.push({ id: shareCommand, title: 'Share...' });
 }
 const identity = createWorkspaceIdentity({
-  ext, extensions: init.extensions.allExtensions, workspace: init.workspace, activeFile: docs.activeFile,
+  ext, extensions: init.extensions.allExtensions, workspace: init.workspace, activeFile,
   activate, trusted: uri => trust.service.$isResourceTrusted(uri), request, send, ui,
 });
 builtinCommands.push(...identity.commands);
@@ -375,7 +377,9 @@ const titleVariables = createTitleVariables(send);
 const remotes = createRemoteExplorer({ views, storage, log, changed: () => menus.refresh() });
 const menus = createMenus({
   activeNotebook: notebooks.activeContext, activePanel() {
-    const panel = ui.panels.activeEditor();
+    const panel = ui.panels.activeEditor(), tab = tabs.front();
+    // Pictures, sounds, videos and PDFs have no page of an extension, but are editors of the same kind.
+    if (!panel && tab?.kind === 'custom' && tab.path) return { id: tab.id, viewType: tab.viewType, path: tab.path };
     return panel?.path ? { ...panel, languageId: docs.editorDocument(panel.path)?.languageId } : panel;
   },
   contributedCommands, init, workspace: openWorkspace, mode, configuration, send, activeDocument: docs.activeDocument, activeTab: tabs.front, activeDiff: diff.active, views, containers, remotes, welcome, viewActions,
@@ -433,7 +437,7 @@ const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate
 const tips = richTips({ send, sources: { ...ui.tips, tree: trees.tip, place: folderNames.tip } });
 const terminals = createTerminals({
   menus, configuration, taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
-  ext, send, dispatch, workspace: programWorkspace, activeFile: docs.activeFile,
+  ext, send, dispatch, workspace: programWorkspace, activeFile,
   report, activate, request, extensions: gate.isOpen('MainThreadTerminalService') ? init.extensions.allExtensions : [], storage,
   far: mode.remote !== undefined ? { authority: mode.remote, workspace: openWorkspace, files: () => docs.files, home: () => there.home() } : undefined,
 });
@@ -441,7 +445,6 @@ terminalRows(rowPlaces, terminals.number);
 const inputs = createInputResolver({ request, execute, send,
   answers: lastAnswers(join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'inputs.json')) });
 const shellThere = usualShellThere();
-const activeFile = mode.remote === undefined ? docs.activeFile : () => docs.activeDocument()?.path;
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: programWorkspace, terminals,
   extensions: gate.isOpen('MainThreadTask') ? init.extensions.allExtensions : [],
   authority: mode.remote, files: () => docs.files, usualShell: shellThere.wait,
@@ -830,7 +833,7 @@ async function execute(id, args = [], current) {
     return custom.open({ path: keyOf(URI.revive(args[0])), viewType: args[1], options: args[2] });
   }
   if (id === 'reopenActiveEditorWith') {
-    const path = custom.focused()?.path ?? docs.activeFile();
+    const path = custom.focused()?.path ?? activeFile();
     return path && custom.open({ path, viewType: args[0], pick: !args[0] });
   }
   if (id === 'editor.action.formatDocument') return docs.format();

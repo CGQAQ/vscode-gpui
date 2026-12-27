@@ -18,7 +18,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let path = path.or_else(|| self.active_path().map(Path::to_owned));
+        let path = path.or_else(|| self.editor_file());
         let Some(path) = path.filter(|path| is_workspace(path)) else {
             return self.message("info", "This is no workspace file.", cx);
         };

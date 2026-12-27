@@ -88,7 +88,7 @@ impl Workbench {
     fn wanted_filter(&self) -> Value {
         let text = &self.results.memory.filter;
         let uri = |tab: &Tab| {
-            let path = tab.path()?;
+            let path = tab.file()?;
             let there = crate::remote::uri(path);
             there.or_else(|| Some(url::Url::from_file_path(path).ok()?.to_string()))
         };

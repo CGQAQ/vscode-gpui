@@ -73,7 +73,7 @@ impl Workbench {
                 Some("alphabetical") => tabs.sort_by_cached_key(|ix| name_key(&self.tab_name(*ix))),
                 Some("fullPath") => tabs.sort_by_cached_key(|ix| {
                     // Editors without a file come first.
-                    let path = self.tabs[*ix].path();
+                    let path = self.tabs[*ix].file();
                     let units = path.map(|path| {
                         let path = path.to_string_lossy().to_lowercase();
                         path.encode_utf16().collect::<Vec<_>>()
@@ -192,7 +192,7 @@ impl Workbench {
         let Some(Row::Editor { ix, .. }) = self.row_of(key) else {
             return;
         };
-        if side && let Some(path) = self.tabs[ix].path().map(Path::to_owned) {
+        if side && let Some(path) = self.tabs[ix].file().map(Path::to_owned) {
             self.open_to_side(&path, w, cx);
         } else {
             self.groups.choose_alone(ix);

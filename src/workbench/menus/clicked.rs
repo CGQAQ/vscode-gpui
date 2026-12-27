@@ -48,7 +48,7 @@ impl Workbench {
         let tab = &self.tabs[ix];
         let untitled = |ix: usize| self.tabs[ix].doc().is_some_and(|doc| doc.path.is_none());
         match tab {
-            _ if tab.path().is_some() => "file".into(),
+            _ if tab.file().is_some() => "file".into(),
             Tab::Virtual(doc) => {
                 let scheme = doc.uri.split_once(':').map_or("", |(scheme, _)| scheme);
                 scheme.to_owned().into()
@@ -85,7 +85,7 @@ impl Workbench {
         let group = self.groups.group_of(outer).unwrap_or_default();
         let strip = self.groups.indices(group);
         let slot = strip.iter().position(|other| *other == outer);
-        let path = tab.path();
+        let path = tab.file();
         let title = path.unwrap_or(Path::new(tab.title()));
         let kind = self
             .shown_kind(Some(&self.tabs[outer]), cx)
@@ -235,7 +235,7 @@ impl Workbench {
             ),
             (
                 "readonlyEditorFocusedInOpenEditors",
-                flag(self.tabs[ix].path().is_none() && !self.can_compare(ix)),
+                flag(self.tabs[ix].file().is_none() && !self.can_compare(ix)),
             ),
             ("listDoubleSelection", flag(false)),
         ]);

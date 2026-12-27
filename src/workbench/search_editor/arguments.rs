@@ -212,7 +212,7 @@ impl Workbench {
     pub(in crate::workbench) fn text_place(&self, cx: &gpui::App) -> Place {
         let tab = self.tabs.get(self.active);
         let editor = tab.and_then(Tab::editor).map(|editor| editor.read(cx));
-        let file = self.active_path().map(Path::to_owned);
+        let file = self.editor_file();
         let project = &self.workspace.project;
         let owner = file.as_deref().and_then(|file| project.folder(file));
         let selected = editor.map(|editor| editor.selected_text().to_string());

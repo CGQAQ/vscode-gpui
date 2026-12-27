@@ -72,6 +72,19 @@ Finish running cells before using Save As. Choose an existing folder on a filesy
 
 Only run code with a kernel and workspace you trust. The app does not execute cells when you open a notebook.
 
+## A notebook is a file too
+
+What works with the file of the active editor also works while a notebook is in front:
+
+- [commands for a file](explorer.md#commands-for-a-file) such as **Copy Path of Active File**, and its entries in the menu of the tab
+- the folder in which a new terminal starts, also an external one
+- variables such as `${file}` in [tasks](tasks.md), launch configurations and settings. For a comparison they mean the newer file.
+- the name of the window and [names of tabs](tabs.md), with your own patterns for them
+
+Extensions can add buttons above a notebook and entries to the menu of its tab, with conditions such as `resourceExtname == .ipynb` or `activeEditor == 'workbench.editor.notebook'`. A command gets the address of the notebook.
+
+**Git: Close All Unmodified Editors** keeps notebooks that Git knows as changed. A commit asks about notebooks with unsaved changes, as it does for texts.
+
 ## Coverage
 
 GPUI owns the tab, cell editors, selection and output previews. Code - OSS supplies notebook documents, cell text documents, change events, serializers, kernel associations and execution events. Native edits go to the host in order. A late save response cannot clear new edits. The host retains metadata and binary output items for serialization and respects transient fields.

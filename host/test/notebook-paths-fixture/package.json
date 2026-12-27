@@ -1,0 +1,29 @@
+{
+  "publisher": "test",
+  "name": "notebook-paths",
+  "displayName": "Cards",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.85.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "notebooks": [{ "type": "paths.cards", "displayName": "Cards", "selector": [{ "filenamePattern": "*.cards" }] }],
+    "commands": [
+      { "command": "paths.show", "title": "Show Cards", "icon": "$(star)" },
+      { "command": "paths.more", "title": "More About Cards" },
+      { "command": "paths.picture", "title": "About This Picture", "icon": "$(info)" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "paths.show", "group": "navigation",
+          "when": "activeEditor == workbench.editor.notebook && notebookType == paths.cards && resourceExtname == .cards" },
+        { "command": "paths.more", "when": "resourceExtname == .cards" },
+        { "command": "paths.picture", "group": "navigation",
+          "when": "activeEditor == WebviewEditor && activeCustomEditorId == imagePreview.previewEditor && resourceExtname == .png" }
+      ],
+      "editor/title/context": [
+        { "command": "paths.more", "when": "activeEditor == workbench.editor.notebook && notebookType == paths.cards && resourceExtname == .cards" }
+      ]
+    }
+  }
+}

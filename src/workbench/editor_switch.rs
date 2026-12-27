@@ -105,10 +105,7 @@ impl Editors {
                 Tab::Web(view) => view.view_type.clone().unwrap_or_default(),
                 Tab::Browser(page) => page.url.clone(),
                 _ => {
-                    let path = match tab {
-                        Tab::Notebook(book) | Tab::Twin(book) => book.path.as_deref(),
-                        _ => tab.path(),
-                    };
+                    let path = tab.file();
                     path.map(|p| {
                         app.workspace
                             .project

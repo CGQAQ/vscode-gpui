@@ -157,7 +157,7 @@ impl Workbench {
             self.modal_tabs(cx)
         } else {
             let tab = &self.tabs[ix];
-            let folder = tab.path().and_then(Path::parent);
+            let folder = tab.named_file().and_then(Path::parent);
             let folder = folder.map(|dir| self.workspace.project.label(dir));
             row()
                 .gap(px(6.))

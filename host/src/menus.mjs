@@ -3,6 +3,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { ContextKeyExpr } from 'vs/platform/contextkey/common/contextkey.js';
 import { containingFolder } from './workspace.mjs';
 import { tabResource } from './tabs.mjs';
+import { INTERACTIVE_WINDOW_EDITOR_ID, NOTEBOOK_EDITOR_ID } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { codicon, containerPrefix } from './extensions.mjs';
 import { nativeCommands } from './native-commands.mjs';
 import { cellArguments, cellDependencies, cellRun, cellTables, interactiveMenus, notebookMenus } from './notebook-menus.mjs';
@@ -59,7 +60,9 @@ function tabKeys(tab, resource) {
     activeEditor: diff ? 'workbench.editors.textDiffEditor' : tab.merge ? 'mergeEditor' : tab.kind === 'text' ? fileEditor : text ? textEditor
       : ['webview', 'custom'].includes(tab.kind) ? 'WebviewEditor'
         : tab.kind === 'notebookDiff' ? 'workbench.editor.notebookTextDiffEditor'
-          : tab.kind === 'searchEditor' ? 'workbench.editor.searchEditor' : tab.kind === 'changes' ? 'multiDiffEditor' : tab.viewType,
+          : tab.kind === 'searchEditor' ? 'workbench.editor.searchEditor' : tab.kind === 'changes' ? 'multiDiffEditor'
+            : tab.kind === 'notebook' ? tab.inputUri ? INTERACTIVE_WINDOW_EDITOR_ID : NOTEBOOK_EDITOR_ID : tab.viewType,
+    notebookType: tab.kind === 'notebook' ? tab.viewType : undefined,
     isInDiffEditor: diff, textCompareEditorActive: diff, textCompareEditorVisible: diff,
   };
 }
@@ -167,7 +170,7 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
       // merge stands for its result.
       list: list?.address, pageUri: list ? tabResource(list).toString() : tab?.merge?.at(-1), merge: !!tab?.merge, mergeLanguage: tab?.merge && tab.languageId,
       panel: panel?.id, webviewId: panel?.viewType, custom: panel?.path, customLanguage: panel?.languageId,
-      file: untitled ? undefined : doc?.path, editorLanguage: doc?.languageId, diffUri: book || panel ? undefined : activeDiff()?.modified,
+      book: book?.uri.toString(), file: untitled ? undefined : doc?.path, editorLanguage: doc?.languageId, diffUri: book || panel ? undefined : activeDiff()?.modified,
       virtualUri: untitled ? doc.path : doc?.uri?.toString(), writable: doc?.readonly ? false : untitled || doc?.writable, notebook: notebookKey(book),
     };
   };
@@ -497,6 +500,12 @@ export function createMenus({ contributedCommands, init, workspace = init.worksp
       if (state.panel) {
         if (resource || resourceUri || !enabledCommand([...currentTitle, ...currentModal], command, mask)) return;
         return [state.custom && resourceOf(state.custom), { groupId }];
+      }
+      if (state.book) {
+        const uri = URI.parse(state.book, true);
+        if (resourceUri || (resource ?? undefined) !== (isAnyFile(keyOf(uri)) ? keyOf(uri) : undefined)
+            || !enabledCommand([...currentTitle, ...currentModal], command, mask)) return;
+        return [uri, { groupId }];
       }
       const { file, list, merge, diffUri, virtualUri, pageUri } = state;
       const uri = list ?? diffUri ?? virtualUri;

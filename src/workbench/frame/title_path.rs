@@ -69,7 +69,7 @@ impl Workbench {
 
     fn title_path_menu(&self, at: gpui::Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
         let file = self.front_tab().and_then(|tab| match tab {
-            Tab::Notebook(_) | Tab::Twin(_) => tab.decoration_path().map(Path::to_owned),
+            Tab::Notebook(_) | Tab::Twin(_) => tab.file().map(Path::to_owned),
             tab => self.file_of(tab),
         });
         // Finder knows nothing about other computers. The bar of the system

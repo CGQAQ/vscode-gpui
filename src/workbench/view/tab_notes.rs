@@ -52,7 +52,7 @@ impl Workbench {
         if let Tab::Virtual(doc) = tab {
             return doc.description.clone().map(|text| [text.clone(), text]);
         }
-        let Some(folder) = tab.path().and_then(Path::parent) else {
+        let Some(folder) = tab.named_file().and_then(Path::parent) else {
             let title = tab.title().to_owned();
             return (title != self.tab_name(ix)).then(|| [title.clone(), title]);
         };
@@ -72,7 +72,7 @@ impl Workbench {
             return apart(&tabs).into_iter().map(filled).collect();
         }
         let note = |ix: &usize| {
-            let name = self.tabs[*ix].path().and_then(Path::parent);
+            let name = self.tabs[*ix].named_file().and_then(Path::parent);
             let name = name.filter(|_| folder == Folder::Name);
             if let Some(name) = name.and_then(Path::file_name) {
                 return filled(name.to_string_lossy().into_owned());

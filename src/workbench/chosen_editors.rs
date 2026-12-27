@@ -136,7 +136,7 @@ impl Workbench {
             _ => {
                 for ix in editors {
                     let ix = self.groups.text_tab(ix);
-                    if self.tabs[ix].dirty() && self.tabs[ix].path().is_some() {
+                    if self.tabs[ix].dirty() && self.tabs[ix].file().is_some() {
                         self.request_save(ix, saving::Reason::Raw, w, cx);
                     }
                 }
