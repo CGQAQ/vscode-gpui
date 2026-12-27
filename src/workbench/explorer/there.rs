@@ -49,6 +49,7 @@ impl Workbench {
         let change = async move { there::carry(&old, &new, Default::default()).await };
         self.change_there(path.clone(), change, w, cx, move |app, moved, w, cx| {
             if moved.is_ok() {
+                app.history_moved_there(&[(&path, &to)], cx);
                 app.remap_entry(&path, Some(&to), w, cx);
                 app.send(
                     json!({"type":"fileOperation","operation":"rename","path":path,
@@ -74,26 +75,42 @@ impl Workbench {
         for item in &plan.items {
             self.may_change(&item.path)?;
         }
-        let paths: Vec<_> = plan.items.iter().map(|item| item.path.clone()).collect();
+        let items = plan.items.iter().map(|item| item.path.clone());
+        let paths: Vec<_> = (items.map(|path| (self.remembers_there(&path), path))).collect();
         let keeps = self.undoes_files();
         let change = async move {
             let mut left = workspace::kept::TOTAL;
-            let mut kept = vec![];
-            for path in &paths {
-                let copy = match keeps {
+            let (mut kept, mut texts) = (vec![], vec![]);
+            for (remembers, path) in &paths {
+                let mut copy = match keeps || *remembers {
                     true => Kept::read(path, path, left),
                     false => Err(anyhow!("Undo was off.")),
                 };
                 if let Err(error) = there::delete(path).await {
-                    return (kept, Some(error));
+                    return (kept, texts, Some(error));
+                }
+                if let Ok(copy) = copy.as_ref().map_err(drop)
+                    && *remembers
+                {
+                    let text = |(path, bytes): (_, &[u8])| {
+                        let text = std::str::from_utf8(bytes).ok()?;
+                        Some((path, text.to_owned()))
+                    };
+                    texts.extend(copy.files().filter_map(text));
+                }
+                if !keeps {
+                    copy = Err(anyhow!("Undo was off."));
                 }
                 left -= copy.as_ref().map_or(0, Kept::bytes);
                 kept.push(copy);
             }
-            (kept, None)
+            (kept, texts, None)
         };
         let first = plan.items[0].path.clone();
-        self.change_there(first, change, w, cx, |app, (kept, error), w, cx| {
+        self.change_there(first, change, w, cx, |app, (kept, texts, error), w, cx| {
+            for (path, text) in texts {
+                app.history_deleted(&path, Some(text));
+            }
             let deletion::Deletion {
                 mut items, lost, ..
             } = plan;

@@ -265,6 +265,8 @@ Drag files from the Explorer into an editor, a group or the row of tabs to open 
 
 With `files.autoGuessEncoding` the letters of a file over there [tell its encoding](file-encoding.md) too.
 
+[Local history](local-history.md#files-on-other-computers) keeps the text of files that you save over there. You can compare the entries, bring one back and find those of a deleted file.
+
 The Explorer and the editors follow changes that other programs make over there. `files.watcherExclude` and `files.watcherInclude` say which folders the other computer watches. A Linux computer can run out of watchers in a large folder. A message then leads to instructions.
 
 Open files and unsaved text come back at the next start, as soon as the computer answers. The unsaved text waits on your own computer until then.
@@ -272,6 +274,5 @@ Open files and unsaved text come back at the next start, as soon as the computer
 These parts say in the window that they don't work there yet:
 
 - Suggestions in terminals, from extensions and from the history of a shell
-- Local history
 - Automatic updates of extensions on the other computer, and turning them off one by one
 - Language models for extensions that run on the other computer

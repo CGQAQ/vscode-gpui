@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.775.0
+
+Local history keeps the text of files that you save on another computer. The Timeline lists the entries, and you can compare them with the file, give them names and bring one back. **Local History: Find Entry to Restore...** also finds files that were deleted over there.
+
+Entries follow files and folders that you rename in the window. If a save replaces what somebody else wrote, that text becomes an entry as well.
+
+The entries are on your own computer, in the same folder as those of your other files, and show in windows of the computer they belong to. If the file changed since you compared it, restoring an entry writes nothing and says so.
+
 ## 0.774.0
 
 Workspace files can be on the other computer. **File → Open Workspace from File…** opens them there, **Save Workspace As…** saves them there, and `--file-uri` takes their address at the start. The file names its folders by the way that leads to them, as VS Code does. Its settings, tasks and debug configurations count for all folders, and extensions can read and change them.

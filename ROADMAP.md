@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.774.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.775.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.775** · Files on other computers have a local history, which stays on this computer. See [Files on other computers](docs/local-history.md#files-on-other-computers).
 - [x] **0.774** · Workspace files can be on the other computer, with their settings, tasks and debug configurations. See [Workspace files](docs/remote.md#workspace-files).
 - [x] **0.773** · A window for another computer can show [several of its folders](docs/remote.md#several-folders), with their own settings, tasks and repositories, and keep the list in a workspace file.
 - [x] **0.772** · [Files copied in Explorer](docs/copying.md#paste-files-into-a-text) paste into texts, cells and other windows.

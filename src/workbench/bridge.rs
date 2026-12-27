@@ -607,6 +607,7 @@ impl Workbench {
                 self.title(window);
             }
             Event::MovedThere { path, new_path } => {
+                self.history_moved_there(&[(&path, &new_path)], cx);
                 self.remap_entry(&path, Some(&new_path), window, cx);
                 self.workspace.refresh();
             }

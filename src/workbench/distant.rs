@@ -122,7 +122,6 @@ fn lacks(id: &str) -> Option<&'static str> {
         files::REVEAL | files::REVEAL_ACTIVE => files::REVEAL_TITLE,
         files::NEW_WINDOW => "A window for one file",
         files::TERMINAL | files::CONSOLE => "A window with another terminal app",
-        id if local_history::handles(id) => "Local history",
         _ => return None,
     })
 }
@@ -660,6 +659,8 @@ mod tests {
             file_commands::FIND,
             "workbench.action.findInFiles",
             "search.action.replaceAll",
+            local_history::FIND,
+            local_history::CREATE,
         ] {
             assert_eq!(lacks(id), None, "{id}");
         }

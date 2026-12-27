@@ -17,7 +17,8 @@ pub(super) struct Look {
 impl Workbench {
     /// A file that opens now can have entries under another name.
     pub(in crate::workbench) fn look_for_history(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if self.history_enabled(path) {
+        // Nobody sees from here what another computer calls the same file.
+        if !crate::remote::is(path) && self.history_enabled(path) {
             self.local_history.look.opened.push(path.to_owned());
             self.look(cx);
         }

@@ -25,10 +25,9 @@ pub(in crate::workbench) enum With {
 
 /// Neither the file service nor extensions can read this address.
 pub(in crate::workbench) fn uri(entry: &Entry) -> Result<String> {
-    let file = url::Url::from_file_path(&entry.path)
-        .map_err(|()| anyhow::anyhow!("Cannot show this file path."))?;
-    let path = file.as_str().replacen("file:", SCHEME, 1);
-    Ok(format!("{path}?{}", entry.id()))
+    let file = crate::address::with(SCHEME, &entry.path);
+    let file = file.context("Cannot show this file path.")?;
+    Ok(format!("{file}?{}", entry.id()))
 }
 
 pub(in crate::workbench) fn is_entry(uri: &str) -> bool {
@@ -78,8 +77,7 @@ fn load(
         With::File => {
             let file = match open {
                 Some(text) => Some(text),
-                None if entry.path.exists() => Some(store.current(&entry.path)?),
-                None => None,
+                None => store.current(&entry.path)?,
             };
             // Without a file there is only the entry.
             let Some(file) = file.map(|text| plain(&text)) else {
@@ -246,9 +244,7 @@ impl Workbench {
         let (modified, title) = match &right {
             Some(right) => (uri(right)?, right.titled()),
             None => (
-                url::Url::from_file_path(&path)
-                    .map_err(|()| anyhow::anyhow!("Cannot show this file path."))?
-                    .into(),
+                crate::address::of(&path).context("Cannot show this file path.")?,
                 name(&path),
             ),
         };
@@ -294,6 +290,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let path = entry.path.clone();
+        let again = entry.clone();
+        if self.loads_then(&path, store::MAX_BYTES as u64, w, cx, move |app, w, cx| {
+            app.ask_restore(again, w, cx);
+        }) {
+            return;
+        }
         let review = self
             .restore_ready(&entry, cx)
             .and_then(|store| store.review(entry));
@@ -320,13 +322,29 @@ impl Workbench {
                 return;
             }
             let _ = this.update_here(cx, |app, w, cx| {
-                if let Err(err) = app.commit_restore(&review, w, cx) {
-                    let text = format!("Unable to restore '{}'. {err}", name(&path));
-                    app.message("warn", text, cx);
+                let restored = match crate::remote::is(&path) {
+                    true => app.commit_restore_there(review, w, cx),
+                    false => app.commit_restore(&review, w, cx),
+                };
+                if let Err(err) = restored {
+                    app.restore_failed(&path, &err, cx);
                 }
             });
         })
         .detach();
+    }
+
+    fn restore_failed(&mut self, path: &Path, err: &anyhow::Error, cx: &mut Context<Self>) {
+        let text = format!("Unable to restore '{}'. {err}", name(path));
+        self.message("warn", text, cx);
+    }
+
+    fn restore_agreed(&self, review: &Review, cx: &gpui::App) -> Result<Store> {
+        ensure!(
+            self.history_size_allowed(&review.entry.path, review.current_size()),
+            "The current file exceeds your local history limit. Increase the limit before restoring."
+        );
+        self.restore_ready(&review.entry, cx)
     }
 
     fn commit_restore(
@@ -335,20 +353,68 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        let path = &review.entry.path;
-        ensure!(
-            self.history_size_allowed(path, review.current_size()),
-            "The current file exceeds your local history limit. Increase the limit before restoring."
-        );
-        let store = self.restore_ready(&review.entry, cx)?;
+        let store = self.restore_agreed(review, cx)?;
         let saved = store.restore(review)?;
+        self.did_restore(&review.entry, &store, saved, true, w, cx);
+        Ok(())
+    }
+
+    /// The same for a file of another computer. Saves that are on their way come
+    /// first, and what somebody types meanwhile stays.
+    fn commit_restore_there(
+        &mut self,
+        review: Review,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let store = self.restore_agreed(&review, cx)?;
+        let path = review.entry.path.clone();
+        self.cancel_save(&path);
+        let version = |app: &Self, path: &Path| {
+            let ix = app.index(path)?;
+            Some(app.tabs[ix].doc()?.version)
+        };
+        let before = version(self, &path);
+        let (over, earlier) = self.queue_save(&path);
+        cx.spawn_in(w, async move |this, cx| {
+            if let Some(earlier) = earlier {
+                let _ = earlier.recv().await;
+            }
+            let restore = cx.background_spawn(async move {
+                let saved = store.restore_there(&review).await;
+                (store, review.entry, saved)
+            });
+            let (store, entry, saved) = restore.await;
+            let _ = this.update_here(cx, |app, w, cx| match saved {
+                Ok(saved) => {
+                    let same = version(app, &entry.path) == before;
+                    app.did_restore(&entry, &store, saved, same, w, cx);
+                }
+                Err(err) => app.restore_failed(&entry.path, &err, cx),
+            });
+            drop(over);
+        })
+        .detach();
+        Ok(())
+    }
+
+    fn did_restore(
+        &mut self,
+        entry: &Entry,
+        store: &Store,
+        saved: document::FileContents,
+        reloads: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = &entry.path;
         if let Err(err) = store.record(path, &[(Event::Restored, saved.original.as_ref())]) {
             self.log(format!("Could not add local history entry. {err}"));
         }
         self.history_changed();
         self.workspace.refresh();
         self.workspace.reveal(path);
-        if let Some(ix) = self.index(path) {
+        if let Some(ix) = self.index(path).filter(|_| reloads) {
             self.cancel_save(path);
             self.reload_encoded(ix, saved, w, cx);
         }
@@ -363,14 +429,13 @@ impl Workbench {
             w,
             cx,
         );
-        self.close_entries(std::slice::from_ref(&review.entry), w, cx);
+        self.close_entries(std::slice::from_ref(entry), w, cx);
         self.refresh_git(cx);
         self.message(
             "info",
             format!("Restored {} from local history.", name(path)),
             cx,
         );
-        Ok(())
     }
 
     fn restore_ready(&self, entry: &Entry, cx: &gpui::App) -> Result<Store> {

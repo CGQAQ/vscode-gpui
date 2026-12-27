@@ -400,7 +400,7 @@ impl Workbench {
                 let Some(ix) = app.failed_tab(editor) else {
                     return;
                 };
-                let result = written.and_then(|saved| app.saved_elsewhere(ix, saved, w, cx));
+                let result = written.and_then(|saved| app.saved_elsewhere(ix, saved, None, w, cx));
                 app.wrote(ix, Reason::Manual, result, w, cx);
             });
         })

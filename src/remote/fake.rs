@@ -1,4 +1,4 @@
-//! An extension for tests that keeps its files in memory.
+//! An extension or another computer for tests, with its files in memory.
 use super::link::{Ear, Link};
 use crate::host;
 use serde_json::{Value, json};
@@ -29,14 +29,31 @@ struct Answers {
 impl Fake {
     /// Every name that ends with a slash is a folder.
     pub fn new(scheme: &str, files: &[(&str, &str)]) -> Self {
+        let (sender, input) = host::queue::channel(|| {});
+        let (link, ear, _) = Link::provide(scheme, sender);
+        Self::with(&format!("{scheme}:"), files, link, ear, input)
+    }
+
+    /// The same as another computer.
+    pub fn computer(authority: &str, files: &[(&str, &str)]) -> Self {
+        let (sender, input) = host::queue::channel(|| {});
+        let (link, ear, _) = Link::pretend(authority, sender);
+        Self::with("", files, link, ear, input)
+    }
+
+    fn with(
+        start: &str,
+        files: &[(&str, &str)],
+        _link: Arc<Link>,
+        ear: Ear,
+        input: host::queue::Input,
+    ) -> Self {
         let entry = |(path, text): &(&str, &str)| match path.strip_suffix('/') {
-            Some(folder) => (format!("{scheme}:{folder}"), None),
-            None => (format!("{scheme}:{path}"), Some(text.as_bytes().to_vec())),
+            Some(folder) => (format!("{start}{folder}"), None),
+            None => (format!("{start}{path}"), Some(text.as_bytes().to_vec())),
         };
         let files = Arc::new(Mutex::new(files.iter().map(entry).collect()));
         let asked = Arc::default();
-        let (sender, input) = host::queue::channel(|| {});
-        let (_link, ear, _) = Link::provide(scheme, sender);
         let mut answers = Answers {
             line: vec![],
             files: Arc::clone(&files),
@@ -56,8 +73,8 @@ impl Fake {
         let files = self.files.lock().unwrap();
         let text = |bytes: &Vec<u8>| String::from_utf8(bytes.clone()).unwrap();
         let entry = |(uri, bytes): (&String, &Option<Vec<u8>>)| {
-            let path = uri.split_once(':').unwrap().1.to_owned();
-            (path, bytes.as_ref().map(text))
+            let path = uri.split_once(':').map_or(&**uri, |(_, path)| path);
+            (path.to_owned(), bytes.as_ref().map(text))
         };
         files.iter().map(entry).collect()
     }

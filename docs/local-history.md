@@ -84,8 +84,22 @@ Code GPUI finds this out when you open the file or the list of files. If another
 
 A file that you rename in Explorer keeps its entries under the old name when its text does not match any entry. The same goes when one of the two places is excluded. Copies and **Save As** do not take entries along.
 
+## Files on other computers
+
+Files that you save on [another computer](remote.md) have entries too. They work the same way, with these differences:
+
+- The entries are on your own computer, in the same folder as all others. They stay when the other computer is gone.
+- You see them in windows of that computer. **Local History: Delete All** in any window deletes them as well.
+- **Restore Contents** needs the connection. If somebody else changed the file since you compared it, nothing is written and you can compare again.
+- Entries follow files and folders that you or an extension rename in the window. They don't follow files that another program moves over there.
+- A file that you delete in Explorer keeps its last entries. The files of a deleted folder get no **Before Deletion** entry.
+- A pattern with a whole path in `workbench.localHistory.exclude` means a path over there.
+
+Files in [folders of extensions](virtual-folders.md) have no local history.
+
 ## Differences from VS Code
 
 - **Before Save**, **Before Restore** and **Before Deletion** are additional entries.
 - VS Code also keeps hidden files and files whose names look like a secret.
+- VS Code keeps the entries of files on another computer over there.
 - Pictures that extensions show in the Timeline can only be compared with each other.

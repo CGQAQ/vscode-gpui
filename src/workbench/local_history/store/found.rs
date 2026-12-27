@@ -200,7 +200,7 @@ impl Store {
             if let Ok(Some(meta)) = regular(&found.to)
                 && let Some(stamp) = Stamp::new(&meta)
             {
-                files.insert(found.from.clone(), (found.to.clone(), stamp));
+                files.insert(found.from.clone(), (found.to.clone(), Some(stamp)));
             }
         }
         let same = found.iter().filter(|found| found.same);

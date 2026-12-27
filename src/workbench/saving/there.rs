@@ -57,7 +57,12 @@ impl Workbench {
             let written = cx.background_spawn(async move {
                 let (prepared, saved) = prepared?.context("The editor was closed")?;
                 let (bytes, contents) = prepared?;
-                write(&target, &bytes, &saved, contents, replace).await
+                let old = match replace.newer {
+                    true => replaced(&target, &saved).await,
+                    false => None,
+                };
+                let written = write(&target, &bytes, &saved, contents, replace).await?;
+                Ok((written, old))
             });
             let written = written.await;
             let _ = this.update_here(cx, |app, w, cx| {
@@ -94,7 +99,9 @@ impl Workbench {
         };
         let written = cx.background_spawn(async move {
             let (bytes, contents) = prepared?;
-            write(&target, &bytes, &saved, contents, replace).await
+            let old = replaced(&target, &saved).await;
+            let written = write(&target, &bytes, &saved, contents, replace).await?;
+            anyhow::Ok((written, old))
         });
         cx.spawn_in(w, async move |this, cx| {
             let written = written.await;
@@ -154,7 +161,7 @@ impl Workbench {
         editor: &Entity<EditorState>,
         path: &Path,
         (session, reason): (u64, Reason),
-        written: anyhow::Result<FileContents>,
+        written: anyhow::Result<(FileContents, Option<FileContents>)>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -166,7 +173,10 @@ impl Workbench {
         if let Some(ix) = self.editor_index(editor)
             && self.tabs[ix].path() == Some(path)
         {
-            let result = written.and_then(|saved| self.saved_elsewhere(ix, saved, w, cx));
+            self.saves.replaced = reason == Reason::Replaced;
+            let result =
+                written.and_then(|(saved, old)| self.saved_elsewhere(ix, saved, old, w, cx));
+            self.saves.replaced = false;
             self.wrote(ix, reason, result, w, cx);
             self.saved_settings(path, cx);
         } else if let Reason::Extension(id) = reason {
@@ -174,6 +184,12 @@ impl Workbench {
         }
         drop(job);
     }
+}
+
+/// The file that a save replaces whatever is in it. Local history keeps that.
+async fn replaced(path: &Path, saved: &FileContents) -> Option<FileContents> {
+    let file = crate::disk::load(path.to_owned(), document::MOST as u64).await;
+    crate::disk::with(file, || saved.read_again(path)).ok()
 }
 
 pub(in crate::workbench) async fn write(

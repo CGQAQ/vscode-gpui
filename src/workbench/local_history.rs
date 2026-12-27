@@ -6,8 +6,9 @@ mod menu;
 mod open;
 mod settings;
 mod store;
+mod there;
 use super::*;
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 pub(super) use menu::{HistoryCommand, Menu, handles};
 pub(super) use open::{Shown, With, bar, is_entry, plain, uri};
 pub(super) use settings::preferences;
@@ -190,8 +191,11 @@ impl Workbench {
     fn history_enabled(&self, path: &Path) -> bool {
         let folder = self.workspace.project.folder(path);
         // Outside of all folders a pattern starts at the drive.
-        let Some(root) = (folder.map(|folder| &*folder.path)).or_else(|| path.ancestors().last())
-        else {
+        let start = || match crate::remote::is(path) {
+            true => crate::remote::beside(path, "/"),
+            false => path.ancestors().last().map(Path::to_owned),
+        };
+        let Some(root) = folder.map(|folder| folder.path.clone()).or_else(start) else {
             return false;
         };
         let key = "workbench.localHistory.exclude";
@@ -200,7 +204,7 @@ impl Workbench {
             .settings
             .at(Some(path), "workbench.localHistory.enabled", "")
             != false;
-        on && !store::excluded(root, path, &rules)
+        on && !store::excluded(&root, path, &rules)
     }
 
     fn history_size_allowed(&self, path: &Path, size: usize) -> bool {
@@ -317,6 +321,13 @@ impl Workbench {
     }
 
     pub(super) fn finish_history_moves(&mut self, plan: Result<Option<store::Moves>>) {
+        self.move_history(plan);
+    }
+
+    /// Returns the files that are on another computer now. Their entries about
+    /// the move need the texts from there.
+    fn move_history(&mut self, plan: Result<Option<store::Moves>>) -> Vec<(PathBuf, PathBuf)> {
+        let mut far = vec![];
         let result = plan.and_then(|plan| {
             let Some(plan) = plan else { return Ok(0) };
             let mut policy = std::collections::HashMap::new();
@@ -329,7 +340,9 @@ impl Workbench {
                     && self.history_size_allowed(path, size)
             })?;
             self.history_changed();
-            store.mark_moves(&pairs, |path| self.history_limits(path).file)?;
+            let here;
+            (far, here) = (pairs.into_iter()).partition(|(_, to)| crate::remote::is(to));
+            store.mark_moves(&here, |path| self.history_limits(path).file)?;
             Ok(left)
         });
         match result {
@@ -339,6 +352,7 @@ impl Workbench {
             )),
             Err(err) => self.log(format!("Could not move local history. {err}")),
         }
+        far
     }
 
     pub(super) fn history_visible(&self, entry: &Entry) -> bool {

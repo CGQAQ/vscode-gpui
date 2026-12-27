@@ -276,7 +276,7 @@ pub fn name(path: &Path) -> Option<String> {
 }
 
 fn known_by(authority: &str) -> Option<Arc<Link>> {
-    open(|link| link.host.is_none() && link.authority == authority)
+    open(|link| link.authority == authority)
 }
 
 fn provides(key: &str) -> Option<Arc<Link>> {
@@ -406,11 +406,25 @@ impl Link {
     /// The way to an extension that provides files. `key` is the scheme in the
     /// paths of the window.
     pub fn provide(key: &str, sender: host::Sender) -> (Arc<Self>, Ear, Receiver<Event>) {
+        Self::asking(key, "", sender)
+    }
+
+    /// Something in a test that answers like another computer.
+    #[cfg(test)]
+    pub fn pretend(authority: &str, sender: host::Sender) -> (Arc<Self>, Ear, Receiver<Event>) {
+        Self::asking("", authority, sender)
+    }
+
+    fn asking(
+        key: &str,
+        authority: &str,
+        sender: host::Sender,
+    ) -> (Arc<Self>, Ear, Receiver<Event>) {
         let (tell, events) = async_channel::unbounded();
         let waiting = Waiting::new(Mutex::new(Some(HashMap::new())));
         let failed = Arc::new(AtomicBool::new(false));
         let link = Arc::new(Self {
-            authority: String::new(),
+            authority: authority.into(),
             lines: mpsc::channel().0,
             waiting: waiting.clone(),
             next: AtomicU64::new(1),

@@ -12,8 +12,11 @@ fn is_digest(name: &str) -> bool {
 
 /// The folder for a file. An address with other separators is the same.
 fn shelf(base: &Path, path: &Path) -> PathBuf {
-    let path: PathBuf = path.components().collect();
-    base.join(&digest(&path, "")[..2])
+    let digest = match remote::is(path) {
+        true => digest(path, ""),
+        false => digest(&path.components().collect::<PathBuf>(), ""),
+    };
+    base.join(&digest[..2])
 }
 
 /// Everything in one folder, newest first.

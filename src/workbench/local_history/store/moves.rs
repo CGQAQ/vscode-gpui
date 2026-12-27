@@ -8,6 +8,7 @@ const MAX_ORIGINS: usize = 16;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Origin {
     // The immutable blob is keyed by the first path and the original bytes.
+    #[serde(with = "remote::written::list")]
     paths: Vec<PathBuf>,
     blob: String,
 }
@@ -75,7 +76,9 @@ impl Entry {
 
 pub(in crate::workbench) struct Moves {
     pub(super) previous: Vec<Entry>,
-    pub(super) files: HashMap<PathBuf, (PathBuf, Stamp)>,
+    /// The new places. There is no stamp if one of the two is on another
+    /// computer. That one has moved the file already.
+    pub(super) files: HashMap<PathBuf, (PathBuf, Option<Stamp>)>,
     pub(super) reused: HashSet<PathBuf>,
     /// Files that the system knows. They can have another text by now.
     pub(super) same: HashSet<PathBuf>,
@@ -158,7 +161,10 @@ impl Store {
     }
 
     /// The entries of files that move, and of the places where they go.
-    pub(super) fn touched(&self, files: &HashMap<PathBuf, (PathBuf, Stamp)>) -> Result<Vec<Entry>> {
+    pub(super) fn touched(
+        &self,
+        files: &HashMap<PathBuf, (PathBuf, Option<Stamp>)>,
+    ) -> Result<Vec<Entry>> {
         self.of_files(files.iter().flat_map(|(from, (to, _))| [&**from, &**to]))
     }
 
@@ -190,7 +196,9 @@ impl Store {
         if pairs.is_empty() {
             return Ok(None);
         }
-        let known = match pairs.iter().any(|(from, _)| from.is_dir()) {
+        let is_far = |from: &Path, to: &Path| remote::is(from) || remote::is(to);
+        let can_be_folder = |(from, to): &(&Path, &Path)| is_far(from, to) || from.is_dir();
+        let known = match pairs.iter().any(can_be_folder) {
             true => self.list()?,
             false => self.of_files(pairs.iter().map(|(from, _)| *from))?,
         };
@@ -210,6 +218,17 @@ impl Store {
             } else {
                 to.join(path.strip_prefix(from)?)
             };
+            if is_far(from, to) {
+                let has_moved = remote::is(path) || found::is_gone(path);
+                if has_moved
+                    && enabled(path)
+                    && enabled(&destination)
+                    && self.validate_name(&destination).is_ok()
+                {
+                    files.insert(path.clone(), (destination, None));
+                }
+                continue;
+            }
             if !enabled(path)
                 || !enabled(&destination)
                 || self.validate(path).is_err()
@@ -228,7 +247,7 @@ impl Store {
                 if batch.is_some_and(|plan| plan.files.contains_key(path)) {
                     reused.insert(path.clone());
                 }
-                files.insert(path.clone(), (destination, stamp));
+                files.insert(path.clone(), (destination, Some(stamp)));
             }
         }
         if files.is_empty() {
@@ -269,6 +288,12 @@ impl Store {
         );
         let mut approved = HashMap::new();
         for (path, (to, stamp)) in &files {
+            let Some(stamp) = stamp else {
+                if permitted(path, 0) && permitted(to, 0) {
+                    approved.insert(path, to);
+                }
+                continue;
+            };
             // Do not attach a path's history to an unrelated replacement
             // file. A restored version need not be the most recent one.
             if permitted(path, 0)
@@ -330,10 +355,13 @@ impl Store {
             // Reading many snapshots can take time. Recheck the moved files
             // and the private index immediately before publishing.
             for (from, to) in approved {
+                let Some(stamp) = files[from].1 else {
+                    continue;
+                };
                 self.validate(to)?;
                 ensure!(
-                    departed(from, files[from].1)
-                        && regular(to)?.as_ref().and_then(Stamp::new) == Some(files[from].1),
+                    departed(from, stamp)
+                        && regular(to)?.as_ref().and_then(Stamp::new) == Some(stamp),
                     "File changed during history update"
                 );
             }

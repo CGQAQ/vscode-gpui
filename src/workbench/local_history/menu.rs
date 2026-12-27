@@ -157,7 +157,7 @@ impl Menu {
                     app.run_history(action, vec![entry.clone()], how, w, cx);
                 }
             }
-            Self::Create { path, .. } => app.create_history(&path, query, cx),
+            Self::Create { path, .. } => app.create_history(&path, query, w, cx),
             Self::Rename(entry) => app.rename_history(&entry, query, cx),
         }
     }
@@ -406,6 +406,15 @@ impl Workbench {
         let Some(path) = self.history_file() else {
             return self.message("info", "Open a file to create a local history entry.", cx);
         };
+        let file = path.clone();
+        if !self.loads_then(&path, store::MAX_BYTES as u64, w, cx, move |app, w, cx| {
+            app.name_entry(file, w, cx);
+        }) {
+            self.name_entry(path, w, cx);
+        }
+    }
+
+    fn name_entry(&mut self, path: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
         if let Err(err) = self.history_text(&path) {
             return self.message("warn", err.to_string(), cx);
         }
@@ -424,7 +433,7 @@ impl Workbench {
             self.history_enabled(path),
             "Local history does not keep this file."
         );
-        let text = store.current(path)?;
+        let text = store.current(path)?.context("The file does not exist.")?;
         ensure!(
             self.history_size_allowed(path, text.len()),
             "This file is larger than the setting workbench.localHistory.maxFileSize allows."
@@ -432,8 +441,13 @@ impl Workbench {
         Ok((store, text))
     }
 
-    fn create_history(&mut self, path: &Path, name: &str, cx: &mut Context<Self>) {
-        if name.is_empty() {
+    fn create_history(&mut self, path: &Path, name: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let (file, label) = (path.to_owned(), name.to_owned());
+        if name.is_empty()
+            || self.loads_then(path, store::MAX_BYTES as u64, w, cx, move |app, w, cx| {
+                app.create_history(&file, &label, w, cx);
+            })
+        {
             return;
         }
         let result = self.history_text(path).and_then(|(store, text)| {

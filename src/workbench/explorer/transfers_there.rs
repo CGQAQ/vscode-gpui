@@ -355,6 +355,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if action == Action::Move {
+            let moved: Vec<_> = items.iter().map(|item| (&*item.from, &*item.to)).collect();
+            self.history_moved_there(&moved, cx);
             for item in items {
                 if item.folder {
                     self.workspace.remap_expansion(&item.from, Some(&item.to));

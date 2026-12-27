@@ -5,8 +5,8 @@ use anyhow::{Context as _, Result, ensure};
 /// What a save does with the file.
 enum Disk {
     Write(document::Existing),
-    /// It has the text already.
-    Written(document::FileContents),
+    /// It has the text already, and may have had another one before.
+    Written(document::FileContents, Option<document::FileContents>),
 }
 
 impl Workbench {
@@ -1131,10 +1131,11 @@ impl Workbench {
         &mut self,
         ix: usize,
         saved: document::FileContents,
+        replaced: Option<document::FileContents>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        self.save_with(ix, None, Disk::Written(saved), window, cx)
+        self.save_with(ix, None, Disk::Written(saved, replaced), window, cx)
     }
 
     /// The same for a file of another name.
@@ -1142,11 +1143,12 @@ impl Workbench {
         &mut self,
         ix: usize,
         path: PathBuf,
-        saved: document::FileContents,
+        (saved, replaced): (document::FileContents, Option<document::FileContents>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        self.save_with(ix, Some(path), Disk::Written(saved), window, cx)
+        let written = Disk::Written(saved, replaced);
+        self.save_with(ix, Some(path), written, window, cx)
     }
 
     fn save_with(
@@ -1199,11 +1201,15 @@ impl Workbench {
         );
         // Atomic replacement breaks hard links. Check the original before
         // saving and exclude both versions when it had other links.
-        let record = renamed || local_history::single_file(&path);
+        let is_far = crate::remote::is(&path);
+        let record = renamed || is_far || local_history::single_file(&path);
         // Local History keeps the version that this save replaces.
         let mut replaced = None;
         let saved = match disk {
-            Disk::Written(saved) => saved,
+            Disk::Written(saved, old) => {
+                replaced = old;
+                saved
+            }
             Disk::Write(existing) => {
                 crate::remote::here(&path, "Saving in this way")?;
                 // Saving restores a file that another program deleted.

@@ -2,7 +2,9 @@
 //! immutable blobs to a path. Never use an index value as a storage filename
 //! or as a restore destination without validating it.
 use crate::{
+    disk,
     document::{self, Stamp},
+    remote,
     workspace::{self, Project},
 };
 use anyhow::{Context as _, Result, ensure};
@@ -22,7 +24,7 @@ pub(in crate::workbench) use found::Found;
 pub(in crate::workbench) use moves::Moves;
 
 /// What a comparison can show. The setting for the size is smaller.
-const MAX_BYTES: usize = 16 * 1024 * 1024;
+pub(super) const MAX_BYTES: usize = 16 * 1024 * 1024;
 /// Those of the files that share an index.
 const MAX_ENTRIES: usize = 2000;
 const MAX_INDEX: usize = 8 * 1024 * 1024;
@@ -75,6 +77,7 @@ impl Event {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::workbench) struct Entry {
+    #[serde(with = "remote::written")]
     pub(in crate::workbench) path: PathBuf,
     pub(in crate::workbench) time: i64,
     pub(super) event: Event,
@@ -172,9 +175,40 @@ fn below<'a>(drive: &str, address: &'a str) -> Option<&'a str> {
     start.eq_ignore_ascii_case(drive).then_some(rest)
 }
 
+/// A path of another computer without the colon of a drive. Patterns would take
+/// it for a drive of this one.
+fn flat(there: &str) -> String {
+    match there.as_bytes() {
+        [b'/', letter, b':', ..] if letter.is_ascii_alphabetic() => {
+            format!("/{}{}", letter.to_ascii_lowercase() as char, &there[3..])
+        }
+        _ => there.to_owned(),
+    }
+}
+
+/// A pattern with a whole address, for files of this computer or for those that
+/// are `there`.
+fn whole(pattern: &str, there: bool) -> Option<String> {
+    let text = pattern.replace('\\', "/");
+    if !there {
+        return Path::new(pattern).is_absolute().then_some(text);
+    }
+    match text.as_bytes() {
+        [b'/', ..] => Some(flat(&text)),
+        [_, b':', b'/', ..] => Some(flat(&format!("/{text}"))),
+        _ => None,
+    }
+}
+
 pub(super) fn excluded(root: &Path, path: &Path, rules: &serde_json::Value) -> bool {
     let Some(rules) = rules.as_object().filter(|rules| !rules.is_empty()) else {
         return false;
+    };
+    let there = |path: &Path| remote::there(path).map(|path| flat(&path));
+    let far = there(path).zip(there(root));
+    let (path, root) = match &far {
+        Some((path, root)) => (Path::new(path), Path::new(root)),
+        None => (path, root),
     };
     let drive = path.ancestors().last().unwrap_or(root);
     let mut builders = [root, drive].map(|root| {
@@ -186,11 +220,11 @@ pub(super) fn excluded(root: &Path, path: &Path, rules: &serde_json::Value) -> b
         if enabled != true {
             continue;
         }
-        let is_whole = Path::new(pattern).is_absolute();
-        let glob = if is_whole {
-            let slashes = |text: &str| text.replace('\\', "/");
-            let drive = slashes(&drive.to_string_lossy());
-            let Some(rest) = below(&drive, &slashes(pattern)).map(str::to_owned) else {
+        let whole = whole(pattern, far.is_some());
+        let is_whole = whole.is_some();
+        let glob = if let Some(pattern) = whole {
+            let drive = drive.to_string_lossy().replace('\\', "/");
+            let Some(rest) = below(&drive, &pattern).map(str::to_owned) else {
                 continue;
             };
             format!("/{rest}")
@@ -283,12 +317,26 @@ fn allowed(path: &Path) -> bool {
         })
 }
 
-/// A whole address without ways around it.
+/// The names in an address, without the drive and the computer.
+fn names(path: &Path) -> PathBuf {
+    let Some(there) = remote::there(path) else {
+        let names = path.components();
+        return names
+            .filter(|part| matches!(part, Component::Normal(_)))
+            .collect();
+    };
+    let names = there.split('/').filter(|name| !name.is_empty());
+    names.skip(remote::on_windows(path).into()).collect()
+}
+
+/// A whole address without ways around it. As in VS Code, folders that an
+/// extension provides have none.
 fn is_plain(path: &Path) -> bool {
-    path.is_absolute()
-        && path
-            .to_str()
-            .is_some_and(|s| s.len() <= 4096 && !s.chars().any(char::is_control))
+    let text = match remote::authority(path) {
+        Some(_) => remote::there(path),
+        None => (path.is_absolute().then(|| path.to_str()).flatten()).map(str::to_owned),
+    };
+    text.is_some_and(|s| s.len() <= 4096 && !s.chars().any(char::is_control))
         && !path
             .components()
             .any(|part| matches!(part, Component::ParentDir | Component::CurDir))
@@ -309,7 +357,10 @@ fn named(name: &str) -> bool {
 
 fn digest(path: &Path, data: &str) -> String {
     let mut hash = Sha256::new();
-    hash.update(path.as_os_str().as_encoded_bytes());
+    match remote::uri(path) {
+        Some(address) => hash.update(address),
+        None => hash.update(path.as_os_str().as_encoded_bytes()),
+    }
     hash.update([0]);
     hash.update(data.as_bytes());
     format!("{:x}", hash.finalize())
@@ -379,7 +430,23 @@ fn standing(path: &Path) -> Result<&Path> {
         .context("Missing parent")
 }
 
+/// The same for a file of another computer. That one knows about its links.
+fn read_there(path: &Path, limit: usize) -> Result<Option<Disk>> {
+    let file = match disk::fetch(path, limit as u64) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        file => file?,
+    };
+    ensure!(file.meta.file, "Expected a regular file");
+    let stamp = Stamp::there(&file.meta).context("Unknown file identity")?;
+    let bytes = file.bytes.filter(|bytes| bytes.len() <= limit);
+    let text = String::from_utf8(bytes.context("File exceeds the history limit")?)?;
+    Ok(Some(Disk { text, stamp }))
+}
+
 fn read(path: &Path, limit: usize) -> Result<Option<Disk>> {
+    if remote::is(path) {
+        return read_there(path, limit);
+    }
     let Some(meta) = regular(path)? else {
         return Ok(None);
     };
@@ -427,13 +494,7 @@ impl Store {
         );
         let Some(folder) = self.project.folder(path) else {
             // Nobody chose a folder around it, so every name counts.
-            let names = path
-                .components()
-                .filter(|part| matches!(part, Component::Normal(_)));
-            ensure!(
-                allowed(&names.collect::<PathBuf>()),
-                "File excluded from local history"
-            );
+            ensure!(allowed(&names(path)), "File excluded from local history");
             return Ok(());
         };
         let root = &folder.path;
@@ -443,7 +504,7 @@ impl Store {
             "File excluded from local history"
         );
         ensure!(
-            root.file_name().is_none_or(|name| allowed(Path::new(name)))
+            (names(root).file_name()).is_none_or(|name| allowed(Path::new(name)))
                 && !root.iter().any(|s| matches!(
                     s.to_string_lossy().to_lowercase().as_str(),
                     ".ssh"
@@ -462,6 +523,9 @@ impl Store {
 
     fn validate(&self, path: &Path) -> Result<()> {
         self.validate_name(path)?;
+        if remote::is(path) {
+            return Ok(());
+        }
         let parent = path.parent().context("Missing parent")?;
         ensure!(
             workspace::canonicalize(parent)? == parent && parent.is_dir(),
@@ -471,11 +535,13 @@ impl Store {
     }
 
     /// Whether this window may show an entry. Another one can have a folder
-    /// that explains a name.
+    /// that explains a name, or a way to the computer of the file.
     fn knows(&self, entry: &Entry) -> bool {
-        entry
-            .locations()
-            .all(|path| self.validate_name(path).is_ok())
+        let place = remote::authority(&entry.path);
+        (place.is_none() || place == self.project.authority())
+            && entry
+                .locations()
+                .all(|path| self.validate_name(path).is_ok())
     }
 
     /// The entries of all files, newest first.
@@ -508,7 +574,9 @@ impl Store {
             versions.iter().filter_map(|v| v.name).all(named),
             "This name is too long or has control characters."
         );
-        regular(path)?;
+        if !remote::is(path) {
+            regular(path)?;
+        }
         let turn = self.turn()?;
         let mut shelf = self.shelf(path, &turn)?;
         let identity = found::identity(path);
@@ -650,11 +718,13 @@ impl Store {
         )
     }
 
-    /// The text of a file as it is on disk.
-    pub(super) fn current(&self, path: &Path) -> Result<String> {
+    /// The text of a file as it is on disk, if there is one.
+    pub(super) fn current(&self, path: &Path) -> Result<Option<String>> {
+        if !remote::is(path) && !path.exists() {
+            return Ok(None);
+        }
         self.validate(path)?;
-        let file = read(path, MAX_BYTES)?.context("The file does not exist.")?;
-        Ok(file.text)
+        Ok(read(path, MAX_BYTES)?.map(|file| file.text))
     }
 
     /// The private file with the text of an entry.
@@ -667,6 +737,9 @@ impl Store {
     /// it must be in the same folder of the workspace, and no link.
     fn validate_place(&self, path: &Path) -> Result<PathBuf> {
         self.validate_name(path)?;
+        if remote::is(path) {
+            return Ok(path.parent().context("Missing parent")?.to_owned());
+        }
         let folder = standing(path)?;
         let root = self.project.folder(path);
         ensure!(
@@ -700,7 +773,10 @@ impl Store {
     pub(super) fn review(&self, entry: Entry) -> Result<(Review, String, String)> {
         let folder = self.validate_place(&entry.path)?;
         let saved = self.contents(&entry)?;
-        let folder_id = crate::installed::for_workspace(&folder)?;
+        let folder_id = match remote::is(&folder) {
+            true => PathBuf::new(),
+            false => crate::installed::for_workspace(&folder)?,
+        };
         let current = read(&entry.path, MAX_BYTES)?;
         let before = current.as_ref().map(|d| d.text.clone()).unwrap_or_default();
         ensure!(eligible(&before), "Cannot compare this file");
@@ -718,7 +794,35 @@ impl Store {
         ))
     }
 
+    /// Restore a file of another computer. That one refuses a file that is new
+    /// or not the one that the user has seen.
+    pub(super) async fn restore_there(&self, review: &Review) -> Result<document::FileContents> {
+        ensure!(self.dir == review.dir, "Workspace changed. Review again.");
+        let path = &review.entry.path;
+        self.validate_name(path)?;
+        let saved = self.contents(&review.entry)?;
+        let bytes = saved.as_bytes();
+        let meta = if let Some(current) = &review.current {
+            self.record(path, &[(Event::BeforeRestore, &current.text)])?;
+            let (stamp, before) = (Some(current.stamp), current.text.as_bytes());
+            let written = disk::there::save(path, bytes, stamp, before, Default::default()).await;
+            written.map_err(|error| match error.is::<document::Conflict>() {
+                true => anyhow::anyhow!("File changed since review. Compare again."),
+                false => error,
+            })?
+        } else {
+            disk::there::create(path, Some(bytes)).await?;
+            disk::look(path).await?
+        };
+        Ok(document::FileContents::from_disk(
+            saved,
+            document::Encoding::Utf8,
+            Stamp::there(&meta),
+        ))
+    }
+
     pub(super) fn restore(&self, review: &Review) -> Result<document::FileContents> {
+        remote::here(&review.entry.path, "Restoring in this way")?;
         ensure!(self.dir == review.dir, "Workspace changed. Review again.");
         let path = &review.entry.path;
         ensure!(
@@ -764,3 +868,5 @@ impl Store {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod there_tests;
