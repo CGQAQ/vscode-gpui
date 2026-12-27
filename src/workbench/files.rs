@@ -1447,8 +1447,7 @@ impl Workbench {
     ) {
         // Where the folder is elsewhere, trust counts for each extension.
         let needs_trust = match kind {
-            "load" => true,
-            "vsix" | "install" => !self.is_off_disk(),
+            "load" | "vsix" | "install" => !self.is_off_disk(),
             _ => false,
         };
         if needs_trust && !self.require_trust(cx) {
@@ -1492,7 +1491,7 @@ impl Workbench {
             types,
             there: matches!(
                 kind,
-                "open" | "folder" | "addFolder" | "setFolder" | "openWorkspace"
+                "open" | "folder" | "addFolder" | "setFolder" | "openWorkspace" | "load"
             ),
             ..Ask::new(if files { Kind::File } else { Kind::Folder }, folder).title(title)
         };
@@ -1539,6 +1538,10 @@ impl Workbench {
                 return;
             }
             for path in paths {
+                if kind == "load" && crate::remote::is(&path) {
+                    let _ = this.update_here(cx, |this, w, cx| this.load_there(path, w, cx));
+                    continue;
+                }
                 if matches!(kind,"load"|"vsix") {
                     let Ok(reply) = cx.update(|window,cx| {
                         window.ask(

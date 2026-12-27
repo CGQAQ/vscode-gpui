@@ -10,6 +10,7 @@ import { isBoth, sideOf } from './choice.mjs';
 const PART = 1024 * 1024;
 
 export function createInstalls({ environment, manage, files, log }) {
+  const at = path => environment.userHome.with({ path });
   /** Large packages go in parts, so that other messages come through between them. */
   async function upload(path, uri) {
     const from = await open(path);
@@ -46,6 +47,14 @@ export function createInstalls({ environment, manage, files, log }) {
       } finally {
         await files.delete(uri, { recursive: false, useTrash: false, atomic: false }).catch(error => log(`A file stays on the other computer: ${uri.path}. ${error.message}`));
       }
+    },
+    /** An extension in a folder there. It stays in that folder, and the server only remembers the place. */
+    async load({ path }) {
+      await files.stat(at(path + '/package.json')).catch(() => { throw new Error('This folder has no extension.'); });
+      const profile = environment.profiles?.all.find(({ isDefault }) => isDefault)?.extensionsResource;
+      if (!profile) throw new Error('This server can not do that.');
+      const { identifier, manifest } = await manage.call('installFromLocation', [at(path), profile]);
+      return { value: { id: identifier.id, version: manifest.version } };
     },
     async uninstall({ extension: id }) {
       const all = await manage.call('getInstalled', [ExtensionType.User]);

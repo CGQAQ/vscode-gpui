@@ -414,6 +414,70 @@ impl Workbench {
         self.show_side(Sidebar::Extensions, w, cx);
     }
 
+    /// Use an extension from a folder over there, such as one that the user
+    /// writes. It stays in that folder.
+    pub(in crate::workbench) fn load_there(
+        &mut self,
+        folder: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.gallery.installing.is_some() || !self.host_is_idle(cx) {
+            return;
+        }
+        let label = name(&folder).to_owned();
+        let Some(way) = self.way(&label, Aim::There) else {
+            return;
+        };
+        let link = match way.link() {
+            Ok(link) => link.clone(),
+            Err(error) => return self.message("info", format!("{error:#}"), cx),
+        };
+        let place = way.place;
+        let title = format!("Trust and load {label} on {place}?");
+        let detail = format!(
+            "{}\n\nThe extension runs from this folder as your user on {place}, also in other \
+             windows with a folder of that computer, until you uninstall it. \
+             The extension host will restart and close its panels.",
+            workspace::full_label(&folder)
+        );
+        let buttons = ["Cancel", "Load Extension"];
+        let prompt = w.ask(PromptLevel::Warning, &title, Some(&detail), &buttons, cx);
+        cx.spawn_in(w, async move |this, cx| {
+            if !matches!(prompt.await, Ok(1)) {
+                return;
+            }
+            let free = this.update(cx, |app, cx| {
+                let free = app.gallery.installing.is_none();
+                if free {
+                    app.gallery.installing = Some(label);
+                    app.begin_change_there();
+                    cx.notify();
+                }
+                free
+            });
+            if !matches!(free, Ok(true)) {
+                return;
+            }
+            let answer = link.ask("load", &folder, json!({}), None).recv().await;
+            let answer: Result<_> = (|| Ok(answer.context("The connection has ended.")??))();
+            let _ = this.update_here(cx, |app, w, cx| {
+                app.gallery.installing = None;
+                match answer {
+                    Ok(answer) => {
+                        let id = answer.value["id"].as_str().unwrap_or_default();
+                        app.speak(&format!("Installing extension {id} is completed."), cx);
+                    }
+                    Err(error) => app.message("error", format!("Install failed. {error:#}"), cx),
+                }
+                app.look_there_again(None, w, cx);
+                app.show_side(Sidebar::Extensions, w, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Ask before an extension goes from the other computer.
     pub(in crate::workbench) fn uninstall_there(
         &mut self,

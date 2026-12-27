@@ -513,7 +513,7 @@ export const probes = [
   ['editor', 'REMOTE_EXTENSIONS', 'smoke/remote_extensions.rs',
     'Verified an extension on another computer that waits for trust, runs there with commands and a status bar item, shows and moves files, and ends when trust ends.'],
   ['editor', 'REMOTE_INSTALLS', 'smoke/remote_installs.rs',
-    'Verified extensions that are installed where they run, on both computers and from a file, their two lists, an update on their page, removing one that another needs, several at once in both directions, and what the folder there recommends.'],
+    'Verified extensions that are installed where they run, on both computers and from a file, their two lists, an update on their page, removing one that another needs, several at once in both directions, what the folder there recommends, and one that runs from its own folder there.'],
   ['editor', 'REMOTE_SNIPPETS', 'smoke/remote_snippets.rs',
     'Verified snippets of a folder on another computer: the list of their files, a new one with a name that is free there, a snippet that counts once it is saved, the paths that it writes, and the home folder over there.'],
   ['editor', 'REMOTE_HISTORY', 'smoke/remote_history.rs',

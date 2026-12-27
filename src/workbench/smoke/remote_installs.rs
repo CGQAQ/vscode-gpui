@@ -319,12 +319,57 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, cx: &App| still(app, cx) && there(app, TOOL, "2.0.0"));
     wait_for!(recommends(&[]));
 
+    // One that somebody writes over there is used from its folder.
+    let own = side.join("files/own");
+    fs::create_dir_all(&own).unwrap();
+    let manifest = json!({
+        "publisher":"remote", "name":"own", "displayName":"The own", "version":"0.1.0",
+        "engines":{"vscode":"^1.80.0"}, "main":"main.js",
+        "contributes":{"commands":[{"command":"own.where", "title":"Where"}]}
+    });
+    fs::write(own.join("package.json"), manifest.to_string()).unwrap();
+    let code = String::from_utf8_lossy(CODE).replace("tool.where", "own.where");
+    fs::write(own.join("main.js"), code).unwrap();
+    act!(|app, w, cx| app.command(&Cmd("load"), w, cx));
+    wait_for!(|app: &Workbench, _: &App| match &app.picker {
+        Some(Picker::Path(dialog)) => dialog.busy.is_none() && !dialog.rows.is_empty(),
+        _ => false,
+    });
+    let typed = remote::label(&folder) + "/own";
+    act!(|app, w, cx| {
+        let query = app.query.clone();
+        query.update(cx, |query, cx| query.replace_all(typed, w, cx));
+    });
+    draw(cx, "remote-installs-folder");
+    let trust = format!("Trust and load own on {PLACE}?");
+    expect(cx, &trust, "Load Extension");
+    // Enter goes into the folder, and then takes it.
+    key(cx, "enter");
+    wait_for!(|app: &Workbench, cx: &App| match &app.picker {
+        Some(Picker::Path(dialog)) =>
+            dialog.busy.is_none() && app.query.read(cx).value().ends_with("/own/"),
+        _ => false,
+    });
+    key(cx, "enter");
+    wait_for!(|app: &Workbench, cx: &App| {
+        still(app, cx) && there(app, "remote.own", "0.1.0") && app.is_loaded("remote.own")
+    });
+    view.read_with(cx, |app, _| app.execute("own.where"));
+    wait_for!(|app: &Workbench, _: &App| says(app, "0.1.0 runs there, and base is too."));
+    draw(cx, "remote-installs-own");
+    expect(cx, &format!("Uninstall The own from {PLACE}?"), "Uninstall");
+    act!(|app, w, cx| app.uninstall_there("remote.own", None, w, cx));
+    wait_for!(|app: &Workbench, cx: &App| {
+        still(app, cx) && app.far_version("remote.own").is_none()
+    });
+    assert!(own.join("main.js").is_file());
+
     // The window has cut the connection a few times, which is no problem.
     view.read_with(cx, |app, _| {
         let mut all = app.notices.list.items().iter();
         assert!(!all.any(|notice| notice.text.raw.starts_with("Could not")));
     });
     println!(
-        "Verified extensions that are installed where they run, on both computers and from a file, their two lists, an update on their page, removing one that another needs, several at once in both directions, and what the folder there recommends."
+        "Verified extensions that are installed where they run, on both computers and from a file, their two lists, an update on their page, removing one that another needs, several at once in both directions, what the folder there recommends, and one that runs from its own folder there."
     );
 }

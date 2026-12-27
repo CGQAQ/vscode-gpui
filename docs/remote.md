@@ -115,6 +115,8 @@ If you trust the folder, the window also offers what its `.vscode/extensions.jso
 
 You can install an extension there before you trust the folder. It stays off until you do.
 
+If you write an extension there, choose **Load Extension Directory…** in the **…** menu of the Extensions view and select its folder. It runs from that folder on the other computer, also after a restart. **Uninstall** ends that and leaves the folder alone. **Show Local** in the dialog brings the folders of your own computer, whose extensions run there for this session only.
+
 [Updates](extensions.md#check-for-updates) work as they do for your own extensions, and one check looks at both computers. If you let extensions update themselves, those over there do that too. **Restart Extensions** then installs what is ready on both. Every window with a folder of that computer gets the new version.
 
 **Disable** turns an extension off for this folder. It stays on the other computer, and other folders there can go on with it.

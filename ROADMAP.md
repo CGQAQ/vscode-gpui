@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.784.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.785.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.785** · [Extensions that you write on another computer](docs/remote.md#extensions-on-the-other-computer) run from their folder there.
 - [x] **0.784** · [A notebook is a file too](docs/notebooks.md#a-notebook-is-a-file-too), for commands, terminals, variables and buttons of extensions.
 - [x] **0.783** · [Edges move together](docs/window.md#edges-and-tooltips) from the corner where they meet, and [lines that stay in view](README.md#sticky-scroll) follow the mouse.
 - [x] **0.782** · [Notebooks have a menu for each cell](docs/notebooks.md#the-menu-of-a-cell), and more buttons in their toolbar.

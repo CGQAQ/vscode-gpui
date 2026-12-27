@@ -1,8 +1,9 @@
 // Extensions are installed on another computer, by the real server of VS Code.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { crc32 } from 'node:zlib';
 import { buildServer } from '../build-server.mjs';
@@ -87,6 +88,20 @@ test('an extension is installed on the other computer and removed there', async 
   await c.ask('uninstall', '/', { extension: 'Test.Lid' });
   await c.ask('uninstall', '/', { extension: 'test.box' });
   assert.deepEqual(await known(), []);
+
+  // An extension that somebody writes there runs from its folder, and stays in it.
+  const own = join(dir, 'own tool'), there = decodeURIComponent(pathToFileURL(own).pathname);
+  await assert.rejects(c.ask('load', there, {}), /This folder has no extension/);
+  mkdirSync(own);
+  writeFileSync(join(own, 'package.json'), JSON.stringify({ publisher: 'Test', name: 'own', version: '0.1.0', engines: { vscode: '^1.90.0' }, main: './main.js' }));
+  writeFileSync(join(own, 'main.js'), '');
+  assert.deepEqual(await c.ask('load', there, {}), { id: 'test.own', version: '0.1.0' });
+  assert.deepEqual(await known(), ['own 0.1.0']);
+  await c.ask('load', there, {});
+  assert.deepEqual(await known(), ['own 0.1.0']);
+  await c.ask('uninstall', '/', { extension: 'test.own' });
+  assert.deepEqual(await known(), []);
+  assert.ok(existsSync(join(own, 'main.js')));
 
   const { target, sides } = await c.ask('sides', '/', { manifests: [{ publisher: 'a', name: 'b', main: 'x' }, { publisher: 'a', name: 'theme' }], kinds: { 'A.b': 'ui' } });
   assert.match(target, /^(win32|darwin|linux|alpine)-\w+$/);

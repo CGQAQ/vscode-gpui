@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.785.0
+
+In a window for a folder on another computer, **Load Extension Directory…** takes a folder of that computer. The extension runs from there, also after a restart, until you uninstall it. The folder stays as it is.
+
+Because the extension runs as your user on that computer, a question comes first. **Show Local** in the dialog brings the folders of your own computer.
+
 ## 0.784.0
 
 A notebook now counts as a file like any other. While it is in front, **Copy Path of Active File** and the other commands for a file work with it, a new terminal starts in its folder, and variables such as `${file}` name it in tasks, launch configurations and settings. The title of the window and your own patterns for names of tabs use it as well.
